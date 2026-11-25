@@ -108,15 +108,28 @@ jobs:
           fi
           exit "$status"
 
-      - name: Architecture scorecard (report until W6)
-        # delete --report here when the migration completes
-        # Exit semantics: violations never block (exit 0). Exit 2 is an
-        # operational error (bad flag, unreadable tree) and should red the
-        # lane — fail closed. `if: always()` keeps the telemetry on red runs.
-        if: always()
+      - name: Architecture gate (full tree, blocking)
+        # W6 closeout: the migration is complete (strict 0), so the full-tree
+        # check is now blocking instead of report-only. Exit 0 = clean tree,
+        # exit 1 = violations, exit 2 = operational error; all non-zero red the
+        # lane, and a SARIF that never materialised is also a failure (no
+        # verdict is not a pass).
         run: |
           RUNNER_TEMP="${RUNNER_TEMP:-$(mktemp -d)}"
-          pnpm --silent arch:check --report --sarif > "$RUNNER_TEMP/arch-full.sarif"
+          status=0
+          pnpm --silent arch:check --check --sarif > "$RUNNER_TEMP/arch-full.sarif" || status=$?
+          if [ ! -s "$RUNNER_TEMP/arch-full.sarif" ]; then
+            echo "::error::arch:check wrote no full-tree SARIF; the gate produced no verdict"
+            exit 1
+          fi
+          exit "$status"
+
+      - name: Architecture scorecard (telemetry)
+        # Writes .trailstep/arch/architecture-scorecard.json for the artifact
+        # below. Telemetry only: the blocking verdict is the step above.
+        if: always()
+        run: |
+          pnpm --silent arch:check --report
 
       - name: Upload architecture SARIF
         if: always()

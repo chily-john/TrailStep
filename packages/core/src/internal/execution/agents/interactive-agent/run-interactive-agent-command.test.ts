@@ -43,8 +43,10 @@ describe("continuation interactive agent roles", () => {
       }),
       artifactPaths,
       outputMode: "json",
+      env: { TRAILSTEP_TEST_ENV: "interactive" },
       runner: async (call) => {
         expect(call.env?.TRAILSTEP_INTERACTIVE_FILE).toBe(artifactPaths.interactiveFile);
+        expect(call.env?.TRAILSTEP_TEST_ENV).toBe("interactive");
         const protocol = JSON.parse(await readFile(artifactPaths.interactiveFile, "utf8"));
         await writeFile(
           protocol.outputFile,

@@ -24,6 +24,11 @@ export interface LaunchInteractiveAgentTargetOptions {
   readonly cwd: string;
   readonly runner?: InteractiveProcessRunner;
   readonly signal?: AbortSignal;
+  /**
+   * Environment inherited by the interactive provider process. Defaults to
+   * the ambient environment at the package boundary.
+   */
+  readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 export type LaunchInteractiveAgentTargetResult = InteractiveProcessResult & {
@@ -73,7 +78,7 @@ export async function launchInteractiveAgentTarget(
         cwd: options.cwd,
         shell: false,
         stdio: "inherit",
-        env: definedProcessEnv(),
+        env: definedEnv(options.env),
         signal: options.signal,
       });
     } catch (error) {
@@ -130,7 +135,7 @@ export async function launchInteractiveAgentTarget(
     cwd: options.cwd,
     shell: false,
     stdio: "inherit",
-    env: { ...definedProcessEnv(), ...customProvider.env },
+    env: { ...definedEnv(options.env), ...customProvider.env },
     signal: options.signal,
   });
 
@@ -173,11 +178,11 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
 
-function definedProcessEnv(): Record<string, string> {
+function definedEnv(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
+    Object.entries(env ?? {}).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
 }
 

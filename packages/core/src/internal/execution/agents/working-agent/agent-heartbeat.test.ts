@@ -11,7 +11,6 @@ describe("startAgentHeartbeat", () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    delete process.env.TRAILSTEP_AGENT_HEARTBEAT_INTERVAL_MS;
   });
 
   it("emits a step.progress heartbeat while the agent step is still pending", async () => {
@@ -272,8 +271,6 @@ describe("startAgentHeartbeat", () => {
   });
 
   it("honors the TRAILSTEP_AGENT_HEARTBEAT_INTERVAL_MS env override", async () => {
-    process.env.TRAILSTEP_AGENT_HEARTBEAT_INTERVAL_MS = "5";
-
     const emit = vi.fn(async () => undefined);
     const heartbeat = startAgentHeartbeat({
       emit,
@@ -281,6 +278,7 @@ describe("startAgentHeartbeat", () => {
       workflowId: "workflow-1",
       stepId: "review",
       describe: () => "Working agent step review",
+      env: { TRAILSTEP_AGENT_HEARTBEAT_INTERVAL_MS: "5" },
     });
 
     await vi.advanceTimersByTimeAsync(5);

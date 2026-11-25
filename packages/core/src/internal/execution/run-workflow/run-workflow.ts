@@ -170,6 +170,7 @@ async function runWorkflowBody<TInput extends PlainObject, TOutput extends Plain
     projectCwd: session.projectCwd,
     cwd: session.cwd,
     trailstepConfig: session.trailstepConfig,
+    env: options.env,
     workingAgentProcessRunner: options.workingAgentProcessRunner,
     providerWorkingRunner: options.providerWorkingRunner,
     processRunner: options.processRunner,

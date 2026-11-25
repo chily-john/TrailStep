@@ -39,7 +39,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  delete process.env.TRAILSTEP_AGENT_HEARTBEAT_INTERVAL_MS;
   if (originalPlatformDescriptor !== undefined) {
     Object.defineProperty(process, "platform", originalPlatformDescriptor);
   }
@@ -253,7 +252,6 @@ describe("runWorkingAgentCommand", () => {
 
   it("emits agent heartbeat step.progress events while the agent step is in flight and stops on settle", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-heartbeat-"));
-    process.env.TRAILSTEP_AGENT_HEARTBEAT_INTERVAL_MS = "10";
     vi.useFakeTimers();
 
     const workflow: Workflow<{ task: string }, { answer: string }> = {
@@ -285,6 +283,7 @@ describe("runWorkingAgentCommand", () => {
       input: { task: "heartbeat" },
       runName: "working-agent-heartbeat-run",
       cwd,
+      env: { TRAILSTEP_AGENT_HEARTBEAT_INTERVAL_MS: "10" },
       trailstepConfig: parseTrailStepConfig({
         version: 1,
         customProviders: { worker: { binary: "worker-agent" } },

@@ -32,6 +32,8 @@ export interface RunContinuationOptions {
   readonly projectCwd?: string;
   readonly cwd: string;
   readonly trailstepConfig?: TrailStepConfig;
+  /** Environment used for agent spawn resolution and interactive spawn inheritance. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   /**
    * Working-agent process runner typed through the run-context contract seam:
    * the continuation passes it down to dispatch, never calls it itself.

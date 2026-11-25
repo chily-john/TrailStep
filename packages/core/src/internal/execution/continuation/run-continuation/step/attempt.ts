@@ -191,6 +191,7 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
                 projectCwd: options.projectCwd ?? options.cwd,
                 cwd: stepCwd,
                 trailstepConfig,
+                env: options.env,
                 workingAgentProcessRunner: options.workingAgentProcessRunner,
                 providerWorkingRunner: options.providerWorkingRunner,
                 processRunner: options.processRunner,

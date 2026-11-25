@@ -34,6 +34,8 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
   readonly role: WorkflowAgentRole;
   readonly cwd: string;
   readonly runner?: WorkingAgentProcessRunner;
+  /** Environment consulted for Windows PATH resolution. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly target: TrailStepAgentTarget;
   /** 1-based position of this target in the fallback chain (A2b). Defaults to 1 for direct/legacy calls. */
   readonly targetOrdinal?: number;
@@ -145,6 +147,7 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
       const executable = await resolveCliCommandForSpawn({
         command: agentConfig.binary,
         args,
+        env: options.env,
       });
       const spawnPromise = (options.runner ?? spawnWorkingAgentProcess)({
         command: executable.command,

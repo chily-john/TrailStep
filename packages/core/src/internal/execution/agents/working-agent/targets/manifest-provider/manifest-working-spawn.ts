@@ -44,6 +44,8 @@ export async function spawnFormatWithTransientRetry(options: {
   readonly cwd: string;
   readonly files: WorkingAgentFiles;
   readonly runner?: WorkingAgentProcessRunner;
+  /** Environment consulted for Windows PATH resolution. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
   readonly attempt: number;
@@ -130,6 +132,7 @@ export async function spawnFormatWithTransientRetry(options: {
           outputFile: options.files.outputFile,
           stdio: options.captureStdout ? "pipe" : "inherit",
           runner: options.runner,
+          env: options.env,
           signal: options.signal,
           timeoutMs: options.timeoutMs,
           ...(options.progress === undefined ? {} : { progress: options.progress }),
@@ -249,6 +252,8 @@ export async function spawnManifestPhase(options: {
   readonly outputFile: string;
   readonly stdio: "pipe" | "inherit";
   readonly runner?: WorkingAgentProcessRunner;
+  /** Environment consulted for Windows PATH resolution. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
   readonly progress?: AgentProgressTracker;
@@ -259,6 +264,7 @@ export async function spawnManifestPhase(options: {
   const executable = await resolveCliCommandForSpawn({
     command: options.command,
     args: options.args,
+    env: options.env,
   });
   // Link caller cancellation and the per-phase timeout into one signal so a
   // timed-out phase actually terminates the child process tree (the spawn

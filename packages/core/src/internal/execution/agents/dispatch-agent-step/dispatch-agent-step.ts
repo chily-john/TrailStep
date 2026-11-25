@@ -46,6 +46,8 @@ export async function dispatchAgentStep(options: {
   readonly projectCwd: string;
   readonly cwd: string;
   readonly trailstepConfig: TrailStepConfig | undefined;
+  /** Environment used for agent spawn resolution and interactive spawn inheritance. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly workingAgentProcessRunner: WorkingAgentProcessRunner | undefined;
   readonly providerWorkingRunner: ProviderWorkingRunner | undefined;
   readonly processRunner: InteractiveProcessRunner | undefined;
@@ -118,6 +120,7 @@ export async function dispatchAgentStep(options: {
       runDir: options.runDir,
       cwd: options.cwd,
       runner: options.processRunner,
+      env: options.env,
       outputSchema,
       outputMode: options.interactiveOutputMode,
       artifactPaths,
@@ -147,6 +150,7 @@ export async function dispatchAgentStep(options: {
     workflowId: options.workflowId,
     stepId: config.id,
     describe: () => `Agent step ${config.id}`,
+    env: options.env,
     tracker: progress,
     // Only the working path spawns a child process, so a stall is only
     // meaningful (and only wired to real output) for that mode.
@@ -171,6 +175,7 @@ export async function dispatchAgentStep(options: {
         cwd: options.cwd,
         runner: options.workingAgentProcessRunner,
         providerWorkingRunner: options.providerWorkingRunner,
+        env: options.env,
         onTargetAttempt: async (target) => {
           await options.emit(
             createEvent({

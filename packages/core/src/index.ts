@@ -5,6 +5,13 @@
  * their owners live under `internal/`, and `api/<owner>.ts` is the seam.
  */
 
+// Public entry points that default the optional `env` seam at this boundary.
+export {
+  launchInteractiveAgentTarget,
+  resolveCliCommandForSpawn,
+  runWorkflow,
+  startAgentHeartbeat,
+} from "./ambient-env.js";
 export type {
   AbsoluteDoneNode,
   AbsoluteFailNode,
@@ -309,15 +316,12 @@ export {
   isRetryableStepFailure,
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,
-  launchInteractiveAgentTarget,
   notify,
   readCancellationMarker,
   resolveAgentExecutionConfig,
   resolveExecutionPolicy,
-  runWorkflow,
   selectLatestUnresolvedFailure,
   shouldRetryStepFailure,
-  startAgentHeartbeat,
   state,
   subPrompt,
   TRANSIENT_FAILURE_CODES,
@@ -371,7 +375,6 @@ export {
   parseTrailStepConfig,
   parseTrailStepProviderManifest,
   resolveAgentTargets,
-  resolveCliCommandForSpawn,
   resolveSpawnRetryPolicy,
   serializeOrdered,
   spawnRetryDelayMs,

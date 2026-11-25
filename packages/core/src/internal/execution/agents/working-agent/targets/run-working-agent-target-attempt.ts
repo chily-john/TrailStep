@@ -30,6 +30,8 @@ export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(
   readonly cwd: string;
   readonly runner?: WorkingAgentProcessRunner;
   readonly providerWorkingRunner?: ProviderWorkingRunner;
+  /** Environment consulted for Windows PATH resolution. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly stepIndex: number;
   readonly target: TrailStepAgentTarget;
   /** 1-based position of this target in the fallback chain (A2b). */
@@ -64,6 +66,7 @@ export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(
       role: options.role,
       cwd: options.cwd,
       runner: options.runner,
+      env: options.env,
       target: options.target,
       targetOrdinal: options.targetOrdinal,
       workSpawnTry: options.workSpawnTry,
@@ -91,6 +94,7 @@ export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(
     role: options.role,
     cwd: options.cwd,
     runner: options.runner,
+    env: options.env,
     target: options.target,
     targetOrdinal: options.targetOrdinal,
     workSpawnTry: options.workSpawnTry,

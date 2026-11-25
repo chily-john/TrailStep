@@ -26,6 +26,7 @@ export function createRunContext(options: {
   readonly projectCwd?: string;
   readonly cwd?: string;
   readonly executionCwd?: string;
+  readonly env?: RunContext["env"];
   readonly trailstepConfig?: RunContext["trailstepConfig"];
   readonly workingAgentProcessRunner?: RunContextWorkingAgentProcessRunner;
   readonly providerWorkingRunner?: RunContextProviderWorkingRunner;
@@ -51,6 +52,7 @@ export function createRunContext(options: {
     projectCwd: options.projectCwd,
     cwd: options.cwd,
     executionCwd: options.executionCwd ?? options.cwd,
+    env: options.env,
     trailstepConfig: options.trailstepConfig,
     workingAgentProcessRunner: options.workingAgentProcessRunner,
     providerWorkingRunner: options.providerWorkingRunner,

@@ -105,6 +105,8 @@ export interface RunContext {
   readonly cwd?: string;
   /** Alias for `cwd`, exposed to make execution-vs-project cwd intent explicit. */
   readonly executionCwd?: string;
+  /** Environment used for agent spawn resolution and interactive spawn inheritance. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly trailstepConfig?: TrailStepConfig;
   readonly workingAgentProcessRunner?: RunContextWorkingAgentProcessRunner;
   readonly providerWorkingRunner?: RunContextProviderWorkingRunner;

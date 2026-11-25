@@ -41,6 +41,8 @@ export async function runManifestWorkingProvider<TOutput extends PlainObject>(op
   readonly role: WorkflowAgentRole;
   readonly cwd: string;
   readonly runner?: WorkingAgentProcessRunner;
+  /** Environment consulted for Windows PATH resolution. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly target: TrailStepAgentTarget;
   /** 1-based position of this target in the fallback chain (A2b). Defaults to 1 for direct/legacy calls. */
   readonly targetOrdinal?: number;
@@ -211,6 +213,7 @@ export async function runManifestWorkingProvider<TOutput extends PlainObject>(op
       outputFile: options.files.outputFile,
       stdio: captureStdout ? "pipe" : "inherit",
       runner: options.runner,
+      env: options.env,
       signal: options.signal,
       timeoutMs: options.timeoutMs,
       ...(options.progress === undefined ? {} : { progress: options.progress }),

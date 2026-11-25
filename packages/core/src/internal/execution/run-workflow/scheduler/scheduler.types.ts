@@ -39,6 +39,8 @@ export interface RunRootContinuationArraySchedulerOptions {
   readonly projectCwd?: string;
   readonly cwd: string;
   readonly trailstepConfig?: TrailStepConfig;
+  /** Environment used for agent spawn resolution and interactive spawn inheritance. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly workingAgentProcessRunner?: RunContextWorkingAgentProcessRunner;
   readonly providerWorkingRunner?: ProviderWorkingRunner;
   readonly processRunner?: InteractiveProcessRunner;

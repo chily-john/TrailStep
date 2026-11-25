@@ -71,6 +71,11 @@ interface RunWorkflowBaseOptions<TInput extends PlainObject, TOutput extends Pla
   readonly cwd?: string;
   readonly runsRoot?: string;
   readonly eventSink?: (event: Event) => void | Promise<void>;
+  /**
+   * Environment used for agent spawn command resolution and interactive spawn
+   * inheritance. Defaults to the ambient environment at the package boundary.
+   */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly processRunner?: InteractiveProcessRunner;
   readonly trailstepConfig?: TrailStepConfigInput;
   readonly workingAgentProcessRunner?: WorkingAgentProcessRunner;

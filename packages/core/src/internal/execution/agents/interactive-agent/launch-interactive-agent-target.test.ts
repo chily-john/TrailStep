@@ -16,6 +16,7 @@ describe("launchInteractiveAgentTarget", () => {
       cwd,
       prompt: "Managed session prompt",
       promptFile,
+      env: { TRAILSTEP_TEST_ENV: "launch" },
       config: {
         version: 1,
         customProviders: {},
@@ -69,6 +70,7 @@ describe("launchInteractiveAgentTarget", () => {
         cwd,
         shell: false,
         stdio: "inherit",
+        env: expect.objectContaining({ TRAILSTEP_TEST_ENV: "launch" }),
       }),
     ]);
     await expect(readFile(promptFile, "utf8")).resolves.toBe("Managed session prompt");

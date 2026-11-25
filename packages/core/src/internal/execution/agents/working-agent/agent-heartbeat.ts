@@ -7,8 +7,10 @@ import { createEvent } from "../../../run-store/events/events.js";
 
 const DEFAULT_AGENT_HEARTBEAT_INTERVAL_MS = 60_000;
 
-function resolveAgentHeartbeatIntervalMs(): number | undefined {
-  const raw = process.env.TRAILSTEP_AGENT_HEARTBEAT_INTERVAL_MS;
+type ProcessEnvironment = Readonly<Record<string, string | undefined>>;
+
+function resolveAgentHeartbeatIntervalMs(env: ProcessEnvironment | undefined): number | undefined {
+  const raw = env?.TRAILSTEP_AGENT_HEARTBEAT_INTERVAL_MS;
   if (raw === undefined) {
     return undefined;
   }
@@ -30,6 +32,11 @@ export interface StartAgentHeartbeatOptions {
   readonly stepId?: string;
   readonly describe: () => string;
   readonly intervalMs?: number;
+  /**
+   * Environment consulted for `TRAILSTEP_AGENT_HEARTBEAT_INTERVAL_MS`.
+   * Defaults to the ambient environment at the package boundary.
+   */
+  readonly env?: ProcessEnvironment;
   /** Optional live probe. When omitted the heartbeat reports elapsed time only. */
   readonly tracker?: AgentProgressTracker;
   /** Opt-in. When set, a stalled attempt emits one `agent.stalled` event. */
@@ -52,7 +59,9 @@ export interface StartAgentHeartbeatOptions {
  */
 export function startAgentHeartbeat(options: StartAgentHeartbeatOptions): AgentHeartbeat {
   const intervalMs =
-    options.intervalMs ?? resolveAgentHeartbeatIntervalMs() ?? DEFAULT_AGENT_HEARTBEAT_INTERVAL_MS;
+    options.intervalMs ??
+    resolveAgentHeartbeatIntervalMs(options.env) ??
+    DEFAULT_AGENT_HEARTBEAT_INTERVAL_MS;
 
   if (intervalMs <= 0) {
     return { stop: () => undefined };

@@ -43,6 +43,7 @@ export interface RunHandoffOptions<TInput extends PlainObject, TOutput extends P
   readonly projectCwd: string;
   readonly cwd: string;
   readonly trailstepConfig: TrailStepConfig | undefined;
+  readonly env: Readonly<Record<string, string | undefined>> | undefined;
   readonly workingAgentProcessRunner: RunContextWorkingAgentProcessRunner | undefined;
   readonly providerWorkingRunner: RunContextProviderWorkingRunner | undefined;
   readonly processRunner: InteractiveProcessRunner | undefined;
@@ -85,6 +86,7 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
       projectCwd: options.projectCwd,
       cwd: options.cwd,
       trailstepConfig: options.trailstepConfig,
+      env: options.env,
       workingAgentProcessRunner: options.workingAgentProcessRunner,
       providerWorkingRunner: options.providerWorkingRunner,
       processRunner: options.processRunner,
@@ -133,6 +135,7 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
     projectCwd: options.projectCwd,
     cwd: options.cwd,
     trailstepConfig: options.trailstepConfig,
+    env: options.env,
     workingAgentProcessRunner: options.workingAgentProcessRunner,
     providerWorkingRunner: options.providerWorkingRunner,
     processRunner: options.processRunner,

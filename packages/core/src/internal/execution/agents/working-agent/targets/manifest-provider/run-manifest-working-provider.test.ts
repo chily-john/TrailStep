@@ -15,16 +15,10 @@ import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-fil
 import { runManifestWorkingProvider } from "./run-manifest-working-provider.js";
 
 const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
-const originalPath = process.env.PATH;
 
 afterEach(() => {
   if (originalPlatform !== undefined) {
     Object.defineProperty(process, "platform", originalPlatform);
-  }
-  if (originalPath === undefined) {
-    delete process.env.PATH;
-  } else {
-    process.env.PATH = originalPath;
   }
 });
 
@@ -83,7 +77,6 @@ describe("runManifestWorkingProvider Windows shim resolution", () => {
     await mkdir(binDir, { recursive: true });
     await writeNpmShim(binDir);
     stubWindowsPlatform();
-    process.env.PATH = binDir;
 
     const stepDir = join(dir, "steps", "0001-review");
     await mkdir(stepDir, { recursive: true });
@@ -131,6 +124,7 @@ describe("runManifestWorkingProvider Windows shim resolution", () => {
       },
       role: { size: "medium" },
       cwd: dir,
+      env: { PATH: binDir },
       target: { provider: "pi" },
       files: {
         stepDir,

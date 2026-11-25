@@ -217,6 +217,7 @@ export async function runBranch(
       projectCwd: options.projectCwd,
       cwd: options.cwd,
       trailstepConfig: options.trailstepConfig,
+      env: options.env,
       workingAgentProcessRunner: options.workingAgentProcessRunner,
       providerWorkingRunner: options.providerWorkingRunner,
       processRunner: options.processRunner,

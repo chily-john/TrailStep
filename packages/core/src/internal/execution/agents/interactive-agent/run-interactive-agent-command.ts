@@ -44,6 +44,8 @@ export async function runInteractiveAgentCommand(options: {
   readonly outputMode: "session-file" | "json";
   readonly runner?: InteractiveProcessRunner;
   readonly signal?: AbortSignal;
+  /** Environment inherited by the interactive provider process. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   /** Receives failures that would otherwise be discarded by the abort path. */
   readonly onUnexpectedError?: (error: unknown) => void;
 }): Promise<{ readonly exitCode: number; readonly output: PlainObject }> {
@@ -79,6 +81,7 @@ async function runInteractiveAgentTarget(options: {
   readonly runner?: InteractiveProcessRunner;
   readonly target: TrailStepAgentTarget;
   readonly signal?: AbortSignal;
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly onUnexpectedError?: (error: unknown) => void;
 }): Promise<{ readonly exitCode: number; readonly output: PlainObject }> {
   const files = options.artifactPaths;
@@ -96,7 +99,7 @@ async function runInteractiveAgentTarget(options: {
     outputSchema: options.outputSchema,
     outputMode: options.outputMode,
   });
-  const env = { ...definedProcessEnv(), TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile };
+  const env = { ...definedEnv(options.env), TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile };
   const executionCwd = options.cwd ?? files.stepDir;
 
   const abortController = new AbortController();
@@ -225,11 +228,11 @@ async function runInteractiveAgentTarget(options: {
   });
 }
 
-function definedProcessEnv(): Record<string, string> {
+function definedEnv(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
+    Object.entries(env ?? {}).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
 }
 

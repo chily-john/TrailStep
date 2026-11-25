@@ -37,7 +37,7 @@ export async function resolveCliCommandForSpawn(
     return request;
   }
 
-  const commandPath = await findWindowsCommandPath(request.command, request.env ?? process.env);
+  const commandPath = await findWindowsCommandPath(request.command, request.env ?? {});
   if (!commandPath) {
     return request;
   }

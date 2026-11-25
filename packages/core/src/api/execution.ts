@@ -24,7 +24,10 @@ export {
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,
 } from "../internal/execution/agents/working-agent/failures/failures.js";
-export type { AgentHeartbeat } from "../internal/execution/agents/working-agent/working-agent.js";
+export type {
+  AgentHeartbeat,
+  StartAgentHeartbeatOptions,
+} from "../internal/execution/agents/working-agent/working-agent.js";
 export { startAgentHeartbeat } from "../internal/execution/agents/working-agent/working-agent.js";
 export type {
   DeepReadonly,

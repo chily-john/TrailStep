@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { AgentAdapter, AgentAdapterRequest } from "./contracts/agents/agents.types.js";
 import * as core from "./index.js";
@@ -15,9 +16,12 @@ import {
   isAbsoluteFailNode,
   isWorkflowInvocationNode,
   jsonSchema,
+  launchInteractiveAgentTarget,
   notify,
+  resolveCliCommandForSpawn,
   runWorkflow,
   selectLatestUnresolvedFailure,
+  startAgentHeartbeat,
   step,
   subPrompt,
   workflow,
@@ -170,6 +174,87 @@ describe("@trailstep/core public API", () => {
       expect(contents).not.toMatch(/\.\.\/runtime\//);
       expect(contents).not.toMatch(/\.\.\/agent-execution\//);
       expect(contents).not.toMatch(/\.\.\/engine\//);
+    }
+  });
+});
+
+describe("@trailstep/core ambient environment boundary", () => {
+  it("defaults the heartbeat env seam to the ambient environment", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("TRAILSTEP_AGENT_HEARTBEAT_INTERVAL_MS", "7");
+    try {
+      const emit = vi.fn(async () => undefined);
+      const heartbeat = startAgentHeartbeat({
+        emit,
+        runId: "run-boundary",
+        workflowId: "workflow-boundary",
+        stepId: "review",
+        describe: () => "Agent review",
+      });
+
+      await vi.advanceTimersByTimeAsync(7);
+
+      expect(emit).toHaveBeenCalledTimes(1);
+      heartbeat.stop();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("defaults the interactive launch env seam to the ambient environment", async () => {
+    vi.stubEnv("TRAILSTEP_BOUNDARY_MARKER", "inherited");
+    let receivedEnv: Readonly<Record<string, string | undefined>> | undefined;
+    try {
+      const result = await launchInteractiveAgentTarget({
+        cwd: ".",
+        prompt: "boundary prompt",
+        promptFile: path.join(tmpdir(), "trailstep-boundary-prompt.md"),
+        config: {
+          version: 1,
+          customProviders: {
+            local: { binary: "local-agent", interactiveArgs: ["{{prompt}}"] },
+          },
+          agents: {},
+        },
+        target: { provider: "local" },
+        runner: async (request) => {
+          receivedEnv = request.env;
+          return { exitCode: 0 };
+        },
+      });
+
+      expect(result.exitCode).toBe(0);
+      expect(receivedEnv?.TRAILSTEP_BOUNDARY_MARKER).toBe("inherited");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("defaults the spawn resolver env seam to the ambient PATH on Windows", async () => {
+    const projectDir = await mkdtemp(path.join(tmpdir(), "trailstep-core-boundary-"));
+    const binDir = path.join(projectDir, "bin");
+    const entrypoint = path.join(projectDir, "node_modules/fake/dist/cli.js");
+    await mkdir(binDir, { recursive: true });
+    await mkdir(path.dirname(entrypoint), { recursive: true });
+    await writeFile(entrypoint, "// entrypoint\n", "utf8");
+    await writeFile(
+      path.join(binDir, "fake.cmd"),
+      '"%~dp0\\..\\node_modules\\fake\\dist\\cli.js" %*',
+      "utf8",
+    );
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    vi.stubEnv("PATH", binDir);
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    try {
+      await expect(
+        resolveCliCommandForSpawn({ command: "fake", args: ["--version"] }),
+      ).resolves.toEqual({ command: process.execPath, args: [entrypoint, "--version"] });
+    } finally {
+      vi.unstubAllEnvs();
+      if (platform !== undefined) {
+        Object.defineProperty(process, "platform", platform);
+      }
     }
   });
 });

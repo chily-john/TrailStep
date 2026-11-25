@@ -25,6 +25,7 @@ export interface RunInitializationOptions<TInput extends PlainObject, TOutput ex
   readonly cwd?: string;
   readonly runsRoot?: string;
   readonly eventSink?: (event: Event) => void | Promise<void>;
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly trailstepConfig?: TrailStepConfigInput;
   readonly workingAgentProcessRunner?: RunContextWorkingAgentProcessRunner;
   readonly providerWorkingRunner?: ProviderWorkingRunner;
@@ -134,6 +135,7 @@ export async function initializeRunSession<TInput extends PlainObject, TOutput e
       projectCwd,
       cwd,
       executionCwd: cwd,
+      env: options.env,
       trailstepConfig,
       workingAgentProcessRunner: options.workingAgentProcessRunner,
       providerWorkingRunner: options.providerWorkingRunner,

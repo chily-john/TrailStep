@@ -58,6 +58,8 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
     readonly step: AgentStepRequestConfig<PlainObject, TOutput>;
     readonly cwd: string;
     readonly runner?: WorkingAgentProcessRunner;
+    /** Environment consulted for Windows PATH resolution. */
+    readonly env?: Readonly<Record<string, string | undefined>>;
     readonly target: TrailStepAgentTarget;
     readonly files: WorkingAgentFiles;
     readonly renderedPrompt: string;
@@ -214,6 +216,7 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
       outputFile: files.workFile,
       stdio: captureStdout ? "pipe" : "inherit",
       runner: options.runner,
+      env: options.env,
       signal: options.signal,
       timeoutMs: phase1BudgetMs,
       ...(options.progress === undefined ? {} : { progress: options.progress }),
@@ -362,6 +365,7 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
         cwd: options.cwd,
         files,
         runner: options.runner,
+        env: options.env,
         signal: options.signal,
         timeoutMs: attemptBudgetMs,
         attempt,

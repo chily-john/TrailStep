@@ -190,6 +190,7 @@ export async function runSubPrompt<
             cwd: context.cwd,
             runner: context.workingAgentProcessRunner,
             providerWorkingRunner: context.providerWorkingRunner,
+            env: context.env,
             stepIndex: ordinal,
             files: resolveSubPromptAgentFiles({
               runDir: context.path,

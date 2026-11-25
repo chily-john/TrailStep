@@ -53,6 +53,8 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
   readonly cwd: string;
   readonly runner?: WorkingAgentProcessRunner;
   readonly providerWorkingRunner?: ProviderWorkingRunner;
+  /** Environment consulted for Windows PATH resolution. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   /** Called with the selected target immediately before each target attempt runs. */
   readonly onTargetAttempt?: (target: TrailStepAgentTarget) => void | Promise<void>;
   readonly stepIndex: number;

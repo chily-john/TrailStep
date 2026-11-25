@@ -1,7 +1,7 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { isFailureLikeError } from "../../contracts/failures/failure.js";
+import { isFailureLikeError } from "../../contracts/failures/failures.js";
 import { errorMessage, isNodeError, isPlainObject } from "../../json/json.js";
 import {
   defaultRunsRoot,

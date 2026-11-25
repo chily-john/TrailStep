@@ -14,12 +14,12 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import type { Event } from "../../contracts/events/event.types.js";
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
+import type { Event } from "../../contracts/events/events.types.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import { errorMessage, isNodeError, isPlainObject } from "../../json/json.js";
 import { RUNS_ROOT_STAGING_DIR_NAME, validateRunIdentifier } from "../../runs/run-identifier.js";
 
-export type { Event } from "../../contracts/events/event.types.js";
+export type { Event } from "../../contracts/events/events.types.js";
 export {
   isReservedRunsRootEntry,
   RUNS_ROOT_STAGING_DIR_NAME,

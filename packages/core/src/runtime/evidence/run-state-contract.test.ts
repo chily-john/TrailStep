@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.types.js";
+import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.js";
 import { listPendingWaits } from "../../runs/wait-events.js";
 import { readRunEvents } from "../artifacts/run-storage.js";
 import {

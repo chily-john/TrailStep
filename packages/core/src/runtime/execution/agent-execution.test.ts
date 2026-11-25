@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { TrailStepFailureError } from "../failures/failure.js";
-import {
-  type AgentExecutionConfig,
-  DEFAULT_AGENT_EXECUTION,
-  resolveAgentExecutionConfig,
-} from "./agent-execution.types.js";
+import type { AgentExecutionConfig } from "../../contracts/agents/agents.types.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
+import { DEFAULT_AGENT_EXECUTION, resolveAgentExecutionConfig } from "./agent-execution.js";
 
 describe("resolveAgentExecutionConfig", () => {
   it("applies lean defaults for an empty execution block", () => {

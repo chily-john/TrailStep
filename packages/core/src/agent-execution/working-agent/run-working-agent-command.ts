@@ -7,9 +7,9 @@ import type {
 } from "../../agent-targeting/targeting.types.js";
 import type { AgentStepRequestConfig } from "../../authoring/step/agent-step.types.js";
 import type { ProviderWorkingRunner } from "../../cli-provider-runtime/catalog/provider-adapter.types.js";
-import type { WorkflowAgentRole } from "../../contracts/agents/agent-role.types.js";
-import type { DispatchProvenanceContext } from "../../contracts/dispatch-provenance/dispatch-provenance.types.js";
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
+import type { WorkflowAgentRole } from "../../contracts/agents/agents.types.js";
+import type { DispatchProvenanceContext } from "../../contracts/dispatch-provenance/dispatch-provenance.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { PlainObject } from "../../json/json.js";
 import { dispatchProvenanceFields } from "../../runtime/dispatch-provenance/dispatch-provenance.js";
 import { createSpawnFailureScope } from "../../runtime/dispatch-provenance/spawn-failure-correlation.js";

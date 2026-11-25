@@ -1,4 +1,4 @@
-import type { AgentPrompt } from "../../contracts/agents/agent-adapter.types.js";
+import type { AgentPrompt } from "../../contracts/agents/agents.types.js";
 import type { PlainObject } from "../../json/json.js";
 import { runSubPrompt } from "../../runtime/sub-prompts/run-sub-prompt.js";
 import type {

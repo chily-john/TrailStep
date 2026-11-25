@@ -1,5 +1,5 @@
 import { normalizeShape } from "../../../authoring/shape/json-schema.js";
-import type { Schema, ShapeInput } from "../../../contracts/shapes/shape.types.js";
+import type { Schema, ShapeInput } from "../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../json/json.js";
 import { DEFAULT_INTERACTIVE_OUTPUT_SHAPE } from "../../interactive-session/default-interactive-output-shape.js";
 

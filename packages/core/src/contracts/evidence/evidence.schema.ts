@@ -1,4 +1,6 @@
+import type { JsonSchemaDiagnostic } from "../../json/json.js";
 import { compileSchema, isPlainObject } from "../../json/json.js";
+import { TrailStepFailureError, validationFailure } from "../failures/failures.js";
 import type {
   EvidenceAvailability,
   EvidenceDiagnostic,
@@ -14,6 +16,24 @@ import {
   RUN_EVIDENCE_KIND,
   RUN_EVIDENCE_SCHEMA_VERSION,
 } from "./evidence.types.js";
+
+/**
+ * Builds the typed failure the evidence schemas' `assert` throws.
+ *
+ * Injected into the rank-0 primitive so the evidence family keeps the
+ * `TrailStepFailureError` shape it had before it moved off the authoring
+ * wrapper: `validation_failed` with the diagnostics in `details`.
+ */
+export function evidenceAssertError(
+  message: string,
+  diagnostics: readonly JsonSchemaDiagnostic[],
+): Error {
+  return new TrailStepFailureError(validationFailure(message, { diagnostics }));
+}
+
+/** Compiles an evidence schema with the family's typed `assert` failure. */
+export const compile = <T extends Record<string, unknown>>(schema: Record<string, unknown>) =>
+  compileSchema<T>(schema, evidenceAssertError);
 
 /**
  * Versioned JSON-schema validation for {@link RunEvidence} V1.
@@ -167,7 +187,7 @@ const availabilitySchema = {
   ],
 };
 
-export const runEvidenceSchema = compileSchema<RunEvidence>({
+export const runEvidenceSchema = compile<RunEvidence>({
   type: "object",
   additionalProperties: true,
   properties: {

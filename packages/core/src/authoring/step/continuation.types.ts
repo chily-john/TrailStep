@@ -1,10 +1,7 @@
-import type {
-  AgentAdapterSelection,
-  AgentPrompt,
-} from "../../contracts/agents/agent-adapter.types.js";
-import type { Failure } from "../../contracts/failures/failure.js";
+import type { AgentAdapterSelection, AgentPrompt } from "../../contracts/agents/agents.types.js";
+import type { Failure } from "../../contracts/failures/failures.js";
 import type { RunContextState } from "../../contracts/run-context/run-context.types.js";
-import type { ShapeInput } from "../../contracts/shapes/shape.types.js";
+import type { ShapeInput } from "../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../json/json.js";
 import type { RetryPolicyInput } from "../../runtime/retry/retry-policy.js";
 import type { TimeoutPolicyInput } from "../../runtime/timeout/timeout-policy.js";

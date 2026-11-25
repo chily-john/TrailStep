@@ -7,9 +7,9 @@ import type {
   TrailStepConfig,
 } from "../../agent-targeting/targeting.types.js";
 import { resolveCliCommandForSpawn } from "../../cli-provider-runtime/process/resolve-cli-command.js";
-import type { WorkflowAgentRole } from "../../contracts/agents/agent-role.types.js";
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
-import type { Schema } from "../../contracts/shapes/shape.types.js";
+import type { WorkflowAgentRole } from "../../contracts/agents/agents.types.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
+import type { Schema } from "../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../json/json.js";
 import { errorMessage } from "../../json/json.js";
 import type { StepArtifactPaths } from "../../runtime/artifacts/step-artifacts.js";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { Event } from "../../contracts/events/event.types.js";
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
+import type { Event } from "../../contracts/events/events.types.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import {
   createDispatchProvenance,
   dispatchProvenanceFields,

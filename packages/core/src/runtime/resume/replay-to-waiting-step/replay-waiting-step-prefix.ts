@@ -1,6 +1,6 @@
 import type { StepNode, WaitPhase } from "../../../authoring/step/continuation.types.js";
 import { getStepPhases } from "../../../authoring/step/step-node.js";
-import type { Failure } from "../../../contracts/failures/failure.js";
+import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { isPlainObject } from "../../../json/json.js";
 import type { Event } from "../../../runtime/run-workflow/run-workflow.types.js";

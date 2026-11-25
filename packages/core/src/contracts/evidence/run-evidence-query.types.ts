@@ -1,4 +1,4 @@
-import type { Event } from "../events/event.types.js";
+import type { Event } from "../events/events.types.js";
 import type {
   EvidenceCoverage,
   EvidenceDiagnostic,

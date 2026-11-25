@@ -2,8 +2,7 @@ import type { Dirent } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import type { Event } from "../../contracts/events/event.types.js";
-import { isSafeEvidenceArtifactPath } from "../../contracts/evidence/evidence.schema.js";
+import type { Event } from "../../contracts/events/events.types.js";
 import type {
   EvidenceCoverage,
   EvidenceDiagnostic,
@@ -14,11 +13,7 @@ import type {
   EvidenceStorageLocation,
   RunEvidence,
   RunEvidenceRunRef,
-} from "../../contracts/evidence/evidence.types.js";
-import {
-  RUN_EVIDENCE_KIND,
-  RUN_EVIDENCE_SCHEMA_VERSION,
-} from "../../contracts/evidence/evidence.types.js";
+} from "../../contracts/evidence/evidence.js";
 import {
   DEFAULT_EVIDENCE_QUERY_LIMITS,
   type EvidenceArchiveReader,
@@ -28,15 +23,18 @@ import {
   type EvidenceQueryContext,
   type EvidenceQueryLimits,
   type InspectRunEvidenceOptions,
+  isSafeEvidenceArtifactPath,
   type ListRunEvidenceOptions,
   type ResolvedEvidenceSourceLink,
   type ResolveSourceLinkOptions,
   type RetrieveEvidenceOptions,
   type RetrieveEvidenceResult,
+  RUN_EVIDENCE_KIND,
   RUN_EVIDENCE_QUERY_PROJECTOR_REVISION,
+  RUN_EVIDENCE_SCHEMA_VERSION,
   type RunEvidenceInspection,
   type RunEvidenceListResult,
-} from "../../contracts/evidence/run-evidence-query.types.js";
+} from "../../contracts/evidence/evidence.js";
 import { isNodeError, isPlainObject } from "../../json/json.js";
 import { listPendingWaits, readWaitAnswerFile, waitEventBranchId } from "../../runs/wait-events.js";
 import { defaultRunsRoot, isReservedRunsRootEntry } from "../artifacts/run-storage.js";

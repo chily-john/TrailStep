@@ -1,4 +1,4 @@
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { RawTrailStepAgentMappings, RawTrailStepAgentTarget } from "./parse-agent-targets.js";
 import type { RawTrailStepWorkflowConfig } from "./parse-workflow-agent-mappings.js";
 

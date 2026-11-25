@@ -3,8 +3,8 @@ import {
   type DispatchProvenance,
   type DispatchProvenanceContext,
   type DispatchProvenanceLayer,
-} from "../../contracts/dispatch-provenance/dispatch-provenance.types.js";
-import type { Event } from "../../contracts/events/event.types.js";
+} from "../../contracts/dispatch-provenance/dispatch-provenance.js";
+import type { Event } from "../../contracts/events/events.types.js";
 import { isPlainObject } from "../../json/json.js";
 
 /**

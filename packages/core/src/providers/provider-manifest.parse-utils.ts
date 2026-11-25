@@ -1,4 +1,4 @@
-import type { WorkflowAgentThinking } from "../contracts/agents/agent-role.types.js";
+import type { WorkflowAgentThinking } from "../contracts/agents/agents.types.js";
 import { isRecord } from "../json/json.js";
 
 export const THINKING_LEVELS = new Set<WorkflowAgentThinking>([

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import { resolveExecutionPolicy } from "./execution-policy.js";
 
 const LEAN_ROLE = {

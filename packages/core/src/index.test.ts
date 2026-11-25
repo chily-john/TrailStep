@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { AgentAdapter, AgentAdapterRequest } from "./contracts/agents/agent-adapter.types.js";
+import type { AgentAdapter, AgentAdapterRequest } from "./contracts/agents/agents.types.js";
 import * as core from "./index.js";
 import {
   absoluteDone,

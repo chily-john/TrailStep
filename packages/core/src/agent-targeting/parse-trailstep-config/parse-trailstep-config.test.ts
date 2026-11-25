@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import { parseTrailStepConfig } from "./parse-trailstep-config.js";
 
 describe("parseTrailStepConfig", () => {

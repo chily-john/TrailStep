@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { resolveAgentExecutionConfig } from "../contracts/agents/agent-execution.types.js";
-import { TrailStepFailureError } from "../contracts/failures/failure.js";
+import { TrailStepFailureError } from "../contracts/failures/failures.js";
+import { resolveAgentExecutionConfig } from "../runtime/execution/agent-execution.js";
 import {
   buildProviderHygieneArgs,
   parseTrailStepProviderManifest,

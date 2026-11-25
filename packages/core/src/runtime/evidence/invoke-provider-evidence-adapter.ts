@@ -1,14 +1,14 @@
-import {
-  parseProviderUsageEvidence,
-  parseProviderUsageEvidenceRequest,
-} from "../../contracts/evidence/provider-evidence-adapter.schema.js";
 import type {
   ProviderEvidenceDiagnostic,
   ProviderEvidenceInvocationResult,
   ProviderEvidenceRegistry,
   ProviderEvidenceRegistryEntry,
   ProviderUsageEvidenceRequestV1,
-} from "../../contracts/evidence/provider-evidence-adapter.types.js";
+} from "../../contracts/evidence/evidence.js";
+import {
+  parseProviderUsageEvidence,
+  parseProviderUsageEvidenceRequest,
+} from "../../contracts/evidence/evidence.js";
 
 /**
  * Core invocation helper for the provider-neutral evidence bridge.

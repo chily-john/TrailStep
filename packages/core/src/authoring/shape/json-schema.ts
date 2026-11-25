@@ -1,7 +1,7 @@
 import type { JSONSchemaType } from "ajv/dist/ajv.js";
 
-import { TrailStepFailureError, validationFailure } from "../../contracts/failures/failure.js";
-import type { Schema, ShapeInput, ShapeObject } from "../../contracts/shapes/shape.types.js";
+import { TrailStepFailureError, validationFailure } from "../../contracts/failures/failures.js";
+import type { Schema, ShapeInput, ShapeObject } from "../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../json/json.js";
 import { compileSchema, isPlainObject } from "../../json/json.js";
 

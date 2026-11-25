@@ -1,4 +1,4 @@
-import type { Failure } from "../../contracts/failures/failure.js";
+import type { Failure } from "../../contracts/failures/failures.js";
 
 import { isFailureLikeError } from "./failure-like.js";
 

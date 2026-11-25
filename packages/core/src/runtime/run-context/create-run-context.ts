@@ -1,5 +1,5 @@
 import type { TrailStepConfig } from "../../agent-targeting/targeting.types.js";
-import type { WorkflowAgentRole } from "../../contracts/agents/agent-role.types.js";
+import type { WorkflowAgentRole } from "../../contracts/agents/agents.types.js";
 import type {
   RunContext,
   RunContextEvent,

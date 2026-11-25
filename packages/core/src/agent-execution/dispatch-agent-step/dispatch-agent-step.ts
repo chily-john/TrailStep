@@ -6,11 +6,10 @@ import type {
   ContinuationStepConfig,
   PromptTemplateSource,
 } from "../../authoring/step/continuation.types.js";
-import type { AgentPrompt } from "../../contracts/agents/agent-adapter.types.js";
-import type { WorkflowAgentRole } from "../../contracts/agents/agent-role.types.js";
-import type { DispatchProvenanceContext } from "../../contracts/dispatch-provenance/dispatch-provenance.types.js";
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
-import type { Schema } from "../../contracts/shapes/shape.types.js";
+import type { AgentPrompt, WorkflowAgentRole } from "../../contracts/agents/agents.types.js";
+import type { DispatchProvenanceContext } from "../../contracts/dispatch-provenance/dispatch-provenance.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
+import type { Schema } from "../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../json/json.js";
 import { TRAILSTEP_DIR_NAME } from "../../runtime/artifacts/run-storage.js";
 import { resolveStepArtifactPaths } from "../../runtime/artifacts/step-artifacts.js";

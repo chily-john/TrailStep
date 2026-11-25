@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { Event } from "../../contracts/events/event.types.js";
-import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.types.js";
+import type { Event } from "../../contracts/events/events.types.js";
+import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.js";
 import type { RunLock } from "../run-lock/run-lock.js";
 import { initializeRun } from "../run-workflow/initialize-run.js";
 import {

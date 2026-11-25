@@ -1,5 +1,5 @@
 import type { TrailStepAgentTarget } from "../../../agent-targeting/targeting.types.js";
-import { TrailStepFailureError } from "../../../contracts/failures/failure.js";
+import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 
 export interface WorkingAgentAttemptFailure {
   readonly target: string;

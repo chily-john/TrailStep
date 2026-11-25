@@ -1,11 +1,11 @@
 import { join } from "node:path";
 
-import type { Event } from "../../contracts/events/event.types.js";
+import type { Event } from "../../contracts/events/events.types.js";
 import type {
   EvidenceDiagnostic,
   EvidenceExecutionState,
-} from "../../contracts/evidence/evidence.types.js";
-import { DEFAULT_EVIDENCE_QUERY_LIMITS } from "../../contracts/evidence/run-evidence-query.types.js";
+} from "../../contracts/evidence/evidence.js";
+import { DEFAULT_EVIDENCE_QUERY_LIMITS } from "../../contracts/evidence/evidence.js";
 import { isPlainObject } from "../../json/json.js";
 import { listPendingWaits } from "../../runs/wait-events.js";
 import {

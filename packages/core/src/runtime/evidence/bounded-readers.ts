@@ -2,11 +2,8 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 
-import type { Event } from "../../contracts/events/event.types.js";
-import type {
-  EvidenceCoverage,
-  EvidenceDiagnostic,
-} from "../../contracts/evidence/evidence.types.js";
+import type { Event } from "../../contracts/events/events.types.js";
+import type { EvidenceCoverage, EvidenceDiagnostic } from "../../contracts/evidence/evidence.js";
 import { isNodeError } from "../../json/json.js";
 
 /**

@@ -11,7 +11,7 @@ import {
   isStepNode,
   isWorkflowInvocationNode,
 } from "../../../authoring/step/step-node.js";
-import type { WorkflowAgentRole } from "../../../contracts/agents/agent-role.types.js";
+import type { WorkflowAgentRole } from "../../../contracts/agents/agents.types.js";
 import type { PlainObject } from "../../../json/json.js";
 import {
   cancellationPayload,

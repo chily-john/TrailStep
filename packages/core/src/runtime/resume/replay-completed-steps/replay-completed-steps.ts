@@ -5,7 +5,7 @@ import {
   hasPromptPhase,
   isStepNode,
 } from "../../../authoring/step/step-node.js";
-import { type Failure, TrailStepFailureError } from "../../../contracts/failures/failure.js";
+import { type Failure, TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { readPlainPayload } from "../../../runtime/events/read-plain-payload.js";
 import type {

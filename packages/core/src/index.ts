@@ -156,37 +156,24 @@ export type {
   AgentAdapterObject,
   AgentAdapterRequest,
   AgentAdapterSelection,
+  AgentExecutionConfig,
   AgentMessage,
+  AgentModelTarget,
   AgentPrompt,
   AgentTool,
-} from "./contracts/agents/agent-adapter.types.js";
-export type {
-  AgentExecutionConfig,
   ResolvedAgentExecutionConfig,
-} from "./contracts/agents/agent-execution.types.js";
-export {
-  DEFAULT_AGENT_EXECUTION,
-  resolveAgentExecutionConfig,
-} from "./contracts/agents/agent-execution.types.js";
-export type {
-  AgentModelTarget,
   WorkflowAgentRole,
   WorkflowAgentSize,
   WorkflowAgentThinking,
-} from "./contracts/agents/agent-role.types.js";
+} from "./contracts/agents/agents.types.js";
 export type {
   DispatchProvenance,
   DispatchProvenanceContext,
   DispatchProvenanceLayer,
-} from "./contracts/dispatch-provenance/dispatch-provenance.types.js";
-export { DISPATCH_PROVENANCE_SCHEMA_VERSION } from "./contracts/dispatch-provenance/dispatch-provenance.types.js";
-export {
-  isRunEvidence,
-  isSafeEvidenceArtifactPath,
-  parseRunEvidence,
-  runEvidenceSchema,
-} from "./contracts/evidence/evidence.schema.js";
+} from "./contracts/dispatch-provenance/dispatch-provenance.js";
+export { DISPATCH_PROVENANCE_SCHEMA_VERSION } from "./contracts/dispatch-provenance/dispatch-provenance.js";
 export type {
+  EvidenceArchiveReader,
   EvidenceAvailability,
   EvidenceAvailabilityReason,
   EvidenceCoverage,
@@ -194,34 +181,19 @@ export type {
   EvidenceDiagnosticCode,
   EvidenceExecutionObservation,
   EvidenceExecutionState,
+  EvidenceFailureSummary,
   EvidenceIdentityQuality,
+  EvidenceLifecycleCycle,
   EvidenceLinkedArtifactRef,
+  EvidencePendingWait,
   EvidenceProjectIdentity,
+  EvidenceQueryContext,
+  EvidenceQueryLimits,
+  EvidenceQueryLocation,
   EvidenceSourceRef,
   EvidenceStorageLocation,
-  RunEvidence,
-  RunEvidenceMalformedResult,
-  RunEvidenceParseResult,
-  RunEvidenceRunRef,
-  RunEvidenceUnsupportedVersionResult,
-  RunEvidenceValidResult,
-} from "./contracts/evidence/evidence.types.js";
-export {
-  RUN_EVIDENCE_KIND,
-  RUN_EVIDENCE_PROJECTOR_REVISION,
-  RUN_EVIDENCE_SCHEMA_VERSION,
-} from "./contracts/evidence/evidence.types.js";
-export {
-  DEFAULT_PROVIDER_EVIDENCE_LIMITS,
-  isProviderUsageEvidence,
-  parseProviderEvidenceAdapter,
-  parseProviderUsageEvidence,
-  parseProviderUsageEvidenceRequest,
-  providerEvidenceLimitsSchema,
-  providerUsageEvidenceRequestSchema,
-  providerUsageEvidenceSchema,
-} from "./contracts/evidence/provider-evidence-adapter.schema.js";
-export type {
+  InspectRunEvidenceOptions,
+  ListRunEvidenceOptions,
   ProviderEvidenceActivityKind,
   ProviderEvidenceAdapterMalformedResult,
   ProviderEvidenceAdapterParseResult,
@@ -253,22 +225,6 @@ export type {
   ProviderUsageEvidenceV1,
   ProviderUsageEvidenceValidResult,
   ProviderUsageSubtotal,
-} from "./contracts/evidence/provider-evidence-adapter.types.js";
-export {
-  PROVIDER_EVIDENCE_REQUEST_KIND,
-  PROVIDER_EVIDENCE_RESPONSE_KIND,
-  PROVIDER_EVIDENCE_SCHEMA_VERSION,
-} from "./contracts/evidence/provider-evidence-adapter.types.js";
-export type {
-  EvidenceArchiveReader,
-  EvidenceFailureSummary,
-  EvidenceLifecycleCycle,
-  EvidencePendingWait,
-  EvidenceQueryContext,
-  EvidenceQueryLimits,
-  EvidenceQueryLocation,
-  InspectRunEvidenceOptions,
-  ListRunEvidenceOptions,
   ReadArchivedArtifact,
   ReadArchivedArtifactRequest,
   ReadArchivedArtifactResult,
@@ -280,25 +236,49 @@ export type {
   ResolveSourceLinkSelector,
   RetrieveEvidenceOptions,
   RetrieveEvidenceResult,
+  RunEvidence,
   RunEvidenceInspection,
   RunEvidenceListResult,
-} from "./contracts/evidence/run-evidence-query.types.js";
+  RunEvidenceMalformedResult,
+  RunEvidenceParseResult,
+  RunEvidenceRunRef,
+  RunEvidenceUnsupportedVersionResult,
+  RunEvidenceValidResult,
+} from "./contracts/evidence/evidence.js";
 export {
   DEFAULT_EVIDENCE_QUERY_LIMITS,
+  DEFAULT_PROVIDER_EVIDENCE_LIMITS,
+  isProviderUsageEvidence,
+  isRunEvidence,
+  isSafeEvidenceArtifactPath,
+  PROVIDER_EVIDENCE_REQUEST_KIND,
+  PROVIDER_EVIDENCE_RESPONSE_KIND,
+  PROVIDER_EVIDENCE_SCHEMA_VERSION,
+  parseProviderEvidenceAdapter,
+  parseProviderUsageEvidence,
+  parseProviderUsageEvidenceRequest,
+  parseRunEvidence,
+  providerEvidenceLimitsSchema,
+  providerUsageEvidenceRequestSchema,
+  providerUsageEvidenceSchema,
+  RUN_EVIDENCE_KIND,
+  RUN_EVIDENCE_PROJECTOR_REVISION,
   RUN_EVIDENCE_QUERY_PROJECTOR_REVISION,
-} from "./contracts/evidence/run-evidence-query.types.js";
-export type { Failure } from "./contracts/failures/failure.js";
+  RUN_EVIDENCE_SCHEMA_VERSION,
+  runEvidenceSchema,
+} from "./contracts/evidence/evidence.js";
+export type { Failure } from "./contracts/failures/failures.js";
 export {
   isFailureLikeError,
   readFailureCode,
   TrailStepFailureError,
-} from "./contracts/failures/failure.js";
+} from "./contracts/failures/failures.js";
 export type {
   Schema,
   ShapeInput,
   ShapeObject,
   ShapePrimitive,
-} from "./contracts/shapes/shape.types.js";
+} from "./contracts/shapes/shapes.types.js";
 export type { FindDeprecationsAsOfQuery } from "./deprecations/deprecation-manifest.js";
 export {
   deprecationManifest,
@@ -461,6 +441,10 @@ export {
   resolveSourceLink,
   retrieveEvidence,
 } from "./runtime/evidence/run-evidence-query.js";
+export {
+  DEFAULT_AGENT_EXECUTION,
+  resolveAgentExecutionConfig,
+} from "./runtime/execution/agent-execution.js";
 export type {
   ExecutionPolicyConfigSource,
   ResolveExecutionPolicyOptions,

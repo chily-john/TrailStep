@@ -7,4 +7,4 @@
 export {
   isFailureLikeError,
   readFailureCode,
-} from "../../contracts/failures/failure.js";
+} from "../../contracts/failures/failures.js";

@@ -1,12 +1,12 @@
 import type {
   AgentExecutionConfig,
   ResolvedAgentExecutionConfig,
-} from "../../contracts/agents/agent-execution.types.js";
+} from "../../contracts/agents/agents.types.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import {
   collectAgentExecutionDiagnostics,
   resolveAgentExecutionConfig,
-} from "../../contracts/agents/agent-execution.types.js";
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
+} from "./agent-execution.js";
 
 /**
  * A config-sourced execution block plus the config path it came from.

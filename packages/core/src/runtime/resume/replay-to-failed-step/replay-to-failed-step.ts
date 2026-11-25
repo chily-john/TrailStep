@@ -1,5 +1,5 @@
 import type { StepNode } from "../../../authoring/step/continuation.types.js";
-import type { Failure } from "../../../contracts/failures/failure.js";
+import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { readPlainPayload } from "../../../runtime/events/read-plain-payload.js";
 import type {

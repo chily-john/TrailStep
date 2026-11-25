@@ -1,5 +1,5 @@
-import type { WorkflowAgentThinking } from "../../contracts/agents/agent-role.types.js";
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
+import type { WorkflowAgentThinking } from "../../contracts/agents/agents.types.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 
 type PlaceholderName = "prompt" | "promptFile" | "outputFile" | "model" | "thinking" | "sessionId";
 /**

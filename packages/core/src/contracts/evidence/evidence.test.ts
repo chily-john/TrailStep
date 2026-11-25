@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TrailStepFailureError } from "../failures/failures.js";
 import {
   isRunEvidence,
   isSafeEvidenceArtifactPath,
@@ -510,5 +511,28 @@ describe("runEvidenceSchema fixture types", () => {
       expect(both).toBeDefined();
       expect(neither).toBeDefined();
     }
+  });
+});
+
+describe("evidence schema assert", () => {
+  it("throws the typed validation failure with the diagnostics in details", () => {
+    const value = { kind: "trailstep.run-evidence" };
+    const diagnostics = runEvidenceSchema.diagnostics(value);
+    let caught: unknown;
+    try {
+      runEvidenceSchema.assert(value, "evidence");
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(TrailStepFailureError);
+    const failure = (caught as TrailStepFailureError).failure;
+    expect(failure.code).toBe("validation_failed");
+    expect(failure.message).toBe(
+      `evidence failed schema validation: ${diagnostics
+        .map((diagnostic) => `${diagnostic.path} ${diagnostic.message}`)
+        .join("; ")}`,
+    );
+    expect(failure.details).toEqual({ diagnostics });
   });
 });

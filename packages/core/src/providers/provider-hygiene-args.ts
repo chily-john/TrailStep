@@ -1,4 +1,4 @@
-import type { ResolvedAgentExecutionConfig } from "../contracts/agents/agent-execution.types.js";
+import type { ResolvedAgentExecutionConfig } from "../contracts/agents/agents.types.js";
 import type {
   ProviderHygieneArgs,
   TrailStepProviderHygieneCapability,

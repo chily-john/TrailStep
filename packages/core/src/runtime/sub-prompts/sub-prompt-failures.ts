@@ -1,6 +1,6 @@
-import type { DispatchProvenance } from "../../contracts/dispatch-provenance/dispatch-provenance.types.js";
-import type { Failure } from "../../contracts/failures/failure.js";
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
+import type { DispatchProvenance } from "../../contracts/dispatch-provenance/dispatch-provenance.js";
+import type { Failure } from "../../contracts/failures/failures.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { RunContext } from "../../contracts/run-context/run-context.types.js";
 import { TRAILSTEP_DIR_NAME } from "../artifacts/run-storage.js";
 import { createEvent } from "../events/create-run-event.js";

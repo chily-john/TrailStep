@@ -1,4 +1,4 @@
-import { TrailStepFailureError, validationFailure } from "../../contracts/failures/failure.js";
+import { TrailStepFailureError, validationFailure } from "../../contracts/failures/failures.js";
 import { isRecord } from "../../json/json.js";
 import { TRAILSTEP_DIR_NAME } from "../../runtime/artifacts/run-storage.js";
 

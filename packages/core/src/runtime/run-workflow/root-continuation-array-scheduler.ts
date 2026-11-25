@@ -1,4 +1,4 @@
-import { isFailureLikeError } from "../../contracts/failures/failure.js";
+import { isFailureLikeError } from "../../contracts/failures/failures.js";
 import type { RunContinuationResult } from "../continuation/run-continuation/run-continuation.js";
 import {
   explicitDuplicateBranchIdFailure,

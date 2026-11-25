@@ -1,4 +1,4 @@
-import type { Failure } from "../../contracts/failures/failure.js";
+import type { Failure } from "../../contracts/failures/failures.js";
 
 /**
  * Which failures automatic step retry is allowed to re-run.

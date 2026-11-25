@@ -8,7 +8,7 @@ import type {
 } from "../../agent-targeting/targeting.types.js";
 import type { ManagedSessionPromptInjectionMode } from "../../cli-provider-runtime/catalog/provider-adapter.types.js";
 import { resolveCliCommandForSpawn } from "../../cli-provider-runtime/process/resolve-cli-command.js";
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import { errorMessage, isNodeError } from "../../json/json.js";
 import type {
   InteractiveProcessResult,

@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Event } from "../../contracts/events/event.types.js";
-import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.types.js";
+import type { Event } from "../../contracts/events/events.types.js";
+import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.js";
 
 // Test-only fixtures for the authoritative run-state contract matrix. This
 // module is imported by test files only; it is not reachable from the package

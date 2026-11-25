@@ -3,8 +3,8 @@ import { basename, join } from "node:path";
 import { coerceScalarStrings } from "../../authoring/shape/coerce-scalars.js";
 import { normalizeShape } from "../../authoring/shape/json-schema.js";
 import type { ContinuationResult } from "../../authoring/step/continuation.types.js";
-import { type Failure, TrailStepFailureError } from "../../contracts/failures/failure.js";
-import type { Schema } from "../../contracts/shapes/shape.types.js";
+import { type Failure, TrailStepFailureError } from "../../contracts/failures/failures.js";
+import type { Schema } from "../../contracts/shapes/shapes.types.js";
 import { errorMessage, isNodeError, isPlainObject, type PlainObject } from "../../json/json.js";
 import { findLatestPendingWait, waitEventBranchId } from "../../runs/wait-events.js";
 import type {

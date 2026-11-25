@@ -4,12 +4,9 @@ import { dirname, join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { Event } from "../../contracts/events/event.types.js";
-import { parseRunEvidence } from "../../contracts/evidence/evidence.schema.js";
-import type {
-  EvidenceSourceRef,
-  RunEvidenceRunRef,
-} from "../../contracts/evidence/evidence.types.js";
+import type { Event } from "../../contracts/events/events.types.js";
+import type { EvidenceSourceRef, RunEvidenceRunRef } from "../../contracts/evidence/evidence.js";
+import { parseRunEvidence } from "../../contracts/evidence/evidence.js";
 import {
   inspectRunEvidence,
   listRunEvidence,

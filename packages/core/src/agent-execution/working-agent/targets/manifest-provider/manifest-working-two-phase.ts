@@ -3,9 +3,9 @@ import { writeFile } from "node:fs/promises";
 
 import type { TrailStepAgentTarget } from "../../../../agent-targeting/targeting.types.js";
 import type { AgentStepRequestConfig } from "../../../../authoring/step/agent-step.types.js";
-import type { WorkflowAgentThinking } from "../../../../contracts/agents/agent-role.types.js";
-import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.types.js";
-import { TrailStepFailureError } from "../../../../contracts/failures/failure.js";
+import type { WorkflowAgentThinking } from "../../../../contracts/agents/agents.types.js";
+import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
+import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { errorMessage } from "../../../../json/json.js";
 import type {

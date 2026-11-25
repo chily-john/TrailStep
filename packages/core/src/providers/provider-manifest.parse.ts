@@ -2,7 +2,7 @@ import {
   parseOptionalStringArray,
   throwValidationFailure,
 } from "../agent-targeting/parse-trailstep-config/parse-utils.js";
-import type { WorkflowAgentThinking } from "../contracts/agents/agent-role.types.js";
+import type { WorkflowAgentThinking } from "../contracts/agents/agents.types.js";
 import { isRecord } from "../json/json.js";
 import {
   parseOptionalNonEmptyString,

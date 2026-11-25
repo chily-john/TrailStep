@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import type { ContinuationResult } from "../../authoring/step/continuation.types.js";
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { PlainObject } from "../../json/json.js";
 import { readBranchRunState, writeBranchRunState } from "../artifacts/run-storage.js";
 import { resolveStepArtifactPaths } from "../artifacts/step-artifacts.js";

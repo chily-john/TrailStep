@@ -1,5 +1,5 @@
-import { compileSchema, isPlainObject } from "../../json/json.js";
-import { runEvidenceRunRefSchema, sanitizeRunEvidenceRunRef } from "./evidence.schema.js";
+import { isPlainObject } from "../../json/json.js";
+import { compile, runEvidenceRunRefSchema, sanitizeRunEvidenceRunRef } from "./evidence.schema.js";
 import type {
   ProviderEvidenceAdapterParseResult,
   ProviderEvidenceAdapterV1,
@@ -231,7 +231,7 @@ const subtotalSchema = {
 
 export const providerEvidenceLimitsSchema = limitsSchema;
 
-export const providerUsageEvidenceRequestSchema = compileSchema<ProviderUsageEvidenceRequestV1>({
+export const providerUsageEvidenceRequestSchema = compile<ProviderUsageEvidenceRequestV1>({
   type: "object",
   additionalProperties: true,
   properties: {
@@ -280,7 +280,7 @@ export const providerUsageEvidenceRequestSchema = compileSchema<ProviderUsageEvi
   ] as const,
 });
 
-export const providerUsageEvidenceSchema = compileSchema<ProviderUsageEvidenceV1>({
+export const providerUsageEvidenceSchema = compile<ProviderUsageEvidenceV1>({
   type: "object",
   additionalProperties: true,
   properties: {

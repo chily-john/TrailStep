@@ -1,4 +1,4 @@
-import { TrailStepFailureError } from "../../../contracts/failures/failure.js";
+import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import {
   type CancellationMarker,
   WorkflowCancellationError,

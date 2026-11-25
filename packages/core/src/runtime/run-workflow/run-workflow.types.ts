@@ -2,18 +2,18 @@ import type { AgentProgressTracker } from "../../agent-execution/working-agent/l
 import type { TrailStepConfig } from "../../agent-targeting/targeting.types.js";
 import type { Workflow } from "../../authoring/workflow/workflow.types.js";
 import type { ProviderWorkingRunner } from "../../cli-provider-runtime/catalog/provider-adapter.types.js";
-import type { Event } from "../../contracts/events/event.types.js";
-import type { Failure } from "../../contracts/failures/failure.js";
-import type { InteractiveProcessRunner } from "../../contracts/process/interactive-process.types.js";
+import type { Event } from "../../contracts/events/events.types.js";
+import type { Failure } from "../../contracts/failures/failures.js";
+import type { InteractiveProcessRunner } from "../../contracts/process/process.types.js";
 import type { PlainObject } from "../../json/json.js";
 import type { CancellationMarker } from "../cancellation/cancellation.js";
 
-export type { Event } from "../../contracts/events/event.types.js";
+export type { Event } from "../../contracts/events/events.types.js";
 export type {
   InteractiveProcessRequest,
   InteractiveProcessResult,
   InteractiveProcessRunner,
-} from "../../contracts/process/interactive-process.types.js";
+} from "../../contracts/process/process.types.js";
 
 export type TrailStepConfigInput = TrailStepConfig | Readonly<Record<string, unknown>>;
 

@@ -217,8 +217,9 @@ export interface ArchManifest {
    *
    * W6 OBLIGATION: every `contractFamilyRoots` folder moves here in the SAME
    * commit that creates its `<folder>.types.ts` door and rewrites its imports.
-   * The two lists are disjoint (validated), so a folder has exactly one family
-   * declaration — there is no duplicate family list.
+   * The two lists stay disjoint (validated), so a folder has exactly one family
+   * declaration — there is no duplicate family list. W6 has now satisfied it
+   * for every declared family, so the pending list is empty.
    */
   readonly typeOnlyFamilies: readonly string[];
   /**
@@ -389,28 +390,22 @@ export const manifest = deepFreeze({
   // folder name, never listed here (parent §13.2). `dispatch-provenance` is not
   // a member: it exports the runtime const DISPATCH_PROVENANCE_SCHEMA_VERSION,
   // and V-6 names a runtime-value family's front door `<folder>.ts`.
-  typeOnlyFamilies: ["packages/core/src/contracts/run-context"],
-
-  // The doc's TARGET `.types.ts` front doors that W6 has not created yet
-  // (amended §13.2 file map + Appendix D). V-6 names these (red by design);
-  // G8 already treats `<folder>.types.ts` as the expected door, so post-W6
-  // imports are not reach-ins. `run-context` is in `typeOnlyFamilies`, not here
-  // (disjoint lists — one declaration per family).
-  //
-  // `agents` CAVEAT (W6 must resolve it before declaring the family):
-  // `contracts/agents/agent-execution.types.ts` exports a runtime const
-  // (`DEFAULT_AGENT_EXECUTION`) and two functions, so today the family is NOT
-  // type-only. V-6: "a family that exports runtime values names it
-  // `<folder>.ts`", while amended §13.2/Appendix D name `agents.types.ts`.
-  // W6 MUST move those runtime exports out of the family (to their execution
-  // owner) so `agents.types.ts` is genuinely types-only, then declare the family
-  // in `typeOnlyFamilies` in the same commit as the door.
-  contractFamilyRoots: [
+  typeOnlyFamilies: [
     "packages/core/src/contracts/agents",
     "packages/core/src/contracts/events",
     "packages/core/src/contracts/process",
+    "packages/core/src/contracts/run-context",
     "packages/core/src/contracts/shapes",
   ],
+
+  // W6 has materialized every declared contract family: each folder listed in
+  // `typeOnlyFamilies` owns its `<folder>.types.ts` door, so no pending target
+  // remains. The old `agents` caveat is resolved: its runtime exports
+  // (`DEFAULT_AGENT_EXECUTION`, `collectAgentExecutionDiagnostics`,
+  // `resolveAgentExecutionConfig`) moved to the execution owner, and the family
+  // is genuinely type-only. This list stays empty; a new pending family is
+  // added only with its door work order.
+  contractFamilyRoots: [],
 
   docUri: "viking://resources/trailstep/docs/architecture/codebase-architecture.md",
 

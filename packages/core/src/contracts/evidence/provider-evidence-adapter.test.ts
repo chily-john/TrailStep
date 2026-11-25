@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { TrailStepFailureError } from "../failures/failures.js";
 import {
   parseProviderEvidenceAdapter,
   parseProviderUsageEvidence,
   parseProviderUsageEvidenceRequest,
+  providerUsageEvidenceRequestSchema,
 } from "./provider-evidence-adapter.schema.js";
 import type {
   ProviderUsageEvidenceRequestV1,
@@ -215,5 +217,28 @@ describe("provider evidence contract parsing", () => {
       (sharedWithRun.activities as Record<string, unknown>[])[0] as Record<string, unknown>
     ).attribution = "shared";
     expect(parseProviderUsageEvidence(sharedWithRun).status).toBe("malformed");
+  });
+});
+
+describe("provider evidence schema assert", () => {
+  it("throws the typed validation failure with the diagnostics in details", () => {
+    const value = {};
+    const diagnostics = providerUsageEvidenceRequestSchema.diagnostics(value);
+    let caught: unknown;
+    try {
+      providerUsageEvidenceRequestSchema.assert(value, "request");
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(TrailStepFailureError);
+    const failure = (caught as TrailStepFailureError).failure;
+    expect(failure.code).toBe("validation_failed");
+    expect(failure.message).toBe(
+      `request failed schema validation: ${diagnostics
+        .map((diagnostic) => `${diagnostic.path} ${diagnostic.message}`)
+        .join("; ")}`,
+    );
+    expect(failure.details).toEqual({ diagnostics });
   });
 });

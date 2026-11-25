@@ -1,5 +1,5 @@
-import { TrailStepFailureError, validationFailure } from "../../contracts/failures/failure.js";
-import type { ValidationDiagnostic } from "../../contracts/shapes/shape.types.js";
+import { TrailStepFailureError, validationFailure } from "../../contracts/failures/failures.js";
+import type { ValidationDiagnostic } from "../../contracts/shapes/shapes.types.js";
 import { writeDocumentArtifact } from "../../runtime/artifacts/run-storage.js";
 import { currentRunContext } from "../../runtime/run-context/run-context-storage.js";
 

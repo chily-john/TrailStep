@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { TrailStepFailureError } from "../../contracts/failures/failure.js";
-import type { Schema } from "../../contracts/shapes/shape.types.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
+import type { Schema } from "../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../json/json.js";
 import { errorMessage } from "../../json/json.js";
 

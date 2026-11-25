@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { Event } from "../../contracts/events/event.types.js";
+import type { Event } from "../../contracts/events/events.types.js";
 import { resolveRunDirectory } from "../../runs/run-directory.js";
 import { listRunSummaries } from "../runs/run-summaries.js";
 import {

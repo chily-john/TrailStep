@@ -1,4 +1,4 @@
-import type { Event } from "../../contracts/events/event.types.js";
+import type { Event } from "../../contracts/events/events.types.js";
 
 /**
  * One lifecycle-cycle rule shared by every run-state consumer.

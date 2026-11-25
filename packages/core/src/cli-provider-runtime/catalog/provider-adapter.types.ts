@@ -1,8 +1,8 @@
-import type { WorkflowAgentThinking } from "../../contracts/agents/agent-role.types.js";
+import type { WorkflowAgentThinking } from "../../contracts/agents/agents.types.js";
 import type {
   InteractiveProcessResult,
   InteractiveProcessRunner,
-} from "../../contracts/process/interactive-process.types.js";
+} from "../../contracts/process/process.types.js";
 
 /**
  * Request shape for a built-in provider's non-interactive ("working") invocation.

@@ -2,12 +2,12 @@ import type { AgentStepRequestConfig } from "../../../authoring/step/agent-step.
 import type {
   AgentAdapter,
   AgentAdapterSelection,
+  AgentModelTarget,
   AgentPrompt,
   AgentTool,
-} from "../../../contracts/agents/agent-adapter.types.js";
-import type { AgentModelTarget } from "../../../contracts/agents/agent-role.types.js";
-import { TrailStepFailureError } from "../../../contracts/failures/failure.js";
-import type { Schema } from "../../../contracts/shapes/shape.types.js";
+} from "../../../contracts/agents/agents.types.js";
+import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
+import type { Schema } from "../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../json/json.js";
 import { resolveStepAgentFiles } from "../../working-agent/artifacts/resolve-step-agent-files.js";
 import { readWorkingAgentOutput } from "../../working-agent/output/read-working-agent-output.js";

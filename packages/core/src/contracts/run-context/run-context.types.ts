@@ -1,6 +1,6 @@
 import type { TrailStepConfig } from "../../agent-targeting/targeting.types.js";
 import type { PlainObject } from "../../json/json.js";
-import type { WorkflowAgentRole } from "../agents/agent-role.types.js";
+import type { WorkflowAgentRole } from "../agents/agents.types.js";
 
 export interface RunContextWorkingAgentProcessRequest {
   readonly command: string;

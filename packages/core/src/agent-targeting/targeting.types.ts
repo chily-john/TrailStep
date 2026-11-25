@@ -1,5 +1,7 @@
-import type { AgentExecutionConfig } from "../contracts/agents/agent-execution.types.js";
-import type { WorkflowAgentThinking } from "../contracts/agents/agent-role.types.js";
+import type {
+  AgentExecutionConfig,
+  WorkflowAgentThinking,
+} from "../contracts/agents/agents.types.js";
 import type { TrailStepProviderRegistration } from "../providers/provider-manifest.js";
 import type { RetryPolicyInput } from "../runtime/retry/retry-policy.js";
 import type { SpawnRetryPolicyInput } from "../runtime/retry/spawn-retry-policy.js";

@@ -1,5 +1,5 @@
-import type { WorkflowAgentThinking } from "../contracts/agents/agent-role.types.js";
-import type { ProviderEvidenceAdapterV1 } from "../contracts/evidence/provider-evidence-adapter.types.js";
+import type { WorkflowAgentThinking } from "../contracts/agents/agents.types.js";
+import type { ProviderEvidenceAdapterV1 } from "../contracts/evidence/evidence.js";
 
 export interface TrailStepProviderRegistration {
   readonly source: TrailStepProviderSource;

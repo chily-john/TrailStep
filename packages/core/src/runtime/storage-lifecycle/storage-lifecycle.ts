@@ -31,7 +31,7 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
-import type { Event } from "../../contracts/events/event.types.js";
+import type { Event } from "../../contracts/events/events.types.js";
 import { isNodeError, isPlainObject } from "../../json/json.js";
 import { validateRunIdentifier } from "../../runs/run-identifier.js";
 import { defaultRunsRoot } from "../artifacts/run-storage.js";

@@ -4,7 +4,7 @@ import {
   extractEnvelopeOutput,
   extractEnvelopeText,
 } from "../../../../cli-provider-runtime/envelopes/envelope.js";
-import { TrailStepFailureError } from "../../../../contracts/failures/failure.js";
+import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import { errorMessage, extractJsonObject, isRecord } from "../../../../json/json.js";
 import type { TrailStepProviderOutputManifest } from "../../../../providers/provider-manifest.js";
 

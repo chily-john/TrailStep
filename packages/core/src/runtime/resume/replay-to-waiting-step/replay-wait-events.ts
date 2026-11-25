@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import type { Failure } from "../../../contracts/failures/failure.js";
+import type { Failure } from "../../../contracts/failures/failures.js";
 import { isPlainObject } from "../../../json/json.js";
 import type { Event } from "../../../runtime/run-workflow/run-workflow.types.js";
 

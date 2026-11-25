@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { TrailStepFailureError } from "../../../../contracts/failures/failure.js";
+import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import { buildWorkingAgentArgs } from "./build-working-agent-args.js";
 
 describe("buildWorkingAgentArgs", () => {

@@ -1,4 +1,4 @@
-import { TrailStepFailureError } from "../../../contracts/failures/failure.js";
+import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 
 /**
  * Working-agent spawn failures that are safe (and worthwhile) to retry with

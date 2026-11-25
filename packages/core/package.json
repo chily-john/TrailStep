@@ -32,8 +32,8 @@
     "build": "tsup src/index.ts --format esm --dts --sourcemap --clean",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:fast": "vitest run --exclude src/runtime/run-workflow/run-workflow-parallel-tracks.test.ts",
-    "test:e2e": "vitest run src/runtime/run-workflow/run-workflow-parallel-tracks.test.ts"
+    "test:fast": "vitest run --exclude src/internal/execution/run-workflow/run-workflow-parallel-tracks.test.ts",
+    "test:e2e": "vitest run src/internal/execution/run-workflow/run-workflow-parallel-tracks.test.ts"
   },
   "dependencies": {
     "ajv": "^8.17.1",

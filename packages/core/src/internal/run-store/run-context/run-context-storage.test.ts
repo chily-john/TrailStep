@@ -8,10 +8,10 @@ import { describe, expect, it } from "vitest";
 
 import { done, step } from "../../authoring/step/step.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
-import { runWorkflow } from "../../../runtime/run-workflow/run-workflow.js";
+import { runWorkflow } from "../../execution/run-workflow/run-workflow.js";
 
 const stateModuleUrl = pathToFileURL(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../../../runtime/built-in-steps/state.ts"),
+  resolve(dirname(fileURLToPath(import.meta.url)), "../../execution/built-in-steps/state.ts"),
 ).href;
 
 /**

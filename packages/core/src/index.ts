@@ -1,16 +1,16 @@
 export type {
   LaunchInteractiveAgentTargetOptions,
   LaunchInteractiveAgentTargetResult,
-} from "./agent-execution/interactive-agent/interactive-agent.js";
-export { launchInteractiveAgentTarget } from "./agent-execution/interactive-agent/interactive-agent.js";
+} from "./internal/execution/agents/interactive-agent/interactive-agent.js";
+export { launchInteractiveAgentTarget } from "./internal/execution/agents/interactive-agent/interactive-agent.js";
 export {
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,
-} from "./agent-execution/working-agent/failures/failures.js";
+} from "./internal/execution/agents/working-agent/failures/failures.js";
 export {
   type AgentHeartbeat,
   startAgentHeartbeat,
-} from "./agent-execution/working-agent/working-agent.js";
+} from "./internal/execution/agents/working-agent/working-agent.js";
 export type {
   ResolveSpawnRetryPolicyOptions,
   SpawnRetryPolicy,
@@ -486,7 +486,7 @@ export type {
   NotifyApi,
   NotifyArtifact,
   WorkflowInputApi,
-} from "./runtime/built-in-steps/built-in-steps.js";
+} from "./internal/execution/built-in-steps/built-in-steps.js";
 export {
   Document,
   document,
@@ -495,8 +495,8 @@ export {
   state,
   subPrompt,
   workflow,
-} from "./runtime/built-in-steps/built-in-steps.js";
-export type { CancellationMarker } from "./runtime/cancellation/cancellation.js";
+} from "./internal/execution/built-in-steps/built-in-steps.js";
+export type { CancellationMarker } from "./internal/execution/cancellation/cancellation.js";
 export {
   CANCELLATION_MARKER_FILE,
   cancellationMarkerPath,
@@ -504,7 +504,7 @@ export {
   clearCancellationMarker,
   readCancellationMarker,
   writeCancellationMarker,
-} from "./runtime/cancellation/cancellation.js";
+} from "./internal/execution/cancellation/cancellation.js";
 export {
   createProviderEvidenceRegistry,
   type InvokeProviderEvidenceAdapterOptions,
@@ -517,20 +517,20 @@ export {
 export type {
   ExecutionPolicyConfigSource,
   ResolveExecutionPolicyOptions,
-} from "./runtime/execution/execution.js";
+} from "./internal/execution/policy/policy.js";
 export {
   DEFAULT_AGENT_EXECUTION,
   resolveAgentExecutionConfig,
   resolveExecutionPolicy,
-} from "./runtime/execution/execution.js";
+} from "./internal/execution/policy/policy.js";
 export {
   isExplicitlyRetryable,
   isRetryableStepFailure,
   shouldRetryStepFailure,
   TRANSIENT_FAILURE_CODES,
-} from "./runtime/failures/failures.js";
-export type { LatestUnresolvedFailure } from "./runtime/retry/retry.js";
-export { selectLatestUnresolvedFailure } from "./runtime/retry/retry.js";
+} from "./internal/execution/failures/failures.js";
+export type { LatestUnresolvedFailure } from "./internal/execution/retry/retry.js";
+export { selectLatestUnresolvedFailure } from "./internal/execution/retry/retry.js";
 export type {
   Event,
   InteractiveProcessRequest,
@@ -544,8 +544,8 @@ export type {
   WorkingAgentProcessRequest,
   WorkingAgentProcessResult,
   WorkingAgentProcessRunner,
-} from "./runtime/run-workflow/run-workflow.js";
+} from "./internal/execution/run-workflow/run-workflow.js";
 export {
   findAnsweredParallelBranches,
   runWorkflow,
-} from "./runtime/run-workflow/run-workflow.js";
+} from "./internal/execution/run-workflow/run-workflow.js";

@@ -18,7 +18,7 @@ import {
   toWatchRunState,
   type WatchRunState,
 } from "../../internal/run-store/summaries/summaries.js";
-import { initializeRun } from "../run-workflow/initialization/initialize-run.js";
+import { initializeRun } from "../../internal/execution/run-workflow/initialization/initialize-run.js";
 import { inspectRunEvidence } from "./evidence.js";
 
 // Guardrails for run-state drift. These are intentionally tests-only: the

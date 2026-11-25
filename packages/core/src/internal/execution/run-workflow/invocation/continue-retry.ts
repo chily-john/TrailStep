@@ -1,0 +1,305 @@
+import type { Schema } from "../../../../contracts/shapes/shapes.types.js";
+import type { PlainObject } from "../../../../json/json.js";
+import {
+  createEvent,
+  findLatestPendingWait,
+  waitEventBranchId,
+} from "../../../run-store/events/events.js";
+import type { ResumeWaitOptions } from "../../continuation/continuation.js";
+import { readWaitArtifactPaths, readWaitId, replayToWaitingStep } from "../../resume/resume.js";
+import { replayToRetryFailure } from "../../retry/retry.js";
+import {
+  findAnsweredParallelBranches,
+  hasSupportedRootParallelTrackRetryMetadata,
+  readWorkflowStartedInput,
+} from "./parallel-track.js";
+import {
+  assertWorkflowInput,
+  type RunInvocation,
+  type RunInvocationOptions,
+  readyInvocation,
+  replayWithoutClobberingStateOnFailure,
+} from "./preparation.js";
+import { replayToCancelledStep } from "./replay-to-cancelled-step.js";
+
+export async function prepareContinue<TInput extends PlainObject, TOutput extends PlainObject>(
+  options: RunInvocationOptions<TInput, TOutput>,
+  inputSchema: Schema<TInput> | undefined,
+): Promise<RunInvocation> {
+  const hasParallelTrack = await hasSupportedRootParallelTrackRetryMetadata(options.runDir);
+  if (!hasParallelTrack) {
+    const replay = await replayWithoutClobberingStateOnFailure(options.runDir, () =>
+      replayToWaitingStep({
+        workflow: options.workflow,
+        events: options.previousEvents,
+        runDir: options.runDir,
+      }),
+    );
+    if (replay.status === "failure") {
+      return { status: "failure", failure: replay.failure };
+    }
+    await options.runContext.state.hydratePersisted();
+
+    const workflowInput = assertWorkflowInput(inputSchema, replay.input);
+    await options.emit(
+      createEvent({
+        runId: options.runId,
+        workflowId: options.workflow.id,
+        type: "workflow.resumed",
+        payload: {
+          resumeKind: "wait",
+          resumedFromRunDir: options.runDir,
+          resumedStepId: replay.resumedStepId,
+          sourceWaitEventId: replay.sourceWaitEventId,
+        },
+      }),
+    );
+
+    return readyInvocation({
+      workflowInput,
+      startNode: replay.node,
+      waitResume: replay,
+      isWaitContinue: true,
+    });
+  }
+
+  const answeredBranches = await findAnsweredParallelBranches(options.runDir);
+  let branchesToResume = answeredBranches;
+  if (answeredBranches.length === 0) {
+    const pendingWait = findLatestPendingWait(options.previousEvents);
+    if (pendingWait === undefined) {
+      return {
+        status: "failure",
+        failure: {
+          code: "continue_target_not_waiting",
+          message: "Continue target has no pending wait.",
+        },
+      };
+    }
+
+    // A check wait is self-evaluating: a continue re-runs the pending check
+    // on its branch instead of parking on a human answer artifact that a
+    // check wait never writes. Human (input) waits park answer-less.
+    if (pendingWait.payload.kind !== "check") {
+      // The track is still waiting but no branch has an answer yet. Park the
+      // run back on its pending wait instead of failing with a misleading
+      // continue error; the answered-branch resume below is what consumes an
+      // answer, and an answer-less pending wait keeps the run waiting.
+      return {
+        status: "waiting",
+        wait: {
+          stepId: pendingWait.stepId ?? "",
+          waitId: readWaitId(pendingWait) ?? "",
+          kind: "input",
+          message:
+            typeof pendingWait.payload.message === "string" ? pendingWait.payload.message : "",
+          artifactPaths: readWaitArtifactPaths(pendingWait) ?? {
+            requestFile: "",
+            answerFile: "",
+          },
+        },
+      };
+    }
+    branchesToResume = [waitEventBranchId(pendingWait)];
+  }
+
+  const persistedInput = readWorkflowStartedInput(options.previousEvents);
+  if (persistedInput === undefined) {
+    return {
+      status: "failure",
+      failure: {
+        code: "continue_target_not_found",
+        message: "Continue target workflow started payload missing input.",
+      },
+    };
+  }
+  await options.runContext.state.hydratePersisted();
+  await options.runContext.globalState.hydratePersisted();
+  const workflowInput = assertWorkflowInput(inputSchema, persistedInput);
+  const startNode = options.workflow.start(workflowInput);
+
+  const branchResumes: Record<string, ResumeWaitOptions> = {};
+  const answeredBranchReplays = new Map<string, Awaited<ReturnType<typeof replayToWaitingStep>>>();
+  for (const branchId of branchesToResume) {
+    const replay = await replayWithoutClobberingStateOnFailure(options.runDir, () =>
+      replayToWaitingStep({
+        workflow: options.workflow,
+        events: options.previousEvents,
+        runDir: options.runDir,
+        branchId,
+      }),
+    );
+    answeredBranchReplays.set(branchId, replay);
+    if (replay.status === "failure") {
+      // A branch-scoped replay failure must surface as a resume validation
+      // failure instead of being silently skipped for the answered branch.
+      // Mirrors the single-wait (non-parallel) resume failure path below.
+      return { status: "failure", failure: replay.failure };
+    }
+    branchResumes[branchId] = {
+      stepId: replay.resumedStepId,
+      stepIndex: replay.stepIndex,
+      phaseIndex: replay.phaseIndex,
+      phaseValue: replay.phaseValue,
+      waitOutputs: replay.waitOutputs,
+      seenWaitIds: replay.seenWaitIds,
+      wait: replay.wait,
+      // Resume from the resolved waiting-step node so branches whose wait
+      // is not their first step resume from the step they actually reached.
+      startNode: replay.node,
+    };
+  }
+
+  // Reuse the first answered branch's replay already computed above instead of
+  // replaying the same branch a second time just to emit workflow.resumed.
+  const firstAnsweredBranchId = branchesToResume[0];
+  const firstReplay =
+    firstAnsweredBranchId === undefined
+      ? undefined
+      : answeredBranchReplays.get(firstAnsweredBranchId);
+  if (firstReplay?.status === "success") {
+    await options.emit(
+      createEvent({
+        runId: options.runId,
+        workflowId: options.workflow.id,
+        type: "workflow.resumed",
+        payload: {
+          resumeKind: "wait",
+          resumedFromRunDir: options.runDir,
+          resumedStepId: firstReplay.resumedStepId,
+          sourceWaitEventId: firstReplay.sourceWaitEventId,
+        },
+      }),
+    );
+  }
+
+  return readyInvocation({
+    workflowInput,
+    startNode,
+    branchResumes,
+    isWaitContinue: true,
+    isWaitContinueTrackResume: true,
+  });
+}
+
+export async function prepareRetry<TInput extends PlainObject, TOutput extends PlainObject>(
+  options: RunInvocationOptions<TInput, TOutput>,
+  inputSchema: Schema<TInput> | undefined,
+  isCancelledCycleRetry: boolean,
+  cancelledRetryTarget: number | undefined,
+): Promise<RunInvocation> {
+  const retry = options.retry;
+  if (retry === undefined) {
+    return {
+      status: "failure",
+      failure: { code: "retry_target_not_found", message: "Retry target is missing." },
+    };
+  }
+
+  if (await hasSupportedRootParallelTrackRetryMetadata(options.runDir)) {
+    const persistedInput = readWorkflowStartedInput(options.previousEvents);
+    if (persistedInput === undefined) {
+      return {
+        status: "failure",
+        failure: {
+          code: "retry_target_not_found",
+          message: "workflow.started payload is missing input.",
+        },
+      };
+    }
+    await options.runContext.state.hydratePersisted();
+    await options.runContext.globalState.hydratePersisted();
+    const workflowInput = assertWorkflowInput(inputSchema, persistedInput);
+    await options.emit(
+      createEvent({
+        runId: options.runId,
+        workflowId: options.workflow.id,
+        type: "workflow.retryStarted",
+        payload: {
+          retryKind: retry.kind,
+          retryPlanner: "track",
+          retriedFromRunDir: options.runDir,
+        },
+      }),
+    );
+
+    return readyInvocation({
+      workflowInput,
+      isRetry: true,
+      isTrackRetry: true,
+    });
+  }
+
+  if (isCancelledCycleRetry) {
+    // A cancelled run has no unresolved failure to retry, so the retry
+    // target is the step the cancellation interrupted: the run re-executes
+    // that step instead of staying bricked.
+    const replay = await replayWithoutClobberingStateOnFailure(options.runDir, () =>
+      replayToCancelledStep({
+        workflow: options.workflow,
+        events: options.previousEvents,
+        runDir: options.runDir,
+        cancelledEventIndex: cancelledRetryTarget ?? -1,
+      }),
+    );
+    if (replay.status === "failure") {
+      return { status: "failure", failure: replay.failure };
+    }
+    await options.runContext.state.hydratePersisted();
+
+    const workflowInput = assertWorkflowInput(inputSchema, replay.input);
+    await options.emit(
+      createEvent({
+        runId: options.runId,
+        workflowId: options.workflow.id,
+        type: "workflow.retryStarted",
+        payload: {
+          retryKind: retry.kind,
+          retriedFromRunDir: options.runDir,
+          retriedStepId: replay.retriedStepId,
+          sourceCancellationEventId: replay.sourceCancellationEventId,
+        },
+      }),
+    );
+
+    return readyInvocation({
+      workflowInput,
+      startNode: replay.node,
+      isRetry: true,
+    });
+  }
+
+  const replay = await replayWithoutClobberingStateOnFailure(options.runDir, () =>
+    replayToRetryFailure({
+      workflow: options.workflow,
+      events: options.previousEvents,
+      runDir: options.runDir,
+    }),
+  );
+  if (replay.status === "failure") {
+    return { status: "failure", failure: replay.failure };
+  }
+  await options.runContext.state.hydratePersisted();
+
+  const workflowInput = assertWorkflowInput(inputSchema, replay.input);
+  await options.emit(
+    createEvent({
+      runId: options.runId,
+      workflowId: options.workflow.id,
+      type: "workflow.retryStarted",
+      payload: {
+        retryKind: retry.kind,
+        retriedFromRunDir: options.runDir,
+        retriedStepId: replay.retriedStepId,
+        sourceFailureEventId: replay.sourceFailureEventId,
+        sourceFailureReplayPosition: replay.sourceFailureReplayPosition,
+      },
+    }),
+  );
+
+  return readyInvocation({
+    workflowInput,
+    startNode: replay.node,
+    isRetry: true,
+  });
+}

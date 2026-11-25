@@ -1,4 +1,4 @@
-import type { TrailStepConfig } from "../../../agent-targeting/targeting.types.js";
+import type { TrailStepConfig } from "../../../agent-targeting/agent-targeting.js";
 import type { RetryPolicyInput, TimeoutPolicyInput } from "../../../authoring/policies/policies.js";
 import type { normalizeShape } from "../../../authoring/shape/shape.js";
 import type { ContinuationResult, ParallelOptions } from "../../../authoring/step/step.js";

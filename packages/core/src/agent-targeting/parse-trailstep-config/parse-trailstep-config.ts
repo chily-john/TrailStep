@@ -2,7 +2,8 @@ import { isRecord } from "../../json/json.js";
 import {
   parseTrailStepProviderRegistrations,
   type TrailStepProviderRegistration,
-} from "../../providers/provider-manifest.js";
+  throwValidationFailure,
+} from "../../providers/providers.js";
 import type { TrailStepConfig } from "../targeting.types.js";
 import { expandAgentRefs } from "./expand-agent-refs.js";
 import { parseAgentMappings } from "./parse-agent-mappings.js";
@@ -10,9 +11,11 @@ import { parseCustomProviders } from "./parse-custom-providers.js";
 import { parseMcpConfig } from "./parse-mcp-config.js";
 import { parseSettings } from "./parse-settings.js";
 import { parseStorageConfig } from "./parse-storage-config.js";
-import { throwValidationFailure } from "./parse-utils.js";
 import { parseWorkflows } from "./parse-workflow-agent-mappings.js";
 import { validateProviderReferences } from "./validate-provider-references.js";
+
+export { parseMcpConfig } from "./parse-mcp-config.js";
+export { parseStorageLifecycleDurationDays } from "./storage-duration.js";
 
 export type ParsedTrailStepConfig = TrailStepConfig & {
   readonly providers: NonNullable<TrailStepConfig["providers"]>;

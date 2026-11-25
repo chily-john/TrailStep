@@ -1,6 +1,11 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
-import type { TrailStepAgentTarget } from "../../../../agent-targeting/targeting.types.js";
-import { resolveCliCommandForSpawn } from "../../../../cli-provider-runtime/process/resolve-cli-command.js";
+import {
+  type SpawnRetryPolicy,
+  sleep,
+  spawnRetryDelayMs,
+  type TrailStepAgentTarget,
+} from "../../../../agent-targeting/agent-targeting.js";
+import { resolveCliCommandForSpawn } from "../../../../cli-provider-runtime/process/process.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import { errorMessage } from "../../../../json/json.js";
@@ -10,11 +15,6 @@ import {
   type SpawnFailureScope,
 } from "../../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
 import { createEvent } from "../../../../runtime/events/create-run-event.js";
-import {
-  type SpawnRetryPolicy,
-  sleep,
-  spawnRetryDelayMs,
-} from "../../../../runtime/retry/retry.js";
 import type {
   Event,
   WorkingAgentProcessResult,

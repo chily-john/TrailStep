@@ -1,15 +1,13 @@
-import {
-  parseOptionalStringArray,
-  throwValidationFailure,
-} from "../agent-targeting/parse-trailstep-config/parse-utils.js";
 import type { WorkflowAgentThinking } from "../contracts/agents/agents.types.js";
 import { isRecord } from "../json/json.js";
 import {
   parseOptionalNonEmptyString,
+  parseOptionalStringArray,
   parseRequiredString,
   parseRequiredStringArray,
   parseSupportedObject,
   THINKING_LEVELS,
+  throwValidationFailure,
 } from "./provider-manifest.parse-utils.js";
 import type {
   TrailStepProviderEnvironmentManifest,

@@ -11,11 +11,11 @@ export {
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,
 } from "./agent-execution/working-agent/failures/transient-spawn-failures.js";
-export { parseMcpConfig } from "./agent-targeting/parse-trailstep-config/parse-mcp-config.js";
-export { parseTrailStepConfig } from "./agent-targeting/parse-trailstep-config/parse-trailstep-config.js";
-export { resolveAgentTargets } from "./agent-targeting/resolve-agent-targets/resolve-agent-targets.js";
 export type {
   ResolveAgentTargetsOptions,
+  ResolveSpawnRetryPolicyOptions,
+  SpawnRetryPolicy,
+  SpawnRetryPolicyInput,
   TrailStepAgentMappings,
   TrailStepAgentTarget,
   TrailStepConfig,
@@ -26,7 +26,19 @@ export type {
   TrailStepMcpConfig,
   TrailStepSettings,
   TrailStepWorkflowConfig,
-} from "./agent-targeting/targeting.types.js";
+} from "./agent-targeting/agent-targeting.js";
+export {
+  BUILT_IN_SPAWN_RETRY_POLICY,
+  resolveAgentTargets,
+  resolveSpawnRetryPolicy,
+  spawnRetryDelayMs,
+  validateSpawnRetryPolicy,
+} from "./agent-targeting/agent-targeting.js";
+export {
+  parseMcpConfig,
+  parseStorageLifecycleDurationDays,
+  parseTrailStepConfig,
+} from "./agent-targeting/parse-trailstep-config/parse-trailstep-config.js";
 export {
   absoluteDone,
   absoluteFail,
@@ -148,13 +160,13 @@ export type {
   ProviderWorkingRepairInvocationSpec,
   ProviderWorkingRequest,
   ProviderWorkingRunner,
-} from "./cli-provider-runtime/catalog/provider-adapter.types.js";
+} from "./cli-provider-runtime/catalog/catalog.js";
 export type {
   CliCommandSpawnRequest,
   ResolveCliCommandForSpawnOptions,
   ResolvedCliCommandSpawnRequest,
-} from "./cli-provider-runtime/process/resolve-cli-command.js";
-export { resolveCliCommandForSpawn } from "./cli-provider-runtime/process/resolve-cli-command.js";
+} from "./cli-provider-runtime/process/process.js";
+export { resolveCliCommandForSpawn } from "./cli-provider-runtime/process/process.js";
 export type {
   AgentAdapter,
   AgentAdapterObject,
@@ -307,9 +319,10 @@ export {
   layeredMcpToolDirs as layeredDirs,
   loadLayeredMcpToolDefinitions,
   loadLayeredMcpToolDefinitions as load,
-} from "./mcp/layered-mcp-loader.js";
-export { serializeOrdered, TRST_KEY_ORDER } from "./mcp/serialize-ordered.js";
-export { validateStructural } from "./mcp/validate-structural.js";
+  serializeOrdered,
+  TRST_KEY_ORDER,
+  validateStructural,
+} from "./mcp/mcp.js";
 export {
   buildProviderHygieneArgs,
   type ProviderHygieneArgs,
@@ -331,7 +344,7 @@ export {
   type TrailStepProviderSource,
   type TrailStepProviderThinkingManifest,
   type TrailStepProviderWorkingManifest,
-} from "./providers/provider-manifest.js";
+} from "./providers/providers.js";
 export {
   deriveWorkflowExportName,
   type GenerateRunNameOptions,
@@ -469,22 +482,13 @@ export type {
   ResolveExecutionPolicyOptions,
 } from "./runtime/execution/execution-policy.js";
 export { resolveExecutionPolicy } from "./runtime/execution/execution-policy.js";
-export type {
-  LatestUnresolvedFailure,
-  ResolveSpawnRetryPolicyOptions,
-  SpawnRetryPolicy,
-  SpawnRetryPolicyInput,
-} from "./runtime/retry/retry.js";
+export type { LatestUnresolvedFailure } from "./runtime/retry/retry.js";
 export {
-  BUILT_IN_SPAWN_RETRY_POLICY,
   isExplicitlyRetryable,
   isRetryableStepFailure,
-  resolveSpawnRetryPolicy,
   selectLatestUnresolvedFailure,
   shouldRetryStepFailure,
-  spawnRetryDelayMs,
   TRANSIENT_FAILURE_CODES,
-  validateSpawnRetryPolicy,
 } from "./runtime/retry/retry.js";
 export {
   type AcquireRunLockOptions,
@@ -543,7 +547,6 @@ export {
   assessStorageEligibility,
   deleteArchivedRun,
   deleteRun,
-  parseStorageLifecycleDurationDays,
   pinRun,
   planStorageLifecycle,
   readStorageLifecycleStatus,

@@ -2,9 +2,9 @@ import { stat } from "node:fs/promises";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
-} from "../../../../agent-targeting/targeting.types.js";
+} from "../../../../agent-targeting/agent-targeting.js";
 import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
-import { resolveCliCommandForSpawn } from "../../../../cli-provider-runtime/process/resolve-cli-command.js";
+import { resolveCliCommandForSpawn } from "../../../../cli-provider-runtime/process/process.js";
 import type { WorkflowAgentRole } from "../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";

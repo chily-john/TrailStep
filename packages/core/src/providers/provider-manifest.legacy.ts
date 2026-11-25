@@ -1,12 +1,10 @@
-import {
-  parseOptionalStringArray,
-  parseOptionalStringRecord,
-} from "../agent-targeting/parse-trailstep-config/parse-utils.js";
 import type { WorkflowAgentThinking } from "../contracts/agents/agents.types.js";
 import { isRecord } from "../json/json.js";
 import { parseWorking } from "./provider-manifest.parse.js";
 import {
   parseOptionalNonEmptyString,
+  parseOptionalStringArray,
+  parseOptionalStringRecord,
   parseRequiredString,
   parseSupportedObject,
   THINKING_LEVELS,

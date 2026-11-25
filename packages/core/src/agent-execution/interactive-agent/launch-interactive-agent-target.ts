@@ -5,9 +5,9 @@ import { dirname } from "node:path";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
-} from "../../agent-targeting/targeting.types.js";
-import type { ManagedSessionPromptInjectionMode } from "../../cli-provider-runtime/catalog/provider-adapter.types.js";
-import { resolveCliCommandForSpawn } from "../../cli-provider-runtime/process/resolve-cli-command.js";
+} from "../../agent-targeting/agent-targeting.js";
+import type { ManagedSessionPromptInjectionMode } from "../../cli-provider-runtime/catalog/catalog.js";
+import { resolveCliCommandForSpawn } from "../../cli-provider-runtime/process/process.js";
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import { errorMessage, isNodeError } from "../../json/json.js";
 import type {

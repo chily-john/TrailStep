@@ -1,12 +1,12 @@
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { resolveAgentTargets } from "../../agent-targeting/resolve-agent-targets/resolve-agent-targets.js";
-import type {
-  TrailStepAgentTarget,
-  TrailStepConfig,
-} from "../../agent-targeting/targeting.types.js";
-import { resolveCliCommandForSpawn } from "../../cli-provider-runtime/process/resolve-cli-command.js";
+import {
+  resolveAgentTargets,
+  type TrailStepAgentTarget,
+  type TrailStepConfig,
+} from "../../agent-targeting/agent-targeting.js";
+import { resolveCliCommandForSpawn } from "../../cli-provider-runtime/process/process.js";
 import type { WorkflowAgentRole } from "../../contracts/agents/agents.types.js";
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { Schema } from "../../contracts/shapes/shapes.types.js";

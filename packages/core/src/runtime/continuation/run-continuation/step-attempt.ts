@@ -1,5 +1,5 @@
 import { dispatchAgentStep } from "../../../agent-execution/dispatch-agent-step/dispatch-agent-step.js";
-import type { TrailStepConfig } from "../../../agent-targeting/targeting.types.js";
+import type { TrailStepConfig } from "../../../agent-targeting/agent-targeting.js";
 import type { StallPolicy, TimeoutPolicy } from "../../../authoring/policies/policies.js";
 import type { ContinuationResult, StepNode } from "../../../authoring/step/step.js";
 import {

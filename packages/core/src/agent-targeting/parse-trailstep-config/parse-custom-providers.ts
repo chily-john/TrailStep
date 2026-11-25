@@ -1,11 +1,11 @@
 import type { WorkflowAgentThinking } from "../../contracts/agents/agents.types.js";
 import { isRecord } from "../../json/json.js";
+import { parseOptionalStringArray, parseOptionalStringRecord } from "../../providers/providers.js";
 import type {
   TrailStepCustomProviderConfig,
   TrailStepCustomProviderModelOverrideSupport,
   TrailStepCustomProviderThinkingOverrideSupport,
 } from "../targeting.types.js";
-import { parseOptionalStringArray, parseOptionalStringRecord } from "./parse-utils.js";
 
 const THINKING_LEVELS = new Set<WorkflowAgentThinking>(["low", "medium", "high", "xhigh", "max"]);
 

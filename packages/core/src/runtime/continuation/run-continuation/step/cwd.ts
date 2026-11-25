@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 
-import type { StepCwdInput } from "../../../../authoring/step/step.js";
+import type { StepCwdInput } from "../../../../internal/authoring/step/step.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { runContextStorage } from "../../../../internal/run-store/run-context/run-context.js";
 

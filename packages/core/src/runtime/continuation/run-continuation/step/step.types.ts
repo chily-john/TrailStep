@@ -1,4 +1,4 @@
-import type { ContinuationResult, ParallelOptions } from "../../../../authoring/step/step.js";
+import type { ContinuationResult, ParallelOptions } from "../../../../internal/authoring/step/step.js";
 import type {
   RetryPolicyInput,
   TimeoutPolicyInput,

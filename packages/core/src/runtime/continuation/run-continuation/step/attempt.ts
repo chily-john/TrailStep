@@ -1,6 +1,6 @@
 import { dispatchAgentStep } from "../../../../agent-execution/dispatch-agent-step/dispatch-agent-step.js";
-import type { StallPolicy, TimeoutPolicy } from "../../../../authoring/policies/policies.js";
-import type { ContinuationResult, StepNode } from "../../../../authoring/step/step.js";
+import type { StallPolicy, TimeoutPolicy } from "../../../../internal/authoring/policies/policies.js";
+import type { ContinuationResult, StepNode } from "../../../../internal/authoring/step/step.js";
 import {
   isAbsoluteDoneNode,
   isAbsoluteFailNode,
@@ -8,8 +8,8 @@ import {
   isFailNode,
   isParallelNode,
   isStepNode,
-} from "../../../../authoring/step/step.js";
-import { isWorkflowInvocationNode } from "../../../../authoring/workflow/workflow.js";
+} from "../../../../internal/authoring/step/step.js";
+import { isWorkflowInvocationNode } from "../../../../internal/authoring/workflow/workflow.js";
 import type {
   TrailStepConfig,
   WorkflowAgentRole,

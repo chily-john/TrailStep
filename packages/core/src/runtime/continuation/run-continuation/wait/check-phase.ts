@@ -1,10 +1,10 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { normalizeShape } from "../../../../authoring/shape/shape.js";
+import { normalizeShape } from "../../../../internal/authoring/shape/shape.js";
 import type {
   CheckWaitHelpers,
   WaitCheckResult,
   WaitPhase,
-} from "../../../../authoring/step/step.js";
+} from "../../../../internal/authoring/step/step.js";
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { resolveWaitArtifactPaths } from "../../../../internal/run-store/artifacts/artifacts.js";

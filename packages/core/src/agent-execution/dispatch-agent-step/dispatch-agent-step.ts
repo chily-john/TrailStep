@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { ContinuationStepConfig, PromptTemplateSource } from "../../authoring/step/step.js";
+import type { ContinuationStepConfig, PromptTemplateSource } from "../../internal/authoring/step/step.js";
 import type {
   AgentPrompt,
   TrailStepConfig,

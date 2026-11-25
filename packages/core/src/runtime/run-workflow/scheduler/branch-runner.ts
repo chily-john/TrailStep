@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import type { ContinuationResult } from "../../../authoring/step/step.js";
+import type { ContinuationResult } from "../../../internal/authoring/step/step.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import {

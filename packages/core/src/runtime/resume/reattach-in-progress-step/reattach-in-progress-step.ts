@@ -1,6 +1,6 @@
-import type { ContinuationResult } from "../../../authoring/step/step.js";
-import { firstPromptPhase, getStepPhases } from "../../../authoring/step/step.js";
-import type { Workflow } from "../../../authoring/workflow/workflow.js";
+import type { ContinuationResult } from "../../../internal/authoring/step/step.js";
+import { firstPromptPhase, getStepPhases } from "../../../internal/authoring/step/step.js";
+import type { Workflow } from "../../../internal/authoring/workflow/workflow.js";
 import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";

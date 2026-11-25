@@ -1,4 +1,4 @@
-import type { RetryPolicyInput } from "../../contracts/agents/agents.types.js";
+import type { RetryPolicyInput } from "../../../contracts/agents/agents.types.js";
 
 /**
  * Which failures a retry policy may retry. Declared with the policy (not the

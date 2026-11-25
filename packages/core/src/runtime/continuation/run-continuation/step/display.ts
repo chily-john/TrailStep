@@ -1,4 +1,4 @@
-import type { DisplayPhase, StepDisplayValue } from "../../../../authoring/step/step.js";
+import type { DisplayPhase, StepDisplayValue } from "../../../../internal/authoring/step/step.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { isPlainObject } from "../../../../json/json.js";
 

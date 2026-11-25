@@ -2,8 +2,8 @@ import {
   resolveRetryPolicy,
   resolveStallPolicy,
   resolveTimeoutPolicy,
-} from "../../../authoring/policies/policies.js";
-import type { StepNode } from "../../../authoring/step/step.js";
+} from "../../../internal/authoring/policies/policies.js";
+import type { StepNode } from "../../../internal/authoring/step/step.js";
 import {
   firstPromptPhase,
   getStepPhases,
@@ -13,8 +13,8 @@ import {
   isFailNode,
   isParallelNode,
   isStepNode,
-} from "../../../authoring/step/step.js";
-import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
+} from "../../../internal/authoring/step/step.js";
+import { isWorkflowInvocationNode } from "../../../internal/authoring/workflow/workflow.js";
 import type {
   RetryPolicyInput,
   TimeoutPolicyInput,

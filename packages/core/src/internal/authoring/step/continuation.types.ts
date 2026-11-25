@@ -3,11 +3,11 @@ import type {
   AgentPrompt,
   RetryPolicyInput,
   TimeoutPolicyInput,
-} from "../../contracts/agents/agents.types.js";
-import type { Failure } from "../../contracts/failures/failures.js";
-import type { RunContextState } from "../../contracts/run-context/run-context.types.js";
-import type { ShapeInput } from "../../contracts/shapes/shapes.types.js";
-import type { PlainObject } from "../../json/json.js";
+} from "../../../contracts/agents/agents.types.js";
+import type { Failure } from "../../../contracts/failures/failures.js";
+import type { RunContextState } from "../../../contracts/run-context/run-context.types.js";
+import type { ShapeInput } from "../../../contracts/shapes/shapes.types.js";
+import type { PlainObject } from "../../../json/json.js";
 
 /** A local text file to load a prompt's content from, resolved relative to the workflow/project `cwd` at dispatch time. */
 export interface PromptTemplateSource {

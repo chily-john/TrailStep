@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { jsonSchema, normalizeShape } from "../../../../authoring/shape/shape.js";
-import type { WaitPhase } from "../../../../authoring/step/step.js";
+import { jsonSchema, normalizeShape } from "../../../../internal/authoring/shape/shape.js";
+import type { WaitPhase } from "../../../../internal/authoring/step/step.js";
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { isPlainObject } from "../../../../json/json.js";

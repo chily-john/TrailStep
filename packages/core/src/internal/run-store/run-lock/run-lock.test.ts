@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { defineWorkflow, done, step } from "../../../authoring/authoring.js";
+import { defineWorkflow, done, step } from "../../authoring/authoring.js";
 import { runWorkflow } from "../../../runtime/run-workflow/run-workflow.js";
 import {
   acquireRunLock,

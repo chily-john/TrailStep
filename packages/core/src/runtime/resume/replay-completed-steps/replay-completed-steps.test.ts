@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { ContinuationResult, StepNode, StepPhase } from "../../../authoring/step/step.js";
+import type { ContinuationResult, StepNode, StepPhase } from "../../../internal/authoring/step/step.js";
 import {
   done,
   type Event,

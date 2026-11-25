@@ -1,6 +1,6 @@
-import type { ContinuationResult } from "../../authoring/step/step.js";
-import { isStepNode } from "../../authoring/step/step.js";
-import { isWorkflowInvocationNode } from "../../authoring/workflow/workflow.js";
+import type { ContinuationResult } from "../../internal/authoring/step/step.js";
+import { isStepNode } from "../../internal/authoring/step/step.js";
+import { isWorkflowInvocationNode } from "../../internal/authoring/workflow/workflow.js";
 
 /**
  * The branch-id stem for a continuation node. Scheduler branch identity and

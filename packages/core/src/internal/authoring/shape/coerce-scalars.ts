@@ -13,7 +13,7 @@
  * workflow input is validated.
  */
 
-import { isPlainObject } from "../../json/json.js";
+import { isPlainObject } from "../../../json/json.js";
 
 /** Plain decimal only: optional sign, digits, optional fraction. */
 const PLAIN_DECIMAL = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;

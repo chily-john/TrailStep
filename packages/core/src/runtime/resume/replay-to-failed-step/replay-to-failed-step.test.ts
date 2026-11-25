@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { done, step } from "../../../authoring/authoring.js";
-import type { Workflow } from "../../../authoring/workflow/workflow.js";
+import { done, step } from "../../../internal/authoring/authoring.js";
+import type { Workflow } from "../../../internal/authoring/workflow/workflow.js";
 import {
   appendEvent,
   createRunDirectory,

@@ -1,4 +1,4 @@
-import type { RetryOnMode } from "../../authoring/policies/policies.js";
+import type { RetryOnMode } from "../../internal/authoring/policies/policies.js";
 import type { Failure } from "../../contracts/failures/failures.js";
 
 /**

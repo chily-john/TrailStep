@@ -1,5 +1,5 @@
-import type { ContinuationResult } from "../../authoring/step/step.js";
-import type { Workflow } from "../../authoring/workflow/workflow.js";
+import type { ContinuationResult } from "../../internal/authoring/step/step.js";
+import type { Workflow } from "../../internal/authoring/workflow/workflow.js";
 import type {
   TimeoutPolicyInput,
   TrailStepConfig,

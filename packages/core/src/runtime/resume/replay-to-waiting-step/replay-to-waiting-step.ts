@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { StepNode } from "../../../authoring/step/step.js";
-import type { Workflow } from "../../../authoring/workflow/workflow.js";
+import type { StepNode } from "../../../internal/authoring/step/step.js";
+import type { Workflow } from "../../../internal/authoring/workflow/workflow.js";
 import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";

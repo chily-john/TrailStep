@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
-import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
+import type { AgentStepRequestConfig } from "../../../../internal/authoring/step/step.js";
 import type { TrailStepConfig } from "../../../../contracts/agents/agents.types.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";

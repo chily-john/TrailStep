@@ -1,7 +1,7 @@
-import type { AgentPrompt } from "../../contracts/agents/agents.types.js";
-import type { Failure } from "../../contracts/failures/failures.js";
-import type { PlainObject } from "../../json/json.js";
-import { isPlainObject } from "../../json/json.js";
+import type { AgentPrompt } from "../../../contracts/agents/agents.types.js";
+import type { Failure } from "../../../contracts/failures/failures.js";
+import type { PlainObject } from "../../../json/json.js";
+import { isPlainObject } from "../../../json/json.js";
 import type {
   AbsoluteDoneNode,
   AbsoluteFailNode,

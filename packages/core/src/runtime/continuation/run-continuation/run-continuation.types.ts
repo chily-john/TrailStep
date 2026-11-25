@@ -1,4 +1,4 @@
-import type { normalizeShape } from "../../../authoring/shape/shape.js";
+import type { normalizeShape } from "../../../internal/authoring/shape/shape.js";
 import type {
   RetryPolicyInput,
   TimeoutPolicyInput,

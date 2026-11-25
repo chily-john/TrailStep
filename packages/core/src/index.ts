@@ -50,20 +50,20 @@ export {
   section,
   shape,
   step,
-} from "./authoring/authoring.js";
+} from "./internal/authoring/authoring.js";
 export type {
   ResolveRetryPolicyOptions,
   ResolveTimeoutPolicyOptions,
   RetryOnMode,
   RetryPolicy,
   TimeoutPolicy,
-} from "./authoring/policies/policies.js";
+} from "./internal/authoring/policies/policies.js";
 export {
   resolveRetryPolicy,
   resolveTimeoutPolicy,
   validateRetryPolicy,
   validateTimeoutPolicy,
-} from "./authoring/policies/policies.js";
+} from "./internal/authoring/policies/policies.js";
 export type {
   AbsoluteDoneNode,
   AbsoluteFailNode,
@@ -115,14 +115,14 @@ export type {
   WaitPendingResult,
   WaitPhase,
   WorkflowInvocationOptions,
-} from "./authoring/step/step.js";
+} from "./internal/authoring/step/step.js";
 export type {
   DefinedWorkflow,
   Workflow,
   WorkflowBuilderOptions,
   WorkflowInvocationNode,
   WorkflowSkillOptions,
-} from "./authoring/workflow/workflow.js";
+} from "./internal/authoring/workflow/workflow.js";
 export type {
   ManagedSessionPromptInjectionMode,
   ProviderAdapter,

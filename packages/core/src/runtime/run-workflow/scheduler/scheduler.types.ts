@@ -1,4 +1,4 @@
-import type { ContinuationResult, ParallelFailurePolicy } from "../../../authoring/step/step.js";
+import type { ContinuationResult, ParallelFailurePolicy } from "../../../internal/authoring/step/step.js";
 import type { ProviderWorkingRunner } from "../../../internal/providers/cli-runtime/catalog/catalog.js";
 import type {
   RetryPolicyInput,

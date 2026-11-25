@@ -7,4 +7,4 @@
  * re-exported here so authoring code can keep importing the step-facing name
  * from the authoring layer.
  */
-export type { AgentStepRequestConfig } from "../../contracts/agents/agents.types.js";
+export type { AgentStepRequestConfig } from "../../../contracts/agents/agents.types.js";

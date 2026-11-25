@@ -1,4 +1,4 @@
-import { isAbsoluteDoneNode, isAbsoluteFailNode } from "../../../../authoring/step/step.js";
+import { isAbsoluteDoneNode, isAbsoluteFailNode } from "../../../../internal/authoring/step/step.js";
 import type { Failure } from "../../../../contracts/failures/failures.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import { stepExecutionFailure } from "../../../failures/failures.js";

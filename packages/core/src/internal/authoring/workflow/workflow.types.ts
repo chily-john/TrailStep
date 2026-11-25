@@ -2,9 +2,9 @@ import type {
   RetryPolicyInput,
   TimeoutPolicyInput,
   WorkflowAgentRole,
-} from "../../contracts/agents/agents.types.js";
-import type { Schema, ShapeInput } from "../../contracts/shapes/shapes.types.js";
-import type { PlainObject } from "../../json/json.js";
+} from "../../../contracts/agents/agents.types.js";
+import type { Schema, ShapeInput } from "../../../contracts/shapes/shapes.types.js";
+import type { PlainObject } from "../../../json/json.js";
 import type {
   ContinuationResult,
   PostContinuation,

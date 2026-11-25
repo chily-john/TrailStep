@@ -1,4 +1,4 @@
-import { isPlainObject } from "../../json/json.js";
+import { isPlainObject } from "../../../json/json.js";
 
 import type { WorkflowInvocationNode } from "./workflow.types.js";
 

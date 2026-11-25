@@ -6,7 +6,7 @@ import {
   sleep,
   spawnRetryDelayMs,
 } from "../../internal/providers/targeting/targeting.js";
-import type { AgentStepRequestConfig } from "../../authoring/step/step.js";
+import type { AgentStepRequestConfig } from "../../internal/authoring/step/step.js";
 import type { ProviderWorkingRunner } from "../../internal/providers/cli-runtime/catalog/catalog.js";
 import type {
   TrailStepAgentTarget,

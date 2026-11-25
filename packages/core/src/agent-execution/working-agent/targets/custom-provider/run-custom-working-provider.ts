@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
+import type { AgentStepRequestConfig } from "../../../../internal/authoring/step/step.js";
 import { resolveCliCommandForSpawn } from "../../../../internal/providers/cli-runtime/process/process.js";
 import type {
   TrailStepAgentTarget,

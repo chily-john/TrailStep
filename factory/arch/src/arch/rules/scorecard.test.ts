@@ -26,6 +26,11 @@ function buildCoreGraph(includeTests: boolean) {
  * children. Tests are included for the folder-width and NCA-candidate
  * measurements, exactly like the parent probe's raw tree.
  *
+ * RE-ANCHORED at W6 B1+B3 (merge): 252 production files, 1090 production edges
+ * (619 value / 471 type); every G4 private-helper row is gone (NCA violations 0)
+ * and the only strict debt left is S1: the agent-execution group cycle, the
+ * package-root width, six G8 rows, the deprecations door and the T-2 moves.
+ *
  * RE-ANCHORED at W6 B2 (commit 43d42f3): 228 production files, 1031 production
  * edges (569 value / 462 type); the `runtime` owner-folder SCC reaches 0/0 and the
  * remaining group cycle is only `agent-execution ↔ runtime` (B1/S1).
@@ -61,13 +66,13 @@ describe("golden scorecard over packages/core/src", () => {
     const firstDiagnostics = runRules(firstGraph, manifest);
     const first = buildScorecard(firstGraph, manifest, firstDiagnostics);
 
-    expect(first.files.production).toBe(228);
-    expect(first.edges.production).toEqual({ total: 1031, value: 569, type: 462 });
+    expect(first.files.production).toBe(252);
+    expect(first.edges.production).toEqual({ total: 1090, value: 619, type: 471 });
     expect(first.metrics.scc.value).toEqual({ count: 1, groups: 2 });
     expect(first.metrics.scc.all).toEqual({ count: 1, groups: 2 });
     expect(first.metrics.scc.owners.value).toEqual({ count: 0, folders: 0 });
     expect(first.metrics.scc.owners.all).toEqual({ count: 0, folders: 0 });
-    expect(first.metrics.nca.candidates).toBe(35);
+    expect(first.metrics.nca.candidates).toBe(37);
     expect(first.metrics.folderWidth.max).toBe(13);
     expect(first.metrics.folderWidth.maxFolder).toBe("packages/core/src");
     expect(first.metrics.folderWidth.gate).toBe(12);
@@ -94,7 +99,7 @@ describe("golden scorecard over packages/core/src", () => {
       manifest,
     });
     expect(graph.files.some((file) => file.path.endsWith(".test.ts"))).toBe(true);
-    expect(graph.stats.files).toBeGreaterThan(228);
+    expect(graph.stats.files).toBeGreaterThan(252);
   }, 30_000);
 
   it("is red on the current tree by design, with the W6 input counts", () => {
@@ -115,7 +120,7 @@ describe("golden scorecard over packages/core/src", () => {
     // deprecations and four nested false positives), then 23 after excluding
     // the remaining 9 top-level-group cases. The review's "22" assumed all 10
     // top-level cases survived the intra-owner guard; deprecations did not.
-    expect(counts.get("G4")).toBe(9);
+    expect(counts.get("G4") ?? 0).toBe(0);
     expect(counts.get("G5")).toBe(1);
     expect(counts.get("G8") ?? 0).toBeGreaterThan(0);
 

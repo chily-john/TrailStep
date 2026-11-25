@@ -1,7 +1,7 @@
 import type { StepNode } from "../../../authoring/step/step.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
-import { readPlainPayload } from "../../../runtime/events/read-plain-payload.js";
+import { readPlainPayload } from "../../../runs/events/events.js";
 import type {
   Event,
   RunWorkflowOptions,

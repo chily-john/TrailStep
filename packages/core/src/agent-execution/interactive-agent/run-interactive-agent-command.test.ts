@@ -13,7 +13,7 @@ import {
   step,
   type Workflow,
 } from "../../index.js";
-import { resolveStepArtifactPaths } from "../../runtime/artifacts/step-artifacts.js";
+import { resolveStepArtifactPaths } from "../../runs/artifacts/artifacts.js";
 import { runInteractiveAgentCommand } from "./run-interactive-agent-command.js";
 
 describe("continuation interactive agent roles", () => {

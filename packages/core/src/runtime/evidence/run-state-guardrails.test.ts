@@ -6,19 +6,19 @@ import { describe, expect, it } from "vitest";
 
 import type { Event } from "../../contracts/events/events.types.js";
 import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.js";
-import { appendEvent, atomicWriteJson, readRunEvents } from "../artifacts/run-storage.js";
-import { createEvent } from "../events/create-run-event.js";
-import { initializeRun } from "../run-workflow/initialize-run.js";
-import type { RunSummaryStatus } from "../runs/run-summaries.js";
-import { listRunSummaries } from "../runs/run-summaries.js";
+import { appendEvent, atomicWriteJson, readRunEvents } from "../../runs/artifacts/artifacts.js";
+import { createEvent } from "../../runs/events/events.js";
+import type { RunSummaryStatus } from "../../runs/summaries/summaries.js";
 import {
   classifyRunState,
+  listRunSummaries,
   type PublicWatchRunState,
   type RunStateClassification,
   toPublicWatchRunState,
   toWatchRunState,
   type WatchRunState,
-} from "./classify-run-state.js";
+} from "../../runs/summaries/summaries.js";
+import { initializeRun } from "../run-workflow/initialize-run.js";
 import { inspectRunEvidence } from "./run-evidence-query.js";
 
 // Guardrails for run-state drift. These are intentionally tests-only: the

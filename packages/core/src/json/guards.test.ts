@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readPlainPayload } from "../runtime/events/read-plain-payload.js";
+import { readPlainPayload } from "../runs/events/events.js";
 import type { Event } from "../runtime/run-workflow/run-workflow.types.js";
 import { errorMessage, isNodeError, isPlainObject, isRecord } from "./guards.js";
 

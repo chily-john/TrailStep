@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 
 import type { PlainObject } from "../../json/json.js";
-import { createRunDirectory, readRunEvents } from "../artifacts/run-storage.js";
+import { createRunDirectory, readRunEvents } from "../../runs/artifacts/artifacts.js";
 import { resolveAndValidateRunCwds } from "./cwd.js";
 import type { Event, RunWorkflowOptions } from "./run-workflow.types.js";
 import { createInitialTrackState } from "./scheduler-track-state.js";

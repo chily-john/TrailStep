@@ -202,21 +202,6 @@
       }
     },
     {
-      "includes": ["packages/core/src/runtime/artifacts/run-storage.ts"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noExcessiveLinesPerFile": {
-              "level": "error",
-              "options": {
-                "maxLines": 655
-              }
-            }
-          }
-        }
-      }
-    },
-    {
       "includes": ["packages/core/src/runtime/evidence/run-evidence-query.ts"],
       "linter": {
         "rules": {
@@ -240,21 +225,6 @@
               "level": "error",
               "options": {
                 "maxLines": 939
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "includes": ["packages/core/src/runtime/storage-lifecycle/storage-lifecycle.ts"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noExcessiveLinesPerFile": {
-              "level": "error",
-              "options": {
-                "maxLines": 914
               }
             }
           }

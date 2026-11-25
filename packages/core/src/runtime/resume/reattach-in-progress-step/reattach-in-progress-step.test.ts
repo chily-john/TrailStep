@@ -7,9 +7,12 @@ import { describe, expect, it } from "vitest";
 
 import { done, step } from "../../../authoring/authoring.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
+import {
+  appendEvent,
+  createRunDirectory,
+  resolveStepArtifactPaths,
+} from "../../../runs/artifacts/artifacts.js";
 import type { Event } from "../../../runtime/run-workflow/run-workflow.types.js";
-import { appendEvent, createRunDirectory } from "../../artifacts/run-storage.js";
-import { resolveStepArtifactPaths } from "../../artifacts/step-artifacts.js";
 import { reattachInProgressStep } from "./reattach-in-progress-step.js";
 
 function event(overrides: Partial<Event> & Pick<Event, "id" | "type">): Event {

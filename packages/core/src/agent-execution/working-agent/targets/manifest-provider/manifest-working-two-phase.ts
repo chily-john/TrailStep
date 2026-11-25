@@ -14,12 +14,12 @@ import type {
   TrailStepProviderManifest,
   TrailStepProviderWorkingManifest,
 } from "../../../../providers/provider-manifest.js";
+import { createEvent } from "../../../../runs/events/events.js";
 import { dispatchProvenanceFields } from "../../../../runtime/dispatch-provenance/dispatch-provenance.js";
 import {
   createSpawnFailureScope,
   type SpawnFailureScope,
 } from "../../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
-import { createEvent } from "../../../../runtime/events/create-run-event.js";
 import type { SpawnRetryPolicy } from "../../../../runtime/retry/retry.js";
 import type {
   Event,

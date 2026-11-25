@@ -1,5 +1,5 @@
+import { parseStorageLifecycleDurationDays } from "../../contracts/trailstep/trailstep.js";
 import { isRecord } from "../../json/json.js";
-import { parseStorageLifecycleDurationDays } from "../../runtime/storage-lifecycle/storage-lifecycle.js";
 import type { TrailStepStorageConfig } from "../targeting.types.js";
 import { parseOptionalStringArray } from "./parse-utils.js";
 

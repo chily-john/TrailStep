@@ -1,8 +1,8 @@
 // Front door for the retry replay family: failure classification, recorded
 // attempt history, retry replay, unresolved-failure lookup, and spawn retry
 // policy. Step retry/timeout policy shapes live in `authoring/policies`.
-export type { LatestUnresolvedFailure } from "./latest-unresolved-failure.js";
-export { selectLatestUnresolvedFailure } from "./latest-unresolved-failure.js";
+export type { LatestUnresolvedFailure } from "../../runs/summaries/summaries.js";
+export { selectLatestUnresolvedFailure } from "../../runs/summaries/summaries.js";
 export { replayToRetryFailure } from "./replay-to-retry-failure.js";
 export {
   isExplicitlyRetryable,

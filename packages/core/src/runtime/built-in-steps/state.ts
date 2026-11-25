@@ -1,4 +1,4 @@
-import { currentRunContext } from "../run-context/run-context-storage.js";
+import { currentRunContext } from "../../runs/run-context/run-context.js";
 
 /**
  * Ambient handle onto the active run's identity and durable key-value store.

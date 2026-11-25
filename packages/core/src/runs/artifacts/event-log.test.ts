@@ -1,0 +1,239 @@
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import type { Event } from "../../contracts/events/events.types.js";
+import { createRunDirectory } from "./create-run-directory.js";
+import { appendEvent, readRunEvents, readRunEventsSince } from "./event-log.js";
+
+describe("run event log", () => {
+  it("appendEvent appends newline-delimited events without rewriting previous lines", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const { runDir } = await createRunDirectory({ cwd, runName: "event-run" });
+
+    await appendEvent(runDir, {
+      id: "event-1",
+      runId: "event-run",
+      workflowId: "append-workflow",
+      type: "workflow.started",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      schemaVersion: "v0",
+      payload: { input: { value: 1 } },
+    });
+    await appendEvent(runDir, {
+      id: "event-2",
+      runId: "event-run",
+      workflowId: "append-workflow",
+      type: "workflow.completed",
+      timestamp: "2026-01-01T00:00:01.000Z",
+      schemaVersion: "v0",
+      payload: { output: { value: 2 } },
+    });
+
+    const lines = (await readFile(join(runDir, "events.jsonl"), "utf8")).trim().split("\n");
+    expect(lines.map((line) => JSON.parse(line) as { readonly id: string })).toEqual([
+      expect.objectContaining({ id: "event-1" }),
+      expect.objectContaining({ id: "event-2" }),
+    ]);
+  });
+
+  it("readRunEvents ignores one unparseable trailing line", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const { runDir } = await createRunDirectory({ cwd, runName: "partial-run" });
+
+    await appendEvent(runDir, {
+      id: "event-1",
+      runId: "partial-run",
+      workflowId: "partial-workflow",
+      type: "workflow.started",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      schemaVersion: "v0",
+      payload: { input: { value: 1 } },
+    });
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      '{"id":"event-1","runId":"partial-run","workflowId":"partial-workflow","type":"workflow.started","timestamp":"2026-01-01T00:00:00.000Z","schemaVersion":"v0","payload":{"input":{"value":1}}}\n{"partial"',
+      "utf8",
+    );
+
+    await expect(readRunEvents(runDir)).resolves.toEqual([
+      expect.objectContaining({ id: "event-1", type: "workflow.started" }),
+    ]);
+  });
+
+  it("readRunEvents skips a torn middle line and returns the rest", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const { runDir } = await createRunDirectory({ cwd, runName: "torn-middle-run" });
+    const first = makeEvent("workflow.started");
+    const second = makeEvent("step.started");
+    const third = makeEvent("workflow.completed");
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${JSON.stringify(first)}\n{"id":"e2","type":"step.sta\n${JSON.stringify(second)}\n${JSON.stringify(third)}\n`,
+      "utf8",
+    );
+
+    const reported: string[] = [];
+    const events = await readRunEvents(runDir, {
+      report: (message) => reported.push(message),
+    });
+
+    expect(events.map((event) => event.id)).toEqual([first.id, second.id, third.id]);
+    expect(reported).toHaveLength(1);
+    expect(reported.join("\n")).toContain("line 2");
+  });
+
+  it("readRunEvents skips a line that parses as JSON but is not event-shaped", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const { runDir } = await createRunDirectory({ cwd, runName: "non-event-line-run" });
+    const first = makeEvent("workflow.started");
+    const second = makeEvent("workflow.completed");
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${JSON.stringify(first)}\n{"hello":"world"}\n${JSON.stringify(second)}\n`,
+      "utf8",
+    );
+
+    const reported: string[] = [];
+    const events = await readRunEvents(runDir, {
+      report: (message) => reported.push(message),
+    });
+
+    expect(events.map((event) => event.id)).toEqual([first.id, second.id]);
+    expect(reported.join("\n")).toContain("Unexpected event shape");
+  });
+
+  it("readRunEvents still throws resume_target_not_found when the trail is missing", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const missingRunDir = join(cwd, "missing-run");
+
+    await expect(readRunEvents(missingRunDir)).rejects.toMatchObject({
+      failure: {
+        code: "resume_target_not_found",
+        details: { runDir: missingRunDir, causeCode: "ENOENT" },
+      },
+    });
+  });
+
+  it("readRunEvents works with no options argument", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const { runDir } = await createRunDirectory({ cwd, runName: "no-options-run" });
+    const event = makeEvent("workflow.started");
+    await appendEvent(runDir, event);
+
+    await expect(readRunEvents(runDir)).resolves.toEqual([event]);
+  });
+
+  it("serializes concurrent appendEvent calls into a fully parseable trail", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const { runDir } = await createRunDirectory({ cwd, runName: "concurrent-append-run" });
+    const events = Array.from({ length: 50 }, (_, index) => ({
+      ...makeEvent("step.progress"),
+      id: `evt_concurrent_${index}`,
+      payload: { big: "x".repeat(100_000) },
+    }));
+
+    await Promise.all(events.map((event) => appendEvent(runDir, event)));
+
+    const trail = await readFile(join(runDir, "events.jsonl"), "utf8");
+    expect(trail.split("\n").filter((line) => line.length > 0)).toHaveLength(50);
+
+    const readBack = await readRunEvents(runDir);
+    expect(readBack.map((event) => event.id)).toEqual(events.map((event) => event.id));
+  });
+
+  it("readRunEventsSince returns complete event lines and advances the cursor", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const eventsFile = join(cwd, "events.jsonl");
+    const firstEvent = makeEvent("workflow.started");
+    const secondEvent = makeEvent("step.started");
+    const expectedContents = `${JSON.stringify(firstEvent)}\n${JSON.stringify(secondEvent)}\n`;
+    await writeFile(eventsFile, expectedContents, "utf8");
+
+    const first = await readRunEventsSince(eventsFile, 0);
+    expect(first.entries.map((entry) => entry.event.type)).toEqual([
+      "workflow.started",
+      "step.started",
+    ]);
+    expect(first.offset).toBe(Buffer.byteLength(expectedContents, "utf8"));
+
+    const second = await readRunEventsSince(eventsFile, first.offset);
+    expect(second.entries).toEqual([]);
+    expect(second.offset).toBe(first.offset);
+  });
+
+  it("readRunEventsSince short-circuits when the trail has not grown", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const eventsFile = join(cwd, "events.jsonl");
+    const contents = `${JSON.stringify(makeEvent("workflow.started"))}\n`;
+    await writeFile(eventsFile, contents, "utf8");
+
+    const size = Buffer.byteLength(contents, "utf8");
+    const read = await readRunEventsSince(eventsFile, size);
+
+    // No new bytes: nothing to parse and no full-file text, which is the
+    // observable contract that keeps a 50 ms long-poll off the whole trail.
+    expect(read.entries).toEqual([]);
+    expect(read.offset).toBe(size);
+    expect(read.text).toBe("");
+  });
+
+  it("readRunEventsSince restarts from 0 when the cursor is past the file size", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const eventsFile = join(cwd, "events.jsonl");
+    const contents = `${JSON.stringify(makeEvent("workflow.started"))}\n`;
+    await writeFile(eventsFile, contents, "utf8");
+
+    const read = await readRunEventsSince(eventsFile, 10_000);
+
+    expect(read.entries.map((entry) => entry.event.type)).toEqual(["workflow.started"]);
+    expect(read.offset).toBe(Buffer.byteLength(contents, "utf8"));
+  });
+
+  it("readRunEventsSince leaves a partial trailing line for the next read", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const eventsFile = join(cwd, "events.jsonl");
+    const firstEvent = makeEvent("workflow.started");
+    await writeFile(eventsFile, `${JSON.stringify(firstEvent)}\n{"partial"`, "utf8");
+
+    const read = await readRunEventsSince(eventsFile, 0);
+    expect(read.entries.map((entry) => entry.event.type)).toEqual(["workflow.started"]);
+    expect(read.offset).toBe(Buffer.byteLength(`${JSON.stringify(firstEvent)}\n`, "utf8"));
+  });
+
+  it("readRunEventsSince reports and skips malformed or non-event lines", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const eventsFile = join(cwd, "events.jsonl");
+    await writeFile(
+      eventsFile,
+      `${JSON.stringify(makeEvent("workflow.started"))}\n${JSON.stringify({ hello: "world" })}\n{not json}\n${JSON.stringify(makeEvent("step.started"))}\n`,
+      "utf8",
+    );
+
+    const errors: string[] = [];
+    const read = await readRunEventsSince(eventsFile, 0, {
+      report: (message) => errors.push(message),
+    });
+
+    expect(read.entries.map((entry) => entry.event.type)).toEqual([
+      "workflow.started",
+      "step.started",
+    ]);
+    expect(errors.join("\n")).toContain("Unexpected event shape");
+    expect(errors.join("\n")).toContain("Unable to parse event JSONL");
+  });
+});
+
+function makeEvent(type: Event["type"]): Event {
+  return {
+    id: `evt_${type}`,
+    runId: "run-storage-test",
+    workflowId: "workflow-storage-test",
+    type,
+    timestamp: "2026-01-01T00:00:00.000Z",
+    schemaVersion: "v0",
+    payload: {},
+  };
+}

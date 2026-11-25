@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { done, jsonSchema, step } from "../../../authoring/authoring.js";
+import { createEvent } from "../../../runs/events/events.js";
 import type { Event } from "../../../runtime/run-workflow/run-workflow.types.js";
-import { createEvent } from "../../events/create-run-event.js";
 import { runContinuation } from "./run-continuation.js";
 
 describe("runContinuation", () => {

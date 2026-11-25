@@ -1,12 +1,12 @@
 import type { StepNode } from "../../authoring/step/step.js";
 import type { Failure } from "../../contracts/failures/failures.js";
 import type { PlainObject } from "../../json/json.js";
+import { selectLatestUnresolvedFailure } from "../../runs/summaries/summaries.js";
 import {
   nonIdempotentReplayRefusal,
   replayCompletedSteps,
 } from "../resume/replay-completed-steps/replay-completed-steps.js";
 import type { Event, RunWorkflowOptions } from "../run-workflow/run-workflow.types.js";
-import { selectLatestUnresolvedFailure } from "./latest-unresolved-failure.js";
 
 export async function replayToRetryFailure<
   TInput extends PlainObject,

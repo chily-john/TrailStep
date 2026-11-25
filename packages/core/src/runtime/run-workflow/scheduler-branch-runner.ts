@@ -2,14 +2,16 @@ import { mkdir } from "node:fs/promises";
 import type { ContinuationResult } from "../../authoring/step/step.js";
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { PlainObject } from "../../json/json.js";
-import { readBranchRunState, writeBranchRunState } from "../artifacts/run-storage.js";
-import { resolveStepArtifactPaths } from "../artifacts/step-artifacts.js";
+import {
+  readBranchRunState,
+  resolveStepArtifactPaths,
+  writeBranchRunState,
+} from "../../runs/artifacts/artifacts.js";
+import { createQueuedRunState, runContextStorage } from "../../runs/run-context/run-context.js";
 import {
   type RunContinuationResult,
   runContinuation,
 } from "../continuation/run-continuation/run-continuation.js";
-import { createQueuedRunState } from "../run-context/create-run-context.js";
-import { runContextStorage } from "../run-context/run-context-storage.js";
 import {
   branchIdBaseForNode,
   explicitDuplicateBranchIdFailure,

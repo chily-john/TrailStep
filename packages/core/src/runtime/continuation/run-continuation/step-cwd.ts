@@ -1,6 +1,6 @@
 import type { StepCwdInput } from "../../../authoring/step/step.js";
 import type { PlainObject } from "../../../json/json.js";
-import { runContextStorage } from "../../run-context/run-context-storage.js";
+import { runContextStorage } from "../../../runs/run-context/run-context.js";
 import { validateDirectoryCwd } from "../../run-workflow/cwd.js";
 
 export async function resolveStepExecutionCwd(options: {

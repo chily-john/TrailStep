@@ -12,7 +12,7 @@ import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { Schema } from "../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../json/json.js";
 import { errorMessage } from "../../json/json.js";
-import type { StepArtifactPaths } from "../../runtime/artifacts/step-artifacts.js";
+import type { StepArtifactPaths } from "../../runs/artifacts/artifacts.js";
 import { reportUnexpectedFailure } from "../../runtime/failures/report-unexpected-failure.js";
 import {
   isInteractiveCompleted,

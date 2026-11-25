@@ -14,10 +14,10 @@ import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.j
 import type { WorkflowAgentRole } from "../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import type { PlainObject } from "../../../json/json.js";
-import { resolveStepArtifactPaths } from "../../artifacts/step-artifacts.js";
+import { resolveStepArtifactPaths } from "../../../runs/artifacts/artifacts.js";
+import { createEvent } from "../../../runs/events/events.js";
+import { withStepContext } from "../../../runs/run-context/run-context.js";
 import { readCancellationMarker } from "../../cancellation/cancellation.js";
-import { createEvent } from "../../events/create-run-event.js";
-import { withStepContext } from "../../run-context/with-step-context.js";
 import { resolveStepOutputSchema } from "../resolve-step-output-schema/resolve-step-output-schema.js";
 import { continuationFailure, unsupportedContinuationFailure } from "./continuation-failures.js";
 import { resolveDisplayPayload } from "./display-phase.js";

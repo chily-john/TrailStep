@@ -1,4 +1,4 @@
-import { resolveStepArtifactPaths } from "../artifacts/step-artifacts.js";
+import { resolveStepArtifactPaths } from "../../runs/artifacts/artifacts.js";
 import type { Event } from "./run-workflow.types.js";
 import type { BranchState } from "./scheduler-types.js";
 

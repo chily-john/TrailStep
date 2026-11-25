@@ -5,7 +5,7 @@ import type { ContinuationResult, ParallelOptions } from "../../../authoring/ste
 import type { WorkflowAgentRole } from "../../../contracts/agents/agents.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
-import type { WaitArtifactPaths } from "../../artifacts/step-artifacts.js";
+import type { WaitArtifactPaths } from "../../../runs/artifacts/artifacts.js";
 import type { CancellationMarker } from "../../cancellation/cancellation.js";
 import type { Event, RunWorkflowOptions } from "../../run-workflow/run-workflow.types.js";
 

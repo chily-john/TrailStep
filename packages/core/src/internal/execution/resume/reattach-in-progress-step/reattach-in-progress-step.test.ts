@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { describe, expect, it } from "vitest";
-
+import type { Event } from "../../../../contracts/events/events.types.js";
 import { done, step } from "../../../authoring/authoring.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import {
@@ -12,7 +12,6 @@ import {
   createRunDirectory,
   resolveStepArtifactPaths,
 } from "../../../run-store/artifacts/artifacts.js";
-import type { Event } from "../../run-workflow/run-workflow.js";
 import { reattachInProgressStep } from "./reattach-in-progress-step.js";
 
 function event(overrides: Partial<Event> & Pick<Event, "id" | "type">): Event {

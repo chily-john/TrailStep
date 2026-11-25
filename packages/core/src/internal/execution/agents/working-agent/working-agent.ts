@@ -2,8 +2,9 @@
 // target chain and the heartbeat that reports progress while it runs. The
 // capability families below (attempts, failures, liveness, prompts, targets)
 // keep their own doors; this module does not re-export them. The shared
-// step-file/output families live at the group root (step-agent-files,
-// step-agent-output) because the adapter path uses them too.
+// step-file family lives at the agents capability root (step-agent-files) and
+// the shared step-agent-output family stays inside the capability because only
+// the adapter and working paths use it.
 export {
   type AgentHeartbeat,
   type StartAgentHeartbeatOptions,

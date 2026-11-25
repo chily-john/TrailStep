@@ -5,14 +5,17 @@ import type {
   WorkflowAgentRole,
 } from "../../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../../contracts/dispatch-provenance/dispatch-provenance.js";
+import type { Event } from "../../../../../contracts/events/events.types.js";
+import type {
+  AgentProgressTracker,
+  WorkingAgentProcessRunner,
+} from "../../../../../contracts/process/process.types.js";
 import type { PlainObject } from "../../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
 import type { ProviderWorkingRunner } from "../../../../providers/cli-runtime/catalog/catalog.js";
 import type { SpawnRetryPolicy } from "../../../../providers/targeting/targeting.js";
 import type { SpawnFailureScope } from "../../../dispatch-provenance/dispatch-provenance.js";
-import type { Event, WorkingAgentProcessRunner } from "../../../run-workflow/run-workflow.js";
 import type { WorkingAgentFiles } from "../../step-agent-files/step-agent-files.js";
-import type { AgentProgressTracker } from "../liveness/liveness.js";
 import { runCustomWorkingProvider } from "./custom-provider/custom-provider.js";
 import { runManifestWorkingProvider } from "./manifest-provider/manifest-provider.js";
 

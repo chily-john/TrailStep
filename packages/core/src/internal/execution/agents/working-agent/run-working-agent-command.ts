@@ -5,7 +5,12 @@ import type {
   WorkflowAgentRole,
 } from "../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
+import type { Event } from "../../../../contracts/events/events.types.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
+import type {
+  AgentProgressTracker,
+  WorkingAgentProcessRunner,
+} from "../../../../contracts/process/process.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../authoring/step/step.js";
 import type { ProviderWorkingRunner } from "../../../providers/cli-runtime/catalog/catalog.js";
@@ -20,7 +25,6 @@ import {
   createSpawnFailureScope,
   dispatchProvenanceFields,
 } from "../../dispatch-provenance/dispatch-provenance.js";
-import type { Event, WorkingAgentProcessRunner } from "../../run-workflow/run-workflow.js";
 import {
   resolveStepAgentFiles,
   type WorkingAgentFiles,
@@ -31,7 +35,6 @@ import {
   isTransientWorkingAgentFailure,
   stderrTailFromDetails,
 } from "./failures/failures.js";
-import type { AgentProgressTracker } from "./liveness/liveness.js";
 import { buildWorkingAgentPrompt } from "./prompts/prompts.js";
 import {
   runWorkingAgentTargetAttempt,

@@ -1,6 +1,9 @@
+import type { Event } from "../../../../contracts/events/events.types.js";
+import type {
+  AgentLivenessSnapshot,
+  AgentProgressTracker,
+} from "../../../../contracts/process/process.types.js";
 import { createEvent } from "../../../run-store/events/events.js";
-import type { Event } from "../../run-workflow/run-workflow.js";
-import type { AgentLivenessSnapshot, AgentProgressTracker } from "./liveness/liveness.js";
 
 const DEFAULT_AGENT_HEARTBEAT_INTERVAL_MS = 60_000;
 

@@ -1,7 +1,13 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import type { TrailStepAgentTarget } from "../../../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../../../contracts/dispatch-provenance/dispatch-provenance.js";
+import type { Event } from "../../../../../../contracts/events/events.types.js";
 import { TrailStepFailureError } from "../../../../../../contracts/failures/failures.js";
+import type {
+  AgentProgressTracker,
+  WorkingAgentProcessResult,
+  WorkingAgentProcessRunner,
+} from "../../../../../../contracts/process/process.types.js";
 import { errorMessage } from "../../../../../../json/json.js";
 import { resolveCliCommandForSpawn } from "../../../../../providers/cli-runtime/process/process.js";
 import {
@@ -15,16 +21,10 @@ import {
   dispatchProvenanceFields,
   type SpawnFailureScope,
 } from "../../../../dispatch-provenance/dispatch-provenance.js";
-import type {
-  Event,
-  WorkingAgentProcessResult,
-  WorkingAgentProcessRunner,
-} from "../../../../run-workflow/run-workflow.js";
 import { withBoundedSettlement } from "../../../child-process/child-process.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { appendAttemptLog, appendStderrArtifact } from "../../attempts/attempts.js";
 import { isTransientSpawnExitCode } from "../../failures/failures.js";
-import type { AgentProgressTracker } from "../../liveness/liveness.js";
 import { spawnWorkingAgentProcess } from "../custom-provider/custom-provider.js";
 
 const STDERR_TAIL_LIMIT = 2000;

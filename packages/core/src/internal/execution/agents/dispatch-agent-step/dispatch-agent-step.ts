@@ -6,21 +6,24 @@ import type {
   WorkflowAgentRole,
 } from "../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
+import type { Event } from "../../../../contracts/events/events.types.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
+import type {
+  AgentLivenessSnapshot,
+  InteractiveProcessRunner,
+  WorkingAgentProcessRunner,
+} from "../../../../contracts/process/process.types.js";
 import type { Schema } from "../../../../contracts/shapes/shapes.types.js";
 import { TRAILSTEP_DIR_NAME } from "../../../../contracts/trailstep/trailstep.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationStepConfig, PromptTemplateSource } from "../../../authoring/step/step.js";
+import type { ProviderWorkingRunner } from "../../../providers/cli-runtime/catalog/catalog.js";
 import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import { dispatchProvenanceFields } from "../../dispatch-provenance/dispatch-provenance.js";
-import type { Event, RunWorkflowOptions } from "../../run-workflow/run-workflow.js";
 import { renderAgentPrompt, runAgentStep } from "../adapter-agent/adapter-agent.js";
 import { runInteractiveAgentCommand } from "../interactive-agent/interactive-agent.js";
-import {
-  type AgentLivenessSnapshot,
-  createAgentProgressTracker,
-} from "../working-agent/liveness/liveness.js";
+import { createAgentProgressTracker } from "../working-agent/liveness/liveness.js";
 import { runWorkingAgentCommand, startAgentHeartbeat } from "../working-agent/working-agent.js";
 
 /**
@@ -43,9 +46,9 @@ export async function dispatchAgentStep(options: {
   readonly projectCwd: string;
   readonly cwd: string;
   readonly trailstepConfig: TrailStepConfig | undefined;
-  readonly workingAgentProcessRunner: RunWorkflowOptions["workingAgentProcessRunner"];
-  readonly providerWorkingRunner: RunWorkflowOptions["providerWorkingRunner"];
-  readonly processRunner: RunWorkflowOptions["processRunner"];
+  readonly workingAgentProcessRunner: WorkingAgentProcessRunner | undefined;
+  readonly providerWorkingRunner: ProviderWorkingRunner | undefined;
+  readonly processRunner: InteractiveProcessRunner | undefined;
   readonly stepIndex: number;
   /** Explicit A2b dispatch context (branch/step/attempt/cwd/phase) for provenance on agent events. */
   readonly dispatchProvenance?: DispatchProvenanceContext;

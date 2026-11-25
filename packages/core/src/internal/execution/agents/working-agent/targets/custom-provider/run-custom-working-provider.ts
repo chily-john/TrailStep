@@ -5,7 +5,13 @@ import type {
   WorkflowAgentRole,
 } from "../../../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../../../contracts/dispatch-provenance/dispatch-provenance.js";
+import type { Event } from "../../../../../../contracts/events/events.types.js";
 import { TrailStepFailureError } from "../../../../../../contracts/failures/failures.js";
+import type {
+  AgentProgressTracker,
+  WorkingAgentProcessResult,
+  WorkingAgentProcessRunner,
+} from "../../../../../../contracts/process/process.types.js";
 import type { PlainObject } from "../../../../../../json/json.js";
 import { errorMessage } from "../../../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
@@ -16,15 +22,9 @@ import {
   dispatchProvenanceFields,
   type SpawnFailureScope,
 } from "../../../../dispatch-provenance/dispatch-provenance.js";
-import type {
-  Event,
-  WorkingAgentProcessResult,
-  WorkingAgentProcessRunner,
-} from "../../../../run-workflow/run-workflow.js";
 import { withBoundedSettlement } from "../../../child-process/child-process.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { readWorkingAgentOutput } from "../../../step-agent-output/step-agent-output.js";
-import type { AgentProgressTracker } from "../../liveness/liveness.js";
 import { buildWorkingAgentArgs } from "./build-working-agent-args.js";
 import { spawnWorkingAgentProcess } from "./spawn-working-agent-process.js";
 

@@ -7,17 +7,18 @@ import { normalizeShape } from "../../authoring/shape/shape.js";
 import type { PromptTemplateSource, SubPromptOptions } from "../../authoring/step/step.js";
 import { createEvent } from "../../run-store/events/events.js";
 import { runContextStorage } from "../../run-store/run-context/run-context.js";
-import { runAgentStep } from "../agents/adapter-agent/adapter-agent.js";
 import {
   resolvePromptSource,
   resolveWorkflowAgentRole,
-} from "../agents/dispatch-agent-step/dispatch-agent-step.js";
-import { runWorkingAgentCommand } from "../agents/working-agent/working-agent.js";
+  runAgentStep,
+  runWorkingAgentCommand,
+} from "../agents/agents.js";
 import {
   createDispatchProvenance,
   dispatchProvenanceFields,
   mergeDispatchProvenanceContext,
 } from "../dispatch-provenance/dispatch-provenance.js";
+import { findCompletedSubPromptEvent, fingerprintSubPrompt } from "./replay/replay.js";
 import {
   resolveSubPromptAgentFiles,
   resolveSubPromptArtifactPaths,
@@ -28,8 +29,6 @@ import {
   subPromptFailureError,
   throwMissingSubPromptAgentConfig,
 } from "./sub-prompt-failures.js";
-import { fingerprintSubPrompt } from "./sub-prompt-fingerprint.js";
-import { findCompletedSubPromptEvent } from "./sub-prompt-replay.js";
 
 export function resolveMaxSubPrompts(value: unknown): number {
   if (value === undefined) {

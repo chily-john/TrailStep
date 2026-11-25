@@ -9,7 +9,12 @@ import type {
   WorkflowAgentThinking,
 } from "../../../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../../../contracts/dispatch-provenance/dispatch-provenance.js";
+import type { Event } from "../../../../../../contracts/events/events.types.js";
 import { TrailStepFailureError } from "../../../../../../contracts/failures/failures.js";
+import type {
+  AgentProgressTracker,
+  WorkingAgentProcessRunner,
+} from "../../../../../../contracts/process/process.types.js";
 import type { PlainObject } from "../../../../../../json/json.js";
 import { errorMessage } from "../../../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
@@ -20,12 +25,10 @@ import {
   dispatchProvenanceFields,
   type SpawnFailureScope,
 } from "../../../../dispatch-provenance/dispatch-provenance.js";
-import type { Event, WorkingAgentProcessRunner } from "../../../../run-workflow/run-workflow.js";
 import { renderCustomProviderArgs } from "../../../custom-provider/custom-provider.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { readWorkingAgentOutput } from "../../../step-agent-output/step-agent-output.js";
 import { appendStderrArtifact } from "../../attempts/attempts.js";
-import type { AgentProgressTracker } from "../../liveness/liveness.js";
 import { defaultManifestWorkingArgs } from "./manifest-working-args.js";
 import { writeCapturedStdoutOutput } from "./manifest-working-output.js";
 import { writeFormatPhasePrompt, writeWorkPhasePrompt } from "./manifest-working-prompts.js";

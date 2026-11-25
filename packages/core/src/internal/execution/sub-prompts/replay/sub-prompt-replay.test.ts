@@ -12,7 +12,7 @@ import {
   step,
   subPrompt,
   type Workflow,
-} from "../../../index.js";
+} from "../../../../index.js";
 
 const subPromptShape = jsonSchema<{ answer: string }>({
   type: "object",

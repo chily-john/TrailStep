@@ -5,7 +5,7 @@ import type {
   SubPromptFactory,
   SubPromptOptions,
 } from "../../authoring/step/step.js";
-import { runSubPrompt } from "../sub-prompts/sub-prompts.js";
+import { runSubPrompt } from "./run-sub-prompt.js";
 
 export function subPrompt<
   TInput extends PlainObject = PlainObject,

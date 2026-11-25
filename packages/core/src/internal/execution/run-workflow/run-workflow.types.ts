@@ -1,48 +1,19 @@
 import type { TrailStepConfig } from "../../../contracts/agents/agents.types.js";
 import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
-import type { InteractiveProcessRunner } from "../../../contracts/process/process.types.js";
+import type {
+  InteractiveProcessRunner,
+  WorkingAgentProcessRunner,
+} from "../../../contracts/process/process.types.js";
 import type { PlainObject } from "../../../json/json.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
 import type { ProviderWorkingRunner } from "../../providers/cli-runtime/catalog/catalog.js";
-import type { AgentProgressTracker } from "../agents/working-agent/liveness/liveness.js";
 import type { CancellationMarker } from "../cancellation/cancellation.js";
 import type { RunWorkflowTrackRetryOptions } from "./scheduler/scheduler.js";
-
-export type { Event } from "../../../contracts/events/events.types.js";
-export type {
-  InteractiveProcessRequest,
-  InteractiveProcessResult,
-  InteractiveProcessRunner,
-} from "../../../contracts/process/process.types.js";
 
 export type { RunWorkflowTrackRetryOptions } from "./scheduler/scheduler.js";
 
 export type TrailStepConfigInput = TrailStepConfig | Readonly<Record<string, unknown>>;
-
-export interface WorkingAgentProcessRequest {
-  readonly command: string;
-  readonly args: readonly string[];
-  readonly cwd: string;
-  readonly shell: false;
-  readonly stdio: "inherit" | "pipe";
-  readonly promptFile: string;
-  readonly outputFile: string;
-  readonly model?: string;
-  readonly signal?: AbortSignal;
-  /** Optional live liveness probe the spawn primitive updates as the child runs. */
-  readonly progress?: AgentProgressTracker;
-}
-
-export interface WorkingAgentProcessResult {
-  readonly exitCode: number;
-  readonly stdout?: string;
-  readonly stderr?: string;
-}
-
-export type WorkingAgentProcessRunner = (
-  request: WorkingAgentProcessRequest,
-) => WorkingAgentProcessResult | Promise<WorkingAgentProcessResult>;
 
 export interface WaitResultDetails {
   readonly stepId: string;

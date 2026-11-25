@@ -5,6 +5,16 @@
  * `internal/` (or a rank-0 family), and this module is the package seam that
  * `index.ts` names. No state, no logic (S-3).
  */
+
+export type { Event } from "../contracts/events/events.types.js";
+export type {
+  InteractiveProcessRequest,
+  InteractiveProcessResult,
+  InteractiveProcessRunner,
+  WorkingAgentProcessRequest,
+  WorkingAgentProcessResult,
+  WorkingAgentProcessRunner,
+} from "../contracts/process/process.types.js";
 export type {
   LaunchInteractiveAgentTargetOptions,
   LaunchInteractiveAgentTargetResult,
@@ -28,7 +38,6 @@ export {
   globalState,
   notify,
   state,
-  subPrompt,
   workflow,
 } from "../internal/execution/built-in-steps/built-in-steps.js";
 export type { CancellationMarker } from "../internal/execution/cancellation/cancellation.js";
@@ -58,20 +67,14 @@ export {
 export type { LatestUnresolvedFailure } from "../internal/execution/retry/retry.js";
 export { selectLatestUnresolvedFailure } from "../internal/execution/retry/retry.js";
 export type {
-  Event,
-  InteractiveProcessRequest,
-  InteractiveProcessResult,
-  InteractiveProcessRunner,
   Result,
   RunWorkflowOptions,
   RunWorkflowRetryOptions,
   RunWorkflowTrackRetryOptions,
   WaitResultDetails,
-  WorkingAgentProcessRequest,
-  WorkingAgentProcessResult,
-  WorkingAgentProcessRunner,
 } from "../internal/execution/run-workflow/run-workflow.js";
 export {
   findAnsweredParallelBranches,
   runWorkflow,
 } from "../internal/execution/run-workflow/run-workflow.js";
+export { subPrompt } from "../internal/execution/sub-prompts/sub-prompts.js";

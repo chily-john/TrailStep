@@ -18,7 +18,7 @@ import { isWorkflowInvocationNode } from "../../../../authoring/workflow/workflo
 import { resolveStepArtifactPaths } from "../../../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../../../run-store/events/events.js";
 import { withStepContext } from "../../../../run-store/run-context/run-context.js";
-import { dispatchAgentStep } from "../../../agents/dispatch-agent-step/dispatch-agent-step.js";
+import { dispatchAgentStep } from "../../../agents/agents.js";
 import { readCancellationMarker } from "../../../cancellation/cancellation.js";
 import { resolveStepOutputSchema } from "../../resolve-step-output-schema/resolve-step-output-schema.js";
 import { handleResumedWaitPhase, handleWaitPhase } from "../wait/wait.js";

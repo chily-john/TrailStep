@@ -5,12 +5,12 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TrailStepConfig } from "../../../../../../contracts/agents/agents.types.js";
 import { TrailStepFailureError } from "../../../../../../contracts/failures/failures.js";
-import type { PlainObject } from "../../../../../../json/json.js";
-import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
 import type {
   WorkingAgentProcessRequest,
   WorkingAgentProcessResult,
-} from "../../../../run-workflow/run-workflow.js";
+} from "../../../../../../contracts/process/process.types.js";
+import type { PlainObject } from "../../../../../../json/json.js";
+import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { runManifestWorkingProvider } from "./run-manifest-working-provider.js";
 

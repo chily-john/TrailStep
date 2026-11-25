@@ -1,10 +1,11 @@
 /**
- * Interactive (human-in-the-loop) process contract.
+ * Process-injection contracts: interactive (human-in-the-loop) requests plus
+ * the working-agent process seam and its liveness probe.
  *
- * Lives under `contracts/` so that the built-in provider catalog
- * (`cli-provider-runtime/catalog`) and the run-workflow runtime can both
- * depend on it without importing each other. This module is a leaf: it
- * declares types only and imports nothing.
+ * Lives under `contracts/` so that a provider catalog / the agent capability
+ * and the run-workflow runtime can both depend on the injected shapes without
+ * importing each other. This module is a leaf: it declares types only and
+ * imports nothing.
  */
 
 export interface InteractiveProcessRequest {
@@ -24,3 +25,69 @@ export interface InteractiveProcessResult {
 export type InteractiveProcessRunner = (
   request: InteractiveProcessRequest,
 ) => InteractiveProcessResult | Promise<InteractiveProcessResult>;
+
+/**
+ * Live liveness probe for one in-flight agent attempt.
+ *
+ * The heartbeat reads it on an interval; the spawn primitive writes to it as
+ * the child starts and as output arrives. It lives at rank 0 because both the
+ * run-workflow runtime and the agent capability inject/share it, and neither
+ * may import the other.
+ */
+export interface AgentLivenessSnapshot {
+  /** Wall-clock ms since the attempt began, measured from a real clock. */
+  readonly elapsedMs: number;
+  /** Pid of the child process, when one has been started. */
+  readonly pid?: number;
+  /** Total bytes of stdout+stderr observed so far. */
+  readonly outputBytes: number;
+  /** Wall-clock ms since the last output byte arrived, or since start when none has. */
+  readonly msSinceLastOutput: number;
+  /** Whether the child has been observed to exit. */
+  readonly exited: boolean;
+}
+
+export interface AgentProgressTracker {
+  /** Call once, immediately after `spawn()` returns a pid. Idempotent. */
+  readonly markSpawned: (pid: number | undefined) => void;
+  /** Call for every stdout/stderr chunk. Cheap; must not throw. */
+  readonly recordOutput: (bytes: number) => void;
+  /** Call when the child's `close`/`exit` fires. */
+  readonly markExited: () => void;
+  /** Snapshot for the heartbeat. Pure read. */
+  readonly snapshot: (now?: number) => AgentLivenessSnapshot;
+  /** true once `stallTimeoutMs` has elapsed with no output and no exit. */
+  readonly isStalled: (stallTimeoutMs: number, now?: number) => boolean;
+}
+
+/**
+ * Working-agent process contract. The run-workflow runtime defines the option
+ * field and the agent capability implements the runner; both import this shape
+ * downward from rank 0 instead of one importing the other.
+ *
+ * `progress` is optional so a runner that only needs the request's command
+ * fields can still satisfy the type (the run-context runner shape does).
+ */
+export interface WorkingAgentProcessRequest {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly cwd: string;
+  readonly shell: false;
+  readonly stdio: "inherit" | "pipe";
+  readonly promptFile: string;
+  readonly outputFile: string;
+  readonly model?: string;
+  readonly signal?: AbortSignal;
+  /** Optional live liveness probe the spawn primitive updates as the child runs. */
+  readonly progress?: AgentProgressTracker;
+}
+
+export interface WorkingAgentProcessResult {
+  readonly exitCode: number;
+  readonly stdout?: string;
+  readonly stderr?: string;
+}
+
+export type WorkingAgentProcessRunner = (
+  request: WorkingAgentProcessRequest,
+) => WorkingAgentProcessResult | Promise<WorkingAgentProcessResult>;

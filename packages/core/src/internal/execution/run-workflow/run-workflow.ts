@@ -15,18 +15,11 @@ import { cancelRun, completeRun, failRun, type RunOutcomeContext } from "./outco
 import type { Result, RunWorkflowOptions } from "./run-workflow.types.js";
 
 export type {
-  Event,
-  InteractiveProcessRequest,
-  InteractiveProcessResult,
-  InteractiveProcessRunner,
   Result,
   RunWorkflowOptions,
   RunWorkflowRetryOptions,
   RunWorkflowTrackRetryOptions,
   WaitResultDetails,
-  WorkingAgentProcessRequest,
-  WorkingAgentProcessResult,
-  WorkingAgentProcessRunner,
 } from "./run-workflow.types.js";
 
 export { findAnsweredParallelBranches };

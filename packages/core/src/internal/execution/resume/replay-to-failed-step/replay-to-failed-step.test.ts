@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import type { Event } from "../../../../contracts/events/events.types.js";
 import { done, step } from "../../../authoring/authoring.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import {
@@ -11,7 +11,6 @@ import {
   createRunDirectory,
   readRunEvents,
 } from "../../../run-store/artifacts/artifacts.js";
-import type { Event } from "../../run-workflow/run-workflow.js";
 import { runWorkflow } from "../../run-workflow/run-workflow.js";
 import { replayToFailedStep } from "./replay-to-failed-step.js";
 

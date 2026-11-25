@@ -1,8 +1,11 @@
-import type { TrailStepConfig } from "../../../agent-targeting/targeting.types.js";
-import type { RetryPolicyInput, TimeoutPolicyInput } from "../../../authoring/policies/policies.js";
 import type { normalizeShape } from "../../../authoring/shape/shape.js";
 import type { ContinuationResult, ParallelOptions } from "../../../authoring/step/step.js";
-import type { WorkflowAgentRole } from "../../../contracts/agents/agents.types.js";
+import type {
+  RetryPolicyInput,
+  TimeoutPolicyInput,
+  TrailStepConfig,
+  WorkflowAgentRole,
+} from "../../../contracts/agents/agents.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import type { WaitArtifactPaths } from "../../artifacts/step-artifacts.js";

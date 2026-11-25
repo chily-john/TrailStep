@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { TRAILSTEP_DIR_NAME } from "../runtime/artifacts/run-storage.js";
+import { TRAILSTEP_DIR_NAME } from "../providers/providers.js";
 
 function homeDir(): string {
   return homedir();

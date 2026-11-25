@@ -7,9 +7,7 @@ export type {
   ResolveTimeoutPolicyOptions,
   RetryOnMode,
   RetryPolicy,
-  RetryPolicyInput,
   TimeoutPolicy,
-  TimeoutPolicyInput,
 } from "./policies/policies.js";
 export {
   resolveRetryPolicy,

@@ -1,20 +1,24 @@
 import { mkdir, writeFile } from "node:fs/promises";
 
-import { resolveAgentTargets } from "../../agent-targeting/resolve-agent-targets/resolve-agent-targets.js";
+import {
+  resolveAgentTargets,
+  resolveSpawnRetryPolicy,
+  sleep,
+  spawnRetryDelayMs,
+} from "../../agent-targeting/agent-targeting.js";
+import type { AgentStepRequestConfig } from "../../authoring/step/step.js";
+import type { ProviderWorkingRunner } from "../../cli-provider-runtime/catalog/catalog.js";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
-} from "../../agent-targeting/targeting.types.js";
-import type { AgentStepRequestConfig } from "../../authoring/step/step.js";
-import type { ProviderWorkingRunner } from "../../cli-provider-runtime/catalog/provider-adapter.types.js";
-import type { WorkflowAgentRole } from "../../contracts/agents/agents.types.js";
+  WorkflowAgentRole,
+} from "../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { PlainObject } from "../../json/json.js";
 import { dispatchProvenanceFields } from "../../runtime/dispatch-provenance/dispatch-provenance.js";
 import { createSpawnFailureScope } from "../../runtime/dispatch-provenance/spawn-failure-correlation.js";
 import { createEvent } from "../../runtime/events/create-run-event.js";
-import { resolveSpawnRetryPolicy, sleep, spawnRetryDelayMs } from "../../runtime/retry/retry.js";
 import type {
   Event,
   WorkingAgentProcessRunner,

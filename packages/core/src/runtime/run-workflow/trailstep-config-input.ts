@@ -2,7 +2,7 @@ import {
   isParsedTrailStepConfig,
   parseTrailStepConfig,
 } from "../../agent-targeting/parse-trailstep-config/parse-trailstep-config.js";
-import type { TrailStepConfig } from "../../agent-targeting/targeting.types.js";
+import type { TrailStepConfig } from "../../contracts/agents/agents.types.js";
 import type { RunWorkflowOptions } from "./run-workflow.types.js";
 
 export function parseTrailStepConfigInput(

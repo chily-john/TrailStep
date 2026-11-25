@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { TrailStepFailureError } from "../../contracts/failures/failures.js";
-import { parseTrailStepConfig } from "../parse-trailstep-config/parse-trailstep-config.js";
+import { TrailStepFailureError } from "../contracts/failures/failures.js";
+import { parseTrailStepConfig } from "./parse-trailstep-config/parse-trailstep-config.js";
 import { resolveAgentTargets } from "./resolve-agent-targets.js";
 
 describe("TrailStep config", () => {

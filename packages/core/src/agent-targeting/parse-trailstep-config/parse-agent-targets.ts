@@ -1,10 +1,10 @@
 import type {
+  TrailStepAgentTarget,
   WorkflowAgentSize,
   WorkflowAgentThinking,
 } from "../../contracts/agents/agents.types.js";
 import { isRecord } from "../../json/json.js";
-import type { TrailStepAgentTarget } from "../targeting.types.js";
-import { parseOptionalStringArray } from "./parse-utils.js";
+import { parseOptionalStringArray } from "../../providers/providers.js";
 
 export interface RawTrailStepAgentRef {
   readonly ref: string;

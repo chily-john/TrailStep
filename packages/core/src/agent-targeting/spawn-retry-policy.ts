@@ -3,19 +3,18 @@
  * deaths such as Windows `STATUS_DLL_INIT_FAILED`, resource-exhausted spawn
  * errors). Backoff delays grow exponentially with jitter so retry bursts do
  * not re-create the spawn storms that trigger the underlying OS failures.
+ *
+ * The untrusted configuration input shape is a rank-0 contract
+ * (`contracts/agents/trailstep-config.types.ts`); the resolved policy and its
+ * validation stay here with the provider band.
  */
+import type { SpawnRetryPolicyInput } from "../contracts/agents/agents.types.js";
+
 export interface SpawnRetryPolicy {
   readonly maxAttempts: number;
   readonly baseDelayMs: number;
   readonly factor: number;
   readonly maxDelayMs: number;
-}
-
-export interface SpawnRetryPolicyInput {
-  readonly maxAttempts?: unknown;
-  readonly baseDelayMs?: unknown;
-  readonly factor?: unknown;
-  readonly maxDelayMs?: unknown;
 }
 
 export interface ResolveSpawnRetryPolicyOptions {

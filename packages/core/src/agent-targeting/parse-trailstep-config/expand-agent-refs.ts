@@ -1,9 +1,9 @@
-import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type {
   TrailStepAgentMappings,
   TrailStepAgentTarget,
   TrailStepSettings,
-} from "../targeting.types.js";
+} from "../../contracts/agents/agents.types.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { RawTrailStepAgentMappings, RawTrailStepAgentTarget } from "./parse-agent-targets.js";
 
 export function expandAgentRefs(options: {

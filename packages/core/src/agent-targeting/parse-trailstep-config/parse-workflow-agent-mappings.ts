@@ -1,5 +1,5 @@
+import type { TrailStepSettings } from "../../contracts/agents/agents.types.js";
 import { isRecord } from "../../json/json.js";
-import type { TrailStepSettings } from "../targeting.types.js";
 import { parseAgentMappings } from "./parse-agent-mappings.js";
 import type { RawTrailStepAgentMappings } from "./parse-agent-targets.js";
 import { parseSettings } from "./parse-settings.js";

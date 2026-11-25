@@ -1,5 +1,8 @@
-import { TrailStepFailureError } from "../../contracts/failures/failures.js";
-import type { ResolveAgentTargetsOptions, TrailStepAgentTarget } from "../targeting.types.js";
+import type {
+  ResolveAgentTargetsOptions,
+  TrailStepAgentTarget,
+} from "../contracts/agents/agents.types.js";
+import { TrailStepFailureError } from "../contracts/failures/failures.js";
 
 export function resolveAgentTargets(
   options: ResolveAgentTargetsOptions,

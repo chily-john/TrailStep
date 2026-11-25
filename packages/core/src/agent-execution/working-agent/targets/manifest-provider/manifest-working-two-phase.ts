@@ -1,26 +1,26 @@
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 
-import type { TrailStepAgentTarget } from "../../../../agent-targeting/targeting.types.js";
+import type { SpawnRetryPolicy } from "../../../../agent-targeting/agent-targeting.js";
 import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
-import type { WorkflowAgentThinking } from "../../../../contracts/agents/agents.types.js";
+import type {
+  ProviderHygieneArgs,
+  TrailStepAgentTarget,
+  TrailStepProviderFollowUpManifest,
+  TrailStepProviderManifest,
+  TrailStepProviderWorkingManifest,
+  WorkflowAgentThinking,
+} from "../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { errorMessage } from "../../../../json/json.js";
-import type {
-  ProviderHygieneArgs,
-  TrailStepProviderFollowUpManifest,
-  TrailStepProviderManifest,
-  TrailStepProviderWorkingManifest,
-} from "../../../../providers/provider-manifest.js";
 import { dispatchProvenanceFields } from "../../../../runtime/dispatch-provenance/dispatch-provenance.js";
 import {
   createSpawnFailureScope,
   type SpawnFailureScope,
 } from "../../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
 import { createEvent } from "../../../../runtime/events/create-run-event.js";
-import type { SpawnRetryPolicy } from "../../../../runtime/retry/retry.js";
 import type {
   Event,
   WorkingAgentProcessRunner,

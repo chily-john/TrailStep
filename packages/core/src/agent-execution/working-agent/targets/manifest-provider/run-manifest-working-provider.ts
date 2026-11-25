@@ -1,16 +1,18 @@
+import {
+  resolveSpawnRetryPolicy,
+  type SpawnRetryPolicy,
+} from "../../../../agent-targeting/agent-targeting.js";
+import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
 import type {
+  ProviderHygieneArgs,
   TrailStepAgentTarget,
   TrailStepConfig,
-} from "../../../../agent-targeting/targeting.types.js";
-import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
-import type { WorkflowAgentRole } from "../../../../contracts/agents/agents.types.js";
+  WorkflowAgentRole,
+} from "../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
-import {
-  buildProviderHygieneArgs,
-  type ProviderHygieneArgs,
-} from "../../../../providers/provider-manifest.js";
+import { buildProviderHygieneArgs } from "../../../../providers/providers.js";
 import { dispatchProvenanceFields } from "../../../../runtime/dispatch-provenance/dispatch-provenance.js";
 import {
   createSpawnFailureScope,
@@ -18,7 +20,6 @@ import {
 } from "../../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
 import { createEvent } from "../../../../runtime/events/create-run-event.js";
 import { resolveExecutionPolicy } from "../../../../runtime/execution/execution-policy.js";
-import { resolveSpawnRetryPolicy, type SpawnRetryPolicy } from "../../../../runtime/retry/retry.js";
 import type {
   Event,
   WorkingAgentProcessResult,

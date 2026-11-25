@@ -1,7 +1,7 @@
+import type { TrailStepProviderRegistration } from "../contracts/agents/agents.types.js";
 import { isRecord } from "../json/json.js";
 import { parseLegacyProviderManifest } from "./provider-manifest.legacy.js";
 import { parseProviderManifest, throwIfNewDiagnostics } from "./provider-manifest.parse.js";
-import type { TrailStepProviderRegistration } from "./provider-manifest.types.js";
 
 export function parseTrailStepProviderRegistrations(
   path: string,

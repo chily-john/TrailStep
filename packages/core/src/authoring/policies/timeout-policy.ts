@@ -1,8 +1,8 @@
+import type { TimeoutPolicyInput } from "../../contracts/agents/agents.types.js";
+
 export interface TimeoutPolicy {
   readonly timeoutMs?: number;
 }
-
-export type TimeoutPolicyInput = number;
 
 export interface ResolveTimeoutPolicyOptions {
   readonly global?: TimeoutPolicyInput;

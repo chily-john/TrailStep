@@ -1,5 +1,5 @@
+import type { TrailStepMcpConfig } from "../../contracts/agents/agents.types.js";
 import { isRecord } from "../../json/json.js";
-import type { TrailStepMcpConfig } from "../targeting.types.js";
 
 /**
  * Parses the optional `mcp` config section (MCP server behavior switches).

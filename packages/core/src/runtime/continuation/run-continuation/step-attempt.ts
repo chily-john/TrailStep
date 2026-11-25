@@ -1,5 +1,4 @@
 import { dispatchAgentStep } from "../../../agent-execution/dispatch-agent-step/dispatch-agent-step.js";
-import type { TrailStepConfig } from "../../../agent-targeting/targeting.types.js";
 import type { StallPolicy, TimeoutPolicy } from "../../../authoring/policies/policies.js";
 import type { ContinuationResult, StepNode } from "../../../authoring/step/step.js";
 import {
@@ -11,7 +10,7 @@ import {
   isStepNode,
 } from "../../../authoring/step/step.js";
 import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
-import type { WorkflowAgentRole } from "../../../contracts/agents/agents.types.js";
+import type { TrailStepConfig, WorkflowAgentRole } from "../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import type { PlainObject } from "../../../json/json.js";
 import { resolveStepArtifactPaths } from "../../artifacts/step-artifacts.js";

@@ -14,6 +14,9 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
  * edges (472 value / 388 type), 0 unresolved. The tolerances are the story's;
  * landing outside them is a stop-and-report, never a calibrated threshold.
  *
+ * RE-ANCHORED at W6 S1a+S1b (merge, `internal/` tree + `api/` surface + merged
+ * execution band): 263 files, 1118 edges (630 value / 488 type); every SCC is 0.
+ *
  * RE-ANCHORED at W6 B1+B3 (merge, agent-execution doors + evidence query flows):
  * 252 files, 1090 edges (619 value / 471 type).
  *
@@ -51,18 +54,18 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
  * tolerance windows.
  */
 const GOLDEN = {
-  files: { expected: 252, delta: 5 },
-  edges: { expected: 1090, delta: 15 },
-  valueEdges: { expected: 619, delta: 10 },
-  typeEdges: { expected: 471, delta: 10 },
+  files: { expected: 263, delta: 5 },
+  edges: { expected: 1118, delta: 15 },
+  valueEdges: { expected: 630, delta: 10 },
+  typeEdges: { expected: 488, delta: 10 },
 } as const;
 
-/** Re-measured with `ImportTypeNode` collection on the same tree (W6 B1+B3). */
+/** Re-measured with `ImportTypeNode` collection on the same tree (W6 S1a+S1b). */
 const MEASURED = {
-  files: 252,
-  edges: 1090,
-  valueEdges: 619,
-  typeEdges: 471,
+  files: 263,
+  edges: 1118,
+  valueEdges: 630,
+  typeEdges: 488,
 } as const;
 
 function expectWithin(

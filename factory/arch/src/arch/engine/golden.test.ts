@@ -14,6 +14,13 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
  * edges (472 value / 388 type), 0 unresolved. The tolerances are the story's;
  * landing outside them is a stop-and-report, never a calibrated threshold.
  *
+ * RE-ANCHORED at W6 F1a (commit c6a08cd, `json` front door + `PlainObject`
+ * moved to rank 0 + MCP serialization trio moved to `mcp/` + neutral AJV
+ * primitive): 173 files, 877 edges (469 value / 408 type). The deltas are
+ * unchanged; only the anchor moved, because the migration legitimately adds and
+ * removes production files. A later phase that moves outside these windows must
+ * stop and re-measure rather than widen them.
+ *
  * Divergence from the parent probe, documented deliberately: the probe did not
  * visit `import("…").T` / `typeof import("…")`, which are type-only module
  * references. Story 104's engine classifies them as `type` edges, and each
@@ -26,18 +33,18 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
  * tolerance windows.
  */
 const GOLDEN = {
-  files: { expected: 171, delta: 5 },
-  edges: { expected: 860, delta: 15 },
-  valueEdges: { expected: 472, delta: 10 },
-  typeEdges: { expected: 388, delta: 10 },
+  files: { expected: 173, delta: 5 },
+  edges: { expected: 877, delta: 15 },
+  valueEdges: { expected: 469, delta: 10 },
+  typeEdges: { expected: 408, delta: 10 },
 } as const;
 
-/** Re-measured with `ImportTypeNode` collection on the same tree. */
+/** Re-measured with `ImportTypeNode` collection on the same tree (W6 F1a). */
 const MEASURED = {
-  files: 171,
-  edges: 864,
-  valueEdges: 472,
-  typeEdges: 392,
+  files: 173,
+  edges: 877,
+  valueEdges: 469,
+  typeEdges: 408,
 } as const;
 
 function expectWithin(

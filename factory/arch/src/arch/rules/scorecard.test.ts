@@ -26,6 +26,12 @@ function buildCoreGraph(includeTests: boolean) {
  * children. Tests are included for the folder-width and NCA-candidate
  * measurements, exactly like the parent probe's raw tree.
  *
+ * RE-ANCHORED at W6 F1a (commit c6a08cd): 173 production files, 877 production
+ * edges (469 value / 408 type), and the cross-group SCC loses `json` — 6 groups
+ * on value edges and 8 when type-only edges count — because `json` no longer
+ * imports `contracts`, so the `json <-> contracts` cycle is gone. The
+ * per-group owner SCCs and the NCA candidate count are unchanged.
+ *
  * Owner-folder SCCs (G-2a) are per-group telemetry: 1 value-edge component /
  * 3 folders and 2 all-edge components / 10 folders on this tree (authoring 2,
  * runtime 8). The cross-group cycle never appears as an owner component.
@@ -36,10 +42,10 @@ describe("golden scorecard over packages/core/src", () => {
     const firstDiagnostics = runRules(firstGraph, manifest);
     const first = buildScorecard(firstGraph, manifest, firstDiagnostics);
 
-    expect(first.files.production).toBe(171);
-    expect(first.edges.production).toEqual({ total: 864, value: 472, type: 392 });
-    expect(first.metrics.scc.value).toEqual({ count: 1, groups: 7 });
-    expect(first.metrics.scc.all).toEqual({ count: 1, groups: 9 });
+    expect(first.files.production).toBe(173);
+    expect(first.edges.production).toEqual({ total: 877, value: 469, type: 408 });
+    expect(first.metrics.scc.value).toEqual({ count: 1, groups: 6 });
+    expect(first.metrics.scc.all).toEqual({ count: 1, groups: 8 });
     expect(first.metrics.scc.owners.value).toEqual({ count: 1, folders: 3 });
     expect(first.metrics.scc.owners.all).toEqual({ count: 2, folders: 10 });
     expect(first.metrics.nca.candidates).toBe(36);
@@ -69,7 +75,7 @@ describe("golden scorecard over packages/core/src", () => {
       manifest,
     });
     expect(graph.files.some((file) => file.path.endsWith(".test.ts"))).toBe(true);
-    expect(graph.stats.files).toBeGreaterThan(171);
+    expect(graph.stats.files).toBeGreaterThan(173);
   }, 30_000);
 
   it("is red on the current tree by design, with the W6 input counts", () => {
@@ -82,7 +88,8 @@ describe("golden scorecard over packages/core/src", () => {
 
     expect(diagnostics.length).toBeGreaterThan(0);
     // One cross-group SCC plus two per-group owner SCCs (authoring, runtime).
-    // The cross-group cycle is not repeated as an owner-folder diagnostic.
+    // The cross-group cycle is not repeated as an owner-folder diagnostic. The
+    // group count inside that SCC shrank 9 -> 8 at F1a when `json` left it.
     expect(counts.get("G1")).toBe(3);
     // 37 before the fix round, 32 after the intra-owner guard (which removes
     // deprecations and four nested false positives), then 23 after excluding

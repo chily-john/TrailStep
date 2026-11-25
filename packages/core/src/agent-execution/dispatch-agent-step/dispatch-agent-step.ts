@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-
-import type { TrailStepConfig } from "../../agent-targeting/agent-targeting.js";
 import type { ContinuationStepConfig, PromptTemplateSource } from "../../authoring/step/step.js";
-import type { AgentPrompt, WorkflowAgentRole } from "../../contracts/agents/agents.types.js";
+import type {
+  AgentPrompt,
+  TrailStepConfig,
+  WorkflowAgentRole,
+} from "../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { Schema } from "../../contracts/shapes/shapes.types.js";

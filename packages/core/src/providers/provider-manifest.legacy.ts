@@ -1,4 +1,7 @@
-import type { WorkflowAgentThinking } from "../contracts/agents/agents.types.js";
+import type {
+  TrailStepProviderManifest,
+  WorkflowAgentThinking,
+} from "../contracts/agents/agents.types.js";
 import { isRecord } from "../json/json.js";
 import { parseWorking } from "./provider-manifest.parse.js";
 import {
@@ -9,7 +12,6 @@ import {
   parseSupportedObject,
   THINKING_LEVELS,
 } from "./provider-manifest.parse-utils.js";
-import type { TrailStepProviderManifest } from "./provider-manifest.types.js";
 
 /**
  * Legacy custom-provider manifest shape: the pre-1.0 manifest fields that

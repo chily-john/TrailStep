@@ -1,7 +1,7 @@
 import type { AgentProgressTracker } from "../../agent-execution/working-agent/liveness/agent-progress-tracker.js";
-import type { TrailStepConfig } from "../../agent-targeting/agent-targeting.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
 import type { ProviderWorkingRunner } from "../../cli-provider-runtime/catalog/catalog.js";
+import type { TrailStepConfig } from "../../contracts/agents/agents.types.js";
 import type { Event } from "../../contracts/events/events.types.js";
 import type { Failure } from "../../contracts/failures/failures.js";
 import type { InteractiveProcessRunner } from "../../contracts/process/process.types.js";

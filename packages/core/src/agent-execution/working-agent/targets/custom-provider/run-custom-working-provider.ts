@@ -1,11 +1,11 @@
 import { stat } from "node:fs/promises";
+import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
+import { resolveCliCommandForSpawn } from "../../../../cli-provider-runtime/process/process.js";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
-} from "../../../../agent-targeting/agent-targeting.js";
-import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
-import { resolveCliCommandForSpawn } from "../../../../cli-provider-runtime/process/process.js";
-import type { WorkflowAgentRole } from "../../../../contracts/agents/agents.types.js";
+  WorkflowAgentRole,
+} from "../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";

@@ -1,14 +1,14 @@
 /**
- * Front door for the agent-targeting family: configuration shapes plus target
- * resolution. The nested `parse-trailstep-config` family has its own door.
+ * Front door for the agent-targeting family: target resolution and the
+ * provider-facing spawn retry policy.
+ *
+ * The configuration shapes this family resolves live at rank 0 in
+ * `contracts/agents/agents.types.js`; the nested `parse-trailstep-config`
+ * family has its own door.
  */
 
 export { resolveAgentTargets } from "./resolve-agent-targets.js";
-export type {
-  ResolveSpawnRetryPolicyOptions,
-  SpawnRetryPolicy,
-  SpawnRetryPolicyInput,
-} from "./spawn-retry-policy.js";
+export type { ResolveSpawnRetryPolicyOptions, SpawnRetryPolicy } from "./spawn-retry-policy.js";
 export {
   BUILT_IN_SPAWN_RETRY_POLICY,
   resolveSpawnRetryPolicy,
@@ -16,19 +16,3 @@ export {
   spawnRetryDelayMs,
   validateSpawnRetryPolicy,
 } from "./spawn-retry-policy.js";
-export type {
-  ResolveAgentTargetsOptions,
-  TrailStepAgentMappings,
-  TrailStepAgentTarget,
-  TrailStepConfig,
-  TrailStepCustomProviderConfig,
-  TrailStepCustomProviderModelOverrideSupport,
-  TrailStepCustomProviderThinkingOverrideSupport,
-  TrailStepEvidenceSettings,
-  TrailStepMcpConfig,
-  TrailStepSettings,
-  TrailStepStorageConfig,
-  TrailStepStorageLifecycleConfig,
-  TrailStepStorageLifecycleRetentionConfig,
-  TrailStepWorkflowConfig,
-} from "./targeting.types.js";

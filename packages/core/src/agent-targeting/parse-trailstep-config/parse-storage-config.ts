@@ -1,6 +1,6 @@
+import type { TrailStepStorageConfig } from "../../contracts/agents/agents.types.js";
 import { isRecord } from "../../json/json.js";
 import { parseOptionalStringArray } from "../../providers/providers.js";
-import type { TrailStepStorageConfig } from "../targeting.types.js";
 import { parseStorageLifecycleDurationDays } from "./storage-duration.js";
 
 const VALID_RUN_ON = new Set(["run", "open", "runs"]);

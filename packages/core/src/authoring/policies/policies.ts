@@ -5,14 +5,12 @@ export type {
   ResolveRetryPolicyOptions,
   RetryOnMode,
   RetryPolicy,
-  RetryPolicyInput,
 } from "./retry-policy.js";
 export { resolveRetryPolicy, validateRetryPolicy } from "./retry-policy.js";
 export type {
   ResolveTimeoutPolicyOptions,
   StallPolicy,
   TimeoutPolicy,
-  TimeoutPolicyInput,
 } from "./timeout-policy.js";
 export {
   resolveStallPolicy,

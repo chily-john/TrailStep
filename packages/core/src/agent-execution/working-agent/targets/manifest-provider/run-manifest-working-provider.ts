@@ -1,18 +1,18 @@
 import {
   resolveSpawnRetryPolicy,
   type SpawnRetryPolicy,
-  type TrailStepAgentTarget,
-  type TrailStepConfig,
 } from "../../../../agent-targeting/agent-targeting.js";
 import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
-import type { WorkflowAgentRole } from "../../../../contracts/agents/agents.types.js";
+import type {
+  ProviderHygieneArgs,
+  TrailStepAgentTarget,
+  TrailStepConfig,
+  WorkflowAgentRole,
+} from "../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
-import {
-  buildProviderHygieneArgs,
-  type ProviderHygieneArgs,
-} from "../../../../providers/providers.js";
+import { buildProviderHygieneArgs } from "../../../../providers/providers.js";
 import { dispatchProvenanceFields } from "../../../../runtime/dispatch-provenance/dispatch-provenance.js";
 import {
   createSpawnFailureScope,

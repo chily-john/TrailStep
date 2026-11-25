@@ -1,10 +1,15 @@
-import type { RetryPolicyInput, TimeoutPolicyInput } from "../authoring/policies/policies.js";
-import type {
-  AgentExecutionConfig,
-  WorkflowAgentThinking,
-} from "../contracts/agents/agents.types.js";
-import type { TrailStepProviderRegistration } from "../providers/providers.js";
-import type { SpawnRetryPolicyInput } from "./spawn-retry-policy.js";
+/**
+ * Rank-0 contract for the TrailStep configuration shape (`trailstep.config.*`,
+ * `.trailstep/config.json`).
+ *
+ * The shape lives in `contracts` because the runtime, the config parser and the
+ * provider band all read it; putting it here keeps every importer pointing
+ * downward. The parsers that turn untrusted input into this shape, and the
+ * provider manifests it references, stay in their own bands.
+ */
+import type { AgentExecutionConfig } from "./agent-execution.types.js";
+import type { WorkflowAgentThinking } from "./agent-role.types.js";
+import type { TrailStepProviderRegistration } from "./provider-manifest.types.js";
 
 export type TrailStepCustomProviderModelOverrideSupport =
   | {
@@ -60,6 +65,35 @@ export interface TrailStepEvidenceSettings {
    * unavailable observation, never a fabricated zero.
    */
   readonly providerRoots?: Readonly<Record<string, readonly string[]>>;
+}
+
+/**
+ * Configuration input for `settings.retry` / `step({ retry })`. Resolution and
+ * the resolved {@link RetryPolicy} stay with the authoring policies; only the
+ * untrusted configuration shape lives at rank 0.
+ */
+export interface RetryPolicyInput {
+  readonly maxAttempts?: unknown;
+  /**
+   * Which failures may be retried. `transient` (default) retries only the
+   * canonical transient failure codes; `always` retries every failure.
+   */
+  readonly retryOn?: unknown;
+}
+
+/** Configuration input for `settings.timeout` / `step({ timeout })`: milliseconds. */
+export type TimeoutPolicyInput = number;
+
+/**
+ * Configuration input for `settings.spawnRetry`. Resolution and the resolved
+ * policy stay with the provider band (`agent-targeting`); only the untrusted
+ * configuration shape lives at rank 0.
+ */
+export interface SpawnRetryPolicyInput {
+  readonly maxAttempts?: unknown;
+  readonly baseDelayMs?: unknown;
+  readonly factor?: unknown;
+  readonly maxDelayMs?: unknown;
 }
 
 export interface TrailStepSettings {

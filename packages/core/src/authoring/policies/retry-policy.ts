@@ -1,3 +1,5 @@
+import type { RetryPolicyInput } from "../../contracts/agents/agents.types.js";
+
 /**
  * Which failures a retry policy may retry. Declared with the policy (not the
  * replay helpers that consume it) so the policy never reads back upward.
@@ -14,15 +16,6 @@ export interface RetryPolicy {
    * canonical transient failure codes; `always` retries every failure.
    */
   readonly retryOn: RetryOnMode;
-}
-
-export interface RetryPolicyInput {
-  readonly maxAttempts?: unknown;
-  /**
-   * Which failures may be retried. `transient` (default) retries only the
-   * canonical transient failure codes; `always` retries every failure.
-   */
-  readonly retryOn?: unknown;
 }
 
 export interface ResolveRetryPolicyOptions {

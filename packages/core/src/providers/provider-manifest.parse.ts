@@ -1,14 +1,3 @@
-import type { WorkflowAgentThinking } from "../contracts/agents/agents.types.js";
-import { isRecord } from "../json/json.js";
-import {
-  parseOptionalNonEmptyString,
-  parseOptionalStringArray,
-  parseRequiredString,
-  parseRequiredStringArray,
-  parseSupportedObject,
-  THINKING_LEVELS,
-  throwValidationFailure,
-} from "./provider-manifest.parse-utils.js";
 import type {
   TrailStepProviderEnvironmentManifest,
   TrailStepProviderFollowUpManifest,
@@ -24,7 +13,18 @@ import type {
   TrailStepProviderPromptManifest,
   TrailStepProviderThinkingManifest,
   TrailStepProviderWorkingManifest,
-} from "./provider-manifest.types.js";
+  WorkflowAgentThinking,
+} from "../contracts/agents/agents.types.js";
+import { isRecord } from "../json/json.js";
+import {
+  parseOptionalNonEmptyString,
+  parseOptionalStringArray,
+  parseRequiredString,
+  parseRequiredStringArray,
+  parseSupportedObject,
+  THINKING_LEVELS,
+  throwValidationFailure,
+} from "./provider-manifest.parse-utils.js";
 
 export function parseTrailStepProviderManifest(
   path: string,

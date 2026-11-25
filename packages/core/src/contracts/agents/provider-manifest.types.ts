@@ -1,5 +1,12 @@
-import type { WorkflowAgentThinking } from "../contracts/agents/agents.types.js";
-import type { ProviderEvidenceAdapterV1 } from "../contracts/evidence/evidence.js";
+/**
+ * Provider manifest shapes: the serializable contract a provider package ships
+ * and the config/runtime read. They live at rank 0 because the configuration
+ * shape embeds a registration and execution must not import the provider band
+ * to read a manifest; parsing and hygiene argv rendering stay in `providers/`.
+ */
+
+import type { ProviderEvidenceAdapterV1 } from "../evidence/evidence.js";
+import type { WorkflowAgentThinking } from "./agent-role.types.js";
 
 export interface TrailStepProviderRegistration {
   readonly source: TrailStepProviderSource;

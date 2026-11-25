@@ -1,9 +1,9 @@
-import type { ResolvedAgentExecutionConfig } from "../contracts/agents/agents.types.js";
 import type {
   ProviderHygieneArgs,
+  ResolvedAgentExecutionConfig,
   TrailStepProviderHygieneCapability,
   TrailStepProviderHygieneManifest,
-} from "./provider-manifest.types.js";
+} from "../contracts/agents/agents.types.js";
 
 /**
  * Maps a resolved execution block through a provider's hygiene capability

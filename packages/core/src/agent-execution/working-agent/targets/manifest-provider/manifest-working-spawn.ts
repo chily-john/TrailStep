@@ -3,9 +3,9 @@ import {
   type SpawnRetryPolicy,
   sleep,
   spawnRetryDelayMs,
-  type TrailStepAgentTarget,
 } from "../../../../agent-targeting/agent-targeting.js";
 import { resolveCliCommandForSpawn } from "../../../../cli-provider-runtime/process/process.js";
+import type { TrailStepAgentTarget } from "../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import { errorMessage } from "../../../../json/json.js";

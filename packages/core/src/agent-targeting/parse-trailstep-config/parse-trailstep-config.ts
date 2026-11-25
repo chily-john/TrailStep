@@ -1,10 +1,12 @@
+import type {
+  TrailStepConfig,
+  TrailStepProviderRegistration,
+} from "../../contracts/agents/agents.types.js";
 import { isRecord } from "../../json/json.js";
 import {
   parseTrailStepProviderRegistrations,
-  type TrailStepProviderRegistration,
   throwValidationFailure,
 } from "../../providers/providers.js";
-import type { TrailStepConfig } from "../targeting.types.js";
 import { expandAgentRefs } from "./expand-agent-refs.js";
 import { parseAgentMappings } from "./parse-agent-mappings.js";
 import { parseCustomProviders } from "./parse-custom-providers.js";

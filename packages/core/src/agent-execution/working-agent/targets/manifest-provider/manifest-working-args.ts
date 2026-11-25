@@ -1,5 +1,7 @@
-import type { WorkflowAgentThinking } from "../../../../contracts/agents/agents.types.js";
-import type { TrailStepProviderManifest } from "../../../../providers/providers.js";
+import type {
+  TrailStepProviderManifest,
+  WorkflowAgentThinking,
+} from "../../../../contracts/agents/agents.types.js";
 
 export function defaultManifestWorkingArgs(options: {
   readonly manifest: TrailStepProviderManifest;

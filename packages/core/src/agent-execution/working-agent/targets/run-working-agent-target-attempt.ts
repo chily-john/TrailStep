@@ -1,12 +1,12 @@
 import { rm } from "node:fs/promises";
-import type {
-  SpawnRetryPolicy,
-  TrailStepAgentTarget,
-  TrailStepConfig,
-} from "../../../agent-targeting/agent-targeting.js";
+import type { SpawnRetryPolicy } from "../../../agent-targeting/agent-targeting.js";
 import type { AgentStepRequestConfig } from "../../../authoring/step/step.js";
 import type { ProviderWorkingRunner } from "../../../cli-provider-runtime/catalog/catalog.js";
-import type { WorkflowAgentRole } from "../../../contracts/agents/agents.types.js";
+import type {
+  TrailStepAgentTarget,
+  TrailStepConfig,
+  WorkflowAgentRole,
+} from "../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import type { PlainObject } from "../../../json/json.js";
 import type { SpawnFailureScope } from "../../../runtime/dispatch-provenance/spawn-failure-correlation.js";

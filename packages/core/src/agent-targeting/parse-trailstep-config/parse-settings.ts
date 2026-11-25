@@ -1,6 +1,9 @@
-import type { RetryPolicyInput } from "../../authoring/policies/policies.js";
+import type {
+  RetryPolicyInput,
+  TrailStepEvidenceSettings,
+  TrailStepSettings,
+} from "../../contracts/agents/agents.types.js";
 import { isRecord } from "../../json/json.js";
-import type { TrailStepEvidenceSettings, TrailStepSettings } from "../targeting.types.js";
 
 export function parseSettings(
   path: string,

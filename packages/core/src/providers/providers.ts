@@ -2,30 +2,11 @@
  * Front door for the provider-manifest family.
  *
  * Importers outside `providers/` use this module; the split implementation
- * modules below it stay private to the family.
+ * modules below it stay private to the family. Manifest and registration
+ * *shapes* are rank-0 contracts (`contracts/agents/agents.types.js`); this
+ * family owns their parsing and hygiene argv rendering.
  */
 
-export type {
-  ProviderHygieneArgs,
-  TrailStepProviderEnvironmentManifest,
-  TrailStepProviderFollowUpManifest,
-  TrailStepProviderHygieneCapability,
-  TrailStepProviderHygieneManifest,
-  TrailStepProviderInteractiveManifest,
-  TrailStepProviderManifest,
-  TrailStepProviderModelDiscoveryManifest,
-  TrailStepProviderModelManifest,
-  TrailStepProviderOutputManifest,
-  TrailStepProviderOutputParsingManifest,
-  TrailStepProviderOutputStyle,
-  TrailStepProviderPackageDefinition,
-  TrailStepProviderPromptFileReferenceStyle,
-  TrailStepProviderPromptManifest,
-  TrailStepProviderRegistration,
-  TrailStepProviderSource,
-  TrailStepProviderThinkingManifest,
-  TrailStepProviderWorkingManifest,
-} from "./provider-manifest.js";
 export {
   buildProviderHygieneArgs,
   parseTrailStepProviderManifest,

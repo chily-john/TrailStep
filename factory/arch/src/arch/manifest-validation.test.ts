@@ -94,11 +94,13 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly when a family is declared whose front door does not exist", () => {
-    // The reviewer's P3 probe: `contracts/agents` exists, but its W6 front door
-    // `agents.types.ts` does not; declaring it type-only must fail.
+    // `contracts/failures` exists, but its front door is the value door
+    // `failures.ts`; declaring it type-only must fail because there is no
+    // `failures.types.ts` on disk. (Declaring `contracts/evidence` would pass
+    // here by accident: it also carries a private `evidence.types.ts`.)
     const broken: ArchManifest = {
       ...manifest,
-      typeOnlyFamilies: [...manifest.typeOnlyFamilies, "packages/core/src/contracts/agents"],
+      typeOnlyFamilies: [...manifest.typeOnlyFamilies, "packages/core/src/contracts/failures"],
     };
 
     expect(problemCodes(manifestProblems(broken, REPO_ROOT))).toContain(

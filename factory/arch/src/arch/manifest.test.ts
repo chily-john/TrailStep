@@ -123,7 +123,15 @@ describe("the architecture manifest", () => {
   });
 
   it("declares only genuinely type-only `<folder>.types.ts` families", () => {
-    expect(manifest.typeOnlyFamilies).toEqual(["packages/core/src/contracts/run-context"]);
+    // F1b materialized every declared contract family; W6 has no pending target
+    // left, so the pending list stays empty and every family is materialized.
+    expect(manifest.typeOnlyFamilies).toEqual([
+      "packages/core/src/contracts/agents",
+      "packages/core/src/contracts/events",
+      "packages/core/src/contracts/process",
+      "packages/core/src/contracts/run-context",
+      "packages/core/src/contracts/shapes",
+    ]);
 
     // `dispatch-provenance` exports the runtime const
     // DISPATCH_PROVENANCE_SCHEMA_VERSION, so V-6 names its front door
@@ -132,15 +140,10 @@ describe("the architecture manifest", () => {
       "packages/core/src/contracts/dispatch-provenance",
     );
 
-    // P2-4: the doc's TARGET `.types.ts` front doors that W6 has not created
-    // yet (§13.2 file map + Appendix D). They are declared once, as pending
-    // contract families; `evidence` is a value door (`evidence.ts`).
-    expect(manifest.contractFamilyRoots).toEqual([
-      "packages/core/src/contracts/agents",
-      "packages/core/src/contracts/events",
-      "packages/core/src/contracts/process",
-      "packages/core/src/contracts/shapes",
-    ]);
+    // `evidence` is a value door (`evidence.ts`), never a `.types.ts` family.
+    expect(manifest.typeOnlyFamilies).not.toContain("packages/core/src/contracts/evidence");
+
+    expect(manifest.contractFamilyRoots).toEqual([]);
     for (const family of manifest.contractFamilyRoots) {
       expect(manifest.typeOnlyFamilies).not.toContain(family);
     }

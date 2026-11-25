@@ -6,7 +6,7 @@
   "includeEntryExports": true,
   "ignore": [
     // Test-only contract fixture module: its only consumers are core's *.test.ts files.
-    "packages/core/src/runtime/evidence/run-state-contract-fixtures.ts"
+    "packages/core/src/internal/evidence/run-state-contract-fixtures.ts"
   ],
   "ignoreDependencies": [
     // Runtime-resolved through `createRequire` via @trailstep/mcp for the CLI's add-mcp spawn;

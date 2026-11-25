@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readPlainPayload } from "../internal/run-store/events/events.js";
 import type { Event } from "../internal/execution/run-workflow/run-workflow.js";
+import { readPlainPayload } from "../internal/run-store/events/events.js";
 import { errorMessage, isNodeError, isPlainObject, isRecord } from "./guards.js";
 
 function makeEvent(payload: Record<string, unknown>): Event {

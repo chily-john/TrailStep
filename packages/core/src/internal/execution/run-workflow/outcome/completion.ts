@@ -1,7 +1,7 @@
-import { normalizeShape } from "../../../authoring/shape/shape.js";
-import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { PlainObject } from "../../../../json/json.js";
+import { normalizeShape } from "../../../authoring/shape/shape.js";
+import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import type { RunOutcomeContext } from "./outcome.types.js";
 

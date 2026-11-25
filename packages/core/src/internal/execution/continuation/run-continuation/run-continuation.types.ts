@@ -1,9 +1,9 @@
-import type { normalizeShape } from "../../../authoring/shape/shape.js";
 import type {
   RetryPolicyInput,
   TimeoutPolicyInput,
   WorkflowAgentRole,
 } from "../../../../contracts/agents/agents.types.js";
+import type { normalizeShape } from "../../../authoring/shape/shape.js";
 import type { ContinuationPostHandler } from "./step/step.js";
 
 export type { ContinuationPostHandler } from "./step/step.js";

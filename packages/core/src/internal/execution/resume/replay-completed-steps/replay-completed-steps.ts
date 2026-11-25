@@ -1,3 +1,6 @@
+import type { Event } from "../../../../contracts/events/events.types.js";
+import { type Failure, TrailStepFailureError } from "../../../../contracts/failures/failures.js";
+import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult, StepNode } from "../../../authoring/step/step.js";
 import {
   firstPromptPhase,
@@ -6,9 +9,6 @@ import {
   isStepNode,
 } from "../../../authoring/step/step.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
-import type { Event } from "../../../../contracts/events/events.types.js";
-import { type Failure, TrailStepFailureError } from "../../../../contracts/failures/failures.js";
-import type { PlainObject } from "../../../../json/json.js";
 import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
 import { withStepContext } from "../../../run-store/run-context/run-context.js";

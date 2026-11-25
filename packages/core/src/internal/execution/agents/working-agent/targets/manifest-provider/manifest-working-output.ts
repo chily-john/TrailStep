@@ -1,12 +1,11 @@
 import { writeFile } from "node:fs/promises";
-
+import type { TrailStepProviderOutputManifest } from "../../../../../../contracts/agents/agents.types.js";
+import { TrailStepFailureError } from "../../../../../../contracts/failures/failures.js";
+import { errorMessage, extractJsonObject, isRecord } from "../../../../../../json/json.js";
 import {
   extractEnvelopeOutput,
   extractEnvelopeText,
 } from "../../../../../providers/cli-runtime/envelopes/envelopes.js";
-import type { TrailStepProviderOutputManifest } from "../../../../../../contracts/agents/agents.types.js";
-import { TrailStepFailureError } from "../../../../../../contracts/failures/failures.js";
-import { errorMessage, extractJsonObject, isRecord } from "../../../../../../json/json.js";
 
 export async function writeCapturedStdoutOutput(options: {
   readonly provider: string;

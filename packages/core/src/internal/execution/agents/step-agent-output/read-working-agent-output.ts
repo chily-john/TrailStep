@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
-import type { AgentStepRequestConfig } from "../../../authoring/step/step.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
+import type { AgentStepRequestConfig } from "../../../authoring/step/step.js";
 import { document } from "../../built-in-steps/built-in-steps.js";
 
 export async function readWorkingAgentOutput<TOutput extends PlainObject>(options: {

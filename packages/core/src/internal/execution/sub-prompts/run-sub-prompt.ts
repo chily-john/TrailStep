@@ -1,19 +1,18 @@
 import { mkdir, writeFile } from "node:fs/promises";
-
+import type { AgentPrompt } from "../../../contracts/agents/agents.types.js";
+import type { DispatchProvenanceContext } from "../../../contracts/dispatch-provenance/dispatch-provenance.js";
+import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
+import type { PlainObject } from "../../../json/json.js";
+import { normalizeShape } from "../../authoring/shape/shape.js";
+import type { PromptTemplateSource, SubPromptOptions } from "../../authoring/step/step.js";
+import { createEvent } from "../../run-store/events/events.js";
+import { runContextStorage } from "../../run-store/run-context/run-context.js";
 import { runAgentStep } from "../agents/adapter-agent/adapter-agent.js";
 import {
   resolvePromptSource,
   resolveWorkflowAgentRole,
 } from "../agents/dispatch-agent-step/dispatch-agent-step.js";
 import { runWorkingAgentCommand } from "../agents/working-agent/working-agent.js";
-import { normalizeShape } from "../../authoring/shape/shape.js";
-import type { PromptTemplateSource, SubPromptOptions } from "../../authoring/step/step.js";
-import type { AgentPrompt } from "../../../contracts/agents/agents.types.js";
-import type { DispatchProvenanceContext } from "../../../contracts/dispatch-provenance/dispatch-provenance.js";
-import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
-import type { PlainObject } from "../../../json/json.js";
-import { createEvent } from "../../run-store/events/events.js";
-import { runContextStorage } from "../../run-store/run-context/run-context.js";
 import {
   createDispatchProvenance,
   dispatchProvenanceFields,

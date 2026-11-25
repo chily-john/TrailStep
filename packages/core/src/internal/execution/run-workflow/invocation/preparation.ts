@@ -1,10 +1,10 @@
-import { coerceScalarStrings } from "../../../authoring/shape/shape.js";
-import type { ContinuationResult } from "../../../authoring/step/step.js";
-import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { RunContext } from "../../../../contracts/run-context/run-context.types.js";
 import type { Schema } from "../../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../../json/json.js";
+import { coerceScalarStrings } from "../../../authoring/shape/shape.js";
+import type { ContinuationResult } from "../../../authoring/step/step.js";
+import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { readRunState, writeRunState } from "../../../run-store/artifacts/artifacts.js";
 import {
   findLifecycleCycleStartIndex,

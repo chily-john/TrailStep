@@ -1,5 +1,5 @@
 import type { PlainObject } from "../../json/json.js";
-import type { DispatchProvenance } from "../dispatch-provenance/dispatch-provenance.types.js";
+import type { DispatchProvenance } from "../dispatch-provenance/dispatch-provenance.js";
 import type { ValidationDiagnostic } from "../shapes/shapes.types.js";
 import type { RunEvidenceRunRef } from "./evidence.types.js";
 

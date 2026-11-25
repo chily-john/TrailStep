@@ -1,4 +1,3 @@
-import type { AgentStepRequestConfig } from "../../../authoring/step/step.js";
 import type {
   AgentAdapter,
   AgentAdapterSelection,
@@ -9,6 +8,7 @@ import type {
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { Schema } from "../../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../../json/json.js";
+import type { AgentStepRequestConfig } from "../../../authoring/step/step.js";
 import { resolveStepAgentFiles } from "../step-agent-files/step-agent-files.js";
 import { readWorkingAgentOutput } from "../step-agent-output/step-agent-output.js";
 

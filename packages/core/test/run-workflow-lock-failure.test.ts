@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { done } from "../../../authoring/authoring.js";
-import type { Workflow } from "../../../authoring/workflow/workflow.js";
+import { done } from "../src/internal/authoring/authoring.js";
+import type { Workflow } from "../src/internal/authoring/workflow/workflow.js";
 
 const failingRmPaths = vi.hoisted(() => new Set<string>());
 
@@ -25,8 +25,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-vi.mock("../../../run-store/run-lock/run-lock.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../run-store/run-lock/run-lock.js")>();
+vi.mock("../src/internal/run-store/run-lock/run-lock.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../src/internal/run-store/run-lock/run-lock.js")>();
   return {
     ...actual,
     acquireRunLock: async (options: Parameters<typeof actual.acquireRunLock>[0]) => {
@@ -36,7 +37,7 @@ vi.mock("../../../run-store/run-lock/run-lock.js", async (importOriginal) => {
   };
 });
 
-import { runWorkflow } from "../run-workflow.js";
+import { runWorkflow } from "../src/internal/execution/run-workflow/run-workflow.js";
 
 describe("runWorkflow lock acquisition rollback", () => {
   it("removes a freshly created event-less run directory when the lock cannot be acquired", async () => {

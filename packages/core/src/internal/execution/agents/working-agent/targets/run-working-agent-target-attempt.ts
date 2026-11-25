@@ -1,7 +1,4 @@
 import { rm } from "node:fs/promises";
-import type { SpawnRetryPolicy } from "../../../../providers/targeting/targeting.js";
-import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
-import type { ProviderWorkingRunner } from "../../../../providers/cli-runtime/catalog/catalog.js";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
@@ -9,11 +6,11 @@ import type {
 } from "../../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import type { PlainObject } from "../../../../../json/json.js";
+import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
+import type { ProviderWorkingRunner } from "../../../../providers/cli-runtime/catalog/catalog.js";
+import type { SpawnRetryPolicy } from "../../../../providers/targeting/targeting.js";
 import type { SpawnFailureScope } from "../../../dispatch-provenance/dispatch-provenance.js";
-import type {
-  Event,
-  WorkingAgentProcessRunner,
-} from "../../../run-workflow/run-workflow.js";
+import type { Event, WorkingAgentProcessRunner } from "../../../run-workflow/run-workflow.js";
 import type { WorkingAgentFiles } from "../../step-agent-files/step-agent-files.js";
 import type { AgentProgressTracker } from "../liveness/liveness.js";
 import { runCustomWorkingProvider } from "./custom-provider/custom-provider.js";

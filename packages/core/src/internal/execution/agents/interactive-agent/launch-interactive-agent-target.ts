@@ -1,11 +1,14 @@
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { ManagedSessionPromptInjectionMode } from "../../../providers/cli-runtime/catalog/catalog.js";
-import { resolveCliCommandForSpawn } from "../../../providers/cli-runtime/process/process.js";
-import type { TrailStepAgentTarget, TrailStepConfig } from "../../../../contracts/agents/agents.types.js";
+import type {
+  TrailStepAgentTarget,
+  TrailStepConfig,
+} from "../../../../contracts/agents/agents.types.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import { errorMessage, isNodeError } from "../../../../json/json.js";
+import type { ManagedSessionPromptInjectionMode } from "../../../providers/cli-runtime/catalog/catalog.js";
+import { resolveCliCommandForSpawn } from "../../../providers/cli-runtime/process/process.js";
 import type {
   InteractiveProcessResult,
   InteractiveProcessRunner,

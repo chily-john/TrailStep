@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-import type { Workflow } from "../../../authoring/workflow/workflow.js";
-import { done, promptTemplate, state, step } from "../../../../index.js";
-import { runWorkflow } from "../run-workflow.js";
+import { done, promptTemplate, state, step } from "../src/index.js";
+import type { Workflow } from "../src/internal/authoring/workflow/workflow.js";
+import { runWorkflow } from "../src/internal/execution/run-workflow/run-workflow.js";
 
 async function makeDir(parent: string, name: string): Promise<string> {
   const path = join(parent, name);

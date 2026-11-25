@@ -1,8 +1,8 @@
 // Front door for the failures family: failure-shape guards, step-attempt
 // failures, workflow failures, and the unexpected-failure report seam.
 
-export type { RetryOnMode } from "../../authoring/policies/policies.js";
 export { isFailureLikeError, readFailureCode } from "../../../contracts/failures/failures.js";
+export type { RetryOnMode } from "../../authoring/policies/policies.js";
 export { isAbortLikeError, reportUnexpectedFailure } from "./report-unexpected-failure.js";
 export {
   isExplicitlyRetryable,

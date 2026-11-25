@@ -1,10 +1,10 @@
+import type { AgentPrompt } from "../../../contracts/agents/agents.types.js";
+import type { PlainObject } from "../../../json/json.js";
 import type {
   PromptTemplateSource,
   SubPromptFactory,
   SubPromptOptions,
 } from "../../authoring/step/step.js";
-import type { AgentPrompt } from "../../../contracts/agents/agents.types.js";
-import type { PlainObject } from "../../../json/json.js";
 import { runSubPrompt } from "../sub-prompts/sub-prompts.js";
 
 export function subPrompt<

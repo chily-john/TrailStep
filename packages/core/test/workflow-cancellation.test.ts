@@ -4,14 +4,14 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { done, jsonSchema, runWorkflow, step, type Workflow } from "../../../index.js";
-import { appendEvent } from "../../run-store/artifacts/artifacts.js";
-import { createEvent } from "../../run-store/events/events.js";
+import { done, jsonSchema, runWorkflow, step, type Workflow } from "../src/index.js";
 import {
   cancellationPayload,
   readCancellationMarker,
   writeCancellationMarker,
-} from "./cancellation.js";
+} from "../src/internal/execution/cancellation/cancellation.js";
+import { appendEvent } from "../src/internal/run-store/artifacts/artifacts.js";
+import { createEvent } from "../src/internal/run-store/events/events.js";
 
 describe("workflow cancellation", () => {
   it("recovers a cancelled run through retry and a fresh wait instead of continuing the terminated wait", async () => {

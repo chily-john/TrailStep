@@ -1,8 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
-
-import type { SpawnRetryPolicy } from "../../../../../providers/targeting/targeting.js";
-import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
 import type {
   ProviderHygieneArgs,
   TrailStepAgentTarget,
@@ -15,16 +12,15 @@ import type { DispatchProvenanceContext } from "../../../../../../contracts/disp
 import { TrailStepFailureError } from "../../../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../../../json/json.js";
 import { errorMessage } from "../../../../../../json/json.js";
+import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
+import type { SpawnRetryPolicy } from "../../../../../providers/targeting/targeting.js";
 import { createEvent } from "../../../../../run-store/events/events.js";
 import {
   createSpawnFailureScope,
   dispatchProvenanceFields,
   type SpawnFailureScope,
 } from "../../../../dispatch-provenance/dispatch-provenance.js";
-import type {
-  Event,
-  WorkingAgentProcessRunner,
-} from "../../../../run-workflow/run-workflow.js";
+import type { Event, WorkingAgentProcessRunner } from "../../../../run-workflow/run-workflow.js";
 import { renderCustomProviderArgs } from "../../../custom-provider/custom-provider.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { readWorkingAgentOutput } from "../../../step-agent-output/step-agent-output.js";

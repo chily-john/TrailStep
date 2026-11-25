@@ -1,3 +1,10 @@
+import type {
+  RetryPolicyInput,
+  TimeoutPolicyInput,
+  TrailStepConfig,
+  WorkflowAgentRole,
+} from "../../../../contracts/agents/agents.types.js";
+import type { PlainObject } from "../../../../json/json.js";
 import {
   resolveRetryPolicy,
   resolveStallPolicy,
@@ -15,13 +22,6 @@ import {
   isStepNode,
 } from "../../../authoring/step/step.js";
 import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
-import type {
-  RetryPolicyInput,
-  TimeoutPolicyInput,
-  TrailStepConfig,
-  WorkflowAgentRole,
-} from "../../../../contracts/agents/agents.types.js";
-import type { PlainObject } from "../../../../json/json.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import {
   cancellationPayload,

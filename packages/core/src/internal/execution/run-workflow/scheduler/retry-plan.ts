@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { errorMessage } from "../../../../json/json.js";
 import type { ContinuationResult } from "../../../authoring/step/step.js";
 import { isParallelNode } from "../../../authoring/step/step.js";
-import { errorMessage } from "../../../../json/json.js";
 import type { RunContinuationResult } from "../../continuation/continuation.js";
 import {
   invalidArrayCandidateFailure,

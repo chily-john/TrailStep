@@ -1,3 +1,5 @@
+import type { PlainObject } from "../../../../../json/json.js";
+import { isPlainObject } from "../../../../../json/json.js";
 import { normalizeShape } from "../../../../authoring/shape/shape.js";
 import type {
   CheckWaitHelpers,
@@ -5,8 +7,6 @@ import type {
   WaitDefinition,
   WaitPhase,
 } from "../../../../authoring/step/step.js";
-import type { PlainObject } from "../../../../../json/json.js";
-import { isPlainObject } from "../../../../../json/json.js";
 
 export async function resolveWaitDefinition(
   phase: WaitPhase,

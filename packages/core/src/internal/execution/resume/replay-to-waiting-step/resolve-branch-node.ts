@@ -1,7 +1,7 @@
+import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult } from "../../../authoring/step/step.js";
 import { isParallelNode, isStepNode } from "../../../authoring/step/step.js";
 import { isWorkflowInvocationNode, type Workflow } from "../../../authoring/workflow/workflow.js";
-import type { PlainObject } from "../../../../json/json.js";
 import { branchIdBaseForNode } from "../../continuation/continuation.js";
 
 /**

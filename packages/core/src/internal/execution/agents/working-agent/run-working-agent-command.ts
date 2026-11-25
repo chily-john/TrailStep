@@ -1,13 +1,4 @@
 import { mkdir, writeFile } from "node:fs/promises";
-
-import {
-  resolveAgentTargets,
-  resolveSpawnRetryPolicy,
-  sleep,
-  spawnRetryDelayMs,
-} from "../../../providers/targeting/targeting.js";
-import type { AgentStepRequestConfig } from "../../../authoring/step/step.js";
-import type { ProviderWorkingRunner } from "../../../providers/cli-runtime/catalog/catalog.js";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
@@ -16,6 +7,14 @@ import type {
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
+import type { AgentStepRequestConfig } from "../../../authoring/step/step.js";
+import type { ProviderWorkingRunner } from "../../../providers/cli-runtime/catalog/catalog.js";
+import {
+  resolveAgentTargets,
+  resolveSpawnRetryPolicy,
+  sleep,
+  spawnRetryDelayMs,
+} from "../../../providers/targeting/targeting.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import {
   createSpawnFailureScope,

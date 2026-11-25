@@ -11,13 +11,13 @@ import {
   step,
   TrailStepFailureError,
   type Workflow,
-} from "../../../index.js";
-import { appendEvent, createRunDirectory } from "../../run-store/artifacts/artifacts.js";
+} from "../src/index.js";
 import {
   isRetryableStepFailure,
   shouldRetryStepFailure,
   TRANSIENT_FAILURE_CODES,
-} from "../failures/retryable-failures.js";
+} from "../src/internal/execution/failures/retryable-failures.js";
+import { appendEvent, createRunDirectory } from "../src/internal/run-store/artifacts/artifacts.js";
 
 function eventTypes(events: readonly Event[]): readonly string[] {
   return events.map((event) => event.type);

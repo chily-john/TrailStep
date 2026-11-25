@@ -4,11 +4,17 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { Event } from "../../contracts/events/events.types.js";
-import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.js";
-import { appendEvent, atomicWriteJson, readRunEvents } from "../run-store/artifacts/artifacts.js";
-import { createEvent } from "../run-store/events/events.js";
-import type { RunSummaryStatus } from "../run-store/summaries/summaries.js";
+import type { Event } from "../src/contracts/events/events.types.js";
+import type { EvidenceExecutionState } from "../src/contracts/evidence/evidence.js";
+import { inspectRunEvidence } from "../src/internal/evidence/evidence.js";
+import { initializeRun } from "../src/internal/execution/run-workflow/initialization/initialize-run.js";
+import {
+  appendEvent,
+  atomicWriteJson,
+  readRunEvents,
+} from "../src/internal/run-store/artifacts/artifacts.js";
+import { createEvent } from "../src/internal/run-store/events/events.js";
+import type { RunSummaryStatus } from "../src/internal/run-store/summaries/summaries.js";
 import {
   classifyRunState,
   listRunSummaries,
@@ -17,9 +23,7 @@ import {
   toPublicWatchRunState,
   toWatchRunState,
   type WatchRunState,
-} from "../run-store/summaries/summaries.js";
-import { initializeRun } from "../execution/run-workflow/initialization/initialize-run.js";
-import { inspectRunEvidence } from "./evidence.js";
+} from "../src/internal/run-store/summaries/summaries.js";
 
 // Guardrails for run-state drift. These are intentionally tests-only: the
 // classifier and the watch projection are the production seams, and these

@@ -1,3 +1,5 @@
+import type { PlainObject } from "../../../../../json/json.js";
+import { isPlainObject } from "../../../../../json/json.js";
 import type {
   ContinuationResult,
   DisplayPhase,
@@ -6,8 +8,6 @@ import type {
   WaitPhase,
 } from "../../../../authoring/step/step.js";
 import { getStepPhases } from "../../../../authoring/step/step.js";
-import type { PlainObject } from "../../../../../json/json.js";
-import { isPlainObject } from "../../../../../json/json.js";
 import {
   type CancellationMarker,
   throwIfCancellationRequested,

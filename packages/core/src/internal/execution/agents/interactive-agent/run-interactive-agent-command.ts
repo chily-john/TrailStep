@@ -1,8 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { resolveAgentTargets } from "../../../providers/targeting/targeting.js";
-import { resolveCliCommandForSpawn } from "../../../providers/cli-runtime/process/process.js";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
@@ -12,6 +10,8 @@ import { TrailStepFailureError } from "../../../../contracts/failures/failures.j
 import type { Schema } from "../../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { errorMessage } from "../../../../json/json.js";
+import { resolveCliCommandForSpawn } from "../../../providers/cli-runtime/process/process.js";
+import { resolveAgentTargets } from "../../../providers/targeting/targeting.js";
 import type { StepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
 import { reportUnexpectedFailure } from "../../failures/failures.js";
 import {

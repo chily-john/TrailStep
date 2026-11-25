@@ -1,4 +1,3 @@
-import type { ContinuationResult, ParallelOptions } from "../../../../authoring/step/step.js";
 import type {
   RetryPolicyInput,
   TimeoutPolicyInput,
@@ -8,6 +7,7 @@ import type {
 import type { Event } from "../../../../../contracts/events/events.types.js";
 import type { Failure } from "../../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../../json/json.js";
+import type { ContinuationResult, ParallelOptions } from "../../../../authoring/step/step.js";
 import type { CancellationMarker } from "../../../cancellation/cancellation.js";
 import type { ResumedWaitDetails, WaitingWait } from "../wait/wait.js";
 

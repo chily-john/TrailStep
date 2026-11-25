@@ -1,6 +1,6 @@
-import { isAbsoluteDoneNode, isAbsoluteFailNode } from "../../../../authoring/step/step.js";
 import type { Failure } from "../../../../../contracts/failures/failures.js";
 import { TrailStepFailureError } from "../../../../../contracts/failures/failures.js";
+import { isAbsoluteDoneNode, isAbsoluteFailNode } from "../../../../authoring/step/step.js";
 import { stepExecutionFailure } from "../../../failures/failures.js";
 
 export function errorMessage(error: unknown): string {

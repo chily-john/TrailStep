@@ -1,6 +1,4 @@
 import { stat } from "node:fs/promises";
-import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
-import { resolveCliCommandForSpawn } from "../../../../../providers/cli-runtime/process/process.js";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
@@ -10,6 +8,8 @@ import type { DispatchProvenanceContext } from "../../../../../../contracts/disp
 import { TrailStepFailureError } from "../../../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../../../json/json.js";
 import { errorMessage } from "../../../../../../json/json.js";
+import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
+import { resolveCliCommandForSpawn } from "../../../../../providers/cli-runtime/process/process.js";
 import { createEvent } from "../../../../../run-store/events/events.js";
 import {
   createSpawnFailureScope,

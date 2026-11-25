@@ -1,5 +1,3 @@
-import type { ContinuationResult } from "../../authoring/step/step.js";
-import type { Workflow } from "../../authoring/workflow/workflow.js";
 import type {
   TimeoutPolicyInput,
   TrailStepConfig,
@@ -12,6 +10,8 @@ import type {
   RunContextWorkingAgentProcessRunner,
 } from "../../../contracts/run-context/run-context.types.js";
 import type { PlainObject } from "../../../json/json.js";
+import type { ContinuationResult } from "../../authoring/step/step.js";
+import type { Workflow } from "../../authoring/workflow/workflow.js";
 import {
   type ResumeWaitOptions,
   type RunContinuationResult,

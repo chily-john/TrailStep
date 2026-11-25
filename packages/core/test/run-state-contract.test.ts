@@ -1,28 +1,28 @@
 import { describe, expect, it } from "vitest";
 
-import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.js";
-import { readRunEvents } from "../run-store/artifacts/artifacts.js";
-import {
-  findLifecycleCycleStartIndex,
-  findLifecycleTerminalEvent,
-  listPendingWaits,
-  selectCurrentLifecycleCycle,
-} from "../run-store/events/events.js";
-import type { RunSummaryStatus } from "../run-store/summaries/summaries.js";
-import {
-  classifyRunState,
-  listRunSummaries,
-  type PublicWatchRunState,
-  toPublicWatchRunState,
-} from "../run-store/summaries/summaries.js";
-import { inspectRunEvidence } from "./evidence.js";
+import type { EvidenceExecutionState } from "../src/contracts/evidence/evidence.js";
+import { inspectRunEvidence } from "../src/internal/evidence/evidence.js";
 import {
   type ContractResumeStatus,
   type ContractRow,
   contractEvents,
   loadContractMatrix,
   writeContractRun,
-} from "./run-state-contract-fixtures.js";
+} from "../src/internal/evidence/run-state-contract-fixtures.js";
+import { readRunEvents } from "../src/internal/run-store/artifacts/artifacts.js";
+import {
+  findLifecycleCycleStartIndex,
+  findLifecycleTerminalEvent,
+  listPendingWaits,
+  selectCurrentLifecycleCycle,
+} from "../src/internal/run-store/events/events.js";
+import type { RunSummaryStatus } from "../src/internal/run-store/summaries/summaries.js";
+import {
+  classifyRunState,
+  listRunSummaries,
+  type PublicWatchRunState,
+  toPublicWatchRunState,
+} from "../src/internal/run-store/summaries/summaries.js";
 
 // The authoritative run-state matrix. Every expectation is a literal cell in
 // packages/core/test-fixtures/run-state-contract.json; the same file is read

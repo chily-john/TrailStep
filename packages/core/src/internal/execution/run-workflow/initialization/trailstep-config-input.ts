@@ -1,8 +1,8 @@
+import type { TrailStepConfig } from "../../../../contracts/agents/agents.types.js";
 import {
   isParsedTrailStepConfig,
   parseTrailStepConfig,
 } from "../../../providers/targeting/parse-trailstep-config/parse-trailstep-config.js";
-import type { TrailStepConfig } from "../../../../contracts/agents/agents.types.js";
 export type TrailStepConfigInput = TrailStepConfig | Readonly<Record<string, unknown>>;
 
 export function parseTrailStepConfigInput(value: TrailStepConfigInput): TrailStepConfig {

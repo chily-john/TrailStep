@@ -1,3 +1,4 @@
+import type { PlainObject } from "../../../../json/json.js";
 import { normalizeShape } from "../../../authoring/shape/shape.js";
 import type { ContinuationResult } from "../../../authoring/step/step.js";
 import {
@@ -9,7 +10,6 @@ import {
   isStepNode,
 } from "../../../authoring/step/step.js";
 import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
-import type { PlainObject } from "../../../../json/json.js";
 import { readCancellationMarker } from "../../cancellation/cancellation.js";
 import { stepExecutionFailure } from "../../failures/failures.js";
 import type { WorkflowInvocationFrame } from "./run-continuation.types.js";

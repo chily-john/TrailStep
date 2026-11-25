@@ -2,9 +2,8 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
-import { done, jsonSchema, step } from "../../../authoring/authoring.js";
 import type { Event } from "../../../../contracts/events/events.types.js";
+import { done, jsonSchema, step } from "../../../authoring/authoring.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import { runContinuation } from "./run-continuation.js";
 

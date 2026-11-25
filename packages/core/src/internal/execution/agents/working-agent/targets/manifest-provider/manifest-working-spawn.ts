@@ -1,14 +1,14 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
+import type { TrailStepAgentTarget } from "../../../../../../contracts/agents/agents.types.js";
+import type { DispatchProvenanceContext } from "../../../../../../contracts/dispatch-provenance/dispatch-provenance.js";
+import { TrailStepFailureError } from "../../../../../../contracts/failures/failures.js";
+import { errorMessage } from "../../../../../../json/json.js";
+import { resolveCliCommandForSpawn } from "../../../../../providers/cli-runtime/process/process.js";
 import {
   type SpawnRetryPolicy,
   sleep,
   spawnRetryDelayMs,
 } from "../../../../../providers/targeting/targeting.js";
-import { resolveCliCommandForSpawn } from "../../../../../providers/cli-runtime/process/process.js";
-import type { TrailStepAgentTarget } from "../../../../../../contracts/agents/agents.types.js";
-import type { DispatchProvenanceContext } from "../../../../../../contracts/dispatch-provenance/dispatch-provenance.js";
-import { TrailStepFailureError } from "../../../../../../contracts/failures/failures.js";
-import { errorMessage } from "../../../../../../json/json.js";
 import { createEvent } from "../../../../../run-store/events/events.js";
 import {
   createSpawnFailureScope,

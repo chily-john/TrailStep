@@ -14,12 +14,12 @@ import {
   type StepFactory,
   step,
   type Workflow,
-} from "../../../../index.js";
+} from "../src/index.js";
 import {
   appendEvent,
   createRunDirectory,
   resolveStepArtifactPaths,
-} from "../../../run-store/artifacts/artifacts.js";
+} from "../src/internal/run-store/artifacts/artifacts.js";
 
 function eventTypes(events: readonly Event[]): readonly string[] {
   return events.map((event) => event.type);

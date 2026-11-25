@@ -4,17 +4,20 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { Event } from "../../contracts/events/events.types.js";
+import type { Event } from "../src/contracts/events/events.types.js";
+import {
+  CONTRACT_DEAD_PID,
+  contractTimestamp,
+} from "../src/internal/evidence/run-state-contract-fixtures.js";
 import {
   findLifecycleTerminalEvent,
   selectCurrentLifecycleCycle,
-} from "../run-store/events/events.js";
+} from "../src/internal/run-store/events/events.js";
 import {
   classifyRunState,
   listRunSummaries,
   toPublicWatchRunState,
-} from "../run-store/summaries/summaries.js";
-import { CONTRACT_DEAD_PID, contractTimestamp } from "./run-state-contract-fixtures.js";
+} from "../src/internal/run-store/summaries/summaries.js";
 
 // Exhaustive agreement across the run-state surfaces. Every combination is
 // written as a real run and judged by the canonical classifier and the real

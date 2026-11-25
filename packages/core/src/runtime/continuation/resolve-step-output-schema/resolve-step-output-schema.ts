@@ -1,7 +1,7 @@
 import { normalizeShape } from "../../../authoring/shape/shape.js";
 import type { Schema, ShapeInput } from "../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../json/json.js";
-import { DEFAULT_INTERACTIVE_OUTPUT_SHAPE } from "../../interactive-session/default-interactive-output-shape.js";
+import { DEFAULT_INTERACTIVE_OUTPUT_SHAPE } from "../../interactive-session/interactive-session.js";
 
 /**
  * A prompt phase's effective output schema: its own `output`, or -- for an

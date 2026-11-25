@@ -24,7 +24,7 @@ import {
 import type {
   Event,
   WorkingAgentProcessRunner,
-} from "../../../../runtime/run-workflow/run-workflow.types.js";
+} from "../../../../runtime/run-workflow/run-workflow.js";
 import { renderCustomProviderArgs } from "../../../custom-provider/render-custom-provider-args.js";
 import type { WorkingAgentFiles } from "../../artifacts/resolve-step-agent-files.js";
 import { appendStderrArtifact } from "../../attempts/attempt-log.js";

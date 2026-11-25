@@ -17,7 +17,7 @@ import {
   isRetryableStepFailure,
   shouldRetryStepFailure,
   TRANSIENT_FAILURE_CODES,
-} from "./retryable-failures.js";
+} from "../failures/retryable-failures.js";
 
 function eventTypes(events: readonly Event[]): readonly string[] {
   return events.map((event) => event.type);

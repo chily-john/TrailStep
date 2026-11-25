@@ -14,7 +14,7 @@ import type { PlainObject } from "../../json/json.js";
 import { resolveStepArtifactPaths } from "../../runs/artifacts/artifacts.js";
 import { createEvent } from "../../runs/events/events.js";
 import { dispatchProvenanceFields } from "../../runtime/dispatch-provenance/dispatch-provenance.js";
-import type { Event, RunWorkflowOptions } from "../../runtime/run-workflow/run-workflow.types.js";
+import type { Event, RunWorkflowOptions } from "../../runtime/run-workflow/run-workflow.js";
 import {
   renderAgentPrompt,
   runAgentStep,

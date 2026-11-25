@@ -11,31 +11,27 @@ import {
 import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
 import type { PlainObject } from "../../../json/json.js";
 import { readCancellationMarker } from "../../cancellation/cancellation.js";
-import { stepExecutionFailure } from "../../failures/step-execution-failure.js";
+import { stepExecutionFailure } from "../../failures/failures.js";
+import type { WorkflowInvocationFrame } from "./run-continuation.types.js";
+import { runStepExecution } from "./run-step-execution.js";
+import type { RunContinuationOptions, RunContinuationResult } from "./step/step.js";
 import {
   continuationFailure,
   errorMessage,
   failureFromError,
   unsupportedContinuationFailure,
-} from "./continuation-failures.js";
-import type {
-  RunContinuationOptions,
-  RunContinuationResult,
-  WorkflowInvocationFrame,
-} from "./run-continuation.types.js";
-import { runStepExecution } from "./run-step-execution.js";
+} from "./step/step.js";
 import {
   splitPostContinuationForInvocationFrames,
   splitPostContinuations,
 } from "./workflow-invocation.js";
 
 export type {
-  ResumedWaitDetails,
   ResumeWaitOptions,
   RunContinuationOptions,
   RunContinuationResult,
-  WaitingWait,
-} from "./run-continuation.types.js";
+} from "./step/step.js";
+export type { ResumedWaitDetails, WaitingWait } from "./wait/wait.js";
 
 export async function runContinuation(
   options: RunContinuationOptions,

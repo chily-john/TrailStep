@@ -5,16 +5,14 @@ import {
   hasPromptPhase,
   isStepNode,
 } from "../../../authoring/step/step.js";
+import type { Workflow } from "../../../authoring/workflow/workflow.js";
+import type { Event } from "../../../contracts/events/events.types.js";
 import { type Failure, TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { resolveStepArtifactPaths } from "../../../runs/artifacts/artifacts.js";
 import { readPlainPayload } from "../../../runs/events/events.js";
 import { withStepContext } from "../../../runs/run-context/run-context.js";
-import type {
-  Event,
-  RunWorkflowOptions,
-} from "../../../runtime/run-workflow/run-workflow.types.js";
-import { resolveStepOutputSchema } from "../../continuation/resolve-step-output-schema/resolve-step-output-schema.js";
+import { resolveStepOutputSchema } from "../../continuation/continuation.js";
 
 /**
  * Walks a workflow's `start(...)` continuation forward through its recorded
@@ -29,7 +27,7 @@ export async function replayCompletedSteps<
   TInput extends PlainObject,
   TOutput extends PlainObject,
 >(options: {
-  readonly workflow: RunWorkflowOptions<TInput, TOutput>["workflow"];
+  readonly workflow: Workflow<TInput, TOutput>;
   readonly events: readonly Event[];
   readonly input: PlainObject;
   readonly targetStepId: string;

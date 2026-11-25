@@ -1,5 +1,7 @@
 import type { ContinuationResult } from "../../../authoring/step/step.js";
 import { firstPromptPhase, getStepPhases } from "../../../authoring/step/step.js";
+import type { Workflow } from "../../../authoring/workflow/workflow.js";
+import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { Schema } from "../../../contracts/shapes/shapes.types.js";
@@ -7,15 +9,11 @@ import type { PlainObject } from "../../../json/json.js";
 import { resolveStepArtifactPaths } from "../../../runs/artifacts/artifacts.js";
 import { readPlainPayload } from "../../../runs/events/events.js";
 import { withStepContext } from "../../../runs/run-context/run-context.js";
-import type {
-  Event,
-  RunWorkflowOptions,
-} from "../../../runtime/run-workflow/run-workflow.types.js";
-import { resolveStepOutputSchema } from "../../continuation/resolve-step-output-schema/resolve-step-output-schema.js";
+import { resolveStepOutputSchema } from "../../continuation/continuation.js";
 import {
   readCompletedInteractiveOutput,
   waitForInteractiveCompletion,
-} from "../../interactive-session/interactive-session-protocol.js";
+} from "../../interactive-session/interactive-session.js";
 import { replayCompletedSteps } from "../replay-completed-steps/replay-completed-steps.js";
 
 /**
@@ -45,7 +43,7 @@ export async function reattachInProgressStep<
   TInput extends PlainObject,
   TOutput extends PlainObject,
 >(options: {
-  readonly workflow: RunWorkflowOptions<TInput, TOutput>["workflow"];
+  readonly workflow: Workflow<TInput, TOutput>;
   readonly events: readonly Event[];
   readonly runDir: string;
 }): Promise<

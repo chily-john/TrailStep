@@ -10,7 +10,7 @@ import type { PlainObject } from "../../../../json/json.js";
 import type {
   WorkingAgentProcessRequest,
   WorkingAgentProcessResult,
-} from "../../../../runtime/run-workflow/run-workflow.types.js";
+} from "../../../../runtime/run-workflow/run-workflow.js";
 import type { WorkingAgentFiles } from "../../artifacts/resolve-step-agent-files.js";
 import { runManifestWorkingProvider } from "./run-manifest-working-provider.js";
 

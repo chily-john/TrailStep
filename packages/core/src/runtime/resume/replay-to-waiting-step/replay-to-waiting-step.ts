@@ -1,16 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { StepNode } from "../../../authoring/step/step.js";
+import type { Workflow } from "../../../authoring/workflow/workflow.js";
+import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { errorMessage, isPlainObject } from "../../../json/json.js";
 import { readBranchRunState } from "../../../runs/artifacts/artifacts.js";
 import { readPlainPayload } from "../../../runs/events/events.js";
 import { withStepContext } from "../../../runs/run-context/run-context.js";
-import type {
-  Event,
-  RunWorkflowOptions,
-} from "../../../runtime/run-workflow/run-workflow.types.js";
 import { replayCompletedSteps } from "../replay-completed-steps/replay-completed-steps.js";
 import {
   branchScopedReplayEvents,
@@ -47,11 +45,13 @@ export interface ReplayToWaitingStepResult {
   };
 }
 
+export { readWaitArtifactPaths, readWaitId } from "./replay-wait-events.js";
+
 export async function replayToWaitingStep<
   TInput extends PlainObject,
   TOutput extends PlainObject,
 >(options: {
-  readonly workflow: RunWorkflowOptions<TInput, TOutput>["workflow"];
+  readonly workflow: Workflow<TInput, TOutput>;
   readonly events: readonly Event[];
   readonly runDir: string;
   /**

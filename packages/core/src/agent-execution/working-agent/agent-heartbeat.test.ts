@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Event } from "../../runtime/run-workflow/run-workflow.types.js";
+import type { Event } from "../../runtime/run-workflow/run-workflow.js";
 import { startAgentHeartbeat } from "./agent-heartbeat.js";
 import { createAgentProgressTracker } from "./liveness/agent-progress-tracker.js";
 

@@ -19,12 +19,12 @@ import {
   createSpawnFailureScope,
   type SpawnFailureScope,
 } from "../../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
-import { resolveExecutionPolicy } from "../../../../runtime/execution/execution-policy.js";
+import { resolveExecutionPolicy } from "../../../../runtime/execution/execution.js";
 import type {
   Event,
   WorkingAgentProcessResult,
   WorkingAgentProcessRunner,
-} from "../../../../runtime/run-workflow/run-workflow.types.js";
+} from "../../../../runtime/run-workflow/run-workflow.js";
 import { renderCustomProviderArgs } from "../../../custom-provider/render-custom-provider-args.js";
 import type { WorkingAgentFiles } from "../../artifacts/resolve-step-agent-files.js";
 import { appendStderrArtifact } from "../../attempts/attempt-log.js";

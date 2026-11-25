@@ -13,7 +13,7 @@ import type { SpawnFailureScope } from "../../../runtime/dispatch-provenance/spa
 import type {
   Event,
   WorkingAgentProcessRunner,
-} from "../../../runtime/run-workflow/run-workflow.types.js";
+} from "../../../runtime/run-workflow/run-workflow.js";
 import type { WorkingAgentFiles } from "../artifacts/resolve-step-agent-files.js";
 import type { AgentProgressTracker } from "../liveness/agent-progress-tracker.js";
 import { runCustomWorkingProvider } from "./custom-provider/run-custom-working-provider.js";

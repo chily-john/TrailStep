@@ -1,8 +1,7 @@
 import { join } from "node:path";
-
+import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import { isPlainObject } from "../../../json/json.js";
-import type { Event } from "../../../runtime/run-workflow/run-workflow.types.js";
 
 // Single source of truth for pending-wait lookup lives in the shared wait-event
 // helpers; branch scoping is part of that shared implementation.

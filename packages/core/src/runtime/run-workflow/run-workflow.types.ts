@@ -7,6 +7,7 @@ import type { Failure } from "../../contracts/failures/failures.js";
 import type { InteractiveProcessRunner } from "../../contracts/process/process.types.js";
 import type { PlainObject } from "../../json/json.js";
 import type { CancellationMarker } from "../cancellation/cancellation.js";
+import type { RunWorkflowTrackRetryOptions } from "./scheduler/scheduler.js";
 
 export type { Event } from "../../contracts/events/events.types.js";
 export type {
@@ -14,6 +15,8 @@ export type {
   InteractiveProcessResult,
   InteractiveProcessRunner,
 } from "../../contracts/process/process.types.js";
+
+export type { RunWorkflowTrackRetryOptions } from "./scheduler/scheduler.js";
 
 export type TrailStepConfigInput = TrailStepConfig | Readonly<Record<string, unknown>>;
 
@@ -107,11 +110,6 @@ interface RunWorkflowBaseOptions<TInput extends PlainObject, TOutput extends Pla
     readonly workers?: number;
   };
 }
-
-export type RunWorkflowTrackRetryOptions =
-  | { readonly mode: "failed-only" }
-  | { readonly mode: "branch"; readonly branchId: string }
-  | { readonly mode: "wait-answered" };
 
 export type RunWorkflowRetryOptions = {
   readonly runDir: string;

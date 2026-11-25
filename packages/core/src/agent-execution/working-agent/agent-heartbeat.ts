@@ -1,5 +1,5 @@
 import { createEvent } from "../../runs/events/events.js";
-import type { Event } from "../../runtime/run-workflow/run-workflow.types.js";
+import type { Event } from "../../runtime/run-workflow/run-workflow.js";
 import type {
   AgentLivenessSnapshot,
   AgentProgressTracker,

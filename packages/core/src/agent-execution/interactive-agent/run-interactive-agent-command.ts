@@ -13,16 +13,16 @@ import type { Schema } from "../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../json/json.js";
 import { errorMessage } from "../../json/json.js";
 import type { StepArtifactPaths } from "../../runs/artifacts/artifacts.js";
-import { reportUnexpectedFailure } from "../../runtime/failures/report-unexpected-failure.js";
+import { reportUnexpectedFailure } from "../../runtime/failures/failures.js";
 import {
   isInteractiveCompleted,
   readCompletedInteractiveOutput,
   waitForInteractiveCompletion,
-} from "../../runtime/interactive-session/interactive-session-protocol.js";
+} from "../../runtime/interactive-session/interactive-session.js";
 import type {
   InteractiveProcessResult,
   InteractiveProcessRunner,
-} from "../../runtime/run-workflow/run-workflow.types.js";
+} from "../../runtime/run-workflow/run-workflow.js";
 import {
   terminateChildProcessTree,
   withBoundedSettlement,

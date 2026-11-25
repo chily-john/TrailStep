@@ -9,7 +9,7 @@ import { errorMessage, isNodeError } from "../../json/json.js";
 import type {
   InteractiveProcessResult,
   InteractiveProcessRunner,
-} from "../../runtime/run-workflow/run-workflow.types.js";
+} from "../../runtime/run-workflow/run-workflow.js";
 import { terminateChildProcessTree } from "../child-process/child-process-termination.js";
 import { trackLiveChild } from "../child-process/live-children.js";
 import { renderCustomProviderArgs } from "../custom-provider/render-custom-provider-args.js";

@@ -217,21 +217,6 @@
       }
     },
     {
-      "includes": ["packages/core/src/runtime/run-workflow/run-workflow.ts"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noExcessiveLinesPerFile": {
-              "level": "error",
-              "options": {
-                "maxLines": 939
-              }
-            }
-          }
-        }
-      }
-    },
-    {
       "includes": ["packages/provider-pi/src/pi-usage.ts"],
       "linter": {
         "rules": {

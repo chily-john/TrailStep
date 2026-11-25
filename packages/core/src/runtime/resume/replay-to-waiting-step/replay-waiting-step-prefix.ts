@@ -1,10 +1,10 @@
 import type { StepNode, WaitPhase } from "../../../authoring/step/step.js";
 import { getStepPhases } from "../../../authoring/step/step.js";
+import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { isPlainObject } from "../../../json/json.js";
-import type { Event } from "../../../runtime/run-workflow/run-workflow.types.js";
-import { resolveStepOutputSchema } from "../../continuation/resolve-step-output-schema/resolve-step-output-schema.js";
+import { resolveStepOutputSchema } from "../../continuation/continuation.js";
 import { readWaitId, resumeFailure } from "./replay-wait-events.js";
 
 /**

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Event } from "../../contracts/events/events.types.js";
 import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.js";
-import { initializeRun } from "../../runtime/run-workflow/initialize-run.js";
+import { initializeRun } from "../../runtime/run-workflow/initialization/initialize-run.js";
 import type { RunLock } from "../run-lock/run-lock.js";
 import {
   classifyRunState,

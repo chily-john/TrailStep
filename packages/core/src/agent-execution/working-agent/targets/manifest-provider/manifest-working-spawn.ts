@@ -19,7 +19,7 @@ import type {
   Event,
   WorkingAgentProcessResult,
   WorkingAgentProcessRunner,
-} from "../../../../runtime/run-workflow/run-workflow.types.js";
+} from "../../../../runtime/run-workflow/run-workflow.js";
 import { withBoundedSettlement } from "../../../child-process/child-process-termination.js";
 import type { WorkingAgentFiles } from "../../artifacts/resolve-step-agent-files.js";
 import { appendAttemptLog, appendStderrArtifact } from "../../attempts/attempt-log.js";

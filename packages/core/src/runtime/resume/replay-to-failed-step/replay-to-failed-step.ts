@@ -1,18 +1,16 @@
 import type { StepNode } from "../../../authoring/step/step.js";
+import type { Workflow } from "../../../authoring/workflow/workflow.js";
+import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { readPlainPayload } from "../../../runs/events/events.js";
-import type {
-  Event,
-  RunWorkflowOptions,
-} from "../../../runtime/run-workflow/run-workflow.types.js";
 import { replayCompletedSteps } from "../replay-completed-steps/replay-completed-steps.js";
 
 export async function replayToFailedStep<
   TInput extends PlainObject,
   TOutput extends PlainObject,
 >(options: {
-  readonly workflow: RunWorkflowOptions<TInput, TOutput>["workflow"];
+  readonly workflow: Workflow<TInput, TOutput>;
   readonly events: readonly Event[];
   readonly runDir: string;
 }): Promise<

@@ -5,7 +5,7 @@ export interface Failure {
   /**
    * Opt-in marker that makes this failure retryable even when its code is
    * not part of the canonical transient allowlist. See
-   * `runtime/retry/retryable-failures.ts`.
+   * `runtime/failures/retryable-failures.ts`.
    */
   readonly retryable?: boolean;
 }

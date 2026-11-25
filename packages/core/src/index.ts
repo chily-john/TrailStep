@@ -516,27 +516,23 @@ export {
   resolveSourceLink,
   retrieveEvidence,
 } from "./runtime/evidence/run-evidence-query.js";
-export {
-  DEFAULT_AGENT_EXECUTION,
-  resolveAgentExecutionConfig,
-} from "./runtime/execution/agent-execution.js";
 export type {
   ExecutionPolicyConfigSource,
   ResolveExecutionPolicyOptions,
-} from "./runtime/execution/execution-policy.js";
-export { resolveExecutionPolicy } from "./runtime/execution/execution-policy.js";
-export type { LatestUnresolvedFailure } from "./runtime/retry/retry.js";
+} from "./runtime/execution/execution.js";
+export {
+  DEFAULT_AGENT_EXECUTION,
+  resolveAgentExecutionConfig,
+  resolveExecutionPolicy,
+} from "./runtime/execution/execution.js";
 export {
   isExplicitlyRetryable,
   isRetryableStepFailure,
-  selectLatestUnresolvedFailure,
   shouldRetryStepFailure,
   TRANSIENT_FAILURE_CODES,
-} from "./runtime/retry/retry.js";
-export {
-  findAnsweredParallelBranches,
-  runWorkflow,
-} from "./runtime/run-workflow/run-workflow.js";
+} from "./runtime/failures/failures.js";
+export type { LatestUnresolvedFailure } from "./runtime/retry/retry.js";
+export { selectLatestUnresolvedFailure } from "./runtime/retry/retry.js";
 export type {
   Event,
   InteractiveProcessRequest,
@@ -550,4 +546,8 @@ export type {
   WorkingAgentProcessRequest,
   WorkingAgentProcessResult,
   WorkingAgentProcessRunner,
-} from "./runtime/run-workflow/run-workflow.types.js";
+} from "./runtime/run-workflow/run-workflow.js";
+export {
+  findAnsweredParallelBranches,
+  runWorkflow,
+} from "./runtime/run-workflow/run-workflow.js";

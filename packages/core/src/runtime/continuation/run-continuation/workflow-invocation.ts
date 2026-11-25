@@ -2,8 +2,9 @@ import type { normalizeShape } from "../../../authoring/shape/shape.js";
 import type { ContinuationResult } from "../../../authoring/step/step.js";
 import { done } from "../../../authoring/step/step.js";
 import type { PlainObject } from "../../../json/json.js";
-import { failureFromError } from "./continuation-failures.js";
-import type { ContinuationPostHandler, WorkflowInvocationFrame } from "./run-continuation.types.js";
+import type { WorkflowInvocationFrame } from "./run-continuation.types.js";
+import type { ContinuationPostHandler } from "./step/step.js";
+import { failureFromError } from "./step/step.js";
 
 export type SplitPostContinuation = ContinuationPostHandler;
 

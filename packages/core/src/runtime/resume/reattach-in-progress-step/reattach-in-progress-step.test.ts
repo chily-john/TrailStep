@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 
 import { done, step } from "../../../authoring/authoring.js";
-import type { Workflow } from "../../../authoring/workflow/workflow.types.js";
+import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import type { Event } from "../../../runtime/run-workflow/run-workflow.types.js";
 import { appendEvent, createRunDirectory } from "../../artifacts/run-storage.js";
 import { resolveStepArtifactPaths } from "../../artifacts/step-artifacts.js";

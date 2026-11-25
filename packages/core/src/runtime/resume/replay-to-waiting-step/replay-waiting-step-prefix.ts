@@ -1,5 +1,5 @@
-import type { StepNode, WaitPhase } from "../../../authoring/step/continuation.types.js";
-import { getStepPhases } from "../../../authoring/step/step-node.js";
+import type { StepNode, WaitPhase } from "../../../authoring/step/step.js";
+import { getStepPhases } from "../../../authoring/step/step.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { isPlainObject } from "../../../json/json.js";

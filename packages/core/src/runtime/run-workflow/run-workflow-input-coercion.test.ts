@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { done, step } from "../../authoring/authoring.js";
-import type { Workflow } from "../../authoring/workflow/workflow.types.js";
+import type { Workflow } from "../../authoring/workflow/workflow.js";
 import { runWorkflow } from "./run-workflow.js";
 
 type Input = { maxTurns: number; summarize: boolean };

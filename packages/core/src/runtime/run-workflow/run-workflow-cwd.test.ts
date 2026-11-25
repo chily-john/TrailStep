@@ -3,9 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import type { Workflow } from "../../authoring/workflow/workflow.js";
 import { done, promptTemplate, state, step } from "../../index.js";
-import type { Workflow } from "../../authoring/workflow/workflow.types.js";
 import { runWorkflow } from "./run-workflow.js";
 
 async function makeDir(parent: string, name: string): Promise<string> {

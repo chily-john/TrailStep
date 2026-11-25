@@ -1,5 +1,5 @@
 import { availableParallelism } from "node:os";
-import type { ParallelOptions } from "../../authoring/step/continuation.types.js";
+import type { ParallelOptions } from "../../authoring/step/step.js";
 import type { RunContinuationResult } from "../continuation/run-continuation/run-continuation.js";
 import type { NormalizedParallelOptions, QueuedBranch } from "./scheduler-types.js";
 

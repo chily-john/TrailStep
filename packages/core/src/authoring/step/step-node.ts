@@ -33,7 +33,6 @@ import type {
   WaitOptions,
   WaitPhase,
 } from "../step/continuation.types.js";
-import type { WorkflowInvocationNode } from "../workflow/workflow.types.js";
 
 /**
  * The only step-authoring primitive. `.prompt(...)` is optional; when present,
@@ -267,10 +266,6 @@ export function isDoneNode(value: unknown): value is DoneNode {
 
 export function isFailNode(value: unknown): value is FailNode {
   return isPlainObject(value) && value.kind === "fail";
-}
-
-export function isWorkflowInvocationNode(value: unknown): value is WorkflowInvocationNode {
-  return isPlainObject(value) && value.kind === "workflowInvocation";
 }
 
 export function isParallelNode(value: unknown): value is ParallelNode {

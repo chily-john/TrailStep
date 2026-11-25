@@ -1,5 +1,12 @@
 import type { TrailStepConfig } from "../../../agent-targeting/targeting.types.js";
-import type { StepNode } from "../../../authoring/step/continuation.types.js";
+import {
+  type RetryPolicyInput,
+  resolveRetryPolicy,
+  resolveStallPolicy,
+  resolveTimeoutPolicy,
+  type TimeoutPolicyInput,
+} from "../../../authoring/policies/policies.js";
+import type { StepNode } from "../../../authoring/step/step.js";
 import {
   firstPromptPhase,
   getStepPhases,
@@ -9,8 +16,8 @@ import {
   isFailNode,
   isParallelNode,
   isStepNode,
-  isWorkflowInvocationNode,
-} from "../../../authoring/step/step-node.js";
+} from "../../../authoring/step/step.js";
+import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
 import type { WorkflowAgentRole } from "../../../contracts/agents/agents.types.js";
 import type { PlainObject } from "../../../json/json.js";
 import {
@@ -19,13 +26,7 @@ import {
 } from "../../cancellation/cancellation.js";
 import { createEvent } from "../../events/create-run-event.js";
 import { stepExecutionFailure } from "../../failures/step-execution-failure.js";
-import { type RetryPolicyInput, resolveRetryPolicy } from "../../../authoring/policies/policies.js";
 import { readRecordedStepAttempts, shouldRetryStepFailure } from "../../retry/retry.js";
-import {
-  resolveStallPolicy,
-  resolveTimeoutPolicy,
-  type TimeoutPolicyInput,
-} from "../../../authoring/policies/policies.js";
 import {
   continuationFailure,
   errorMessage,

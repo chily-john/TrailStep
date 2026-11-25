@@ -1,8 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { coerceScalarStrings } from "../../authoring/shape/coerce-scalars.js";
-import { normalizeShape } from "../../authoring/shape/json-schema.js";
-import type { ContinuationResult } from "../../authoring/step/continuation.types.js";
+import { coerceScalarStrings, normalizeShape } from "../../authoring/shape/shape.js";
+import type { ContinuationResult } from "../../authoring/step/step.js";
 import { type Failure, TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { Schema } from "../../contracts/shapes/shapes.types.js";
 import { errorMessage, isNodeError, isPlainObject, type PlainObject } from "../../json/json.js";

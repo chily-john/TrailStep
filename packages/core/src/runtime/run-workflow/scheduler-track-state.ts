@@ -1,8 +1,5 @@
 import { join } from "node:path";
-import type {
-  ContinuationResult,
-  ParallelFailurePolicy,
-} from "../../authoring/step/continuation.types.js";
+import type { ContinuationResult, ParallelFailurePolicy } from "../../authoring/step/step.js";
 import type { Failure } from "../../contracts/failures/failures.js";
 import type { PlainObject } from "../../json/json.js";
 import { atomicWriteJson } from "../artifacts/run-storage.js";

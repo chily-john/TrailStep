@@ -1,5 +1,6 @@
-import type { ContinuationResult } from "../../authoring/step/continuation.types.js";
-import { isStepNode, isWorkflowInvocationNode } from "../../authoring/step/step-node.js";
+import type { ContinuationResult } from "../../authoring/step/step.js";
+import { isStepNode } from "../../authoring/step/step.js";
+import { isWorkflowInvocationNode } from "../../authoring/workflow/workflow.js";
 import type { RunContinuationResult } from "../continuation/run-continuation/run-continuation.js";
 import type { BranchState } from "./scheduler-types.js";
 

@@ -1,4 +1,4 @@
-import type { StepNode } from "../../authoring/step/continuation.types.js";
+import type { StepNode } from "../../authoring/step/step.js";
 import type { Failure } from "../../contracts/failures/failures.js";
 import type { PlainObject } from "../../json/json.js";
 import {

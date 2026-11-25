@@ -6,7 +6,7 @@ import type {
   ContinuationResult,
   PostContinuation,
   WorkflowInvocationOptions,
-} from "../step/continuation.types.js";
+} from "../step/step.js";
 
 export interface WorkflowSkillOptions {
   readonly description?: string;

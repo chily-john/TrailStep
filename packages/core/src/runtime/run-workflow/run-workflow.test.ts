@@ -3,9 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import type { Workflow } from "../../authoring/workflow/workflow.js";
 import { done, fail, notify, step, workflow as workflowInput } from "../../index.js";
-import type { Workflow } from "../../authoring/workflow/workflow.types.js";
 import type { Event } from "../../runtime/run-workflow/run-workflow.types.js";
 import { runWorkflow } from "./run-workflow.js";
 

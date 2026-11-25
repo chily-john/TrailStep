@@ -1,4 +1,4 @@
-import type { AgentStepRequestConfig } from "../../../authoring/step/agent-step.types.js";
+import type { AgentStepRequestConfig } from "../../../authoring/step/step.js";
 import type {
   AgentAdapter,
   AgentAdapterSelection,

@@ -1,4 +1,4 @@
-import type { StepCwdInput } from "../../../authoring/step/continuation.types.js";
+import type { StepCwdInput } from "../../../authoring/step/step.js";
 import type { PlainObject } from "../../../json/json.js";
 import { runContextStorage } from "../../run-context/run-context-storage.js";
 import { validateDirectoryCwd } from "../../run-workflow/cwd.js";

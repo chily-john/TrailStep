@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ContinuationResult } from "../../authoring/step/continuation.types.js";
-import { isParallelNode } from "../../authoring/step/step-node.js";
+import type { ContinuationResult } from "../../authoring/step/step.js";
+import { isParallelNode } from "../../authoring/step/step.js";
 import { errorMessage } from "../../json/json.js";
 import type { RunContinuationResult } from "../continuation/run-continuation/run-continuation.js";
 import type { RunWorkflowTrackRetryOptions } from "./run-workflow.types.js";

@@ -1,6 +1,6 @@
 import type { PlainObject } from "../../json/json.js";
 import { validateRetryPolicy } from "../policies/policies.js";
-import type { WorkflowInvocationOptions } from "../step/continuation.types.js";
+import type { WorkflowInvocationOptions } from "../step/step.js";
 import type { DefinedWorkflow, WorkflowBuilderOptions } from "./workflow.types.js";
 
 export type { DefinedWorkflow, WorkflowBuilderOptions } from "./workflow.types.js";

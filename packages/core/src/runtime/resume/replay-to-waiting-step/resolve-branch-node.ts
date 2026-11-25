@@ -1,10 +1,6 @@
-import type { ContinuationResult } from "../../../authoring/step/continuation.types.js";
-import {
-  isParallelNode,
-  isStepNode,
-  isWorkflowInvocationNode,
-} from "../../../authoring/step/step-node.js";
-import type { Workflow } from "../../../authoring/workflow/workflow.types.js";
+import type { ContinuationResult } from "../../../authoring/step/step.js";
+import { isParallelNode, isStepNode } from "../../../authoring/step/step.js";
+import { isWorkflowInvocationNode, type Workflow } from "../../../authoring/workflow/workflow.js";
 import type { PlainObject } from "../../../json/json.js";
 import { branchIdBaseForNode } from "../../../runtime/run-workflow/scheduler-branch-identity.js";
 

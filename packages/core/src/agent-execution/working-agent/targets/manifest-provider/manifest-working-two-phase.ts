@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 
 import type { TrailStepAgentTarget } from "../../../../agent-targeting/targeting.types.js";
-import type { AgentStepRequestConfig } from "../../../../authoring/step/agent-step.types.js";
+import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
 import type { WorkflowAgentThinking } from "../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";

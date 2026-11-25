@@ -3,7 +3,7 @@ import type {
   TrailStepAgentTarget,
   TrailStepConfig,
 } from "../../../../agent-targeting/targeting.types.js";
-import type { AgentStepRequestConfig } from "../../../../authoring/step/agent-step.types.js";
+import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
 import { resolveCliCommandForSpawn } from "../../../../cli-provider-runtime/process/resolve-cli-command.js";
 import type { WorkflowAgentRole } from "../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";

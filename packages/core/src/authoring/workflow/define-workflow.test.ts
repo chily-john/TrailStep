@@ -6,10 +6,11 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import type { Schema } from "../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../json/json.js";
 import { runWorkflow } from "../../runtime/run-workflow/run-workflow.js";
-import type { ContinuationResult } from "../step/continuation.types.js";
-import { done, isDoneNode, isWorkflowInvocationNode, step } from "../step/step-node.js";
+import type { ContinuationResult } from "../step/step.js";
+import { done, isDoneNode, step } from "../step/step.js";
 import type { DefinedWorkflow } from "./define-workflow.js";
 import { defineWorkflow } from "./define-workflow.js";
+import { isWorkflowInvocationNode } from "./workflow.js";
 import type { Workflow } from "./workflow.types.js";
 
 type Input = { value: number };

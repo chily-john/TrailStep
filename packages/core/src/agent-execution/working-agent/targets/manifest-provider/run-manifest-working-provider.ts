@@ -2,7 +2,7 @@ import type {
   TrailStepAgentTarget,
   TrailStepConfig,
 } from "../../../../agent-targeting/targeting.types.js";
-import type { AgentStepRequestConfig } from "../../../../authoring/step/agent-step.types.js";
+import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
 import type { WorkflowAgentRole } from "../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
@@ -18,10 +18,7 @@ import {
 } from "../../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
 import { createEvent } from "../../../../runtime/events/create-run-event.js";
 import { resolveExecutionPolicy } from "../../../../runtime/execution/execution-policy.js";
-import {
-  resolveSpawnRetryPolicy,
-  type SpawnRetryPolicy,
-} from "../../../../runtime/retry/retry.js";
+import { resolveSpawnRetryPolicy, type SpawnRetryPolicy } from "../../../../runtime/retry/retry.js";
 import type {
   Event,
   WorkingAgentProcessResult,

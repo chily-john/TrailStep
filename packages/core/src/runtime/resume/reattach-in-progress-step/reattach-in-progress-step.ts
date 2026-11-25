@@ -1,5 +1,5 @@
-import type { ContinuationResult } from "../../../authoring/step/continuation.types.js";
-import { firstPromptPhase, getStepPhases } from "../../../authoring/step/step-node.js";
+import type { ContinuationResult } from "../../../authoring/step/step.js";
+import { firstPromptPhase, getStepPhases } from "../../../authoring/step/step.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { Schema } from "../../../contracts/shapes/shapes.types.js";

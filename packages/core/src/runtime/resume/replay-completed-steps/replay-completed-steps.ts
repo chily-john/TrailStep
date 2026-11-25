@@ -1,10 +1,10 @@
-import type { ContinuationResult, StepNode } from "../../../authoring/step/continuation.types.js";
+import type { ContinuationResult, StepNode } from "../../../authoring/step/step.js";
 import {
   firstPromptPhase,
   getStepPhases,
   hasPromptPhase,
   isStepNode,
-} from "../../../authoring/step/step-node.js";
+} from "../../../authoring/step/step.js";
 import { type Failure, TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { readPlainPayload } from "../../../runtime/events/read-plain-payload.js";

@@ -6,8 +6,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { tsImport } from "tsx/esm/api";
 import { describe, expect, it } from "vitest";
 
-import { done, step } from "../../authoring/step/step-node.js";
-import type { Workflow } from "../../authoring/workflow/workflow.types.js";
+import { done, step } from "../../authoring/step/step.js";
+import type { Workflow } from "../../authoring/workflow/workflow.js";
 import { runWorkflow } from "../run-workflow/run-workflow.js";
 
 const stateModuleUrl = pathToFileURL(

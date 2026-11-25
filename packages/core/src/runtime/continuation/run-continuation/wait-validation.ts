@@ -1,10 +1,10 @@
-import { normalizeShape } from "../../../authoring/shape/json-schema.js";
+import { normalizeShape } from "../../../authoring/shape/shape.js";
 import type {
   CheckWaitHelpers,
   WaitCheckResult,
   WaitDefinition,
   WaitPhase,
-} from "../../../authoring/step/continuation.types.js";
+} from "../../../authoring/step/step.js";
 import type { PlainObject } from "../../../json/json.js";
 import { isPlainObject } from "../../../json/json.js";
 

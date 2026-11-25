@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { StepNode } from "../../../authoring/step/continuation.types.js";
+import type { StepNode } from "../../../authoring/step/step.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { errorMessage, isPlainObject } from "../../../json/json.js";

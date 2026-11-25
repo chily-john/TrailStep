@@ -1,9 +1,8 @@
 import { readFile } from "node:fs/promises";
-
-import { document } from "../../../runtime/built-in-steps/built-in-steps.js";
-import type { AgentStepRequestConfig } from "../../../authoring/step/agent-step.types.js";
+import type { AgentStepRequestConfig } from "../../../authoring/step/step.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
+import { document } from "../../../runtime/built-in-steps/built-in-steps.js";
 
 export async function readWorkingAgentOutput<TOutput extends PlainObject>(options: {
   readonly stepId: string;

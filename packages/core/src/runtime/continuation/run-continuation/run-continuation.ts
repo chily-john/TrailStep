@@ -1,5 +1,5 @@
-import { normalizeShape } from "../../../authoring/shape/json-schema.js";
-import type { ContinuationResult } from "../../../authoring/step/continuation.types.js";
+import { normalizeShape } from "../../../authoring/shape/shape.js";
+import type { ContinuationResult } from "../../../authoring/step/step.js";
 import {
   isAbsoluteDoneNode,
   isAbsoluteFailNode,
@@ -7,8 +7,8 @@ import {
   isFailNode,
   isParallelNode,
   isStepNode,
-  isWorkflowInvocationNode,
-} from "../../../authoring/step/step-node.js";
+} from "../../../authoring/step/step.js";
+import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
 import type { PlainObject } from "../../../json/json.js";
 import { readCancellationMarker } from "../../cancellation/cancellation.js";
 import { stepExecutionFailure } from "../../failures/step-execution-failure.js";

@@ -11,3 +11,4 @@ export type {
   WorkflowInvocationNode,
   WorkflowSkillOptions,
 } from "./workflow.types.js";
+export { isWorkflowInvocationNode } from "./workflow-node.js";

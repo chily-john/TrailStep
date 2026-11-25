@@ -1,15 +1,12 @@
 import type { TrailStepConfig } from "../../../agent-targeting/targeting.types.js";
-import type { normalizeShape } from "../../../authoring/shape/json-schema.js";
-import type {
-  ContinuationResult,
-  ParallelOptions,
-} from "../../../authoring/step/continuation.types.js";
+import type { RetryPolicyInput, TimeoutPolicyInput } from "../../../authoring/policies/policies.js";
+import type { normalizeShape } from "../../../authoring/shape/shape.js";
+import type { ContinuationResult, ParallelOptions } from "../../../authoring/step/step.js";
 import type { WorkflowAgentRole } from "../../../contracts/agents/agents.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import type { WaitArtifactPaths } from "../../artifacts/step-artifacts.js";
 import type { CancellationMarker } from "../../cancellation/cancellation.js";
-import type { RetryPolicyInput, TimeoutPolicyInput } from "../../../authoring/policies/policies.js";
 import type { Event, RunWorkflowOptions } from "../../run-workflow/run-workflow.types.js";
 
 export interface RunContinuationOptions {

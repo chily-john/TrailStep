@@ -6,11 +6,8 @@ import {
   resolveWorkflowAgentRole,
 } from "../../agent-execution/dispatch-agent-step/dispatch-agent-step.js";
 import { runWorkingAgentCommand } from "../../agent-execution/working-agent/run-working-agent-command.js";
-import { normalizeShape } from "../../authoring/shape/json-schema.js";
-import type {
-  PromptTemplateSource,
-  SubPromptOptions,
-} from "../../authoring/step/continuation.types.js";
+import { normalizeShape } from "../../authoring/shape/shape.js";
+import type { PromptTemplateSource, SubPromptOptions } from "../../authoring/step/step.js";
 import type { AgentPrompt } from "../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";

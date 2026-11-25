@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { TrailStepConfig } from "../../../../agent-targeting/targeting.types.js";
-import type { AgentStepRequestConfig } from "../../../../authoring/step/agent-step.types.js";
+import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type {

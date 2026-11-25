@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { done } from "../../authoring/authoring.js";
-import type { Workflow } from "../../authoring/workflow/workflow.types.js";
+import type { Workflow } from "../../authoring/workflow/workflow.js";
 
 const failingRmPaths = vi.hoisted(() => new Set<string>());
 

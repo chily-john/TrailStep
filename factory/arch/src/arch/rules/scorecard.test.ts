@@ -26,6 +26,9 @@ function buildCoreGraph(includeTests: boolean) {
  * children. Tests are included for the folder-width and NCA-candidate
  * measurements, exactly like the parent probe's raw tree.
  *
+ * RE-ANCHORED at W6 E1 (commit 81b3111): 264 production files, 1124 production
+ * edges (633 value / 491 type). Every rule is 0; this is the migrated tree.
+ *
  * RE-ANCHORED at W6 S1a+S1b (merge): 263 production files, 1118 production edges
  * (630 value / 488 type). Every SCC is empty — cross-group 0/0 and owner-folder
  * 0/0 — and the only strict debt is the four `process.env` rows the env-seam
@@ -71,8 +74,8 @@ describe("golden scorecard over packages/core/src", () => {
     const firstDiagnostics = runRules(firstGraph, manifest);
     const first = buildScorecard(firstGraph, manifest, firstDiagnostics);
 
-    expect(first.files.production).toBe(263);
-    expect(first.edges.production).toEqual({ total: 1118, value: 630, type: 488 });
+    expect(first.files.production).toBe(264);
+    expect(first.edges.production).toEqual({ total: 1124, value: 633, type: 491 });
     expect(first.metrics.scc.value).toEqual({ count: 0, groups: 0 });
     expect(first.metrics.scc.all).toEqual({ count: 0, groups: 0 });
     expect(first.metrics.scc.owners.value).toEqual({ count: 0, folders: 0 });
@@ -104,7 +107,7 @@ describe("golden scorecard over packages/core/src", () => {
       manifest,
     });
     expect(graph.files.some((file) => file.path.endsWith(".test.ts"))).toBe(true);
-    expect(graph.stats.files).toBeGreaterThan(263);
+    expect(graph.stats.files).toBeGreaterThan(264);
   }, 30_000);
 
   it("is red on the current tree by design, with the W6 input counts", () => {
@@ -115,7 +118,7 @@ describe("golden scorecard over packages/core/src", () => {
       counts.set(diagnostic.rule, (counts.get(diagnostic.rule) ?? 0) + 1);
     }
 
-    expect(diagnostics.length).toBeGreaterThan(0);
+    expect(diagnostics).toEqual([]);
     // One cross-group SCC plus two per-group owner SCCs (authoring, runtime).
     // The cross-group cycle is not repeated as an owner-folder diagnostic. The
     // group count inside that SCC shrank 9 -> 8 at F1a when `json` left it.
@@ -128,8 +131,8 @@ describe("golden scorecard over packages/core/src", () => {
     expect(counts.get("G4") ?? 0).toBe(0);
     expect(counts.get("G5") ?? 0).toBe(0);
     expect(counts.get("G8") ?? 0).toBe(0);
-    // The only strict debt left is M-6: the env-seam order closes it.
-    expect(counts.get("M-6")).toBe(4);
+    // The migrated tree: every strict rule is 0 and stays there.
+    expect(counts.size).toBe(0);
 
     const snapshot = manifest.ruleOrder
       .filter((ruleId) => counts.has(ruleId))

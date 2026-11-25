@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { resolveAgentTargets } from "../../agent-targeting/agent-targeting.js";
-import { resolveCliCommandForSpawn } from "../../cli-provider-runtime/process/process.js";
+import { resolveAgentTargets } from "../../internal/providers/targeting/targeting.js";
+import { resolveCliCommandForSpawn } from "../../internal/providers/cli-runtime/process/process.js";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,

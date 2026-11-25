@@ -14,18 +14,18 @@ export {
 export type {
   ResolveSpawnRetryPolicyOptions,
   SpawnRetryPolicy,
-} from "./agent-targeting/agent-targeting.js";
+} from "./internal/providers/targeting/targeting.js";
 export {
   BUILT_IN_SPAWN_RETRY_POLICY,
   resolveAgentTargets,
   resolveSpawnRetryPolicy,
   spawnRetryDelayMs,
   validateSpawnRetryPolicy,
-} from "./agent-targeting/agent-targeting.js";
+} from "./internal/providers/targeting/targeting.js";
 export {
   parseMcpConfig,
   parseTrailStepConfig,
-} from "./agent-targeting/parse-trailstep-config/parse-trailstep-config.js";
+} from "./internal/providers/targeting/parse-trailstep-config/parse-trailstep-config.js";
 export {
   absoluteDone,
   absoluteFail,
@@ -145,13 +145,13 @@ export type {
   ProviderWorkingRepairInvocationSpec,
   ProviderWorkingRequest,
   ProviderWorkingRunner,
-} from "./cli-provider-runtime/catalog/catalog.js";
+} from "./internal/providers/cli-runtime/catalog/catalog.js";
 export type {
   CliCommandSpawnRequest,
   ResolveCliCommandForSpawnOptions,
   ResolvedCliCommandSpawnRequest,
-} from "./cli-provider-runtime/process/process.js";
-export { resolveCliCommandForSpawn } from "./cli-provider-runtime/process/process.js";
+} from "./internal/providers/cli-runtime/process/process.js";
+export { resolveCliCommandForSpawn } from "./internal/providers/cli-runtime/process/process.js";
 export type {
   AgentAdapter,
   AgentAdapterObject,
@@ -343,11 +343,11 @@ export {
   serializeOrdered,
   TRST_KEY_ORDER,
   validateStructural,
-} from "./mcp/mcp.js";
+} from "./internal/providers/mcp-config/mcp-config.js";
 export {
   buildProviderHygieneArgs,
   parseTrailStepProviderManifest,
-} from "./providers/providers.js";
+} from "./internal/providers/manifests/manifests.js";
 export type { RunEventLineEntry, RunEventsReadState } from "./runs/artifacts/artifacts.js";
 export {
   appendEvent,

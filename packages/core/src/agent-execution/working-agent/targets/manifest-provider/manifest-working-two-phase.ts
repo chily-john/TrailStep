@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 
-import type { SpawnRetryPolicy } from "../../../../agent-targeting/agent-targeting.js";
+import type { SpawnRetryPolicy } from "../../../../internal/providers/targeting/targeting.js";
 import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
 import type {
   ProviderHygieneArgs,

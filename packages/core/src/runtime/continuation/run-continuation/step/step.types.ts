@@ -37,7 +37,7 @@ export interface RunContinuationOptions {
    * the continuation passes it down to dispatch, never calls it itself.
    */
   readonly workingAgentProcessRunner?: import("../../../../contracts/run-context/run-context.types.js").RunContextWorkingAgentProcessRunner;
-  readonly providerWorkingRunner?: import("../../../../cli-provider-runtime/catalog/catalog.js").ProviderWorkingRunner;
+  readonly providerWorkingRunner?: import("../../../../internal/providers/cli-runtime/catalog/catalog.js").ProviderWorkingRunner;
   readonly processRunner?: import("../../../../contracts/process/process.types.js").InteractiveProcessRunner;
   readonly resumeWait?: ResumeWaitOptions;
   readonly returnContinuationArrays?: boolean;

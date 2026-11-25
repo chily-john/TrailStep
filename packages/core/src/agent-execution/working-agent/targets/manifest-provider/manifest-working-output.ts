@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import {
   extractEnvelopeOutput,
   extractEnvelopeText,
-} from "../../../../cli-provider-runtime/envelopes/envelopes.js";
+} from "../../../../internal/providers/cli-runtime/envelopes/envelopes.js";
 import type { TrailStepProviderOutputManifest } from "../../../../contracts/agents/agents.types.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import { errorMessage, extractJsonObject, isRecord } from "../../../../json/json.js";

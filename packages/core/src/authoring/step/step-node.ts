@@ -32,7 +32,7 @@ import type {
   WaitInput,
   WaitOptions,
   WaitPhase,
-} from "../step/continuation.types.js";
+} from "./continuation.types.js";
 
 /**
  * The only step-authoring primitive. `.prompt(...)` is optional; when present,

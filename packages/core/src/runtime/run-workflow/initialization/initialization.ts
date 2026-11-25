@@ -1,7 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
-import type { ProviderWorkingRunner } from "../../../cli-provider-runtime/catalog/catalog.js";
+import type { ProviderWorkingRunner } from "../../../internal/providers/cli-runtime/catalog/catalog.js";
 import type { TrailStepConfig } from "../../../contracts/agents/agents.types.js";
 import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";

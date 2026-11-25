@@ -11,7 +11,7 @@ import {
   createRunDirectory,
   readRunEvents,
 } from "../../../runs/artifacts/artifacts.js";
-import type { Event } from "../../../runtime/run-workflow/run-workflow.js";
+import type { Event } from "../../run-workflow/run-workflow.js";
 import { runWorkflow } from "../../run-workflow/run-workflow.js";
 import { replayToFailedStep } from "./replay-to-failed-step.js";
 

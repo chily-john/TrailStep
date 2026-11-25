@@ -1,7 +1,7 @@
 import {
   isParsedTrailStepConfig,
   parseTrailStepConfig,
-} from "../../../agent-targeting/parse-trailstep-config/parse-trailstep-config.js";
+} from "../../../internal/providers/targeting/parse-trailstep-config/parse-trailstep-config.js";
 import type { TrailStepConfig } from "../../../contracts/agents/agents.types.js";
 export type TrailStepConfigInput = TrailStepConfig | Readonly<Record<string, unknown>>;
 

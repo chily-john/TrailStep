@@ -5,9 +5,9 @@ import {
   resolveSpawnRetryPolicy,
   sleep,
   spawnRetryDelayMs,
-} from "../../agent-targeting/agent-targeting.js";
+} from "../../internal/providers/targeting/targeting.js";
 import type { AgentStepRequestConfig } from "../../authoring/step/step.js";
-import type { ProviderWorkingRunner } from "../../cli-provider-runtime/catalog/catalog.js";
+import type { ProviderWorkingRunner } from "../../internal/providers/cli-runtime/catalog/catalog.js";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,

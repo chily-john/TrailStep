@@ -12,7 +12,7 @@ import {
   createRunDirectory,
   resolveStepArtifactPaths,
 } from "../../../runs/artifacts/artifacts.js";
-import type { Event } from "../../../runtime/run-workflow/run-workflow.js";
+import type { Event } from "../../run-workflow/run-workflow.js";
 import { reattachInProgressStep } from "./reattach-in-progress-step.js";
 
 function event(overrides: Partial<Event> & Pick<Event, "id" | "type">): Event {

@@ -14,7 +14,7 @@ import {
   step,
   type Workflow,
   type WorkingAgentProcessRequest,
-} from "../../../index.js";
+} from "../../index.js";
 import { runAgentStep } from "./run-adapter-agent-step.js";
 
 describe("agent steps", () => {
@@ -27,7 +27,7 @@ describe("agent steps", () => {
       "CL" + "AUDE",
     ];
     const checkedFiles = [
-      "src/agent-execution/adapter-agent/run-adapter-agent-step/run-adapter-agent-step.ts",
+      "src/agent-execution/adapter-agent/run-adapter-agent-step.ts",
       "src/index.ts",
       "package.json",
     ];

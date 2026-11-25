@@ -15,17 +15,13 @@ import { resolveStepArtifactPaths } from "../../runs/artifacts/artifacts.js";
 import { createEvent } from "../../runs/events/events.js";
 import { dispatchProvenanceFields } from "../../runtime/dispatch-provenance/dispatch-provenance.js";
 import type { Event, RunWorkflowOptions } from "../../runtime/run-workflow/run-workflow.js";
-import {
-  renderAgentPrompt,
-  runAgentStep,
-} from "../adapter-agent/run-adapter-agent-step/run-adapter-agent-step.js";
-import { runInteractiveAgentCommand } from "../interactive-agent/run-interactive-agent-command.js";
-import { startAgentHeartbeat } from "../working-agent/agent-heartbeat.js";
+import { renderAgentPrompt, runAgentStep } from "../adapter-agent/adapter-agent.js";
+import { runInteractiveAgentCommand } from "../interactive-agent/interactive-agent.js";
 import {
   type AgentLivenessSnapshot,
   createAgentProgressTracker,
-} from "../working-agent/liveness/agent-progress-tracker.js";
-import { runWorkingAgentCommand } from "../working-agent/run-working-agent-command.js";
+} from "../working-agent/liveness/liveness.js";
+import { runWorkingAgentCommand, startAgentHeartbeat } from "../working-agent/working-agent.js";
 
 /**
  * Runs a prompt phase's agent dispatch: resolves the workflow agent role,

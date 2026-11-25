@@ -11,20 +11,20 @@ import { TrailStepFailureError } from "../../../../contracts/failures/failures.j
 import type { PlainObject } from "../../../../json/json.js";
 import { errorMessage } from "../../../../json/json.js";
 import { createEvent } from "../../../../runs/events/events.js";
-import { dispatchProvenanceFields } from "../../../../runtime/dispatch-provenance/dispatch-provenance.js";
 import {
   createSpawnFailureScope,
+  dispatchProvenanceFields,
   type SpawnFailureScope,
-} from "../../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
+} from "../../../../runtime/dispatch-provenance/dispatch-provenance.js";
 import type {
   Event,
   WorkingAgentProcessResult,
   WorkingAgentProcessRunner,
 } from "../../../../runtime/run-workflow/run-workflow.js";
-import { withBoundedSettlement } from "../../../child-process/child-process-termination.js";
-import type { WorkingAgentFiles } from "../../artifacts/resolve-step-agent-files.js";
-import type { AgentProgressTracker } from "../../liveness/agent-progress-tracker.js";
-import { readWorkingAgentOutput } from "../../output/read-working-agent-output.js";
+import { withBoundedSettlement } from "../../../child-process/child-process.js";
+import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
+import { readWorkingAgentOutput } from "../../../step-agent-output/step-agent-output.js";
+import type { AgentProgressTracker } from "../../liveness/liveness.js";
 import { buildWorkingAgentArgs } from "./build-working-agent-args.js";
 import { spawnWorkingAgentProcess } from "./spawn-working-agent-process.js";
 

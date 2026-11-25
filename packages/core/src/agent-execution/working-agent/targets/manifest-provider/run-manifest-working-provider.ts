@@ -14,22 +14,22 @@ import { TrailStepFailureError } from "../../../../contracts/failures/failures.j
 import type { PlainObject } from "../../../../json/json.js";
 import { buildProviderHygieneArgs } from "../../../../providers/providers.js";
 import { createEvent } from "../../../../runs/events/events.js";
-import { dispatchProvenanceFields } from "../../../../runtime/dispatch-provenance/dispatch-provenance.js";
 import {
   createSpawnFailureScope,
+  dispatchProvenanceFields,
   type SpawnFailureScope,
-} from "../../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
+} from "../../../../runtime/dispatch-provenance/dispatch-provenance.js";
 import { resolveExecutionPolicy } from "../../../../runtime/execution/execution.js";
 import type {
   Event,
   WorkingAgentProcessResult,
   WorkingAgentProcessRunner,
 } from "../../../../runtime/run-workflow/run-workflow.js";
-import { renderCustomProviderArgs } from "../../../custom-provider/render-custom-provider-args.js";
-import type { WorkingAgentFiles } from "../../artifacts/resolve-step-agent-files.js";
-import { appendStderrArtifact } from "../../attempts/attempt-log.js";
-import type { AgentProgressTracker } from "../../liveness/agent-progress-tracker.js";
-import { readWorkingAgentOutput } from "../../output/read-working-agent-output.js";
+import { renderCustomProviderArgs } from "../../../custom-provider/custom-provider.js";
+import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
+import { readWorkingAgentOutput } from "../../../step-agent-output/step-agent-output.js";
+import { appendStderrArtifact } from "../../attempts/attempts.js";
+import type { AgentProgressTracker } from "../../liveness/liveness.js";
 import { defaultManifestWorkingArgs, optionalNonEmptyString } from "./manifest-working-args.js";
 import { writeCapturedStdoutOutput } from "./manifest-working-output.js";
 import { outputFileSize, spawnManifestPhase, tailString } from "./manifest-working-spawn.js";

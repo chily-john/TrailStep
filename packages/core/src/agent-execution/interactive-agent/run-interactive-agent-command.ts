@@ -25,10 +25,10 @@ import type {
 } from "../../runtime/run-workflow/run-workflow.js";
 import {
   terminateChildProcessTree,
+  trackLiveChild,
   withBoundedSettlement,
-} from "../child-process/child-process-termination.js";
-import { trackLiveChild } from "../child-process/live-children.js";
-import { renderCustomProviderArgs } from "../custom-provider/render-custom-provider-args.js";
+} from "../child-process/child-process.js";
+import { renderCustomProviderArgs } from "../custom-provider/custom-provider.js";
 
 export async function runInteractiveAgentCommand(options: {
   readonly config: TrailStepConfig;

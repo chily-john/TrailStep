@@ -1,6 +1,6 @@
 import { join, relative } from "node:path";
 
-import type { WorkingAgentFiles } from "../../agent-execution/working-agent/artifacts/resolve-step-agent-files.js";
+import type { WorkingAgentFiles } from "../../agent-execution/step-agent-files/step-agent-files.js";
 
 export function resolveSubPromptArtifactPaths(options: {
   readonly runDir: string;

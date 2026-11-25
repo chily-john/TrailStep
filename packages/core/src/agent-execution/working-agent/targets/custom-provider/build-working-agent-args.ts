@@ -1,5 +1,5 @@
 import type { WorkflowAgentThinking } from "../../../../contracts/agents/agents.types.js";
-import { renderCustomProviderArgs } from "../../../custom-provider/render-custom-provider-args.js";
+import { renderCustomProviderArgs } from "../../../custom-provider/custom-provider.js";
 
 export function buildWorkingAgentArgs(options: {
   readonly argv: readonly string[] | undefined;

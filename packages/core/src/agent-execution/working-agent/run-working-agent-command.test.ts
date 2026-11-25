@@ -23,7 +23,7 @@ import {
   runContextStorage,
   withStepContext,
 } from "../../runs/run-context/run-context.js";
-import { readWorkingAgentOutput } from "./output/read-working-agent-output.js";
+import { readWorkingAgentOutput } from "../step-agent-output/step-agent-output.js";
 import { buildWorkingAgentPrompt } from "./prompts/build-working-agent-prompt.js";
 import { runWorkingAgentCommand } from "./run-working-agent-command.js";
 

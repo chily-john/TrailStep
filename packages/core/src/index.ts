@@ -508,14 +508,12 @@ export {
 export {
   createProviderEvidenceRegistry,
   type InvokeProviderEvidenceAdapterOptions,
-  invokeProviderEvidenceAdapter,
-} from "./runtime/evidence/invoke-provider-evidence-adapter.js";
-export {
   inspectRunEvidence,
+  invokeProviderEvidenceAdapter,
   listRunEvidence,
   resolveSourceLink,
   retrieveEvidence,
-} from "./runtime/evidence/run-evidence-query.js";
+} from "./runtime/evidence/evidence.js";
 export type {
   ExecutionPolicyConfigSource,
   ResolveExecutionPolicyOptions,

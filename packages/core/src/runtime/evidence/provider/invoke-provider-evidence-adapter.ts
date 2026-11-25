@@ -4,11 +4,11 @@ import type {
   ProviderEvidenceRegistry,
   ProviderEvidenceRegistryEntry,
   ProviderUsageEvidenceRequestV1,
-} from "../../contracts/evidence/evidence.js";
+} from "../../../contracts/evidence/evidence.js";
 import {
   parseProviderUsageEvidence,
   parseProviderUsageEvidenceRequest,
-} from "../../contracts/evidence/evidence.js";
+} from "../../../contracts/evidence/evidence.js";
 
 /**
  * Core invocation helper for the provider-neutral evidence bridge.

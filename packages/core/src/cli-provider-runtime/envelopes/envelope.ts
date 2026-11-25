@@ -1,6 +1,5 @@
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
-import { extractJsonObject } from "../../json/extract-json-object.js";
-import { isPlainObject } from "../../json/guards.js";
+import type { PlainObject } from "../../json/json.js";
+import { extractJsonObject, isPlainObject } from "../../json/json.js";
 
 /**
  * Extraction logic ported from the retired `claude-rpc-trailstep-agent.mjs` mock

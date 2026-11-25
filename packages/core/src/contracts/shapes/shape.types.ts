@@ -1,4 +1,4 @@
-export type PlainObject = Record<string, unknown>;
+import type { PlainObject } from "../../json/json.js";
 
 export interface ValidationDiagnostic {
   readonly path: string;

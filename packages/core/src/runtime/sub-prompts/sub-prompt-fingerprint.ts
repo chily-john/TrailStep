@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
-import { isPlainObject } from "../../json/guards.js";
+import type { PlainObject } from "../../json/json.js";
+import { isPlainObject } from "../../json/json.js";
 
 export function fingerprintSubPrompt(options: {
   readonly input: PlainObject;

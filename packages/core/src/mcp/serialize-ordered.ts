@@ -1,4 +1,12 @@
-import { TRST_KEY_ORDER } from "./constants.js";
+export const TRST_KEY_ORDER = [
+  "schemaVersion",
+  "name",
+  "workflowRef",
+  "description",
+  "inputSchema",
+  "source",
+  "generatedBy",
+];
 
 export function serializeOrdered(obj: Record<string, unknown>): string {
   const ordered: Record<string, unknown> = {};

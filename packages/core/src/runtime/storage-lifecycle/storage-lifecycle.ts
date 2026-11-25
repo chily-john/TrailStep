@@ -32,7 +32,7 @@ import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import type { Event } from "../../contracts/events/event.types.js";
-import { isNodeError, isPlainObject } from "../../json/guards.js";
+import { isNodeError, isPlainObject } from "../../json/json.js";
 import { validateRunIdentifier } from "../../runs/run-identifier.js";
 import { defaultRunsRoot } from "../artifacts/run-storage.js";
 import {

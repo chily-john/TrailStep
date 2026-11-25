@@ -9,7 +9,7 @@ import type {
 import type { ManagedSessionPromptInjectionMode } from "../../cli-provider-runtime/catalog/provider-adapter.types.js";
 import { resolveCliCommandForSpawn } from "../../cli-provider-runtime/process/resolve-cli-command.js";
 import { TrailStepFailureError } from "../../contracts/failures/failure.js";
-import { errorMessage, isNodeError } from "../../json/guards.js";
+import { errorMessage, isNodeError } from "../../json/json.js";
 import type {
   InteractiveProcessResult,
   InteractiveProcessRunner,

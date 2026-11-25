@@ -5,8 +5,7 @@ import {
   extractEnvelopeText,
 } from "../../../../cli-provider-runtime/envelopes/envelope.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failure.js";
-import { extractJsonObject } from "../../../../json/extract-json-object.js";
-import { errorMessage, isRecord } from "../../../../json/guards.js";
+import { errorMessage, extractJsonObject, isRecord } from "../../../../json/json.js";
 import type { TrailStepProviderOutputManifest } from "../../../../providers/provider-manifest.js";
 
 export async function writeCapturedStdoutOutput(options: {

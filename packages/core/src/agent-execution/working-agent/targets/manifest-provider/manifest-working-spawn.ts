@@ -3,7 +3,7 @@ import type { TrailStepAgentTarget } from "../../../../agent-targeting/targeting
 import { resolveCliCommandForSpawn } from "../../../../cli-provider-runtime/process/resolve-cli-command.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.types.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failure.js";
-import { errorMessage } from "../../../../json/guards.js";
+import { errorMessage } from "../../../../json/json.js";
 import { dispatchProvenanceFields } from "../../../../runtime/dispatch-provenance/dispatch-provenance.js";
 import {
   createSpawnFailureScope,

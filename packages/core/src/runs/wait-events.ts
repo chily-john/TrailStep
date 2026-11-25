@@ -9,7 +9,7 @@
  * (`run-wait-files.ts`); the MCP package cannot import from the CLI package,
  * so the shared implementation lives in core.
  */
-import { isRecord } from "../json/guards.js";
+import { isRecord } from "../json/json.js";
 import type { Event } from "../runtime/run-workflow/run-workflow.types.js";
 
 /** Explicit branch identity recorded on an event payload, or undefined for the implicit root branch. */

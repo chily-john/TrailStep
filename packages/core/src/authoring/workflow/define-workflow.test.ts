@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, expectTypeOf, it } from "vitest";
-
-import type { PlainObject, Schema } from "../../contracts/shapes/shape.types.js";
+import type { Schema } from "../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
 import { runWorkflow } from "../../runtime/run-workflow/run-workflow.js";
 import type { ContinuationResult } from "../step/continuation.types.js";
 import { done, isDoneNode, isWorkflowInvocationNode, step } from "../step/step-node.js";

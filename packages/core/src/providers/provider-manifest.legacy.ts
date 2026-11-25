@@ -3,7 +3,7 @@ import {
   parseOptionalStringRecord,
 } from "../agent-targeting/parse-trailstep-config/parse-utils.js";
 import type { WorkflowAgentThinking } from "../contracts/agents/agent-role.types.js";
-import { isRecord } from "../json/guards.js";
+import { isRecord } from "../json/json.js";
 import { parseWorking } from "./provider-manifest.parse.js";
 import {
   parseOptionalNonEmptyString,

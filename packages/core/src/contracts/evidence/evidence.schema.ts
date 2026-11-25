@@ -1,5 +1,4 @@
-import { jsonSchema } from "../../authoring/shape/json-schema.js";
-import { isPlainObject } from "../../json/guards.js";
+import { compileSchema, isPlainObject } from "../../json/json.js";
 import type {
   EvidenceAvailability,
   EvidenceDiagnostic,
@@ -168,7 +167,7 @@ const availabilitySchema = {
   ],
 };
 
-export const runEvidenceSchema = jsonSchema<RunEvidence>({
+export const runEvidenceSchema = compileSchema<RunEvidence>({
   type: "object",
   additionalProperties: true,
   properties: {

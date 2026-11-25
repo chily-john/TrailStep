@@ -2,8 +2,9 @@ import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { TrailStepFailureError } from "../../contracts/failures/failure.js";
-import type { PlainObject, Schema } from "../../contracts/shapes/shape.types.js";
-import { errorMessage } from "../../json/guards.js";
+import type { Schema } from "../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
+import { errorMessage } from "../../json/json.js";
 
 export async function waitForInteractiveCompletion(
   interactiveFile: string,

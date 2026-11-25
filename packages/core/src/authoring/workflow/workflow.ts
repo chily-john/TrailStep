@@ -1,5 +1,5 @@
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
-import { isPlainObject } from "../../json/guards.js";
+import type { PlainObject } from "../../json/json.js";
+import { isPlainObject } from "../../json/json.js";
 import { runContextStorage } from "../../runtime/run-context/run-context-storage.js";
 
 export type DeepReadonly<T> = T extends (...args: never[]) => unknown

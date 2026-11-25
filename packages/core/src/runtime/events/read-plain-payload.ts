@@ -1,5 +1,5 @@
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
-import { isPlainObject } from "../../json/guards.js";
+import type { PlainObject } from "../../json/json.js";
+import { isPlainObject } from "../../json/json.js";
 import type { Event } from "../run-workflow/run-workflow.types.js";
 
 /**

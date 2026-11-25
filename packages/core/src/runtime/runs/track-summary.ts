@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
-import { isNodeError, isPlainObject } from "../../json/guards.js";
+import type { PlainObject } from "../../json/json.js";
+import { isNodeError, isPlainObject } from "../../json/json.js";
 import type { Event } from "../run-workflow/run-workflow.types.js";
 
 export interface TrackSummary {

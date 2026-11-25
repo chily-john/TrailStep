@@ -6,8 +6,8 @@ import type { AgentStepRequestConfig } from "../../../../authoring/step/agent-st
 import type { WorkflowAgentThinking } from "../../../../contracts/agents/agent-role.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.types.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failure.js";
-import type { PlainObject } from "../../../../contracts/shapes/shape.types.js";
-import { errorMessage } from "../../../../json/guards.js";
+import type { PlainObject } from "../../../../json/json.js";
+import { errorMessage } from "../../../../json/json.js";
 import type {
   ProviderHygieneArgs,
   TrailStepProviderFollowUpManifest,

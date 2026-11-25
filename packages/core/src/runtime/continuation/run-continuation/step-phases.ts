@@ -6,8 +6,8 @@ import type {
   WaitPhase,
 } from "../../../authoring/step/continuation.types.js";
 import { getStepPhases } from "../../../authoring/step/step-node.js";
-import type { PlainObject } from "../../../contracts/shapes/shape.types.js";
-import { isPlainObject } from "../../../json/guards.js";
+import type { PlainObject } from "../../../json/json.js";
+import { isPlainObject } from "../../../json/json.js";
 import {
   type CancellationMarker,
   throwIfCancellationRequested,

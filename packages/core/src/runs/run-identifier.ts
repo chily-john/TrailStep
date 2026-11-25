@@ -17,7 +17,7 @@ import { realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 import { TrailStepFailureError } from "../contracts/failures/failure.js";
-import { isNodeError } from "../json/guards.js";
+import { isNodeError } from "../json/json.js";
 
 /** The one runs-root child that holds run creations in flight. */
 export const RUNS_ROOT_STAGING_DIR_NAME = ".staging";

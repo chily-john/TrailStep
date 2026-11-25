@@ -5,7 +5,7 @@ import {
   type DispatchProvenanceLayer,
 } from "../../contracts/dispatch-provenance/dispatch-provenance.types.js";
 import type { Event } from "../../contracts/events/event.types.js";
-import { isPlainObject } from "../../json/guards.js";
+import { isPlainObject } from "../../json/json.js";
 
 /**
  * Dispatch-context provenance helpers (A2b). All helpers are pure and

@@ -1,6 +1,6 @@
 import type { RunContextEvent } from "../../contracts/run-context/run-context.types.js";
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
-import { isPlainObject } from "../../json/guards.js";
+import type { PlainObject } from "../../json/json.js";
+import { isPlainObject } from "../../json/json.js";
 
 interface CompletedSubPromptEventPayload extends PlainObject {
   readonly parentStepId: string;

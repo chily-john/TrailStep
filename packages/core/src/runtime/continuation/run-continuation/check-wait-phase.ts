@@ -5,7 +5,7 @@ import type {
   WaitCheckResult,
   WaitPhase,
 } from "../../../authoring/step/continuation.types.js";
-import type { PlainObject } from "../../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../../json/json.js";
 import { resolveWaitArtifactPaths } from "../../artifacts/step-artifacts.js";
 import { createEvent } from "../../events/create-run-event.js";
 import { stepExecutionFailure } from "../../failures/step-execution-failure.js";

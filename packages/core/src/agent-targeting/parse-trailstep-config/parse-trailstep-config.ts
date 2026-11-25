@@ -1,4 +1,4 @@
-import { isRecord } from "../../json/guards.js";
+import { isRecord } from "../../json/json.js";
 import {
   parseTrailStepProviderRegistrations,
   type TrailStepProviderRegistration,

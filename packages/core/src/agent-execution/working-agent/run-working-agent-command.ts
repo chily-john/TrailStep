@@ -10,7 +10,7 @@ import type { ProviderWorkingRunner } from "../../cli-provider-runtime/catalog/p
 import type { WorkflowAgentRole } from "../../contracts/agents/agent-role.types.js";
 import type { DispatchProvenanceContext } from "../../contracts/dispatch-provenance/dispatch-provenance.types.js";
 import { TrailStepFailureError } from "../../contracts/failures/failure.js";
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
 import { dispatchProvenanceFields } from "../../runtime/dispatch-provenance/dispatch-provenance.js";
 import { createSpawnFailureScope } from "../../runtime/dispatch-provenance/spawn-failure-correlation.js";
 import { createEvent } from "../../runtime/events/create-run-event.js";

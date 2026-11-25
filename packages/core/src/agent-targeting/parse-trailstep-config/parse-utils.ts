@@ -1,5 +1,5 @@
 import { TrailStepFailureError, validationFailure } from "../../contracts/failures/failure.js";
-import { isRecord } from "../../json/guards.js";
+import { isRecord } from "../../json/json.js";
 import { TRAILSTEP_DIR_NAME } from "../../runtime/artifacts/run-storage.js";
 
 export function throwValidationFailure(diagnostics: readonly string[]): never {

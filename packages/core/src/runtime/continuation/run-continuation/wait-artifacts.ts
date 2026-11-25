@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { isNodeError } from "../../../json/guards.js";
+import { isNodeError } from "../../../json/json.js";
 
 export async function readTextIfExists(
   path: string,

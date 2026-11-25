@@ -1,7 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadLayeredMcpToolDefinitions } from "../mcp/layered-mcp-loader.js";
-import { serializeOrdered } from "./ordered-serialize.js";
+import { serializeOrdered } from "./serialize-ordered.js";
 
 describe("stable order and load order (red)", () => {
   it("serializes with explicit key array, not insertion order", () => {

@@ -2,7 +2,7 @@ import type {
   WorkflowAgentSize,
   WorkflowAgentThinking,
 } from "../../contracts/agents/agent-role.types.js";
-import { isRecord } from "../../json/guards.js";
+import { isRecord } from "../../json/json.js";
 import type { TrailStepAgentTarget } from "../targeting.types.js";
 import { parseOptionalStringArray } from "./parse-utils.js";
 

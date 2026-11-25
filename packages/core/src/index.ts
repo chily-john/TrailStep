@@ -294,7 +294,6 @@ export {
   TrailStepFailureError,
 } from "./contracts/failures/failure.js";
 export type {
-  PlainObject,
   Schema,
   ShapeInput,
   ShapeObject,
@@ -311,17 +310,22 @@ export type {
   DeprecationStatus,
   DeprecationTargetPackage,
 } from "./deprecations/deprecations.types.js";
-export { TRST_KEY_ORDER } from "./json/constants.js";
-export { extractJsonObject } from "./json/extract-json-object.js";
-export { errorMessage, isNodeError, isPlainObject, isRecord } from "./json/guards.js";
-export { serializeOrdered } from "./json/ordered-serialize.js";
-export { validateStructural } from "./json/validate-structural.js";
+export type { PlainObject } from "./json/json.js";
+export {
+  errorMessage,
+  extractJsonObject,
+  isNodeError,
+  isPlainObject,
+  isRecord,
+} from "./json/json.js";
 export {
   layeredMcpToolDirs,
   layeredMcpToolDirs as layeredDirs,
   loadLayeredMcpToolDefinitions,
   loadLayeredMcpToolDefinitions as load,
 } from "./mcp/layered-mcp-loader.js";
+export { serializeOrdered, TRST_KEY_ORDER } from "./mcp/serialize-ordered.js";
+export { validateStructural } from "./mcp/validate-structural.js";
 export {
   buildProviderHygieneArgs,
   type ProviderHygieneArgs,

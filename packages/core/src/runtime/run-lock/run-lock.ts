@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { errorMessage, isNodeError, isPlainObject } from "../../json/guards.js";
+import { errorMessage, isNodeError, isPlainObject } from "../../json/json.js";
 
 /**
  * Advisory execution lock for one run directory.

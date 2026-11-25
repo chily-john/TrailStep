@@ -6,7 +6,7 @@ import type {
   EvidenceExecutionState,
 } from "../../contracts/evidence/evidence.types.js";
 import { DEFAULT_EVIDENCE_QUERY_LIMITS } from "../../contracts/evidence/run-evidence-query.types.js";
-import { isPlainObject } from "../../json/guards.js";
+import { isPlainObject } from "../../json/json.js";
 import { listPendingWaits } from "../../runs/wait-events.js";
 import {
   findLifecycleTerminalEvent,

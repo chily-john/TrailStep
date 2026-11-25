@@ -1,4 +1,4 @@
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
 import { createEvent } from "../../runtime/events/create-run-event.js";
 import { runContextStorage } from "../../runtime/run-context/run-context-storage.js";
 

@@ -12,7 +12,7 @@ import {
   isWorkflowInvocationNode,
 } from "../../../authoring/step/step-node.js";
 import type { WorkflowAgentRole } from "../../../contracts/agents/agent-role.types.js";
-import type { PlainObject } from "../../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../../json/json.js";
 import {
   cancellationPayload,
   isWorkflowCancellationError,

@@ -2,7 +2,8 @@ import type { ContinuationResult } from "../../../authoring/step/continuation.ty
 import { firstPromptPhase, getStepPhases } from "../../../authoring/step/step-node.js";
 import type { Failure } from "../../../contracts/failures/failure.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failure.js";
-import type { PlainObject, Schema } from "../../../contracts/shapes/shape.types.js";
+import type { Schema } from "../../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../../json/json.js";
 import { readPlainPayload } from "../../../runtime/events/read-plain-payload.js";
 import type {
   Event,

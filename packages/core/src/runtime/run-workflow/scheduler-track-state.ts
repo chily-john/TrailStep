@@ -4,7 +4,7 @@ import type {
   ParallelFailurePolicy,
 } from "../../authoring/step/continuation.types.js";
 import type { Failure } from "../../contracts/failures/failure.js";
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
 import { atomicWriteJson } from "../artifacts/run-storage.js";
 import type { RunContinuationResult } from "../continuation/run-continuation/run-continuation.js";
 import { requestedBranchMetadata } from "./scheduler-branch-identity.js";

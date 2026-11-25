@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
 import { createRunDirectory, readRunEvents } from "../artifacts/run-storage.js";
 import { resolveAndValidateRunCwds } from "./cwd.js";
 import type { Event, RunWorkflowOptions } from "./run-workflow.types.js";

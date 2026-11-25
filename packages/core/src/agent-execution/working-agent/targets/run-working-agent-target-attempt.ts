@@ -7,7 +7,7 @@ import type { AgentStepRequestConfig } from "../../../authoring/step/agent-step.
 import type { ProviderWorkingRunner } from "../../../cli-provider-runtime/catalog/provider-adapter.types.js";
 import type { WorkflowAgentRole } from "../../../contracts/agents/agent-role.types.js";
 import type { DispatchProvenanceContext } from "../../../contracts/dispatch-provenance/dispatch-provenance.types.js";
-import type { PlainObject } from "../../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../../json/json.js";
 import type { SpawnFailureScope } from "../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
 import type { SpawnRetryPolicy } from "../../../runtime/retry/spawn-retry-policy.js";
 import type {

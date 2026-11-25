@@ -1,4 +1,4 @@
-import { isRecord } from "../../json/guards.js";
+import { isRecord } from "../../json/json.js";
 import type { RetryPolicyInput } from "../../runtime/retry/retry-policy.js";
 import type { TrailStepEvidenceSettings, TrailStepSettings } from "../targeting.types.js";
 

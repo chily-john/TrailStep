@@ -6,7 +6,7 @@ import type { AgentStepRequestConfig } from "../../../../authoring/step/agent-st
 import type { WorkflowAgentRole } from "../../../../contracts/agents/agent-role.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.types.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failure.js";
-import type { PlainObject } from "../../../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../../../json/json.js";
 import {
   buildProviderHygieneArgs,
   type ProviderHygieneArgs,

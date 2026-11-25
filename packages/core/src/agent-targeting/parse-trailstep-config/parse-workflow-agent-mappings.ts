@@ -1,4 +1,4 @@
-import { isRecord } from "../../json/guards.js";
+import { isRecord } from "../../json/json.js";
 import type { TrailStepSettings } from "../targeting.types.js";
 import { parseAgentMappings } from "./parse-agent-mappings.js";
 import type { RawTrailStepAgentMappings } from "./parse-agent-targets.js";

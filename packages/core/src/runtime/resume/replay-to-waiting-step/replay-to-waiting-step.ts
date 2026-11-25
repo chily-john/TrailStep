@@ -2,8 +2,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { StepNode } from "../../../authoring/step/continuation.types.js";
 import type { Failure } from "../../../contracts/failures/failure.js";
-import type { PlainObject } from "../../../contracts/shapes/shape.types.js";
-import { errorMessage, isPlainObject } from "../../../json/guards.js";
+import type { PlainObject } from "../../../json/json.js";
+import { errorMessage, isPlainObject } from "../../../json/json.js";
 import { readPlainPayload } from "../../../runtime/events/read-plain-payload.js";
 import type {
   Event,

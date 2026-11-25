@@ -1,4 +1,4 @@
-import type { PlainObject } from "../shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
 
 /**
  * Durable run event emitted by the runtime and persisted to the run's event

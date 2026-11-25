@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
 import type { Event } from "../../runtime/run-workflow/run-workflow.types.js";
 
 export function createEvent(options: {

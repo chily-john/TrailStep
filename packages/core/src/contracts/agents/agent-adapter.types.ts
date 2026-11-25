@@ -1,4 +1,5 @@
-import type { PlainObject, Schema } from "../shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
+import type { Schema } from "../shapes/shape.types.js";
 import type { AgentExecutionConfig } from "./agent-execution.types.js";
 import type { AgentMessage, AgentPrompt, AgentTool } from "./agent-message.types.js";
 import type { AgentModelTarget, WorkflowAgentRole } from "./agent-role.types.js";

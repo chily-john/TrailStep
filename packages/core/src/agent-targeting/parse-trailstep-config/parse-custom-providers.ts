@@ -1,5 +1,5 @@
 import type { WorkflowAgentThinking } from "../../contracts/agents/agent-role.types.js";
-import { isRecord } from "../../json/guards.js";
+import { isRecord } from "../../json/json.js";
 import type {
   TrailStepCustomProviderConfig,
   TrailStepCustomProviderModelOverrideSupport,

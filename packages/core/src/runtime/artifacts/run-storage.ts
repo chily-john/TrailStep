@@ -16,7 +16,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import type { Event } from "../../contracts/events/event.types.js";
 import { TrailStepFailureError } from "../../contracts/failures/failure.js";
-import { errorMessage, isNodeError, isPlainObject } from "../../json/guards.js";
+import { errorMessage, isNodeError, isPlainObject } from "../../json/json.js";
 import { RUNS_ROOT_STAGING_DIR_NAME, validateRunIdentifier } from "../../runs/run-identifier.js";
 
 export type { Event } from "../../contracts/events/event.types.js";

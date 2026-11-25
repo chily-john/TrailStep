@@ -1,6 +1,6 @@
 import type { StepNode } from "../../authoring/step/continuation.types.js";
 import type { Failure } from "../../contracts/failures/failure.js";
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
 import { readPlainPayload } from "../../runtime/events/read-plain-payload.js";
 import { replayCompletedSteps } from "../resume/replay-completed-steps/replay-completed-steps.js";
 import type { Event, RunWorkflowOptions } from "./run-workflow.types.js";

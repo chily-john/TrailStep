@@ -7,7 +7,7 @@ import type {
   EvidenceCoverage,
   EvidenceDiagnostic,
 } from "../../contracts/evidence/evidence.types.js";
-import { isNodeError } from "../../json/guards.js";
+import { isNodeError } from "../../json/json.js";
 
 /**
  * Bounded, genuinely streaming readers for read-only evidence queries.

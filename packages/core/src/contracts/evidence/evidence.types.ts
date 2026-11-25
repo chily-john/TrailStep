@@ -1,4 +1,5 @@
-import type { PlainObject, ValidationDiagnostic } from "../shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
+import type { ValidationDiagnostic } from "../shapes/shape.types.js";
 
 /**
  * Bounded provider-neutral run evidence contract (A1 V1).

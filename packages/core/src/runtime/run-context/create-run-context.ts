@@ -8,7 +8,7 @@ import type {
   RunContextState,
   RunContextWorkingAgentProcessRunner,
 } from "../../contracts/run-context/run-context.types.js";
-import { errorMessage } from "../../json/guards.js";
+import { errorMessage } from "../../json/json.js";
 import {
   type RunState,
   readGlobalState,

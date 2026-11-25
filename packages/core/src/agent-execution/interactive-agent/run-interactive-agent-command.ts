@@ -9,8 +9,9 @@ import type {
 import { resolveCliCommandForSpawn } from "../../cli-provider-runtime/process/resolve-cli-command.js";
 import type { WorkflowAgentRole } from "../../contracts/agents/agent-role.types.js";
 import { TrailStepFailureError } from "../../contracts/failures/failure.js";
-import type { PlainObject, Schema } from "../../contracts/shapes/shape.types.js";
-import { errorMessage } from "../../json/guards.js";
+import type { Schema } from "../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
+import { errorMessage } from "../../json/json.js";
 import type { StepArtifactPaths } from "../../runtime/artifacts/step-artifacts.js";
 import { reportUnexpectedFailure } from "../../runtime/failures/report-unexpected-failure.js";
 import {

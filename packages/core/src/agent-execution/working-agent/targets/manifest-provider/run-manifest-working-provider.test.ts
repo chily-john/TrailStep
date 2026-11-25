@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { TrailStepConfig } from "../../../../agent-targeting/targeting.types.js";
 import type { AgentStepRequestConfig } from "../../../../authoring/step/agent-step.types.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failure.js";
-import type { PlainObject } from "../../../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../../../json/json.js";
 import type {
   WorkingAgentProcessRequest,
   WorkingAgentProcessResult,

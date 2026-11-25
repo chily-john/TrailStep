@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { document } from "../../../authoring/document/document.js";
 import type { AgentStepRequestConfig } from "../../../authoring/step/agent-step.types.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failure.js";
-import type { PlainObject } from "../../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../../json/json.js";
 
 export async function readWorkingAgentOutput<TOutput extends PlainObject>(options: {
   readonly stepId: string;

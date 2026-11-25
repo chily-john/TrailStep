@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
 import type { Failure } from "../../../contracts/failures/failure.js";
-import { isPlainObject } from "../../../json/guards.js";
+import { isPlainObject } from "../../../json/json.js";
 import type { Event } from "../../../runtime/run-workflow/run-workflow.types.js";
 
 // Single source of truth for pending-wait lookup lives in the shared wait-event

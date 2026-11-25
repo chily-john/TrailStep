@@ -6,7 +6,7 @@ import type {
 } from "../../../authoring/step/continuation.types.js";
 import type { WorkflowAgentRole } from "../../../contracts/agents/agent-role.types.js";
 import type { Failure } from "../../../contracts/failures/failure.js";
-import type { PlainObject } from "../../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../../json/json.js";
 import type { WaitArtifactPaths } from "../../artifacts/step-artifacts.js";
 import type { CancellationMarker } from "../../cancellation/cancellation.js";
 import type { RetryPolicyInput } from "../../retry/retry-policy.js";

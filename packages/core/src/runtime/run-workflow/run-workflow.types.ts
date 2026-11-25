@@ -5,7 +5,7 @@ import type { ProviderWorkingRunner } from "../../cli-provider-runtime/catalog/p
 import type { Event } from "../../contracts/events/event.types.js";
 import type { Failure } from "../../contracts/failures/failure.js";
 import type { InteractiveProcessRunner } from "../../contracts/process/interactive-process.types.js";
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
 import type { CancellationMarker } from "../cancellation/cancellation.js";
 
 export type { Event } from "../../contracts/events/event.types.js";

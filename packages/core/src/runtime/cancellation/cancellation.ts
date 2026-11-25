@@ -1,7 +1,7 @@
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { isNodeError, isPlainObject } from "../../json/guards.js";
+import { isNodeError, isPlainObject } from "../../json/json.js";
 
 export const CANCELLATION_MARKER_FILE = "cancel.json";
 

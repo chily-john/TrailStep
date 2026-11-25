@@ -12,7 +12,7 @@ import {
 } from "../../../authoring/step/step-node.js";
 import type { WorkflowAgentRole } from "../../../contracts/agents/agent-role.types.js";
 import type { DispatchProvenanceContext } from "../../../contracts/dispatch-provenance/dispatch-provenance.types.js";
-import type { PlainObject } from "../../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../../json/json.js";
 import { resolveStepArtifactPaths } from "../../artifacts/step-artifacts.js";
 import { readCancellationMarker } from "../../cancellation/cancellation.js";
 import { createEvent } from "../../events/create-run-event.js";

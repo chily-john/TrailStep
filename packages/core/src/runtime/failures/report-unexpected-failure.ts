@@ -1,4 +1,4 @@
-import { errorMessage, isNodeError } from "../../json/guards.js";
+import { errorMessage, isNodeError } from "../../json/json.js";
 import { WorkflowCancellationError } from "../cancellation/cancellation.js";
 
 /**

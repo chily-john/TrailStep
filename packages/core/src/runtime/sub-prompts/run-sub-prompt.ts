@@ -14,7 +14,7 @@ import type {
 import type { AgentPrompt } from "../../contracts/agents/agent-adapter.types.js";
 import type { DispatchProvenanceContext } from "../../contracts/dispatch-provenance/dispatch-provenance.types.js";
 import { TrailStepFailureError } from "../../contracts/failures/failure.js";
-import type { PlainObject } from "../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
 import {
   createDispatchProvenance,
   dispatchProvenanceFields,

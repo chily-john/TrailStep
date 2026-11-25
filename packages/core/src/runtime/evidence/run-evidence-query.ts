@@ -37,7 +37,7 @@ import {
   type RunEvidenceInspection,
   type RunEvidenceListResult,
 } from "../../contracts/evidence/run-evidence-query.types.js";
-import { isNodeError, isPlainObject } from "../../json/guards.js";
+import { isNodeError, isPlainObject } from "../../json/json.js";
 import { listPendingWaits, readWaitAnswerFile, waitEventBranchId } from "../../runs/wait-events.js";
 import { defaultRunsRoot, isReservedRunsRootEntry } from "../artifacts/run-storage.js";
 import { findLifecycleTerminalEvent, isLifecycleReopenEvent } from "../events/lifecycle-cycle.js";

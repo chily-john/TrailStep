@@ -1,4 +1,4 @@
-import type { PlainObject } from "../contracts/shapes/shape.types.js";
+import type { PlainObject } from "./plain-object.types.js";
 
 /**
  * Canonical guards for loosely typed values.

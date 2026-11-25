@@ -1,4 +1,5 @@
-import type { PlainObject, Schema } from "../shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
+import type { Schema } from "../shapes/shape.types.js";
 
 export interface AgentMessage {
   readonly role: "user" | "assistant" | "system";

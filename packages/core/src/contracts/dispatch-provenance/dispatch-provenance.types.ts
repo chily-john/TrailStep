@@ -1,4 +1,4 @@
-import type { PlainObject } from "../shapes/shape.types.js";
+import type { PlainObject } from "../../json/json.js";
 
 /**
  * Bounded dispatch-context provenance contract (A2b).

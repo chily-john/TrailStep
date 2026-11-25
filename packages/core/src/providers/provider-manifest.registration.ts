@@ -1,4 +1,4 @@
-import { isRecord } from "../json/guards.js";
+import { isRecord } from "../json/json.js";
 import { parseLegacyProviderManifest } from "./provider-manifest.legacy.js";
 import { parseProviderManifest, throwIfNewDiagnostics } from "./provider-manifest.parse.js";
 import type { TrailStepProviderRegistration } from "./provider-manifest.types.js";

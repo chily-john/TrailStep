@@ -1,6 +1,6 @@
 import type { DisplayPhase, StepDisplayValue } from "../../../authoring/step/continuation.types.js";
-import type { PlainObject } from "../../../contracts/shapes/shape.types.js";
-import { isPlainObject } from "../../../json/guards.js";
+import type { PlainObject } from "../../../json/json.js";
+import { isPlainObject } from "../../../json/json.js";
 
 export async function resolveDisplayPayload(options: {
   readonly phase: DisplayPhase;

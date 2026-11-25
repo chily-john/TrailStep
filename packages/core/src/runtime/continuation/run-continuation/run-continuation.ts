@@ -9,7 +9,7 @@ import {
   isStepNode,
   isWorkflowInvocationNode,
 } from "../../../authoring/step/step-node.js";
-import type { PlainObject } from "../../../contracts/shapes/shape.types.js";
+import type { PlainObject } from "../../../json/json.js";
 import { readCancellationMarker } from "../../cancellation/cancellation.js";
 import { stepExecutionFailure } from "../../failures/step-execution-failure.js";
 import {

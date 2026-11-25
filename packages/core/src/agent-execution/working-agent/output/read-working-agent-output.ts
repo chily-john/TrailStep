@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-import { document } from "../../../authoring/document/document.js";
+import { document } from "../../../runtime/built-in-steps/built-in-steps.js";
 import type { AgentStepRequestConfig } from "../../../authoring/step/agent-step.types.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";

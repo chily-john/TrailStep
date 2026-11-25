@@ -1,4 +1,4 @@
-import { currentRunContext } from "../../runtime/run-context/run-context-storage.js";
+import { currentRunContext } from "../run-context/run-context-storage.js";
 
 /** Ambient handle onto the active run's track-scoped durable key-value store. */
 export const globalState = {

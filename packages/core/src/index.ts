@@ -30,12 +30,9 @@ export type {
 export {
   absoluteDone,
   absoluteFail,
-  Document,
   defineWorkflow,
-  document,
   done,
   fail,
-  globalState,
   isAbsoluteDoneNode,
   isAbsoluteFailNode,
   isDoneNode,
@@ -48,18 +45,23 @@ export {
   list,
   loadFragments,
   normalizeShape,
-  notify,
   parallel,
   promptSections,
   promptTemplate,
   section,
   shape,
-  state,
   step,
+} from "./authoring/authoring.js";
+export type { NotifyApi, NotifyArtifact } from "./runtime/built-in-steps/built-in-steps.js";
+export {
+  Document,
+  document,
+  globalState,
+  notify,
+  state,
   subPrompt,
   workflow,
-} from "./authoring/authoring.js";
-export type { NotifyApi, NotifyArtifact } from "./authoring/notify/notify.js";
+} from "./runtime/built-in-steps/built-in-steps.js";
 export type {
   AbsoluteDoneNode,
   AbsoluteFailNode,
@@ -115,13 +117,13 @@ export type {
 export type {
   DefinedWorkflow,
   WorkflowBuilderOptions,
-} from "./authoring/workflow/define-workflow.js";
-export type { DeepReadonly, WorkflowInputApi } from "./authoring/workflow/workflow.js";
+} from "./authoring/workflow/workflow.js";
+export type { DeepReadonly, WorkflowInputApi } from "./runtime/built-in-steps/built-in-steps.js";
 export type {
   Workflow,
   WorkflowInvocationNode,
   WorkflowSkillOptions,
-} from "./authoring/workflow/workflow.types.js";
+} from "./authoring/workflow/workflow.js";
 export type {
   ManagedSessionPromptInjectionMode,
   ProviderAdapter,

@@ -11,7 +11,7 @@ import type { Workflow } from "../../authoring/workflow/workflow.types.js";
 import { runWorkflow } from "../run-workflow/run-workflow.js";
 
 const stateModuleUrl = pathToFileURL(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../../authoring/state/state.ts"),
+  resolve(dirname(fileURLToPath(import.meta.url)), "../built-in-steps/state.ts"),
 ).href;
 
 /**

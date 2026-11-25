@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { done, fail, notify, step, workflow as workflowInput } from "../../authoring/authoring.js";
+import { done, fail, notify, step, workflow as workflowInput } from "../../index.js";
 import type { Workflow } from "../../authoring/workflow/workflow.types.js";
 import type { Event } from "../../runtime/run-workflow/run-workflow.types.js";
 import { runWorkflow } from "./run-workflow.js";

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { done, promptTemplate, state, step } from "../../authoring/authoring.js";
+import { done, promptTemplate, state, step } from "../../index.js";
 import type { Workflow } from "../../authoring/workflow/workflow.types.js";
 import { runWorkflow } from "./run-workflow.js";
 

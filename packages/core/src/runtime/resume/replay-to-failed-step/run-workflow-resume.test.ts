@@ -15,8 +15,11 @@ import {
   step,
   type Workflow,
 } from "../../../index.js";
-import { appendEvent, createRunDirectory } from "../../artifacts/run-storage.js";
-import { resolveStepArtifactPaths } from "../../artifacts/step-artifacts.js";
+import {
+  appendEvent,
+  createRunDirectory,
+  resolveStepArtifactPaths,
+} from "../../../runs/artifacts/artifacts.js";
 
 function eventTypes(events: readonly Event[]): readonly string[] {
   return events.map((event) => event.type);

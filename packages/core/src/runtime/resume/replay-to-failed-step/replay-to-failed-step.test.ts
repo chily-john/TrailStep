@@ -6,8 +6,12 @@ import { describe, expect, it } from "vitest";
 
 import { done, step } from "../../../authoring/authoring.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
+import {
+  appendEvent,
+  createRunDirectory,
+  readRunEvents,
+} from "../../../runs/artifacts/artifacts.js";
 import type { Event } from "../../../runtime/run-workflow/run-workflow.types.js";
-import { appendEvent, createRunDirectory, readRunEvents } from "../../artifacts/run-storage.js";
 import { runWorkflow } from "../../run-workflow/run-workflow.js";
 import { replayToFailedStep } from "./replay-to-failed-step.js";
 

@@ -17,4 +17,3 @@ export {
   parseOptionalStringRecord,
   throwValidationFailure,
 } from "./provider-manifest.parse-utils.js";
-export { TRAILSTEP_DIR_NAME } from "./trailstep-dir.js";

@@ -1,6 +1,6 @@
 import type { PlainObject } from "../../json/json.js";
-import { createEvent } from "../events/create-run-event.js";
-import { runContextStorage } from "../run-context/run-context-storage.js";
+import { createEvent } from "../../runs/events/events.js";
+import { runContextStorage } from "../../runs/run-context/run-context.js";
 
 export interface NotifyArtifact {
   readonly path: string;

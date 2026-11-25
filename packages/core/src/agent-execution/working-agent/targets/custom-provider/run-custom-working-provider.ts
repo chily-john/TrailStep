@@ -10,12 +10,12 @@ import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-p
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { errorMessage } from "../../../../json/json.js";
+import { createEvent } from "../../../../runs/events/events.js";
 import { dispatchProvenanceFields } from "../../../../runtime/dispatch-provenance/dispatch-provenance.js";
 import {
   createSpawnFailureScope,
   type SpawnFailureScope,
 } from "../../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
-import { createEvent } from "../../../../runtime/events/create-run-event.js";
 import type {
   Event,
   WorkingAgentProcessResult,

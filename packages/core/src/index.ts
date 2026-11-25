@@ -24,7 +24,6 @@ export {
 } from "./agent-targeting/agent-targeting.js";
 export {
   parseMcpConfig,
-  parseStorageLifecycleDurationDays,
   parseTrailStepConfig,
 } from "./agent-targeting/parse-trailstep-config/parse-trailstep-config.js";
 export {
@@ -313,6 +312,10 @@ export type {
   ShapeObject,
   ShapePrimitive,
 } from "./contracts/shapes/shapes.types.js";
+export {
+  parseStorageLifecycleDurationDays,
+  TRAILSTEP_DIR_NAME,
+} from "./contracts/trailstep/trailstep.js";
 export type { FindDeprecationsAsOfQuery } from "./deprecations/deprecation-manifest.js";
 export {
   deprecationManifest,
@@ -345,12 +348,23 @@ export {
   buildProviderHygieneArgs,
   parseTrailStepProviderManifest,
 } from "./providers/providers.js";
+export type { RunEventLineEntry, RunEventsReadState } from "./runs/artifacts/artifacts.js";
 export {
-  deriveWorkflowExportName,
-  type GenerateRunNameOptions,
-  generateRunName,
-  slugifyRunNamePart,
-} from "./runs/generate-run-name.js";
+  appendEvent,
+  atomicWriteJson,
+  defaultRunsRoot,
+  isReservedRunsRootEntry,
+  RUNS_ROOT_STAGING_DIR_NAME,
+  readGlobalState,
+  readRunEvents,
+  readRunEventsSince,
+  readRunState,
+  STALE_RUN_STAGING_MAX_AGE_MS,
+  TRAILSTEP_GITIGNORE_BODY,
+  writeGlobalState,
+  writeRunState,
+  writeWaitAnswerFile,
+} from "./runs/artifacts/artifacts.js";
 export {
   hasEventsFile,
   isPathLike,
@@ -363,7 +377,66 @@ export {
   resolveRunDirectory,
   resolveRunsRoot,
   TRAILSTEP_RUNS_ROOT_ENV,
-} from "./runs/run-directory.js";
+} from "./runs/directory/directory.js";
+export type {
+  BoundedTextFileRead,
+  LifecycleReopenEventType,
+  LifecycleTerminal,
+  LifecycleTerminalState,
+  RunEventsScanOptions,
+  RunEventsScanResult,
+} from "./runs/events/events.js";
+export {
+  createEvent,
+  findLatestPendingWait,
+  findLifecycleCycleStartIndex,
+  findLifecycleTerminalEvent,
+  findPendingWaitsById,
+  isLifecycleReopenEvent,
+  listPendingWaits,
+  listWaitCancellationAmbiguities,
+  readBoundedTextFile,
+  readEventBranchId,
+  readPlainPayload,
+  readRunEventsBounded,
+  readWaitAnswerFile,
+  readWaitQuestion,
+  scanRunEventsBounded,
+  selectCurrentLifecycleCycle,
+  type WaitCancellationAmbiguity,
+  waitEventBranchId,
+  waitEventKey,
+} from "./runs/events/events.js";
+export {
+  deriveWorkflowExportName,
+  type GenerateRunNameOptions,
+  generateRunName,
+  slugifyRunNamePart,
+} from "./runs/generate-run-name.js";
+export type {
+  StorageEligibilityAssessment,
+  StorageEligibilityCode,
+  StorageEventReadStatus,
+  StorageLifecycleAction,
+  StorageLifecyclePolicy,
+  StorageLifecycleStatus,
+  StorageLockObservation,
+  StorageTrackObservation,
+} from "./runs/lifecycle/lifecycle.js";
+export {
+  applyStorageLifecycle,
+  archiveRun,
+  assessStorageEligibility,
+  deleteArchivedRun,
+  deleteRun,
+  pinRun,
+  planStorageLifecycle,
+  readStorageLifecycleStatus,
+  restoreArchivedRun,
+  storageArchiveDir,
+  storagePinPath,
+  unpinRun,
+} from "./runs/lifecycle/lifecycle.js";
 export {
   type RunIdentifierAccess,
   type RunIdentifierCanonicalization,
@@ -372,36 +445,42 @@ export {
   type ValidateRunIdentifierOptions,
   validateRunIdentifier,
 } from "./runs/run-identifier.js";
-export { writeWaitAnswerFile } from "./runs/wait-answer-file.js";
 export {
-  findLatestPendingWait,
-  findPendingWaitsById,
-  listPendingWaits,
-  listWaitCancellationAmbiguities,
-  readEventBranchId,
-  readWaitAnswerFile,
-  readWaitQuestion,
-  type WaitCancellationAmbiguity,
-  waitEventBranchId,
-  waitEventKey,
-} from "./runs/wait-events.js";
-export type { RunEventLineEntry, RunEventsReadState } from "./runtime/artifacts/run-storage.js";
+  type AcquireRunLockOptions,
+  type AcquireRunLockResult,
+  acquireRunLock,
+  isPidAlive,
+  isRunLockLive,
+  type ObserveRunLockOptions,
+  observeRunLock,
+  RUN_LOCK_FILE_NAME,
+  type RunLock,
+  type RunLockObservation,
+  type RunLockOwnerState,
+  readRunLock,
+  releaseRunLock,
+  runLockPath,
+} from "./runs/run-lock/run-lock.js";
+export type {
+  BranchSummary,
+  ClassifyRunStateOptions,
+  PublicWatchRunState,
+  RunStateClassification,
+  RunSummary,
+  RunSummaryStatus,
+  TrackStateSignal,
+  TrackSummary,
+  WatchRunState,
+} from "./runs/summaries/summaries.js";
 export {
-  appendEvent,
-  atomicWriteJson,
-  defaultRunsRoot,
-  isReservedRunsRootEntry,
-  RUNS_ROOT_STAGING_DIR_NAME,
-  readGlobalState,
-  readRunEvents,
-  readRunEventsSince,
-  readRunState,
-  STALE_RUN_STAGING_MAX_AGE_MS,
-  TRAILSTEP_DIR_NAME,
-  TRAILSTEP_GITIGNORE_BODY,
-  writeGlobalState,
-  writeRunState,
-} from "./runtime/artifacts/run-storage.js";
+  classifyRunState,
+  listRunSummaries,
+  newestFirst,
+  readTrackStateSignal,
+  selectRecentFailedRunSummaries,
+  toPublicWatchRunState,
+  toWatchRunState,
+} from "./runs/summaries/summaries.js";
 export type {
   DeepReadonly,
   NotifyApi,
@@ -426,42 +505,6 @@ export {
   readCancellationMarker,
   writeCancellationMarker,
 } from "./runtime/cancellation/cancellation.js";
-export { createEvent } from "./runtime/events/create-run-event.js";
-export type {
-  LifecycleReopenEventType,
-  LifecycleTerminal,
-  LifecycleTerminalState,
-} from "./runtime/events/lifecycle-cycle.js";
-export {
-  findLifecycleCycleStartIndex,
-  findLifecycleTerminalEvent,
-  isLifecycleReopenEvent,
-  selectCurrentLifecycleCycle,
-} from "./runtime/events/lifecycle-cycle.js";
-export { readPlainPayload } from "./runtime/events/read-plain-payload.js";
-export type {
-  BoundedTextFileRead,
-  RunEventsScanOptions,
-  RunEventsScanResult,
-} from "./runtime/evidence/bounded-readers.js";
-export {
-  readBoundedTextFile,
-  readRunEventsBounded,
-  scanRunEventsBounded,
-} from "./runtime/evidence/bounded-readers.js";
-export type {
-  ClassifyRunStateOptions,
-  PublicWatchRunState,
-  RunStateClassification,
-  TrackStateSignal,
-  WatchRunState,
-} from "./runtime/evidence/classify-run-state.js";
-export {
-  classifyRunState,
-  readTrackStateSignal,
-  toPublicWatchRunState,
-  toWatchRunState,
-} from "./runtime/evidence/classify-run-state.js";
 export {
   createProviderEvidenceRegistry,
   type InvokeProviderEvidenceAdapterOptions,
@@ -491,22 +534,6 @@ export {
   TRANSIENT_FAILURE_CODES,
 } from "./runtime/retry/retry.js";
 export {
-  type AcquireRunLockOptions,
-  type AcquireRunLockResult,
-  acquireRunLock,
-  isPidAlive,
-  isRunLockLive,
-  type ObserveRunLockOptions,
-  observeRunLock,
-  RUN_LOCK_FILE_NAME,
-  type RunLock,
-  type RunLockObservation,
-  type RunLockOwnerState,
-  readRunLock,
-  releaseRunLock,
-  runLockPath,
-} from "./runtime/run-lock/run-lock.js";
-export {
   findAnsweredParallelBranches,
   runWorkflow,
 } from "./runtime/run-workflow/run-workflow.js";
@@ -524,34 +551,3 @@ export type {
   WorkingAgentProcessResult,
   WorkingAgentProcessRunner,
 } from "./runtime/run-workflow/run-workflow.types.js";
-export type { RunSummary, RunSummaryStatus } from "./runtime/runs/run-summaries.js";
-export {
-  listRunSummaries,
-  newestFirst,
-  selectRecentFailedRunSummaries,
-} from "./runtime/runs/run-summaries.js";
-export type { BranchSummary, TrackSummary } from "./runtime/runs/track-summary.js";
-export type {
-  StorageEligibilityAssessment,
-  StorageEligibilityCode,
-  StorageEventReadStatus,
-  StorageLifecycleAction,
-  StorageLifecyclePolicy,
-  StorageLifecycleStatus,
-  StorageLockObservation,
-  StorageTrackObservation,
-} from "./runtime/storage-lifecycle/storage-lifecycle.js";
-export {
-  applyStorageLifecycle,
-  archiveRun,
-  assessStorageEligibility,
-  deleteArchivedRun,
-  deleteRun,
-  pinRun,
-  planStorageLifecycle,
-  readStorageLifecycleStatus,
-  restoreArchivedRun,
-  storageArchiveDir,
-  storagePinPath,
-  unpinRun,
-} from "./runtime/storage-lifecycle/storage-lifecycle.js";

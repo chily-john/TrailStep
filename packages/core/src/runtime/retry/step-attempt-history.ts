@@ -1,6 +1,6 @@
 import type { Failure } from "../../contracts/failures/failures.js";
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
-import { readRunEvents } from "../artifacts/run-storage.js";
+import { readRunEvents } from "../../runs/artifacts/artifacts.js";
 
 export interface RecordedStepAttempts {
   /** Number of `step.attemptFailed` events recorded for the step so far. */

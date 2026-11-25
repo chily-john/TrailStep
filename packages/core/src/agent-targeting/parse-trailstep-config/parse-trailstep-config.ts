@@ -17,7 +17,6 @@ import { parseWorkflows } from "./parse-workflow-agent-mappings.js";
 import { validateProviderReferences } from "./validate-provider-references.js";
 
 export { parseMcpConfig } from "./parse-mcp-config.js";
-export { parseStorageLifecycleDurationDays } from "./storage-duration.js";
 
 export type ParsedTrailStepConfig = TrailStepConfig & {
   readonly providers: NonNullable<TrailStepConfig["providers"]>;

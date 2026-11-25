@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { done, jsonSchema, runWorkflow, step, type Workflow } from "../../index.js";
-import { appendEvent } from "../artifacts/run-storage.js";
-import { createEvent } from "../events/create-run-event.js";
+import { appendEvent } from "../../runs/artifacts/artifacts.js";
+import { createEvent } from "../../runs/events/events.js";
 import {
   cancellationPayload,
   readCancellationMarker,

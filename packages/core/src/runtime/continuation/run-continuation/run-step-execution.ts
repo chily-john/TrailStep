@@ -22,11 +22,11 @@ import type {
   WorkflowAgentRole,
 } from "../../../contracts/agents/agents.types.js";
 import type { PlainObject } from "../../../json/json.js";
+import { createEvent } from "../../../runs/events/events.js";
 import {
   cancellationPayload,
   isWorkflowCancellationError,
 } from "../../cancellation/cancellation.js";
-import { createEvent } from "../../events/create-run-event.js";
 import { stepExecutionFailure } from "../../failures/step-execution-failure.js";
 import { readRecordedStepAttempts, shouldRetryStepFailure } from "../../retry/retry.js";
 import {

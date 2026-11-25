@@ -1,7 +1,7 @@
 import type { WorkflowAgentThinking } from "../contracts/agents/agents.types.js";
 import { TrailStepFailureError, validationFailure } from "../contracts/failures/failures.js";
+import { TRAILSTEP_DIR_NAME } from "../contracts/trailstep/trailstep.js";
 import { isRecord } from "../json/json.js";
-import { TRAILSTEP_DIR_NAME } from "./trailstep-dir.js";
 
 export function throwValidationFailure(diagnostics: readonly string[]): never {
   throw new TrailStepFailureError(

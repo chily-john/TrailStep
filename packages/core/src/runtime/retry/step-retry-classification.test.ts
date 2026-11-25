@@ -12,7 +12,7 @@ import {
   TrailStepFailureError,
   type Workflow,
 } from "../../index.js";
-import { appendEvent, createRunDirectory } from "../artifacts/run-storage.js";
+import { appendEvent, createRunDirectory } from "../../runs/artifacts/artifacts.js";
 import {
   isRetryableStepFailure,
   shouldRetryStepFailure,

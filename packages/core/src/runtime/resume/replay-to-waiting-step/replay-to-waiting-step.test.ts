@@ -14,7 +14,7 @@ import {
   step,
   type Workflow,
 } from "../../../index.js";
-import { readRunEvents } from "../../artifacts/run-storage.js";
+import { readRunEvents } from "../../../runs/artifacts/artifacts.js";
 import { replayToWaitingStep } from "./replay-to-waiting-step.js";
 
 interface ScopedWaitRun {

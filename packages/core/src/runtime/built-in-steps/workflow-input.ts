@@ -1,6 +1,6 @@
 import type { PlainObject } from "../../json/json.js";
 import { isPlainObject } from "../../json/json.js";
-import { runContextStorage } from "../run-context/run-context-storage.js";
+import { runContextStorage } from "../../runs/run-context/run-context.js";
 
 export type DeepReadonly<T> = T extends (...args: never[]) => unknown
   ? T

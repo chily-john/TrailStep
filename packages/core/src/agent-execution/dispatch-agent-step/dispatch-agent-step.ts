@@ -9,11 +9,11 @@ import type {
 import type { DispatchProvenanceContext } from "../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { Schema } from "../../contracts/shapes/shapes.types.js";
+import { TRAILSTEP_DIR_NAME } from "../../contracts/trailstep/trailstep.js";
 import type { PlainObject } from "../../json/json.js";
-import { TRAILSTEP_DIR_NAME } from "../../runtime/artifacts/run-storage.js";
-import { resolveStepArtifactPaths } from "../../runtime/artifacts/step-artifacts.js";
+import { resolveStepArtifactPaths } from "../../runs/artifacts/artifacts.js";
+import { createEvent } from "../../runs/events/events.js";
 import { dispatchProvenanceFields } from "../../runtime/dispatch-provenance/dispatch-provenance.js";
-import { createEvent } from "../../runtime/events/create-run-event.js";
 import type { Event, RunWorkflowOptions } from "../../runtime/run-workflow/run-workflow.types.js";
 import {
   renderAgentPrompt,

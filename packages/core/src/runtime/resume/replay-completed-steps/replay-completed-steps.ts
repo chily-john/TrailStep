@@ -7,14 +7,14 @@ import {
 } from "../../../authoring/step/step.js";
 import { type Failure, TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
-import { readPlainPayload } from "../../../runtime/events/read-plain-payload.js";
+import { resolveStepArtifactPaths } from "../../../runs/artifacts/artifacts.js";
+import { readPlainPayload } from "../../../runs/events/events.js";
+import { withStepContext } from "../../../runs/run-context/run-context.js";
 import type {
   Event,
   RunWorkflowOptions,
 } from "../../../runtime/run-workflow/run-workflow.types.js";
-import { resolveStepArtifactPaths } from "../../artifacts/step-artifacts.js";
 import { resolveStepOutputSchema } from "../../continuation/resolve-step-output-schema/resolve-step-output-schema.js";
-import { withStepContext } from "../../run-context/with-step-context.js";
 
 /**
  * Walks a workflow's `start(...)` continuation forward through its recorded

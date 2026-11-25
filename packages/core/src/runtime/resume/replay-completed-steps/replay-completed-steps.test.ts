@@ -12,7 +12,7 @@ import {
   TrailStepFailureError,
   type Workflow,
 } from "../../../index.js";
-import { createEvent } from "../../events/create-run-event.js";
+import { createEvent } from "../../../runs/events/events.js";
 import { replayCompletedSteps } from "./replay-completed-steps.js";
 
 const RUN_ID = "replay-integrity-run";

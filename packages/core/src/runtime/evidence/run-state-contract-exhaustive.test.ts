@@ -8,9 +8,12 @@ import type { Event } from "../../contracts/events/events.types.js";
 import {
   findLifecycleTerminalEvent,
   selectCurrentLifecycleCycle,
-} from "../events/lifecycle-cycle.js";
-import { listRunSummaries } from "../runs/run-summaries.js";
-import { classifyRunState, toPublicWatchRunState } from "./classify-run-state.js";
+} from "../../runs/events/events.js";
+import {
+  classifyRunState,
+  listRunSummaries,
+  toPublicWatchRunState,
+} from "../../runs/summaries/summaries.js";
 import { CONTRACT_DEAD_PID, contractTimestamp } from "./run-state-contract-fixtures.js";
 
 // Exhaustive agreement across the run-state surfaces. Every combination is

@@ -2,8 +2,8 @@ import type { DispatchProvenance } from "../../contracts/dispatch-provenance/dis
 import type { Failure } from "../../contracts/failures/failures.js";
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { RunContext } from "../../contracts/run-context/run-context.types.js";
-import { TRAILSTEP_DIR_NAME } from "../artifacts/run-storage.js";
-import { createEvent } from "../events/create-run-event.js";
+import { TRAILSTEP_DIR_NAME } from "../../contracts/trailstep/trailstep.js";
+import { createEvent } from "../../runs/events/events.js";
 import { isFailureLikeError } from "../failures/failure-like.js";
 
 export async function emitSubPromptFailed(options: {

@@ -9,7 +9,7 @@ import type { WorkflowAgentRole } from "../../../contracts/agents/agents.types.j
 import type { DispatchProvenanceContext } from "../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import type { PlainObject } from "../../../json/json.js";
 import type { SpawnFailureScope } from "../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
-import type { SpawnRetryPolicy } from "../../../runtime/retry/spawn-retry-policy.js";
+import type { SpawnRetryPolicy } from "../../../runtime/retry/retry.js";
 import type {
   Event,
   WorkingAgentProcessRunner,

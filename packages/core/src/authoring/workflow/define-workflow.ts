@@ -1,5 +1,5 @@
 import type { PlainObject } from "../../json/json.js";
-import { validateRetryPolicy } from "../../runtime/retry/retry-policy.js";
+import { validateRetryPolicy } from "../policies/policies.js";
 import type { WorkflowInvocationOptions } from "../step/continuation.types.js";
 import type { DefinedWorkflow, WorkflowBuilderOptions } from "./workflow.types.js";
 

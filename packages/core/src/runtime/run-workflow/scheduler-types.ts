@@ -11,8 +11,7 @@ import type {
   RunContinuationResult,
   WaitingWait,
 } from "../continuation/run-continuation/run-continuation.js";
-import type { RetryPolicyInput } from "../retry/retry-policy.js";
-import type { TimeoutPolicyInput } from "../timeout/timeout-policy.js";
+import type { RetryPolicyInput, TimeoutPolicyInput } from "../../authoring/policies/policies.js";
 import type {
   Event,
   RunWorkflowOptions,

@@ -1,4 +1,8 @@
-import type { RetryOnMode } from "./retryable-failures.js";
+/**
+ * Which failures a retry policy may retry. Declared with the policy (not the
+ * replay helpers that consume it) so the policy never reads back upward.
+ */
+export type RetryOnMode = "transient" | "always";
 
 /**
  * Resolved automatic retry policy for one tier of configuration.

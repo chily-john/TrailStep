@@ -20,7 +20,7 @@ import {
   type SpawnFailureScope,
 } from "../../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
 import { createEvent } from "../../../../runtime/events/create-run-event.js";
-import type { SpawnRetryPolicy } from "../../../../runtime/retry/spawn-retry-policy.js";
+import type { SpawnRetryPolicy } from "../../../../runtime/retry/retry.js";
 import type {
   Event,
   WorkingAgentProcessRunner,

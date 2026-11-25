@@ -14,7 +14,7 @@ import {
   type SpawnRetryPolicy,
   sleep,
   spawnRetryDelayMs,
-} from "../../../../runtime/retry/spawn-retry-policy.js";
+} from "../../../../runtime/retry/retry.js";
 import type {
   Event,
   WorkingAgentProcessResult,

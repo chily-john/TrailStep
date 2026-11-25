@@ -42,7 +42,7 @@ import {
   readWaitArtifactPaths,
   readWaitId,
 } from "../resume/replay-to-waiting-step/replay-wait-events.js";
-import { replayToRetryFailure } from "../retry/replay-to-retry-failure.js";
+import { replayToRetryFailure } from "../retry/retry.js";
 import { createRunContext } from "../run-context/create-run-context.js";
 import { runContextStorage } from "../run-context/run-context-storage.js";
 import { acquireRunLock, type RunLock, releaseRunLock } from "../run-lock/run-lock.js";

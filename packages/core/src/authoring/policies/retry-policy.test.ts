@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { step } from "../../authoring/step/step-node.js";
+import { step } from "../step/step-node.js";
 import { resolveRetryPolicy } from "./retry-policy.js";
 
 describe("resolveRetryPolicy", () => {

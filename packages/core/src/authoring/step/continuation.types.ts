@@ -3,8 +3,7 @@ import type { Failure } from "../../contracts/failures/failures.js";
 import type { RunContextState } from "../../contracts/run-context/run-context.types.js";
 import type { ShapeInput } from "../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../json/json.js";
-import type { RetryPolicyInput } from "../../runtime/retry/retry-policy.js";
-import type { TimeoutPolicyInput } from "../../runtime/timeout/timeout-policy.js";
+import type { RetryPolicyInput, TimeoutPolicyInput } from "../policies/policies.js";
 
 /** A local text file to load a prompt's content from, resolved relative to the workflow/project `cwd` at dispatch time. */
 export interface PromptTemplateSource {

@@ -9,9 +9,8 @@ import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import type { WaitArtifactPaths } from "../../artifacts/step-artifacts.js";
 import type { CancellationMarker } from "../../cancellation/cancellation.js";
-import type { RetryPolicyInput } from "../../retry/retry-policy.js";
+import type { RetryPolicyInput, TimeoutPolicyInput } from "../../../authoring/policies/policies.js";
 import type { Event, RunWorkflowOptions } from "../../run-workflow/run-workflow.types.js";
-import type { TimeoutPolicyInput } from "../../timeout/timeout-policy.js";
 
 export interface RunContinuationOptions {
   readonly node: ContinuationResult;

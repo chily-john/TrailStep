@@ -19,14 +19,13 @@ import {
 } from "../../cancellation/cancellation.js";
 import { createEvent } from "../../events/create-run-event.js";
 import { stepExecutionFailure } from "../../failures/step-execution-failure.js";
-import { type RetryPolicyInput, resolveRetryPolicy } from "../../retry/retry-policy.js";
-import { shouldRetryStepFailure } from "../../retry/retryable-failures.js";
-import { readRecordedStepAttempts } from "../../retry/step-attempt-history.js";
+import { type RetryPolicyInput, resolveRetryPolicy } from "../../../authoring/policies/policies.js";
+import { readRecordedStepAttempts, shouldRetryStepFailure } from "../../retry/retry.js";
 import {
   resolveStallPolicy,
   resolveTimeoutPolicy,
   type TimeoutPolicyInput,
-} from "../../timeout/timeout-policy.js";
+} from "../../../authoring/policies/policies.js";
 import {
   continuationFailure,
   errorMessage,

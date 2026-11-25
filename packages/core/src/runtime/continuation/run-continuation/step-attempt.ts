@@ -17,7 +17,7 @@ import { resolveStepArtifactPaths } from "../../artifacts/step-artifacts.js";
 import { readCancellationMarker } from "../../cancellation/cancellation.js";
 import { createEvent } from "../../events/create-run-event.js";
 import { withStepContext } from "../../run-context/with-step-context.js";
-import type { StallPolicy, TimeoutPolicy } from "../../timeout/timeout-policy.js";
+import type { StallPolicy, TimeoutPolicy } from "../../../authoring/policies/policies.js";
 import { resolveStepOutputSchema } from "../resolve-step-output-schema/resolve-step-output-schema.js";
 import { continuationFailure, unsupportedContinuationFailure } from "./continuation-failures.js";
 import { resolveDisplayPayload } from "./display-phase.js";

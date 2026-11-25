@@ -1,4 +1,5 @@
 import type { Failure } from "../../contracts/failures/failures.js";
+import type { RetryOnMode } from "../../authoring/policies/policies.js";
 
 /**
  * Which failures automatic step retry is allowed to re-run.
@@ -6,8 +7,11 @@ import type { Failure } from "../../contracts/failures/failures.js";
  * - `transient` (default): only failures classified as transient are retried.
  * - `always`: every failure is retried (opt-in escape hatch for steps that are
  *   known to be safe to re-run, e.g. idempotent read-only work).
+ *
+ * Declared by the policy family; re-exported here because the replay helpers
+ * are this module's callers.
  */
-export type RetryOnMode = "transient" | "always";
+export type { RetryOnMode };
 
 /**
  * Canonical allowlist of TRANSIENT failure codes.

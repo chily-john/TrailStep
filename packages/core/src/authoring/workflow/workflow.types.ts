@@ -1,8 +1,7 @@
 import type { WorkflowAgentRole } from "../../contracts/agents/agents.types.js";
 import type { Schema, ShapeInput } from "../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../json/json.js";
-import type { RetryPolicyInput } from "../../runtime/retry/retry-policy.js";
-import type { TimeoutPolicyInput } from "../../runtime/timeout/timeout-policy.js";
+import type { RetryPolicyInput, TimeoutPolicyInput } from "../policies/policies.js";
 import type {
   ContinuationResult,
   PostContinuation,

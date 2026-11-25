@@ -3,9 +3,9 @@ import type {
   WorkflowAgentThinking,
 } from "../contracts/agents/agents.types.js";
 import type { TrailStepProviderRegistration } from "../providers/provider-manifest.js";
-import type { RetryPolicyInput } from "../runtime/retry/retry-policy.js";
-import type { SpawnRetryPolicyInput } from "../runtime/retry/spawn-retry-policy.js";
-import type { TimeoutPolicyInput } from "../runtime/timeout/timeout-policy.js";
+import type { RetryPolicyInput } from "../authoring/policies/policies.js";
+import type { SpawnRetryPolicyInput } from "../runtime/retry/retry.js";
+import type { TimeoutPolicyInput } from "../authoring/policies/policies.js";
 
 export type TrailStepCustomProviderModelOverrideSupport =
   | {

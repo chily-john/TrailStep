@@ -21,7 +21,7 @@ import { resolveExecutionPolicy } from "../../../../runtime/execution/execution-
 import {
   resolveSpawnRetryPolicy,
   type SpawnRetryPolicy,
-} from "../../../../runtime/retry/spawn-retry-policy.js";
+} from "../../../../runtime/retry/retry.js";
 import type {
   Event,
   WorkingAgentProcessResult,

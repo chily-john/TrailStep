@@ -450,32 +450,35 @@ export type {
   ResolveExecutionPolicyOptions,
 } from "./runtime/execution/execution-policy.js";
 export { resolveExecutionPolicy } from "./runtime/execution/execution-policy.js";
-export type { LatestUnresolvedFailure } from "./runtime/retry/latest-unresolved-failure.js";
-export { selectLatestUnresolvedFailure } from "./runtime/retry/latest-unresolved-failure.js";
+export type { LatestUnresolvedFailure } from "./runtime/retry/retry.js";
+export { selectLatestUnresolvedFailure } from "./runtime/retry/retry.js";
 export type {
   ResolveRetryPolicyOptions,
+  RetryOnMode,
   RetryPolicy,
   RetryPolicyInput,
-} from "./runtime/retry/retry-policy.js";
-export { resolveRetryPolicy, validateRetryPolicy } from "./runtime/retry/retry-policy.js";
-export type { RetryOnMode } from "./runtime/retry/retryable-failures.js";
+} from "./authoring/policies/policies.js";
+export {
+  resolveRetryPolicy,
+  validateRetryPolicy,
+} from "./authoring/policies/policies.js";
 export {
   isExplicitlyRetryable,
   isRetryableStepFailure,
   shouldRetryStepFailure,
   TRANSIENT_FAILURE_CODES,
-} from "./runtime/retry/retryable-failures.js";
+} from "./runtime/retry/retry.js";
 export type {
   ResolveSpawnRetryPolicyOptions,
   SpawnRetryPolicy,
   SpawnRetryPolicyInput,
-} from "./runtime/retry/spawn-retry-policy.js";
+} from "./runtime/retry/retry.js";
 export {
   BUILT_IN_SPAWN_RETRY_POLICY,
   resolveSpawnRetryPolicy,
   spawnRetryDelayMs,
   validateSpawnRetryPolicy,
-} from "./runtime/retry/spawn-retry-policy.js";
+} from "./runtime/retry/retry.js";
 export {
   type AcquireRunLockOptions,
   type AcquireRunLockResult,
@@ -546,5 +549,8 @@ export type {
   ResolveTimeoutPolicyOptions,
   TimeoutPolicy,
   TimeoutPolicyInput,
-} from "./runtime/timeout/timeout-policy.js";
-export { resolveTimeoutPolicy, validateTimeoutPolicy } from "./runtime/timeout/timeout-policy.js";
+} from "./authoring/policies/policies.js";
+export {
+  resolveTimeoutPolicy,
+  validateTimeoutPolicy,
+} from "./authoring/policies/policies.js";

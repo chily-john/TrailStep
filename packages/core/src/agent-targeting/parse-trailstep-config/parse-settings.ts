@@ -1,5 +1,5 @@
 import { isRecord } from "../../json/json.js";
-import type { RetryPolicyInput } from "../../runtime/retry/retry-policy.js";
+import type { RetryPolicyInput } from "../../authoring/policies/policies.js";
 import type { TrailStepEvidenceSettings, TrailStepSettings } from "../targeting.types.js";
 
 export function parseSettings(

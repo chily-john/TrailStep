@@ -17,8 +17,7 @@ import {
   type RunStateClassification,
   type TrackStateSignal,
 } from "../evidence/classify-run-state.js";
-import type { LatestUnresolvedFailure } from "../retry/latest-unresolved-failure.js";
-import { selectLatestUnresolvedFailure } from "../retry/latest-unresolved-failure.js";
+import { type LatestUnresolvedFailure, selectLatestUnresolvedFailure } from "../retry/retry.js";
 import type { Event } from "../run-workflow/run-workflow.types.js";
 import type { TrackSummary } from "./track-summary.js";
 import { readTrackSummary } from "./track-summary.js";

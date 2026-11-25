@@ -26,6 +26,10 @@ function buildCoreGraph(includeTests: boolean) {
  * children. Tests are included for the folder-width and NCA-candidate
  * measurements, exactly like the parent probe's raw tree.
  *
+ * RE-ANCHORED at W6 B2 (commit 43d42f3): 228 production files, 1031 production
+ * edges (569 value / 462 type); the `runtime` owner-folder SCC reaches 0/0 and the
+ * remaining group cycle is only `agent-execution ↔ runtime` (B1/S1).
+ *
  * RE-ANCHORED at W6 A1+A3 (merge 41ea191): 206 production files, 920 production
  * edges (521 value / 399 type). `G2` reaches 0 and the cross-group SCC is down to
  * 2 groups (`agent-execution`, `runtime`); owner components 1/3 value and 1/7 all.
@@ -57,15 +61,15 @@ describe("golden scorecard over packages/core/src", () => {
     const firstDiagnostics = runRules(firstGraph, manifest);
     const first = buildScorecard(firstGraph, manifest, firstDiagnostics);
 
-    expect(first.files.production).toBe(206);
-    expect(first.edges.production).toEqual({ total: 920, value: 521, type: 399 });
+    expect(first.files.production).toBe(228);
+    expect(first.edges.production).toEqual({ total: 1031, value: 569, type: 462 });
     expect(first.metrics.scc.value).toEqual({ count: 1, groups: 2 });
     expect(first.metrics.scc.all).toEqual({ count: 1, groups: 2 });
-    expect(first.metrics.scc.owners.value).toEqual({ count: 1, folders: 3 });
-    expect(first.metrics.scc.owners.all).toEqual({ count: 1, folders: 7 });
+    expect(first.metrics.scc.owners.value).toEqual({ count: 0, folders: 0 });
+    expect(first.metrics.scc.owners.all).toEqual({ count: 0, folders: 0 });
     expect(first.metrics.nca.candidates).toBe(35);
-    expect(first.metrics.folderWidth.max).toBe(29);
-    expect(first.metrics.folderWidth.maxFolder).toBe("packages/core/src/runtime/run-workflow");
+    expect(first.metrics.folderWidth.max).toBe(13);
+    expect(first.metrics.folderWidth.maxFolder).toBe("packages/core/src");
     expect(first.metrics.folderWidth.gate).toBe(12);
     expect(first.metrics.folderWidth.target).toBe(8);
 
@@ -90,7 +94,7 @@ describe("golden scorecard over packages/core/src", () => {
       manifest,
     });
     expect(graph.files.some((file) => file.path.endsWith(".test.ts"))).toBe(true);
-    expect(graph.stats.files).toBeGreaterThan(206);
+    expect(graph.stats.files).toBeGreaterThan(228);
   }, 30_000);
 
   it("is red on the current tree by design, with the W6 input counts", () => {
@@ -105,14 +109,14 @@ describe("golden scorecard over packages/core/src", () => {
     // One cross-group SCC plus two per-group owner SCCs (authoring, runtime).
     // The cross-group cycle is not repeated as an owner-folder diagnostic. The
     // group count inside that SCC shrank 9 -> 8 at F1a when `json` left it.
-    expect(counts.get("G1")).toBe(2);
+    expect(counts.get("G1")).toBe(1);
     expect(counts.get("G2") ?? 0).toBe(0);
     // 37 before the fix round, 32 after the intra-owner guard (which removes
     // deprecations and four nested false positives), then 23 after excluding
     // the remaining 9 top-level-group cases. The review's "22" assumed all 10
     // top-level cases survived the intra-owner guard; deprecations did not.
-    expect(counts.get("G4")).toBe(14);
-    expect(counts.get("G5")).toBe(3);
+    expect(counts.get("G4")).toBe(9);
+    expect(counts.get("G5")).toBe(1);
     expect(counts.get("G8") ?? 0).toBeGreaterThan(0);
 
     const snapshot = manifest.ruleOrder

@@ -1,7 +1,7 @@
 import { TrailStepFailureError, validationFailure } from "../../contracts/failures/failures.js";
 import type { ValidationDiagnostic } from "../../contracts/shapes/shapes.types.js";
-import { writeDocumentArtifact } from "../../runs/artifacts/artifacts.js";
-import { currentRunContext } from "../../runs/run-context/run-context.js";
+import { writeDocumentArtifact } from "../../internal/run-store/artifacts/artifacts.js";
+import { currentRunContext } from "../../internal/run-store/run-context/run-context.js";
 
 /**
  * A captured document artifact. `Document` doubles as its own

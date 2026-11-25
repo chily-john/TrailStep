@@ -5,7 +5,7 @@ import { isPlainObject } from "../../../json/json.js";
 
 // Single source of truth for pending-wait lookup lives in the shared wait-event
 // helpers; branch scoping is part of that shared implementation.
-export { findLatestPendingWait } from "../../../runs/events/events.js";
+export { findLatestPendingWait } from "../../../internal/run-store/events/events.js";
 
 /**
  * Build the event view `replayCompletedSteps` uses for a branch-scoped

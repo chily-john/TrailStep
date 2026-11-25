@@ -6,8 +6,8 @@ import {
   readBranchRunState,
   resolveStepArtifactPaths,
   writeBranchRunState,
-} from "../../../runs/artifacts/artifacts.js";
-import { createQueuedRunState, runContextStorage } from "../../../runs/run-context/run-context.js";
+} from "../../../internal/run-store/artifacts/artifacts.js";
+import { createQueuedRunState, runContextStorage } from "../../../internal/run-store/run-context/run-context.js";
 import {
   branchIdBaseForNode,
   type RunContinuationResult,

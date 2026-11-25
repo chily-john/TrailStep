@@ -1,7 +1,7 @@
 import { normalizeShape } from "../../../authoring/shape/shape.js";
 import type { Schema } from "../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../json/json.js";
-import { createEvent } from "../../../runs/events/events.js";
+import { createEvent } from "../../../internal/run-store/events/events.js";
 import {
   clearCancellationMarker,
   readCancellationMarker,

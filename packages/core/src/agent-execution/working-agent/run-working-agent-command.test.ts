@@ -17,12 +17,12 @@ import {
   type WorkingAgentProcessRequest,
   type WorkingAgentProcessRunner,
 } from "../../index.js";
-import { createRunDirectory } from "../../runs/artifacts/artifacts.js";
+import { createRunDirectory } from "../../internal/run-store/artifacts/artifacts.js";
 import {
   createRunContext,
   runContextStorage,
   withStepContext,
-} from "../../runs/run-context/run-context.js";
+} from "../../internal/run-store/run-context/run-context.js";
 import { readWorkingAgentOutput } from "../step-agent-output/step-agent-output.js";
 import { buildWorkingAgentPrompt } from "./prompts/build-working-agent-prompt.js";
 import { runWorkingAgentCommand } from "./run-working-agent-command.js";

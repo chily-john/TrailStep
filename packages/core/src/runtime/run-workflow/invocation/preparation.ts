@@ -5,12 +5,12 @@ import type { Event } from "../../../contracts/events/events.types.js";
 import type { RunContext } from "../../../contracts/run-context/run-context.types.js";
 import type { Schema } from "../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../json/json.js";
-import { readRunState, writeRunState } from "../../../runs/artifacts/artifacts.js";
+import { readRunState, writeRunState } from "../../../internal/run-store/artifacts/artifacts.js";
 import {
   findLifecycleCycleStartIndex,
   findLifecycleTerminalEvent,
   selectCurrentLifecycleCycle,
-} from "../../../runs/events/events.js";
+} from "../../../internal/run-store/events/events.js";
 import type { CancellationMarker } from "../../cancellation/cancellation.js";
 import type { ResumeWaitOptions } from "../../continuation/continuation.js";
 import type { ReplayToWaitingStepResult } from "../../resume/resume.js";

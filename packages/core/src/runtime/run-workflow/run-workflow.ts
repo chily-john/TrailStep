@@ -1,7 +1,7 @@
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { PlainObject } from "../../json/json.js";
-import { runContextStorage } from "../../runs/run-context/run-context.js";
-import { releaseRunLock } from "../../runs/run-lock/run-lock.js";
+import { runContextStorage } from "../../internal/run-store/run-context/run-context.js";
+import { releaseRunLock } from "../../internal/run-store/run-lock/run-lock.js";
 import { isWorkflowCancellationError } from "../cancellation/cancellation.js";
 import { workflowFailure } from "../failures/failures.js";
 import { runWorkflowHandoff } from "./handoff.js";

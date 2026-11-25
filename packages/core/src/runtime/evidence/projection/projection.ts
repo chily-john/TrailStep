@@ -22,11 +22,11 @@ import {
   listPendingWaits,
   readWaitAnswerFile,
   waitEventBranchId,
-} from "../../../runs/events/events.js";
+} from "../../../internal/run-store/events/events.js";
 import type {
   RunStateClassification,
   TrackStateSignal,
-} from "../../../runs/summaries/summaries.js";
+} from "../../../internal/run-store/summaries/summaries.js";
 import { boundedDiagnostics } from "./query-context.js";
 import { redactSecrets, truncateText } from "./redaction.js";
 

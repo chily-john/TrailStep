@@ -2,7 +2,7 @@ import { join } from "node:path";
 import type { ContinuationResult, ParallelFailurePolicy } from "../../../authoring/step/step.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
-import { atomicWriteJson } from "../../../runs/artifacts/artifacts.js";
+import { atomicWriteJson } from "../../../internal/run-store/artifacts/artifacts.js";
 import type { RunContinuationResult } from "../../continuation/continuation.js";
 import { requestedBranchMetadata } from "./branch-identity.js";
 import type {

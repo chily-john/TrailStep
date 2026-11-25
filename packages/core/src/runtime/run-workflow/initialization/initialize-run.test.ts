@@ -4,8 +4,8 @@ import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { appendEvent } from "../../../runs/artifacts/artifacts.js";
-import { createEvent } from "../../../runs/events/events.js";
+import { appendEvent } from "../../../internal/run-store/artifacts/artifacts.js";
+import { createEvent } from "../../../internal/run-store/events/events.js";
 import { initializeRun } from "./initialize-run.js";
 
 const workflow = {

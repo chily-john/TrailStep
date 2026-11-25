@@ -10,7 +10,7 @@ import {
   appendEvent,
   createRunDirectory,
   readRunEvents,
-} from "../../../runs/artifacts/artifacts.js";
+} from "../../../internal/run-store/artifacts/artifacts.js";
 import type { Event } from "../../run-workflow/run-workflow.js";
 import { runWorkflow } from "../../run-workflow/run-workflow.js";
 import { replayToFailedStep } from "./replay-to-failed-step.js";

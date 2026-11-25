@@ -14,8 +14,8 @@ import {
   type RunEvidenceRunRef,
 } from "../../../contracts/evidence/evidence.js";
 import { isNodeError, isPlainObject } from "../../../json/json.js";
-import { readBoundedTextFile } from "../../../runs/events/events.js";
-import type { RunStateClassification } from "../../../runs/summaries/summaries.js";
+import { readBoundedTextFile } from "../../../internal/run-store/events/events.js";
+import type { RunStateClassification } from "../../../internal/run-store/summaries/summaries.js";
 import { boundedDiagnostics, RUN_ID_PATTERN } from "../projection/projection.js";
 
 const ARCHIVE_DIR = ".archive";

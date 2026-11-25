@@ -1,5 +1,5 @@
 import type { Event } from "../../../contracts/events/events.types.js";
-import { resolveStepArtifactPaths } from "../../../runs/artifacts/artifacts.js";
+import { resolveStepArtifactPaths } from "../../../internal/run-store/artifacts/artifacts.js";
 import type { BranchState } from "./scheduler.types.js";
 
 export function decorateBranchEvent(

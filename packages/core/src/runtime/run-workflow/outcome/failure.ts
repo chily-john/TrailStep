@@ -1,6 +1,6 @@
 import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
-import { createEvent } from "../../../runs/events/events.js";
+import { createEvent } from "../../../internal/run-store/events/events.js";
 import type { RunOutcomeContext } from "./outcome.types.js";
 
 /**

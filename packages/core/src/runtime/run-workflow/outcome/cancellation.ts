@@ -1,5 +1,5 @@
 import type { Event } from "../../../contracts/events/events.types.js";
-import { createEvent, selectCurrentLifecycleCycle } from "../../../runs/events/events.js";
+import { createEvent, selectCurrentLifecycleCycle } from "../../../internal/run-store/events/events.js";
 import {
   type CancellationMarker,
   cancellationPayload,

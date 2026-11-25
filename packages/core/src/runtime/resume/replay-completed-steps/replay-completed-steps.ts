@@ -9,9 +9,9 @@ import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import type { Event } from "../../../contracts/events/events.types.js";
 import { type Failure, TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
-import { resolveStepArtifactPaths } from "../../../runs/artifacts/artifacts.js";
-import { readPlainPayload } from "../../../runs/events/events.js";
-import { withStepContext } from "../../../runs/run-context/run-context.js";
+import { resolveStepArtifactPaths } from "../../../internal/run-store/artifacts/artifacts.js";
+import { readPlainPayload } from "../../../internal/run-store/events/events.js";
+import { withStepContext } from "../../../internal/run-store/run-context/run-context.js";
 import { resolveStepOutputSchema } from "../../continuation/continuation.js";
 
 /**

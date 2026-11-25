@@ -1,4 +1,4 @@
-import { createEvent } from "../../runs/events/events.js";
+import { createEvent } from "../../internal/run-store/events/events.js";
 import type { Event } from "../../runtime/run-workflow/run-workflow.js";
 import type { AgentLivenessSnapshot, AgentProgressTracker } from "./liveness/liveness.js";
 

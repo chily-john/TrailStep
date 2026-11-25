@@ -4,12 +4,12 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { createRunDirectory } from "../../runs/artifacts/artifacts.js";
+import { createRunDirectory } from "../../internal/run-store/artifacts/artifacts.js";
 import {
   createRunContext,
   runContextStorage,
   withStepContext,
-} from "../../runs/run-context/run-context.js";
+} from "../../internal/run-store/run-context/run-context.js";
 import { Document, document } from "./document.js";
 
 describe("document(content)", () => {

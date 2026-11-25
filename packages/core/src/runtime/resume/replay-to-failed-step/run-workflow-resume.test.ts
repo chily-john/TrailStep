@@ -19,7 +19,7 @@ import {
   appendEvent,
   createRunDirectory,
   resolveStepArtifactPaths,
-} from "../../../runs/artifacts/artifacts.js";
+} from "../../../internal/run-store/artifacts/artifacts.js";
 
 function eventTypes(events: readonly Event[]): readonly string[] {
   return events.map((event) => event.type);

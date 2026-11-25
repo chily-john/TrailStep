@@ -16,7 +16,7 @@ import type {
 import type { DispatchProvenanceContext } from "../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { PlainObject } from "../../json/json.js";
-import { createEvent } from "../../runs/events/events.js";
+import { createEvent } from "../../internal/run-store/events/events.js";
 import {
   createSpawnFailureScope,
   dispatchProvenanceFields,

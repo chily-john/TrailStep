@@ -3,7 +3,7 @@ import type { Failure } from "../../contracts/failures/failures.js";
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { RunContext } from "../../contracts/run-context/run-context.types.js";
 import { TRAILSTEP_DIR_NAME } from "../../contracts/trailstep/trailstep.js";
-import { createEvent } from "../../runs/events/events.js";
+import { createEvent } from "../../internal/run-store/events/events.js";
 import { isFailureLikeError } from "../failures/failures.js";
 
 export async function emitSubPromptFailed(options: {

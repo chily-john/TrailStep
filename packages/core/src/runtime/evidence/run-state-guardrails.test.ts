@@ -6,9 +6,9 @@ import { describe, expect, it } from "vitest";
 
 import type { Event } from "../../contracts/events/events.types.js";
 import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.js";
-import { appendEvent, atomicWriteJson, readRunEvents } from "../../runs/artifacts/artifacts.js";
-import { createEvent } from "../../runs/events/events.js";
-import type { RunSummaryStatus } from "../../runs/summaries/summaries.js";
+import { appendEvent, atomicWriteJson, readRunEvents } from "../../internal/run-store/artifacts/artifacts.js";
+import { createEvent } from "../../internal/run-store/events/events.js";
+import type { RunSummaryStatus } from "../../internal/run-store/summaries/summaries.js";
 import {
   classifyRunState,
   listRunSummaries,
@@ -17,7 +17,7 @@ import {
   toPublicWatchRunState,
   toWatchRunState,
   type WatchRunState,
-} from "../../runs/summaries/summaries.js";
+} from "../../internal/run-store/summaries/summaries.js";
 import { initializeRun } from "../run-workflow/initialization/initialize-run.js";
 import { inspectRunEvidence } from "./evidence.js";
 

@@ -12,8 +12,8 @@ import type { AgentPrompt } from "../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { PlainObject } from "../../json/json.js";
-import { createEvent } from "../../runs/events/events.js";
-import { runContextStorage } from "../../runs/run-context/run-context.js";
+import { createEvent } from "../../internal/run-store/events/events.js";
+import { runContextStorage } from "../../internal/run-store/run-context/run-context.js";
 import {
   createDispatchProvenance,
   dispatchProvenanceFields,

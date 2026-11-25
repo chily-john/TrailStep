@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises";
 
 import type { StepCwdInput } from "../../../../authoring/step/step.js";
 import type { PlainObject } from "../../../../json/json.js";
-import { runContextStorage } from "../../../../runs/run-context/run-context.js";
+import { runContextStorage } from "../../../../internal/run-store/run-context/run-context.js";
 
 export async function resolveStepExecutionCwd(options: {
   readonly stepId: string;

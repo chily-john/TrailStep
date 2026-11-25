@@ -22,7 +22,7 @@ import type {
   WorkflowAgentRole,
 } from "../../../contracts/agents/agents.types.js";
 import type { PlainObject } from "../../../json/json.js";
-import { createEvent } from "../../../runs/events/events.js";
+import { createEvent } from "../../../internal/run-store/events/events.js";
 import {
   cancellationPayload,
   isWorkflowCancellationError,

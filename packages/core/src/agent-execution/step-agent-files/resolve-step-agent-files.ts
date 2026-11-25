@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { resolveStepArtifactPaths } from "../../runs/artifacts/artifacts.js";
+import { resolveStepArtifactPaths } from "../../internal/run-store/artifacts/artifacts.js";
 
 export interface WorkingAgentFiles {
   readonly stepDir: string;

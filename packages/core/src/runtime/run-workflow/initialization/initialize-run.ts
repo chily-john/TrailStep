@@ -2,7 +2,7 @@ import { basename } from "node:path";
 
 import type { Event } from "../../../contracts/events/events.types.js";
 import type { PlainObject } from "../../../json/json.js";
-import { createRunDirectory, readRunEvents } from "../../../runs/artifacts/artifacts.js";
+import { createRunDirectory, readRunEvents } from "../../../internal/run-store/artifacts/artifacts.js";
 import { createInitialTrackState } from "../scheduler/scheduler.js";
 import { resolveAndValidateRunCwds } from "./cwd.js";
 

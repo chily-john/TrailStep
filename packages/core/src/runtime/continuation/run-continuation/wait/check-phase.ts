@@ -7,8 +7,8 @@ import type {
 } from "../../../../authoring/step/step.js";
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { PlainObject } from "../../../../json/json.js";
-import { resolveWaitArtifactPaths } from "../../../../runs/artifacts/artifacts.js";
-import { createEvent } from "../../../../runs/events/events.js";
+import { resolveWaitArtifactPaths } from "../../../../internal/run-store/artifacts/artifacts.js";
+import { createEvent } from "../../../../internal/run-store/events/events.js";
 import { stepExecutionFailure } from "../../../failures/failures.js";
 import {
   createCheckWaitHelpers,

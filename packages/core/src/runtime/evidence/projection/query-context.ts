@@ -10,7 +10,7 @@ import {
   isSafeEvidenceArtifactPath,
 } from "../../../contracts/evidence/evidence.js";
 import { isNodeError } from "../../../json/json.js";
-import { defaultRunsRoot } from "../../../runs/artifacts/artifacts.js";
+import { defaultRunsRoot } from "../../../internal/run-store/artifacts/artifacts.js";
 
 const MAX_DIAGNOSTICS = 16;
 

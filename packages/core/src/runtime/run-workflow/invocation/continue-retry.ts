@@ -4,7 +4,7 @@ import {
   createEvent,
   findLatestPendingWait,
   waitEventBranchId,
-} from "../../../runs/events/events.js";
+} from "../../../internal/run-store/events/events.js";
 import type { ResumeWaitOptions } from "../../continuation/continuation.js";
 import { readWaitArtifactPaths, readWaitId, replayToWaitingStep } from "../../resume/resume.js";
 import { replayToRetryFailure } from "../../retry/retry.js";

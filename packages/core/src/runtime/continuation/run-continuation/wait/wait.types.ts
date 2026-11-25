@@ -1,5 +1,5 @@
 import type { PlainObject } from "../../../../json/json.js";
-import type { WaitArtifactPaths } from "../../../../runs/artifacts/artifacts.js";
+import type { WaitArtifactPaths } from "../../../../internal/run-store/artifacts/artifacts.js";
 
 type WaitKind = "input" | "check";
 

@@ -6,9 +6,9 @@ import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { errorMessage, isPlainObject } from "../../../json/json.js";
-import { readBranchRunState } from "../../../runs/artifacts/artifacts.js";
-import { readPlainPayload } from "../../../runs/events/events.js";
-import { withStepContext } from "../../../runs/run-context/run-context.js";
+import { readBranchRunState } from "../../../internal/run-store/artifacts/artifacts.js";
+import { readPlainPayload } from "../../../internal/run-store/events/events.js";
+import { withStepContext } from "../../../internal/run-store/run-context/run-context.js";
 import { replayCompletedSteps } from "../replay-completed-steps/replay-completed-steps.js";
 import {
   branchScopedReplayEvents,

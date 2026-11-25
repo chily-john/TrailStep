@@ -25,8 +25,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-vi.mock("../../../runs/run-lock/run-lock.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../runs/run-lock/run-lock.js")>();
+vi.mock("../../../internal/run-store/run-lock/run-lock.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../internal/run-store/run-lock/run-lock.js")>();
   return {
     ...actual,
     acquireRunLock: async (options: Parameters<typeof actual.acquireRunLock>[0]) => {

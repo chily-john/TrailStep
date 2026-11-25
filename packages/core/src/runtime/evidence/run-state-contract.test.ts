@@ -1,20 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.js";
-import { readRunEvents } from "../../runs/artifacts/artifacts.js";
+import { readRunEvents } from "../../internal/run-store/artifacts/artifacts.js";
 import {
   findLifecycleCycleStartIndex,
   findLifecycleTerminalEvent,
   listPendingWaits,
   selectCurrentLifecycleCycle,
-} from "../../runs/events/events.js";
-import type { RunSummaryStatus } from "../../runs/summaries/summaries.js";
+} from "../../internal/run-store/events/events.js";
+import type { RunSummaryStatus } from "../../internal/run-store/summaries/summaries.js";
 import {
   classifyRunState,
   listRunSummaries,
   type PublicWatchRunState,
   toPublicWatchRunState,
-} from "../../runs/summaries/summaries.js";
+} from "../../internal/run-store/summaries/summaries.js";
 import { inspectRunEvidence } from "./evidence.js";
 import {
   type ContractResumeStatus,

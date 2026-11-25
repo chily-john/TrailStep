@@ -11,9 +11,9 @@ import type {
 } from "../../../contracts/run-context/run-context.types.js";
 import type { PlainObject } from "../../../json/json.js";
 import { errorMessage, isNodeError } from "../../../json/json.js";
-import { appendEvent } from "../../../runs/artifacts/artifacts.js";
-import { createRunContext } from "../../../runs/run-context/run-context.js";
-import { acquireRunLock, type RunLock } from "../../../runs/run-lock/run-lock.js";
+import { appendEvent } from "../../../internal/run-store/artifacts/artifacts.js";
+import { createRunContext } from "../../../internal/run-store/run-context/run-context.js";
+import { acquireRunLock, type RunLock } from "../../../internal/run-store/run-lock/run-lock.js";
 import { isFailureLikeError, workflowFailure } from "../../failures/failures.js";
 import { resolveAndValidateRunCwds } from "./cwd.js";
 import { initializeRun } from "./initialize-run.js";

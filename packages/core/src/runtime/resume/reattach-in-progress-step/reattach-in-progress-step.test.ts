@@ -11,7 +11,7 @@ import {
   appendEvent,
   createRunDirectory,
   resolveStepArtifactPaths,
-} from "../../../runs/artifacts/artifacts.js";
+} from "../../../internal/run-store/artifacts/artifacts.js";
 import type { Event } from "../../run-workflow/run-workflow.js";
 import { reattachInProgressStep } from "./reattach-in-progress-step.js";
 

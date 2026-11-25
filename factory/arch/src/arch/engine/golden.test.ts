@@ -14,6 +14,10 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
  * edges (472 value / 388 type), 0 unresolved. The tolerances are the story's;
  * landing outside them is a stop-and-report, never a calibrated threshold.
  *
+ * RE-ANCHORED at W6 A2 (commits a177e1c..e9f89fa, policies into authoring +
+ * built-in-steps move + shape/step/workflow doors + authoring owner-cycle break):
+ * 184 files, 894 edges (484 value / 410 type).
+ *
  * RE-ANCHORED at W6 F1b (commit 4bca29b, contract family renames + doors +
  * `agents` runtime split): 177 files, 881 edges (470 value / 411 type).
  *
@@ -36,18 +40,18 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
  * tolerance windows.
  */
 const GOLDEN = {
-  files: { expected: 177, delta: 5 },
-  edges: { expected: 881, delta: 15 },
-  valueEdges: { expected: 470, delta: 10 },
-  typeEdges: { expected: 411, delta: 10 },
+  files: { expected: 184, delta: 5 },
+  edges: { expected: 894, delta: 15 },
+  valueEdges: { expected: 484, delta: 10 },
+  typeEdges: { expected: 410, delta: 10 },
 } as const;
 
-/** Re-measured with `ImportTypeNode` collection on the same tree (W6 F1b). */
+/** Re-measured with `ImportTypeNode` collection on the same tree (W6 A2). */
 const MEASURED = {
-  files: 177,
-  edges: 881,
-  valueEdges: 470,
-  typeEdges: 411,
+  files: 184,
+  edges: 894,
+  valueEdges: 484,
+  typeEdges: 410,
 } as const;
 
 function expectWithin(

@@ -11,7 +11,7 @@ import type {
   WorkingAgentProcessRequest,
   WorkingAgentProcessResult,
 } from "../../../../runtime/run-workflow/run-workflow.js";
-import type { WorkingAgentFiles } from "../../artifacts/resolve-step-agent-files.js";
+import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { runManifestWorkingProvider } from "./run-manifest-working-provider.js";
 
 const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");

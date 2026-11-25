@@ -9,15 +9,15 @@ import type {
 } from "../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import type { PlainObject } from "../../../json/json.js";
-import type { SpawnFailureScope } from "../../../runtime/dispatch-provenance/spawn-failure-correlation.js";
+import type { SpawnFailureScope } from "../../../runtime/dispatch-provenance/dispatch-provenance.js";
 import type {
   Event,
   WorkingAgentProcessRunner,
 } from "../../../runtime/run-workflow/run-workflow.js";
-import type { WorkingAgentFiles } from "../artifacts/resolve-step-agent-files.js";
-import type { AgentProgressTracker } from "../liveness/agent-progress-tracker.js";
-import { runCustomWorkingProvider } from "./custom-provider/run-custom-working-provider.js";
-import { runManifestWorkingProvider } from "./manifest-provider/run-manifest-working-provider.js";
+import type { WorkingAgentFiles } from "../../step-agent-files/step-agent-files.js";
+import type { AgentProgressTracker } from "../liveness/liveness.js";
+import { runCustomWorkingProvider } from "./custom-provider/custom-provider.js";
+import { runManifestWorkingProvider } from "./manifest-provider/manifest-provider.js";
 
 export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(options: {
   readonly config: TrailStepConfig;

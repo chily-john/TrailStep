@@ -1,16 +1,16 @@
-import type { AgentStepRequestConfig } from "../../../authoring/step/step.js";
+import type { AgentStepRequestConfig } from "../../authoring/step/step.js";
 import type {
   AgentAdapter,
   AgentAdapterSelection,
   AgentModelTarget,
   AgentPrompt,
   AgentTool,
-} from "../../../contracts/agents/agents.types.js";
-import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
-import type { Schema } from "../../../contracts/shapes/shapes.types.js";
-import type { PlainObject } from "../../../json/json.js";
-import { resolveStepAgentFiles } from "../../working-agent/artifacts/resolve-step-agent-files.js";
-import { readWorkingAgentOutput } from "../../working-agent/output/read-working-agent-output.js";
+} from "../../contracts/agents/agents.types.js";
+import { TrailStepFailureError } from "../../contracts/failures/failures.js";
+import type { Schema } from "../../contracts/shapes/shapes.types.js";
+import type { PlainObject } from "../../json/json.js";
+import { resolveStepAgentFiles } from "../step-agent-files/step-agent-files.js";
+import { readWorkingAgentOutput } from "../step-agent-output/step-agent-output.js";
 
 const PROVIDER_NEUTRAL_ADAPTER_KEY = "custom";
 const PROVIDER_NEUTRAL_MODEL = "configured-agent";

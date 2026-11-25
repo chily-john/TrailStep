@@ -17,28 +17,28 @@ import type { DispatchProvenanceContext } from "../../contracts/dispatch-provena
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
 import type { PlainObject } from "../../json/json.js";
 import { createEvent } from "../../runs/events/events.js";
-import { dispatchProvenanceFields } from "../../runtime/dispatch-provenance/dispatch-provenance.js";
-import { createSpawnFailureScope } from "../../runtime/dispatch-provenance/spawn-failure-correlation.js";
+import {
+  createSpawnFailureScope,
+  dispatchProvenanceFields,
+} from "../../runtime/dispatch-provenance/dispatch-provenance.js";
 import type { Event, WorkingAgentProcessRunner } from "../../runtime/run-workflow/run-workflow.js";
 import {
   resolveStepAgentFiles,
   type WorkingAgentFiles,
-} from "./artifacts/resolve-step-agent-files.js";
-import { appendAttemptLog } from "./attempts/attempt-log.js";
+} from "../step-agent-files/step-agent-files.js";
+import { appendAttemptLog } from "./attempts/attempts.js";
 import {
   exitCodeFromDetails,
   isTransientWorkingAgentFailure,
   stderrTailFromDetails,
-} from "./failures/transient-spawn-failures.js";
-import type { AgentProgressTracker } from "./liveness/agent-progress-tracker.js";
-import { buildWorkingAgentPrompt } from "./prompts/build-working-agent-prompt.js";
-import { runWorkingAgentTargetAttempt } from "./targets/run-working-agent-target-attempt.js";
+} from "./failures/failures.js";
+import type { AgentProgressTracker } from "./liveness/liveness.js";
+import { buildWorkingAgentPrompt } from "./prompts/prompts.js";
 import {
+  runWorkingAgentTargetAttempt,
   summarizeWorkingAgentAttemptFailure,
   type WorkingAgentAttemptFailure,
-} from "./targets/target-failures.js";
-
-export type { WorkingAgentFiles } from "./artifacts/resolve-step-agent-files.js";
+} from "./targets/targets.js";
 
 export async function runWorkingAgentCommand<TOutput extends PlainObject>(options: {
   readonly config: TrailStepConfig;

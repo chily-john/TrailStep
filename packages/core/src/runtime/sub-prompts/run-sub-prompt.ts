@@ -1,11 +1,11 @@
 import { mkdir, writeFile } from "node:fs/promises";
 
-import { runAgentStep } from "../../agent-execution/adapter-agent/run-adapter-agent-step/run-adapter-agent-step.js";
+import { runAgentStep } from "../../agent-execution/adapter-agent/adapter-agent.js";
 import {
   resolvePromptSource,
   resolveWorkflowAgentRole,
 } from "../../agent-execution/dispatch-agent-step/dispatch-agent-step.js";
-import { runWorkingAgentCommand } from "../../agent-execution/working-agent/run-working-agent-command.js";
+import { runWorkingAgentCommand } from "../../agent-execution/working-agent/working-agent.js";
 import { normalizeShape } from "../../authoring/shape/shape.js";
 import type { PromptTemplateSource, SubPromptOptions } from "../../authoring/step/step.js";
 import type { AgentPrompt } from "../../contracts/agents/agents.types.js";

@@ -1,16 +1,16 @@
 export type {
   LaunchInteractiveAgentTargetOptions,
   LaunchInteractiveAgentTargetResult,
-} from "./agent-execution/interactive-agent/launch-interactive-agent-target.js";
-export { launchInteractiveAgentTarget } from "./agent-execution/interactive-agent/launch-interactive-agent-target.js";
-export {
-  type AgentHeartbeat,
-  startAgentHeartbeat,
-} from "./agent-execution/working-agent/agent-heartbeat.js";
+} from "./agent-execution/interactive-agent/interactive-agent.js";
+export { launchInteractiveAgentTarget } from "./agent-execution/interactive-agent/interactive-agent.js";
 export {
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,
-} from "./agent-execution/working-agent/failures/transient-spawn-failures.js";
+} from "./agent-execution/working-agent/failures/failures.js";
+export {
+  type AgentHeartbeat,
+  startAgentHeartbeat,
+} from "./agent-execution/working-agent/working-agent.js";
 export type {
   ResolveSpawnRetryPolicyOptions,
   SpawnRetryPolicy,

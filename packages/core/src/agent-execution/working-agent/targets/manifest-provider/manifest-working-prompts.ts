@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 
-import { buildFormatPrompt, buildWorkPrompt } from "../../prompts/build-two-phase-prompts.js";
+import { buildFormatPrompt, buildWorkPrompt } from "../../prompts/prompts.js";
 
 /**
  * Two-phase prompt construction for manifest working providers.

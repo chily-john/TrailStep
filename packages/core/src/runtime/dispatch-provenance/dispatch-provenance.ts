@@ -124,4 +124,12 @@ export function withDispatchProvenance(
  * threaded through existing internal option objects. There is deliberately no
  * module-scoped error registry: a shared or frozen error reused in a later
  * attempt must never retain an earlier attempt’s spawn reference.
+ *
+ * The scope is exported here because this module is the family's front door:
+ * callers outside `dispatch-provenance/` compose the explicit scope through
+ * the door instead of reaching into its private module.
  */
+export {
+  createSpawnFailureScope,
+  type SpawnFailureScope,
+} from "./spawn-failure-correlation.js";

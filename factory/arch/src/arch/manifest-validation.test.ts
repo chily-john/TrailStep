@@ -60,17 +60,17 @@ describe("manifest validation", () => {
 
   it("fails loudly when a rank folder is deleted from a temp copy", () => {
     const root = tempTree();
-    const deleted = join(root, "packages/core/src/runs");
+    const deleted = join(root, "packages/core/src/internal/run-store");
     rmSync(deleted, { recursive: true });
 
     const problems = manifestProblems(manifest, root);
 
     expect(problemCodes(problems)).toContain("rank-root-missing");
     expect(problems.map((problem) => problem.message).join("\n")).toContain(
-      'folder root "packages/core/src/runs" does not exist',
+      'folder root "packages/core/src/internal/run-store" does not exist',
     );
     expect(() => assertManifestValid(manifest, root)).toThrowError(
-      /Architecture manifest is invalid[\s\S]*rank-root-missing[\s\S]*packages\/core\/src\/runs/,
+      /Architecture manifest is invalid[\s\S]*rank-root-missing[\s\S]*packages\/core\/src\/internal\/run-store/,
     );
   });
 
@@ -197,7 +197,7 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly when a group is re-ranked into another rank's docGroups", () => {
-    // The reviewer's mutation: `mcp` normally targets `providers` (rank 2);
+    // The reviewer's mutation: `mcp-config` normally targets `providers` (rank 2);
     // pointing it at `execution` (rank 3) must be a problem.
     const reranked: ArchManifest = {
       ...manifest,
@@ -206,7 +206,9 @@ describe("manifest validation", () => {
           ? {
               ...layer,
               groups: layer.groups.map((group) =>
-                group.name === "mcp" ? { ...group, targetGroup: "execution" as const } : group,
+                group.name === "mcp-config"
+                  ? { ...group, targetGroup: "execution" as const }
+                  : group,
               ),
             }
           : layer,
@@ -217,7 +219,7 @@ describe("manifest validation", () => {
 
     expect(problemCodes(problems)).toContain("rank-target-foreign");
     expect(problems.map((problem) => problem.message).join("\n")).toContain(
-      'group "mcp" targets "execution", which rank 2 does not declare',
+      'group "mcp-config" targets "execution", which rank 2 does not declare',
     );
   });
 

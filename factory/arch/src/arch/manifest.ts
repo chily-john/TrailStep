@@ -10,12 +10,14 @@
  * (§2.2 scorecard, §8.1 ranks, §10 tests, and the rule sections), as amended by
  * Story 102 (`rule-amendments-strict.md`).
  *
- * Current-tree note (parent work order §13.2): W1 records the CURRENT group
- * names and folder roots; W6 renames a group and moves its root in the same
- * commit as the folder move. `docGroups` and `targetGroup` keep the §8.1
- * normative names visible, so the W6 edit is a rename rather than a redesign.
- * `evidence` is not a top-level group today — it still lives inside `runtime`
- * and becomes its own rank-3 group during W6.
+ * Current-tree note (parent work order §13.2): S1b renamed every group to its
+ * shipped folder name, so the validator's root/name rule holds. `docGroups`
+ * and `targetGroup` keep the §8.1 normative names visible: the provider
+ * folders (`manifests`, `targeting`, `cli-runtime`, `mcp-config`) still share
+ * the `providers` target group, and the single `execution` group replaces the
+ * former `runtime` + `agent-execution` pair. `evidence` is not a top-level
+ * group today — it still lives inside `run-store`'s analyzed tree and becomes
+ * its own rank-3 group during W6.
  */
 
 /** How a rule is enforced. `review` rules have no checker implementation. */
@@ -51,21 +53,27 @@ export type RuleId =
 export type RankLevel = 0 | 1 | 2 | 3;
 
 /**
- * Group names the manifest vocabulary accepts. All but `evidence` exist as
- * `packages/core/src/<name>` on the current tree; `evidence` becomes a
- * top-level rank-3 group in W6 (it still lives inside `runtime` today) and is
- * needed by fixtures to exercise the `execution ↮ evidence` exclusion.
+ * Group names the manifest vocabulary accepts. Every shipped group is named
+ * for its folder root; `evidence` is fixture-only (the real evidence folder is
+ * not a top-level group until W6) and is needed by fixtures to exercise the
+ * `execution ↮ evidence` exclusion. The trailing `agent-execution`,
+ * `providers`, `runs` and `runtime` entries are legacy fixture vocabulary:
+ * `RULE_FIXTURES` still models its example tree with the pre-S1b names, so
+ * dropping them would rewrite the rule fixtures rather than the manifest.
  */
 export type CurrentGroupName =
-  | "agent-execution"
-  | "agent-targeting"
   | "authoring"
-  | "cli-provider-runtime"
+  | "cli-runtime"
   | "contracts"
   | "deprecations"
-  | "evidence"
+  | "execution"
   | "json"
-  | "mcp"
+  | "manifests"
+  | "mcp-config"
+  | "run-store"
+  | "targeting"
+  | "agent-execution"
+  | "evidence"
   | "providers"
   | "runs"
   | "runtime";
@@ -319,31 +327,31 @@ export const manifest = deepFreeze({
       // `docGroups`, so the layer list alone would let it pass; this pair is
       // what makes the band exclusion real.
       forbiddenPeers: [{ from: "providers", to: "run-store" }],
-      // Until W6: providers/{targeting,cli-runtime,mcp-config} are the
-      // agent-targeting, cli-provider-runtime and mcp folders; run-store is `runs`.
+      // The four provider folders share the `providers` layer, but each group
+      // is named for its own root (the manifest's root/name rule).
       groups: [
         {
-          name: "providers",
+          name: "manifests",
           root: "packages/core/src/internal/providers/manifests",
           targetGroup: "providers",
         },
         {
-          name: "agent-targeting",
+          name: "targeting",
           root: "packages/core/src/internal/providers/targeting",
           targetGroup: "providers",
         },
         {
-          name: "cli-provider-runtime",
+          name: "cli-runtime",
           root: "packages/core/src/internal/providers/cli-runtime",
           targetGroup: "providers",
         },
         {
-          name: "mcp",
+          name: "mcp-config",
           root: "packages/core/src/internal/providers/mcp-config",
           targetGroup: "providers",
         },
         {
-          name: "runs",
+          name: "run-store",
           root: "packages/core/src/internal/run-store",
           targetGroup: "run-store",
         },
@@ -357,17 +365,14 @@ export const manifest = deepFreeze({
       // `execution → evidence` is caught by the layer order; the reverse edge is
       // ordered downward, so the pair is the load-bearing half.
       forbiddenPeers: [{ from: "execution", to: "evidence" }],
-      // Until W6: `runtime` is the pre-split catch-all (most of it becomes
-      // execution); `agent-execution` is the dispatch half of execution.
+      // S1b merged the former `runtime` + `agent-execution` pair into one
+      // group rooted at the shipped folder, so the group cycle is gone by
+      // construction and the owner-folder SCC is computed over the whole
+      // execution tree.
       groups: [
         {
-          name: "runtime",
+          name: "execution",
           root: "packages/core/src/internal/execution",
-          targetGroup: "execution",
-        },
-        {
-          name: "agent-execution",
-          root: "packages/core/src/internal/execution/agents",
           targetGroup: "execution",
         },
       ],

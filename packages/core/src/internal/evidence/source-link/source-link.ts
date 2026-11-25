@@ -8,7 +8,7 @@ import {
   type ResolveSourceLinkOptions,
 } from "../../../contracts/evidence/evidence.js";
 import { isNodeError } from "../../../json/json.js";
-import { scanRunEventsBounded } from "../../../internal/run-store/events/events.js";
+import { scanRunEventsBounded } from "../../run-store/events/events.js";
 import { readArchiveManifest } from "../archive/archive.js";
 import {
   assertSourceSelector,

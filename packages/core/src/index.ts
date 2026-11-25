@@ -513,7 +513,7 @@ export {
   listRunEvidence,
   resolveSourceLink,
   retrieveEvidence,
-} from "./runtime/evidence/evidence.js";
+} from "./internal/evidence/evidence.js";
 export type {
   ExecutionPolicyConfigSource,
   ResolveExecutionPolicyOptions,

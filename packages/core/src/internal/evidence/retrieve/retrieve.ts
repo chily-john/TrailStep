@@ -8,7 +8,7 @@ import type {
   RetrieveEvidenceResult,
 } from "../../../contracts/evidence/evidence.js";
 import { isPlainObject } from "../../../json/json.js";
-import { readBoundedTextFile, scanRunEventsBounded } from "../../../internal/run-store/events/events.js";
+import { readBoundedTextFile, scanRunEventsBounded } from "../../run-store/events/events.js";
 import { type ArchiveManifestRecord, readArchiveManifest } from "../archive/archive.js";
 import {
   artifactAccess,

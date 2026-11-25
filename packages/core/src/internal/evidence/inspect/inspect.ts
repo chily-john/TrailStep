@@ -10,12 +10,12 @@ import type {
   RunEvidence,
   RunEvidenceInspection,
 } from "../../../contracts/evidence/evidence.js";
-import { type RunEventsScanResult, scanRunEventsBounded } from "../../../internal/run-store/events/events.js";
+import { type RunEventsScanResult, scanRunEventsBounded } from "../../run-store/events/events.js";
 import {
   classifyRunState,
   type RunStateClassification,
   readTrackStateSignal,
-} from "../../../internal/run-store/summaries/summaries.js";
+} from "../../run-store/summaries/summaries.js";
 import {
   type ArchiveManifestRecord,
   manifestEvidence,

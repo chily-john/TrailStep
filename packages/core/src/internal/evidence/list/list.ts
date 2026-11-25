@@ -11,7 +11,7 @@ import type {
   RunEvidenceListResult,
 } from "../../../contracts/evidence/evidence.js";
 import { isNodeError } from "../../../json/json.js";
-import { isReservedRunsRootEntry } from "../../../internal/run-store/artifacts/artifacts.js";
+import { isReservedRunsRootEntry } from "../../run-store/artifacts/artifacts.js";
 import { listArchivedManifests } from "../archive/archive.js";
 import { inspectArchivedRecord, inspectHotRun } from "../inspect/inspect.js";
 import {

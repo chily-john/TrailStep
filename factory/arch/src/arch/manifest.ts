@@ -306,7 +306,7 @@ export const manifest = deepFreeze({
       groups: [
         {
           name: "authoring",
-          root: "packages/core/src/authoring",
+          root: "packages/core/src/internal/authoring",
           targetGroup: "authoring",
         },
       ],
@@ -324,27 +324,27 @@ export const manifest = deepFreeze({
       groups: [
         {
           name: "providers",
-          root: "packages/core/src/providers",
+          root: "packages/core/src/internal/providers/manifests",
           targetGroup: "providers",
         },
         {
           name: "agent-targeting",
-          root: "packages/core/src/agent-targeting",
+          root: "packages/core/src/internal/providers/targeting",
           targetGroup: "providers",
         },
         {
           name: "cli-provider-runtime",
-          root: "packages/core/src/cli-provider-runtime",
+          root: "packages/core/src/internal/providers/cli-runtime",
           targetGroup: "providers",
         },
         {
           name: "mcp",
-          root: "packages/core/src/mcp",
+          root: "packages/core/src/internal/providers/mcp-config",
           targetGroup: "providers",
         },
         {
           name: "runs",
-          root: "packages/core/src/runs",
+          root: "packages/core/src/internal/run-store",
           targetGroup: "run-store",
         },
       ],
@@ -362,12 +362,12 @@ export const manifest = deepFreeze({
       groups: [
         {
           name: "runtime",
-          root: "packages/core/src/runtime",
+          root: "packages/core/src/internal/execution",
           targetGroup: "execution",
         },
         {
           name: "agent-execution",
-          root: "packages/core/src/agent-execution",
+          root: "packages/core/src/internal/execution/agents",
           targetGroup: "execution",
         },
       ],

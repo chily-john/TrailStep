@@ -1,0 +1,77 @@
+/**
+ * Public surface for the execution owner.
+ *
+ * Re-exports only: the execution public names live with their owner under
+ * `internal/` (or a rank-0 family), and this module is the package seam that
+ * `index.ts` names. No state, no logic (S-3).
+ */
+export type {
+  LaunchInteractiveAgentTargetOptions,
+  LaunchInteractiveAgentTargetResult,
+} from "../internal/execution/agents/interactive-agent/interactive-agent.js";
+export { launchInteractiveAgentTarget } from "../internal/execution/agents/interactive-agent/interactive-agent.js";
+export {
+  isTransientSpawnExitCode,
+  isTransientWorkingAgentFailure,
+} from "../internal/execution/agents/working-agent/failures/failures.js";
+export type { AgentHeartbeat } from "../internal/execution/agents/working-agent/working-agent.js";
+export { startAgentHeartbeat } from "../internal/execution/agents/working-agent/working-agent.js";
+export type {
+  DeepReadonly,
+  NotifyApi,
+  NotifyArtifact,
+  WorkflowInputApi,
+} from "../internal/execution/built-in-steps/built-in-steps.js";
+export {
+  Document,
+  document,
+  globalState,
+  notify,
+  state,
+  subPrompt,
+  workflow,
+} from "../internal/execution/built-in-steps/built-in-steps.js";
+export type { CancellationMarker } from "../internal/execution/cancellation/cancellation.js";
+export {
+  CANCELLATION_MARKER_FILE,
+  cancellationMarkerPath,
+  cancellationPayload,
+  clearCancellationMarker,
+  readCancellationMarker,
+  writeCancellationMarker,
+} from "../internal/execution/cancellation/cancellation.js";
+export {
+  isExplicitlyRetryable,
+  isRetryableStepFailure,
+  shouldRetryStepFailure,
+  TRANSIENT_FAILURE_CODES,
+} from "../internal/execution/failures/failures.js";
+export type {
+  ExecutionPolicyConfigSource,
+  ResolveExecutionPolicyOptions,
+} from "../internal/execution/policy/policy.js";
+export {
+  DEFAULT_AGENT_EXECUTION,
+  resolveAgentExecutionConfig,
+  resolveExecutionPolicy,
+} from "../internal/execution/policy/policy.js";
+export type { LatestUnresolvedFailure } from "../internal/execution/retry/retry.js";
+export { selectLatestUnresolvedFailure } from "../internal/execution/retry/retry.js";
+export type {
+  Event,
+  InteractiveProcessRequest,
+  InteractiveProcessResult,
+  InteractiveProcessRunner,
+  Result,
+  RunWorkflowOptions,
+  RunWorkflowRetryOptions,
+  RunWorkflowTrackRetryOptions,
+  WaitResultDetails,
+  WorkingAgentProcessRequest,
+  WorkingAgentProcessResult,
+  WorkingAgentProcessRunner,
+} from "../internal/execution/run-workflow/run-workflow.js";
+export {
+  findAnsweredParallelBranches,
+  runWorkflow,
+} from "../internal/execution/run-workflow/run-workflow.js";

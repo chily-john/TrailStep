@@ -4,7 +4,7 @@ import type {
   ProviderEvidenceRegistryEntry,
   ProviderUsageEvidenceRequestV1,
   ProviderUsageEvidenceV1,
-} from "../../contracts/evidence/evidence.js";
+} from "../../../contracts/evidence/evidence.js";
 import {
   createProviderEvidenceRegistry,
   invokeProviderEvidenceAdapter,

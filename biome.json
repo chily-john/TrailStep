@@ -202,21 +202,6 @@
       }
     },
     {
-      "includes": ["packages/core/src/runtime/evidence/run-evidence-query.ts"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noExcessiveLinesPerFile": {
-              "level": "error",
-              "options": {
-                "maxLines": 1949
-              }
-            }
-          }
-        }
-      }
-    },
-    {
       "includes": ["packages/provider-pi/src/pi-usage.ts"],
       "linter": {
         "rules": {

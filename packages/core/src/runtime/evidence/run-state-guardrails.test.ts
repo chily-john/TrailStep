@@ -19,7 +19,7 @@ import {
   type WatchRunState,
 } from "../../runs/summaries/summaries.js";
 import { initializeRun } from "../run-workflow/initialization/initialize-run.js";
-import { inspectRunEvidence } from "./run-evidence-query.js";
+import { inspectRunEvidence } from "./evidence.js";
 
 // Guardrails for run-state drift. These are intentionally tests-only: the
 // classifier and the watch projection are the production seams, and these

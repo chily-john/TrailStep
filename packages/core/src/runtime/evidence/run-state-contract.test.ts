@@ -15,7 +15,7 @@ import {
   type PublicWatchRunState,
   toPublicWatchRunState,
 } from "../../runs/summaries/summaries.js";
-import { inspectRunEvidence } from "./run-evidence-query.js";
+import { inspectRunEvidence } from "./evidence.js";
 import {
   type ContractResumeStatus,
   type ContractRow,

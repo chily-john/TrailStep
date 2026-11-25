@@ -7,16 +7,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { discoverPiModelOverrides, parsePiModelDiscoveryOutput } from "./pi-model-discovery.js";
 
 const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
-const originalPath = process.env.PATH;
 
 afterEach(() => {
   if (originalPlatformDescriptor !== undefined) {
     Object.defineProperty(process, "platform", originalPlatformDescriptor);
-  }
-  if (originalPath === undefined) {
-    delete process.env.PATH;
-  } else {
-    process.env.PATH = originalPath;
   }
 });
 
@@ -51,11 +45,11 @@ describe("parsePiModelDiscoveryOutput", () => {
       "utf8",
     );
     Object.defineProperty(process, "platform", { value: "win32", configurable: true });
-    process.env.PATH = binDir;
 
     const requests: Array<{ command: string; args: readonly string[] }> = [];
     const models = await discoverPiModelOverrides({
       cwd: dir,
+      env: { PATH: binDir },
       packageCommandRunner: async (request) => {
         requests.push({ command: request.command, args: request.args });
         return {

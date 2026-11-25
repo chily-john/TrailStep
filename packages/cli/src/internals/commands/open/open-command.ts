@@ -27,6 +27,7 @@ export const openCommand: CliCommand<OpenCommandArgs> = {
       config,
       requestedName: args.name,
       runner: context.agentSessionTerminalRunner,
+      env: context.env,
       now: context.runNameClock,
       randomSuffix: context.runNameRandomSuffix,
     });

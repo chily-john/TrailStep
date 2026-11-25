@@ -98,6 +98,7 @@ export const retryCommand: CliCommand<RetryCommandArgs> = {
       projectCwd: projectRoot,
       cwd,
       eventSink,
+      env: context.env,
       runsRoot,
       ...(context.processRunner === undefined ? {} : { processRunner: context.processRunner }),
       ...(context.workingAgentProcessRunner === undefined

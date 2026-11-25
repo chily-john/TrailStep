@@ -693,6 +693,7 @@ describe("main", () => {
       main({
         argv: ["open", "local"],
         cwd,
+        env: { TRAILSTEP_CLI_BOUNDARY_MARKER: "cli-boundary" },
         io: { writeLine: () => undefined, writeError: () => undefined },
         agentSessionTerminalRunner: async (request) => {
           requests.push(request);
@@ -708,6 +709,7 @@ describe("main", () => {
       cwd,
       shell: false,
       stdio: "inherit",
+      env: expect.objectContaining({ TRAILSTEP_CLI_BOUNDARY_MARKER: "cli-boundary" }),
     });
     const [sessionDirName] = await readdir(join(cwd, ".trailstep", "sessions"));
     const sessionJson = JSON.parse(

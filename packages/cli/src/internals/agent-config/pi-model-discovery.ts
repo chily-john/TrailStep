@@ -29,6 +29,8 @@ export interface DiscoverPiModelOverridesOptions {
   readonly args?: readonly string[];
   readonly packageCommandRunner?: PackageCommandRunner;
   readonly timeoutMs?: number;
+  /** Environment consulted for Windows PATH resolution. Defaults to the CLI's ambient environment. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 export async function discoverPiModelOverrides({
@@ -37,12 +39,13 @@ export async function discoverPiModelOverrides({
   args = PI_MODEL_LIST_ARGS,
   packageCommandRunner = defaultPackageCommandRunner,
   timeoutMs = DEFAULT_PI_MODEL_DISCOVERY_TIMEOUT_MS,
+  env = process.env,
 }: DiscoverPiModelOverridesOptions): Promise<readonly string[]> {
   let result: PackageCommandResult;
   try {
     // `pi` is an npm .cmd shim on Windows and cannot be spawned by bare name
     // with shell:false; resolve to the Node entrypoint (no-op elsewhere).
-    const executable = await resolveCliCommandForSpawn({ command, args });
+    const executable = await resolveCliCommandForSpawn({ command, args, env });
     result = await withTimeout(
       packageCommandRunner({ command: executable.command, args: executable.args, cwd }),
       timeoutMs,

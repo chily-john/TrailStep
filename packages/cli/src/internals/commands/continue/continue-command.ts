@@ -177,6 +177,7 @@ async function continueWaitingRun(
     projectCwd: projectRoot,
     cwd: context.cwd,
     eventSink,
+    env: context.env,
     ...(context.processRunner === undefined ? {} : { processRunner: context.processRunner }),
     ...(context.workingAgentProcessRunner === undefined
       ? {}

@@ -60,6 +60,7 @@ export const runCommand: CliCommand<RunCommandArgs> = {
       cwd,
       runsRoot: resolveRunsRoot({ cwd: projectRoot, env: context.env }),
       eventSink,
+      env: context.env,
       ...(context.processRunner === undefined ? {} : { processRunner: context.processRunner }),
       ...(context.workingAgentProcessRunner === undefined
         ? {}

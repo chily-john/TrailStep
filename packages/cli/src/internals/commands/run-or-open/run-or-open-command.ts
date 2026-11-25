@@ -43,6 +43,7 @@ export const runOrOpenCommand: CliCommand<RunCommandArgs> = {
           config,
           requestedName: token,
           runner: context.agentSessionTerminalRunner,
+          env: context.env,
           now: context.runNameClock,
           randomSuffix: context.runNameRandomSuffix,
         });

@@ -18,6 +18,8 @@ export interface OpenAgentSessionOptions {
   readonly config: TrailStepConfig | undefined;
   readonly requestedName?: string;
   readonly runner?: InteractiveProcessRunner;
+  /** Environment inherited by the interactive provider process. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly now?: () => Date;
   readonly randomSuffix?: () => string;
 }
@@ -92,6 +94,7 @@ export async function openAgentSession(
       promptFile: artifacts.launchPromptPath,
       cwd: options.cwd,
       runner: options.runner,
+      env: options.env,
     });
     exitCode = result.exitCode;
     promptInjectionMode = result.promptInjectionMode;

@@ -198,6 +198,8 @@ The workflows declare role defaults so TrailStep can target different kinds of a
 - **storyImplementer**: implements one story at a time until validation passes.
 - **storyReviewer**: reviews the isolated active-story changes before commit.
 
+`@trailstep/create-flows` installs workflows only. It ships no agent presets and does not add agents or workflow role mappings to your TrailStep config. Roles resolve from the configuration you provide: workflow role mappings and top-level role/size entries are combined in precedence order, with `agents.default` as the final fallback. To give `architect` or `architectureReviewer` dedicated models, map those roles in your own config; `trailstep agents explain <namespace>/architecture-charter` shows the merged routing.
+
 ## Safety notes
 
 `grillItAway` and `takeItAway` are intended to change the current project when they reach implementation steps. Review your working tree before and after runs. `architectureCharter` writes only run artifacts and leaves the target project untouched.

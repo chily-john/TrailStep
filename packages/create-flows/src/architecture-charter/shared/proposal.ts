@@ -207,6 +207,14 @@ export function validateProposal(
     }
   }
 
+  for (const id of options.previouslyBlockingIds ?? []) {
+    if (!questionIds.has(id)) {
+      diagnostics.push(
+        `previously blocking question ${id} disappeared without a recorded resolution`,
+      );
+    }
+  }
+
   for (const relatedId of proposal.charter.relatedDecisionIds) {
     if (!knownDecisionIds.has(relatedId)) {
       diagnostics.push(`charter references unknown decision id ${relatedId}`);

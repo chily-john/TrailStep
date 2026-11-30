@@ -113,6 +113,17 @@ describe("blocking question invariants", () => {
     );
   });
 
+  it("rejects silently removing a previously blocking question", () => {
+    const proposal = proposalWithQuestions([]);
+    const diagnostics = validateProposal(proposal, {
+      previouslyBlockingIds: ["ARCH-Q-001"],
+    });
+
+    expect(diagnostics).toContain(
+      "previously blocking question ARCH-Q-001 disappeared without a recorded resolution",
+    );
+  });
+
   it("rejects a blocking question that also carries a resolution", () => {
     const proposal = proposalWithQuestions([question({ resolution: "Maybe later." })]);
 

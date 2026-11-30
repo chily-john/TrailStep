@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+
+import { draftPrompt } from "./prompt.js";
+import type { DraftStepInput } from "./step.js";
+
+function input(overrides: Partial<DraftStepInput> = {}): DraftStepInput {
+  return {
+    entryPoint: "initial",
+    mode: "greenfield",
+    projectName: "Task Log",
+    context: "A small durable task log.",
+    transcript: "User: We need a durable task log.\nArchitect: What must survive a restart?",
+    observations: [],
+    blockingQuestions: [],
+    idLedger: {
+      usedDecisionIds: [],
+      retiredDecisionIds: [],
+      usedQuestionIds: [],
+      retiredQuestionIds: [],
+    },
+    draftAttempt: 1,
+    reviewCycle: 1,
+    ...overrides,
+  };
+}
+
+describe("architecture draft prompt", () => {
+  it("keeps the charter compact and product-focused", () => {
+    const prompt = draftPrompt({ input: input() });
+
+    expect(prompt).toContain("product purpose");
+    expect(prompt).toContain(
+      "three to five critical product guarantees when enough direction exists",
+    );
+    expect(prompt).toContain("Do not force exactly five guarantees");
+    expect(prompt).toContain("Avoid generic maintainability advice");
+    expect(prompt).toContain(
+      "must not become an exhaustive capability catalogue or a prescribed folder tree",
+    );
+    expect(prompt).toContain("Agent-derived internal seams are allowed and expected");
+  });
+
+  it("limits decision records to consequential ownership, compatibility, durability, recovery, concurrency, or boundary changes", () => {
+    const prompt = draftPrompt({ input: input() });
+
+    expect(prompt).toContain("Create a decision record only when the decision changes");
+    expect(prompt).toContain("module or capability ownership");
+    expect(prompt).toContain(
+      "compatibility, durability, recovery, concurrency, or a replaceable boundary",
+    );
+    expect(prompt).toContain("Zero decisions is valid");
+    expect(prompt).toContain("Do not create a record for every charter guarantee");
+  });
+
+  it("preserves ids and forbids reusing removed ids", () => {
+    const prompt = draftPrompt({
+      input: input({
+        entryPoint: "reviewer-revision",
+        idLedger: {
+          usedDecisionIds: ["ARCH-001", "ARCH-002"],
+          retiredDecisionIds: ["ARCH-003"],
+          usedQuestionIds: ["ARCH-Q-001"],
+          retiredQuestionIds: ["ARCH-Q-002"],
+        },
+      }),
+    });
+
+    expect(prompt).toContain("Preserve every unaffected decision id and open-question id exactly");
+    expect(prompt).toContain("Never reuse a removed id");
+    expect(prompt).toContain("Used decision ids: ARCH-001, ARCH-002");
+    expect(prompt).toContain("Retired decision ids (never reuse): ARCH-003");
+    expect(prompt).toContain("Retired open-question ids (never reuse): ARCH-Q-002");
+  });
+
+  it("carries the complete latest review and requires every finding to be addressed", () => {
+    const review = {
+      passed: false,
+      summary: "The proposal has unsupported evidence and a missing decision.",
+      requiredImprovements: [
+        {
+          category: "unsupported-evidence" as const,
+          location: "observations[0]",
+          finding: "The durability claim has no source path.",
+          requiredChange: "Add evidence or remove the observation.",
+        },
+        {
+          category: "missing-decision" as const,
+          location: "charter.boundaries",
+          finding: "Recovery has no owner.",
+          requiredChange: "Name the recovery owner.",
+        },
+      ],
+    };
+    const prompt = draftPrompt({
+      input: input({ entryPoint: "reviewer-revision", latestReview: review }),
+    });
+
+    expect(prompt).toContain("Complete latest independent review");
+    expect(prompt).toContain(JSON.stringify(review, null, 2));
+    expect(prompt).toContain("Address every required improvement");
+    expect(prompt).toContain("Do not ignore a finding");
+  });
+
+  it("carries the updated transcript and batched blocking questions into a post-follow-up redraft", () => {
+    const blockingQuestions = [
+      {
+        id: "ARCH-Q-001",
+        kind: "question" as const,
+        text: "Must a task survive a host restart?",
+        consequence: "Changes the durability guarantee.",
+        blocksAcceptance: true,
+        relatedDecisionIds: [],
+      },
+    ];
+    const prompt = draftPrompt({
+      input: input({
+        entryPoint: "post-follow-up",
+        mode: "brownfield",
+        transcript:
+          "User: Yes, a task must survive a restart.\nArchitect: Then durability owns the write path.",
+        blockingQuestions,
+        observations: [
+          {
+            claim: "The current CLI writes before acknowledging.",
+            evidence: [{ path: "src/cli.ts", locator: "runTask" }],
+          },
+        ],
+      }),
+    });
+
+    expect(prompt).toContain("This is a redraft after a discovery follow-up");
+    expect(prompt).toContain("Yes, a task must survive a restart.");
+    expect(prompt).toContain("All currently known blocking questions");
+    expect(prompt).toContain(JSON.stringify(blockingQuestions, null, 2));
+    expect(prompt).toContain("Resolve what the follow-up answered");
+    expect(prompt).toContain("do not reintroduce a resolved question");
+    expect(prompt).toContain("The current CLI writes before acknowledging.");
+    expect(prompt).toContain('"path": "src/cli.ts"');
+  });
+
+  it("carries human checkpoint notes into a human-revision redraft", () => {
+    const prompt = draftPrompt({
+      input: input({
+        entryPoint: "human-revision",
+        humanFeedback: "Keep the storage boundary but name the recovery owner.",
+      }),
+    });
+
+    expect(prompt).toContain("This is a redraft after a human checkpoint revision");
+    expect(prompt).toContain("Human checkpoint feedback");
+    expect(prompt).toContain("Keep the storage boundary but name the recovery owner.");
+    expect(prompt).toContain("not an acceptance of the previous proposal");
+  });
+
+  it("states the revision routing contract that every draft entry point must satisfy", () => {
+    const prompt = draftPrompt({ input: input() });
+
+    expect(prompt).toContain(
+      "needsUserInput to true only when a blocking question genuinely requires new user product input",
+    );
+    expect(prompt).toContain("blockingQuestionIds must be non-empty");
+    expect(prompt).toContain(
+      "Set needsUserInput to false when revision can continue without user input",
+    );
+    expect(prompt).toContain("blockingQuestionIds must be empty");
+    expect(prompt).toContain("The router never infers this edge from prose");
+    expect(prompt).toContain(
+      "Do not use needsUserInput to request an ordinary internal architecture choice",
+    );
+  });
+
+  it("requires resolution text instead of silently flipping a blocking flag", () => {
+    const prompt = draftPrompt({ input: input() });
+
+    expect(prompt).toContain("When a previously blocking question becomes non-blocking");
+    expect(prompt).toContain(
+      "provide a resolution that states the answer and why it is no longer blocking",
+    );
+    expect(prompt).toContain("Do not silently flip the flag");
+    expect(prompt).toContain("A resolved blocking question must not be reintroduced as blocking");
+  });
+
+  it("never asks the agent to mutate the target project", () => {
+    const prompt = draftPrompt({ input: input() });
+
+    expect(prompt).toContain("Do not edit, create, delete, or move files in the target project");
+    expect(prompt).toContain("Do not write canonical project documentation");
+    expect(prompt).toContain("This workflow writes only run artifacts");
+  });
+});

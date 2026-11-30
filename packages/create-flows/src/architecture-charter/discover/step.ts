@@ -8,10 +8,11 @@ import {
 } from "@trailstep/authoring";
 
 import type { DraftStepInput } from "../draft/step.js";
-import { emptyIdLedger } from "../shared/proposal.js";
+import { type ArchitectureIdLedger, emptyIdLedger, sortedUnique } from "../shared/proposal.js";
 import { renderDiscoveryReport, renderTranscript } from "../shared/render.js";
 import {
   type ArchitectureObservation,
+  type ArchitectureProposal,
   type ArchitectureReviewResult,
   type DiscoveryResult,
   type DraftOpenQuestion,
@@ -20,13 +21,9 @@ import {
 import {
   ARCHITECTURE_CHARTER_STATE_KEYS,
   incrementDiscoveryFollowUps,
-  loadIdLedger,
-  loadLatestProposal,
-  loadReviewCycles,
   recordDiscoveryEvidence,
   recordFollowUpReviewCycle,
   recordInitialReviewCycle,
-  recordResolvedFromDiscovery,
 } from "../shared/state.js";
 import { discoveryPrompt } from "./prompt.js";
 
@@ -40,6 +37,16 @@ export interface DiscoveryStepInput extends Record<string, unknown> {
   readonly latestReview?: ArchitectureReviewResult;
   readonly blockingQuestions: readonly DraftOpenQuestion[];
   readonly followUpNumber: number;
+  /**
+   * Deterministic redraft context threaded through the graph. These values are
+   * carried in step inputs rather than reloaded from run state so replaying a
+   * completed step judges it with the same context it originally saw.
+   */
+  readonly nextFollowUpNumber?: number;
+  readonly idLedger?: ArchitectureIdLedger;
+  readonly resolvedBlockingIds?: readonly string[];
+  readonly reviewCycle?: number;
+  readonly previousProposal?: ArchitectureProposal;
 }
 
 export interface DiscoveryStepOptions extends Record<string, unknown> {
@@ -100,10 +107,24 @@ export function createDiscoveryStep(
 
       if (options.followUp) {
         await recordFollowUpReviewCycle(input.followUpNumber);
-        await recordResolvedFromDiscovery(output);
       } else {
         await recordInitialReviewCycle();
       }
+
+      const resolvedFromDiscovery = options.followUp
+        ? input.blockingQuestions
+            .filter((question) => {
+              const current = output.openQuestions.find(
+                (candidate) => candidate.id === question.id,
+              );
+              return (
+                current !== undefined &&
+                !current.blocksAcceptance &&
+                Boolean(current.resolution?.trim())
+              );
+            })
+            .map((question) => question.id)
+        : [];
 
       return options.nextDraft({
         entryPoint: options.followUp ? "post-follow-up" : "initial",
@@ -114,10 +135,15 @@ export function createDiscoveryStep(
         observations: output.observations,
         blockingQuestions: input.blockingQuestions,
         latestReview: input.latestReview,
-        previousProposal: options.followUp ? await loadLatestProposal() : undefined,
-        idLedger: options.followUp ? await loadIdLedger() : emptyIdLedger(),
+        previousProposal: options.followUp ? input.previousProposal : undefined,
+        idLedger: options.followUp ? (input.idLedger ?? emptyIdLedger()) : emptyIdLedger(),
+        resolvedBlockingIds: sortedUnique([
+          ...(input.resolvedBlockingIds ?? []),
+          ...resolvedFromDiscovery,
+        ]),
+        nextFollowUpNumber: options.followUp ? (input.nextFollowUpNumber ?? 2) : 1,
         draftAttempt: 1,
-        reviewCycle: await loadReviewCycles(),
+        reviewCycle: options.followUp ? (input.reviewCycle ?? 1) + 1 : 1,
       });
     });
 }

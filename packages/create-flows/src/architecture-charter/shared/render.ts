@@ -9,9 +9,15 @@ import type {
 
 export type ArtifactStatus = "proposed" | "accepted";
 
+export interface AcceptanceProvenance extends Record<string, unknown> {
+  readonly checkpointId: string;
+  readonly notes?: string;
+}
+
 export interface RenderOptions extends Record<string, unknown> {
   readonly projectName?: string;
   readonly status?: ArtifactStatus;
+  readonly acceptance?: AcceptanceProvenance;
 }
 
 export interface RenderedDecision extends Record<string, unknown> {
@@ -61,6 +67,7 @@ export function renderCharter(proposal: ArchitectureProposal, options: RenderOpt
     `# ${singleLine(title)}`,
     "",
     statusNote(status),
+    ...acceptanceProvenance(options),
     "",
     "## Product purpose",
     "",
@@ -110,6 +117,7 @@ export function renderOpenQuestions(
     status === "accepted"
       ? "> Status: accepted as an artifact. Open questions remain unresolved unless separately answered."
       : "> Status: proposed. A blocking question must be resolved before acceptance.",
+    ...acceptanceProvenance(options),
     "",
     "## Questions and assumptions",
     "",
@@ -127,6 +135,7 @@ export function renderDecision(
     `# ${decision.id}: ${singleLine(decision.title)}`,
     "",
     `> Status: ${status} decision record`,
+    ...acceptanceProvenance(options),
     "",
     `- Origin: ${decision.origin}`,
     "",
@@ -287,6 +296,20 @@ function statusNote(status: ArtifactStatus): string {
   return status === "accepted"
     ? "> Status: accepted as the working architecture. Acceptance does not claim the human originated every decision, and open questions remain unresolved unless separately answered."
     : "> Status: proposed. This is a recommendation awaiting independent review and human acceptance.";
+}
+
+function acceptanceProvenance(options: RenderOptions): readonly string[] {
+  if (options.status !== "accepted" || options.acceptance === undefined) {
+    return [];
+  }
+
+  return [
+    "",
+    `> Acceptance: accepted at human checkpoint ${singleLine(options.acceptance.checkpointId)}.`,
+    ...(options.acceptance.notes?.trim()
+      ? [`> Acceptance notes (provenance only): ${singleLine(options.acceptance.notes)}`]
+      : []),
+  ];
 }
 
 function listOrFallback(items: readonly string[], fallback: string): string {

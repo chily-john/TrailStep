@@ -9,6 +9,29 @@ export function draftPrompt({ input }: { readonly input: DraftStepInput }): stri
       "You are the architect drafting a compact, evidence-linked architecture charter proposal. Use structured data as the source of truth. The Markdown artifacts are rendered deterministically from your structured output, so do not rely on prose to carry decisions.",
     ),
     section("Entry point", entryPointGuidance(input.entryPoint)),
+    input.routingCorrection
+      ? promptSections(
+          section(
+            "Routing correction required",
+            list([
+              "Your previous revision result was schema-valid but violated the structured revision-routing invariants. This is one bounded correction re-prompt; it does not consume a draft attempt and does not launch a discovery follow-up.",
+              `Invalid blocking question ids: ${
+                input.routingCorrection.invalidBlockingQuestionIds.join(", ") || "none"
+              }`,
+              `Current unresolved blocking ids: ${
+                input.routingCorrection.unresolvedBlockingIds.join(", ") || "none"
+              }`,
+              "Return the complete corrected ArchitectureRevisionResult. Do not rewrite unaffected content or ids merely to satisfy this correction, and do not parse this instruction as permission to ask a new product question.",
+              "If needsUserInput is true, every blockingQuestionIds entry must exist in the proposal, be blocking, and be unresolved. If needsUserInput is false, blockingQuestionIds must be empty and the proposal must contain no unresolved blocking question. A second violation fails the run with architecture_charter_revision_routing_invalid.",
+            ]),
+          ),
+          section("Diagnostics", list(input.routingCorrection.diagnostics)),
+          section(
+            "Your previous invalid revision result",
+            JSON.stringify(input.routingCorrection.invalidRevision, null, 2),
+          ),
+        )
+      : undefined,
     section(
       "Run context",
       list([

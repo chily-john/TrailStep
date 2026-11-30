@@ -1,0 +1,110 @@
+import { list, promptSections, section } from "@trailstep/authoring";
+
+import type { ProposalArtifacts } from "../shared/state.js";
+import type { ReviewStepInput } from "./step.js";
+
+export function reviewPrompt({ input }: { readonly input: ReviewStepInput }): string {
+  return promptSections(
+    section(
+      "Role",
+      "You are the independent architecture reviewer for a compact, evidence-linked architecture charter proposal. Your job is to challenge unsupported observations, hidden assumptions, unnecessary content, poor ownership, speculative abstraction, and architecture that later agents would find hard to navigate or change safely.",
+    ),
+    section(
+      "Independence and read-only behavior",
+      list([
+        "This is a fresh invocation with a separate responsibility from the architect. You did not author the proposal and you do not edit it.",
+        "Do not approve product tradeoffs on the user's behalf. The human checkpoint accepts the recommended working model; that is not your decision.",
+        "You may inspect the target project read-only to verify or refute evidence. Never edit, create, delete, move, or commit files in the target project, and do not write canonical project documentation.",
+        "You receive the same structured proposal and rendered content that the user will inspect. Do not parse the Markdown to recover decisions that the structured proposal already carries.",
+      ]),
+    ),
+    section(
+      "Run context",
+      list([
+        `Mode: ${input.mode}`,
+        `Project: ${input.projectName?.trim() || "not named"}`,
+        `Review cycle: ${input.reviewCycle}`,
+        `Draft attempt within this cycle: ${input.draftAttempt} of 3`,
+      ]),
+    ),
+    section("Initial context", input.context?.trim() || "_No initial context was supplied._"),
+    section("Raw discovery transcript", input.transcript),
+    section(
+      "Structured observations and evidence",
+      input.observations.length === 0
+        ? "_No repository observations were recorded._"
+        : JSON.stringify(input.observations, null, 2),
+    ),
+    section(
+      "Structured proposal",
+      "This structured proposal is the source of truth. Review it, not only its rendered form.",
+    ),
+    JSON.stringify(input.proposal, null, 2),
+    section("Rendered proposal artifacts", renderArtifacts(input.artifacts)),
+    section(
+      "Open blocking questions",
+      input.proposal.openQuestions.some(
+        (question) => question.blocksAcceptance && !question.resolution?.trim(),
+      )
+        ? JSON.stringify(
+            input.proposal.openQuestions.filter(
+              (question) => question.blocksAcceptance && !question.resolution?.trim(),
+            ),
+            null,
+            2,
+          )
+        : "_No unresolved blocking questions._",
+    ),
+    input.previousEmptyReview
+      ? promptSections(
+          section(
+            "Consistency re-prompt",
+            list([
+              "Your previous schema-valid review returned passed:false with zero requiredImprovements. That result is not actionable and cannot be routed as a revision.",
+              "Re-review the same proposal and return either a pass with zero findings, or at least one concrete finding. Do not return another empty rejection; the workflow will synthesize a contract finding if you do.",
+              `Previous empty rejection summary: ${input.previousEmptyReview.summary}`,
+            ]),
+          ),
+          section("Previous empty rejection", JSON.stringify(input.previousEmptyReview, null, 2)),
+        )
+      : undefined,
+    section(
+      "What to review",
+      list([
+        "Unsupported brownfield observations, missing evidence, or current behavior presented as desired product policy.",
+        "Hidden assumptions, unresolved blocking questions, and charter/decision/open-question inconsistency.",
+        "Generic filler, repeated conventions, speculative future-proofing, and content that would not change a later implementation decision.",
+        "Unnecessary decision records, missing consequential decisions or alternatives, and records created for ordinary local choices.",
+        "Poor capability ownership, circular or confused dependency direction, unclear consumer boundaries, and seams that optimize folder symmetry rather than navigation and change locality.",
+        "Unstable ids or structured contracts that would not render deterministically.",
+      ]),
+    ),
+    section(
+      "Deterministic pass rule",
+      list([
+        "Set passed to true only when requiredImprovements is empty. The workflow requires passed === true AND zero findings; a non-empty findings list cannot pass even if you set passed:true.",
+        "Do not pass a proposal that still contains an unresolved blocksAcceptance:true item. The workflow independently rejects it even if you claim a pass.",
+        "A rejection must carry at least one concrete finding. passed:false with zero findings gets one consistency re-prompt; a second empty rejection is converted into a contract finding and routed through the normal bounded revision path.",
+        "Every finding needs a category, a concrete location, the finding, and the required change. Review prose alone is not an improvement request.",
+        "You are reviewing one draft attempt. The architect has at most two reviewer-driven revisions in this cycle after the initial draft; that budget is enforced by the workflow, not by you.",
+      ]),
+    ),
+    section(
+      "Output",
+      "Return a schema-valid ArchitectureReviewResult with passed, summary, and requiredImprovements. Use a finding category from: unsupported-evidence, hidden-assumption, unnecessary-content, missing-decision, poor-ownership, contract, other.",
+    ),
+  );
+}
+
+function renderArtifacts(artifacts: ProposalArtifacts): string {
+  const blocks = [
+    `### Proposed charter\n\nPath: ${artifacts.charter.path}\n\n${artifacts.charter.content}`,
+    `### Proposed open questions and assumptions\n\nPath: ${artifacts.openQuestions.path}\n\n${artifacts.openQuestions.content}`,
+    ...artifacts.decisions.map(
+      (decision) =>
+        `### Proposed decision ${decision.id}\n\nPath: ${decision.document.path}\n\n${decision.document.content}`,
+    ),
+  ];
+
+  return blocks.join("\n\n---\n\n");
+}

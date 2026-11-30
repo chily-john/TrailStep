@@ -247,4 +247,36 @@ describe("deterministic architecture charter rendering", () => {
     expect(report).toContain("- Terminal route: aborted");
     expect(report).toContain("- Abort reason: The user stopped the conversation.");
   });
+
+  it("adds acceptance provenance to every accepted artifact without changing proposal text", () => {
+    const options = {
+      status: "accepted" as const,
+      acceptance: {
+        checkpointId: "architecture-checkpoint-2",
+        notes: "Approved for the task log v1.",
+      },
+    };
+
+    const charter = renderCharter(baseProposal(), options);
+    const questions = renderOpenQuestions(baseProposal(), options);
+    const decision = renderDecision(baseDecision(), options);
+
+    expect(charter).toContain(
+      "> Acceptance: accepted at human checkpoint architecture-checkpoint-2.",
+    );
+    expect(charter).toContain(
+      "> Acceptance notes (provenance only): Approved for the task log v1.",
+    );
+    expect(questions).toContain(
+      "> Acceptance: accepted at human checkpoint architecture-checkpoint-2.",
+    );
+    expect(decision).toContain(
+      "> Acceptance: accepted at human checkpoint architecture-checkpoint-2.",
+    );
+
+    expect(
+      renderCharter(baseProposal(), { status: "proposed", ...options.acceptance }),
+    ).not.toContain("> Acceptance:");
+    expect(renderCharter(baseProposal(), { status: "accepted" })).not.toContain("> Acceptance:");
+  });
 });

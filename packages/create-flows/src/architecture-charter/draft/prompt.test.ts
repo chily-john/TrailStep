@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { baseRevisionResult } from "../shared/fixtures.js";
 import { draftPrompt } from "./prompt.js";
 import type { DraftStepInput } from "./step.js";
 
@@ -18,6 +19,8 @@ function input(overrides: Partial<DraftStepInput> = {}): DraftStepInput {
       usedQuestionIds: [],
       retiredQuestionIds: [],
     },
+    resolvedBlockingIds: [],
+    nextFollowUpNumber: 1,
     draftAttempt: 1,
     reviewCycle: 1,
     ...overrides,
@@ -186,5 +189,28 @@ describe("architecture draft prompt", () => {
     expect(prompt).toContain("Do not edit, create, delete, or move files in the target project");
     expect(prompt).toContain("Do not write canonical project documentation");
     expect(prompt).toContain("This workflow writes only run artifacts");
+  });
+
+  it("echoes the exact invalid ids and unresolved set in the one bounded routing correction", () => {
+    const invalidRevision = baseRevisionResult();
+    const prompt = draftPrompt({
+      input: input({
+        routingCorrection: {
+          invalidBlockingQuestionIds: ["ARCH-Q-999"],
+          unresolvedBlockingIds: ["ARCH-Q-001"],
+          diagnostics: ["blockingQuestionIds references unknown question id ARCH-Q-999"],
+          invalidRevision,
+        },
+      }),
+    });
+
+    expect(prompt).toContain("Routing correction required");
+    expect(prompt).toContain("does not consume a draft attempt");
+    expect(prompt).toContain("does not launch a discovery follow-up");
+    expect(prompt).toContain("Invalid blocking question ids: ARCH-Q-999");
+    expect(prompt).toContain("Current unresolved blocking ids: ARCH-Q-001");
+    expect(prompt).toContain("blockingQuestionIds references unknown question id ARCH-Q-999");
+    expect(prompt).toContain(JSON.stringify(invalidRevision, null, 2));
+    expect(prompt).toContain("A second violation fails the run");
   });
 });

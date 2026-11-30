@@ -1,0 +1,72 @@
+import { unresolvedBlockingQuestions } from "../shared/proposal.js";
+import type {
+  ArchitectureProposal,
+  ArchitectureReviewFinding,
+  ArchitectureReviewResult,
+} from "../shared/schemas.js";
+
+export const MAX_DRAFTS_PER_REVIEW_CYCLE = 3;
+
+export function synthesizeEmptyRejectionFinding(): ArchitectureReviewFinding {
+  return {
+    category: "contract",
+    location: "requiredImprovements",
+    finding:
+      "The reviewer returned a schema-valid rejection with no required improvement twice; an empty rejection is not actionable and cannot be routed as a revision.",
+    requiredChange:
+      "Return concrete, actionable findings with category, location, finding, and requiredChange, or pass the proposal with zero findings.",
+  };
+}
+
+export interface NormalizedReview extends Record<string, unknown> {
+  readonly review: ArchitectureReviewResult;
+  readonly passed: boolean;
+  readonly inconsistency: boolean;
+}
+
+/**
+ * Applies the deterministic pass rule: `passed === true` and
+ * `requiredImprovements.length === 0`, plus an independent rejection when the
+ * proposal still contains unresolved `blocksAcceptance: true` items. A
+ * reviewer-disclosed inconsistency is carried into the review summary so the
+ * next revision sees why the result was routed as rejected.
+ */
+export function normalizeReviewResult(
+  review: ArchitectureReviewResult,
+  proposal: ArchitectureProposal,
+): NormalizedReview {
+  const findings: ArchitectureReviewFinding[] = [...review.requiredImprovements];
+  const blockingQuestions = unresolvedBlockingQuestions(proposal);
+  let summary = review.summary;
+  let passed = review.passed;
+  let inconsistency = false;
+
+  if (review.passed && findings.length > 0) {
+    inconsistency = true;
+    passed = false;
+    summary = `${summary}\n\nWorkflow consistency note: the reviewer claimed passed:true while reporting ${findings.length} required improvement(s). A non-empty findings list cannot pass, so this review is routed as rejected.`;
+  }
+
+  if (blockingQuestions.length > 0) {
+    const blockingIds = blockingQuestions.map((question) => question.id);
+    passed = false;
+    summary = `${summary}\n\nWorkflow blocking-question note: the proposal still contains unresolved blocking question(s) ${blockingIds.join(", ")}. The workflow independently rejects any proposal with an unresolved blocksAcceptance:true item even when the reviewer claims a pass.`;
+    findings.push({
+      category: "contract",
+      location: "openQuestions",
+      finding: `The proposal still contains unresolved blocking questions: ${blockingIds.join(", ")}.`,
+      requiredChange:
+        "Resolve every blocking question through product discovery, evidence, or a recorded resolution before review can pass.",
+    });
+  }
+
+  return {
+    review: {
+      passed: passed && findings.length === 0,
+      summary,
+      requiredImprovements: findings,
+    },
+    passed: passed && findings.length === 0,
+    inconsistency,
+  };
+}

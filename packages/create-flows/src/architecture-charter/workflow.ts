@@ -1,7 +1,11 @@
 import { type ContinuationResult, defineWorkflow } from "@trailstep/authoring";
 
+import { type AcceptedArtifactsInput, acceptedArtifactsStep } from "./approval/accepted-step.js";
+import { type CheckpointStepInput, createCheckpointStep } from "./approval/step.js";
 import { createDiscoveryStep, type DiscoveryStepInput } from "./discover/step.js";
 import { createDraftStep, type DraftStepInput } from "./draft/step.js";
+import { createRenderProposalStep, type RenderProposalInput } from "./render/step.js";
+import { createReviewStep, type ReviewStepInput } from "./review/step.js";
 import {
   type ArchitectureCharterInput,
   type ArchitectureCharterOutput,
@@ -30,11 +34,44 @@ function draftEntry(input: DraftStepInput): ContinuationResult {
   return draftStep(input);
 }
 
+function renderEntry(input: RenderProposalInput): ContinuationResult {
+  return renderProposalStep(input);
+}
+
+function reviewEntry(input: ReviewStepInput): ContinuationResult {
+  return reviewStep(input);
+}
+
+function checkpointEntry(input: CheckpointStepInput): ContinuationResult {
+  return checkpointStep(input);
+}
+
+function acceptedEntry(input: AcceptedArtifactsInput): ContinuationResult {
+  return acceptedArtifactsStep(input);
+}
+
 function followUpEntry(input: DiscoveryStepInput): ContinuationResult {
   return followUpDiscoveryStep(input);
 }
 
-const draftStep = createDraftStep({ nextFollowUp: followUpEntry });
+const draftStep = createDraftStep({
+  nextDraft: draftEntry,
+  nextRender: renderEntry,
+});
+const renderProposalStep = createRenderProposalStep({
+  nextFollowUp: followUpEntry,
+  nextReview: reviewEntry,
+});
+const reviewStep = createReviewStep({
+  nextReview: reviewEntry,
+  nextDraft: draftEntry,
+  nextCheckpoint: checkpointEntry,
+});
+const checkpointStep = createCheckpointStep({
+  nextDraft: draftEntry,
+  nextCheckpoint: checkpointEntry,
+  nextAccepted: acceptedEntry,
+});
 const followUpDiscoveryStep = createDiscoveryStep({
   id: "discover-follow-up",
   followUp: true,
@@ -52,7 +89,7 @@ export const architectureCharter = defineWorkflow<
 >({
   id: "architecture-charter",
   description:
-    "Elicits product direction through interactive architecture discovery, derives internal seams, and drafts a compact, evidence-linked architecture charter proposal. Brownfield observations carry source evidence; greenfield discovery treats user direction as authoritative. Blocking product questions are batched into at most two interactive follow-ups. This workflow writes only durable run artifacts and never mutates the target project.",
+    "Elicits product direction through interactive architecture discovery, derives internal seams, and drafts a compact, evidence-linked architecture charter proposal. Every proposal is rendered before an independent reviewer decides whether it passes, can be revised within a three-draft budget, or needs batched product input. A single consolidated human checkpoint accepts, revises, or aborts the recommended working model, and acceptance renders a separate accepted artifact set. This workflow writes only durable run artifacts and never mutates the target project.",
   inputShape: architectureCharterInput,
   outputShape: architectureCharterOutput,
   agents: architectureCharterAgents,

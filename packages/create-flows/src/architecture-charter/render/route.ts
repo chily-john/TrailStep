@@ -1,44 +1,42 @@
 import { type ContinuationResult, fail } from "@trailstep/authoring";
 
 import type { DiscoveryStepInput } from "../discover/step.js";
+import type { DraftStepInput } from "../draft/step.js";
 import { unresolvedBlockingQuestions } from "../shared/proposal.js";
 import type { ArchitectureRevisionResult } from "../shared/schemas.js";
-import {
-  loadDiscoveryFollowUps,
-  loadLatestDiscovery,
-  setPendingFollowUpBlockingIds,
-} from "../shared/state.js";
-import type { DraftStepInput } from "./step.js";
+import { loadLatestDiscovery } from "../shared/state.js";
 
 export const MAX_DISCOVERY_FOLLOW_UPS = 2;
 
-export interface DraftRouteInput extends Record<string, unknown> {
+export interface RenderRouteInput extends Record<string, unknown> {
   readonly revision: ArchitectureRevisionResult;
   readonly draftInput: DraftStepInput;
   readonly nextFollowUp: (input: DiscoveryStepInput) => ContinuationResult;
 }
 
-export async function routeAfterDraft(input: DraftRouteInput): Promise<ContinuationResult> {
+/**
+ * Routes a rendered proposal whose revision result requested user input. The
+ * structured `blockingQuestionIds` edge was already validated before
+ * rendering; this function enforces the run-level follow-up budget and batches
+ * every unresolved blocking question into one interactive invocation.
+ */
+export async function routeAfterRender(input: RenderRouteInput): Promise<ContinuationResult> {
   if (!input.revision.needsUserInput) {
     return fail({
-      code: "architecture_charter_review_pending",
+      code: "architecture_charter_revision_routing_invalid",
       message:
-        "The proposal is ready for independent review. The review loop is implemented in Story 3 and is intentionally outside this implementation slice.",
-      details: {
-        blockingQuestionIds: [],
-        reviewCycle: input.draftInput.reviewCycle,
-        draftAttempt: input.draftInput.draftAttempt,
-      },
+        "Cannot launch a discovery follow-up because the revision result did not request user input.",
+      details: { blockingQuestionIds: input.revision.blockingQuestionIds },
     });
   }
 
-  const followUps = await loadDiscoveryFollowUps();
-  if (followUps >= MAX_DISCOVERY_FOLLOW_UPS) {
+  const followUpNumber = input.draftInput.nextFollowUpNumber;
+  if (followUpNumber > MAX_DISCOVERY_FOLLOW_UPS) {
     return fail({
       code: "architecture_charter_discovery_followups_exhausted",
-      message: `Discovery follow-up budget exhausted after ${followUps} launches; the limit is ${MAX_DISCOVERY_FOLLOW_UPS}.`,
+      message: `Discovery follow-up budget exhausted after ${MAX_DISCOVERY_FOLLOW_UPS} launches; the limit is ${MAX_DISCOVERY_FOLLOW_UPS}.`,
       details: {
-        discoveryFollowUps: followUps,
+        discoveryFollowUps: MAX_DISCOVERY_FOLLOW_UPS,
         maxDiscoveryFollowUps: MAX_DISCOVERY_FOLLOW_UPS,
         blockingQuestionIds: input.revision.blockingQuestionIds,
       },
@@ -68,8 +66,6 @@ export async function routeAfterDraft(input: DraftRouteInput): Promise<Continuat
     });
   }
 
-  await setPendingFollowUpBlockingIds(blockingQuestions.map((question) => question.id));
-
   return input.nextFollowUp({
     mode: input.draftInput.mode,
     projectName: input.draftInput.projectName,
@@ -79,6 +75,11 @@ export async function routeAfterDraft(input: DraftRouteInput): Promise<Continuat
     priorOpenQuestions: discovery.openQuestions,
     latestReview: input.draftInput.latestReview,
     blockingQuestions,
-    followUpNumber: followUps + 1,
+    followUpNumber,
+    nextFollowUpNumber: followUpNumber + 1,
+    idLedger: input.draftInput.idLedger,
+    resolvedBlockingIds: input.draftInput.resolvedBlockingIds,
+    reviewCycle: input.draftInput.reviewCycle,
+    previousProposal: input.revision.proposal,
   });
 }

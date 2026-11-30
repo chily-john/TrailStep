@@ -1,8 +1,8 @@
 import { type Document, state } from "@trailstep/authoring";
 
-import { type ArchitectureIdLedger, emptyIdLedger, sortedUnique } from "./proposal.js";
+import type { ArchitectureIdLedger } from "./proposal.js";
 import type {
-  ArchitectureProposal,
+  ArchitectureReviewResult,
   ArchitectureRevisionResult,
   DiscoveryResult,
 } from "./schemas.js";
@@ -17,6 +17,8 @@ export const ARCHITECTURE_CHARTER_STATE_KEYS = {
   initialReviewCycleRecorded: "architectureCharter.initialReviewCycleRecorded",
   followUpReviewCycles: "architectureCharter.followUpReviewCycles",
   humanRevisions: "architectureCharter.humanRevisions",
+  humanRevisionWaitIds: "architectureCharter.humanRevisionWaitIds",
+  checkpointCount: "architectureCharter.checkpointCount",
   latestDiscovery: "architectureCharter.latestDiscovery",
   latestTranscript: "architectureCharter.latestTranscript",
   latestDiscoveryReport: "architectureCharter.latestDiscoveryReport",
@@ -25,8 +27,6 @@ export const ARCHITECTURE_CHARTER_STATE_KEYS = {
   latestProposalArtifacts: "architectureCharter.latestProposalArtifacts",
   latestReview: "architectureCharter.latestReview",
   blockingQuestions: "architectureCharter.blockingQuestions",
-  pendingFollowUpBlockingIds: "architectureCharter.pendingFollowUpBlockingIds",
-  resolvedBlockingIds: "architectureCharter.resolvedBlockingIds",
   idLedger: "architectureCharter.idLedger",
   draftAttempt: "architectureCharter.draftAttempt",
   reviewCycle: "architectureCharter.reviewCycle",
@@ -61,6 +61,17 @@ export async function recordDiscoveryEvidence(evidence: DiscoveryEvidence): Prom
 
 export async function loadLatestDiscovery(): Promise<DiscoveryResult | undefined> {
   return await state.get<DiscoveryResult>(ARCHITECTURE_CHARTER_STATE_KEYS.latestDiscovery);
+}
+
+export async function loadLatestDiscoveryArtifacts(): Promise<
+  DiscoveryEvidenceArtifacts | undefined
+> {
+  const report = await state.get<Document>(ARCHITECTURE_CHARTER_STATE_KEYS.latestDiscoveryReport);
+  const transcript = await state.get<Document>(ARCHITECTURE_CHARTER_STATE_KEYS.latestTranscript);
+  if (!report || !transcript) {
+    return undefined;
+  }
+  return { report, transcript };
 }
 
 export async function recordInitialReviewCycle(): Promise<number> {
@@ -123,6 +134,43 @@ export async function recordFollowUpReviewCycle(followUpNumber: number): Promise
   return next;
 }
 
+export interface HumanRevisionCounters extends Record<string, unknown> {
+  readonly humanRevisions: number;
+  readonly reviewCycles: number;
+}
+
+/**
+ * Counts a valid human `revise` answer with non-empty notes. The wait id ledger
+ * keeps the increment idempotent across same-step crash replay. A human
+ * revision starts a fresh review cycle, so both counters advance together.
+ */
+export async function recordHumanRevision(waitId: string): Promise<HumanRevisionCounters> {
+  const waitIds =
+    (await state.getPersisted<readonly string[]>(
+      ARCHITECTURE_CHARTER_STATE_KEYS.humanRevisionWaitIds,
+    )) ?? [];
+  const humanRevisions =
+    (await state.get<number>(ARCHITECTURE_CHARTER_STATE_KEYS.humanRevisions)) ?? 0;
+  const reviewCycles = (await state.get<number>(ARCHITECTURE_CHARTER_STATE_KEYS.reviewCycles)) ?? 0;
+  if (waitIds.includes(waitId)) {
+    return { humanRevisions, reviewCycles };
+  }
+
+  const nextHumanRevisions = humanRevisions + 1;
+  const nextReviewCycles = reviewCycles + 1;
+  await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.humanRevisions, nextHumanRevisions);
+  await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.reviewCycles, nextReviewCycles);
+  await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.humanRevisionWaitIds, [...waitIds, waitId]);
+  return { humanRevisions: nextHumanRevisions, reviewCycles: nextReviewCycles };
+}
+
+export async function nextCheckpointWaitId(): Promise<string> {
+  const previous = (await state.get<number>(ARCHITECTURE_CHARTER_STATE_KEYS.checkpointCount)) ?? 0;
+  const next = previous + 1;
+  await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.checkpointCount, next);
+  return next === 1 ? "architecture-checkpoint" : `architecture-checkpoint-${next}`;
+}
+
 export async function loadDiscoveryFollowUps(): Promise<number> {
   return (await state.get<number>(ARCHITECTURE_CHARTER_STATE_KEYS.discoveryFollowUps)) ?? 0;
 }
@@ -131,58 +179,20 @@ export async function loadReviewCycles(): Promise<number> {
   return (await state.get<number>(ARCHITECTURE_CHARTER_STATE_KEYS.reviewCycles)) ?? 0;
 }
 
-export async function loadResolvedBlockingIds(): Promise<readonly string[]> {
-  return (
-    (await state.get<readonly string[]>(ARCHITECTURE_CHARTER_STATE_KEYS.resolvedBlockingIds)) ?? []
-  );
+export async function loadHumanRevisions(): Promise<number> {
+  return (await state.get<number>(ARCHITECTURE_CHARTER_STATE_KEYS.humanRevisions)) ?? 0;
 }
 
-export async function addResolvedBlockingIds(ids: readonly string[]): Promise<readonly string[]> {
-  const existing = await loadResolvedBlockingIds();
-  const next = sortedUnique([...existing, ...ids]);
-  await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.resolvedBlockingIds, next);
-  return next;
-}
-
-export async function loadPendingFollowUpBlockingIds(): Promise<readonly string[]> {
-  return (
-    (await state.get<readonly string[]>(
-      ARCHITECTURE_CHARTER_STATE_KEYS.pendingFollowUpBlockingIds,
-    )) ?? []
-  );
-}
-
-export async function setPendingFollowUpBlockingIds(ids: readonly string[]): Promise<void> {
-  await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.pendingFollowUpBlockingIds, ids);
-}
-
-export async function clearPendingFollowUpBlockingIds(): Promise<void> {
-  await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.pendingFollowUpBlockingIds, []);
-}
-
-export async function loadIdLedger(): Promise<ArchitectureIdLedger> {
-  return (
-    (await state.get<ArchitectureIdLedger>(ARCHITECTURE_CHARTER_STATE_KEYS.idLedger)) ??
-    emptyIdLedger()
-  );
-}
-
-export async function loadLatestProposal(): Promise<ArchitectureProposal | undefined> {
-  return await state.get<ArchitectureProposal>(ARCHITECTURE_CHARTER_STATE_KEYS.latestProposal);
-}
-
-export interface PersistDraftResultInput extends Record<string, unknown> {
+export interface PersistDraftRevisionInput extends Record<string, unknown> {
   readonly revision: ArchitectureRevisionResult;
   readonly ledger: ArchitectureIdLedger;
-  readonly artifacts: ProposalArtifacts;
   readonly draftAttempt: number;
   readonly reviewCycle: number;
 }
 
-export async function persistDraftResult(input: PersistDraftResultInput): Promise<void> {
+export async function persistDraftRevision(input: PersistDraftRevisionInput): Promise<void> {
   await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.latestProposal, input.revision.proposal);
   await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.latestRevisionResult, input.revision);
-  await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.latestProposalArtifacts, input.artifacts);
   await state.set(
     ARCHITECTURE_CHARTER_STATE_KEYS.blockingQuestions,
     input.revision.proposal.openQuestions.filter(
@@ -194,39 +204,10 @@ export async function persistDraftResult(input: PersistDraftResultInput): Promis
   await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.reviewCycle, input.reviewCycle);
 }
 
-/**
- * A question that triggered the last follow-up and is now absent or
- * non-blocking is resolved. Recording it here prevents a later revision from
- * reintroducing it as blocking to manufacture another review reset.
- */
-export async function recordResolvedFromProposal(
-  proposal: ArchitectureProposal,
-): Promise<readonly string[]> {
-  const pending = await loadPendingFollowUpBlockingIds();
-  const resolved = pending.filter((id) => {
-    const question = proposal.openQuestions.find((candidate) => candidate.id === id);
-    return (
-      question === undefined || (!question.blocksAcceptance && Boolean(question.resolution?.trim()))
-    );
-  });
-  if (resolved.length === 0) {
-    return await loadResolvedBlockingIds();
-  }
-  return await addResolvedBlockingIds(resolved);
+export async function persistProposalArtifacts(artifacts: ProposalArtifacts): Promise<void> {
+  await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.latestProposalArtifacts, artifacts);
 }
 
-export async function recordResolvedFromDiscovery(
-  discovery: DiscoveryResult,
-): Promise<readonly string[]> {
-  const pending = await loadPendingFollowUpBlockingIds();
-  const resolved = pending.filter((id) => {
-    const question = discovery.openQuestions.find((candidate) => candidate.id === id);
-    return (
-      question !== undefined && !question.blocksAcceptance && Boolean(question.resolution?.trim())
-    );
-  });
-  if (resolved.length === 0) {
-    return await loadResolvedBlockingIds();
-  }
-  return await addResolvedBlockingIds(resolved);
+export async function persistReviewResult(review: ArchitectureReviewResult): Promise<void> {
+  await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.latestReview, review);
 }

@@ -1,18 +1,12 @@
-import {
-  type ContinuationResult,
-  document,
-  fail,
-  type StepFactory,
-  step,
-} from "@trailstep/authoring";
+import { type ContinuationResult, fail, type StepFactory, step } from "@trailstep/authoring";
 
-import type { DiscoveryStepInput } from "../discover/step.js";
+import type { RenderProposalInput } from "../render/step.js";
 import {
   type ArchitectureIdLedger,
   advanceIdLedger,
+  sortedUnique,
   validateRevisionRouting,
 } from "../shared/proposal.js";
-import { renderProposal } from "../shared/render.js";
 import {
   type ArchitectureObservation,
   type ArchitectureProposal,
@@ -21,16 +15,17 @@ import {
   architectureRevisionResult,
   type DraftOpenQuestion,
 } from "../shared/schemas.js";
-import {
-  type DecisionArtifact,
-  loadResolvedBlockingIds,
-  persistDraftResult,
-  recordResolvedFromProposal,
-} from "../shared/state.js";
+import { persistDraftRevision } from "../shared/state.js";
 import { draftPrompt } from "./prompt.js";
-import { routeAfterDraft } from "./route.js";
 
 export type DraftEntryPoint = "initial" | "reviewer-revision" | "post-follow-up" | "human-revision";
+
+export interface RoutingCorrectionDetails extends Record<string, unknown> {
+  readonly invalidBlockingQuestionIds: readonly string[];
+  readonly unresolvedBlockingIds: readonly string[];
+  readonly diagnostics: readonly string[];
+  readonly invalidRevision: ArchitectureRevisionResult;
+}
 
 export interface DraftStepInput extends Record<string, unknown> {
   readonly entryPoint: DraftEntryPoint;
@@ -44,12 +39,21 @@ export interface DraftStepInput extends Record<string, unknown> {
   readonly humanFeedback?: string;
   readonly previousProposal?: ArchitectureProposal;
   readonly idLedger: ArchitectureIdLedger;
+  readonly resolvedBlockingIds: readonly string[];
+  readonly nextFollowUpNumber: number;
   readonly draftAttempt: number;
   readonly reviewCycle: number;
+  /**
+   * Present only on the single bounded correction re-prompt after a
+   * schema-valid revision result violated the routing invariants. A correction
+   * re-prompt keeps the same draft attempt and never launches a follow-up.
+   */
+  readonly routingCorrection?: RoutingCorrectionDetails;
 }
 
 export interface DraftStepOptions extends Record<string, unknown> {
-  readonly nextFollowUp: (input: DiscoveryStepInput) => ContinuationResult;
+  readonly nextDraft: (input: DraftStepInput) => ContinuationResult;
+  readonly nextRender: (input: RenderProposalInput) => ContinuationResult;
 }
 
 export function createDraftStep(
@@ -62,24 +66,34 @@ export function createDraftStep(
       output: architectureRevisionResult,
     })
     .do(async (output, input): Promise<ContinuationResult> => {
-      const resolvedBlockingIds = await loadResolvedBlockingIds();
       const routing = validateRevisionRouting(output, {
         previouslyBlockingIds: input.blockingQuestions.map((question) => question.id),
-        resolvedBlockingIds,
+        resolvedBlockingIds: input.resolvedBlockingIds,
       });
 
       if (!routing.valid) {
-        // Story 3 replaces this deterministic failure with one bounded
-        // correction re-prompt that echoes these exact ids and the current
-        // unresolved blocking set.
-        return fail({
-          code: "architecture_charter_revision_routing_invalid",
-          message: "Draft revision result violates the blocking-question routing invariants.",
-          details: {
+        if (input.routingCorrection) {
+          return fail({
+            code: "architecture_charter_revision_routing_invalid",
+            message:
+              "Draft revision result still violates the blocking-question routing invariants after the one bounded correction re-prompt.",
+            details: {
+              invalidBlockingQuestionIds: routing.invalidBlockingQuestionIds,
+              unresolvedBlockingIds: routing.unresolvedBlockingIds,
+              diagnostics: routing.diagnostics,
+              entryPoint: input.entryPoint,
+              originalDiagnostics: input.routingCorrection.diagnostics,
+            },
+          });
+        }
+
+        return options.nextDraft({
+          ...input,
+          routingCorrection: {
             invalidBlockingQuestionIds: routing.invalidBlockingQuestionIds,
             unresolvedBlockingIds: routing.unresolvedBlockingIds,
             diagnostics: routing.diagnostics,
-            entryPoint: input.entryPoint,
+            invalidRevision: output,
           },
         });
       }
@@ -99,33 +113,34 @@ export function createDraftStep(
         });
       }
 
-      const rendered = renderProposal(output.proposal, {
-        projectName: input.projectName,
-        status: "proposed",
-      });
-      const charter = await document(rendered.charter);
-      const openQuestions = await document(rendered.openQuestions);
-      const decisions: DecisionArtifact[] = [];
-      for (const decision of rendered.decisions) {
-        decisions.push({
-          id: decision.id,
-          document: await document(decision.content),
-        });
-      }
+      const resolvedBlockingIds = sortedUnique([
+        ...input.resolvedBlockingIds,
+        ...input.blockingQuestions
+          .filter((question) => {
+            const current = output.proposal.openQuestions.find(
+              (candidate) => candidate.id === question.id,
+            );
+            return (
+              current === undefined ||
+              (!current.blocksAcceptance && Boolean(current.resolution?.trim()))
+            );
+          })
+          .map((question) => question.id),
+      ]);
 
-      await recordResolvedFromProposal(output.proposal);
-      await persistDraftResult({
+      await persistDraftRevision({
         revision: output,
         ledger: ledger.ledger,
-        artifacts: { charter, openQuestions, decisions },
         draftAttempt: input.draftAttempt,
         reviewCycle: input.reviewCycle,
       });
 
-      return routeAfterDraft({
+      return options.nextRender({
+        ...input,
+        routingCorrection: undefined,
         revision: output,
-        draftInput: input,
-        nextFollowUp: options.nextFollowUp,
+        idLedger: ledger.ledger,
+        resolvedBlockingIds,
       });
     });
 }

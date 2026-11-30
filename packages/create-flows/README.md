@@ -81,13 +81,19 @@ The checkpoint is a durable wait and the only approval gate. Watch the pending w
 - `trst_answer` persists `{"action":"accept"|"revise"|"abort","notes":"..."}`. `revise` requires non-empty notes; they return to drafting, then a fresh independent review, then another checkpoint. `accept` records optional notes as acceptance provenance only. `abort` fails the run with `architecture_charter_aborted` and preserves the proposal.
 - `trst_resume` continues the same run. Resuming at the checkpoint does not repeat completed discovery, drafting, or review work, and earlier proposal artifacts are never rewritten.
 
-Without MCP, answer by writing the answer file named in the wait message and running `trailstep continue <runName>`.
+Without MCP, write the answer JSON to the pending wait's `artifactPaths.answerFile` and run `trailstep continue <runName>`.
 
 #### Artifacts
 
 Every attempt keeps its own durable run artifacts under `.trailstep/runs/<runName>/steps/`: the proposed charter, proposed open questions, one document per proposed decision, the discovery report with observations and evidence, the raw transcript, and the review and checkpoint evidence. Acceptance writes a separate accepted artifact set; the accepted output reports those paths. Open questions in the accepted set remain unresolved unless separately answered.
 
 `architectureCharter` writes only those run artifacts. It never writes project source, project configuration, canonical project documentation, or Git state, and it does not commit, push, or open pull requests. Read-only target-project behavior is enforced by agent instructions and workflow design, not by an operating-system sandbox: it is a tested workflow guarantee, not hard filesystem isolation. Import or commit accepted artifacts yourself.
+
+#### Failure codes and known limitations
+
+Explicit failure codes include `architecture_charter_checkpoint_answer_invalid` (an object-shaped answer with an unknown action, unknown fields, or non-string notes, or no checkpoint answer found in replayed wait state), `architecture_charter_revision_notes_required` (a third empty `revise` at the same checkpoint), `architecture_charter_aborted` and `architecture_charter_discovery_aborted` (user aborts), `architecture_charter_review_exhausted`, `architecture_charter_discovery_followups_exhausted`, `architecture_charter_revision_routing_invalid` (deterministic budgets or routing invariants), and `architecture_charter_ids_unstable` (an additional contract-violation code: a revision reused a decision or open-question id retired by an earlier revision).
+
+Known core-layer limitation: `@trailstep/core` rejects a checkpoint answer whose JSON is not an object before the workflow's permissive wait schema runs (`packages/core/src/internal/execution/continuation/run-continuation/wait/phase.ts`). A non-object answer therefore fails with the runtime's generic `answer must be a plain object` error instead of `architecture_charter_checkpoint_answer_invalid`. Object-shaped invalid answers do reach the workflow and produce the contract code.
 
 ### `take-it-away`
 

@@ -1,0 +1,250 @@
+import { describe, expect, it } from "vitest";
+
+import { baseDecision, baseProposal } from "./fixtures.js";
+import {
+  renderCharter,
+  renderDecision,
+  renderDiscoveryReport,
+  renderOpenQuestions,
+  renderProposal,
+} from "./render.js";
+import type { ArchitectureProposal, DraftOpenQuestion } from "./schemas.js";
+
+function question(id: string, overrides: Partial<DraftOpenQuestion> = {}): DraftOpenQuestion {
+  return {
+    id,
+    kind: "question",
+    text: `Question ${id}?`,
+    consequence: `Consequence ${id}.`,
+    blocksAcceptance: false,
+    relatedDecisionIds: [],
+    ...overrides,
+  };
+}
+
+describe("deterministic architecture charter rendering", () => {
+  it("renders the proposed charter byte-identically for the same structured input", () => {
+    const proposal = baseProposal();
+    const first = renderCharter(proposal, { projectName: "Task Log" });
+    const second = renderCharter(proposal, { projectName: "Task Log" });
+
+    expect(first).toBe(second);
+    expect(first).toBe(
+      [
+        "# Task Log — Proposed Architecture Charter",
+        "",
+        "> Status: proposed. This is a recommendation awaiting independent review and human acceptance.",
+        "",
+        "## Product purpose",
+        "",
+        "Help a small team keep a durable, observable task log.",
+        "",
+        "## Important non-goals",
+        "",
+        "- Do not build a general-purpose project manager.",
+        "",
+        "## Critical product guarantees",
+        "",
+        "- A recorded task survives a process restart.",
+        "",
+        "## Named replaceable boundaries",
+        "",
+        "### task-store",
+        "",
+        "- Ownership: Owns durable task records and their read/write contract.",
+        "- Dependency and change implications: Consumers depend on the store's interface, not its storage engine.",
+        "- Related decisions: ARCH-001",
+        "",
+        "## Determinism and durability expectations",
+        "",
+        "- Writes are durable before acknowledgement.",
+        "",
+        "## Credible near-term axes of variation",
+        "",
+        "- Storage engine replacement behind the task-store boundary.",
+        "",
+        "## Related decision records",
+        "",
+        "- ARCH-001",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("renders an accepted charter with acceptance provenance language", () => {
+    const charter = renderCharter(baseProposal(), { status: "accepted" });
+
+    expect(charter).toContain("# Accepted Architecture Charter");
+    expect(charter).toContain(
+      "> Status: accepted as the working architecture. Acceptance does not claim the human originated every decision, and open questions remain unresolved unless separately answered.",
+    );
+  });
+
+  it("sorts decisions and questions by id while preserving declared order elsewhere", () => {
+    const proposal: ArchitectureProposal = {
+      ...baseProposal(),
+      decisions: [
+        { ...baseDecision(), id: "ARCH-003", title: "Third" },
+        { ...baseDecision(), id: "ARCH-001", title: "First" },
+        { ...baseDecision(), id: "ARCH-002", title: "Second" },
+      ],
+      openQuestions: [question("ARCH-Q-003"), question("ARCH-Q-001"), question("ARCH-Q-002")],
+    };
+
+    const rendered = renderProposal(proposal);
+    expect(rendered.decisions.map((decision) => decision.id)).toEqual([
+      "ARCH-001",
+      "ARCH-002",
+      "ARCH-003",
+    ]);
+
+    const questions = renderOpenQuestions(proposal);
+    const firstIndex = questions.indexOf("### ARCH-Q-001");
+    const secondIndex = questions.indexOf("### ARCH-Q-002");
+    const thirdIndex = questions.indexOf("### ARCH-Q-003");
+    expect(firstIndex).toBeGreaterThanOrEqual(0);
+    expect(firstIndex).toBeLessThan(secondIndex);
+    expect(secondIndex).toBeLessThan(thirdIndex);
+  });
+
+  it("always renders an open-questions artifact, including when there are none", () => {
+    const rendered = renderOpenQuestions(baseProposal());
+
+    expect(rendered).toContain("# Proposed Open Questions and Assumptions");
+    expect(rendered).toContain("_No open questions or assumptions were recorded._");
+  });
+
+  it("renders zero decision documents for an empty decision list", () => {
+    const rendered = renderProposal({ ...baseProposal(), decisions: [] });
+
+    expect(rendered.decisions).toEqual([]);
+  });
+
+  it("renders one decision document per decision with deterministic section order", () => {
+    const decision = baseDecision();
+
+    const rendered = renderDecision(decision);
+    expect(rendered).toBe(
+      [
+        "# ARCH-001: Keep durable state behind a task-store boundary",
+        "",
+        "> Status: proposed decision record",
+        "",
+        "- Origin: architect-derived",
+        "",
+        "## Decision",
+        "",
+        "Introduce a task-store boundary that owns persistence.",
+        "",
+        "## Rationale",
+        "",
+        "The product requires durable tasks without coupling consumers to storage.",
+        "",
+        "## Rejected alternatives",
+        "",
+        "### Write JSON files directly from the HTTP layer",
+        "",
+        "It spreads durability and recovery policy across handlers.",
+        "",
+        "## Implementation consequences",
+        "",
+        "- Handlers call the task-store interface.",
+        "",
+        "## Migration consequences",
+        "",
+        "_None recorded._",
+        "",
+        "## Evidence",
+        "",
+        "- README.md",
+        "",
+        "## Related guarantees",
+        "",
+        "- A recorded task survives a process restart.",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("renders discovery evidence with paths, locators, and observed-vs-desired separation", () => {
+    const report = renderDiscoveryReport({
+      mode: "brownfield",
+      projectName: "Task Log",
+      context: "Keep the current CLI usable.",
+      terminalRoute: "completed",
+      observations: [
+        {
+          claim: "The CLI writes tasks before printing success.",
+          evidence: [{ path: "src/cli.ts", locator: "runTask", note: "write call" }],
+          consequence: "The existing behavior is durable, not merely in-memory.",
+        },
+      ],
+      openQuestions: [question("ARCH-Q-001", { blocksAcceptance: true })],
+      followUpNumber: 0,
+    });
+
+    expect(report).toBe(
+      [
+        "# Discovery Report",
+        "",
+        "- Mode: brownfield",
+        "- Project: Task Log",
+        "- Discovery: initial discovery",
+        "- Terminal route: completed",
+        "",
+        "## Initial context",
+        "",
+        "Keep the current CLI usable.",
+        "",
+        "## Observations",
+        "",
+        "### Observation 1",
+        "",
+        "- Claim: The CLI writes tasks before printing success.",
+        "- Consequence: The existing behavior is durable, not merely in-memory.",
+        "- Evidence:",
+        "  - `src/cli.ts` (runTask) — write call",
+        "",
+        "## Open questions and assumptions captured during discovery",
+        "",
+        "> The proposal's open-questions artifact is authoritative after drafting.",
+        "",
+        "### ARCH-Q-001 — Question ARCH-Q-001?",
+        "",
+        "- Kind: question",
+        "- Blocking: yes",
+        "- Consequence: Consequence ARCH-Q-001.",
+        "- Related decisions: none",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("renders greenfield discovery without fabricated repository observations", () => {
+    const report = renderDiscoveryReport({
+      mode: "greenfield",
+      terminalRoute: "completed",
+      observations: [],
+      openQuestions: [],
+      followUpNumber: 0,
+    });
+
+    expect(report).toContain("_Greenfield discovery records no repository observations._");
+    expect(report).not.toContain("`");
+  });
+
+  it("renders a follow-up discovery report with its batch number and abort reason", () => {
+    const report = renderDiscoveryReport({
+      mode: "brownfield",
+      terminalRoute: "aborted",
+      abortReason: "The user stopped the conversation.",
+      observations: [],
+      openQuestions: [],
+      followUpNumber: 2,
+    });
+
+    expect(report).toContain("- Discovery: follow-up 2 of at most 2");
+    expect(report).toContain("- Terminal route: aborted");
+    expect(report).toContain("- Abort reason: The user stopped the conversation.");
+  });
+});

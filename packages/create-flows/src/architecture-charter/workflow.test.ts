@@ -1122,6 +1122,60 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     expect(state["architectureCharter.latestReview"]).toMatchObject({ passed: true });
   });
 
+  it("honors an abort at the tenth checkpoint instead of consuming a stale answer", async () => {
+    const workingOutputs: ScriptedWorking[] = [];
+    for (let index = 1; index <= 10; index += 1) {
+      workingOutputs.push({
+        kind: "draft",
+        output: revision(proposalWithPurpose(`Task log revision ${index}.`)),
+      });
+      workingOutputs.push({ kind: "review", output: review(true, `Revision ${index} passes.`) });
+    }
+
+    const checkpointAnswers = [
+      ...Array.from({ length: 9 }, (_, index) => ({
+        action: "revise",
+        notes: `Apply human revision ${index + 1}.`,
+      })),
+      { action: "abort", notes: "Abort at the tenth checkpoint." },
+    ];
+
+    const { result, draftPrompts, reviewPrompts, waits } = await runHarness({
+      discoveryOutputs: [discovery("User: A durable task log.\nArchitect: Continue.")],
+      workingOutputs,
+      checkpointAnswers,
+    });
+
+    expect(waits).toHaveLength(10);
+    expect(waits.map((wait) => wait.waitId)).toEqual([
+      "architecture-checkpoint",
+      "architecture-checkpoint-2",
+      "architecture-checkpoint-3",
+      "architecture-checkpoint-4",
+      "architecture-checkpoint-5",
+      "architecture-checkpoint-6",
+      "architecture-checkpoint-7",
+      "architecture-checkpoint-8",
+      "architecture-checkpoint-9",
+      "architecture-checkpoint-10",
+    ]);
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("expected the tenth checkpoint abort to be honored");
+    }
+    expect(result.failure.code).toBe("architecture_charter_aborted");
+    expect(result.failure.message).toContain("Abort at the tenth checkpoint.");
+    expect(result.failure.details).toMatchObject({ checkpointId: "architecture-checkpoint-10" });
+
+    expect(draftPrompts).toHaveLength(10);
+    expect(reviewPrompts).toHaveLength(10);
+    const state = await readRunState(result.runDir);
+    expect(state["architectureCharter.humanRevisions"]).toBe(9);
+    expect(state["architectureCharter.reviewCycles"]).toBe(10);
+    expect(await listStepDirs(result.runDir, "render-accepted-artifacts")).toEqual([]);
+  });
+
   it("fails a malformed checkpoint answer with architecture_charter_checkpoint_answer_invalid", async () => {
     const { result } = await runHarness({
       discoveryOutputs: [discovery("User: A durable task log.\nArchitect: Continue.")],

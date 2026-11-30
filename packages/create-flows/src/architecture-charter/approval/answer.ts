@@ -20,17 +20,44 @@ export interface FoundCheckpointAnswer extends Record<string, unknown> {
   readonly value: unknown;
 }
 
+const CHECKPOINT_WAIT_ID_PATTERN = new RegExp(`^${CHECKPOINT_WAIT_PREFIX}(?:-(\\d+))?$`);
+
+/**
+ * Wait ids are `architecture-checkpoint`, then `architecture-checkpoint-2`,
+ * `architecture-checkpoint-3`, and so on. They must be compared numerically:
+ * lexicographic ordering puts `-9` after `-10`, which would consume a stale
+ * answer from an earlier checkpoint once the run reaches the tenth one.
+ */
+export function checkpointWaitSequence(waitId: string): number | undefined {
+  const match = CHECKPOINT_WAIT_ID_PATTERN.exec(waitId);
+  if (!match) {
+    return undefined;
+  }
+  const suffix = match[1];
+  if (suffix === undefined) {
+    return 1;
+  }
+  const sequence = Number.parseInt(suffix, 10);
+  return Number.isSafeInteger(sequence) && sequence >= 1 ? sequence : undefined;
+}
+
 export function findCheckpointAnswer(
   waits: Readonly<Record<string, unknown>>,
 ): FoundCheckpointAnswer | undefined {
-  const waitId = Object.keys(waits)
-    .filter((id) => id.startsWith(CHECKPOINT_WAIT_PREFIX))
-    .sort()
-    .at(-1);
-  if (waitId === undefined) {
+  let latest: { readonly waitId: string; readonly sequence: number } | undefined;
+  for (const waitId of Object.keys(waits)) {
+    const sequence = checkpointWaitSequence(waitId);
+    if (sequence === undefined) {
+      continue;
+    }
+    if (latest === undefined || sequence > latest.sequence) {
+      latest = { waitId, sequence };
+    }
+  }
+  if (latest === undefined) {
     return undefined;
   }
-  return { waitId, value: waits[waitId] };
+  return { waitId: latest.waitId, value: waits[latest.waitId] };
 }
 
 export function parseCheckpointAnswer(value: unknown): ArchitectureCheckpointAnswer | undefined {

@@ -7,6 +7,7 @@ This root context file contains a map of the codebase. **OpenViking is the canon
 - For "where is X" / "what depends on Y" / architecture questions: use OpenViking `search` / `find` first, then `tree` / `grep` / `glob` to map structure.
 - For "why is it built this way" / conventions / known pitfalls: living source and tests are authoritative; read the canonical docs via OpenViking (`viking://resources/trailstep/docs/`) and check nearby package README sections.
 - Use OpenViking `read` / `tree` to verify local style, existing APIs, or implementation details in both cases.
+- For architecture-charter work: the `architectureCharter` workflow (`architecture-charter`) lives in `@trailstep/create-flows`; its canonical contract is `viking://resources/trailstep/docs/architecture/architecture-charter-workflow-orchestration.md`.
 - Do not author new documentation in the repo — write it into the OpenViking doc store (`viking://resources/trailstep/docs/`). The only in-repo docs are `docs/README.md` (pointer) and `docs/openviking-setup.md` (committed setup guide). Package-level READMEs (`packages/*/README.md`) stay in the repo because they ship to npm; they are not documentation duplication.
 - **Never sync the in-repo `./docs` directory into `viking://resources/trailstep/docs`.** OpenViking's sync-to-existing deletes entries missing from the source, and the in-repo `docs/` folder only holds pointers, so such an import WIPES the canonical documentation. Refresh the index with `scripts/refresh-openviking-index.sh` (code trees only) and restore wiped docs with `scripts/refresh-openviking-index.sh --restore-docs` (reads `git show HEAD:docs/<file>` and re-imports). Repo-root imports must keep `.claude`, `.agents` and `.pi` in `--ignore-dirs` or they fail with an `IO Error` on those symlinks.
 
@@ -21,7 +22,7 @@ This root context file contains a map of the codebase. **OpenViking is the canon
 │   ├── sub-agents/       # Reusable delegate/sub-agent workflows
 │   ├── trailtest/        # Workflow testing utilities package surface (`@trailstep/trailtest`)
 │   ├── dashboard/        # Svelte/Vite local workflow run observability UI
-│   ├── create-flows/     # Reusable general-purpose workflow packages (`@trailstep/create-flows`: grill-it-away, take-it-away)
+│   ├── create-flows/     # Reusable general-purpose workflow packages (`@trailstep/create-flows`: architecture-charter, grill-it-away, take-it-away)
 │   ├── provider-claude/  # Claude Code provider adapter package (`@trailstep/provider-claude`)
 │   ├── provider-codex/   # Codex provider adapter package (`@trailstep/provider-codex`)
 │   ├── provider-gemini/  # Gemini provider adapter package (`@trailstep/provider-gemini`)

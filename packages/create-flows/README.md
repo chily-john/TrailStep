@@ -4,10 +4,11 @@
 
 ## Workflows
 
+- `architectureCharter`: default registered id `architecture-charter`; interactively discovers product direction, derives internal seams, and produces a compact, evidence-linked architecture charter through independent review and one human checkpoint. Writes only run artifacts; it never edits the target project.
 - `grillItAway`: default registered id `grill-it-away`; starts interactively by asking clarifying questions, then runs the implementation pipeline.
 - `takeItAway`: default registered id `take-it-away`; starts from an already-organic conversation, ticket, or feature request, then runs the implementation pipeline.
 
-`grillItAway` and `takeItAway` end with a typed output containing implementation status, feature/implementation document paths, completed story count, completed story titles, and a summary.
+`grillItAway` and `takeItAway` end with a typed output containing implementation status, feature/implementation document paths, completed story count, completed story titles, and a summary. `architectureCharter` ends with a typed acceptance output containing the accepted charter, open-questions, discovery, transcript, and decision-document paths plus its discovery/review/human-revision counters.
 
 ## Recommended setup
 
@@ -42,6 +43,7 @@ Run registered workflows directly if you prefer the CLI:
 ```bash
 trailstep project/grill-it-away
 trailstep project/take-it-away --input-file feature-request.json
+trailstep project/architecture-charter --input-file architecture-charter.json
 trailstep retry project/take-it-away <runName>
 ```
 
@@ -54,6 +56,38 @@ Use this when you have an idea but not a complete feature request. The first ste
 ```text
 rough idea --> interactive grill step --> { conversation } --> implementation pipeline
 ```
+
+### `architectureCharter`
+
+Use this to establish a first working architecture for a new or existing project without having to choose every internal seam yourself. The architect derives internal seams and ownership from product direction and, in brownfield mode, from repository evidence.
+
+Input is a JSON object. `mode` is required: `greenfield` treats the user's product direction as the only evidence, while `brownfield` inspects the current repository read-only and grounds observations in source paths. `projectName` and `context` are optional; `context` is initial background or a product request, not pre-approved architecture.
+
+```json
+{
+  "mode": "brownfield",
+  "projectName": "Task Log",
+  "context": "A durable task log for a small team."
+}
+```
+
+The workflow runs interactive discovery, drafts and renders a structured proposal, and sends it to an independent reviewer. Reviewer rejections are revised within a bounded three-draft cycle. Questions that genuinely need product input are batched into at most two interactive discovery follow-ups. One consolidated checkpoint then accepts, revises, or aborts the recommended working model.
+
+#### Answering the architecture checkpoint
+
+The checkpoint is a durable wait and the only approval gate. Watch the pending wait, answer it, then continue the run:
+
+- `trst_watch` reports the pending wait and its message, including the proposal paths and the exact answer shape.
+- `trst_answer` persists `{"action":"accept"|"revise"|"abort","notes":"..."}`. `revise` requires non-empty notes; they return to drafting, then a fresh independent review, then another checkpoint. `accept` records optional notes as acceptance provenance only. `abort` fails the run with `architecture_charter_aborted` and preserves the proposal.
+- `trst_resume` continues the same run. Resuming at the checkpoint does not repeat completed discovery, drafting, or review work, and earlier proposal artifacts are never rewritten.
+
+Without MCP, answer by writing the answer file named in the wait message and running `trailstep continue <runName>`.
+
+#### Artifacts
+
+Every attempt keeps its own durable run artifacts under `.trailstep/runs/<runName>/steps/`: the proposed charter, proposed open questions, one document per proposed decision, the discovery report with observations and evidence, the raw transcript, and the review and checkpoint evidence. Acceptance writes a separate accepted artifact set; the accepted output reports those paths. Open questions in the accepted set remain unresolved unless separately answered.
+
+`architectureCharter` writes only those run artifacts. It never writes project source, project configuration, canonical project documentation, or Git state, and it does not commit, push, or open pull requests. Read-only target-project behavior is enforced by agent instructions and workflow design, not by an operating-system sandbox: it is a tested workflow guarantee, not hard filesystem isolation. Import or commit accepted artifacts yourself.
 
 ### `take-it-away`
 
@@ -147,6 +181,8 @@ The `pullRequest` input option controls the final code-only PR step and defaults
 
 The workflows declare role defaults so TrailStep can target different kinds of agent work:
 
+- **architect**: interactively discovers product direction and drafts the structured architecture charter proposal.
+- **architectureReviewer**: independently reviews the charter proposal without editing it or approving product tradeoffs.
 - **grillingAgent**: clarifies vague requests interactively.
 - **featureWriter**: turns the request/conversation into a standalone feature document.
 - **planner**: creates or improves an architecture-aware implementation strategy.
@@ -158,7 +194,7 @@ The workflows declare role defaults so TrailStep can target different kinds of a
 
 ## Safety notes
 
-These workflows are intended to change the current project when they reach implementation steps. Review your working tree before and after runs.
+`grillItAway` and `takeItAway` are intended to change the current project when they reach implementation steps. Review your working tree before and after runs. `architectureCharter` writes only run artifacts and leaves the target project untouched.
 
 By default, `commit-reviewed-story` creates reviewed story commits and the final `open-pull-request` step opens a PR with the GitHub CLI. Set `autoCommit` or `pullRequest.enabled` to `false` in workflow input when you want to manage those actions manually.
 
@@ -177,6 +213,7 @@ Then direct bundle refs use manifest names:
 ```bash
 trailstep @trailstep/create-flows#takeItAway --input-file feature-request.json
 trailstep @trailstep/create-flows#grillItAway
+trailstep @trailstep/create-flows#architectureCharter --input-file architecture-charter.json
 ```
 
 Use the equivalent install command for your package manager if you use `pnpm`, `yarn`, or `bun`.

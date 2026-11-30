@@ -41,6 +41,7 @@ describe("public package positioning", () => {
     expect(packageJson.trailstep?.workflows).toEqual({
       takeItAway: "./dist/index.js#takeItAway",
       grillItAway: "./dist/index.js#grillItAway",
+      architectureCharter: "./dist/index.js#architectureCharter",
     });
     expect(packageJson.trailstep?.recommendedConfig).toMatchObject({
       agents: {
@@ -70,6 +71,12 @@ describe("public package positioning", () => {
       workflows: {
         "take-it-away": { agents: { storyImplementer: [{ ref: "smart-implementor" }] } },
         "grill-it-away": { agents: { grillingAgent: [{ ref: "planner" }] } },
+        "architecture-charter": {
+          agents: {
+            architect: [{ ref: "planner" }],
+            architectureReviewer: [{ ref: "reviewer" }],
+          },
+        },
       },
     });
 

@@ -18,7 +18,8 @@
   "trailstep": {
     "workflows": {
       "takeItAway": "./dist/index.js#takeItAway",
-      "grillItAway": "./dist/index.js#grillItAway"
+      "grillItAway": "./dist/index.js#grillItAway",
+      "architectureCharter": "./dist/index.js#architectureCharter"
     },
     "recommendedConfig": {
       "agents": {
@@ -291,6 +292,20 @@
             "grillingAgent": [
               {
                 "ref": "planner"
+              }
+            ]
+          }
+        },
+        "architecture-charter": {
+          "agents": {
+            "architect": [
+              {
+                "ref": "planner"
+              }
+            ],
+            "architectureReviewer": [
+              {
+                "ref": "reviewer"
               }
             ]
           }

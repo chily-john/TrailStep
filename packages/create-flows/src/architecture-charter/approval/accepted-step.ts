@@ -1,4 +1,4 @@
-import { type ContinuationResult, document, done, fail, step } from "@trailstep/authoring";
+import { type ContinuationResult, document, done, step } from "@trailstep/authoring";
 
 import { renderProposal } from "../shared/render.js";
 import type {
@@ -50,15 +50,12 @@ export const acceptedArtifactsStep = step({ id: "render-accepted-artifacts" }).d
 
     const evidence = await loadLatestDiscoveryArtifacts();
     if (!evidence) {
-      return fail({
-        code: "architecture_charter_missing_discovery",
-        message:
-          "Cannot render accepted artifacts because the latest discovery report and transcript are unavailable in run state.",
-        details: {
-          checkpointId: input.checkpointId,
-          charterPath: charter.path,
-        },
-      });
+      // The graph records discovery evidence before any proposal can be accepted,
+      // so a missing artifact means the run state itself is corrupt. This is an
+      // internal invariant failure, not an architecture-charter contract code.
+      throw new Error(
+        "Cannot render accepted artifacts because the latest discovery report and transcript are unavailable in run state.",
+      );
     }
 
     const [discoveryFollowUps, reviewCycles, humanRevisions] = await Promise.all([

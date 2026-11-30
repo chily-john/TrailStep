@@ -299,6 +299,24 @@ function textOf(documents: readonly { readonly content: string }[]): string {
   return documents.map((document) => document.content).join("\n");
 }
 
+/**
+ * Removes only the status/provenance differences between a proposed artifact
+ * and its accepted rendering, so the remaining body must be byte-identical.
+ */
+function normalizeArtifactStatus(content: string): string {
+  return content
+    .split("\n")
+    .filter((line) => !line.startsWith("> Status:") && !line.startsWith("> Acceptance"))
+    .map((line) =>
+      line.startsWith("# ")
+        ? line.replace("Proposed", "STATUS").replace("Accepted", "STATUS")
+        : line,
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 describe("architecture-charter workflow review, revision, and acceptance", () => {
   it("accepts a reviewed proposal and renders a separate accepted artifact set", async () => {
     const proposal = proposalWithQuestions([
@@ -376,6 +394,31 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     expect(acceptedQuestions).toContain("ARCH-Q-001");
     expect(acceptedQuestions).toContain("Blocking: no");
     expect(acceptedQuestions).toContain("Open questions remain unresolved");
+
+    const proposedCharter = proposed.find((document) =>
+      document.content.includes("Architecture Charter"),
+    );
+    const proposedQuestions = proposed.find((document) =>
+      document.content.includes("Open Questions and Assumptions"),
+    );
+    const proposedDecision = proposed.find((document) => document.content.includes("# ARCH-001:"));
+    if (!proposedCharter || !proposedQuestions || !proposedDecision) {
+      throw new Error("Expected the proposed charter, open questions, and decision documents.");
+    }
+    expect(normalizeArtifactStatus(acceptedCharter)).toBe(
+      normalizeArtifactStatus(proposedCharter.content),
+    );
+    expect(normalizeArtifactStatus(acceptedQuestions)).toBe(
+      normalizeArtifactStatus(proposedQuestions.content),
+    );
+    const acceptedDecisionPath = output.decisions[0]?.path;
+    if (!acceptedDecisionPath) {
+      throw new Error("Expected an accepted decision artifact path.");
+    }
+    const acceptedDecision = await readFile(acceptedDecisionPath, "utf8");
+    expect(normalizeArtifactStatus(acceptedDecision)).toBe(
+      normalizeArtifactStatus(proposedDecision.content),
+    );
 
     for (const decision of output.decisions) {
       const content = await readFile(decision.path, "utf8");
@@ -542,6 +585,51 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     await expect(readFile(details.charterPath, "utf8")).resolves.toContain(
       "Third attempt at the task log.",
     );
+  });
+
+  it("fails with architecture_charter_ids_unstable when a retired decision id is reused", async () => {
+    const base = baseProposal();
+    const withoutDecisions: ArchitectureProposal = {
+      ...base,
+      charter: {
+        ...base.charter,
+        relatedDecisionIds: [],
+        boundaries: base.charter.boundaries.map((boundary) => ({
+          ...boundary,
+          relatedDecisionIds: [],
+        })),
+      },
+      decisions: [],
+    };
+    const rejection = finding(
+      "missing-decision",
+      "decisions",
+      "The consequential storage decision has no record.",
+      "Restore a consequential decision record.",
+    );
+
+    const { result, draftPrompts, reviewPrompts } = await runHarness({
+      discoveryOutputs: [discovery("User: A durable task log.\nArchitect: Continue.")],
+      workingOutputs: [
+        { kind: "draft", output: revision(baseProposal()) },
+        { kind: "review", output: review(false, "First rejection.", [rejection]) },
+        { kind: "draft", output: revision(withoutDecisions) },
+        { kind: "review", output: review(false, "Second rejection.", [rejection]) },
+        { kind: "draft", output: revision(baseProposal()) },
+      ],
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("expected the retired-id reuse to fail");
+    }
+    expect(result.failure.code).toBe("architecture_charter_ids_unstable");
+    expect(JSON.stringify(result.failure.details)).toContain(
+      "decision id ARCH-001 was removed in an earlier revision and cannot be reused",
+    );
+    expect(draftPrompts).toHaveLength(3);
+    expect(reviewPrompts).toHaveLength(2);
+    expect(await listStepDirs(result.runDir, "render-proposal")).toHaveLength(2);
   });
 
   it("treats passed:true with findings as a rejection and carries the inconsistency into revision", async () => {

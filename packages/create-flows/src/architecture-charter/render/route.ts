@@ -58,12 +58,12 @@ export async function routeAfterRender(input: RenderRouteInput): Promise<Continu
 
   const discovery = await loadLatestDiscovery();
   if (!discovery) {
-    return fail({
-      code: "architecture_charter_missing_discovery",
-      message:
-        "Cannot launch discovery follow-up because no complete discovery evidence is available in run state.",
-      details: { blockingQuestionIds: input.revision.blockingQuestionIds },
-    });
+    // Discovery evidence is recorded before any draft can render, so a missing
+    // record means the run state itself is corrupt. This is an internal
+    // invariant failure, not an architecture-charter contract code.
+    throw new Error(
+      "Cannot launch a discovery follow-up because no complete discovery evidence is available in run state.",
+    );
   }
 
   return input.nextFollowUp({

@@ -166,10 +166,20 @@ describe("architecture draft prompt", () => {
       "Set needsUserInput to false when revision can continue without user input",
     );
     expect(prompt).toContain("blockingQuestionIds must be empty");
+    expect(prompt).toContain("Unresolved blocking questions may still be present");
+    expect(prompt).toContain("rejects them deterministically and routes back through this bounded");
     expect(prompt).toContain("The router never infers this edge from prose");
     expect(prompt).toContain(
       "Do not use needsUserInput to request an ordinary internal architecture choice",
     );
+  });
+
+  it("forbids fabricating a blocking-question downgrade to pass review", () => {
+    const prompt = draftPrompt({ input: input() });
+
+    expect(prompt).toContain("set needsUserInput to true and name it in blockingQuestionIds");
+    expect(prompt).toContain("Do not fabricate a downgrade");
+    expect(prompt).toContain("merely to pass review");
   });
 
   it("requires resolution text instead of silently flipping a blocking flag", () => {

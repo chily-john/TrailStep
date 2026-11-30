@@ -581,6 +581,66 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     expect(state["architectureCharter.draftAttempt"]).toBe(2);
   });
 
+  it("independently rejects a claimed pass over an unresolved blocker and exhausts with evidence", async () => {
+    const blocking = question("ARCH-Q-001", {
+      text: "Must a task survive a host restart?",
+      consequence: "Changes the durability guarantee.",
+    });
+    const workingOutputs: ScriptedWorking[] = [];
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      workingOutputs.push({
+        kind: "draft",
+        output: revision({
+          ...proposalWithPurpose(`Blocked draft ${attempt}.`),
+          openQuestions: [blocking],
+        }),
+      });
+      workingOutputs.push({ kind: "review", output: review(true, `Pass attempt ${attempt}.`) });
+    }
+
+    const { result, discoveryPrompts, draftPrompts, reviewPrompts } = await runHarness({
+      discoveryOutputs: [discovery("User: A durable task log.\nArchitect: Continue.")],
+      workingOutputs,
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("expected review exhaustion over the unresolved blocker");
+    }
+    expect(result.failure.code).toBe("architecture_charter_review_exhausted");
+    expect(discoveryPrompts).toHaveLength(1);
+    expect(draftPrompts).toHaveLength(3);
+    expect(reviewPrompts).toHaveLength(3);
+    expect(reviewPrompts[0]).toContain("Open blocking questions");
+    expect(reviewPrompts[0]).toContain("ARCH-Q-001");
+    for (const draftPrompt of draftPrompts.slice(1)) {
+      expect(draftPrompt).toContain("Workflow blocking-question note");
+      expect(draftPrompt).toContain("still contains unresolved blocking question(s) ARCH-Q-001");
+      expect(draftPrompt).toContain('"category": "contract"');
+    }
+
+    const details = result.failure.details as {
+      readonly charterPath: string;
+      readonly draftAttempt: number;
+      readonly latestReview: {
+        readonly passed: boolean;
+        readonly requiredImprovements: readonly ArchitectureReviewFinding[];
+      };
+    };
+    expect(details.draftAttempt).toBe(3);
+    expect(details.latestReview.passed).toBe(false);
+    expect(details.latestReview.requiredImprovements).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          category: "contract",
+          location: "openQuestions",
+          finding: expect.stringContaining("ARCH-Q-001"),
+        }),
+      ]),
+    );
+    await expect(readFile(details.charterPath, "utf8")).resolves.toContain("Blocked draft 3.");
+  });
+
   it("re-prompts an empty rejection once, then routes the retried findings through revision", async () => {
     const retriedFinding = finding(
       "poor-ownership",

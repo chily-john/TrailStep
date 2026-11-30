@@ -242,6 +242,12 @@ export interface RevisionRoutingValidation extends Record<string, unknown> {
  * Validates the structured routing edge returned by every draft entry point:
  * initial draft, reviewer-driven revision, post-follow-up redraft, and
  * human-revision redraft. The router never infers this edge from prose.
+ *
+ * Unresolved `blocksAcceptance: true` questions are allowed with
+ * `needsUserInput: false`: they proceed to independent review, which rejects
+ * them deterministically and routes back into the normal bounded revision
+ * path. Only the routing edge itself (the `blockingQuestionIds` contract) is
+ * validated here.
  */
 export function validateRevisionRouting(
   result: ArchitectureRevisionResult,
@@ -288,10 +294,6 @@ export function validateRevisionRouting(
     for (const id of result.blockingQuestionIds) {
       invalidBlockingQuestionIds.add(id);
       diagnostics.push(`needsUserInput is false but blockingQuestionIds contains ${id}`);
-    }
-    for (const id of unresolvedBlockingIds) {
-      invalidBlockingQuestionIds.add(id);
-      diagnostics.push(`needsUserInput is false but question ${id} still blocks acceptance`);
     }
   }
 

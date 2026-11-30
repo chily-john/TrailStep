@@ -22,7 +22,7 @@ export function draftPrompt({ input }: { readonly input: DraftStepInput }): stri
                 input.routingCorrection.unresolvedBlockingIds.join(", ") || "none"
               }`,
               "Return the complete corrected ArchitectureRevisionResult. Do not rewrite unaffected content or ids merely to satisfy this correction, and do not parse this instruction as permission to ask a new product question.",
-              "If needsUserInput is true, every blockingQuestionIds entry must exist in the proposal, be blocking, and be unresolved. If needsUserInput is false, blockingQuestionIds must be empty and the proposal must contain no unresolved blocking question. A second violation fails the run with architecture_charter_revision_routing_invalid.",
+              "If needsUserInput is true, every blockingQuestionIds entry must exist in the proposal, be blocking, and be unresolved. If needsUserInput is false, blockingQuestionIds must be empty; unresolved blocking questions then go to independent review, where the workflow rejects them deterministically and routes back into the bounded revision path. A second violation fails the run with architecture_charter_revision_routing_invalid.",
             ]),
           ),
           section("Diagnostics", list(input.routingCorrection.diagnostics)),
@@ -122,6 +122,7 @@ export function draftPrompt({ input }: { readonly input: DraftStepInput }): stri
         "When a previously blocking question becomes non-blocking, keep its id, set blocksAcceptance to false, and provide a resolution that states the answer and why it is no longer blocking. Do not silently flip the flag.",
         "A blocking question must not carry a resolution. Resolve it fully or leave it blocking.",
         "A resolved blocking question must not be reintroduced as blocking to obtain another review reset.",
+        "If a blocker can only be resolved with new user product input, set needsUserInput to true and name it in blockingQuestionIds. Do not fabricate a downgrade or invent an answer merely to pass review.",
         "Non-blocking questions and assumptions may remain after acceptance. Acceptance does not turn them into facts.",
       ]),
     ),
@@ -130,7 +131,7 @@ export function draftPrompt({ input }: { readonly input: DraftStepInput }): stri
       list([
         "Return ArchitectureRevisionResult with proposal, needsUserInput, and blockingQuestionIds.",
         "Set needsUserInput to true only when a blocking question genuinely requires new user product input. Then blockingQuestionIds must be non-empty, and every id must exist in the proposal, be blocking, and be unresolved.",
-        "Set needsUserInput to false when revision can continue without user input. Then blockingQuestionIds must be empty and the proposal must contain no unresolved blocking question.",
+        "Set needsUserInput to false when revision can continue without user input. Then blockingQuestionIds must be empty. Unresolved blocking questions may still be present: they go to independent review, which rejects them deterministically and routes back through this bounded revision path.",
         "The router never infers this edge from prose. Do not use needsUserInput to request an ordinary internal architecture choice.",
         "When a follow-up discovery result resolves a question, reflect that resolution in the proposal instead of asking the same question again.",
       ]),

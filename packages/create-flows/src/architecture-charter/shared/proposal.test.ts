@@ -166,7 +166,7 @@ describe("revision routing invariants", () => {
       expect(validateRevisionRouting(result).valid).toBe(true);
     });
 
-    it(`rejects a no-input result with an unresolved blocker at the ${entryPoint} entry point`, () => {
+    it(`accepts a no-input result with an unresolved blocker at the ${entryPoint} entry point`, () => {
       const result = {
         proposal: proposalWithQuestions([question()]),
         needsUserInput: false,
@@ -174,9 +174,10 @@ describe("revision routing invariants", () => {
       };
       const validation = validateRevisionRouting(result);
 
-      expect(validation.valid).toBe(false);
+      expect(validation.valid).toBe(true);
+      expect(validation.diagnostics).toEqual([]);
       expect(validation.unresolvedBlockingIds).toEqual(["ARCH-Q-001"]);
-      expect(validation.invalidBlockingQuestionIds).toEqual(["ARCH-Q-001"]);
+      expect(validation.invalidBlockingQuestionIds).toEqual([]);
     });
   }
 

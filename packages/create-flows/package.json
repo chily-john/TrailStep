@@ -300,12 +300,12 @@
           "agents": {
             "architect": [
               {
-                "ref": "planner"
+                "ref": "expert"
               }
             ],
             "architectureReviewer": [
               {
-                "ref": "reviewer"
+                "ref": "expert"
               }
             ]
           }

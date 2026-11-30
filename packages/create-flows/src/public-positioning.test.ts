@@ -73,8 +73,8 @@ describe("public package positioning", () => {
         "grill-it-away": { agents: { grillingAgent: [{ ref: "planner" }] } },
         "architecture-charter": {
           agents: {
-            architect: [{ ref: "planner" }],
-            architectureReviewer: [{ ref: "reviewer" }],
+            architect: [{ ref: "expert" }],
+            architectureReviewer: [{ ref: "expert" }],
           },
         },
       },

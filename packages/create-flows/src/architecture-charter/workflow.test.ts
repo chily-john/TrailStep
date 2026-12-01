@@ -557,6 +557,137 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     expect(acceptedCharter).toContain("durable, searchable task log");
   });
 
+  it("rejects an attempt-2 review that records a prior blocking finding as not-addressed without re-raising it", async () => {
+    const ownership = finding(
+      "poor-ownership",
+      "charter.boundaries",
+      "Recovery has no named owner.",
+      "Name the recovery owner.",
+    );
+
+    const { result, draftPrompts, reviewPrompts, waits } = await runHarness({
+      discoveryOutputs: [discovery("User: A durable task log.\nArchitect: What must survive?")],
+      workingOutputs: [
+        { kind: "draft", output: revision(baseProposal()) },
+        { kind: "review", output: review(false, "One ownership problem.", [ownership]) },
+        {
+          kind: "draft",
+          output: revision(proposalWithPurpose("Second attempt at the task log.")),
+        },
+        {
+          kind: "review",
+          output: review(
+            true,
+            "The ownership finding is not addressed.",
+            [],
+            [{ location: "charter.boundaries", status: "not-addressed" }],
+          ),
+        },
+        {
+          kind: "draft",
+          output: revision(proposalWithPurpose("Third attempt at the task log.")),
+        },
+        {
+          kind: "review",
+          output: review(
+            true,
+            "The ownership finding is now addressed.",
+            [],
+            [{ location: "charter.boundaries", status: "addressed" }],
+          ),
+        },
+      ],
+      checkpointAnswers: [{ action: "accept" }],
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+
+    expect(draftPrompts).toHaveLength(3);
+    expect(reviewPrompts).toHaveLength(3);
+    expect(waits).toHaveLength(1);
+    expect(draftPrompts[2]).toContain(
+      "The reviewer recorded verification status not-addressed for the previously raised blocking finding at charter.boundaries, but no blocking finding re-raises it. An unfixed blocking finding cannot pass.",
+    );
+    expect(waits[0]?.message).toContain("The ownership finding is now addressed.");
+  });
+
+  it("parks a draft-cap review that records a prior blocking finding as regressed with the synthesized finding visible", async () => {
+    const ownership = finding(
+      "poor-ownership",
+      "charter.boundaries",
+      "Recovery has no named owner.",
+      "Name the recovery owner.",
+    );
+
+    const { result, draftPrompts, reviewPrompts, waits } = await runHarness({
+      discoveryOutputs: [discovery("User: A durable task log.\nArchitect: What must survive?")],
+      workingOutputs: [
+        { kind: "draft", output: revision(baseProposal()) },
+        { kind: "review", output: review(false, "First rejection.", [ownership]) },
+        {
+          kind: "draft",
+          output: revision(proposalWithPurpose("Second attempt at the task log.")),
+        },
+        {
+          kind: "review",
+          output: review(
+            true,
+            "The ownership finding is not addressed.",
+            [],
+            [{ location: "charter.boundaries", status: "not-addressed" }],
+          ),
+        },
+        {
+          kind: "draft",
+          output: revision(proposalWithPurpose("Third attempt at the task log.")),
+        },
+        {
+          kind: "review",
+          output: review(
+            true,
+            "The ownership boundary regressed.",
+            [],
+            [{ location: "charter.boundaries", status: "regressed" }],
+          ),
+        },
+      ],
+      checkpointAnswers: [{ action: "accept" }],
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+
+    expect(draftPrompts).toHaveLength(3);
+    expect(reviewPrompts).toHaveLength(3);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]?.message).toContain("The ownership boundary regressed.");
+    expect(waits[0]?.message).toContain(
+      "- [contract] charter.boundaries — Re-raise the unresolved finding at charter.boundaries as a blocking finding, or verify it as addressed only after the revision actually fixes it.",
+    );
+    expect(waits[0]?.message).toContain(
+      "The draft budget was exhausted after 3 draft attempt(s) in review cycle 1 with 1 blocking finding(s) still outstanding; acceptance is the human's call.",
+    );
+
+    const state = await readRunState(result.runDir);
+    expect(state["architectureCharter.latestReview"]).toMatchObject({
+      passed: false,
+      summary: "The ownership boundary regressed.",
+      requiredImprovements: [
+        {
+          severity: "blocking",
+          category: "contract",
+          location: "charter.boundaries",
+          finding: expect.stringContaining("verification status regressed"),
+        },
+      ],
+    });
+  });
+
   it("passes a claimed advisory-only rejection to the checkpoint and renders the advisories", async () => {
     const advisory = finding(
       "other",

@@ -278,6 +278,93 @@ describe("deterministic review routing", () => {
     expect(normalized.review.requiredImprovements).toEqual([]);
   });
 
+  it("rejects a not-addressed verification entry without a mirrored blocking finding", () => {
+    const normalized = normalizeReviewResult(
+      {
+        passed: true,
+        summary: "The ownership finding is not addressed.",
+        requiredImprovements: [],
+        verification: [{ location: "charter.boundaries[0]", status: "not-addressed" }],
+      },
+      baseProposal(),
+      { priorBlockingLocations: ["charter.boundaries[0]"] },
+    );
+
+    expect(normalized.passed).toBe(false);
+    expect(normalized.inconsistency).toBe(false);
+    expect(normalized.review.passed).toBe(false);
+    expect(normalized.review.requiredImprovements).toHaveLength(1);
+    expect(normalized.review.requiredImprovements[0]).toMatchObject({
+      severity: "blocking",
+      category: "contract",
+      location: "charter.boundaries[0]",
+    });
+    expect(normalized.review.requiredImprovements[0]?.finding).toContain("not-addressed");
+    expect(normalized.review.requiredImprovements[0]?.finding).toContain("charter.boundaries[0]");
+    expect(normalized.review.requiredImprovements[0]?.requiredChange).toContain(
+      "charter.boundaries[0]",
+    );
+  });
+
+  it("rejects a regressed verification entry without a mirrored blocking finding", () => {
+    const normalized = normalizeReviewResult(
+      {
+        passed: true,
+        summary: "The ownership boundary regressed.",
+        requiredImprovements: [],
+        verification: [{ location: "charter.boundaries[0]", status: "regressed" }],
+      },
+      baseProposal(),
+      { priorBlockingLocations: ["charter.boundaries[0]"] },
+    );
+
+    expect(normalized.passed).toBe(false);
+    expect(normalized.review.requiredImprovements).toHaveLength(1);
+    expect(normalized.review.requiredImprovements[0]?.finding).toContain("regressed");
+    expect(normalized.review.requiredImprovements[0]?.finding).toContain("charter.boundaries[0]");
+  });
+
+  it("does not synthesize a finding when the reviewer re-raises the not-addressed finding as blocking", () => {
+    const blocking = finding(
+      "blocking",
+      "poor-ownership",
+      "charter.boundaries[0]",
+      "The boundary has no owner.",
+      "Name the owner.",
+    );
+
+    const normalized = normalizeReviewResult(
+      {
+        passed: false,
+        summary: "The ownership finding is still open.",
+        requiredImprovements: [blocking],
+        verification: [{ location: "charter.boundaries[0]", status: "not-addressed" }],
+      },
+      baseProposal(),
+      { priorBlockingLocations: ["charter.boundaries[0]"] },
+    );
+
+    expect(normalized.passed).toBe(false);
+    expect(normalized.review.requiredImprovements).toEqual([blocking]);
+  });
+
+  it("passes an addressed verification entry with no blocking findings", () => {
+    const normalized = normalizeReviewResult(
+      {
+        passed: true,
+        summary: "The ownership finding is addressed.",
+        requiredImprovements: [],
+        verification: [{ location: "charter.boundaries[0]", status: "addressed" }],
+      },
+      baseProposal(),
+      { priorBlockingLocations: ["charter.boundaries[0]"] },
+    );
+
+    expect(normalized.passed).toBe(true);
+    expect(normalized.review.passed).toBe(true);
+    expect(normalized.review.requiredImprovements).toEqual([]);
+  });
+
   it("synthesizes a blocking contract finding for a repeated empty rejection", () => {
     const finding = synthesizeEmptyRejectionFinding();
 

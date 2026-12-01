@@ -193,6 +193,12 @@ describe("architecture review prompt", () => {
     expect(withPrior).toContain("exactly one verification entry for every previously raised");
     expect(withPrior).toContain("Never re-raise a finding whose verification status is addressed");
     expect(withPrior).toContain("the finding text must say which");
+    expect(withPrior).toContain(
+      "A not-addressed or regressed verification entry MUST also be re-raised as a blocking finding at the same location",
+    );
+    expect(withPrior).toContain(
+      "the workflow rejects a review that records an unaddressed prior blocking finding without re-raising it",
+    );
   });
 
   it("includes brownfield observation evidence in the reviewer context", () => {

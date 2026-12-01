@@ -116,6 +116,7 @@ export function reviewPrompt({ input }: { readonly input: ReviewStepInput }): st
       list([
         "Return exactly one verification entry for every previously raised blocking finding, and only those: { location, status, note? }, where status is addressed, not-addressed, or regressed.",
         "Never re-raise a finding whose verification status is addressed. A new blocking finding must be either something the latest revision introduced or something previously missed; the finding text must say which.",
+        "A not-addressed or regressed verification entry MUST also be re-raised as a blocking finding at the same location; the workflow rejects a review that records an unaddressed prior blocking finding without re-raising it.",
         "When no prior review is supplied, verification must be [].",
       ]),
     ),

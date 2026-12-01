@@ -25,6 +25,16 @@ export interface NormalizedReview extends Record<string, unknown> {
   readonly inconsistency: boolean;
 }
 
+export interface NormalizeReviewOptions {
+  /**
+   * Locations of the blocking findings in the immediately preceding review.
+   * When supplied, only verification entries naming one of those locations are
+   * treated as disclosures about a previously raised blocking finding. When
+   * omitted, every non-addressed verification entry is enforced defensively.
+   */
+  readonly priorBlockingLocations?: readonly string[];
+}
+
 /**
  * Applies the deterministic pass rule: a review passes iff no finding is
  * `blocking`, regardless of the reviewer's claimed `passed` flag. Advisory
@@ -33,13 +43,25 @@ export interface NormalizedReview extends Record<string, unknown> {
  * finding when the proposal still contains unresolved `blocksAcceptance: true`
  * items. Disclosure notes are carried into the review summary so the next
  * revision sees why the result was routed as rejected or accepted.
+ *
+ * A verification entry that records `not-addressed` or `regressed` for a
+ * previously raised blocking finding must be mirrored by a current blocking
+ * finding at the same location; otherwise a synthesized blocking contract
+ * finding makes the unfixed finding unable to pass. This does not validate
+ * that every prior blocking finding has a verification entry, and it cannot
+ * detect a false `addressed`; that disclosure trust gap is bounded by the
+ * human checkpoint.
  */
 export function normalizeReviewResult(
   review: ArchitectureReviewResult,
   proposal: ArchitectureProposal,
+  options?: NormalizeReviewOptions,
 ): NormalizedReview {
   const findings: ArchitectureReviewFinding[] = [...review.requiredImprovements];
   const blockingQuestions = unresolvedBlockingQuestions(proposal);
+  const priorBlockingLocations = options?.priorBlockingLocations;
+  const priorLocationSet =
+    priorBlockingLocations === undefined ? undefined : new Set(priorBlockingLocations);
   let summary = review.summary;
   let inconsistency = false;
 
@@ -47,6 +69,28 @@ export function normalizeReviewResult(
   if (review.passed && blockingFindings.length > 0) {
     inconsistency = true;
     summary = `${summary}\n\nWorkflow consistency note: the reviewer claimed passed:true while reporting ${blockingFindings.length} blocking finding(s). A review with blocking findings cannot pass, so this review is routed as rejected.`;
+  }
+
+  for (const verification of review.verification) {
+    if (verification.status === "addressed") {
+      continue;
+    }
+    if (priorLocationSet !== undefined && !priorLocationSet.has(verification.location)) {
+      continue;
+    }
+    const mirrored = findings.some(
+      (finding) => finding.severity === "blocking" && finding.location === verification.location,
+    );
+    if (mirrored) {
+      continue;
+    }
+    findings.push({
+      severity: "blocking",
+      category: "contract",
+      location: verification.location,
+      finding: `The reviewer recorded verification status ${verification.status} for the previously raised blocking finding at ${verification.location}, but no blocking finding re-raises it. An unfixed blocking finding cannot pass.`,
+      requiredChange: `Re-raise the unresolved finding at ${verification.location} as a blocking finding, or verify it as addressed only after the revision actually fixes it.`,
+    });
   }
 
   if (blockingQuestions.length > 0) {

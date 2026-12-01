@@ -123,6 +123,28 @@ describe("architecture checkpoint presentation", () => {
     expect(text).toContain("_No reviewer findings._");
   });
 
+  it("renders a legacy finding without severity under the advisory bucket", () => {
+    const legacyFinding = {
+      category: "other",
+      location: "charter.purpose",
+      finding: "A legacy finding persisted before severity existed.",
+      requiredChange: "Tighten the purpose sentence.",
+    } as unknown as ArchitectureReviewFinding;
+    const latestReview = review({
+      passed: true,
+      summary: "One blocking defect and one legacy note.",
+      requiredImprovements: [
+        legacyFinding,
+        finding("blocking", "poor-ownership", "charter.boundaries[0]", "Name the recovery owner."),
+      ],
+    });
+
+    const text = message(baseProposal(), { latestReview });
+
+    expect(text.indexOf("charter.boundaries[0]")).toBeLessThan(text.indexOf("charter.purpose"));
+    expect(text).toContain("- [other] charter.purpose — Tighten the purpose sentence.");
+  });
+
   it("explains draft-budget exhaustion and that acceptance is the human's call", () => {
     const text = message(baseProposal(), {
       latestReview: review({

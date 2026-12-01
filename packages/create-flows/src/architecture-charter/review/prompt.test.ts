@@ -102,6 +102,11 @@ describe("architecture review prompt", () => {
       expect(prompt).toContain(category);
     }
 
+    expect(prompt).toContain(
+      "A review passes when no blocking finding remains regardless of the passed flag",
+    );
+    expect(prompt).toContain("never set passed:false to reject on advisory findings");
+    expect(prompt).not.toContain("only when you set passed:true");
     expect(prompt).toContain("Set passed to true when no blocking finding remains");
     expect(prompt).toContain("An advisory-only result is a normal pass");
     expect(prompt).toContain(

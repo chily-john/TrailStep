@@ -100,7 +100,7 @@ export function reviewPrompt({ input }: { readonly input: ReviewStepInput }): st
     section(
       "Deterministic pass rule and finding severity",
       list([
-        "Every finding must declare severity: blocking or advisory. The workflow passes a review only when you set passed:true AND there are zero blocking findings.",
+        "Every finding must declare severity: blocking or advisory. A review passes when no blocking finding remains regardless of the passed flag; never set passed:false to reject on advisory findings.",
         "blocking means: a false claim presented as fact; a missing decision the charter's own guarantees require; a contradiction between two parts of the proposal; or an ownership/dependency error that would misdirect implementation.",
         "advisory means: wording, precision, extra evidence, an optional record, or style. Record it, but do not use it to reject the proposal.",
         "Set passed to true when no blocking finding remains. An advisory-only result is a normal pass: keep the advisories in requiredImprovements and set passed:true. Do not describe a pass with advisory findings as a failure to find anything.",

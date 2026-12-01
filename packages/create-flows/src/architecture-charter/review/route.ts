@@ -26,13 +26,13 @@ export interface NormalizedReview extends Record<string, unknown> {
 }
 
 /**
- * Applies the deterministic pass rule: the reviewer claimed a pass and no
- * finding is `blocking`. Advisory findings are preserved and surfaced to the
- * reviewer's consumer but never block acceptance. The rule also adds an
- * independent `blocking` contract finding when the proposal still contains
- * unresolved `blocksAcceptance: true` items. A reviewer-disclosed
- * inconsistency is carried into the review summary so the next revision sees
- * why the result was routed as rejected.
+ * Applies the deterministic pass rule: a review passes iff no finding is
+ * `blocking`, regardless of the reviewer's claimed `passed` flag. Advisory
+ * findings are preserved and surfaced to the reviewer's consumer but never
+ * block acceptance. The rule also adds an independent `blocking` contract
+ * finding when the proposal still contains unresolved `blocksAcceptance: true`
+ * items. Disclosure notes are carried into the review summary so the next
+ * revision sees why the result was routed as rejected or accepted.
  */
 export function normalizeReviewResult(
   review: ArchitectureReviewResult,
@@ -41,19 +41,16 @@ export function normalizeReviewResult(
   const findings: ArchitectureReviewFinding[] = [...review.requiredImprovements];
   const blockingQuestions = unresolvedBlockingQuestions(proposal);
   let summary = review.summary;
-  let passed = review.passed;
   let inconsistency = false;
 
   const blockingFindings = findings.filter((finding) => finding.severity === "blocking");
   if (review.passed && blockingFindings.length > 0) {
     inconsistency = true;
-    passed = false;
     summary = `${summary}\n\nWorkflow consistency note: the reviewer claimed passed:true while reporting ${blockingFindings.length} blocking finding(s). A review with blocking findings cannot pass, so this review is routed as rejected.`;
   }
 
   if (blockingQuestions.length > 0) {
     const blockingIds = blockingQuestions.map((question) => question.id);
-    passed = false;
     summary = `${summary}\n\nWorkflow blocking-question note: the proposal still contains unresolved blocking question(s) ${blockingIds.join(", ")}. The workflow independently rejects any proposal with an unresolved blocksAcceptance:true item even when the reviewer claims a pass.`;
     findings.push({
       severity: "blocking",
@@ -66,7 +63,11 @@ export function normalizeReviewResult(
   }
 
   const finalBlocking = findings.filter((finding) => finding.severity === "blocking");
-  const normalizedPassed = passed && finalBlocking.length === 0;
+  const normalizedPassed = finalBlocking.length === 0;
+
+  if (!review.passed && normalizedPassed && findings.length > 0) {
+    summary = `${summary}\n\nWorkflow advisory-only note: the reviewer claimed passed:false while reporting no blocking findings. The workflow treated advisory-only findings as a pass.`;
+  }
 
   return {
     review: {

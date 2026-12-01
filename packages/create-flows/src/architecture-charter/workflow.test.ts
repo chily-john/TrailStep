@@ -557,7 +557,7 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     expect(acceptedCharter).toContain("durable, searchable task log");
   });
 
-  it("passes an advisory-only review to the checkpoint and renders the advisories", async () => {
+  it("passes a claimed advisory-only rejection to the checkpoint and renders the advisories", async () => {
     const advisory = finding(
       "other",
       "charter.purpose",
@@ -572,7 +572,7 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
         { kind: "draft", output: revision(baseProposal()) },
         {
           kind: "review",
-          output: review(true, "No blocking findings; one polish note.", [advisory]),
+          output: review(false, "No blocking findings; one polish note.", [advisory]),
         },
       ],
       checkpointAnswers: [{ action: "accept" }],
@@ -588,6 +588,9 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     expect(waits[0]?.message).toContain(
       "- [other] charter.purpose — Tighten the purpose sentence.",
     );
+    expect(waits[0]?.message).toContain("treated advisory-only findings as a pass");
+    expect(await listStepDirs(result.runDir, "draft-proposal")).toHaveLength(1);
+    expect(await listStepDirs(result.runDir, "review-proposal")).toHaveLength(1);
 
     const state = await readRunState(result.runDir);
     expect(state["architectureCharter.latestReview"]).toMatchObject({

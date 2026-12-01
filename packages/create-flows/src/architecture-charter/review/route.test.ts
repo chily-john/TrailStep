@@ -76,6 +76,73 @@ describe("deterministic review routing", () => {
     expect(normalized.review.requiredImprovements).toEqual([advisory]);
   });
 
+  it("passes a claimed rejection with advisory-only findings and records the advisory-only note", () => {
+    const advisory = finding(
+      "advisory",
+      "other",
+      "charter.purpose",
+      "The purpose sentence could be shorter.",
+      "Tighten the sentence.",
+    );
+
+    const normalized = normalizeReviewResult(
+      {
+        passed: false,
+        summary: "Cosmetic only.",
+        requiredImprovements: [advisory],
+        verification: [],
+      },
+      baseProposal(),
+    );
+
+    expect(normalized.passed).toBe(true);
+    expect(normalized.inconsistency).toBe(false);
+    expect(normalized.review.passed).toBe(true);
+    expect(normalized.review.requiredImprovements).toEqual([advisory]);
+    expect(normalized.review.summary).toContain("claimed passed:false");
+    expect(normalized.review.summary).toContain("treated advisory-only findings as a pass");
+  });
+
+  it("treats a finding without severity as non-blocking", () => {
+    const legacyFinding = {
+      category: "other",
+      location: "charter.purpose",
+      finding: "A legacy finding persisted before severity existed.",
+      requiredChange: "Tighten the sentence.",
+    } as unknown as ArchitectureReviewFinding;
+
+    const normalized = normalizeReviewResult(
+      {
+        passed: false,
+        summary: "Legacy review.",
+        requiredImprovements: [legacyFinding],
+        verification: [],
+      },
+      baseProposal(),
+    );
+
+    expect(normalized.passed).toBe(true);
+    expect(normalized.review.passed).toBe(true);
+  });
+
+  it("treats a claimed rejection with zero findings as blocking-free", () => {
+    // The review step intercepts empty rejections (one consistency re-prompt,
+    // then a synthesized blocking contract finding) before this predicate runs.
+    const normalized = normalizeReviewResult(
+      {
+        passed: false,
+        summary: "No finding was returned.",
+        requiredImprovements: [],
+        verification: [],
+      },
+      baseProposal(),
+    );
+
+    expect(normalized.passed).toBe(true);
+    expect(normalized.review.passed).toBe(true);
+    expect(normalized.review.summary).toBe("No finding was returned.");
+  });
+
   it("rejects one blocking finding", () => {
     const blocking = finding(
       "blocking",

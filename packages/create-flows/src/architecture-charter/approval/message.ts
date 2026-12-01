@@ -112,9 +112,12 @@ function renderQuestionIds(questions: readonly { readonly id: string }[]): strin
 }
 
 function renderReviewFindings(review: ArchitectureReviewResult): string {
+  // Reviews persisted before severity existed have findings without a
+  // `severity`; render every non-blocking finding under the advisory bucket so
+  // a legacy finding never disappears from the checkpoint message.
   const findings = [
     ...review.requiredImprovements.filter((finding) => finding.severity === "blocking"),
-    ...review.requiredImprovements.filter((finding) => finding.severity === "advisory"),
+    ...review.requiredImprovements.filter((finding) => finding.severity !== "blocking"),
   ];
   if (findings.length === 0) {
     return "_No reviewer findings._";

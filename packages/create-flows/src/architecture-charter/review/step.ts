@@ -71,14 +71,17 @@ export function createReviewStep(
         };
       }
 
-      const priorReview = input.priorReviews?.at(-1);
-      const priorBlockingLocations = priorReview?.review.requiredImprovements
-        .filter((finding) => finding.severity === "blocking")
-        .map((finding) => finding.location);
+      const priorBlockingLocations = input.priorReviews?.flatMap(({ review: priorReview }) =>
+        priorReview.requiredImprovements
+          .filter((finding) => finding.severity === "blocking")
+          .map((finding) => finding.location),
+      );
       const normalized = normalizeReviewResult(
         review,
         input.proposal,
-        priorBlockingLocations === undefined ? undefined : { priorBlockingLocations },
+        priorBlockingLocations === undefined
+          ? undefined
+          : { priorBlockingLocations: [...new Set(priorBlockingLocations)] },
       );
       await persistReviewResult(normalized.review);
 

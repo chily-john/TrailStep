@@ -115,6 +115,67 @@ function workingKind(prompt: string): ScriptedWorkingKind {
   return prompt.includes("independent architecture reviewer") ? "review" : "draft";
 }
 
+/**
+ * The three-review escape cycle from REVIEW3: review 1 raises two blocking
+ * findings at ``charter.boundaries`` and ``charter.guarantees``, review 2 marks
+ * both addressed and raises only a new blocking finding at ``charter.decisions``,
+ * and review 3 records the supplied verification entries without re-raising the
+ * earlier findings. The first location was blocking in review 1 only, so it is
+ * absent from review 2's blocking set.
+ */
+function threeReviewCycle(
+  finalVerification: readonly Record<string, unknown>[],
+): Parameters<typeof runHarness>[0] {
+  const ownership = finding(
+    "poor-ownership",
+    "charter.boundaries",
+    "Recovery has no named owner.",
+    "Name the recovery owner.",
+  );
+  const evidence = finding(
+    "unsupported-evidence",
+    "charter.guarantees",
+    "The durability claim has no evidence path.",
+    "Cite the durability evidence.",
+  );
+  const decision = finding(
+    "missing-decision",
+    "charter.decisions",
+    "The storage decision is missing.",
+    "Add the storage decision.",
+  );
+
+  return {
+    discoveryOutputs: [discovery("User: A durable task log.\nArchitect: What must survive?")],
+    workingOutputs: [
+      { kind: "draft", output: revision(baseProposal()) },
+      { kind: "review", output: review(false, "First rejection.", [ownership, evidence]) },
+      {
+        kind: "draft",
+        output: revision(proposalWithPurpose("Second attempt at the task log.")),
+      },
+      {
+        kind: "review",
+        output: review(
+          false,
+          "Second rejection.",
+          [decision],
+          [
+            { location: "charter.boundaries", status: "addressed" },
+            { location: "charter.guarantees", status: "addressed" },
+          ],
+        ),
+      },
+      {
+        kind: "draft",
+        output: revision(proposalWithPurpose("Third attempt at the task log.")),
+      },
+      { kind: "review", output: review(true, "Third review.", [], finalVerification) },
+    ],
+    checkpointAnswers: [{ action: "accept" }],
+  };
+}
+
 async function runHarness(options: {
   readonly discoveryOutputs: readonly Record<string, unknown>[];
   readonly workingOutputs: readonly ScriptedWorking[];
@@ -685,6 +746,72 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
           finding: expect.stringContaining("verification status regressed"),
         },
       ],
+    });
+  });
+
+  it.each(["not-addressed", "regressed"] as const)(
+    "rejects an attempt-3 review that records a review-1 blocking finding as %s without re-raising it",
+    async (status) => {
+      const { result, draftPrompts, reviewPrompts, waits } = await runHarness(
+        threeReviewCycle([{ location: "charter.boundaries", status }]),
+      );
+
+      expect(result.status).toBe("success");
+      if (result.status !== "success") {
+        throw new Error(result.failure.message);
+      }
+
+      expect(draftPrompts).toHaveLength(3);
+      expect(reviewPrompts).toHaveLength(3);
+      expect(waits).toHaveLength(1);
+      expect(waits[0]?.message).toContain("Third review.");
+      expect(waits[0]?.message).toContain(
+        "- [contract] charter.boundaries — Re-raise the unresolved finding at charter.boundaries as a blocking finding, or verify it as addressed only after the revision actually fixes it.",
+      );
+      expect(waits[0]?.message).toContain(
+        "The draft budget was exhausted after 3 draft attempt(s) in review cycle 1 with 1 blocking finding(s) still outstanding; acceptance is the human's call.",
+      );
+
+      const state = await readRunState(result.runDir);
+      expect(state["architectureCharter.latestReview"]).toMatchObject({
+        passed: false,
+        summary: "Third review.",
+        requiredImprovements: [
+          {
+            severity: "blocking",
+            category: "contract",
+            location: "charter.boundaries",
+            finding: expect.stringContaining(`verification status ${status}`),
+          },
+        ],
+      });
+    },
+  );
+
+  it("passes a non-addressed verification entry for a location that was never blocking", async () => {
+    const { result, waits } = await runHarness(
+      threeReviewCycle([{ location: "charter.context", status: "not-addressed" }]),
+    );
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+
+    // The union only enforces locations that were blocking in an earlier review
+    // of this cycle; an unknown location is ignored and the review passes.
+    expect(waits).toHaveLength(1);
+    expect(waits[0]?.message).toContain("Third review.");
+    expect(waits[0]?.message).not.toContain(
+      "The reviewer recorded verification status not-addressed",
+    );
+    expect(waits[0]?.message).not.toContain("The draft budget was exhausted");
+
+    const state = await readRunState(result.runDir);
+    expect(state["architectureCharter.latestReview"]).toMatchObject({
+      passed: true,
+      summary: "Third review.",
+      requiredImprovements: [],
     });
   });
 

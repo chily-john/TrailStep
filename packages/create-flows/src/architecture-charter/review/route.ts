@@ -27,7 +27,8 @@ export interface NormalizedReview extends Record<string, unknown> {
 
 export interface NormalizeReviewOptions {
   /**
-   * Locations of the blocking findings in the immediately preceding review.
+   * Locations of the blocking findings across all earlier reviews in the
+   * current review cycle.
    * When supplied, only verification entries naming one of those locations are
    * treated as disclosures about a previously raised blocking finding. When
    * omitted, every non-addressed verification entry is enforced defensively.

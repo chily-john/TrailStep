@@ -71,7 +71,7 @@ Input is a JSON object. `mode` is required: `greenfield` treats the user's produ
 }
 ```
 
-The workflow runs interactive discovery, drafts and renders a structured proposal, and sends it to an independent reviewer. Reviewer rejections are revised within a bounded three-draft cycle. Questions that genuinely need product input are batched into at most two interactive discovery follow-ups. One consolidated checkpoint then accepts, revises, or aborts the recommended working model.
+The workflow runs interactive discovery, drafts and renders a structured proposal, and sends it to an independent reviewer. Review findings carry `blocking` or `advisory` severity: advisory findings are shown to you but never block, while blocking findings are revised within a bounded three-draft cycle, after which the exhausted proposal still goes to the human checkpoint rather than failing the run. The reviewer verifies earlier blocking findings against the previous proposal instead of re-reviewing from scratch. Questions that genuinely need product input are batched into at most two interactive discovery follow-ups. One consolidated checkpoint then accepts, revises, or aborts the recommended working model.
 
 #### Answering the architecture checkpoint
 
@@ -91,7 +91,7 @@ Every attempt keeps its own durable run artifacts under `.trailstep/runs/<runNam
 
 #### Failure codes and known limitations
 
-Explicit failure codes include `architecture_charter_checkpoint_answer_invalid` (an object-shaped answer with an unknown action, unknown fields, or non-string notes, or no checkpoint answer found in replayed wait state), `architecture_charter_revision_notes_required` (a third empty `revise` at the same checkpoint), `architecture_charter_aborted` and `architecture_charter_discovery_aborted` (user aborts), `architecture_charter_review_exhausted`, `architecture_charter_discovery_followups_exhausted`, `architecture_charter_revision_routing_invalid` (deterministic budgets or routing invariants), and `architecture_charter_ids_unstable` (an additional contract-violation code: a revision reused a decision or open-question id retired by an earlier revision).
+Explicit failure codes include `architecture_charter_checkpoint_answer_invalid` (an object-shaped answer with an unknown action, unknown fields, or non-string notes, or no checkpoint answer found in replayed wait state), `architecture_charter_revision_notes_required` (a third empty `revise` at the same checkpoint), `architecture_charter_aborted` and `architecture_charter_discovery_aborted` (user aborts), `architecture_charter_discovery_followups_exhausted`, `architecture_charter_revision_routing_invalid` (deterministic budgets or routing invariants), and `architecture_charter_ids_unstable` (an additional contract-violation code: a revision reused a decision or open-question id retired by an earlier revision).
 
 Known core-layer limitation: `@trailstep/core` rejects a checkpoint answer whose JSON is not an object before the workflow's permissive wait schema runs (`packages/core/src/internal/execution/continuation/run-continuation/wait/phase.ts`). A non-object answer therefore fails with the runtime's generic `answer must be a plain object` error instead of `architecture_charter_checkpoint_answer_invalid`. Object-shaped invalid answers do reach the workflow and produce the contract code.
 

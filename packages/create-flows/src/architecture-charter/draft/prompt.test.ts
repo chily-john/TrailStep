@@ -81,18 +81,21 @@ describe("architecture draft prompt", () => {
       summary: "The proposal has unsupported evidence and a missing decision.",
       requiredImprovements: [
         {
+          severity: "blocking" as const,
           category: "unsupported-evidence" as const,
           location: "observations[0]",
           finding: "The durability claim has no source path.",
           requiredChange: "Add evidence or remove the observation.",
         },
         {
+          severity: "blocking" as const,
           category: "missing-decision" as const,
           location: "charter.boundaries",
           finding: "Recovery has no owner.",
           requiredChange: "Name the recovery owner.",
         },
       ],
+      verification: [],
     };
     const prompt = draftPrompt({
       input: input({ entryPoint: "reviewer-revision", latestReview: review }),
@@ -102,6 +105,21 @@ describe("architecture draft prompt", () => {
     expect(prompt).toContain(JSON.stringify(review, null, 2));
     expect(prompt).toContain("Address every required improvement");
     expect(prompt).toContain("Do not ignore a finding");
+  });
+
+  it("allows a reviewer-revision to add the minimum decision or open question a blocking finding needs", () => {
+    const prompt = draftPrompt({
+      input: input({ entryPoint: "reviewer-revision" }),
+    });
+
+    expect(prompt).toContain("do not widen scope");
+    expect(prompt).toContain(
+      "A decision or open question that exists only to resolve a blocking finding MAY be added",
+    );
+    expect(prompt).toContain("record it under a new id and do not restructure unrelated content");
+    expect(prompt).toContain(
+      "A reviewer-revision may add the minimum decision or open question needed to resolve a blocking finding",
+    );
   });
 
   it("carries the updated transcript and batched blocking questions into a post-follow-up redraft", () => {

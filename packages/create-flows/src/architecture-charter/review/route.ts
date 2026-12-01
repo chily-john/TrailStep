@@ -9,12 +9,13 @@ export const MAX_DRAFTS_PER_REVIEW_CYCLE = 3;
 
 export function synthesizeEmptyRejectionFinding(): ArchitectureReviewFinding {
   return {
+    severity: "blocking",
     category: "contract",
     location: "requiredImprovements",
     finding:
       "The reviewer returned a schema-valid rejection with no required improvement twice; an empty rejection is not actionable and cannot be routed as a revision.",
     requiredChange:
-      "Return concrete, actionable findings with category, location, finding, and requiredChange, or pass the proposal with zero findings.",
+      "Return concrete, actionable findings with severity, category, location, finding, and requiredChange, or pass the proposal when no blocking finding remains.",
   };
 }
 
@@ -25,11 +26,13 @@ export interface NormalizedReview extends Record<string, unknown> {
 }
 
 /**
- * Applies the deterministic pass rule: `passed === true` and
- * `requiredImprovements.length === 0`, plus an independent rejection when the
- * proposal still contains unresolved `blocksAcceptance: true` items. A
- * reviewer-disclosed inconsistency is carried into the review summary so the
- * next revision sees why the result was routed as rejected.
+ * Applies the deterministic pass rule: the reviewer claimed a pass and no
+ * finding is `blocking`. Advisory findings are preserved and surfaced to the
+ * reviewer's consumer but never block acceptance. The rule also adds an
+ * independent `blocking` contract finding when the proposal still contains
+ * unresolved `blocksAcceptance: true` items. A reviewer-disclosed
+ * inconsistency is carried into the review summary so the next revision sees
+ * why the result was routed as rejected.
  */
 export function normalizeReviewResult(
   review: ArchitectureReviewResult,
@@ -41,10 +44,11 @@ export function normalizeReviewResult(
   let passed = review.passed;
   let inconsistency = false;
 
-  if (review.passed && findings.length > 0) {
+  const blockingFindings = findings.filter((finding) => finding.severity === "blocking");
+  if (review.passed && blockingFindings.length > 0) {
     inconsistency = true;
     passed = false;
-    summary = `${summary}\n\nWorkflow consistency note: the reviewer claimed passed:true while reporting ${findings.length} required improvement(s). A non-empty findings list cannot pass, so this review is routed as rejected.`;
+    summary = `${summary}\n\nWorkflow consistency note: the reviewer claimed passed:true while reporting ${blockingFindings.length} blocking finding(s). A review with blocking findings cannot pass, so this review is routed as rejected.`;
   }
 
   if (blockingQuestions.length > 0) {
@@ -52,6 +56,7 @@ export function normalizeReviewResult(
     passed = false;
     summary = `${summary}\n\nWorkflow blocking-question note: the proposal still contains unresolved blocking question(s) ${blockingIds.join(", ")}. The workflow independently rejects any proposal with an unresolved blocksAcceptance:true item even when the reviewer claims a pass.`;
     findings.push({
+      severity: "blocking",
       category: "contract",
       location: "openQuestions",
       finding: `The proposal still contains unresolved blocking questions: ${blockingIds.join(", ")}.`,
@@ -60,13 +65,17 @@ export function normalizeReviewResult(
     });
   }
 
+  const finalBlocking = findings.filter((finding) => finding.severity === "blocking");
+  const normalizedPassed = passed && finalBlocking.length === 0;
+
   return {
     review: {
-      passed: passed && findings.length === 0,
+      passed: normalizedPassed,
       summary,
       requiredImprovements: findings,
+      verification: review.verification,
     },
-    passed: passed && findings.length === 0,
+    passed: normalizedPassed,
     inconsistency,
   };
 }

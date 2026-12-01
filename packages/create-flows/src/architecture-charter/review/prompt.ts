@@ -55,13 +55,31 @@ export function reviewPrompt({ input }: { readonly input: ReviewStepInput }): st
           )
         : "_No unresolved blocking questions._",
     ),
+    input.priorReviews && input.priorReviews.length > 0
+      ? promptSections(
+          section(
+            "Previous review(s)",
+            "These are the earlier reviews in the current cycle, oldest first. Use them to verify what changed instead of reviewing the whole proposal from scratch.",
+          ),
+          JSON.stringify(input.priorReviews, null, 2),
+        )
+      : undefined,
+    input.previousProposal
+      ? promptSections(
+          section(
+            "Previous proposal (as reviewed last round)",
+            "This is the exact structured proposal the previous review saw. Compare it with the current proposal; do not re-raise a finding that this revision has addressed.",
+          ),
+          JSON.stringify(input.previousProposal, null, 2),
+        )
+      : undefined,
     input.previousEmptyReview
       ? promptSections(
           section(
             "Consistency re-prompt",
             list([
               "Your previous schema-valid review returned passed:false with zero requiredImprovements. That result is not actionable and cannot be routed as a revision.",
-              "Re-review the same proposal and return either a pass with zero findings, or at least one concrete finding. Do not return another empty rejection; the workflow will synthesize a contract finding if you do.",
+              "Re-review the same proposal and return either a pass (advisory findings are allowed) or at least one blocking finding. Do not return another empty rejection; the workflow will synthesize a blocking contract finding if you do.",
               `Previous empty rejection summary: ${input.previousEmptyReview.summary}`,
             ]),
           ),
@@ -80,18 +98,30 @@ export function reviewPrompt({ input }: { readonly input: ReviewStepInput }): st
       ]),
     ),
     section(
-      "Deterministic pass rule",
+      "Deterministic pass rule and finding severity",
       list([
-        "Set passed to true only when requiredImprovements is empty. The workflow requires passed === true AND zero findings; a non-empty findings list cannot pass even if you set passed:true.",
+        "Every finding must declare severity: blocking or advisory. The workflow passes a review only when you set passed:true AND there are zero blocking findings.",
+        "blocking means: a false claim presented as fact; a missing decision the charter's own guarantees require; a contradiction between two parts of the proposal; or an ownership/dependency error that would misdirect implementation.",
+        "advisory means: wording, precision, extra evidence, an optional record, or style. Record it, but do not use it to reject the proposal.",
+        "Set passed to true when no blocking finding remains. An advisory-only result is a normal pass: keep the advisories in requiredImprovements and set passed:true. Do not describe a pass with advisory findings as a failure to find anything.",
         "Do not pass a proposal that still contains an unresolved blocksAcceptance:true item. The workflow independently rejects it even if you claim a pass.",
-        "A rejection must carry at least one concrete finding. passed:false with zero findings gets one consistency re-prompt; a second empty rejection is converted into a contract finding and routed through the normal bounded revision path.",
-        "Every finding needs a category, a concrete location, the finding, and the required change. Review prose alone is not an improvement request.",
+        "A non-empty list of blocking findings cannot pass even if you set passed:true. The workflow records the inconsistency and routes a revision.",
+        "passed:false with zero findings gets one consistency re-prompt; a second empty rejection is converted into a blocking contract finding and routed through the normal bounded revision path.",
+        "Every finding needs severity, a category, a concrete location, the finding, and the required change. Review prose alone is not an improvement request.",
         "You are reviewing one draft attempt. The architect has at most two reviewer-driven revisions in this cycle after the initial draft; that budget is enforced by the workflow, not by you.",
       ]),
     ),
     section(
+      "Verification of prior findings",
+      list([
+        "Return exactly one verification entry for every previously raised blocking finding, and only those: { location, status, note? }, where status is addressed, not-addressed, or regressed.",
+        "Never re-raise a finding whose verification status is addressed. A new blocking finding must be either something the latest revision introduced or something previously missed; the finding text must say which.",
+        "When no prior review is supplied, verification must be [].",
+      ]),
+    ),
+    section(
       "Output",
-      "Return a schema-valid ArchitectureReviewResult with passed, summary, and requiredImprovements. Use a finding category from: unsupported-evidence, hidden-assumption, unnecessary-content, missing-decision, poor-ownership, contract, other.",
+      "Return a schema-valid ArchitectureReviewResult with passed, summary, requiredImprovements, and verification. Each finding carries severity, category, and location. Use a finding category from: unsupported-evidence, hidden-assumption, unnecessary-content, missing-decision, poor-ownership, contract, other.",
     ),
   );
 }

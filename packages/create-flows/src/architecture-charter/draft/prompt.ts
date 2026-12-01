@@ -92,6 +92,7 @@ export function draftPrompt({ input }: { readonly input: DraftStepInput }): stri
         "Preserve every unaffected decision id and open-question id exactly. Revise only what the new evidence, review, or human feedback requires.",
         "Do not rename, renumber, or replace an existing id to make the proposal look cleaner.",
         "Do not drop an open question or assumption merely because it is inconvenient; resolve it with a recorded resolution or keep it explicit.",
+        "A reviewer-revision may add the minimum decision or open question needed to resolve a blocking finding, under a new id. Do not restructure unrelated content or widen scope beyond that minimum.",
       ]),
     ),
     section(
@@ -152,7 +153,7 @@ function entryPointGuidance(entryPoint: DraftStepInput["entryPoint"]): string {
     case "initial":
       return "This is the initial draft after discovery. Build the first complete proposal from the transcript, observations, and initial context.";
     case "reviewer-revision":
-      return "This is a reviewer-driven revision within the current review cycle. Address the complete latest review, preserve unaffected ids and content, and do not widen scope.";
+      return "This is a reviewer-driven revision within the current review cycle. Address the complete latest review, preserve unaffected ids and content, and do not widen scope. A decision or open question that exists only to resolve a blocking finding MAY be added: record it under a new id and do not restructure unrelated content.";
     case "post-follow-up":
       return "This is a redraft after a discovery follow-up. Use the complete updated transcript, the complete latest review, and all previously blocking questions. Resolve what the follow-up answered and do not reintroduce a resolved question.";
     case "human-revision":

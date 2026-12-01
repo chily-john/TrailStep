@@ -57,12 +57,18 @@ export function createRenderProposalStep(
         });
       }
 
+      const firstAttemptOfCycle = input.draftAttempt <= 1;
       return options.nextReview({
         ...input,
         proposal: input.revision.proposal,
         artifacts,
         consistencyRetried: false,
         previousEmptyReview: undefined,
+        // A review only receives the delta inside its own cycle. A fresh cycle
+        // (initial, post-follow-up, or human revision) starts from the current
+        // proposal alone.
+        previousProposal: firstAttemptOfCycle ? undefined : input.previousProposal,
+        priorReviews: firstAttemptOfCycle ? undefined : input.priorReviews,
       });
     },
   );

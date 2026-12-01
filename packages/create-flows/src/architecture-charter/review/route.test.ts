@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { baseProposal } from "../shared/fixtures.js";
-import type { ArchitectureProposal, DraftOpenQuestion } from "../shared/schemas.js";
+import type {
+  ArchitectureProposal,
+  ArchitectureReviewFinding,
+  DraftOpenQuestion,
+} from "../shared/schemas.js";
 import { normalizeReviewResult, synthesizeEmptyRejectionFinding } from "./route.js";
 
 function question(id: string, overrides: Partial<DraftOpenQuestion> = {}): DraftOpenQuestion {
@@ -20,10 +24,20 @@ function proposalWithQuestions(questions: readonly DraftOpenQuestion[]): Archite
   return { ...baseProposal(), openQuestions: questions };
 }
 
+function finding(
+  severity: ArchitectureReviewFinding["severity"],
+  category: ArchitectureReviewFinding["category"],
+  location: string,
+  text: string,
+  requiredChange: string,
+): ArchitectureReviewFinding {
+  return { severity, category, location, finding: text, requiredChange };
+}
+
 describe("deterministic review routing", () => {
   it("passes only a clean pass with no findings and no unresolved blocking questions", () => {
     const normalized = normalizeReviewResult(
-      { passed: true, summary: "Clean.", requiredImprovements: [] },
+      { passed: true, summary: "Clean.", requiredImprovements: [], verification: [] },
       baseProposal(),
     );
 
@@ -33,19 +47,66 @@ describe("deterministic review routing", () => {
       passed: true,
       summary: "Clean.",
       requiredImprovements: [],
+      verification: [],
     });
   });
 
-  it("rejects a claimed pass that still carries findings and records the inconsistency", () => {
-    const finding = {
-      category: "poor-ownership" as const,
-      location: "charter.boundaries[0]",
-      finding: "The boundary has no owner.",
-      requiredChange: "Name the owner.",
-    };
+  it("passes an advisory-only review and preserves the advisory findings", () => {
+    const advisory = finding(
+      "advisory",
+      "other",
+      "charter.purpose",
+      "The purpose sentence could be shorter.",
+      "Tighten the sentence.",
+    );
 
     const normalized = normalizeReviewResult(
-      { passed: true, summary: "Looks fine.", requiredImprovements: [finding] },
+      {
+        passed: true,
+        summary: "Only polish remains.",
+        requiredImprovements: [advisory],
+        verification: [],
+      },
+      baseProposal(),
+    );
+
+    expect(normalized.passed).toBe(true);
+    expect(normalized.inconsistency).toBe(false);
+    expect(normalized.review.passed).toBe(true);
+    expect(normalized.review.requiredImprovements).toEqual([advisory]);
+  });
+
+  it("rejects one blocking finding", () => {
+    const blocking = finding(
+      "blocking",
+      "poor-ownership",
+      "charter.boundaries[0]",
+      "The boundary has no owner.",
+      "Name the owner.",
+    );
+
+    const normalized = normalizeReviewResult(
+      { passed: false, summary: "Needs work.", requiredImprovements: [blocking], verification: [] },
+      baseProposal(),
+    );
+
+    expect(normalized.passed).toBe(false);
+    expect(normalized.inconsistency).toBe(false);
+    expect(normalized.review.passed).toBe(false);
+    expect(normalized.review.requiredImprovements).toEqual([blocking]);
+  });
+
+  it("rejects a claimed pass that still carries blocking findings and records the inconsistency", () => {
+    const blocking = finding(
+      "blocking",
+      "poor-ownership",
+      "charter.boundaries[0]",
+      "The boundary has no owner.",
+      "Name the owner.",
+    );
+
+    const normalized = normalizeReviewResult(
+      { passed: true, summary: "Looks fine.", requiredImprovements: [blocking], verification: [] },
       baseProposal(),
     );
 
@@ -54,12 +115,36 @@ describe("deterministic review routing", () => {
     expect(normalized.review.passed).toBe(false);
     expect(normalized.review.summary).toContain("claimed passed:true");
     expect(normalized.review.summary).toContain("routed as rejected");
-    expect(normalized.review.requiredImprovements).toEqual([finding]);
+    expect(normalized.review.requiredImprovements).toEqual([blocking]);
+  });
+
+  it("does not record an inconsistency for a claimed pass with advisory findings only", () => {
+    const advisory = finding(
+      "advisory",
+      "unnecessary-content",
+      "charter.guarantees[0]",
+      "This guarantee repeats the purpose.",
+      "Shorten or remove it.",
+    );
+
+    const normalized = normalizeReviewResult(
+      {
+        passed: true,
+        summary: "Fine with polish.",
+        requiredImprovements: [advisory],
+        verification: [],
+      },
+      baseProposal(),
+    );
+
+    expect(normalized.passed).toBe(true);
+    expect(normalized.inconsistency).toBe(false);
+    expect(normalized.review.summary).toBe("Fine with polish.");
   });
 
   it("independently rejects an unresolved blocking question even when the review claims a pass", () => {
     const normalized = normalizeReviewResult(
-      { passed: true, summary: "Looks fine.", requiredImprovements: [] },
+      { passed: true, summary: "Looks fine.", requiredImprovements: [], verification: [] },
       proposalWithQuestions([question("ARCH-Q-001")]),
     );
 
@@ -68,6 +153,7 @@ describe("deterministic review routing", () => {
     expect(normalized.review.summary).toContain("unresolved blocking question(s) ARCH-Q-001");
     expect(normalized.review.requiredImprovements).toHaveLength(1);
     expect(normalized.review.requiredImprovements[0]).toMatchObject({
+      severity: "blocking",
       category: "contract",
       location: "openQuestions",
     });
@@ -75,31 +161,44 @@ describe("deterministic review routing", () => {
   });
 
   it("keeps reviewer findings and adds the blocking-question contract finding", () => {
-    const reviewerFinding = {
-      category: "unsupported-evidence" as const,
-      location: "observations[0]",
-      finding: "The durability claim has no path.",
-      requiredChange: "Add the source path.",
-    };
+    const reviewerFinding = finding(
+      "blocking",
+      "unsupported-evidence",
+      "observations[0]",
+      "The durability claim has no path.",
+      "Add the source path.",
+    );
+    const advisory = finding(
+      "advisory",
+      "other",
+      "charter.purpose",
+      "The purpose could be shorter.",
+      "Tighten it.",
+    );
 
     const normalized = normalizeReviewResult(
       {
         passed: false,
         summary: "Two problems.",
-        requiredImprovements: [reviewerFinding],
+        requiredImprovements: [reviewerFinding, advisory],
+        verification: [],
       },
       proposalWithQuestions([question("ARCH-Q-001")]),
     );
 
     expect(normalized.passed).toBe(false);
-    expect(normalized.review.requiredImprovements).toHaveLength(2);
+    expect(normalized.review.requiredImprovements).toHaveLength(3);
     expect(normalized.review.requiredImprovements[0]).toEqual(reviewerFinding);
-    expect(normalized.review.requiredImprovements[1]).toMatchObject({ category: "contract" });
+    expect(normalized.review.requiredImprovements[1]).toEqual(advisory);
+    expect(normalized.review.requiredImprovements[2]).toMatchObject({
+      severity: "blocking",
+      category: "contract",
+    });
   });
 
   it("allows a resolved non-blocking question to remain in a passing proposal", () => {
     const normalized = normalizeReviewResult(
-      { passed: true, summary: "Resolved.", requiredImprovements: [] },
+      { passed: true, summary: "Resolved.", requiredImprovements: [], verification: [] },
       proposalWithQuestions([
         question("ARCH-Q-001", {
           blocksAcceptance: false,
@@ -112,9 +211,10 @@ describe("deterministic review routing", () => {
     expect(normalized.review.requiredImprovements).toEqual([]);
   });
 
-  it("synthesizes a concrete contract finding for a repeated empty rejection", () => {
+  it("synthesizes a blocking contract finding for a repeated empty rejection", () => {
     const finding = synthesizeEmptyRejectionFinding();
 
+    expect(finding.severity).toBe("blocking");
     expect(finding.category).toBe("contract");
     expect(finding.location).toBe("requiredImprovements");
     expect(finding.finding).toContain("empty rejection is not actionable");

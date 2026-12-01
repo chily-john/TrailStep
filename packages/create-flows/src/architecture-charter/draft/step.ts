@@ -27,6 +27,11 @@ export interface RoutingCorrectionDetails extends Record<string, unknown> {
   readonly invalidRevision: ArchitectureRevisionResult;
 }
 
+export interface PriorReview extends Record<string, unknown> {
+  readonly draftAttempt: number;
+  readonly review: ArchitectureReviewResult;
+}
+
 export interface DraftStepInput extends Record<string, unknown> {
   readonly entryPoint: DraftEntryPoint;
   readonly mode: "greenfield" | "brownfield";
@@ -38,6 +43,12 @@ export interface DraftStepInput extends Record<string, unknown> {
   readonly latestReview?: ArchitectureReviewResult;
   readonly humanFeedback?: string;
   readonly previousProposal?: ArchitectureProposal;
+  /**
+   * Reviews already returned in the current review cycle, oldest first. A
+   * reviewer-revision draft passes them through unchanged so the next review
+   * can verify earlier findings instead of re-reviewing from scratch.
+   */
+  readonly priorReviews?: readonly PriorReview[];
   readonly idLedger: ArchitectureIdLedger;
   readonly resolvedBlockingIds: readonly string[];
   readonly nextFollowUpNumber: number;

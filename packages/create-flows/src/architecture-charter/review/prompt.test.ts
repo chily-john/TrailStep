@@ -102,11 +102,17 @@ describe("architecture review prompt", () => {
       expect(prompt).toContain(category);
     }
 
-    expect(prompt).toContain("Set passed to true only when requiredImprovements is empty");
-    expect(prompt).toContain("a non-empty findings list cannot pass even if you set passed:true");
+    expect(prompt).toContain("Set passed to true when no blocking finding remains");
+    expect(prompt).toContain("An advisory-only result is a normal pass");
+    expect(prompt).toContain(
+      "A non-empty list of blocking findings cannot pass even if you set passed:true",
+    );
     expect(prompt).toContain("Do not pass a proposal that still contains an unresolved");
     expect(prompt).toContain("passed:false with zero findings gets one consistency re-prompt");
-    expect(prompt).toContain("Every finding needs a category, a concrete location");
+    expect(prompt).toContain("Every finding needs severity, a category, a concrete location");
+    expect(prompt).toContain("blocking or advisory");
+    expect(prompt).toContain("a false claim presented as fact");
+    expect(prompt).toContain("wording, precision, extra evidence, an optional record, or style");
   });
 
   it("lists the substantive review challenges the contract requires", () => {
@@ -126,6 +132,7 @@ describe("architecture review prompt", () => {
       passed: false,
       summary: "No concrete finding was provided.",
       requiredImprovements: [],
+      verification: [],
     };
     const prompt = reviewPrompt({
       input: reviewInput({ consistencyRetried: true, previousEmptyReview }),
@@ -135,6 +142,52 @@ describe("architecture review prompt", () => {
     expect(prompt).toContain("zero requiredImprovements");
     expect(prompt).toContain("No concrete finding was provided.");
     expect(prompt).toContain("Do not return another empty rejection");
+  });
+
+  it("includes prior reviews and the previous proposal only when supplied", () => {
+    const previousReview: ArchitectureReviewResult = {
+      passed: false,
+      summary: "Recovery has no owner.",
+      requiredImprovements: [
+        {
+          severity: "blocking",
+          category: "poor-ownership",
+          location: "charter.boundaries[0]",
+          finding: "Recovery has no owner.",
+          requiredChange: "Name the recovery owner.",
+        },
+      ],
+      verification: [],
+    };
+    const previousProposal = {
+      ...baseProposal(),
+      charter: {
+        ...baseProposal().charter,
+        purpose: "The previous proposal purpose.",
+      },
+    };
+
+    const withoutPrior = reviewPrompt({ input: reviewInput() });
+    expect(withoutPrior).not.toContain("Previous review(s)");
+    expect(withoutPrior).not.toContain("Previous proposal (as reviewed last round)");
+    expect(withoutPrior).toContain("When no prior review is supplied, verification must be []");
+
+    const withPrior = reviewPrompt({
+      input: reviewInput({
+        previousProposal,
+        priorReviews: [{ draftAttempt: 1, review: previousReview }],
+      }),
+    });
+
+    expect(withPrior).toContain("Previous review(s)");
+    expect(withPrior).toContain(
+      JSON.stringify([{ draftAttempt: 1, review: previousReview }], null, 2),
+    );
+    expect(withPrior).toContain("Previous proposal (as reviewed last round)");
+    expect(withPrior).toContain(JSON.stringify(previousProposal, null, 2));
+    expect(withPrior).toContain("exactly one verification entry for every previously raised");
+    expect(withPrior).toContain("Never re-raise a finding whose verification status is addressed");
+    expect(withPrior).toContain("the finding text must say which");
   });
 
   it("includes brownfield observation evidence in the reviewer context", () => {

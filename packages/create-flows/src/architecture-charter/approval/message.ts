@@ -1,9 +1,17 @@
-import type { ArchitectureProposal } from "../shared/schemas.js";
+import type { ArchitectureProposal, ArchitectureReviewResult } from "../shared/schemas.js";
 import type { ProposalArtifacts } from "../shared/state.js";
+
+export interface CheckpointExhaustion extends Record<string, unknown> {
+  readonly draftAttempt: number;
+  readonly reviewCycle: number;
+  readonly outstandingBlocking: number;
+}
 
 export interface CheckpointPresentationInput extends Record<string, unknown> {
   readonly proposal: ArchitectureProposal;
   readonly artifacts: ProposalArtifacts;
+  readonly latestReview: ArchitectureReviewResult;
+  readonly exhaustion?: CheckpointExhaustion;
   readonly emptyRevisions?: number;
 }
 
@@ -37,6 +45,14 @@ export function buildCheckpointMessage(input: CheckpointPresentationInput): stri
     `Blocking: ${renderQuestionIds(blocking)}`,
     `Non-blocking: ${renderQuestionIds(nonBlocking)}`,
     "",
+    "## Reviewer findings",
+    "",
+    input.latestReview.summary.trim() || "_No reviewer summary._",
+    "",
+    "Blocking findings are listed first; advisory findings are optional polish and never block acceptance.",
+    "",
+    renderReviewFindings(input.latestReview),
+    "",
     "## Inspect the full artifacts",
     "",
     `Charter: ${input.artifacts.charter.path}`,
@@ -53,6 +69,14 @@ export function buildCheckpointMessage(input: CheckpointPresentationInput): stri
     "",
     "Acceptance notes are recorded as provenance only, not as revision instructions.",
   ];
+
+  if (input.exhaustion !== undefined) {
+    const { draftAttempt, reviewCycle, outstandingBlocking } = input.exhaustion;
+    lines.push(
+      "",
+      `The draft budget was exhausted after ${draftAttempt} draft attempt(s) in review cycle ${reviewCycle} with ${outstandingBlocking} blocking finding(s) still outstanding; acceptance is the human's call.`,
+    );
+  }
 
   if (emptyRevisions > 0) {
     lines.push(
@@ -85,4 +109,17 @@ function renderBoundaries(proposal: ArchitectureProposal): string {
 
 function renderQuestionIds(questions: readonly { readonly id: string }[]): string {
   return questions.length === 0 ? "none" : questions.map((question) => question.id).join(", ");
+}
+
+function renderReviewFindings(review: ArchitectureReviewResult): string {
+  const findings = [
+    ...review.requiredImprovements.filter((finding) => finding.severity === "blocking"),
+    ...review.requiredImprovements.filter((finding) => finding.severity === "advisory"),
+  ];
+  if (findings.length === 0) {
+    return "_No reviewer findings._";
+  }
+  return findings
+    .map((finding) => `- [${finding.category}] ${finding.location} — ${finding.requiredChange}`)
+    .join("\n");
 }

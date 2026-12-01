@@ -14,7 +14,7 @@ import {
 } from "../shared/state.js";
 import type { AcceptedArtifactsInput } from "./accepted-step.js";
 import { checkpointWaitOutput, findCheckpointAnswer, parseCheckpointAnswer } from "./answer.js";
-import { buildCheckpointMessage } from "./message.js";
+import { buildCheckpointMessage, type CheckpointExhaustion } from "./message.js";
 
 export interface CheckpointStepInput extends Record<string, unknown> {
   readonly mode: "greenfield" | "brownfield";
@@ -26,6 +26,11 @@ export interface CheckpointStepInput extends Record<string, unknown> {
   readonly proposal: ArchitectureProposal;
   readonly artifacts: ProposalArtifacts;
   readonly latestReview: ArchitectureReviewResult;
+  /**
+   * Present when the reviewer's draft budget ran out and the workflow parked
+   * the proposal at this checkpoint instead of failing the run.
+   */
+  readonly exhaustion?: CheckpointExhaustion;
   readonly idLedger: DraftStepInput["idLedger"];
   readonly resolvedBlockingIds: readonly string[];
   readonly nextFollowUpNumber: number;

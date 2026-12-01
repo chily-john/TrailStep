@@ -96,8 +96,9 @@ function review(
   passed: boolean,
   summary: string,
   requiredImprovements: readonly ArchitectureReviewFinding[] = [],
+  verification: readonly Record<string, unknown>[] = [],
 ): Record<string, unknown> {
-  return { passed, summary, requiredImprovements };
+  return { passed, summary, requiredImprovements, verification };
 }
 
 function finding(
@@ -105,8 +106,9 @@ function finding(
   location: string,
   text: string,
   requiredChange: string,
+  severity: ArchitectureReviewFinding["severity"] = "blocking",
 ): ArchitectureReviewFinding {
-  return { category, location, finding: text, requiredChange };
+  return { severity, category, location, finding: text, requiredChange };
 }
 
 function workingKind(prompt: string): ScriptedWorkingKind {
@@ -494,7 +496,19 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
         { kind: "draft", output: revision(first) },
         { kind: "review", output: review(false, "Three substantive problems.", findings) },
         { kind: "draft", output: revision(second) },
-        { kind: "review", output: review(true, "Every finding is addressed.") },
+        {
+          kind: "review",
+          output: review(
+            true,
+            "Every finding is addressed.",
+            [],
+            [
+              { location: "observations[0]", status: "addressed" },
+              { location: "decisions[1]", status: "addressed" },
+              { location: "charter.boundaries", status: "addressed" },
+            ],
+          ),
+        },
       ],
       checkpointAnswers: [{ action: "accept" }],
     });
@@ -513,6 +527,12 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     }
     expect(reviewPrompts[1]).toContain("Draft attempt within this cycle: 2 of 3");
     expect(reviewPrompts[1]).toContain("durable, searchable task log");
+    expect(reviewPrompts[0]).not.toContain("Previous review(s)");
+    expect(reviewPrompts[0]).not.toContain("Previous proposal (as reviewed last round)");
+    expect(reviewPrompts[1]).toContain("Previous review(s)");
+    expect(reviewPrompts[1]).toContain("Previous proposal (as reviewed last round)");
+    expect(reviewPrompts[1]).toContain("The durability claim has no source path.");
+    expect(reviewPrompts[1]).toContain(baseProposal().charter.purpose);
 
     const state = await readRunState(result.runDir);
     expect(state["architectureCharter.draftAttempt"]).toBe(2);
@@ -537,17 +557,64 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     expect(acceptedCharter).toContain("durable, searchable task log");
   });
 
-  it("exhausts after three drafts, preserving the latest proposal and review", async () => {
+  it("passes an advisory-only review to the checkpoint and renders the advisories", async () => {
+    const advisory = finding(
+      "other",
+      "charter.purpose",
+      "The purpose sentence could be shorter.",
+      "Tighten the purpose sentence.",
+      "advisory",
+    );
+
+    const { result, waits } = await runHarness({
+      discoveryOutputs: [discovery("User: A durable task log.\nArchitect: Continue.")],
+      workingOutputs: [
+        { kind: "draft", output: revision(baseProposal()) },
+        {
+          kind: "review",
+          output: review(true, "No blocking findings; one polish note.", [advisory]),
+        },
+      ],
+      checkpointAnswers: [{ action: "accept" }],
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+
+    expect(waits).toHaveLength(1);
+    expect(waits[0]?.message).toContain("No blocking findings; one polish note.");
+    expect(waits[0]?.message).toContain(
+      "- [other] charter.purpose — Tighten the purpose sentence.",
+    );
+
+    const state = await readRunState(result.runDir);
+    expect(state["architectureCharter.latestReview"]).toMatchObject({
+      passed: true,
+      requiredImprovements: [
+        {
+          severity: "advisory",
+          category: "other",
+          location: "charter.purpose",
+        },
+      ],
+    });
+    expect(await listStepDirs(result.runDir, "render-accepted-artifacts")).toHaveLength(1);
+  });
+
+  it("parks an exhausted review at the human checkpoint and restarts a fresh cycle on revise", async () => {
     const proposals = [
       baseProposal(),
       proposalWithPurpose("Second attempt at the task log."),
       proposalWithPurpose("Third attempt at the task log."),
+      proposalWithPurpose("Human revision at the task log."),
     ];
     const findings = [
       finding("poor-ownership", "charter.boundaries", "Still no owner.", "Name the owner."),
     ];
 
-    const { result, draftPrompts, reviewPrompts } = await runHarness({
+    const { result, draftPrompts, reviewPrompts, waits } = await runHarness({
       discoveryOutputs: [discovery("User: A durable task log.\nArchitect: What must survive?")],
       workingOutputs: [
         { kind: "draft", output: revision(proposals[0] as ArchitectureProposal) },
@@ -556,35 +623,57 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
         { kind: "review", output: review(false, "Second rejection.", findings) },
         { kind: "draft", output: revision(proposals[2] as ArchitectureProposal) },
         { kind: "review", output: review(false, "Third rejection.", findings) },
+        { kind: "draft", output: revision(proposals[3] as ArchitectureProposal) },
+        {
+          kind: "review",
+          output: review(
+            true,
+            "The human revision resolves the ownership gap.",
+            [],
+            [{ location: "charter.boundaries", status: "addressed" }],
+          ),
+        },
+      ],
+      checkpointAnswers: [
+        { action: "revise", notes: "Name the recovery owner and keep the new decision." },
+        { action: "accept" },
       ],
     });
 
-    expect(result.status).toBe("failure");
-    if (result.status !== "failure") {
-      throw new Error("expected review exhaustion");
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
     }
-    expect(result.failure.code).toBe("architecture_charter_review_exhausted");
-    expect(draftPrompts).toHaveLength(3);
-    expect(reviewPrompts).toHaveLength(3);
-    expect(await listStepDirs(result.runDir, "draft-proposal")).toHaveLength(3);
-    expect(await listStepDirs(result.runDir, "review-proposal")).toHaveLength(3);
-    expect(await listStepDirs(result.runDir, "render-accepted-artifacts")).toEqual([]);
+
+    expect(waits).toHaveLength(2);
+    expect(waits[0]?.waitId).toBe("architecture-checkpoint");
+    expect(waits[1]?.waitId).toBe("architecture-checkpoint-2");
+    expect(waits[0]?.message).toContain("Third rejection.");
+    expect(waits[0]?.message).toContain("Name the owner.");
+    expect(waits[0]?.message).toContain(
+      "The draft budget was exhausted after 3 draft attempt(s) in review cycle 1 with 1 blocking finding(s) still outstanding; acceptance is the human's call.",
+    );
+    expect(waits[0]?.message).not.toContain("architecture_charter_review_exhausted");
+
+    expect(draftPrompts).toHaveLength(4);
+    expect(reviewPrompts).toHaveLength(4);
+    expect(draftPrompts[3]).toContain("This is a redraft after a human checkpoint revision");
+    expect(draftPrompts[3]).toContain("Name the recovery owner and keep the new decision.");
+    expect(await listStepDirs(result.runDir, "draft-proposal")).toHaveLength(4);
+    expect(await listStepDirs(result.runDir, "review-proposal")).toHaveLength(4);
+    expect(await listStepDirs(result.runDir, "render-accepted-artifacts")).toHaveLength(1);
 
     const state = await readRunState(result.runDir);
-    expect(state["architectureCharter.draftAttempt"]).toBe(3);
+    expect(state["architectureCharter.draftAttempt"]).toBe(1);
+    expect(state["architectureCharter.reviewCycles"]).toBe(2);
+    expect(state["architectureCharter.humanRevisions"]).toBe(1);
     expect(state["architectureCharter.latestReview"]).toMatchObject({
-      passed: false,
-      summary: "Third rejection.",
+      passed: true,
+      summary: "The human revision resolves the ownership gap.",
     });
 
-    const details = result.failure.details as {
-      readonly charterPath: string;
-      readonly latestReview: { readonly summary: string };
-    };
-    expect(details.latestReview.summary).toBe("Third rejection.");
-    await expect(readFile(details.charterPath, "utf8")).resolves.toContain(
-      "Third attempt at the task log.",
-    );
+    const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+    expect(readme).not.toContain("architecture_charter_review_exhausted");
   });
 
   it("fails with architecture_charter_ids_unstable when a retired decision id is reused", async () => {
@@ -669,7 +758,7 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     expect(state["architectureCharter.draftAttempt"]).toBe(2);
   });
 
-  it("independently rejects a claimed pass over an unresolved blocker and exhausts with evidence", async () => {
+  it("independently rejects a claimed pass over an unresolved blocker and parks at the checkpoint with evidence", async () => {
     const blocking = question("ARCH-Q-001", {
       text: "Must a task survive a host restart?",
       consequence: "Changes the durability guarantee.",
@@ -686,16 +775,15 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
       workingOutputs.push({ kind: "review", output: review(true, `Pass attempt ${attempt}.`) });
     }
 
-    const { result, discoveryPrompts, draftPrompts, reviewPrompts } = await runHarness({
+    const { result, discoveryPrompts, draftPrompts, reviewPrompts, waits } = await runHarness({
       discoveryOutputs: [discovery("User: A durable task log.\nArchitect: Continue.")],
       workingOutputs,
     });
 
-    expect(result.status).toBe("failure");
-    if (result.status !== "failure") {
-      throw new Error("expected review exhaustion over the unresolved blocker");
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("expected the exhausted review to park at the checkpoint");
     }
-    expect(result.failure.code).toBe("architecture_charter_review_exhausted");
     expect(discoveryPrompts).toHaveLength(1);
     expect(draftPrompts).toHaveLength(3);
     expect(reviewPrompts).toHaveLength(3);
@@ -704,29 +792,41 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     for (const draftPrompt of draftPrompts.slice(1)) {
       expect(draftPrompt).toContain("Workflow blocking-question note");
       expect(draftPrompt).toContain("still contains unresolved blocking question(s) ARCH-Q-001");
-      expect(draftPrompt).toContain('"category": "contract"');
+      expect(draftPrompt).toContain('"severity": "blocking"');
     }
 
-    const details = result.failure.details as {
-      readonly charterPath: string;
-      readonly draftAttempt: number;
-      readonly latestReview: {
-        readonly passed: boolean;
-        readonly requiredImprovements: readonly ArchitectureReviewFinding[];
-      };
+    expect(waits).toHaveLength(1);
+    expect(waits[0]?.message).toContain("Pass attempt 3.");
+    expect(waits[0]?.message).toContain(
+      "still contains unresolved blocking question(s) ARCH-Q-001",
+    );
+    expect(waits[0]?.message).toContain("Blocking: ARCH-Q-001");
+    expect(waits[0]?.message).toContain(
+      "The draft budget was exhausted after 3 draft attempt(s) in review cycle 1 with 1 blocking finding(s) still outstanding; acceptance is the human's call.",
+    );
+
+    const state = await readRunState(result.runDir);
+    expect(state["architectureCharter.draftAttempt"]).toBe(3);
+    expect(state["architectureCharter.latestReview"]).toMatchObject({
+      passed: false,
+      summary: expect.stringContaining("Pass attempt 3."),
+    });
+    const latestReview = state["architectureCharter.latestReview"] as {
+      readonly requiredImprovements: readonly ArchitectureReviewFinding[];
     };
-    expect(details.draftAttempt).toBe(3);
-    expect(details.latestReview.passed).toBe(false);
-    expect(details.latestReview.requiredImprovements).toEqual(
+    expect(latestReview.requiredImprovements).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
+          severity: "blocking",
           category: "contract",
           location: "openQuestions",
           finding: expect.stringContaining("ARCH-Q-001"),
         }),
       ]),
     );
-    await expect(readFile(details.charterPath, "utf8")).resolves.toContain("Blocked draft 3.");
+
+    const rendered = await readLatestStepDocuments(result.runDir, "render-proposal");
+    expect(textOf(rendered)).toContain("Blocked draft 3.");
   });
 
   it("re-prompts an empty rejection once, then routes the retried findings through revision", async () => {

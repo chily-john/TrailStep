@@ -318,8 +318,9 @@ function finding(
   location: string,
   text: string,
   requiredChange: string,
+  severity: ArchitectureReviewFinding["severity"] = "blocking",
 ): ArchitectureReviewFinding {
-  return { category, location, finding: text, requiredChange };
+  return { severity, category, location, finding: text, requiredChange };
 }
 
 function revision(proposal: ArchitectureProposal): Record<string, unknown> {
@@ -330,8 +331,9 @@ function review(
   passed: boolean,
   summary: string,
   requiredImprovements: readonly ArchitectureReviewFinding[] = [],
+  verification: readonly Record<string, unknown>[] = [],
 ): Record<string, unknown> {
-  return { passed, summary, requiredImprovements };
+  return { passed, summary, requiredImprovements, verification };
 }
 
 function expectPathInsideRunDir(runDir: string, path: string): void {

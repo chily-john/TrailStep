@@ -67,12 +67,14 @@ describe("architecture discovery prompt", () => {
       summary: "Durability is asserted without an owner.",
       requiredImprovements: [
         {
+          severity: "blocking" as const,
           category: "missing-decision" as const,
           location: "charter.determinismAndDurability",
           finding: "No decision owns the write-before-acknowledge guarantee.",
           requiredChange: "Add a consequential decision or an explicit open question.",
         },
       ],
+      verification: [],
     };
     const blockingQuestions = [
       {

@@ -119,10 +119,18 @@ describe("architecture charter schemas", () => {
         summary: "The proposal needs a concrete owner for recovery.",
         requiredImprovements: [
           {
+            severity: "blocking",
             category: "poor-ownership",
             location: "charter.boundaries[0]",
             finding: "Recovery has no named owner.",
             requiredChange: "Name the owner and the boundary it depends on.",
+          },
+        ],
+        verification: [
+          {
+            location: "charter.boundaries[0]",
+            status: "not-addressed",
+            note: "The previous revision still has no owner.",
           },
         ],
       }),
@@ -139,6 +147,29 @@ describe("architecture charter schemas", () => {
             requiredChange: "Use a documented category.",
           },
         ],
+        verification: [],
+      }),
+    ).toBe(false);
+    expect(
+      architectureReviewResult.validate({
+        passed: true,
+        summary: "Missing severity and verification.",
+        requiredImprovements: [
+          {
+            category: "contract",
+            location: "charter",
+            finding: "Missing required fields.",
+            requiredChange: "Add severity and verification.",
+          },
+        ],
+      }),
+    ).toBe(false);
+    expect(
+      architectureReviewResult.validate({
+        passed: true,
+        summary: "Unknown verification status.",
+        requiredImprovements: [],
+        verification: [{ location: "charter", status: "maybe" }],
       }),
     ).toBe(false);
 

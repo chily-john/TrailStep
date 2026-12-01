@@ -226,6 +226,8 @@ export const discoveryResult = jsonSchema<DiscoveryResult>({
   additionalProperties: false,
 });
 
+export type ArchitectureReviewFindingSeverity = "blocking" | "advisory";
+
 export type ArchitectureReviewFindingCategory =
   | "unsupported-evidence"
   | "hidden-assumption"
@@ -236,6 +238,7 @@ export type ArchitectureReviewFindingCategory =
   | "other";
 
 export interface ArchitectureReviewFinding extends Record<string, unknown> {
+  readonly severity: ArchitectureReviewFindingSeverity;
   readonly category: ArchitectureReviewFindingCategory;
   readonly location: string;
   readonly finding: string;
@@ -245,6 +248,7 @@ export interface ArchitectureReviewFinding extends Record<string, unknown> {
 const architectureReviewFindingSchema = {
   type: "object",
   properties: {
+    severity: { type: "string", enum: ["blocking", "advisory"] },
     category: {
       type: "string",
       enum: [
@@ -261,7 +265,26 @@ const architectureReviewFindingSchema = {
     finding: { type: "string", minLength: 1 },
     requiredChange: { type: "string", minLength: 1 },
   },
-  required: ["category", "location", "finding", "requiredChange"],
+  required: ["severity", "category", "location", "finding", "requiredChange"],
+  additionalProperties: false,
+} as const;
+
+export type ArchitectureReviewVerificationStatus = "addressed" | "not-addressed" | "regressed";
+
+export interface ArchitectureReviewVerification extends Record<string, unknown> {
+  readonly location: string;
+  readonly status: ArchitectureReviewVerificationStatus;
+  readonly note?: string;
+}
+
+const architectureReviewVerificationSchema = {
+  type: "object",
+  properties: {
+    location: { type: "string", minLength: 1 },
+    status: { type: "string", enum: ["addressed", "not-addressed", "regressed"] },
+    note: { type: "string", minLength: 1 },
+  },
+  required: ["location", "status"],
   additionalProperties: false,
 } as const;
 
@@ -269,6 +292,7 @@ export interface ArchitectureReviewResult extends Record<string, unknown> {
   readonly passed: boolean;
   readonly summary: string;
   readonly requiredImprovements: readonly ArchitectureReviewFinding[];
+  readonly verification: readonly ArchitectureReviewVerification[];
 }
 
 export const architectureReviewResult = jsonSchema<ArchitectureReviewResult>({
@@ -277,8 +301,9 @@ export const architectureReviewResult = jsonSchema<ArchitectureReviewResult>({
     passed: { type: "boolean" },
     summary: { type: "string", minLength: 1 },
     requiredImprovements: { type: "array", items: architectureReviewFindingSchema },
+    verification: { type: "array", items: architectureReviewVerificationSchema },
   },
-  required: ["passed", "summary", "requiredImprovements"],
+  required: ["passed", "summary", "requiredImprovements", "verification"],
   additionalProperties: false,
 });
 

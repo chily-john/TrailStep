@@ -1,5 +1,6 @@
-import { type ContinuationResult, fail, type StepFactory, step } from "@trailstep/authoring";
+import { type ContinuationResult, type StepFactory, step } from "@trailstep/authoring";
 
+import type { CheckpointExhaustion } from "../approval/message.js";
 import type { CheckpointStepInput } from "../approval/step.js";
 import type { DraftStepInput } from "../draft/step.js";
 import {
@@ -18,6 +19,13 @@ import {
 export interface ReviewStepInput extends DraftStepInput {
   readonly proposal: ArchitectureProposal;
   readonly artifacts: ProposalArtifacts;
+  /** The exact proposal the previous review saw; present after the first attempt. */
+  readonly previousProposal?: ArchitectureProposal;
+  /** Earlier reviews in this cycle, oldest first; present after the first attempt. */
+  readonly priorReviews?: readonly {
+    readonly draftAttempt: number;
+    readonly review: ArchitectureReviewResult;
+  }[];
   /** True only for the single consistency re-prompt after an empty rejection. */
   readonly consistencyRetried?: boolean;
   readonly previousEmptyReview?: ArchitectureReviewResult;
@@ -43,6 +51,7 @@ export function createReviewStep(
         passed: output.passed,
         summary: output.summary,
         requiredImprovements: output.requiredImprovements,
+        verification: output.verification,
       };
 
       if (!review.passed && review.requiredImprovements.length === 0) {
@@ -58,6 +67,7 @@ export function createReviewStep(
           passed: false,
           summary: review.summary,
           requiredImprovements: [synthesizeEmptyRejectionFinding()],
+          verification: review.verification,
         };
       }
 
@@ -65,42 +75,19 @@ export function createReviewStep(
       await persistReviewResult(normalized.review);
 
       if (normalized.passed) {
-        return options.nextCheckpoint({
-          mode: input.mode,
-          projectName: input.projectName,
-          context: input.context,
-          transcript: input.transcript,
-          observations: input.observations,
-          blockingQuestions: input.blockingQuestions,
-          proposal: input.proposal,
-          artifacts: input.artifacts,
-          latestReview: normalized.review,
-          idLedger: input.idLedger,
-          resolvedBlockingIds: input.resolvedBlockingIds,
-          nextFollowUpNumber: input.nextFollowUpNumber,
-          draftAttempt: input.draftAttempt,
-          reviewCycle: input.reviewCycle,
-          emptyRevisions: 0,
-        });
+        return options.nextCheckpoint(checkpointInput(input, normalized.review));
       }
 
       if (input.draftAttempt >= MAX_DRAFTS_PER_REVIEW_CYCLE) {
-        return fail({
-          code: "architecture_charter_review_exhausted",
-          message: `Review exhausted after ${MAX_DRAFTS_PER_REVIEW_CYCLE} drafts in review cycle ${input.reviewCycle}. The latest proposal and review are preserved in the run artifacts.`,
-          details: {
+        return options.nextCheckpoint(
+          checkpointInput(input, normalized.review, {
             draftAttempt: input.draftAttempt,
-            maxDraftsPerReviewCycle: MAX_DRAFTS_PER_REVIEW_CYCLE,
             reviewCycle: input.reviewCycle,
-            charterPath: input.artifacts.charter.path,
-            openQuestionsPath: input.artifacts.openQuestions.path,
-            decisionPaths: input.artifacts.decisions.map((decision) => ({
-              id: decision.id,
-              path: decision.document.path,
-            })),
-            latestReview: normalized.review,
-          },
-        });
+            outstandingBlocking: normalized.review.requiredImprovements.filter(
+              (finding) => finding.severity === "blocking",
+            ).length,
+          }),
+        );
       }
 
       return options.nextDraft({
@@ -113,6 +100,10 @@ export function createReviewStep(
         blockingQuestions: input.blockingQuestions,
         latestReview: normalized.review,
         previousProposal: input.proposal,
+        priorReviews: [
+          ...(input.priorReviews ?? []),
+          { draftAttempt: input.draftAttempt, review: normalized.review },
+        ],
         idLedger: input.idLedger,
         resolvedBlockingIds: input.resolvedBlockingIds,
         nextFollowUpNumber: input.nextFollowUpNumber,
@@ -120,4 +111,29 @@ export function createReviewStep(
         reviewCycle: input.reviewCycle,
       });
     });
+}
+
+function checkpointInput(
+  input: ReviewStepInput,
+  review: ArchitectureReviewResult,
+  exhaustion?: CheckpointExhaustion,
+): CheckpointStepInput {
+  return {
+    mode: input.mode,
+    projectName: input.projectName,
+    context: input.context,
+    transcript: input.transcript,
+    observations: input.observations,
+    blockingQuestions: input.blockingQuestions,
+    proposal: input.proposal,
+    artifacts: input.artifacts,
+    latestReview: review,
+    idLedger: input.idLedger,
+    resolvedBlockingIds: input.resolvedBlockingIds,
+    nextFollowUpNumber: input.nextFollowUpNumber,
+    draftAttempt: input.draftAttempt,
+    reviewCycle: input.reviewCycle,
+    emptyRevisions: 0,
+    ...(exhaustion === undefined ? {} : { exhaustion }),
+  };
 }

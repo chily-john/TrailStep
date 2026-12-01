@@ -2,8 +2,13 @@ import { Document } from "@trailstep/authoring";
 import { describe, expect, it } from "vitest";
 
 import { baseProposal } from "../shared/fixtures.js";
-import type { ArchitectureProposal, DraftOpenQuestion } from "../shared/schemas.js";
-import { buildCheckpointMessage } from "./message.js";
+import type {
+  ArchitectureProposal,
+  ArchitectureReviewFinding,
+  ArchitectureReviewResult,
+  DraftOpenQuestion,
+} from "../shared/schemas.js";
+import { buildCheckpointMessage, type CheckpointExhaustion } from "./message.js";
 
 function question(id: string, overrides: Partial<DraftOpenQuestion> = {}): DraftOpenQuestion {
   return {
@@ -17,7 +22,33 @@ function question(id: string, overrides: Partial<DraftOpenQuestion> = {}): Draft
   };
 }
 
-function message(proposal: ArchitectureProposal, emptyRevisions?: number): string {
+function finding(
+  severity: ArchitectureReviewFinding["severity"],
+  category: ArchitectureReviewFinding["category"],
+  location: string,
+  requiredChange: string,
+): ArchitectureReviewFinding {
+  return { severity, category, location, finding: `${location} finding.`, requiredChange };
+}
+
+function review(overrides: Partial<ArchitectureReviewResult> = {}): ArchitectureReviewResult {
+  return {
+    passed: true,
+    summary: "The reviewer found no blocking issues.",
+    requiredImprovements: [],
+    verification: [],
+    ...overrides,
+  };
+}
+
+function message(
+  proposal: ArchitectureProposal,
+  options: {
+    readonly latestReview?: ArchitectureReviewResult;
+    readonly exhaustion?: CheckpointExhaustion;
+    readonly emptyRevisions?: number;
+  } = {},
+): string {
   return buildCheckpointMessage({
     proposal,
     artifacts: {
@@ -30,7 +61,9 @@ function message(proposal: ArchitectureProposal, emptyRevisions?: number): strin
         },
       ],
     },
-    ...(emptyRevisions === undefined ? {} : { emptyRevisions }),
+    latestReview: options.latestReview ?? review(),
+    ...(options.exhaustion === undefined ? {} : { exhaustion: options.exhaustion }),
+    ...(options.emptyRevisions === undefined ? {} : { emptyRevisions: options.emptyRevisions }),
   });
 }
 
@@ -64,8 +97,57 @@ describe("architecture checkpoint presentation", () => {
     expect(text).toContain("Acceptance notes are recorded as provenance only");
   });
 
+  it("renders the reviewer summary and findings with blocking findings before advisory findings", () => {
+    const latestReview = review({
+      passed: true,
+      summary: "One blocking defect and one polish note.",
+      requiredImprovements: [
+        finding("advisory", "other", "charter.purpose", "Tighten the purpose sentence."),
+        finding("blocking", "poor-ownership", "charter.boundaries[0]", "Name the recovery owner."),
+      ],
+    });
+
+    const text = message(baseProposal(), { latestReview });
+
+    expect(text).toContain("## Reviewer findings");
+    expect(text).toContain("One blocking defect and one polish note.");
+    expect(text.indexOf("charter.boundaries[0]")).toBeLessThan(text.indexOf("charter.purpose"));
+    expect(text).toContain("- [poor-ownership] charter.boundaries[0] — Name the recovery owner.");
+    expect(text).toContain("- [other] charter.purpose — Tighten the purpose sentence.");
+  });
+
+  it("renders an explicit empty state when the reviewer had no findings", () => {
+    const text = message(baseProposal());
+
+    expect(text).toContain("## Reviewer findings");
+    expect(text).toContain("_No reviewer findings._");
+  });
+
+  it("explains draft-budget exhaustion and that acceptance is the human's call", () => {
+    const text = message(baseProposal(), {
+      latestReview: review({
+        passed: false,
+        summary: "One blocking defect remains.",
+        requiredImprovements: [
+          finding(
+            "blocking",
+            "poor-ownership",
+            "charter.boundaries[0]",
+            "Name the recovery owner.",
+          ),
+        ],
+      }),
+      exhaustion: { draftAttempt: 3, reviewCycle: 1, outstandingBlocking: 1 },
+    });
+
+    expect(text).toContain(
+      "The draft budget was exhausted after 3 draft attempt(s) in review cycle 1 with 1 blocking finding(s) still outstanding; acceptance is the human's call.",
+    );
+    expect(text).not.toContain("architecture_charter_review_exhausted");
+  });
+
   it("explains that notes are required once the checkpoint has been re-prompted", () => {
-    const text = message(baseProposal(), 2);
+    const text = message(baseProposal(), { emptyRevisions: 2 });
 
     expect(text).toContain("Notes are required to revise");
     expect(text).toContain("re-prompted 2 time(s)");

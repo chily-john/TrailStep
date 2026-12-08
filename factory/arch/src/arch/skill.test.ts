@@ -164,9 +164,7 @@ describe("generated architecture skill", () => {
 
     if (existsSync(path.join(REPO_ROOT, "architecture", "README.md"))) {
       // The directory has landed: the section must name its README as the entry point.
-      expect(section.replace(/\s+/g, " ")).toContain(
-        "`architecture/README.md` is the entry point",
-      );
+      expect(section.replace(/\s+/g, " ")).toContain("`architecture/README.md` is the entry point");
       return;
     }
 
@@ -186,9 +184,7 @@ describe("generated architecture skill", () => {
     expect(section).toContain("raise the conflict as a finding");
     expect(section).toContain("not as licence to follow the project's version.");
     expect(section).toContain("Amending a rule is its own process.");
-    expect(section).toContain(
-      "not a competing methodology, and it never relaxes a strict rule.",
-    );
+    expect(section).toContain("not a competing methodology, and it never relaxes a strict rule.");
   });
 
   it("derives the rules from the normative source instead of competing with it", () => {
@@ -209,9 +205,7 @@ describe("generated architecture skill", () => {
       entryPoint: "architecture/OTHER.md",
     });
     expect(rerouted).not.toBe(committed);
-    expect(rerouted.replace(/\s+/g, " ")).toContain(
-      "`architecture/OTHER.md` is the entry point",
-    );
+    expect(rerouted.replace(/\s+/g, " ")).toContain("`architecture/OTHER.md` is the entry point");
     expect(rerouted.replace(/\s+/g, " ")).not.toContain(
       "`architecture/README.md` is the entry point",
     );

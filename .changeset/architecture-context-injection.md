@@ -23,6 +23,5 @@ unguided prompt. Further failures are typed too: `architecture_context_ref_unkno
 `architecture_context_ref_ambiguous`, `architecture_context_incomplete` and
 `architecture_context_state_missing`.
 
-This covers the tracer slice only: one declaring step, wired through both the
-`take-it-away` and `grill-it-away` entrypoints, sharing the `load-architecture-context`
-step. Remaining implementation steps and `@trailstep/sub-agents` are not wired yet.
+This slice introduced the declaring-step map, the resolver and the loader; every other
+implementation step that should argue from a ruling is wired in a follow-up patch changeset.

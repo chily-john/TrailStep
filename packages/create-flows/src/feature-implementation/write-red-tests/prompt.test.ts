@@ -1,5 +1,31 @@
+import { readFile } from "node:fs/promises";
+
 import { describe, expect, it } from "vitest";
+import {
+  architectureRefsForStep,
+  type ResolvedArchitectureContext,
+  resolveArchitectureContext,
+} from "../../shared/architecture-context/architecture-context.js";
 import { writeRedTestsPrompt } from "./prompt.js";
+
+async function acceptedArchitectureContext(): Promise<ResolvedArchitectureContext> {
+  const charter = await readFile(
+    new URL(
+      "../../shared/architecture-context/fixtures/accepted/architecture/charter.md",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const resolved = resolveArchitectureContext({
+    refs: architectureRefsForStep("write-red-tests"),
+    files: { "charter.md": charter },
+    stepId: "write-red-tests",
+  });
+  if (!resolved.ok) {
+    throw new Error(resolved.failure.message);
+  }
+  return resolved.context;
+}
 
 const activeStory = {
   path: "story-001.md",
@@ -24,10 +50,20 @@ const activeStory = {
 };
 
 describe("writeRedTestsPrompt", () => {
-  it("shows the test slice without leaking green implementation or review guidance", () => {
-    const prompt = writeRedTestsPrompt({ input: { currentStory: activeStory, attempt: 1 } });
+  it("shows the test slice without leaking green implementation or review guidance", async () => {
+    const prompt = writeRedTestsPrompt({
+      input: {
+        currentStory: activeStory,
+        attempt: 1,
+        architectureContext: await acceptedArchitectureContext(),
+      },
+    });
 
     expect(prompt).toContain("Story 001: Active widget story");
+    expect(prompt).toContain(
+      "### Determinism and durability expectations (architecture/charter.md)",
+    );
+    expect(prompt).toContain("assert the expectation named in the architecture ruling above");
     expect(prompt).toContain("Red Phase");
     expect(prompt).toContain("widget-exporter.test.ts");
     expect(prompt).toContain("must fail for the intended");
@@ -41,12 +77,13 @@ describe("writeRedTestsPrompt", () => {
     expect(prompt).not.toContain("sub-prompt");
   });
 
-  it("includes red-test scoped implementation context without leaking green scoped context", () => {
+  it("includes red-test scoped implementation context without leaking green scoped context", async () => {
     const prompt = writeRedTestsPrompt({
       input: {
         currentStory: activeStory,
         attempt: 1,
         implementationContext: "RED_TEST_CONTEXT_TOKEN",
+        architectureContext: await acceptedArchitectureContext(),
       },
     });
 

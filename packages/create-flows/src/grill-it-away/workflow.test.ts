@@ -91,6 +91,14 @@ async function createGrillItAwayProject(prefix: string): Promise<string> {
     [
       "# Accepted Architecture Charter",
       "",
+      "## Product purpose",
+      "",
+      "Export widgets from the existing dashboard.",
+      "",
+      "## Important non-goals",
+      "",
+      "- No hosted widget service.",
+      "",
       "## Critical product guarantees",
       "",
       "- Keep runs durable across process exits.",
@@ -100,6 +108,14 @@ async function createGrillItAwayProject(prefix: string): Promise<string> {
       "### Provider adapter seam",
       "",
       "- Provider flags stay out of workflow definitions.",
+      "",
+      "## Determinism and durability expectations",
+      "",
+      "- Story output stays byte-stable for the same input.",
+      "",
+      "## Credible near-term axes of variation",
+      "",
+      "- Provider target: pi, claude, codex or gemini.",
     ].join("\n"),
     "utf8",
   );
@@ -167,6 +183,8 @@ describe("grill-it-away", () => {
 
     let createFeatureDocPrompt: string | undefined;
     let implementationStrategyPrompt: string | undefined;
+    let writeRedTestsPrompt: string | undefined;
+    let reviewStoryImplementationPrompt: string | undefined;
 
     const result = await runWorkflow({
       workflow: grillItAway,
@@ -210,6 +228,12 @@ describe("grill-it-away", () => {
       workingAgentProcessRunner: async (request) => {
         if (request.outputFile.includes("create-or-improve-implementation-strategy")) {
           implementationStrategyPrompt = await readFile(request.promptFile, "utf8");
+        }
+        if (request.outputFile.includes("write-red-tests")) {
+          writeRedTestsPrompt = await readFile(request.promptFile, "utf8");
+        }
+        if (request.outputFile.includes("review-story-implementation")) {
+          reviewStoryImplementationPrompt = await readFile(request.promptFile, "utf8");
         }
         const splitPhaseResult = await handleNonGreenStoryPhase(request);
         if (splitPhaseResult) {
@@ -306,5 +330,19 @@ describe("grill-it-away", () => {
     expect(createFeatureDocStartedIndex).toBeGreaterThan(grillStartedIndex);
 
     expect(createFeatureDocPrompt).toContain(transcript);
+    expect(createFeatureDocPrompt).toContain("### Product purpose (architecture/charter.md)");
+    expect(createFeatureDocPrompt).toContain("### Important non-goals (architecture/charter.md)");
+    expect(createFeatureDocPrompt).not.toContain("### Critical product guarantees");
+
+    // Story-loop entrants re-read the persisted context instead of inheriting
+    // the planner's input, so the red-test prompt proves that path is threaded.
+    expect(writeRedTestsPrompt).toContain(
+      "### Determinism and durability expectations (architecture/charter.md)",
+    );
+    expect(writeRedTestsPrompt).not.toContain("### Critical product guarantees");
+    expect(reviewStoryImplementationPrompt).toContain(
+      "### Critical product guarantees (architecture/charter.md)",
+    );
+    expect(reviewStoryImplementationPrompt).not.toContain("### Determinism and durability");
   });
 });

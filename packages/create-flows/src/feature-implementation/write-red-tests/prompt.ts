@@ -1,12 +1,20 @@
 import { type Document, jsonSchema, promptSections, section } from "@trailstep/authoring";
+import {
+  architectureRefsForStep,
+  architectureSection,
+  type ResolvedArchitectureContext,
+} from "../../shared/architecture-context/architecture-context.js";
 import type { ExploreStoryOutput } from "../explore-story/prompt.js";
 import { storyViewForTestWriter } from "../shared/story/story-view.js";
+
+const RED_TEST_ARCHITECTURE_REFS = architectureRefsForStep("write-red-tests");
 
 export interface WriteRedTestsInput extends Record<string, unknown> {
   readonly currentStory: Document;
   readonly explorationBrief?: ExploreStoryOutput;
   readonly attempt: number;
   readonly implementationContext?: string;
+  readonly architectureContext: ResolvedArchitectureContext;
 }
 
 export interface WriteRedTestsOutput extends Record<string, unknown> {
@@ -43,10 +51,12 @@ export function writeRedTestsPrompt({ input }: { readonly input: WriteRedTestsIn
       "Exploration test seams",
       input.explorationBrief?.testSeams?.map((item) => `- ${item}`).join("\n") ?? "Not provided.",
     ),
+    architectureSection(RED_TEST_ARCHITECTURE_REFS, input.architectureContext),
     section(
       "Task",
       [
         "Write or update the focused behavioral red test for only this active story.",
+        "Where the story depends on determinism or durability, assert the expectation named in the architecture ruling above instead of inventing a weaker one.",
         "The test must fail for the intended product/integration behavior before green implementation.",
         "Do not implement production code except the absolute minimum needed to compile the red test harness.",
         "Run the focused red test when feasible and report only the command plus concise failing evidence in `redEvidence`.",

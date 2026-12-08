@@ -2,12 +2,14 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 
 import type { Document } from "@trailstep/authoring";
-import { state, step } from "@trailstep/authoring";
+import { fail, state, step } from "@trailstep/authoring";
 import type { ContinuationResult } from "@trailstep/core";
+import { architectureRefsForStep } from "../../shared/architecture-context/architecture-context.js";
 import type { ExploreStoryOutput } from "../explore-story/prompt.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
+  requireArchitectureContext,
   STORY_STATE_KEYS,
 } from "../shared/story/story-state.js";
 import { writeRedTestsStep } from "../write-red-tests/step.js";
@@ -43,6 +45,16 @@ export const deterministicContextPreflightStep = step({ id: "deterministic-conte
     });
     await state.set(STORY_STATE_KEYS.latestExplorationBrief, brief);
 
+    // The red-test prompt is the next one that renders architecture rulings, so
+    // verify the persisted context covers its declared ref before handing off.
+    const architecture = await requireArchitectureContext(
+      "deterministic-context-preflight",
+      architectureRefsForStep("write-red-tests"),
+    );
+    if (!architecture.ok) {
+      return fail(architecture.failure);
+    }
+
     await state.set(STORY_STATE_KEYS.activePhase, "write-red-tests");
     const attempt = await incrementStoryPhaseAttempt("write-red-tests");
     return writeRedTestsStep({
@@ -50,6 +62,7 @@ export const deterministicContextPreflightStep = step({ id: "deterministic-conte
       explorationBrief: brief,
       attempt,
       implementationContext: await loadStoryPhaseContext("write-red-tests"),
+      architectureContext: architecture.context,
     });
   },
 );

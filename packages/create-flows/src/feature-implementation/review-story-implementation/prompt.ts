@@ -1,11 +1,19 @@
 import type { Document } from "@trailstep/authoring";
 import { promptSections, section } from "@trailstep/authoring";
+import {
+  architectureRefsForStep,
+  architectureSection,
+  type ResolvedArchitectureContext,
+} from "../../shared/architecture-context/architecture-context.js";
 import type { StoryReviewGitContext } from "../shared/story/story-state.js";
 import { storyViewForReviewer } from "../shared/story/story-view.js";
+
+const STORY_REVIEW_ARCHITECTURE_REFS = architectureRefsForStep("review-story-implementation");
 
 const REVIEW_RUBRIC = [
   "Score 4-5 only when the active story is complete, well-tested, scoped, and integrated with local conventions.",
   "Score below 4 for missing acceptance criteria, weak/missing behavioral-red evidence, unsafe diff isolation, broken validation, broad unrelated changes, or poor integration.",
+  "Score below 4 when the change breaks one of the `## Project architecture` Critical product guarantees; name the guarantee in requiredImprovements.",
   "Scores below 4 must include specific requiredImprovements for the next retry.",
 ].join("\n");
 
@@ -20,6 +28,7 @@ export interface ReviewStoryImplementationInput extends Record<string, unknown> 
   readonly validationSummary?: string;
   readonly validationCommands?: readonly { readonly command: string; readonly result: string }[];
   readonly gitContext: StoryReviewGitContext;
+  readonly architectureContext: ResolvedArchitectureContext;
 }
 
 export function reviewStoryImplementationPrompt({
@@ -39,6 +48,7 @@ export function reviewStoryImplementationPrompt({
     ),
     section("Review rubric", REVIEW_RUBRIC),
     section("Story review view", storyViewForReviewer(input.currentStory.content)),
+    architectureSection(STORY_REVIEW_ARCHITECTURE_REFS, input.architectureContext),
     section("Implementation context", input.implementationContext),
     section("Exploration summary", input.explorationSummary ?? "Not provided."),
     section("Red-test summary", input.redTestSummary ?? "Not provided."),

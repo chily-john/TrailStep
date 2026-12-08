@@ -1,9 +1,11 @@
-import { state, step } from "@trailstep/authoring";
+import { fail, state, step } from "@trailstep/authoring";
+import { architectureRefsForStep } from "../../shared/architecture-context/architecture-context.js";
 import { reviewStoryImplementationStep } from "../review-story-implementation/step.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
   loadStoryReviewGitContext,
+  requireArchitectureContext,
   STORY_STATE_KEYS,
 } from "../shared/story/story-state.js";
 import type { ValidateStoryInput, ValidateStoryOutput } from "./prompt.js";
@@ -11,6 +13,16 @@ import { runFocusedStoryValidation } from "./validation-runner.js";
 
 export const validateStoryStep = step({ id: "validate-story" }).do(
   async (input: ValidateStoryInput) => {
+    // The reviewer is the next prompt that renders architecture rulings. Verify
+    // and hand it the persisted context before spending time on validation.
+    const architecture = await requireArchitectureContext(
+      "validate-story",
+      architectureRefsForStep("review-story-implementation"),
+    );
+    if (!architecture.ok) {
+      return fail(architecture.failure);
+    }
+
     const promptOutput: ValidateStoryOutput = await runFocusedStoryValidation({
       validationInput: input,
       cwd: state.cwd,
@@ -54,6 +66,7 @@ export const validateStoryStep = step({ id: "validate-story" }).do(
       validationSummary: promptOutput.summary,
       validationCommands: promptOutput.commands,
       gitContext: await loadStoryReviewGitContext(),
+      architectureContext: architecture.context,
     });
   },
 );

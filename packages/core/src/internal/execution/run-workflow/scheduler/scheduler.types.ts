@@ -44,6 +44,8 @@ export interface RunRootContinuationArraySchedulerOptions {
   readonly workingAgentProcessRunner?: RunContextWorkingAgentProcessRunner;
   readonly providerWorkingRunner?: ProviderWorkingRunner;
   readonly processRunner?: InteractiveProcessRunner;
+  /** Explicit/test seam for whether interactive steps have an attached TTY. */
+  readonly interactiveAttached?: boolean;
   readonly retry?: {
     readonly initialExecutedSteps: number;
     readonly track?: RunWorkflowTrackRetryOptions;

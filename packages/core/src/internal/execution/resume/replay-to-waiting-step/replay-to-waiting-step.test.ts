@@ -339,3 +339,62 @@ describe("replayToWaitingStep non-parallel / byte-identical verification", () =>
     expect(true).toBe(true);
   });
 });
+
+describe("replayToWaitingStep after a parallel post join", () => {
+  it("continues a wait that belongs to the post-join branch", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-post-join-wait-"));
+
+    const branchA = step({ id: "post-wait-branch-a" }).do(() => done({ value: "a" }));
+    const branchB = step({ id: "post-wait-branch-b" }).do(() => done({ value: "b" }));
+    const approval = step({ id: "post-wait-approval" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve after the parallel join?",
+        output: { approved: "boolean" },
+      })
+      .do(() => done({ approved: true }));
+    const afterJoin = step({ id: "post-wait-after-join" }).do(
+      (input: { readonly branches: Record<string, unknown> }) => {
+        expect(Object.keys(input.branches)).toHaveLength(2);
+        return approval({});
+      },
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "post-wait-workflow",
+      start() {
+        return parallel([branchA({}), branchB({})]).post(afterJoin);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "post-wait",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected the post-join wait to park the run");
+    }
+    await writeFile(
+      join(waiting.runDir, waiting.wait.artifactPaths.answerFile),
+      `${JSON.stringify({ approved: true }, null, 2)}\n`,
+      "utf8",
+    );
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+
+    if (resumed.status !== "success") {
+      throw new Error(`${resumed.failure.code}: ${resumed.failure.message}`);
+    }
+    expect(resumed.output).toEqual({ approved: true });
+  });
+});

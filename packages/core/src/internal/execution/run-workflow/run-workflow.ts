@@ -147,6 +147,9 @@ async function runWorkflowBody<TInput extends PlainObject, TOutput extends Plain
           waitOutputs: invocation.waitResume.waitOutputs,
           seenWaitIds: invocation.waitResume.seenWaitIds,
           wait: invocation.waitResume.wait,
+          ...(invocation.waitResume.branchId === undefined
+            ? {}
+            : { branchId: invocation.waitResume.branchId }),
         };
 
   const continuation = await runWorkflowHandoff({
@@ -174,6 +177,7 @@ async function runWorkflowBody<TInput extends PlainObject, TOutput extends Plain
     workingAgentProcessRunner: options.workingAgentProcessRunner,
     providerWorkingRunner: options.providerWorkingRunner,
     processRunner: options.processRunner,
+    interactiveAttached: options.interactiveAttached,
     workflowAgents: options.workflow.agents ?? {},
     workflowTimeout: options.workflow.timeout,
   });

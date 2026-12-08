@@ -388,6 +388,14 @@ function assertPromptOptions(value: unknown): void {
   if (hasTimeoutOption(value)) {
     throw new TypeError("Timeout config belongs on step(...), not .prompt(...) options.");
   }
+
+  if (
+    isPlainObject(value) &&
+    value.requiresHumanTurn !== undefined &&
+    typeof value.requiresHumanTurn !== "boolean"
+  ) {
+    throw new TypeError(".prompt(...) requiresHumanTurn must be a boolean.");
+  }
 }
 
 function hasRetryOption(value: unknown): boolean {

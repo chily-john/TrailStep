@@ -19,39 +19,33 @@ export const architectureCharterInput = jsonSchema<ArchitectureCharterInput>({
   additionalProperties: false,
 });
 
-export interface ArchitectureObservationEvidence extends Record<string, unknown> {
-  readonly path: string;
-  readonly locator?: string;
-  readonly note?: string;
-}
+import {
+  type ArchitectureFutureExpansion,
+  type ArchitectureInferenceConfirmation,
+  type ArchitectureObservation,
+  type CoverageCell,
+  coverageCellSchema,
+  futureExpansionSchema,
+  inferenceConfirmationSchema,
+  observationSchema,
+} from "./evidence-schemas.js";
 
-export interface ArchitectureObservation extends Record<string, unknown> {
-  readonly claim: string;
-  readonly evidence: readonly ArchitectureObservationEvidence[];
-  readonly consequence?: string;
-}
-
-const observationEvidenceSchema = {
-  type: "object",
-  properties: {
-    path: { type: "string", minLength: 1 },
-    locator: { type: "string", minLength: 1 },
-    note: { type: "string", minLength: 1 },
-  },
-  required: ["path"],
-  additionalProperties: false,
-} as const;
-
-const observationSchema = {
-  type: "object",
-  properties: {
-    claim: { type: "string", minLength: 1 },
-    evidence: { type: "array", minItems: 1, items: observationEvidenceSchema },
-    consequence: { type: "string", minLength: 1 },
-  },
-  required: ["claim", "evidence"],
-  additionalProperties: false,
-} as const;
+export type {
+  ArchitectureCandidateQuestion,
+  ArchitectureCompiledResearch,
+  ArchitectureDiscoveryDecision,
+  ArchitectureFutureExpansion,
+  ArchitectureFutureExpansionItem,
+  ArchitectureInferenceConfirmation,
+  ArchitectureObservation,
+  ArchitectureObservationEvidence,
+  ArchitectureReconResult,
+  ArchitectureResearchContradiction,
+  ArchitectureResearchResult,
+  CoverageCell,
+  CoverageStatus,
+} from "./evidence-schemas.js";
+export { architectureReconResult, architectureResearchResult } from "./evidence-schemas.js";
 
 export interface DraftOpenQuestion extends Record<string, unknown> {
   readonly id: string;
@@ -61,6 +55,14 @@ export interface DraftOpenQuestion extends Record<string, unknown> {
   readonly blocksAcceptance: boolean;
   readonly relatedDecisionIds: readonly string[];
   readonly resolution?: string;
+  /** Additive: the recon answerability classification, when known. */
+  readonly answerability?: "evidence" | "human";
+  /** Additive: why the repository cannot answer a human-only question. */
+  readonly evidenceGap?: string;
+  /** Additive: how a recorded resolution was reached. */
+  readonly resolutionBasis?: "evidence" | "inference";
+  /** Additive: repository evidence supporting a resolution. */
+  readonly evidenceRefs?: readonly string[];
 }
 
 const draftOpenQuestionSchema = {
@@ -73,6 +75,11 @@ const draftOpenQuestionSchema = {
     blocksAcceptance: { type: "boolean" },
     relatedDecisionIds: { type: "array", items: { type: "string" } },
     resolution: { type: "string", minLength: 1 },
+    // Additive: absent on proposals recorded before evidence-first discovery.
+    answerability: { type: "string", enum: ["evidence", "human"] },
+    evidenceGap: { type: "string", minLength: 1 },
+    resolutionBasis: { type: "string", enum: ["evidence", "inference"] },
+    evidenceRefs: { type: "array", items: { type: "string", minLength: 1 } },
   },
   required: ["id", "kind", "text", "consequence", "blocksAcceptance", "relatedDecisionIds"],
   additionalProperties: false,
@@ -94,6 +101,8 @@ export interface ArchitectureDecisionProposal extends Record<string, unknown> {
   readonly migrationConsequences: readonly string[];
   readonly evidence: readonly string[];
   readonly relatedGuarantees: readonly string[];
+  /** Rule ids this decision depends on; semantics stay in the rule's home. */
+  readonly ruleRefs?: readonly string[];
 }
 
 const architectureDecisionProposalSchema = {
@@ -120,6 +129,8 @@ const architectureDecisionProposalSchema = {
     migrationConsequences: { type: "array", items: { type: "string", minLength: 1 } },
     evidence: { type: "array", items: { type: "string", minLength: 1 } },
     relatedGuarantees: { type: "array", items: { type: "string", minLength: 1 } },
+    // Additive: absent on proposals recorded before the coverage contract.
+    ruleRefs: { type: "array", items: { type: "string", minLength: 1 } },
   },
   required: [
     "id",
@@ -141,6 +152,8 @@ export interface ArchitectureBoundary extends Record<string, unknown> {
   readonly ownership: string;
   readonly dependencyImplications: string;
   readonly relatedDecisionIds: readonly string[];
+  /** Manifest group (or target group) names this boundary owns or splits. */
+  readonly manifestGroups?: readonly string[];
 }
 
 const architectureBoundarySchema = {
@@ -150,6 +163,8 @@ const architectureBoundarySchema = {
     ownership: { type: "string", minLength: 1 },
     dependencyImplications: { type: "string", minLength: 1 },
     relatedDecisionIds: { type: "array", items: { type: "string" } },
+    // Additive: absent on proposals recorded before the coverage contract.
+    manifestGroups: { type: "array", items: { type: "string", minLength: 1 } },
   },
   required: ["name", "ownership", "dependencyImplications", "relatedDecisionIds"],
   additionalProperties: false,
@@ -163,6 +178,8 @@ export interface ArchitectureCharterSections extends Record<string, unknown> {
   readonly determinismAndDurability: readonly string[];
   readonly variationAxes: readonly string[];
   readonly relatedDecisionIds: readonly string[];
+  /** Additive: intended expansion, never a non-compliance or rework list. */
+  readonly futureExpansion?: ArchitectureFutureExpansion;
 }
 
 const architectureCharterSectionsSchema = {
@@ -175,6 +192,8 @@ const architectureCharterSectionsSchema = {
     determinismAndDurability: { type: "array", items: { type: "string", minLength: 1 } },
     variationAxes: { type: "array", items: { type: "string", minLength: 1 } },
     relatedDecisionIds: { type: "array", items: { type: "string" } },
+    // Additive: absent on proposals recorded before evidence-first discovery.
+    futureExpansion: futureExpansionSchema,
   },
   required: [
     "purpose",
@@ -211,6 +230,12 @@ export interface DiscoveryResult extends Record<string, unknown> {
   readonly observations: readonly ArchitectureObservation[];
   readonly openQuestions: readonly DraftOpenQuestion[];
   readonly abortReason?: string;
+  /** Additive: absent on records captured before the human-turn contract. */
+  readonly humanTurns?: number;
+  /** Additive: absent on records captured before the coverage contract. */
+  readonly coverage?: readonly CoverageCell[];
+  /** Additive: human confirm/correct decisions on inference-based resolutions. */
+  readonly confirmedInferences?: readonly ArchitectureInferenceConfirmation[];
 }
 
 export const discoveryResult = jsonSchema<DiscoveryResult>({
@@ -221,6 +246,13 @@ export const discoveryResult = jsonSchema<DiscoveryResult>({
     observations: { type: "array", items: observationSchema },
     openQuestions: { type: "array", items: draftOpenQuestionSchema },
     abortReason: { type: "string", minLength: 1 },
+    // Additive: absent on records captured before the human-turn contract. A
+    // present count is auditable evidence and is never 0 for a required step.
+    humanTurns: { type: "integer", minimum: 1 },
+    // Additive: absent on records captured before the coverage contract.
+    coverage: { type: "array", items: coverageCellSchema },
+    // Additive: absent on records captured before evidence-first discovery.
+    confirmedInferences: { type: "array", items: inferenceConfirmationSchema },
   },
   required: ["terminalRoute", "transcript", "observations", "openQuestions"],
   additionalProperties: false,
@@ -234,6 +266,9 @@ export type ArchitectureReviewFindingCategory =
   | "unnecessary-content"
   | "missing-decision"
   | "poor-ownership"
+  | "rule-duplication"
+  | "coverage-gap"
+  | "stale-telemetry"
   | "contract"
   | "other";
 
@@ -257,6 +292,9 @@ const architectureReviewFindingSchema = {
         "unnecessary-content",
         "missing-decision",
         "poor-ownership",
+        "rule-duplication",
+        "coverage-gap",
+        "stale-telemetry",
         "contract",
         "other",
       ],
@@ -356,7 +394,71 @@ export interface ArchitectureCharterOutput extends Record<string, unknown> {
   readonly discoveryFollowUps: number;
   readonly reviewCycles: number;
   readonly humanRevisions: number;
+  /** Present for accepted runs: where the artifact set was published into the target project. */
+  readonly architecture?: ArchitectureCharterPublishedOutput;
+  /** Additive: accepted-set coverage limits generated from structured run state. */
+  readonly limits?: ArchitectureCharterLimitsOutput;
 }
+
+export interface ArchitectureCharterLimitsOutput extends Record<string, unknown> {
+  readonly coveragePath?: string;
+  readonly uncheckedPath?: string;
+  readonly advisoriesPath?: string;
+}
+
+const architectureCharterLimitsOutputSchema = {
+  type: "object",
+  properties: {
+    coveragePath: { type: "string" },
+    uncheckedPath: { type: "string" },
+    advisoriesPath: { type: "string" },
+  },
+  additionalProperties: false,
+} as const;
+
+export interface ArchitectureCharterPublishedOutput extends Record<string, unknown> {
+  readonly directory: string;
+  readonly indexPath: string;
+  readonly charterPath: string;
+  readonly openQuestionsPath: string;
+  readonly decisions: readonly ArchitectureCharterDecisionOutput[];
+  readonly created: readonly string[];
+  readonly overwritten: readonly string[];
+}
+
+const architectureCharterPublishedOutputSchema = {
+  type: "object",
+  properties: {
+    directory: { type: "string" },
+    indexPath: { type: "string" },
+    charterPath: { type: "string" },
+    openQuestionsPath: { type: "string" },
+    decisions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          path: { type: "string" },
+        },
+        required: ["id", "path"],
+        additionalProperties: false,
+      },
+    },
+    created: { type: "array", items: { type: "string" } },
+    overwritten: { type: "array", items: { type: "string" } },
+  },
+  required: [
+    "directory",
+    "indexPath",
+    "charterPath",
+    "openQuestionsPath",
+    "decisions",
+    "created",
+    "overwritten",
+  ],
+  additionalProperties: false,
+} as const;
 
 export const architectureCharterOutput = jsonSchema<ArchitectureCharterOutput>({
   type: "object",
@@ -381,6 +483,10 @@ export const architectureCharterOutput = jsonSchema<ArchitectureCharterOutput>({
     discoveryFollowUps: { type: "number" },
     reviewCycles: { type: "number" },
     humanRevisions: { type: "number" },
+    // Additive: absent on runs accepted before the repository copy existed.
+    architecture: architectureCharterPublishedOutputSchema,
+    // Additive: absent on runs accepted before the coverage contract.
+    limits: architectureCharterLimitsOutputSchema,
   },
   required: [
     "status",

@@ -1,4 +1,9 @@
-import type { ArchitectureProposal, ArchitectureReviewResult } from "../shared/schemas.js";
+import { coverageKey, summarizeCoverage } from "../inventory/types.js";
+import type {
+  ArchitectureProposal,
+  ArchitectureReviewResult,
+  CoverageCell,
+} from "../shared/schemas.js";
 import type { ProposalArtifacts } from "../shared/state.js";
 
 export interface CheckpointExhaustion extends Record<string, unknown> {
@@ -13,6 +18,7 @@ export interface CheckpointPresentationInput extends Record<string, unknown> {
   readonly latestReview: ArchitectureReviewResult;
   readonly exhaustion?: CheckpointExhaustion;
   readonly emptyRevisions?: number;
+  readonly coverage?: readonly CoverageCell[];
 }
 
 export function buildCheckpointMessage(input: CheckpointPresentationInput): string {
@@ -45,11 +51,17 @@ export function buildCheckpointMessage(input: CheckpointPresentationInput): stri
     `Blocking: ${renderQuestionIds(blocking)}`,
     `Non-blocking: ${renderQuestionIds(nonBlocking)}`,
     "",
+    "## Source coverage",
+    "",
+    renderCoverage(input.coverage),
+    "",
     "## Reviewer findings",
     "",
     input.latestReview.summary.trim() || "_No reviewer summary._",
     "",
-    "Blocking findings are listed first; advisory findings are optional polish and never block acceptance.",
+    `Advisory findings: ${advisoryCount(input.latestReview)}. Advisory findings never block acceptance, but they are published verbatim in \`advisories.md\`; they are not silently dropped.`,
+    "",
+    "Blocking findings are listed first.",
     "",
     renderReviewFindings(input.latestReview),
     "",
@@ -68,6 +80,8 @@ export function buildCheckpointMessage(input: CheckpointPresentationInput): stri
     'Abort the run: {"action":"abort"} or {"action":"abort","notes":"optional reason"}',
     "",
     "Acceptance notes are recorded as provenance only, not as revision instructions.",
+    "",
+    "Accepting also publishes the accepted set into the target project at `architecture/` (README index, charter, open questions, decisions) so later agents and workflows can read the accepted architecture without the run directory. Files there are generated: a later accepted run replaces them, and an `architecture/` directory this workflow did not create is never overwritten.",
   ];
 
   if (input.exhaustion !== undefined) {
@@ -102,9 +116,44 @@ function renderBoundaries(proposal: ArchitectureProposal): string {
   return proposal.charter.boundaries
     .map(
       (boundary) =>
-        `- ${boundary.name}: ${boundary.ownership} Dependency/change implication: ${boundary.dependencyImplications}`,
+        `- ${boundary.name}: ${boundary.ownership} Dependency/change implication: ${boundary.dependencyImplications}${
+          boundary.manifestGroups && boundary.manifestGroups.length > 0
+            ? ` Manifest groups: ${boundary.manifestGroups.join(", ")}.`
+            : ""
+        }`,
     )
     .join("\n");
+}
+
+function renderCoverage(coverage: readonly CoverageCell[] | undefined): string {
+  if (coverage === undefined) {
+    return "_No repository coverage ledger for this run._";
+  }
+
+  const subjects = coverage.filter((cell) => cell.source !== "source");
+  const summary = summarizeCoverage(subjects);
+  const unchecked = subjects
+    .filter((cell) => cell.status === "unchecked")
+    .sort((left, right) => coverageKey(left).localeCompare(coverageKey(right)));
+  const lines = [
+    `Covered ${summary.covered}/${summary.total} (${summary.unchecked} unchecked, ${summary.outOfScope} out of scope). Source-level cells are counted separately in the coverage matrix.`,
+    "",
+  ];
+  if (unchecked.length === 0) {
+    lines.push("_No unchecked cells._");
+  } else {
+    lines.push("Unchecked cells (published in `unchecked.md`):", "");
+    lines.push(
+      ...unchecked.map(
+        (cell) => `- \`${coverageKey(cell)}\` — ${cell.reason?.trim() || "no reason recorded"}`,
+      ),
+    );
+  }
+  return lines.join("\n");
+}
+
+function advisoryCount(review: ArchitectureReviewResult): number {
+  return review.requiredImprovements.filter((finding) => finding.severity !== "blocking").length;
 }
 
 function renderQuestionIds(questions: readonly { readonly id: string }[]): string {

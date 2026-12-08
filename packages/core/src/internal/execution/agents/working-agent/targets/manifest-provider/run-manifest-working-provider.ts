@@ -30,6 +30,7 @@ import { renderCustomProviderArgs } from "../../../custom-provider/custom-provid
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { readWorkingAgentOutput } from "../../../step-agent-output/step-agent-output.js";
 import { appendStderrArtifact } from "../../attempts/attempts.js";
+import { detectProviderRateLimit, providerRateLimitFailure } from "../../failures/failures.js";
 import { defaultManifestWorkingArgs, optionalNonEmptyString } from "./manifest-working-args.js";
 import { writeCapturedStdoutOutput } from "./manifest-working-output.js";
 import { outputFileSize, spawnManifestPhase, tailString } from "./manifest-working-spawn.js";
@@ -237,6 +238,26 @@ export async function runManifestWorkingProvider<TOutput extends PlainObject>(op
           ...(model === undefined ? {} : { model }),
           ...(stderrTail === undefined ? {} : { stderrTail }),
         },
+      });
+    }
+
+    // A provider CLI can exit 0 and still report a rate limit as its answer
+    // (`is_error: true` / a JSONL transcript with `stopReason: "error"`).
+    // Surface that as the transient provider failure it is instead of letting
+    // envelope parsing report invalid output and consume the target chain.
+    const singlePhaseRateLimit =
+      detectProviderRateLimit(
+        (result as WorkingAgentProcessResult & { readonly stdout?: string }).stdout,
+      ) ?? detectProviderRateLimit(result.stderr, { rawErrorChannel: true });
+    if (singlePhaseRateLimit !== undefined) {
+      throw providerRateLimitFailure({
+        stepId: options.step.id,
+        target: options.target.provider,
+        phase: "work",
+        attempts: 1,
+        detail: singlePhaseRateLimit,
+        provider: working.command ?? options.target.provider,
+        ...(model === undefined ? {} : { model }),
       });
     }
 

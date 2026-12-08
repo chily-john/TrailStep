@@ -1,9 +1,11 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Failure } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult, ParallelFailurePolicy } from "../../../authoring/step/step.js";
 import { atomicWriteJson } from "../../../run-store/artifacts/artifacts.js";
 import type { RunContinuationResult } from "../../continuation/continuation.js";
+import type { WaitingWait } from "../../continuation/run-continuation/wait/wait.js";
 import { requestedBranchMetadata } from "./branch-identity.js";
 import type {
   BranchState,
@@ -137,6 +139,39 @@ export async function persistBranch(runDir: string, branch: BranchState): Promis
     ...(branch.latestStepId === undefined ? {} : { latestStepId: branch.latestStepId }),
   };
   await atomicWriteJson(join(runDir, "branches", `${branch.branchId}.json`), branchState);
+}
+
+/**
+ * Persists that a post-join branch is waiting on a specific step. The
+ * scheduler normally owns this write; a branch resumed through the ordinary
+ * single-continuation path updates the same record here so its `wait` never
+ * stays pinned to an older wait step (which would misroute the next continue).
+ */
+export async function persistBranchWait(
+  runDir: string,
+  input: {
+    readonly branchId: string;
+    readonly stepId: string;
+    readonly stepIndex: number;
+    readonly wait: WaitingWait;
+  },
+): Promise<void> {
+  let branch: BranchState;
+  try {
+    branch = branchFromJson(
+      JSON.parse(
+        await readFile(join(runDir, "branches", `${input.branchId}.json`), "utf8"),
+      ) as BranchStateJson,
+    );
+  } catch {
+    return;
+  }
+  branch.status = "waiting";
+  branch.wait = input.wait;
+  branch.updatedAt = new Date().toISOString();
+  branch.latestStepIndex = Math.max(branch.latestStepIndex, input.stepIndex);
+  branch.latestStepId = input.stepId;
+  await persistBranch(runDir, branch);
 }
 
 export function isBranchTerminalStatus(status: BranchStatus): boolean {

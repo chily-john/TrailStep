@@ -1,0 +1,58 @@
+{
+  "passed": false,
+  "summary": "Read-only review against w6/core-migration (03295fb). The three prior blocking findings are addressed: track.json and branches/<branchId>.js…[truncated: 979 chars removed]",
+  "requiredImprovements": [
+    {
+      "severity": "blocking",
+      "category": "contract",
+      "location": "charter.determinismAndDurability[4] (recovery paragraph) and openQuestions[ARCH-Q-004].text/resolution",
+      "finding": "The charter states that 'a crashed run is recovered by an operator running `continue` rather than automatically.' That is false for a run th…[truncated: 563 chars removed]",
+      "requiredChange": "Name both supported paths: `trailstep continue` for a parked wait and `trailstep retry` for a failed or interrupted mid-step run, or say 'an…[truncated: 125 chars removed]"
+    },
+    {
+      "severity": "blocking",
+      "category": "contract",
+      "location": "charter.guarantees[0] ('Run continuity is a disk read'), charter.determinismAndDurability[1], and decisions[ARCH-002].decision/migrationConsequences",
+      "finding": "The guarantee says parallel retry/resume 'fails closed with `retry_track_metadata_unreadable` when that metadata is missing or unreadable', …[truncated: 844 chars removed]",
+      "requiredChange": "Scope the failure-code claim to `track.json` (the retry-plan read that actually returns `retry_track_metadata_unreadable`), and state the br…[truncated: 310 chars removed]"
+    },
+    {
+      "severity": "advisory",
+      "category": "contract",
+      "location": "charter.purpose and openQuestions[ARCH-Q-001].resolution",
+      "finding": "The purpose quotes 'APIs, docs, and polish are still evolving' but then says the sentence 'qualifies documentation and ergonomics', omitting…[truncated: 218 chars removed]",
+      "requiredChange": "Rewrite as: the status sentence says APIs, docs and polish are evolving; it does not license silent removal, and published API changes follo…[truncated: 72 chars removed]"
+    },
+    {
+      "severity": "advisory",
+      "category": "poor-ownership",
+      "location": "charter.boundaries[0] and decisions[ARCH-001].decision",
+      "finding": "The boundary says the public surface is exactly the names exported through the `api/<owner>.ts` seams, but `packages/core/src/index.ts:11-16…[truncated: 244 chars removed]",
+      "requiredChange": "Name `ambient-env.ts` as a second public seam, or say 'through `api/<owner>.ts` seams and the `ambient-env.ts` environment-defaulting boundary', so the navigation rule matches the index."
+    },
+    {
+      "severity": "advisory",
+      "category": "poor-ownership",
+      "location": "charter.determinismAndDurability[4] and openQuestions[ARCH-Q-004].text",
+      "finding": "D5-O1 is the runs-root lifecycle gate's stale-gate reclaim policy (`.lifecycle-gate`), not the per-run advisory `run.lock`. The paragraph an…[truncated: 181 chars removed]",
+      "requiredChange": "Call it the lifecycle gate in the recovery paragraph and Q4, and keep the run-lock's stale-owner behavior (D7b / current pid probe) separate from the gate reclaim decision."
+    }
+  ],
+  "verification": [
+    {
+      "location": "charter.determinismAndDurability[1] (\"track.json is scheduler/recovery metadata ... so neither is a continuation input\") and ARCH-Q-002",
+      "status": "addressed",
+      "note": "The current text includes track.json and branches/<branchId>.json in the compatibility read set and states that run-state classification and…[truncated: 121 chars removed]"
+    },
+    {
+      "location": "charter.guarantees[3] (\"Deterministic orchestration ... event order and persisted JSON are stable\") and charter.determinismAndDurability[0]",
+      "status": "addressed",
+      "note": "Rewritten as schema/identity stability, append-only events, and cross-branch interleaving/timestamps outside the equality promise. No run-to-run order or byte-equality claim remains."
+    },
+    {
+      "location": "openQuestions (ARCH-Q-001, ARCH-Q-003, ARCH-Q-005 unresolved blocking items)",
+      "status": "addressed",
+      "note": "All three now carry recorded resolutions and blocksAcceptance:false; none is an unresolved blocking item. The resolutions are architect-deri…[truncated: 127 chars removed]"
+    }
+  ]
+}

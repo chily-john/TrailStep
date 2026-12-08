@@ -1,0 +1,333 @@
+{
+  "proposal": {
+    "charter": {
+      "purpose": "TrailStep is a local, TypeScript-first workflow harness for AI coding agents. Workflows are authored in TypeScript and run against a reposit…[truncated: 458 chars removed]",
+      "nonGoals": [
+        "No hosted or multi-tenant service: a run is a directory on the operator's machine and providers are local binaries; hosted execution would be a new product direction, not an incremental feature.",
+        "No IDE, chat client or general-purpose UI: the private dashboard observes runs, while authoring is TypeScript and driving is the CLI or the MCP entrypoints.",
+        "No second workflow language or visual builder: new workflows use the continuation API (`defineWorkflow`, `step`, `done`).",
+        "No reproducibility guarantee for model behavior: determinism covers orchestration and persisted records, not prompt bytes, token counts, latency or provider text."
+      ],
+      "guarantees": [
+        "Run continuity is a disk read: a run parked on a durable wait or interrupted by a process exit is continued from its run directory, and cont…[truncated: 169 chars removed]",
+        "One supported import path per package: consumers import a package root only, so `@trailstep/core`'s public surface is exactly the names expo…[truncated: 103 chars removed]",
+        "Typed authoring and provider neutrality: workflow inputs and step outputs are validated against their declared shapes at each boundary, and …[truncated: 114 chars removed]",
+        "Deterministic orchestration over non-deterministic model text: step and branch identity, event order and persisted JSON are stable; prompt bytes, token counts, latency and model output are not."
+      ],
+      "boundaries": [
+        {
+          "name": "@trailstep/core public namespace",
+          "ownership": "`@trailstep/core` owns the single public name list in `src/index.ts` and the `api/<owner>.ts` seams over `internal/**`; `ambient-env.ts` is …[truncated: 76 chars removed]",
+          "dependencyImplications": "Adding a public capability means adding a name plus an owner seam; moving or splitting `internal/**` does not change the name list and is no…[truncated: 576 chars removed]",
+          "relatedDecisionIds": ["ARCH-001"]
+        },
+        {
+          "name": "Run store and durable artifacts",
+          "ownership": "core's run-store capability owns the run-directory layout, event trail, step artifacts, wait answers, state family, track metadata, lock, re…[truncated: 168 chars removed]",
+          "dependencyImplications": "No consumer may keep a second authoritative run-status store or write private files that change run semantics. `events.jsonl`, `steps/<NNNN-…[truncated: 613 chars removed]",
+          "relatedDecisionIds": ["ARCH-002", "ARCH-005"]
+        },
+        {
+          "name": "Provider adapter seam",
+          "ownership": "`@trailstep/provider-*` packages own provider-specific CLI invocation and output/target adaptation; core owns target parsing, the provider m…[truncated: 64 chars removed]",
+          "dependencyImplications": "The claude, codex and gemini adapters declare no `@trailstep` dependency; provider-pi depends on core and is a recorded exception, not the t…[truncated: 315 chars removed]",
+          "relatedDecisionIds": ["ARCH-003"]
+        },
+        {
+          "name": "Agent entrypoints: CLI and MCP",
+          "ownership": "`@trailstep/cli` owns the `trailstep` binary, operator commands, workflow discovery/registration, skill checks, and generation of `.trailste…[truncated: 288 chars removed]",
+          "dependencyImplications": "Tool names and input shapes are a compatibility surface separate from core's namespace, visible to installed skills and outside agents; the …[truncated: 358 chars removed]",
+          "relatedDecisionIds": ["ARCH-004"]
+        }
+      ],
+      "determinismAndDurability": [
+        "Determinism is bounded to orchestration: step and branch identity, event order and persisted JSON are stable for the same workflow, inputs a…[truncated: 87 chars removed]",
+        "The run directory is the unit of persistence, not a self-contained executable: continuation re-reads `events.jsonl`, `steps/<NNNN-stepId>/` …[truncated: 688 chars removed]",
+        "Retention and deletion authority are unresolved (ARCH-Q-003). Current behavior is recorded as evidence, not ratified policy: automatic archi…[truncated: 503 chars removed]",
+        "Recovery aggressiveness is unresolved (ARCH-Q-004). Current behavior: the advisory lock is released on process exit and deliberately prefers…[truncated: 392 chars removed]",
+        "Architecture-gate evidence is bounded to the 14 checker-enforced strict rules. The scorecard reports 19 declared rule keys at 0 violations, …[truncated: 144 chars removed]"
+      ],
+      "variationAxes": [
+        "Provider target: pi, claude, codex or gemini, selected per run without changing the workflow's steps or branches.",
+        "Execution topology: a single run, or parallel delegate branches in git worktrees with branch identity persisted.",
+        "Authoring layer: raw core primitives, `@trailstep/authoring` ergonomics, or published create-flows/sub-agents packages.",
+        "Observation surface: CLI, MCP watch/answer or the local dashboard, all reading the same persisted artifacts.",
+        "Run lifecycle: retention is opt-in today; whether indefinite retention or age-based archive/delete is the intended default is unresolved (ARCH-Q-003)."
+      ],
+      "relatedDecisionIds": ["ARCH-001", "ARCH-002", "ARCH-003", "ARCH-004", "ARCH-005", "ARCH-006"]
+    },
+    "decisions": [
+      {
+        "id": "ARCH-001",
+        "title": "The public surface of @trailstep/core is its index name list behind one export subpath",
+        "origin": "architect-derived",
+        "decision": "`@trailstep/core` keeps a single public subpath (`.`). Its public surface is exactly the names re-exported by `src/index.ts` through the `ap…[truncated: 221 chars removed]",
+        "rationale": "The package already publishes one `.` subpath, a 500-line `index.ts` with 17 explicit export blocks and 462 unique names (no `export *`), an…[truncated: 246 chars removed]",
+        "rejectedAlternatives": [
+          {
+            "alternative": "Add per-folder or `./internal/*` subpath exports so consumers can import narrower modules.",
+            "reason": "Subpath exports freeze the set of public subpath names and multiply compatibility surfaces; `api/<owner>.ts` already offers narrower seams while internal folders stay movable."
+          },
+          {
+            "alternative": "Treat every one of the 462 names as equally guaranteed regardless of consumers.",
+            "reason": "The door is decidable, but whether an unused name is a promise or removable depends on the breaking-change policy still open in ARCH-Q-005."
+          },
+          {
+            "alternative": "Accept the `create-flows` type-only core imports as a second published dependency.",
+            "reason": "The imports are type-only today, but `dist/index.d.ts` references an undeclared dependency while core sits in devDependencies; a type-only edge still escapes into published declarations."
+          }
+        ],
+        "implementationConsequences": [
+          "Public capability work adds a name to `src/index.ts` and a seam under `api/`; core imports `internal/**` itself only.",
+          "Move the 12 non-test `create-flows` type imports to `@trailstep/authoring` (adding a `Failure` re-export) or declare core as a dependency; t…[truncated: 74 chars removed]",
+          "The four test files that import `runWorkflow` from core remain a test seam; they are unpublished and must not be cited as a consumer dependency."
+        ],
+        "migrationConsequences": [
+          "Internal moves need no consumer change as long as `src/index.ts` and `api/` keep their names.",
+          "Renaming or retyping an exported name is externally visible and is governed by ARCH-Q-005, not by this decision."
+        ],
+        "evidence": [
+          "`packages/core/package.json` exports only `.` (types + import); runtime dependencies are `ajv` and `semver`.",
+          "`packages/core/src/index.ts` is 500 lines with 17 explicit `export {}`/`export type {}` blocks and 462 unique names; it contains no `export *`.",
+          "`packages/core/src/api/` contains the eight owner seams plus `ambient-env.ts`; `internal/` contains five owners.",
+          "`packages/create-flows/package.json` lists core only in devDependencies; 12 non-test files under `src/feature-implementation/**` import core types; `dist/index.d.ts` references `@trailstep/core`."
+        ],
+        "relatedGuarantees": ["One supported import path per package"]
+      },
+      {
+        "id": "ARCH-002",
+        "title": "The run store owns the on-disk continuation record; observers do not keep a second status store",
+        "origin": "architect-derived",
+        "decision": "core's run-store capability owns the run-directory layout and every artifact continuation re-reads: `events.jsonl`, per-step artifacts and w…[truncated: 545 chars removed]",
+        "rationale": "Continuation is a disk read, not an in-memory resume: replay reads the event trail, step artifacts, wait answers and all three state files, …[truncated: 215 chars removed]",
+        "rejectedAlternatives": [
+          {
+            "alternative": "Define the durable record as `events.jsonl` alone.",
+            "reason": "Replay to a waiting step reads branch and step state; an event-only definition breaks parked and parallel runs."
+          },
+          {
+            "alternative": "Let the dashboard or CLI keep its own run-status cache for fast listing.",
+            "reason": "A second status store would disagree with the run directory exactly when recovery and retry matter; summaries already project from the run store."
+          },
+          {
+            "alternative": "Promote `track.json` to the authoritative terminal record.",
+            "reason": "It is scheduler/recovery metadata; the event trail carries terminal proof, and an eventless terminal track is still a summary-only projection."
+          }
+        ],
+        "implementationConsequences": [
+          "Adding or moving a state file is a run-store change; changing the key names a workflow stores is a workflow change with in-flight compatibility risk.",
+          "Summaries and the dashboard project an eventless terminal track as completed/failed/cancelled until the D6 recovery protocol; that projection is display behavior, not storage truth.",
+          "The stale `run-summaries.ts` comment that ties eventless-track status to storage eligibility is corrected to name summary projection only; storage eligibility rejects an eventless terminal track."
+        ],
+        "migrationConsequences": [
+          "Event, track, state-file, lock or directory-layout changes affect runs created by older binaries; whether they need a migration, a new versioned format or a documented break is open in ARCH-Q-002.",
+          "A workflow rename alone does not rename state keys; changing the keys an in-flight workflow reads can orphan persisted state."
+        ],
+        "evidence": [
+          "`packages/core/src/internal/run-store/artifacts/paths.ts:18-28` defines `state.json`, `global-state.json` and `branches/<branchId>.state.json`.",
+          "`packages/core/src/internal/run-store/artifacts/json-store.ts:8,141-150` defines `RunState = Record<string, unknown>` and reads/writes the state family as plain JSON maps.",
+          "`packages/core/src/internal/execution/resume/replay-to-waiting-step/replay-to-waiting-step.ts:101-104` reads branch state during resume.",
+          "`packages/core/src/contracts/events/events.types.ts:16-53` lists 33 event types and pins `schemaVersion: \"v0\"`.",
+          "`packages/core/src/internal/run-store/lifecycle/eligibility.ts:24-25,46-48,119-142` bounds evidence reads (64 MB events, 256 KB track) and rejects an eventless terminal track.",
+          "`packages/core/src/internal/run-store/summaries/run-summaries.ts:215-231,312-327` keeps the terminal-track projection; its eventless path is summary behavior only."
+        ],
+        "relatedGuarantees": ["Run continuity is a disk read"]
+      },
+      {
+        "id": "ARCH-003",
+        "title": "Provider adapters are replaceable execution targets; core owns the manifest and registry",
+        "origin": "architect-derived",
+        "decision": "core owns provider target parsing, the provider manifest contract (`schemaVersion: 1`; any other value is a diagnostic, not a guess) and the…[truncated: 366 chars removed]",
+        "rationale": "The claude, codex and gemini adapters declare no `@trailstep` dependency, so the seam is already replaceable; keeping the manifest and regis…[truncated: 162 chars removed]",
+        "rejectedAlternatives": [
+          {
+            "alternative": "Let each provider package own its manifest and target parsing.",
+            "reason": "Target parsing is shared by every provider and the manifest is the versioned contract; per-provider parsers would fork it."
+          },
+          {
+            "alternative": "Require provider-pi to drop its core dependency in this charter.",
+            "reason": "That is an internal alignment change with no product effect; the exception is recorded so later agents do not mistake it for the intended shape."
+          }
+        ],
+        "implementationConsequences": [
+          "Workflow definitions select a target; they do not branch on provider identity.",
+          "A new event type required by a provider is added in core's event contract, never in the adapter.",
+          "Manifest validation rejects `schemaVersion` values other than 1 with a diagnostic."
+        ],
+        "migrationConsequences": [
+          "Changing the adapter contract or the manifest version is a compatibility change for installed providers and needs a compatibility statement.",
+          "provider-pi's core dependency is accepted for now; it does not justify core imports in the other adapters."
+        ],
+        "evidence": [
+          "`packages/provider-claude|codex|gemini/package.json` declare no `@trailstep` dependency; `packages/provider-pi/package.json` depends on `@trailstep/core`.",
+          "`packages/core/src/contracts/agents/provider-manifest.types.ts:42-44` fixes `schemaVersion: 1`.",
+          "`packages/core/src/internal/providers/manifests/manifest.parse.ts:61-62` emits a diagnostic when `schemaVersion` is not 1.",
+          "`packages/core/src/internal/providers/targeting/parse-trailstep-config/` owns target resolution."
+        ],
+        "relatedGuarantees": ["Typed authoring and provider neutrality"]
+      },
+      {
+        "id": "ARCH-004",
+        "title": "The CLI generates per-workflow MCP tools; MCP only loads, validates and registers them",
+        "origin": "architect-derived",
+        "decision": "`@trailstep/cli` owns the `trailstep` binary, workflow discovery/registration, and generation of `.trailstep/mcp/trst_<id>.json` (via `mcp-t…[truncated: 399 chars removed]",
+        "rationale": "Generation happens on `trailstep add`/`trailstep update`, which are CLI commands; the MCP server loads the generated layer at start. The loa…[truncated: 148 chars removed]",
+        "rejectedAlternatives": [
+          {
+            "alternative": "Move per-workflow JSON generation into MCP.",
+            "reason": "Generation is triggered by CLI add/update and writes into the project; moving it would make the server a writer and invert the cli -> mcp dependency."
+          },
+          {
+            "alternative": "Hand-maintain per-workflow tool definitions beside the generated JSONs.",
+            "reason": "Two sources of truth for one tool; stale or malformed JSON is already tolerated and skipped, and hand-maintained entries would drift."
+          }
+        ],
+        "implementationConsequences": [
+          "A change to the generated JSON format is a CLI change plus an MCP loader change; `schemaVersion` is written by the CLI and only checked for presence today, so it is not yet a compatibility guarantee.",
+          "Malformed payloads are skipped with a warning; stale `workflowRef`s are skipped rather than published as dead tools."
+        ],
+        "migrationConsequences": [
+          "Renaming a `trst_*` tool or changing an input shape is externally visible to installed skills and agents and needs the policy in ARCH-Q-005."
+        ],
+        "evidence": [
+          "`packages/cli/src/internals/mcp-tools/mcp-tool-generation.ts:15,195-236` writes `.trailstep/mcp/trst_<id>.json` and sets `schemaVersion: \"1.0.0\"`.",
+          "`packages/mcp/src/tools/per_workflow.ts:1-20` states the JSONs are generated by the CLI on add/update and that this module only loads, validates and registers them.",
+          "`packages/mcp/src/server.ts:65,86,124,157,226` registers `trst_run_workflow`, `trst_watch`, `trst_answer`, `trst_resume` and `trst_list`.",
+          "`packages/cli/package.json` depends on core and mcp; `packages/mcp/package.json` depends on core only."
+        ],
+        "relatedGuarantees": []
+      },
+      {
+        "id": "ARCH-005",
+        "title": "Lock acquisition must use the strict observation seam before dual-execution safety is claimed",
+        "origin": "architect-derived",
+        "decision": "Recovery keeps the lock's conservative position: a mutation must never treat malformed, unreadable or schema-mismatched lock data as absence…[truncated: 466 chars removed]",
+        "rationale": "The lock's own header records a preference for a false \"alive\" over a false \"dead\" and keeps `unknown` distinct from `dead`. The tolerant re…[truncated: 237 chars removed]",
+        "rejectedAlternatives": [
+          {
+            "alternative": "Document the lock as dual-execution protection now.",
+            "reason": "One acquisition path can overwrite a malformed lock, so the claim would be false until acquisition uses the strict seam."
+          },
+          {
+            "alternative": "Have storage and deletion use the tolerant read for symmetry.",
+            "reason": "A destructive action on unproved ownership is the worst failure; strictness belongs on the destructive path."
+          }
+        ],
+        "implementationConsequences": [
+          "Name all four cases in diagnostics and tests: missing (absence is safe), malformed JSON, schema mismatch, unreadable.",
+          "Route `acquireRunLock` through `observeRunLock` or an equivalent strict read, and add a concurrency test proving two acquirers cannot both proceed on a malformed lock."
+        ],
+        "migrationConsequences": [
+          "Until the fix lands, a malformed or unreadable lock can be replaced, so recovery guidance must not promise single-driver safety."
+        ],
+        "evidence": [
+          "`packages/core/src/internal/run-store/run-lock/run-lock.ts:78` records the false-alive preference; `:93-94` defines the tolerant `readRunLoc…[truncated: 110 chars removed]",
+          "`packages/core/src/internal/run-store/lifecycle/mutations.ts:10-35` proves ownership absent before explicit delete.",
+          "D5 design `viking://resources/trailstep/docs/factory-maintenance/durability-design-d5-d6.md` section 1 names execution/destructive mutual exclusion as D5's gap."
+        ],
+        "relatedGuarantees": []
+      },
+      {
+        "id": "ARCH-006",
+        "title": "The gate's verdict is the 14 strict rules; new core capability routes around the width gate",
+        "origin": "architect-derived",
+        "decision": "Gate verdict: the architecture gate's pass/fail is the 14 checker-enforced strict rules (G1, G2, G4, G5, G8, S-5, S-6, S-9, V-4, V-6, N-1, M…[truncated: 893 chars removed]",
+        "rationale": "The tree is currently clean (361 files, 1,366 edges, 0 resolution errors, 0 strict violations), so dependency direction is a satisfied preco…[truncated: 381 chars removed]",
+        "rejectedAlternatives": [
+          {
+            "alternative": "Cite the scorecard's 19 zero-violation entries as the gate.",
+            "reason": "Five entries are never evaluated by the checker; using them as evidence repeats a known false claim."
+          },
+          {
+            "alternative": "Forbid any folder from growing, including a parent that gains a new owner.",
+            "reason": "A new owner necessarily widens its parent, so a blanket no-growth rule contradicts the routing it is meant to protect."
+          },
+          {
+            "alternative": "Require each split test file to keep the original declaration count.",
+            "reason": "A split necessarily lowers each file's count; the invariant belongs to the total across the resulting files."
+          },
+          {
+            "alternative": "Gate the review-only rules M-2/M-7/S-3 as well.",
+            "reason": "No implementation exists and their false-positive rate is unmeasured; a green number for them would be unchecked."
+          }
+        ],
+        "implementationConsequences": [
+          "CI runs the changed-scope gate on pull requests and a blocking full-tree `arch:check --check`; a run that writes no SARIF verdict fails instead of passing silently.",
+          "Scorecard output must distinguish checker-enforced rule IDs from metric, Biome-owned and review-only IDs; the `.trailstep` scorecard is mach…[truncated: 69 chars removed]",
+          "A new core owner or sub-folder updates the manifest/rank in the same work order."
+        ],
+        "migrationConsequences": [
+          "Reducing the 16 over-target folders is a later work order; this decision requires the routing rule and a measurable target now, not a big-bang restructure.",
+          "Test-file splitting is behavior-neutral: fixtures extracted and assertions preserved, with the total declaration count non-decreasing."
+        ],
+        "evidence": [
+          "`factory/arch/src/arch/rules/run-rules.ts:21-34,39-62` defines 14 strict rules, `G3` as a metric, `G6` as Biome-owned, and `M-2`/`M-7`/`S-3` as review-only.",
+          "`.trailstep/arch/architecture-scorecard.json` reports 361 files, 1,366 edges, 0 resolution errors and 19 rule keys at 0 violations; `metrics…[truncated: 71 chars removed]",
+          "`.github/workflows/ci.yml:66-132` runs the changed-scope and blocking full-tree architecture checks, each failing when no SARIF verdict is written.",
+          "`wc -l` over the four test files gives 13,888 lines of 72,710 total `*.test.ts` lines."
+        ],
+        "relatedGuarantees": ["One supported import path per package"]
+      }
+    ],
+    "openQuestions": [
+      {
+        "id": "ARCH-Q-001",
+        "kind": "question",
+        "text": "Who is the compatibility promise written for, and which surfaces are promises rather than conveniences? The repository supports four differe…[truncated: 329 chars removed]",
+        "consequence": "This decides whether the 462-name core namespace, the trst_* tool shapes, the authoring API and the provider seam are contracts. Without it …[truncated: 68 chars removed]",
+        "blocksAcceptance": true,
+        "relatedDecisionIds": ["ARCH-001"]
+      },
+      {
+        "id": "ARCH-Q-002",
+        "kind": "question",
+        "text": "What must remain true for a run that already exists on disk, today and after an upgrade - and which of events.jsonl, track.json, run.lock, s…[truncated: 189 chars removed]",
+        "consequence": "These files are already what the CLI, trst_watch/trst_answer and the dashboard read, and the event contract pins v0 with 33 types. Without a…[truncated: 102 chars removed]",
+        "blocksAcceptance": true,
+        "relatedDecisionIds": ["ARCH-002"]
+      },
+      {
+        "id": "ARCH-Q-003",
+        "kind": "question",
+        "text": "Who may archive or delete run data, and what is the intended default? Retention currently activates only when policy.enabled is true, pinnin…[truncated: 142 chars removed]",
+        "consequence": "Observed behavior and the stated durability claim disagree, and deletion authority also decides what the phase-7 factory may audit. The char…[truncated: 65 chars removed]",
+        "blocksAcceptance": true,
+        "relatedDecisionIds": ["ARCH-002"]
+      },
+      {
+        "id": "ARCH-Q-004",
+        "kind": "question",
+        "text": "Recovery aggressiveness: is the lock's preference for a false \"alive\" over a false \"dead\" a permanent position, so a crashed run is recovere…[truncated: 132 chars removed]",
+        "consequence": "A promise of automatic recovery contradicts current behavior and would need a concurrency test story; promising manual recovery makes the operator step part of the contract.",
+        "blocksAcceptance": true,
+        "relatedDecisionIds": ["ARCH-005"]
+      },
+      {
+        "id": "ARCH-Q-005",
+        "kind": "question",
+        "text": "Breaking-change policy for the surfaces an outside consumer binds to - the @trailstep/core namespace, the trst_* MCP tool names and input sh…[truncated: 166 chars removed]",
+        "consequence": "Without an answer the charter cannot decide whether a renamed export or tool needs a deprecation path, and every \"stable surface\" decision is unfalsifiable.",
+        "blocksAcceptance": true,
+        "relatedDecisionIds": ["ARCH-001", "ARCH-004"]
+      },
+      {
+        "id": "ARCH-Q-006",
+        "kind": "assumption",
+        "text": "Assumption pending confirmation: the eight canonical docs missing from the store, and the uncommitted docs/README.md rewrite that records th…[truncated: 190 chars removed]",
+        "consequence": "If ratified, the charter stays silent on documentation content while still stating the \"agents can see the rules\" premise as unmet; if not, …[truncated: 65 chars removed]",
+        "blocksAcceptance": false,
+        "relatedDecisionIds": []
+      },
+      {
+        "id": "ARCH-Q-007",
+        "kind": "assumption",
+        "text": "Assumption pending confirmation: the charter's subject is the product as it exists on w6/core-migration (03295fb), and the in-flight feat/ar…[truncated: 171 chars removed]",
+        "consequence": "If ratified, the charter describes a tree that does not contain its producer and says so once; if not, the charter must cover the tooling branch and its machine-local wiring as part of the product.",
+        "blocksAcceptance": false,
+        "relatedDecisionIds": []
+      }
+    ]
+  },
+  "needsUserInput": true,
+  "blockingQuestionIds": ["ARCH-Q-001", "ARCH-Q-002", "ARCH-Q-003", "ARCH-Q-004", "ARCH-Q-005"]
+}

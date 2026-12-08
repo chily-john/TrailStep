@@ -1,9 +1,22 @@
+import {
+  findRuleRestatements,
+  findUncitedCoveredCells,
+  findUnlistedCoverage,
+  findUnscopedGateClaims,
+  hasZeroCoveredCells,
+  validateCoverageReferences,
+} from "../inventory/references.js";
+import type { ArchitectureInventory } from "../inventory/types.js";
+import { coverageKey } from "../inventory/types.js";
 import { unresolvedBlockingQuestions } from "../shared/proposal.js";
 import type {
+  ArchitectureInferenceConfirmation,
   ArchitectureProposal,
   ArchitectureReviewFinding,
   ArchitectureReviewResult,
+  CoverageCell,
 } from "../shared/schemas.js";
+import { synthesizeDuplicationFindings } from "./duplication.js";
 
 export const MAX_DRAFTS_PER_REVIEW_CYCLE = 3;
 
@@ -34,6 +47,20 @@ export interface NormalizeReviewOptions {
    * omitted, every non-addressed verification entry is enforced defensively.
    */
   readonly priorBlockingLocations?: readonly string[];
+  /**
+   * Brownfield inventory and the merged coverage ledger. When supplied, the
+   * deterministic coverage/authority checks synthesize blocking `contract`
+   * and `coverage-gap` findings before routing. Omitting them keeps replay of
+   * pre-coverage payloads (and greenfield runs) byte-compatible.
+   */
+  readonly inventory?: ArchitectureInventory;
+  readonly coverage?: readonly CoverageCell[];
+  /**
+   * Human confirm/correct decisions on inference-based resolutions. When
+   * present, an inference resolution recorded as fact without confirmation is
+   * a deterministic hidden-assumption finding.
+   */
+  readonly confirmedInferences?: readonly ArchitectureInferenceConfirmation[];
 }
 
 /**
@@ -94,6 +121,16 @@ export function normalizeReviewResult(
     });
   }
 
+  if (options?.inventory !== undefined) {
+    findings.push(...synthesizeCoverageFindings(proposal, options.inventory, options.coverage));
+  }
+
+  findings.push(...synthesizeDuplicationFindings(proposal));
+
+  if (options?.confirmedInferences !== undefined) {
+    findings.push(...synthesizeInferenceFindings(proposal, options.confirmedInferences));
+  }
+
   if (blockingQuestions.length > 0) {
     const blockingIds = blockingQuestions.map((question) => question.id);
     summary = `${summary}\n\nWorkflow blocking-question note: the proposal still contains unresolved blocking question(s) ${blockingIds.join(", ")}. The workflow independently rejects any proposal with an unresolved blocksAcceptance:true item even when the reviewer claims a pass.`;
@@ -124,4 +161,148 @@ export function normalizeReviewResult(
     passed: normalizedPassed,
     inconsistency,
   };
+}
+
+/**
+ * Synthesizes the deterministic coverage/authority findings. These are the
+ * denominator checks the reviewer cannot be trusted to run: every covered cell
+ * must be used, every cell must be accounted for, rule references must
+ * resolve, and rule semantics must not be restated. They count against the
+ * same three-draft budget; there is no new escape hatch and no budget reset.
+ */
+/**
+ * Inference-based resolutions are never facts until a human confirms or
+ * corrects them. This check is deterministic because a reviewer may miss the
+ * distinction; the prompt asks for the same judgment semantically.
+ */
+export function synthesizeInferenceFindings(
+  proposal: ArchitectureProposal,
+  confirmedInferences: readonly ArchitectureInferenceConfirmation[],
+): readonly ArchitectureReviewFinding[] {
+  const findings: ArchitectureReviewFinding[] = [];
+  for (const question of proposal.openQuestions) {
+    if (question.resolutionBasis !== "inference" || !question.resolution?.trim()) {
+      continue;
+    }
+    const confirmation = confirmedInferences.find((entry) => entry.questionId === question.id);
+    if (confirmation !== undefined) {
+      if (
+        confirmation.status === "corrected" &&
+        confirmation.resolution.trim() !== question.resolution.trim()
+      ) {
+        findings.push({
+          severity: "blocking",
+          category: "hidden-assumption",
+          location: `openQuestions.${question.id}`,
+          finding: `Question ${question.id} records an inference resolution that differs from the human's correction in discovery.`,
+          requiredChange:
+            "Record the human's corrected resolution, or keep the question open; do not silently keep the inferred answer.",
+        });
+      }
+      continue;
+    }
+    findings.push({
+      severity: "blocking",
+      category: "hidden-assumption",
+      location: `openQuestions.${question.id}`,
+      finding: `Question ${question.id} records an inference-based resolution as fact without a human confirmation or correction in discovery.`,
+      requiredChange:
+        "Present the inference to the human and record their confirm/correct decision in confirmedInferences, or keep the question open instead of adopting the inference.",
+    });
+  }
+  return findings;
+}
+
+export function synthesizeCoverageFindings(
+  proposal: ArchitectureProposal,
+  inventory: ArchitectureInventory,
+  coverage: readonly CoverageCell[] | undefined,
+): readonly ArchitectureReviewFinding[] {
+  const findings: ArchitectureReviewFinding[] = [];
+
+  const references = validateCoverageReferences(proposal, inventory);
+  for (const ref of references.invalidRuleRefs) {
+    findings.push({
+      severity: "blocking",
+      category: "contract",
+      location: `coverage.ruleRefs.${ref}`,
+      finding: `Decision ruleRef "${ref}" does not resolve to a manifest or doc rule id.`,
+      requiredChange:
+        "Cite a rule id from the inventory rule table, or remove the reference; do not restate the rule.",
+    });
+  }
+  for (const group of references.invalidManifestGroups) {
+    findings.push({
+      severity: "blocking",
+      category: "contract",
+      location: `coverage.manifestGroups.${group}`,
+      finding: `Boundary manifestGroup "${group}" does not resolve to a manifest group or target group.`,
+      requiredChange:
+        "Name a group from the manifest mirror (including target groups such as evidence), or remove the reference.",
+    });
+  }
+
+  for (const restatement of findRuleRestatements(proposal, inventory)) {
+    findings.push({
+      severity: "blocking",
+      category: "rule-duplication",
+      location: `decisions.${restatement.decisionId}`,
+      finding: `Decision ${restatement.decisionId} reproduces the rule anchor "${restatement.anchor}" verbatim without citing ${restatement.ruleId}.`,
+      requiredChange: `Replace the restated rule text with ruleRefs: ["${restatement.ruleId}"]; rule semantics stay in the doc/manifest.`,
+    });
+  }
+
+  const uncited = findUncitedCoveredCells(proposal, coverage);
+  if (uncited.length > 0) {
+    const keys = uncited.map((cell) => coverageKey(cell)).join(", ");
+    findings.push({
+      severity: "blocking",
+      category: "coverage-gap",
+      location: "coverage.citations",
+      finding: `Discovery marked these cells covered, but the proposal never cites them: ${keys}.`,
+      requiredChange:
+        "Use each covered source in the charter or evidence (or cite its rule id / manifest group), or mark the cell unchecked with a reason so it is published as a limit.",
+    });
+  }
+
+  const unlisted = findUnlistedCoverage(coverage);
+  if (unlisted.length > 0) {
+    const keys = unlisted.map((cell) => coverageKey(cell)).join(", ");
+    findings.push({
+      severity: "blocking",
+      category: "coverage-gap",
+      location: "coverage.ledger",
+      finding: `Inventory cells are neither covered nor listed as unchecked by discovery: ${keys}.`,
+      requiredChange:
+        "Return an explicit coverage entry for every inventory cell: covered with a citation, or unchecked with a reason for unchecked.md.",
+    });
+  }
+
+  if (hasZeroCoveredCells(inventory, coverage)) {
+    findings.push({
+      severity: "blocking",
+      category: "coverage-gap",
+      location: "coverage.ledger",
+      finding:
+        "The brownfield proposal covers no repository source at all; a charter with an empty ledger cannot pass.",
+      requiredChange:
+        "Cover the sources the charter relies on with evidence citations, or replace the brownfield claim with recorded product questions; do not pass an empty ledger.",
+    });
+  }
+
+  const analyzedScope =
+    inventory.analyzedRoots.length > 0
+      ? inventory.analyzedRoots.map((root) => `\`${root}\``).join(", ")
+      : "the analyzed roots";
+  for (const claim of findUnscopedGateClaims(proposal, inventory)) {
+    findings.push({
+      severity: "blocking",
+      category: "coverage-gap",
+      location: claim.location,
+      finding: `A gate/cleanliness claim has no analyzed-tree scope: ${claim.text}`,
+      requiredChange: `State the analyzed tree (${analyzedScope}) and that every other package is unchecked; cite the inventory's analyzedRoots instead of implying whole-repository coverage.`,
+    });
+  }
+
+  return findings;
 }

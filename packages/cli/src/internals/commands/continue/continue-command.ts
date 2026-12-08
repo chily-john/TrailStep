@@ -40,6 +40,9 @@ interface InteractiveSessionProtocol {
   readonly runDir?: string;
   readonly runRelativeStepDir?: string;
   readonly sessionDescriptionFile?: string;
+  readonly requiresHumanTurn?: boolean;
+  readonly attached?: boolean;
+  readonly humanTurns?: number;
 }
 
 type SubmittedOutputArgs = Extract<
@@ -63,11 +66,17 @@ export const continueCommand: CliCommand<ContinueCommandArgs> = {
     const target = await resolveContinueTarget(args, context);
     const interactive = await loadInteractiveSession(target.interactiveFile);
     validateInteractiveSessionPaths(target.interactiveFile, interactive);
+    const humanTurns = args.humanTurns;
+    enforceHumanTurnRequirement(interactive, humanTurns);
     const output = await loadSubmittedOutput(target.outputArgs, interactive, context);
     validateOutput(output, interactive.outputSchema);
 
     await safeWriteJson(interactive.outputFile, output);
-    await safeWriteJson(target.interactiveFile, { ...interactive.raw, status: "completed" });
+    await safeWriteJson(target.interactiveFile, {
+      ...interactive.raw,
+      status: "completed",
+      humanTurns: humanTurns ?? 0,
+    });
     context.io.writeLine(
       interactive.outputMode === "session-file"
         ? `Interactive session completed: ${output.sessionFile as string}`
@@ -336,7 +345,41 @@ async function loadInteractiveSession(
       typeof protocol.sessionDescriptionFile === "string"
         ? protocol.sessionDescriptionFile
         : undefined,
+    requiresHumanTurn: protocol.requiresHumanTurn === true ? true : undefined,
+    attached: typeof protocol.attached === "boolean" ? protocol.attached : undefined,
+    humanTurns:
+      typeof protocol.humanTurns === "number" && Number.isSafeInteger(protocol.humanTurns)
+        ? protocol.humanTurns
+        : undefined,
   };
+}
+
+/**
+ * A step that opts into `requiresHumanTurn` cannot be completed by an agent
+ * that talked to nobody. The CLI guard is the primary enforcement point; the
+ * core completion reader re-checks the persisted protocol.
+ */
+function enforceHumanTurnRequirement(
+  interactive: InteractiveSessionProtocol,
+  humanTurns: number | undefined,
+): void {
+  if (interactive.requiresHumanTurn !== true) {
+    return;
+  }
+
+  if (interactive.attached === false) {
+    throw new CliInputError(
+      "interactive_human_turn_unavailable: This interactive step requires a human turn, but the session has no attached TTY. Run it in an interactive terminal so a human can answer.",
+      { code: "interactive_human_turn_unavailable" },
+    );
+  }
+
+  if ((humanTurns ?? 0) < 1) {
+    throw new CliInputError(
+      "interactive_human_turn_required: This interactive step requires at least one human turn. Ask the user, wait for their reply, and retry with --human-turns <actual count> (at least 1).",
+      { code: "interactive_human_turn_required" },
+    );
+  }
 }
 
 function requireOutputModeField(value: unknown): "session-file" | "json" {

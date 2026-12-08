@@ -16,11 +16,12 @@
 export const SCRIPT_EXTENSIONS = [".ts", ".sh"] as const;
 
 /**
- * Non-vacuous floor: the five TypeScript entry points plus
- * `refresh-openviking-index.sh`. Adding a legitimate entry point is a deliberate
- * edit to this constant, not a silent pass.
+ * Non-vacuous floor: the six TypeScript entry points (including the
+ * architecture-charter inventory) plus `refresh-openviking-index.sh`. Adding a
+ * legitimate entry point is a deliberate edit to this constant, not a silent
+ * pass.
  */
-export const SCRIPT_ENTRYPOINT_FLOOR = 6;
+export const SCRIPT_ENTRYPOINT_FLOOR = 7;
 
 /** One file whose extension is outside the `scripts/` allowlist. */
 export interface ScriptAllowlistViolation {

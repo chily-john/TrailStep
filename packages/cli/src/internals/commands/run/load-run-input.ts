@@ -7,9 +7,12 @@ import { isPlainObject, type PlainObject } from "@trailstep/core";
 import type { InputSource } from "./run-command.types.js";
 
 export class CliInputError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
+  readonly code: string | undefined;
+
+  constructor(message: string, options?: { cause?: unknown; code?: string }) {
     super(message, options);
     this.name = "CliInputError";
+    this.code = options?.code;
   }
 }
 

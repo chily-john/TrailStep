@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "../../../index.js";
 import { markProjectRoot } from "../../../test/project-root-fixture.js";
-import type { TrailStepCliPrompts } from "../../command-framework/command.types.js";
+import { type TrailStepCliPrompts, usageText } from "../../command-framework/command.types.js";
 import { continueCommand } from "./continue-command.js";
+import { parseContinueInvocation } from "./parse-continue-invocation.js";
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
@@ -149,6 +150,9 @@ function interactiveProtocol(options: {
   runDir: string;
   stepDir: string;
   outputMode?: "session-file" | "json";
+  requiresHumanTurn?: boolean;
+  attached?: boolean;
+  humanTurns?: number;
 }) {
   const outputMode = options.outputMode ?? "session-file";
   const outputSchema =
@@ -180,6 +184,11 @@ function interactiveProtocol(options: {
     runRelativeSessionDescriptionFile: "steps/0001-discuss-feature/session-description.md",
     outputSchema,
     runDir: options.runDir,
+    ...(options.requiresHumanTurn === undefined
+      ? {}
+      : { requiresHumanTurn: options.requiresHumanTurn }),
+    ...(options.attached === undefined ? {} : { attached: options.attached }),
+    ...(options.humanTurns === undefined ? {} : { humanTurns: options.humanTurns }),
   };
 }
 
@@ -529,6 +538,176 @@ describe("continue command", () => {
     expect(errors.join("\n")).toMatch(/pending wait not found/i);
   });
 
+  it("parses --human-turns as a non-negative integer on interactive modes", () => {
+    expect(parseContinueInvocation(["continue", "--json", "{}", "--human-turns", "2"])).toEqual({
+      mode: "json",
+      json: "{}",
+      humanTurns: 2,
+    });
+    expect(parseContinueInvocation(["continue", "--human-turns", "1"])).toEqual({
+      mode: "select",
+      humanTurns: 1,
+    });
+    expect(() =>
+      parseContinueInvocation(["continue", "--json", "{}", "--human-turns", "-1"]),
+    ).toThrow(/non-negative integer/i);
+    expect(() =>
+      parseContinueInvocation(["continue", "--json", "{}", "--human-turns", "one"]),
+    ).toThrow(/non-negative integer/i);
+    expect(() => parseContinueInvocation(["continue", "--json", "{}", "--human-turns"])).toThrow(
+      /non-negative integer/i,
+    );
+    expect(() => parseContinueInvocation(["continue", "wait-run", "--human-turns", "1"])).toThrow(
+      /interactive session/i,
+    );
+    expect(usageText).toContain("--human-turns <n>");
+  });
+
+  it("rejects zero human turns on a required interactive step without writing output", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-zero-turns`);
+    const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
+    const stepDir = join(runDir, "steps", "0001-approve-plan");
+    const interactiveFile = join(stepDir, "interactive.json");
+    await mkdir(stepDir, { recursive: true });
+    await writeJson(
+      interactiveFile,
+      interactiveProtocol({
+        runDir,
+        stepDir,
+        outputMode: "json",
+        requiresHumanTurn: true,
+        attached: true,
+      }),
+    );
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: [
+        "continue",
+        "--json",
+        '{"approved":true,"notes":"Self-answered."}',
+        "--human-turns",
+        "0",
+      ],
+      env: { TRAILSTEP_INTERACTIVE_FILE: interactiveFile },
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toMatch(/interactive_human_turn_required/);
+    await expect(readFile(join(stepDir, "output.json"), "utf8")).rejects.toThrow();
+    await expect(readFile(interactiveFile, "utf8")).resolves.toContain('"status": "active"');
+  });
+
+  it("treats an absent --human-turns as zero on a required interactive step", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-absent-turns`);
+    const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
+    const stepDir = join(runDir, "steps", "0001-approve-plan");
+    const interactiveFile = join(stepDir, "interactive.json");
+    await mkdir(stepDir, { recursive: true });
+    await writeJson(
+      interactiveFile,
+      interactiveProtocol({
+        runDir,
+        stepDir,
+        outputMode: "json",
+        requiresHumanTurn: true,
+        attached: true,
+      }),
+    );
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["continue", "--json", '{"approved":true,"notes":"Self-answered."}'],
+      env: { TRAILSTEP_INTERACTIVE_FILE: interactiveFile },
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toMatch(/interactive_human_turn_required/);
+    await expect(readFile(join(stepDir, "output.json"), "utf8")).rejects.toThrow();
+    await expect(readFile(interactiveFile, "utf8")).resolves.toContain('"status": "active"');
+  });
+
+  it("completes a required interactive step with one human turn and persists the count", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-one-turn`);
+    const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
+    const stepDir = join(runDir, "steps", "0001-approve-plan");
+    const interactiveFile = join(stepDir, "interactive.json");
+    await mkdir(stepDir, { recursive: true });
+    await writeJson(
+      interactiveFile,
+      interactiveProtocol({
+        runDir,
+        stepDir,
+        outputMode: "json",
+        requiresHumanTurn: true,
+        attached: true,
+      }),
+    );
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: [
+        "continue",
+        "--json",
+        '{"approved":true,"notes":"Approved by the user."}',
+        "--human-turns",
+        "1",
+      ],
+      env: { TRAILSTEP_INTERACTIVE_FILE: interactiveFile },
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(0);
+    await expect(readFile(join(stepDir, "output.json"), "utf8")).resolves.toContain(
+      "Approved by the user.",
+    );
+    const protocol = JSON.parse(await readFile(interactiveFile, "utf8"));
+    expect(protocol).toMatchObject({ status: "completed", humanTurns: 1 });
+    expect(errors).toEqual([]);
+  });
+
+  it("rejects a required interactive step whose session has no attached TTY", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-unattached`);
+    const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
+    const stepDir = join(runDir, "steps", "0001-approve-plan");
+    const interactiveFile = join(stepDir, "interactive.json");
+    await mkdir(stepDir, { recursive: true });
+    await writeJson(
+      interactiveFile,
+      interactiveProtocol({
+        runDir,
+        stepDir,
+        outputMode: "json",
+        requiresHumanTurn: true,
+        attached: false,
+      }),
+    );
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: [
+        "continue",
+        "--json",
+        '{"approved":true,"notes":"Approved without a human."}',
+        "--human-turns",
+        "1",
+      ],
+      env: { TRAILSTEP_INTERACTIVE_FILE: interactiveFile },
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toMatch(/interactive_human_turn_unavailable/);
+    await expect(readFile(join(stepDir, "output.json"), "utf8")).rejects.toThrow();
+    await expect(readFile(interactiveFile, "utf8")).resolves.toContain('"status": "active"');
+  });
+
   it("continues from inline JSON when it matches the stored schema", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-json`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
@@ -549,6 +728,8 @@ describe("continue command", () => {
       `${JSON.stringify({ approved: true, notes: "Approved." }, null, 2)}\n`,
     );
     await expect(readFile(interactiveFile, "utf8")).resolves.toContain('"status": "completed"');
+    const protocol = JSON.parse(await readFile(interactiveFile, "utf8"));
+    expect(protocol).toMatchObject({ humanTurns: 0 });
     expect(errors).toEqual([]);
   });
 

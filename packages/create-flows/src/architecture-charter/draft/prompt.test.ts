@@ -43,6 +43,19 @@ describe("architecture draft prompt", () => {
     expect(prompt).toContain("Agent-derived internal seams are allowed and expected");
   });
 
+  it("requires every normative claim to have exactly one home", () => {
+    const prompt = draftPrompt({ input: input() });
+
+    expect(prompt).toContain("Every normative claim has exactly one home");
+    expect(prompt).toContain("belong in the decision record that owns them");
+    expect(prompt).toContain("cite `Related decisions: ARCH-00N` instead of restating the claim");
+    expect(prompt).toContain("Do not repeat the same paragraph, taxonomy, or list across sections");
+    expect(prompt).toContain("collapse them to one home plus references");
+    expect(prompt).toContain("states the user-visible consequence, not the decision's rationale");
+    // The pre-existing rule-id citation rule stays in place.
+    expect(prompt).toContain("instead of restating its semantics");
+  });
+
   it("limits decision records to consequential ownership, compatibility, durability, recovery, concurrency, or boundary changes", () => {
     const prompt = draftPrompt({ input: input() });
 
@@ -216,7 +229,7 @@ describe("architecture draft prompt", () => {
 
     expect(prompt).toContain("Do not edit, create, delete, or move files in the target project");
     expect(prompt).toContain("Do not write canonical project documentation");
-    expect(prompt).toContain("This workflow writes only run artifacts");
+    expect(prompt).toContain("An agent in this workflow produces run artifacts only");
   });
 
   it("echoes the exact invalid ids and unresolved set in the one bounded routing correction", () => {
@@ -240,5 +253,84 @@ describe("architecture draft prompt", () => {
     expect(prompt).toContain("blockingQuestionIds references unknown question id ARCH-Q-999");
     expect(prompt).toContain(JSON.stringify(invalidRevision, null, 2));
     expect(prompt).toContain("A second violation fails the run");
+  });
+
+  it("permits coverage identifiers without reopening the capability catalog", () => {
+    const prompt = draftPrompt({ input: input() });
+    expect(prompt).toContain("must not become an exhaustive capability catalogue");
+    expect(prompt).toContain("Narrow exception: coverage references are required identifiers");
+    expect(prompt).toContain("manifestGroups");
+    expect(prompt).toContain("ruleRefs");
+    expect(prompt).toContain("cite its id");
+  });
+});
+
+describe("architecture draft prompt with evidence-first intent", () => {
+  it("requires purpose, pattern, and future-expansion inference with evidence", () => {
+    const prompt = draftPrompt({ input: input({ mode: "brownfield" }) });
+
+    expect(prompt).toContain("Product intent and evidence");
+    expect(prompt).toContain("Infer the product's purpose");
+    expect(prompt).toContain("Label every inference as an inference");
+    expect(prompt).toContain("Do not ratify current-state code as the target");
+    expect(prompt).toContain("Do not enumerate non-compliance");
+    expect(prompt).toContain("produce a rework list");
+    expect(prompt).toContain("Do not ask the human to choose a seam");
+    expect(prompt).toContain("futureExpansion.likelyChurn");
+    expect(prompt).toContain("futureExpansion.extensionPoints");
+    expect(prompt).toContain("futureExpansion.expansionRisks");
+    expect(prompt).toContain("intended expansion, not a compliance or rework list");
+  });
+
+  it("carries recon research and human inference confirmations into the draft", () => {
+    const prompt = draftPrompt({
+      input: input({
+        mode: "brownfield",
+        discoveryDecision: { route: "skip", reason: "All blocking questions were resolved." },
+        recon: {
+          observations: [],
+          questions: [
+            {
+              id: "ARCH-Q-001",
+              text: "Must a task survive a restart?",
+              consequence: "Changes durability.",
+              blocksAcceptance: true,
+              answerability: "evidence",
+              evidenceRefs: ["src/task-store.ts"],
+            },
+          ],
+          futureExpansion: { likelyChurn: [], extensionPoints: [], expansionRisks: [] },
+        },
+        compiledResearch: {
+          resolutions: [
+            {
+              questionId: "ARCH-Q-001",
+              proposedResolution: "A recorded task survives a restart.",
+              resolutionBasis: "evidence",
+              evidenceRefs: ["src/task-store.ts"],
+            },
+          ],
+          contradictions: [],
+          unresolvedQuestions: [],
+          confirmationQuestions: [],
+          discoveryDecision: { route: "skip", reason: "All blocking questions were resolved." },
+        },
+        confirmedInferences: [
+          {
+            questionId: "ARCH-Q-001",
+            status: "confirmed",
+            resolution: "A recorded task survives a restart.",
+          },
+        ],
+      }),
+    });
+
+    expect(prompt).toContain("Interactive discovery decision");
+    expect(prompt).toContain("Route: skip");
+    expect(prompt).toContain("Reconnaissance findings");
+    expect(prompt).toContain("Research ledger");
+    expect(prompt).toContain("Human confirmations of inference-based resolutions");
+    expect(prompt).toContain("A recorded task survives a restart.");
+    expect(prompt).toContain('resolutionBasis: "inference"');
   });
 });

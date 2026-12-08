@@ -17,6 +17,11 @@ export interface WorkingAgentAttemptRecord {
   readonly failureCode?: string;
   readonly message: string;
   readonly transient: boolean;
+  /**
+   * Set when the provider answered with a temporary rate limit (HTTP 429)
+   * rather than step output. Retrying is a pause, not a re-prompt.
+   */
+  readonly rateLimited?: boolean;
   readonly decision: "retry" | "retryFormat" | "nextTarget" | "fail";
   readonly delayMs?: number;
   readonly stderrTail?: string;

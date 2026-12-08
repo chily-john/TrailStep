@@ -336,7 +336,11 @@ TASK_ARCH_TOKEN: only this task sees these rulings.`;
     }
     expect(result.failure).toMatchObject({
       code: "agent_target_exhausted",
-      message: "Working agent step delegate-turn for role delegateAgent exhausted 1 target(s).",
+      // The aggregate names the last target failure so a persistent provider
+      // problem (for example a rate limit) is actionable at the run level.
+      message: expect.stringContaining(
+        "exhausted 1 target(s); last failure: agent_provider_failed",
+      ),
     });
     // The delegate turn is a working-agent step, so the automatic step retry
     // may re-run it once before the failure is reported (the provider exited

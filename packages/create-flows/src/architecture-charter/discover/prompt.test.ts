@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { fixtureInventory } from "../inventory/fixtures.js";
+import { buildInitialCoverage } from "../inventory/types.js";
 import { discoveryPrompt } from "./prompt.js";
 import type { DiscoveryStepInput } from "./step.js";
 
@@ -50,6 +52,65 @@ describe("architecture discovery prompt", () => {
     expect(prompt).toContain("Do not treat current behavior as a user-approved guarantee");
     expect(prompt).toContain("Do not infer product requirements from the current implementation");
     expect(prompt).toContain("Keep observed behavior and desired guarantees separate");
+  });
+
+  it("makes the first action a human question and waits for the reply", () => {
+    const prompt = discoveryPrompt({ input: input() });
+
+    expect(prompt).toContain("How to run this session");
+    expect(prompt).toContain("The first action in this session is to ask the user");
+    expect(prompt).toContain("Do not open with a repository tour, a plan, or a draft");
+    expect(prompt).toContain("wait for their reply");
+    expect(prompt).toContain("until at least one human turn has occurred");
+    expect(prompt).toContain("record it as an observation and drop the question");
+    expect(prompt).toContain("do not ask the user to choose them");
+  });
+
+  it("does not let the agent enumerate non-compliance or decide the future from the current code", () => {
+    const prompt = discoveryPrompt({ input: input() });
+
+    expect(prompt).toContain("use that to inform the target");
+    expect(prompt).toContain("Do not enumerate non-compliance");
+    expect(prompt).toContain("produce a rework list");
+    expect(prompt).toContain("Infer purpose, intended patterns, and future expansion");
+    expect(prompt).toContain("Label inferences as inferences");
+    expect(prompt).toContain("do not present them as approved product requirements");
+  });
+
+  it("asks the user to confirm the product frame when the repository answers everything", () => {
+    const prompt = discoveryPrompt({ input: input() });
+
+    expect(prompt).toContain("ask the user to confirm the product frame and scope");
+    expect(prompt).toContain("That confirmation is a legitimate human turn");
+    expect(prompt).toContain("do not self-approve");
+    expect(prompt).toContain("--human-turns <n>");
+    expect(prompt).toContain("Finish discovery only after the user has answered");
+    expect(prompt).not.toContain("When you have enough for a bounded first proposal");
+  });
+
+  it("makes follow-up discovery ask only new human-only questions", () => {
+    const prompt = discoveryPrompt({
+      input: input({
+        followUpNumber: 1,
+        priorTranscript: "User: durable tasks.\nArchitect: What must survive?",
+        blockingQuestions: [
+          {
+            id: "ARCH-Q-001",
+            kind: "question" as const,
+            text: "Must a task survive a host restart?",
+            consequence: "Changes the durability guarantee.",
+            blocksAcceptance: true,
+            relatedDecisionIds: [],
+          },
+        ],
+      }),
+    });
+
+    expect(prompt).toContain("Ask only new human-only questions");
+    expect(prompt).toContain("Do not repeat or re-ask a question the user already answered");
+    expect(prompt).toContain("Do not self-answer a question to pass review");
+    expect(prompt).toContain("ask the user to confirm the resolution");
+    expect(prompt).toContain("humanTurns: the actual number of human turns");
   });
 
   it("opens initial discovery with the product, not a menu of internal architecture choices", () => {
@@ -145,5 +206,149 @@ describe("architecture discovery prompt", () => {
       expect(prompt).toContain("Do not edit, create, delete, or move files in the target project");
       expect(prompt).toContain("Do not write canonical project documentation");
     }
+  });
+
+  it("requires a status per source and a citation for every covered cell", () => {
+    const inventory = fixtureInventory();
+    const coverage = buildInitialCoverage(inventory, {
+      inventoryRef: ".trailstep/arch/architecture-inventory.json",
+    });
+    const prompt = discoveryPrompt({
+      input: input({ mode: "brownfield", inventory, coverage }),
+    });
+
+    expect(prompt).toContain("Source coverage (required)");
+    expect(prompt).toContain("§1.2");
+    expect(prompt).toContain("§2.2");
+    expect(prompt).toContain("§8.1");
+    expect(prompt).toContain("§9");
+    expect(prompt).toContain("§11.2 C-4");
+    expect(prompt).toContain("§13");
+    expect(prompt).toContain("knip.jsonc");
+    expect(prompt).toContain("ci.yml");
+    expect(prompt).toContain("contracts/events/events.types.ts");
+    expect(prompt).toContain("durable-artifact");
+    expect(prompt).toContain("source-unavailable");
+    expect(prompt).toContain("never out-of-scope");
+    expect(prompt).toContain("group/evidence");
+    expect(prompt).toContain("rule/G7");
+    expect(prompt).toContain("cite its id");
+    expect(prompt).toContain("restating its semantics");
+  });
+
+  it("renders doc anchors from the inventory instead of a hardcoded copy", () => {
+    const inventory = { ...fixtureInventory(), docAnchors: ["§4.1", "§7"] };
+    const prompt = discoveryPrompt({ input: input({ mode: "brownfield", inventory }) });
+
+    expect(prompt).toContain("`codebase-architecture.md` anchors: `§4.1`, `§7`.");
+    expect(prompt).not.toContain("§1.2");
+  });
+
+  it("does not invent doc anchors when the inventory records none", () => {
+    const prompt = discoveryPrompt({ input: input({ mode: "brownfield" }) });
+
+    expect(prompt).toContain("none are recorded in the inventory");
+    expect(prompt).not.toContain("§1.2");
+  });
+
+  it("tells greenfield discovery that no repository ledger exists", () => {
+    const prompt = discoveryPrompt({ input: input({ mode: "greenfield" }) });
+    expect(prompt).toContain("Greenfield discovery has no repository coverage ledger");
+    expect(prompt).toContain("Return coverage as an empty list");
+  });
+});
+
+describe("architecture discovery prompt with evidence-first context", () => {
+  it("asks only the remaining human questions and presents inference resolutions for confirmation", () => {
+    const prompt = discoveryPrompt({
+      input: input({
+        mode: "brownfield",
+        discoveryDecision: {
+          route: "run",
+          reason: "Human-only questions remain: ARCH-Q-002.",
+        },
+        recon: {
+          observations: [
+            {
+              claim: "The task store rewrites the whole file.",
+              evidence: [{ path: "src/task-store.ts", locator: "writeTaskFile" }],
+            },
+          ],
+          questions: [
+            {
+              id: "ARCH-Q-001",
+              text: "Must a task survive a restart?",
+              consequence: "Changes the durability guarantee.",
+              blocksAcceptance: true,
+              answerability: "evidence",
+              evidenceRefs: ["src/task-store.ts"],
+            },
+            {
+              id: "ARCH-Q-002",
+              text: "Is a hosted version intended?",
+              consequence: "Changes the tenancy boundary.",
+              blocksAcceptance: true,
+              answerability: "human",
+              evidenceGap: "Repository evidence cannot establish intended deployment scope.",
+            },
+          ],
+          futureExpansion: { likelyChurn: [], extensionPoints: [], expansionRisks: [] },
+        },
+        compiledResearch: {
+          resolutions: [
+            {
+              questionId: "ARCH-Q-001",
+              proposedResolution: "A recorded task survives a restart.",
+              resolutionBasis: "evidence",
+              evidenceRefs: ["src/task-store.ts"],
+            },
+          ],
+          contradictions: [],
+          unresolvedQuestions: [
+            {
+              id: "ARCH-Q-002",
+              text: "Is a hosted version intended?",
+              consequence: "Changes the tenancy boundary.",
+              blocksAcceptance: true,
+              answerability: "human",
+              evidenceGap: "Repository evidence cannot establish intended deployment scope.",
+            },
+          ],
+          confirmationQuestions: [
+            {
+              id: "ARCH-Q-003",
+              text: "Is a second writer in scope?",
+              consequence: "Changes concurrency.",
+              blocksAcceptance: true,
+              answerability: "human",
+              evidenceGap: "The inferred answer needs confirmation.",
+              proposedResolution: "A second writer is probably out of scope.",
+              resolutionBasis: "inference",
+            },
+          ],
+          discoveryDecision: {
+            route: "run",
+            reason: "Human-only questions remain: ARCH-Q-002, ARCH-Q-003.",
+          },
+        },
+        researchResolutions: [
+          {
+            questionId: "ARCH-Q-001",
+            proposedResolution: "A recorded task survives a restart.",
+            resolutionBasis: "evidence",
+            evidenceRefs: ["src/task-store.ts"],
+          },
+        ],
+      }),
+    });
+
+    expect(prompt).toContain("Why this session is running");
+    expect(prompt).toContain("Human-only questions remain");
+    expect(prompt).toContain("Reconnaissance findings");
+    expect(prompt).toContain("Research ledger and resolutions");
+    expect(prompt).toContain("Ask only the remaining human-only or non-evidence questions");
+    expect(prompt).toContain("Present every inference-based research resolution");
+    expect(prompt).toContain("A second writer is probably out of scope.");
+    expect(prompt).toContain("confirmedInferences");
   });
 });

@@ -1,5 +1,6 @@
 import type {
   ArchitectureDecisionProposal,
+  ArchitectureFutureExpansion,
   ArchitectureProposal,
   ArchitectureRevisionResult,
 } from "./schemas.js";
@@ -53,5 +54,36 @@ export function baseRevisionResult(): ArchitectureRevisionResult {
     proposal: baseProposal(),
     needsUserInput: false,
     blockingQuestionIds: [],
+  };
+}
+
+export function baseFutureExpansion(): ArchitectureFutureExpansion {
+  return {
+    likelyChurn: [
+      {
+        claim: "The task file format will change as concurrent writers are added.",
+        evidence: [{ path: "src/task-store.ts", locator: "writeTaskFile" }],
+      },
+    ],
+    extensionPoints: [
+      {
+        claim: "The task-store boundary can accept a second storage engine.",
+        evidence: [{ path: "README.md" }],
+      },
+    ],
+    expansionRisks: [
+      {
+        claim: "Handlers that read the JSON directly would couple expansion to the file layout.",
+        evidence: [{ path: "src/task-store.ts", locator: "readTaskFile" }],
+      },
+    ],
+  };
+}
+
+export function baseProposalWithFutureExpansion(): ArchitectureProposal {
+  const base = baseProposal();
+  return {
+    ...base,
+    charter: { ...base.charter, futureExpansion: baseFutureExpansion() },
   };
 }

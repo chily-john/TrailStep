@@ -30,6 +30,9 @@ export const ARCHITECTURE_CHARTER_STATE_KEYS = {
   idLedger: "architectureCharter.idLedger",
   draftAttempt: "architectureCharter.draftAttempt",
   reviewCycle: "architectureCharter.reviewCycle",
+  discoveryDecision: "architectureCharter.discoveryDecision",
+  recon: "architectureCharter.recon",
+  research: "architectureCharter.research",
 } as const;
 
 export interface DecisionArtifact extends Record<string, unknown> {

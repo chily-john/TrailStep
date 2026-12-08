@@ -41,6 +41,8 @@ export interface RunContinuationOptions {
   readonly workingAgentProcessRunner?: import("../../../../../contracts/run-context/run-context.types.js").RunContextWorkingAgentProcessRunner;
   readonly providerWorkingRunner?: import("../../../../providers/cli-runtime/catalog/catalog.js").ProviderWorkingRunner;
   readonly processRunner?: import("../../../../../contracts/process/process.types.js").InteractiveProcessRunner;
+  /** Explicit/test seam for whether interactive steps have an attached TTY. */
+  readonly interactiveAttached?: boolean;
   readonly resumeWait?: ResumeWaitOptions;
   readonly returnContinuationArrays?: boolean;
   /**
@@ -60,6 +62,11 @@ export interface ResumeWaitOptions {
   readonly waitOutputs: Readonly<Record<string, PlainObject>>;
   readonly seenWaitIds: readonly string[];
   readonly wait: ResumedWaitDetails;
+  /**
+   * Durable scheduler branch owning the resumed wait, when the wait belongs
+   * to a branch rather than the implicit root continuation.
+   */
+  readonly branchId?: string;
   /**
    * Resolved continuation node to resume from (for branch-scoped waits this is
    * the waiting step node resolved out of the parallel start tree). When absent,

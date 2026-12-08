@@ -18,6 +18,8 @@ import {
   runContinuation,
 } from "../continuation/continuation.js";
 import {
+  createResumedBranchEventDecorator,
+  persistBranchWait,
   type RunWorkflowTrackRetryOptions,
   runRootContinuationArrayScheduler,
 } from "./scheduler/scheduler.js";
@@ -47,6 +49,7 @@ export interface RunHandoffOptions<TInput extends PlainObject, TOutput extends P
   readonly workingAgentProcessRunner: RunContextWorkingAgentProcessRunner | undefined;
   readonly providerWorkingRunner: RunContextProviderWorkingRunner | undefined;
   readonly processRunner: InteractiveProcessRunner | undefined;
+  readonly interactiveAttached: boolean | undefined;
   readonly workflowAgents: Readonly<Record<string, WorkflowAgentRole>>;
   readonly workflowTimeout: TimeoutPolicyInput | undefined;
 }
@@ -90,6 +93,7 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
       workingAgentProcessRunner: options.workingAgentProcessRunner,
       providerWorkingRunner: options.providerWorkingRunner,
       processRunner: options.processRunner,
+      interactiveAttached: options.interactiveAttached,
       ...(options.isTrackRetry
         ? {
             retry: {
@@ -109,11 +113,46 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
     });
   }
 
-  return await runContinuation({
+  const resumeWait = options.waitResume;
+  const resumedBranchId = resumeWait?.branchId;
+  const branchDecorator =
+    resumedBranchId === undefined || resumeWait === undefined
+      ? undefined
+      : createResumedBranchEventDecorator({
+          runId: options.runId,
+          branchId: resumedBranchId,
+          initialStepIndex: resumeWait.stepIndex,
+          initialStepId: resumeWait.stepId,
+        });
+  if (resumedBranchId !== undefined && resumeWait !== undefined) {
+    // A legacy branch record can still point at an earlier wait step. Refresh
+    // it from the wait this continue is actually consuming before resuming,
+    // so branch metadata and the live wait never disagree.
+    await persistBranchWait(options.runDir, {
+      branchId: resumedBranchId,
+      stepId: resumeWait.stepId,
+      stepIndex: resumeWait.stepIndex,
+      wait: {
+        stepId: resumeWait.stepId,
+        waitId: resumeWait.wait.waitId,
+        kind: resumeWait.wait.kind,
+        message: resumeWait.wait.message,
+        artifactPaths: resumeWait.wait.artifactPaths,
+      },
+    });
+  }
+  const emit =
+    branchDecorator === undefined
+      ? options.emit
+      : async (event: Event) => {
+          await options.emit(branchDecorator.decorate(event));
+        };
+
+  const result = await runContinuation({
     node: rootNode,
     runId: options.runId,
     workflowId,
-    emit: options.emit,
+    emit,
     maxSteps: options.maxSteps,
     initialSource: options.isRetry
       ? `retry for workflow ${workflowId}`
@@ -139,5 +178,22 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
     workingAgentProcessRunner: options.workingAgentProcessRunner,
     providerWorkingRunner: options.providerWorkingRunner,
     processRunner: options.processRunner,
+    interactiveAttached: options.interactiveAttached,
+    ...(resumedBranchId === undefined ? {} : { branchId: resumedBranchId }),
   });
+
+  if (
+    resumedBranchId !== undefined &&
+    branchDecorator !== undefined &&
+    result.status === "waiting"
+  ) {
+    await persistBranchWait(options.runDir, {
+      branchId: resumedBranchId,
+      stepId: branchDecorator.latestStepId ?? result.wait.stepId,
+      stepIndex: branchDecorator.latestStepIndex,
+      wait: result.wait,
+    });
+  }
+
+  return result;
 }

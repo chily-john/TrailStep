@@ -76,13 +76,16 @@ export function createReviewStep(
           .filter((finding) => finding.severity === "blocking")
           .map((finding) => finding.location),
       );
-      const normalized = normalizeReviewResult(
-        review,
-        input.proposal,
-        priorBlockingLocations === undefined
-          ? undefined
-          : { priorBlockingLocations: [...new Set(priorBlockingLocations)] },
-      );
+      const normalized = normalizeReviewResult(review, input.proposal, {
+        ...(priorBlockingLocations === undefined
+          ? {}
+          : { priorBlockingLocations: [...new Set(priorBlockingLocations)] }),
+        ...(input.inventory === undefined ? {} : { inventory: input.inventory }),
+        ...(input.coverage === undefined ? {} : { coverage: input.coverage }),
+        ...(input.confirmedInferences === undefined
+          ? {}
+          : { confirmedInferences: input.confirmedInferences }),
+      });
       await persistReviewResult(normalized.review);
 
       if (normalized.passed) {
@@ -120,6 +123,18 @@ export function createReviewStep(
         nextFollowUpNumber: input.nextFollowUpNumber,
         draftAttempt: input.draftAttempt + 1,
         reviewCycle: input.reviewCycle,
+        inventory: input.inventory,
+        inventoryRef: input.inventoryRef,
+        inventorySource: input.inventorySource,
+        inventoryDocument: input.inventoryDocument,
+        coverage: input.coverage,
+        coverageDocument: input.coverageDocument,
+        recon: input.recon,
+        reconDocument: input.reconDocument,
+        researchResolutions: input.researchResolutions,
+        compiledResearch: input.compiledResearch,
+        discoveryDecision: input.discoveryDecision,
+        confirmedInferences: input.confirmedInferences,
       });
     });
 }
@@ -145,6 +160,18 @@ function checkpointInput(
     draftAttempt: input.draftAttempt,
     reviewCycle: input.reviewCycle,
     emptyRevisions: 0,
+    inventory: input.inventory,
+    inventoryRef: input.inventoryRef,
+    inventorySource: input.inventorySource,
+    inventoryDocument: input.inventoryDocument,
+    coverage: input.coverage,
+    coverageDocument: input.coverageDocument,
+    recon: input.recon,
+    reconDocument: input.reconDocument,
+    researchResolutions: input.researchResolutions,
+    compiledResearch: input.compiledResearch,
+    discoveryDecision: input.discoveryDecision,
+    confirmedInferences: input.confirmedInferences,
     ...(exhaustion === undefined ? {} : { exhaustion }),
   };
 }

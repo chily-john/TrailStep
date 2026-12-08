@@ -1,0 +1,61 @@
+{
+  "passed": true,
+  "summary": "Read-only review against w6/core-migration (03295fb). The five blocking findings raised across the two earlier reviews are addressed: track.…[truncated: 1166 chars removed]",
+  "requiredImprovements": [
+    {
+      "severity": "advisory",
+      "category": "contract",
+      "location": "charter.guarantees[1] (One supported import path per package) and decisions[ARCH-001].decision",
+      "finding": "The guarantee says consumers import a package root only, but packages/mcp/package.json exports both '.' and './package.json' in its exports …[truncated: 218 chars removed]",
+      "requiredChange": "Scope the guarantee to code/API entry points and name @trailstep/mcp's ./package.json export as the allowed metadata exception (or remove it…[truncated: 102 chars removed]"
+    },
+    {
+      "severity": "advisory",
+      "category": "unsupported-evidence",
+      "location": "decisions[ARCH-007].rationale and openQuestions[ARCH-Q-005].resolution",
+      "finding": "The rationale says the project's canonical contract already draws the one-minor deprecation line. codebase-architecture.md section 11.2 C-4 …[truncated: 335 chars removed]",
+      "requiredChange": "Cite C-4 explicitly (not only section 1.2) and state that ARCH-007 tightens its minors may break caveat and makes the deprecation window a p…[truncated: 120 chars removed]"
+    },
+    {
+      "severity": "advisory",
+      "category": "contract",
+      "location": "decisions[ARCH-002].decision (track.json as scheduler/recovery metadata)",
+      "finding": "The sentence that replay to a waiting step does not read track.json is true of the replayToWaitingStep function, but the continue path calls…[truncated: 406 chars removed]",
+      "requiredChange": "Say replay proper does not read it; continuation preparation probes track.json to detect a supported parallel track (or include the probe in…[truncated: 78 chars removed]"
+    },
+    {
+      "severity": "advisory",
+      "category": "other",
+      "location": "charter.purpose and openQuestions[ARCH-Q-001].resolution",
+      "finding": "The purpose names two primary holders (the coding agent and the developer), while the Q1 resolution names the coding agent as primary and th…[truncated: 129 chars removed]",
+      "requiredChange": "Use one framing in both places (for example, the coding agent is primary; the developer who installs and supervises is the human counterpart)."
+    }
+  ],
+  "verification": [
+    {
+      "location": "charter.determinismAndDurability[1] (track.json is scheduler/recovery metadata ... so neither is a continuation input) and ARCH-Q-002",
+      "status": "addressed",
+      "note": "The current text includes track.json and branches/<branchId>.json in the compatibility read set for run-state classification and parallel retry/resume, while keeping replay's own read set distinct."
+    },
+    {
+      "location": "charter.guarantees[3] (Deterministic orchestration ... event order and persisted JSON are stable) and charter.determinismAndDurability[0]",
+      "status": "addressed",
+      "note": "The guarantee is now schema/identity stability with append-only events; cross-branch interleaving and createdAt/updatedAt are explicitly outside the equality promise."
+    },
+    {
+      "location": "openQuestions",
+      "status": "addressed",
+      "note": "ARCH-Q-001, ARCH-Q-003 and ARCH-Q-005 carry recorded resolutions and blocksAcceptance:false; no unresolved blocking question remains."
+    },
+    {
+      "location": "charter.determinismAndDurability[4] (recovery paragraph) and openQuestions[ARCH-Q-004].text/resolution",
+      "status": "addressed",
+      "note": "The recovery paragraph and ARCH-Q-004 now name trailstep continue for a parked wait and trailstep retry for a failed or interrupted mid-step run."
+    },
+    {
+      "location": "charter.guarantees[0] (Run continuity is a disk read), charter.determinismAndDurability[1], and decisions[ARCH-002].decision/migrationConsequences",
+      "status": "addressed",
+      "note": "The guarantee scopes retry_track_metadata_unreadable to the retry plan's track.json read, describes the missing/malformed/skipped branch-rec…[truncated: 120 chars removed]"
+    }
+  ]
+}

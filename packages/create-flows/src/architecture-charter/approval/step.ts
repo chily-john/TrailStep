@@ -1,10 +1,23 @@
-import { type ContinuationResult, fail, type StepFactory, step } from "@trailstep/authoring";
+import {
+  type ContinuationResult,
+  type Document,
+  fail,
+  type StepFactory,
+  step,
+} from "@trailstep/authoring";
 
 import type { DraftStepInput } from "../draft/step.js";
+import type { ArchitectureInventory } from "../inventory/types.js";
 import type {
+  ArchitectureCompiledResearch,
+  ArchitectureDiscoveryDecision,
+  ArchitectureInferenceConfirmation,
   ArchitectureObservation,
   ArchitectureProposal,
+  ArchitectureReconResult,
+  ArchitectureResearchResult,
   ArchitectureReviewResult,
+  CoverageCell,
   DraftOpenQuestion,
 } from "../shared/schemas.js";
 import {
@@ -37,6 +50,18 @@ export interface CheckpointStepInput extends Record<string, unknown> {
   readonly draftAttempt: number;
   readonly reviewCycle: number;
   readonly emptyRevisions?: number;
+  readonly inventory?: ArchitectureInventory;
+  readonly inventoryRef?: string;
+  readonly inventorySource?: "script" | "cache" | "fallback";
+  readonly inventoryDocument?: Document;
+  readonly coverage?: readonly CoverageCell[];
+  readonly coverageDocument?: Document;
+  readonly recon?: ArchitectureReconResult;
+  readonly reconDocument?: Document;
+  readonly researchResolutions?: readonly ArchitectureResearchResult[];
+  readonly compiledResearch?: ArchitectureCompiledResearch;
+  readonly discoveryDecision?: ArchitectureDiscoveryDecision;
+  readonly confirmedInferences?: readonly ArchitectureInferenceConfirmation[];
 }
 
 export interface CheckpointStepOptions extends Record<string, unknown> {
@@ -100,6 +125,9 @@ export function createCheckpointStep(
           projectName: checkpoint.projectName,
           checkpointId: found.waitId,
           acceptanceNotes: answer.notes?.trim() || undefined,
+          latestReview: checkpoint.latestReview,
+          inventoryRef: checkpoint.inventoryRef,
+          coverage: checkpoint.coverage,
         });
       }
 
@@ -143,6 +171,18 @@ export function createCheckpointStep(
         nextFollowUpNumber: checkpoint.nextFollowUpNumber,
         draftAttempt: 1,
         reviewCycle: checkpoint.reviewCycle + 1,
+        inventory: checkpoint.inventory,
+        inventoryRef: checkpoint.inventoryRef,
+        inventorySource: checkpoint.inventorySource,
+        inventoryDocument: checkpoint.inventoryDocument,
+        coverage: checkpoint.coverage,
+        coverageDocument: checkpoint.coverageDocument,
+        recon: checkpoint.recon,
+        reconDocument: checkpoint.reconDocument,
+        researchResolutions: checkpoint.researchResolutions,
+        compiledResearch: checkpoint.compiledResearch,
+        discoveryDecision: checkpoint.discoveryDecision,
+        confirmedInferences: checkpoint.confirmedInferences,
       });
     });
 }

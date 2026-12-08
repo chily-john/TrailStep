@@ -365,6 +365,83 @@ describe("deterministic review routing", () => {
     expect(normalized.review.requiredImprovements).toEqual([]);
   });
 
+  it("independently rejects an inference resolution recorded without human confirmation", () => {
+    const proposal = proposalWithQuestions([
+      question("ARCH-Q-001", {
+        blocksAcceptance: false,
+        answerability: "human",
+        resolution: "A second writer is out of scope.",
+        resolutionBasis: "inference",
+        evidenceRefs: ["src/task-store.ts"],
+      }),
+    ]);
+
+    const normalized = normalizeReviewResult(
+      { passed: true, summary: "Looks fine.", requiredImprovements: [], verification: [] },
+      proposal,
+      { confirmedInferences: [] },
+    );
+
+    expect(normalized.passed).toBe(false);
+    expect(normalized.review.requiredImprovements).toEqual([
+      expect.objectContaining({
+        severity: "blocking",
+        category: "hidden-assumption",
+        location: "openQuestions.ARCH-Q-001",
+      }),
+    ]);
+  });
+
+  it("passes a confirmed inference and rejects a silently kept inference after correction", () => {
+    const proposal = proposalWithQuestions([
+      question("ARCH-Q-001", {
+        blocksAcceptance: false,
+        answerability: "human",
+        resolution: "A second writer is out of scope.",
+        resolutionBasis: "inference",
+        evidenceRefs: ["src/task-store.ts"],
+      }),
+    ]);
+
+    const confirmed = normalizeReviewResult(
+      { passed: true, summary: "Confirmed.", requiredImprovements: [], verification: [] },
+      proposal,
+      {
+        confirmedInferences: [
+          {
+            questionId: "ARCH-Q-001",
+            status: "confirmed",
+            resolution: "A second writer is out of scope.",
+          },
+        ],
+      },
+    );
+    expect(confirmed.passed).toBe(true);
+
+    const corrected = normalizeReviewResult(
+      {
+        passed: true,
+        summary: "Corrected by the human.",
+        requiredImprovements: [],
+        verification: [],
+      },
+      proposal,
+      {
+        confirmedInferences: [
+          {
+            questionId: "ARCH-Q-001",
+            status: "corrected",
+            resolution: "A second writer is in scope.",
+          },
+        ],
+      },
+    );
+    expect(corrected.passed).toBe(false);
+    expect(corrected.review.requiredImprovements[0]?.finding).toContain(
+      "differs from the human's correction",
+    );
+  });
+
   it("synthesizes a blocking contract finding for a repeated empty rejection", () => {
     const finding = synthesizeEmptyRejectionFinding();
 

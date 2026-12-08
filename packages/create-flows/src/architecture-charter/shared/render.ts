@@ -1,9 +1,11 @@
 import { sortDecisions, sortQuestions } from "./proposal.js";
 import type {
   ArchitectureDecisionProposal,
+  ArchitectureFutureExpansion,
   ArchitectureMode,
   ArchitectureObservation,
   ArchitectureProposal,
+  ArchitectureReviewResult,
   DraftOpenQuestion,
 } from "./schemas.js";
 
@@ -40,6 +42,10 @@ export interface DiscoveryReportInput extends Record<string, unknown> {
   readonly openQuestions: readonly DraftOpenQuestion[];
   readonly followUpNumber: number;
   readonly abortReason?: string;
+  /** Additive: why an evidence-first run did or did not open an interactive session. */
+  readonly sessionReason?: string;
+  /** Additive: overrides the default discovery label for evidence-only runs. */
+  readonly discoveryLabel?: string;
 }
 
 export function renderProposal(
@@ -93,6 +99,9 @@ export function renderCharter(proposal: ArchitectureProposal, options: RenderOpt
     "",
     listOrFallback(charter.variationAxes, "_None declared._"),
     "",
+    ...(charter.futureExpansion === undefined
+      ? []
+      : ["## Future expansion", "", renderFutureExpansion(charter.futureExpansion), ""]),
     "## Related decision records",
     "",
     listOrFallback(charter.relatedDecisionIds, "_None._"),
@@ -167,14 +176,18 @@ export function renderDecision(
     "",
     listOrFallback(decision.relatedGuarantees, "_None recorded._"),
     "",
+    ...(decision.ruleRefs && decision.ruleRefs.length > 0
+      ? ["## Rule references", "", listOrFallback(decision.ruleRefs, "_None recorded._"), ""]
+      : []),
   ].join("\n");
 }
 
 export function renderDiscoveryReport(input: DiscoveryReportInput): string {
   const discoveryLabel =
-    input.followUpNumber === 0
+    input.discoveryLabel ??
+    (input.followUpNumber === 0
       ? "initial discovery"
-      : `follow-up ${input.followUpNumber} of at most 2`;
+      : `follow-up ${input.followUpNumber} of at most 2`);
   const observations =
     input.observations.length === 0
       ? input.mode === "greenfield"
@@ -193,6 +206,7 @@ export function renderDiscoveryReport(input: DiscoveryReportInput): string {
     `- Project: ${input.projectName?.trim() || "not named"}`,
     `- Discovery: ${discoveryLabel}`,
     `- Terminal route: ${input.terminalRoute}`,
+    ...(input.sessionReason?.trim() ? [`- Session reason: ${input.sessionReason.trim()}`] : []),
     ...(input.abortReason?.trim() ? [`- Abort reason: ${input.abortReason.trim()}`] : []),
     "",
     "## Initial context",
@@ -216,6 +230,78 @@ export function renderTranscript(transcript: string): string {
   return transcript;
 }
 
+/**
+ * The final review's advisory findings, verbatim. Acceptance does not apply
+ * them, so publishing them is what keeps a terminal-round advisory from
+ * evaporating. Blocking findings are never published here: they either blocked
+ * acceptance or the human explicitly accepted them at the checkpoint.
+ */
+export function renderAdvisories(review: ArchitectureReviewResult | undefined): string {
+  // Reviews persisted before severity existed have no `severity`; a finding
+  // without one is treated as advisory, matching the checkpoint renderer.
+  const advisories =
+    review?.requiredImprovements.filter((finding) => finding.severity !== "blocking") ?? [];
+  const body =
+    advisories.length === 0
+      ? "_No advisory findings were recorded by the final review._"
+      : advisories
+          .map((finding) =>
+            [
+              `### [${finding.category}] ${singleLine(finding.location)}`,
+              "",
+              `- Severity: advisory`,
+              `- Finding: ${paragraph(finding.finding, "_Not recorded._")}`,
+              `- Required change: ${paragraph(finding.requiredChange, "_Not recorded._")}`,
+            ].join("\n"),
+          )
+          .join("\n\n");
+
+  return [
+    "# Review Advisories",
+    "",
+    "> Published limits, generated from the final review's structured findings. These findings are advisory: acceptance did not require them to be applied, and they are recorded here rather than silently dropped.",
+    "",
+    body,
+    "",
+  ].join("\n");
+}
+
+function renderFutureExpansion(expansion: ArchitectureFutureExpansion): string {
+  return [
+    "### Likely churn",
+    "",
+    renderFutureExpansionItems(expansion.likelyChurn),
+    "",
+    "### Clear extension points",
+    "",
+    renderFutureExpansionItems(expansion.extensionPoints),
+    "",
+    "### Expansion risks",
+    "",
+    renderFutureExpansionItems(expansion.expansionRisks),
+  ].join("\n");
+}
+
+function renderFutureExpansionItems(items: ArchitectureFutureExpansion["likelyChurn"]): string {
+  if (items.length === 0) {
+    return "_None recorded._";
+  }
+
+  return items
+    .map((item) =>
+      [
+        `- ${singleLine(item.claim)}`,
+        ...item.evidence.map(
+          (evidence) =>
+            `  - Evidence: \`${evidence.path}\`${evidence.locator ? ` (${evidence.locator})` : ""}${
+              evidence.note ? ` — ${singleLine(evidence.note)}` : ""
+            }`,
+        ),
+      ].join("\n"),
+    )
+    .join("\n");
+}
+
 function renderBoundaries(proposal: ArchitectureProposal): string {
   const boundaries = proposal.charter.boundaries;
   if (boundaries.length === 0) {
@@ -233,6 +319,9 @@ function renderBoundaries(proposal: ArchitectureProposal): string {
           "_Not yet established._",
         )}`,
         `- Related decisions: ${boundary.relatedDecisionIds.join(", ") || "none"}`,
+        ...(boundary.manifestGroups && boundary.manifestGroups.length > 0
+          ? [`- Manifest groups: ${boundary.manifestGroups.join(", ")}`]
+          : []),
       ].join("\n"),
     )
     .join("\n\n");
@@ -264,8 +353,18 @@ function renderQuestion(question: DraftOpenQuestion): string {
     `- Blocking: ${question.blocksAcceptance ? "yes" : "no"}`,
     `- Consequence: ${paragraph(question.consequence, "_Not recorded._")}`,
     `- Related decisions: ${question.relatedDecisionIds.join(", ") || "none"}`,
+    ...(question.answerability === undefined ? [] : [`- Answerability: ${question.answerability}`]),
+    ...(question.evidenceGap?.trim()
+      ? [`- Evidence gap: ${paragraph(question.evidenceGap, "_Not recorded._")}`]
+      : []),
     ...(question.resolution?.trim()
       ? [`- Resolution: ${paragraph(question.resolution, "_None recorded._")}`]
+      : []),
+    ...(question.resolutionBasis === undefined
+      ? []
+      : [`- Resolution basis: ${question.resolutionBasis}`]),
+    ...(question.evidenceRefs && question.evidenceRefs.length > 0
+      ? [`- Evidence: ${question.evidenceRefs.join(", ")}`]
       : []),
   ].join("\n");
 }

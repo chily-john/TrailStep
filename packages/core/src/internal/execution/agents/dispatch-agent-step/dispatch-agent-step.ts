@@ -51,6 +51,8 @@ export async function dispatchAgentStep(options: {
   readonly workingAgentProcessRunner: WorkingAgentProcessRunner | undefined;
   readonly providerWorkingRunner: ProviderWorkingRunner | undefined;
   readonly processRunner: InteractiveProcessRunner | undefined;
+  /** Explicit/test seam for whether interactive steps have an attached TTY. */
+  readonly interactiveAttached?: boolean;
   readonly stepIndex: number;
   /** Explicit A2b dispatch context (branch/step/attempt/cwd/phase) for provenance on agent events. */
   readonly dispatchProvenance?: DispatchProvenanceContext;
@@ -71,6 +73,14 @@ export async function dispatchAgentStep(options: {
 
   const renderedPrompt = await resolvePromptSource(config.prompt, config.input, options.projectCwd);
   const agentMode = config.mode ?? "working";
+
+  if (config.requiresHumanTurn === true && agentMode !== "interactive") {
+    throw new TrailStepFailureError({
+      code: "requires_human_turn_interactive_only",
+      message: `Step ${config.id} sets requiresHumanTurn but is not an interactive step. Set mode: "interactive" or remove requiresHumanTurn.`,
+      details: { workflowId: options.workflowId, stepId: config.id, mode: agentMode },
+    });
+  }
 
   const agentStep = {
     kind: "agent" as const,
@@ -123,6 +133,10 @@ export async function dispatchAgentStep(options: {
       env: options.env,
       outputSchema,
       outputMode: options.interactiveOutputMode,
+      requiresHumanTurn: config.requiresHumanTurn === true,
+      ...(options.interactiveAttached === undefined
+        ? {}
+        : { attached: options.interactiveAttached }),
       artifactPaths,
       signal: options.signal,
     });

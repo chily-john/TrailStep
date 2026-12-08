@@ -77,6 +77,13 @@ interface RunWorkflowBaseOptions<TInput extends PlainObject, TOutput extends Pla
    */
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly processRunner?: InteractiveProcessRunner;
+  /**
+   * Explicit/test seam for whether interactive steps run with a TTY attached
+   * to a human. Defaults to `Boolean(process.stdin.isTTY)` inside the
+   * interactive runner; injecting it lets tests exercise attended and
+   * unattended sessions without touching `process.stdin`.
+   */
+  readonly interactiveAttached?: boolean;
   readonly trailstepConfig?: TrailStepConfigInput;
   readonly workingAgentProcessRunner?: WorkingAgentProcessRunner;
   /** Injectable stdout-capturing runner for built-in registry provider adapters (e.g. Claude). Test-only seam. */

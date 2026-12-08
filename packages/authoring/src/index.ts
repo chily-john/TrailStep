@@ -81,6 +81,7 @@ export {
   loadFragments,
   notify,
   parallel,
+  projectDirectory,
   promptSections,
   promptTemplate,
   resolveAgentExecutionConfig,

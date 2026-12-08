@@ -1090,6 +1090,234 @@ describe("continuation interactive agent roles", () => {
     await expect(readFile(promptFile, "utf8")).resolves.toContain("Discuss prompt handoff.");
   });
 
+  it("writes a live session contract and records the actual human turns", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-interactive-contract-"));
+    const runDir = join(cwd, ".trailstep", "runs", "interactive-contract-run");
+    const artifactPaths = resolveStepArtifactPaths({ runDir, stepId: "discover", stepIndex: 1 });
+    let prompt = "";
+
+    const result = await runInteractiveAgentCommand({
+      config: {
+        version: 1,
+        customProviders: {
+          terminalAgent: { binary: "terminal-agent", interactiveArgs: ["{{promptFile}}"] },
+        },
+        agents: { small: [{ provider: "terminalAgent" }] },
+      },
+      workflowId: "interactive-contract-workflow",
+      roleName: "architect",
+      role: { size: "small" },
+      stepId: "discover",
+      renderedPrompt: "Ask the user what the product is for.",
+      runDir,
+      outputSchema: jsonSchema({
+        type: "object",
+        properties: { notes: { type: "string" }, humanTurns: { type: "number" } },
+        required: ["notes", "humanTurns"],
+        additionalProperties: false,
+      }),
+      artifactPaths,
+      outputMode: "json",
+      requiresHumanTurn: true,
+      attached: true,
+      runner: async () => {
+        const protocol = JSON.parse(await readFile(artifactPaths.interactiveFile, "utf8"));
+        prompt = await readFile(artifactPaths.promptFile, "utf8");
+        expect(protocol.requiresHumanTurn).toBe(true);
+        expect(protocol.attached).toBe(true);
+        expect(protocol.humanTurns).toBe(0);
+        await writeFile(
+          protocol.outputFile,
+          `${JSON.stringify({ notes: "The user answered.", humanTurns: 1 }, null, 2)}\n`,
+          "utf8",
+        );
+        await writeFile(
+          artifactPaths.interactiveFile,
+          `${JSON.stringify({ ...protocol, status: "completed", humanTurns: 1 }, null, 2)}\n`,
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.output).toEqual({ notes: "The user answered.", humanTurns: 1 });
+    expect(prompt).toContain("live interactive session with a human");
+    expect(prompt).toContain("ask the user focused questions");
+    expect(prompt).toContain("wait for their reply");
+    expect(prompt).toContain("Do not complete the step");
+    expect(prompt).toContain("Do not claim, invent, or infer a user answer");
+    expect(prompt).toContain("If the original prompt genuinely requires no human input");
+    expect(prompt).toContain("This step requires a human turn");
+    expect(prompt).toContain("--human-turns <n>");
+  });
+
+  it("fails fast when a required human turn has no attached TTY", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-interactive-unattended-"));
+    const runDir = join(cwd, ".trailstep", "runs", "interactive-unattended-run");
+    const artifactPaths = resolveStepArtifactPaths({ runDir, stepId: "discover", stepIndex: 1 });
+    const runner = vi.fn(async () => ({ exitCode: 0 }));
+
+    await expect(
+      runInteractiveAgentCommand({
+        config: {
+          version: 1,
+          customProviders: {
+            terminalAgent: { binary: "terminal-agent", interactiveArgs: ["{{promptFile}}"] },
+          },
+          agents: { small: [{ provider: "terminalAgent" }] },
+        },
+        workflowId: "interactive-unattended-workflow",
+        roleName: "architect",
+        role: { size: "small" },
+        stepId: "discover",
+        renderedPrompt: "Ask the user what the product is for.",
+        runDir,
+        outputSchema: jsonSchema({ type: "object", properties: {} }),
+        artifactPaths,
+        outputMode: "json",
+        requiresHumanTurn: true,
+        attached: false,
+        runner,
+      }),
+    ).rejects.toMatchObject({ failure: { code: "interactive_human_turn_unavailable" } });
+
+    expect(runner).not.toHaveBeenCalled();
+    const protocol = JSON.parse(await readFile(artifactPaths.interactiveFile, "utf8"));
+    expect(protocol.requiresHumanTurn).toBe(true);
+    expect(protocol.attached).toBe(false);
+  });
+
+  it("rejects a required step that completes with zero human turns", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-interactive-zero-turns-"));
+    const runDir = join(cwd, ".trailstep", "runs", "interactive-zero-turns-run");
+    const artifactPaths = resolveStepArtifactPaths({ runDir, stepId: "discover", stepIndex: 1 });
+
+    await expect(
+      runInteractiveAgentCommand({
+        config: {
+          version: 1,
+          customProviders: {
+            terminalAgent: { binary: "terminal-agent", interactiveArgs: ["{{promptFile}}"] },
+          },
+          agents: { small: [{ provider: "terminalAgent" }] },
+        },
+        workflowId: "interactive-zero-turns-workflow",
+        roleName: "architect",
+        role: { size: "small" },
+        stepId: "discover",
+        renderedPrompt: "Ask the user what the product is for.",
+        runDir,
+        outputSchema: jsonSchema({ type: "object", properties: { notes: { type: "string" } } }),
+        artifactPaths,
+        outputMode: "json",
+        requiresHumanTurn: true,
+        attached: true,
+        runner: async () => {
+          const protocol = JSON.parse(await readFile(artifactPaths.interactiveFile, "utf8"));
+          await writeFile(
+            protocol.outputFile,
+            `${JSON.stringify({ notes: "Self-answered." }, null, 2)}\n`,
+            "utf8",
+          );
+          await writeFile(
+            artifactPaths.interactiveFile,
+            `${JSON.stringify({ ...protocol, status: "completed" }, null, 2)}\n`,
+            "utf8",
+          );
+          return { exitCode: 0 };
+        },
+      }),
+    ).rejects.toMatchObject({ failure: { code: "interactive_human_turn_required" } });
+  });
+
+  it("threads requiresHumanTurn from the prompt phase into the interactive protocol", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-interactive-required-dispatch-"));
+    const workflow: Workflow<{ task: string }, { notes: string }> = {
+      id: "interactive-required-dispatch-workflow",
+      inputShape: { task: "string" },
+      outputShape: { notes: "string" },
+      agents: { architect: { size: "small" } },
+      start(input) {
+        return step({ id: "discover" })
+          .prompt(({ input }) => `Discover ${input.task}.`, {
+            output: { notes: "string" },
+            agent: "architect",
+            mode: "interactive",
+            requiresHumanTurn: true,
+          })
+          .do(done)(input);
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: { task: "the product" },
+      runName: "interactive-required-dispatch-run",
+      cwd,
+      interactiveAttached: true,
+      trailstepConfig: {
+        version: 1,
+        customProviders: {
+          terminalAgent: { binary: "terminal-agent", interactiveArgs: ["{{promptFile}}"] },
+        },
+        agents: { small: [{ provider: "terminalAgent" }] },
+      },
+      processRunner: async (call) => {
+        const interactiveFile = call.env?.TRAILSTEP_INTERACTIVE_FILE;
+        const protocol = JSON.parse(await readFile(interactiveFile ?? "", "utf8"));
+        expect(protocol.requiresHumanTurn).toBe(true);
+        expect(protocol.attached).toBe(true);
+        await writeFile(
+          protocol.outputFile,
+          `${JSON.stringify({ notes: "Answered by a human." }, null, 2)}\n`,
+          "utf8",
+        );
+        await writeFile(
+          interactiveFile ?? "",
+          `${JSON.stringify({ ...protocol, status: "completed", humanTurns: 1 }, null, 2)}\n`,
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({ notes: "Answered by a human." });
+  });
+
+  it("rejects requiresHumanTurn on a non-interactive step", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-interactive-required-working-"));
+    const workflow: Workflow<{ task: string }, { notes: string }> = {
+      id: "interactive-required-working-workflow",
+      inputShape: { task: "string" },
+      outputShape: { notes: "string" },
+      start(input) {
+        return step({ id: "review" })
+          .prompt("Review without a human.", {
+            output: { notes: "string" },
+            requiresHumanTurn: true,
+          })
+          .do(done)(input);
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: { task: "the product" },
+      runName: "interactive-required-working-run",
+      cwd,
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("Expected the workflow to fail.");
+    }
+    expect(result.failure.code).toBe("requires_human_turn_interactive_only");
+  });
+
   it("dispatches an interactive target declared as a manifest provider", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-interactive-manifest-"));
     const runnerCalls: Parameters<InteractiveProcessRunner>[0][] = [];

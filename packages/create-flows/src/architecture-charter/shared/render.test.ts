@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { baseDecision, baseProposal } from "./fixtures.js";
+import { baseDecision, baseProposal, baseProposalWithFutureExpansion } from "./fixtures.js";
 import {
   renderCharter,
   renderDecision,
@@ -166,6 +166,36 @@ describe("deterministic architecture charter rendering", () => {
     );
   });
 
+  it("renders rule references and manifest groups as citations, not prose", () => {
+    const decision = renderDecision({
+      ...baseDecision(),
+      ruleRefs: ["G7", "C-4"],
+    });
+    expect(decision).toContain("## Rule references");
+    expect(decision).toContain("- G7");
+    expect(decision).toContain("- C-4");
+
+    const proposal: ArchitectureProposal = {
+      ...baseProposal(),
+      charter: {
+        ...baseProposal().charter,
+        boundaries: [
+          {
+            ...(baseProposal().charter.boundaries[0] ?? {
+              name: "evidence",
+              ownership: "Owns evidence queries.",
+              dependencyImplications: "Execution never imports evidence.",
+              relatedDecisionIds: [],
+            }),
+            manifestGroups: ["evidence", "execution"],
+          },
+        ],
+      },
+    };
+    const charter = renderCharter(proposal);
+    expect(charter).toContain("- Manifest groups: evidence, execution");
+  });
+
   it("renders discovery evidence with paths, locators, and observed-vs-desired separation", () => {
     const report = renderDiscoveryReport({
       mode: "brownfield",
@@ -278,5 +308,60 @@ describe("deterministic architecture charter rendering", () => {
       renderCharter(baseProposal(), { status: "proposed", ...options.acceptance }),
     ).not.toContain("> Acceptance:");
     expect(renderCharter(baseProposal(), { status: "accepted" })).not.toContain("> Acceptance:");
+  });
+});
+
+describe("future expansion and inference rendering", () => {
+  it("renders future expansion deterministically with evidence, not a compliance list", () => {
+    const proposal = baseProposalWithFutureExpansion();
+    const first = renderCharter(proposal, { projectName: "Task Log" });
+    const second = renderCharter(proposal, { projectName: "Task Log" });
+
+    expect(first).toBe(second);
+    expect(first).toContain("## Future expansion");
+    expect(first).toContain("### Likely churn");
+    expect(first).toContain("### Clear extension points");
+    expect(first).toContain("### Expansion risks");
+    expect(first).toContain("- The task file format will change as concurrent writers are added.");
+    expect(first).toContain("  - Evidence: `src/task-store.ts` (writeTaskFile)");
+    expect(first).toContain("  - Evidence: `README.md`");
+    expect(first).not.toMatch(/non-compliance|rework ledger/i);
+  });
+
+  it("renders all-empty future expansion as an explicit empty section", () => {
+    const proposal = baseProposalWithFutureExpansion();
+    const rendered = renderCharter({
+      ...proposal,
+      charter: {
+        ...proposal.charter,
+        futureExpansion: { likelyChurn: [], extensionPoints: [], expansionRisks: [] },
+      },
+    });
+
+    expect(rendered).toContain("## Future expansion");
+    expect(rendered).toContain("_None recorded._");
+  });
+
+  it("renders inference basis and evidence on an open question", () => {
+    const questions = renderOpenQuestions({
+      ...baseProposal(),
+      openQuestions: [
+        question("ARCH-Q-001", {
+          answerability: "human",
+          evidenceGap: "Only the product owner can set concurrency scope.",
+          resolution: "A second writer is out of scope.",
+          resolutionBasis: "inference",
+          evidenceRefs: ["src/task-store.ts"],
+        }),
+      ],
+    });
+
+    expect(questions).toContain("- Answerability: human");
+    expect(questions).toContain(
+      "- Evidence gap: Only the product owner can set concurrency scope.",
+    );
+    expect(questions).toContain("- Resolution: A second writer is out of scope.");
+    expect(questions).toContain("- Resolution basis: inference");
+    expect(questions).toContain("- Evidence: src/task-store.ts");
   });
 });

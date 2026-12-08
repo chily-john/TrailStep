@@ -40,6 +40,7 @@ export {
   document,
   globalState,
   notify,
+  projectDirectory,
   state,
   workflow,
 } from "../internal/execution/built-in-steps/built-in-steps.js";

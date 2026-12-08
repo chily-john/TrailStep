@@ -81,5 +81,17 @@ export async function routeAfterRender(input: RenderRouteInput): Promise<Continu
     resolvedBlockingIds: input.draftInput.resolvedBlockingIds,
     reviewCycle: input.draftInput.reviewCycle,
     previousProposal: input.revision.proposal,
+    inventory: input.draftInput.inventory,
+    inventoryRef: input.draftInput.inventoryRef,
+    inventorySource: input.draftInput.inventorySource,
+    inventoryDocument: input.draftInput.inventoryDocument,
+    coverage: input.draftInput.coverage,
+    coverageDocument: input.draftInput.coverageDocument,
+    recon: input.draftInput.recon,
+    reconDocument: input.draftInput.reconDocument,
+    researchResolutions: input.draftInput.researchResolutions,
+    compiledResearch: input.draftInput.compiledResearch,
+    discoveryDecision: input.draftInput.discoveryDecision,
+    confirmedInferences: input.draftInput.confirmedInferences,
   });
 }

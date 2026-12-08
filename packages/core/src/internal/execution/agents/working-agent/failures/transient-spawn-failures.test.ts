@@ -63,6 +63,21 @@ describe("isTransientWorkingAgentFailure", () => {
     expect(isTransientWorkingAgentFailure(real)).toBe(false);
   });
 
+  it("classifies provider rate limits as transient", () => {
+    const rateLimited = new TrailStepFailureError({
+      code: "agent_provider_failed",
+      message: "was rate limited by the provider",
+      details: { phase: "work", rateLimited: true },
+    });
+    const ordinary = new TrailStepFailureError({
+      code: "agent_provider_failed",
+      message: "was rate limited by the provider",
+      details: { phase: "work" },
+    });
+    expect(isTransientWorkingAgentFailure(rateLimited)).toBe(true);
+    expect(isTransientWorkingAgentFailure(ordinary)).toBe(false);
+  });
+
   it("rejects plain errors and unrelated failures", () => {
     expect(isTransientWorkingAgentFailure(new Error("boom"))).toBe(false);
     expect(

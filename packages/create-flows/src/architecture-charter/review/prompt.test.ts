@@ -1,6 +1,8 @@
 import { Document } from "@trailstep/authoring";
 import { describe, expect, it } from "vitest";
 
+import { fixtureInventory } from "../inventory/fixtures.js";
+import { buildInitialCoverage } from "../inventory/types.js";
 import { baseDecision, baseProposal } from "../shared/fixtures.js";
 import type { ArchitectureProposal, ArchitectureReviewResult } from "../shared/schemas.js";
 import { reviewPrompt } from "./prompt.js";
@@ -130,6 +132,10 @@ describe("architecture review prompt", () => {
     expect(prompt).toContain("Poor capability ownership");
     expect(prompt).toContain("seams that optimize folder symmetry");
     expect(prompt).toContain("Unstable ids");
+    expect(prompt).toContain("Duplicate-claim restatement");
+    expect(prompt).toContain("Related decisions: ARCH-00N");
+    expect(prompt).toContain("ordinary shared terminology is not a finding");
+    expect(prompt).toContain("deterministic near-verbatim cross-field prose check");
   });
 
   it("adds a one-time consistency instruction and the prior empty rejection", () => {
@@ -228,5 +234,65 @@ describe("architecture review prompt", () => {
     expect(prompt).toContain("The CLI writes before acknowledging.");
     expect(prompt).toContain('"path": "src/cli.ts"');
     expect(prompt).toContain('"locator": "runTask"');
+  });
+
+  it("lists the coverage/authority categories and requires the ledger checks", () => {
+    const inventory = fixtureInventory();
+    const coverage = buildInitialCoverage(inventory, {
+      inventoryRef: ".trailstep/arch/architecture-inventory.json",
+    });
+    const prompt = reviewPrompt({
+      input: reviewInput({ mode: "brownfield", inventory, coverage }),
+    });
+
+    expect(prompt).toContain("rule-duplication");
+    expect(prompt).toContain("coverage-gap");
+    expect(prompt).toContain("stale-telemetry");
+    expect(prompt).toContain("Coverage ledger and manifest vocabulary");
+    expect(prompt).toContain("Verify every `covered` coverage cell is used");
+    expect(prompt).toContain("Verify every `decisions[].ruleRefs` id");
+    expect(prompt).toContain("do not accept a boundary set that omits");
+    expect(prompt).toContain("analyzed-tree scope");
+    expect(prompt).toContain("is a contract-accuracy error and is blocking");
+    expect(prompt).toContain('"subject": "evidence"');
+    expect(prompt).toContain('"subject": "G7"');
+  });
+});
+
+describe("architecture review prompt with evidence-first intent", () => {
+  it("rejects internal-seam questions, rework ledgers, ratifying current state, and unconfirmed inferences", () => {
+    const prompt = reviewPrompt({
+      input: {
+        entryPoint: "initial",
+        mode: "brownfield",
+        transcript: "User: A durable task log.",
+        observations: [],
+        blockingQuestions: [],
+        proposal: baseProposal(),
+        artifacts: {
+          charter: { path: "charter.md", content: "# Charter" },
+          openQuestions: { path: "questions.md", content: "# Questions" },
+          decisions: [],
+        },
+        idLedger: {
+          usedDecisionIds: [],
+          retiredDecisionIds: [],
+          usedQuestionIds: [],
+          retiredQuestionIds: [],
+        },
+        resolvedBlockingIds: [],
+        nextFollowUpNumber: 1,
+        draftAttempt: 1,
+        reviewCycle: 1,
+      },
+    });
+
+    expect(prompt).toContain("Product intent:");
+    expect(prompt).toContain("asks the human to choose an internal seam");
+    expect(prompt).toContain("enumerates non-compliance or creates a rework ledger");
+    expect(prompt).toContain("ratifies current-state code as the target");
+    expect(prompt).toContain("Future expansion:");
+    expect(prompt).toContain("Inference discipline:");
+    expect(prompt).toContain("confirmedInferences");
   });
 });

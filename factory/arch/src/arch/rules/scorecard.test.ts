@@ -26,6 +26,17 @@ function buildCoreGraph(includeTests: boolean) {
  * children. Tests are included for the folder-width and NCA-candidate
  * measurements, exactly like the parent probe's raw tree.
  *
+ * RE-ANCHORED at the architecture-charter publication seam: 265 production
+ * files, 1126 production edges (635 value / 491 type). One new
+ * `built-in-steps` file (`project-directory.ts`) and the family-door re-export
+ * carry the delta; nothing else moved.
+ *
+ * RE-ANCHORED at the provider rate-limit repair: 266 production files, 1132
+ * production edges (642 value / 490 type). One new
+ * `working-agent/failures` file (`provider-rate-limit.ts`) plus its dispatch
+ * call sites carry the delta, and one targeting import pair flips from type to
+ * value (the two-phase runner now imports retry-delay helpers as values).
+ *
  * RE-ANCHORED at W6 E1 (commit 81b3111): 264 production files, 1124 production
  * edges (633 value / 491 type). Every rule is 0; this is the migrated tree.
  *
@@ -74,8 +85,8 @@ describe("golden scorecard over packages/core/src", () => {
     const firstDiagnostics = runRules(firstGraph, manifest);
     const first = buildScorecard(firstGraph, manifest, firstDiagnostics);
 
-    expect(first.files.production).toBe(264);
-    expect(first.edges.production).toEqual({ total: 1124, value: 633, type: 491 });
+    expect(first.files.production).toBe(266);
+    expect(first.edges.production).toEqual({ total: 1132, value: 642, type: 490 });
     expect(first.metrics.scc.value).toEqual({ count: 0, groups: 0 });
     expect(first.metrics.scc.all).toEqual({ count: 0, groups: 0 });
     expect(first.metrics.scc.owners.value).toEqual({ count: 0, folders: 0 });

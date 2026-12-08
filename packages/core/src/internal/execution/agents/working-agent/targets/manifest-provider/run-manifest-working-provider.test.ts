@@ -954,3 +954,183 @@ describe("runManifestWorkingProvider transient format spawn retry", () => {
     expect(attempts.map((attempt) => attempt.decision)).toEqual(["retryFormat", "fail"]);
   });
 });
+
+describe("runManifestWorkingProvider provider rate limits", () => {
+  const fastSpawnRetry = { maxAttempts: 3, baseDelayMs: 0, factor: 1, maxDelayMs: 0 };
+  const rateLimitDetail =
+    '429: {"type":"rate_limit_error","message":"Rate limit exceeded. Please try again later."}';
+
+  function rateLimitedTranscript(): string {
+    return JSON.stringify({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [],
+        stopReason: "error",
+        errorMessage: rateLimitDetail,
+      },
+    });
+  }
+
+  function formattedEnvelope(answer: string): string {
+    return JSON.stringify({ result: JSON.stringify({ answer }) });
+  }
+
+  it("retries a rate-limited format phase in the same session and succeeds", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trailstep-format-rate-limit-retry-"));
+    const files = await createTwoPhaseFiles(dir);
+    const requests: WorkingAgentProcessRequest[] = [];
+    const { emit, getEvents } = createMockEmit();
+
+    const output = await runManifestWorkingProvider({
+      config: twoPhaseManifestConfig(envelopeFollowUpWorking()),
+      step: twoPhaseStep(),
+      role: { size: "medium" },
+      cwd: dir,
+      target: { provider: "worker" },
+      files,
+      renderedPrompt: "Do the review.",
+      timeoutMs: 30_000,
+      spawnRetry: fastSpawnRetry,
+      runner: async (request): Promise<WorkingAgentProcessResult> => {
+        requests.push(request);
+        if (requests.length === 1) {
+          return { exitCode: 0, stdout: "Raw work report: reviewed everything." };
+        }
+        if (requests.length === 2) {
+          return { exitCode: 0, stdout: rateLimitedTranscript() };
+        }
+        return { exitCode: 0, stdout: formattedEnvelope("formatted") };
+      },
+      emit,
+      runId: "test-run",
+      workflowId: "test-workflow",
+    });
+
+    expect(output).toEqual({ answer: "formatted" });
+    // Work once, then three format spawns in the SAME session: one rate limit
+    // retry that is not counted as a validation attempt, then success.
+    expect(requests).toHaveLength(3);
+    const sessionId = requests[0]?.args.at(-1);
+    expect(requests[1]?.args).toContain(sessionId);
+    expect(requests[2]?.args).toContain(sessionId);
+
+    const failed = getEvents().find((event) => event.type === "agent.attemptFailed");
+    expect(failed?.payload).toMatchObject({
+      phase: "format",
+      attempt: 1,
+      spawnTry: 1,
+      rateLimited: true,
+      transient: true,
+      decision: "retryFormat",
+    });
+    expect(String(failed?.payload.message)).toContain("rate limited by the provider");
+    expect(String(failed?.payload.message)).not.toContain("output validation");
+
+    const attempts = JSON.parse(await readFile(files.attemptsFile, "utf8")) as Array<{
+      decision: string;
+      transient: boolean;
+      rateLimited?: boolean;
+    }>;
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({
+      decision: "retryFormat",
+      transient: true,
+      rateLimited: true,
+    });
+
+    // The repair prompt was never rewritten as a validation failure: a rate
+    // limit retries the send, it does not claim the model produced a bad shape.
+    const repairPrompt = await readFile(files.repairPromptFile, "utf8");
+    expect(repairPrompt).toContain("Reformat your last answer");
+    expect(repairPrompt).not.toContain("failed validation");
+    expect(getEvents().filter((event) => event.type === "agent.spawned")).toHaveLength(3);
+    const formatSpawns = getEvents()
+      .filter((event) => event.type === "agent.spawned")
+      .map((event) => (event.payload.provenance as { formatSpawnTry?: number }).formatSpawnTry);
+    expect(formatSpawns).toEqual([undefined, 1, 2]);
+  });
+
+  it("treats a rate-limited work phase as transient and never spends format attempts", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trailstep-work-rate-limit-"));
+    const files = await createTwoPhaseFiles(dir);
+    const requests: WorkingAgentProcessRequest[] = [];
+    const { emit } = createMockEmit();
+
+    let caught: unknown;
+    try {
+      await runManifestWorkingProvider({
+        config: twoPhaseManifestConfig(envelopeFollowUpWorking()),
+        step: twoPhaseStep(),
+        role: { size: "medium" },
+        cwd: dir,
+        target: { provider: "worker" },
+        files,
+        renderedPrompt: "Do the review.",
+        timeoutMs: 30_000,
+        spawnRetry: fastSpawnRetry,
+        runner: async (request): Promise<WorkingAgentProcessResult> => {
+          requests.push(request);
+          return { exitCode: 0, stdout: rateLimitedTranscript() };
+        },
+        emit,
+        runId: "test-run",
+        workflowId: "test-workflow",
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(TrailStepFailureError);
+    const failure = (caught as TrailStepFailureError).failure;
+    expect(failure.code).toBe("agent_provider_failed");
+    expect(failure.message).toContain("rate limited by the provider");
+    expect(failure.message).not.toContain("output validation");
+    expect(failure.details).toMatchObject({ phase: "work", rateLimited: true });
+    // Only the work phase ran; the format budget was not touched.
+    expect(requests).toHaveLength(1);
+  });
+
+  it("fails clearly when the format phase stays rate limited after the retry budget", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trailstep-format-rate-limit-exhausted-"));
+    const files = await createTwoPhaseFiles(dir);
+    const requests: WorkingAgentProcessRequest[] = [];
+    const { emit } = createMockEmit();
+
+    let caught: unknown;
+    try {
+      await runManifestWorkingProvider({
+        config: twoPhaseManifestConfig(envelopeFollowUpWorking()),
+        step: twoPhaseStep(),
+        role: { size: "medium" },
+        cwd: dir,
+        target: { provider: "worker" },
+        files,
+        renderedPrompt: "Do the review.",
+        timeoutMs: 30_000,
+        spawnRetry: { maxAttempts: 2, baseDelayMs: 0, factor: 1, maxDelayMs: 0 },
+        runner: async (request): Promise<WorkingAgentProcessResult> => {
+          requests.push(request);
+          if (requests.length === 1) {
+            return { exitCode: 0, stdout: "Raw work report." };
+          }
+          return { exitCode: 0, stdout: rateLimitedTranscript() };
+        },
+        emit,
+        runId: "test-run",
+        workflowId: "test-workflow",
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(TrailStepFailureError);
+    const failure = (caught as TrailStepFailureError).failure;
+    expect(failure.code).toBe("agent_provider_failed");
+    expect(failure.message).toContain("rate limited by the provider");
+    expect(failure.message).toContain("after 2 attempt(s)");
+    expect(failure.details).toMatchObject({ phase: "format", rateLimited: true, attempts: 2 });
+    // Work + two format spawns (first attempt, one bounded rate-limit retry).
+    expect(requests).toHaveLength(3);
+  });
+});

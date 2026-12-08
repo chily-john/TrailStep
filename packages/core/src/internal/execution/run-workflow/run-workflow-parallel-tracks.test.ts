@@ -786,6 +786,61 @@ describe("runWorkflow parallel tracks", () => {
     );
   });
 
+  it("honors an all-settled failure policy returned from a step, joining the failed branch", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-step-all-settled-"));
+    const observed: string[] = [];
+
+    const successfulBranch = step({ id: "all-settled-success" }).do(() => {
+      observed.push("success");
+      return done({ branch: "success" });
+    });
+    const failingBranch = step({ id: "all-settled-failing" }).do(() => {
+      observed.push("failing");
+      return fail({ code: "branch_failed", message: "research branch failed" });
+    });
+
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "step-all-settled-workflow",
+      start() {
+        return step({ id: "fan-out" }).do(() =>
+          parallel<PlainObject>([successfulBranch(), failingBranch()], {
+            failurePolicy: "all-settled",
+          }).post((joined) => done({ joined })),
+        )();
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "step-all-settled",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+
+    // The failed branch settles into the join; it does not fail the track.
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(observed).toEqual(expect.arrayContaining(["success", "failing"]));
+    const joined = result.output.joined as {
+      readonly branches: Readonly<Record<string, PlainObject>>;
+    };
+    expect(Object.values(joined.branches)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: "done", output: { branch: "success" } }),
+        expect.objectContaining({
+          status: "failed",
+          failure: { code: "branch_failed", message: "research branch failed" },
+        }),
+      ]),
+    );
+
+    const track = await readJsonObject(join(result.runDir, "track.json"));
+    expect(track.status).toBe("completed");
+  });
+
   it("absoluteDone completes the whole track and cancels queued siblings", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-absolute-done-"));
     const observed: string[] = [];

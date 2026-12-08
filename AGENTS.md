@@ -10,6 +10,25 @@ This root context file contains a map of the codebase. **OpenViking is the canon
 - Do not author new documentation in the repo — write it into the OpenViking doc store (`viking://resources/trailstep/docs/`). The only in-repo docs are `docs/README.md` (pointer) and `docs/openviking-setup.md` (committed setup guide). Package-level READMEs (`packages/*/README.md`) stay in the repo because they ship to npm; they are not documentation duplication.
 - **Never sync the in-repo `./docs` directory into `viking://resources/trailstep/docs`.** OpenViking's sync-to-existing deletes entries missing from the source, and the in-repo `docs/` folder only holds pointers, so such an import WIPES the canonical documentation. Refresh the index with `scripts/refresh-openviking-index.sh` (code trees only) and restore wiped docs with `scripts/refresh-openviking-index.sh --restore-docs` (reads `git show HEAD:docs/<file>` and re-imports). Repo-root imports must keep `.claude`, `.agents` and `.pi` in `--ignore-dirs` or they fail with an `IO Error` on those symlinks.
 
+## Program order (owner-stated, official)
+
+Canonical: `viking://resources/trailstep/docs/architecture/program-roadmap.md`. Read it before proposing
+sequencing, and do not reorder phases on your own initiative — propose an amendment there instead.
+
+1. **Architecture charter built in** — the charter workflow, run on TrailStep, producing an approved charter.
+2. **Rules + charter encoded into agents** — `trailstep-architecture` skill regenerated from the manifest and
+   carrying the charter; `sub-agents` and `create-flows` cite both.
+3. **Re-architecture round under the updated standards.**
+4. **Every package expanded and re-architected to those standards** (manifest coverage beyond `core`).
+5. **Re-organize into `engine/` / `trailleap/` / `mountains/`.**
+6. **`create-flows` structured to the standard** (it becomes `mountains/flows`).
+7. **Mountains as a factory on TrailStep** — review prior sessions/runs, grade, propose improvements.
+8. **Bug-fix and polish rounds** from factory findings plus `open-issues.md`.
+9. **Unrelated greenfield side project** to prove reusability.
+10. **Resume TrailStep/Mountains work** from that feedback.
+
+Current phase status and open ordering amendments live in that doc, not here.
+
 ## Project Structure
 
 ```text

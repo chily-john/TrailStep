@@ -15,26 +15,34 @@ This directory therefore contains pointers only:
 
 ## Canonical OpenViking doc URIs
 
-Every canonical doc entry, with the URI to read it from:
+What is actually in the store today:
 
-| Doc | Canonical OpenViking URI |
+| Area | Canonical OpenViking URI |
 | --- | --- |
-| Getting started | `viking://resources/trailstep/docs/getting-started/getting-started.md` |
-| Authoring workflows | `viking://resources/trailstep/docs/authoring-workflows/` (split into section files under `Authoring_workflows/`) |
-| Generated skills | `viking://resources/trailstep/docs/generated-skills/generated-skills.md` |
-| Scopes and config | `viking://resources/trailstep/docs/scopes-and-config/scopes-and-config.md` |
-| CLI reference | `viking://resources/trailstep/docs/cli-reference/` (split into section files under `CLI_reference/`) |
-| CLI reference - MCP server | `viking://resources/trailstep/docs/cli-reference/CLI_reference/MCP_server.md` |
-| Architecture | `viking://resources/trailstep/docs/architecture/architecture.md` |
-| Delegate reliability writeup | `viking://resources/trailstep/docs/delegate-reliability-writeup/delegate-reliability-writeup.md` |
-| Design - parallel tracks | `viking://resources/trailstep/docs/design/parallel-tracks/` (split into section files) |
-| OpenViking setup guide | `viking://resources/trailstep/docs/openviking-setup/openviking-setup.md` (also committed in-repo as `docs/openviking-setup.md`) |
-| This pointer file | `viking://resources/trailstep/docs/README/README.md` |
+| This pointer file | `viking://resources/trailstep/docs/README.md` |
+| OpenViking setup guide | `viking://resources/trailstep/docs/openviking-setup.md` (also committed in-repo as `docs/openviking-setup.md`) |
+| Factory maintenance | `viking://resources/trailstep/docs/factory-maintenance/` (run-state contract, watch/attention contract, durability plan, D5–D6 design, A1 evidence contract, handoffs) |
+| Architecture program roadmap | `viking://resources/trailstep/docs/architecture/program-roadmap.md` (official phase order, gates, phase status, open ordering amendments) |
 
-The `authoring-workflows`, `cli-reference` and `design/parallel-tracks` docs
-are large, so OpenViking stores them as several section files whose names
-carry a content hash. Link to the doc directory for those, not to a single
-section file, so the link stays stable.
+## Docs that are not in the store
+
+`architecture.md`, `authoring-workflows.md`, `cli-reference.md`,
+`delegate-reliability-writeup.md`, `generated-skills.md`, `getting-started.md`,
+`scopes-and-config.md` and `design/parallel-tracks.md` were removed from this
+repository in `81a4942` when documentation moved into OpenViking.
+
+They are **not present in the store today**, so their URIs were removed from
+the table above rather than left pointing at nothing. They are recoverable from
+git history at the commit before the deletion:
+
+```bash
+git show 81a4942^:docs/getting-started.md > /tmp/getting-started.md
+ov add-resource /tmp/getting-started.md --to viking://resources/trailstep/docs --wait
+```
+
+Note that `scripts/refresh-openviking-index.sh --restore-docs` reads
+`git show HEAD:docs/<file>`, and `HEAD` no longer contains these files — use
+`81a4942^` explicitly until the docs are restored.
 
 ## Pulling the canonical docs
 
@@ -87,14 +95,6 @@ Then browse `viking://resources/trailstep/docs/` with the OpenViking tools:
   e.g. `docs/cli-reference/CLI_reference/MCP_server.md`)
 - `openviking_search` / `openviking_find` — semantic discovery
 - `openviking_grep` — exact-text matches
-
-## What used to be here
-
-`architecture.md`, `authoring-workflows.md`, `cli-reference.md`,
-`delegate-reliability-writeup.md`, `generated-skills.md`,
-`getting-started.md`, `scopes-and-config.md`, and `design/` were moved into the
-OpenViking store — each one was verified retrievable there before it was
-removed from this repository.
 
 Package-level READMEs (`packages/*/README.md`) remain in the repo: they ship
 to npm and are not documentation duplication.

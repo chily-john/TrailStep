@@ -67,20 +67,26 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
  * three dispatch call sites), and one pair flips from type to value because
  * `manifest-working-two-phase.ts` now imports both the `SpawnRetryPolicy` type
  * and `sleep`/`spawnRetryDelayMs` values from the targeting module.
+ *
+ * RE-ANCHORED at the post-join wait resume fix: 266 files, 1134 edges
+ * (643 value / 491 type). The resumed-branch wait identity/metadata plumbing
+ * adds one value edge (`persistBranchWait` through the track-state door) and
+ * one type edge (`ResumeWaitOptions.branchId`); the new post-join test file is
+ * a test edge and does not change the production file count.
  */
 const GOLDEN = {
   files: { expected: 266, delta: 5 },
-  edges: { expected: 1132, delta: 15 },
-  valueEdges: { expected: 642, delta: 10 },
-  typeEdges: { expected: 490, delta: 10 },
+  edges: { expected: 1134, delta: 15 },
+  valueEdges: { expected: 643, delta: 10 },
+  typeEdges: { expected: 491, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
 const MEASURED = {
   files: 266,
-  edges: 1132,
-  valueEdges: 642,
-  typeEdges: 490,
+  edges: 1134,
+  valueEdges: 643,
+  typeEdges: 491,
 } as const;
 
 function expectWithin(

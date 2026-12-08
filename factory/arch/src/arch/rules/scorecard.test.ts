@@ -37,6 +37,12 @@ function buildCoreGraph(includeTests: boolean) {
  * call sites carry the delta, and one targeting import pair flips from type to
  * value (the two-phase runner now imports retry-delay helpers as values).
  *
+ * RE-ANCHORED at the post-join wait resume fix: 266 production files, 1134
+ * production edges (643 value / 491 type). The resumed-branch wait
+ * identity/metadata plumbing adds one value edge (`persistBranchWait` through
+ * the track-state door) and one type edge (`ResumeWaitOptions.branchId`); the
+ * new post-join test file is a test edge and does not change production files.
+ *
  * RE-ANCHORED at W6 E1 (commit 81b3111): 264 production files, 1124 production
  * edges (633 value / 491 type). Every rule is 0; this is the migrated tree.
  *
@@ -86,7 +92,7 @@ describe("golden scorecard over packages/core/src", () => {
     const first = buildScorecard(firstGraph, manifest, firstDiagnostics);
 
     expect(first.files.production).toBe(266);
-    expect(first.edges.production).toEqual({ total: 1132, value: 642, type: 490 });
+    expect(first.edges.production).toEqual({ total: 1134, value: 643, type: 491 });
     expect(first.metrics.scc.value).toEqual({ count: 0, groups: 0 });
     expect(first.metrics.scc.all).toEqual({ count: 0, groups: 0 });
     expect(first.metrics.scc.owners.value).toEqual({ count: 0, folders: 0 });

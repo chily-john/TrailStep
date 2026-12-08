@@ -82,13 +82,15 @@ JSON stdin input is useful for one-shot richer context:
 printf '%s\n' '{"task":"Investigate failing parser tests","context":"Parser fixtures fail only on Windows paths.","mode":"explore","cwd":"./packages/parser","maxTurns":6}' | trailstep project/delegate --input-file -
 ```
 
+`architecture` is optional: when the caller has resolved the target project's architecture rulings, it passes the pre-rendered markdown section (for example from the project's `architecture/` directory). The supplied text must include its own heading; every delegate turn renders it verbatim as normative guidance without adding a wrapper heading. Callers resolve it, and delegates never read or invent rulings themselves. `delegateParallel` accepts it as a shared default with an optional per-task override.
+
 For reusable/debuggable inputs, save the JSON and run:
 
 ```bash
 trailstep project/delegate --input-file delegate-input.json
 ```
 
-Parallel input uses required stable task ids, modes, and task text. Shared values are defaults, and task-level `delegate`, `cwd`, `maxTurns`, `summarize`, or `worktree` values override them. `delegate` can select `simple-explore`, `architect-planner`, `quick-implementor`, `smart-implementor`, `relentless-debugger`, `fixer`, or `schema-formatter`; omitted delegates fall back to the mode-specific workflows. Managed worktrees default per task to `.trailstep/worktrees/<runName>/<taskId>` and `trailstep/delegate/<runName>/<taskId>`.
+Parallel input uses required stable task ids, modes, and task text. Shared values are defaults, and task-level `delegate`, `architecture`, `cwd`, `maxTurns`, `summarize`, or `worktree` values override them. `delegate` can select `simple-explore`, `architect-planner`, `quick-implementor`, `smart-implementor`, `relentless-debugger`, `fixer`, or `schema-formatter`; omitted delegates fall back to the mode-specific workflows. Managed worktrees default per task to `.trailstep/worktrees/<runName>/<taskId>` and `trailstep/delegate/<runName>/<taskId>`.
 
 ```json
 {

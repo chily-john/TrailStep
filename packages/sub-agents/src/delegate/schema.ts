@@ -26,6 +26,15 @@ export interface DelegateWorktreeInput extends Record<string, unknown> {
 export interface DelegateInput extends Record<string, unknown> {
   readonly task: string;
   readonly context?: string;
+  /**
+   * Pre-rendered markdown for the target project's architecture rulings,
+   * supplied by the caller. The text must include its own heading; it is
+   * rendered verbatim as its own prompt section on every turn with no wrapper
+   * heading added, and it is normative for the delegate's work. The caller
+   * resolves it from the target project (for example its `architecture/`
+   * directory).
+   */
+  readonly architecture?: string;
   readonly mode?: DelegateMode;
   readonly cwd?: string;
   readonly maxTurns?: number;
@@ -86,6 +95,7 @@ export interface DelegateWorkflowDefaults extends Record<string, unknown> {
 export interface NormalizedDelegateInput extends Record<string, unknown> {
   readonly task: string;
   readonly context?: string;
+  readonly architecture?: string;
   readonly mode: DelegateMode;
   readonly cwd?: string;
   readonly maxTurns: number;
@@ -101,6 +111,7 @@ export interface QuestionAnswer extends Record<string, unknown> {
 export interface DelegateTurnInput extends Record<string, unknown> {
   readonly task: string;
   readonly context?: string;
+  readonly architecture?: string;
   readonly mode: DelegateMode;
   readonly executionCwd: string;
   readonly worktreePath?: string;
@@ -146,11 +157,18 @@ export const delegateWorktreeInputShape = {
   additionalProperties: false,
 } as const;
 
+export const architectureInputDescription =
+  "Pre-rendered markdown section for the target project's architecture rulings, supplied by the caller. The supplied text must include its own heading; delegate prompts render it verbatim (no wrapper heading is added) before the Mode section, and these rulings are normative for the delegate's work. The caller resolves them from the target project (for example its `architecture/` directory); omit this field when the project has no rulings to carry.";
+
 export const delegateInputShape = jsonSchema<DelegateInput>({
   type: "object",
   properties: {
     task: { type: "string" },
     context: { type: "string" },
+    architecture: {
+      type: "string",
+      description: architectureInputDescription,
+    },
     mode: { type: "string", enum: ["explore", "implement", "review", "general"] },
     cwd: { type: "string" },
     maxTurns: { type: "number" },
@@ -225,6 +243,9 @@ export function normalizeDelegateInput(
     ...(nonEmptyOptional(input.context) === undefined
       ? {}
       : { context: nonEmptyOptional(input.context) }),
+    ...(input.architecture === undefined || input.architecture.trim().length === 0
+      ? {}
+      : { architecture: input.architecture }),
     mode,
     ...(nonEmptyOptional(input.cwd) === undefined ? {} : { cwd: nonEmptyOptional(input.cwd) }),
     maxTurns: normalizeMaxTurns(input.maxTurns ?? defaults.maxTurns),

@@ -7,10 +7,11 @@ import {
   step,
 } from "@trailstep/authoring";
 import type { ContinuationResult } from "@trailstep/core";
+import { architectureRefsForStep } from "../../shared/architecture-context/architecture-context.js";
 import type { TakeItAwayWorkflowOptions } from "../../shared/input-schema.js";
 import { createOrImproveImplementationStrategyStep } from "../create-or-improve-implementation-strategy/step.js";
 import type { ReviewResult } from "../shared/story/review-schema.js";
-import { STORY_STATE_KEYS } from "../shared/story/story-state.js";
+import { requireArchitectureContext, STORY_STATE_KEYS } from "../shared/story/story-state.js";
 import { storyRouterStep } from "../story-router/step.js";
 
 export interface PlanningCheckpointInput extends Record<string, unknown> {
@@ -69,10 +70,18 @@ export const planningCheckpointStep: StepFactory<PlanningCheckpointInput, Planni
 
       if (answer.action === "revise") {
         await state.set(STORY_STATE_KEYS.skipNextPlanningCheckpoint, true);
+        const architecture = await requireArchitectureContext(
+          "planning-checkpoint",
+          architectureRefsForStep("create-or-improve-implementation-strategy"),
+        );
+        if (!architecture.ok) {
+          return fail(architecture.failure);
+        }
         return createOrImproveImplementationStrategyStep({
           featureDoc: input.featureDoc,
           previousReview: humanRevisionReview(answer.notes),
           attempt: 1,
+          architectureContext: architecture.context,
         });
       }
 

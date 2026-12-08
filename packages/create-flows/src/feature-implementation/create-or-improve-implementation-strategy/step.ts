@@ -21,5 +21,6 @@ export const createOrImproveImplementationStrategyStep: StepFactory<
       featureDoc: input.featureDoc,
       implementationStrategy,
       attempt: input.attempt,
+      architectureContext: input.architectureContext,
     });
   });

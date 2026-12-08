@@ -1,5 +1,6 @@
 import type { Document } from "@trailstep/authoring";
 import { list, promptSections, section } from "@trailstep/authoring";
+import type { ResolvedArchitectureContext } from "../../shared/architecture-context/architecture-context.js";
 import methodologyFragment from "../prompts/feature-methodology.md?raw";
 import implementationStrategyFormatFragment from "../prompts/implementation-strategy-format.md?raw";
 
@@ -12,6 +13,8 @@ export interface ReviewImplementationStrategyInput extends Record<string, unknow
   readonly featureDoc: Document;
   readonly implementationStrategy: Document;
   readonly attempt: number;
+  /** Carried so a failed review can hand the already-resolved rulings back to the planner. */
+  readonly architectureContext: ResolvedArchitectureContext;
 }
 
 export function reviewImplementationStrategyPrompt({

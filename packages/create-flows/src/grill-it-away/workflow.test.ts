@@ -78,9 +78,37 @@ async function handleNonGreenStoryPhase(request: {
   return undefined;
 }
 
+async function createGrillItAwayProject(prefix: string): Promise<string> {
+  const cwd = await mkdtemp(join(tmpdir(), prefix));
+  await mkdir(join(cwd, "architecture"), { recursive: true });
+  await writeFile(
+    join(cwd, "architecture", "README.md"),
+    "# Architecture\n\nAccepted architecture rulings for this test project.\n",
+    "utf8",
+  );
+  await writeFile(
+    join(cwd, "architecture", "charter.md"),
+    [
+      "# Accepted Architecture Charter",
+      "",
+      "## Critical product guarantees",
+      "",
+      "- Keep runs durable across process exits.",
+      "",
+      "## Named replaceable boundaries",
+      "",
+      "### Provider adapter seam",
+      "",
+      "- Provider flags stay out of workflow definitions.",
+    ].join("\n"),
+    "utf8",
+  );
+  return cwd;
+}
+
 describe("grill-it-away", () => {
   it("fails when the completion payload does not match the conversation schema", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-grill-it-away-invalid-"));
+    const cwd = await createGrillItAwayProject("trailstep-grill-it-away-invalid-");
 
     const result = await runWorkflow({
       workflow: grillItAway,
@@ -113,14 +141,14 @@ describe("grill-it-away", () => {
   });
 
   it("once grilling completes, grill-it-away proceeds into feature-implementation's create-feature-doc with the transcript, and runs the full reviewed pipeline through to done", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-grill-it-away-pipeline-"));
+    const cwd = await createGrillItAwayProject("trailstep-grill-it-away-pipeline-");
     await git(cwd, ["init"]);
     await git(cwd, ["config", "user.email", "trailstep@example.test"]);
     await git(cwd, ["config", "user.name", "TrailStep Test"]);
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
     await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", ".trailstep/.gitignore"]);
+    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
     await git(cwd, ["commit", "-m", "initial commit"]);
     const transcript = "User: I want a widget.\nAgent: Tell me more...\nUser: ...";
 
@@ -138,6 +166,7 @@ describe("grill-it-away", () => {
     };
 
     let createFeatureDocPrompt: string | undefined;
+    let implementationStrategyPrompt: string | undefined;
 
     const result = await runWorkflow({
       workflow: grillItAway,
@@ -179,6 +208,9 @@ describe("grill-it-away", () => {
         return { exitCode: 0 };
       },
       workingAgentProcessRunner: async (request) => {
+        if (request.outputFile.includes("create-or-improve-implementation-strategy")) {
+          implementationStrategyPrompt = await readFile(request.promptFile, "utf8");
+        }
         const splitPhaseResult = await handleNonGreenStoryPhase(request);
         if (splitPhaseResult) {
           return splitPhaseResult;
@@ -254,6 +286,14 @@ describe("grill-it-away", () => {
       storyCount: 1,
       completedStories: ["Story 001: Build the widget exporter core"],
     });
+
+    expect(implementationStrategyPrompt).toContain("## Project architecture");
+    expect(implementationStrategyPrompt).toContain(
+      "### Critical product guarantees (architecture/charter.md)",
+    );
+    expect(implementationStrategyPrompt).toContain(
+      "### Named replaceable boundaries (architecture/charter.md)",
+    );
 
     const grillStartedIndex = result.events.findIndex(
       (event) => event.type === "step.started" && event.stepId === "grill",

@@ -1,12 +1,13 @@
 import { fail, state, step } from "@trailstep/authoring";
 import type { ContinuationResult } from "@trailstep/core";
 import {
+  architectureRefsForStep,
   FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS,
   loadArchitectureContext,
 } from "../../shared/architecture-context/architecture-context.js";
 import type { TakeItAwayInput } from "../../shared/input-schema.js";
 import { createFeatureDocStep } from "../create-feature-doc/step.js";
-import { STORY_STATE_KEYS } from "../shared/story/story-state.js";
+import { requireArchitectureContext, STORY_STATE_KEYS } from "../shared/story/story-state.js";
 
 export const LOAD_ARCHITECTURE_CONTEXT_STEP_ID = "load-architecture-context";
 
@@ -19,13 +20,20 @@ export const LOAD_ARCHITECTURE_CONTEXT_STEP_ID = "load-architecture-context";
  * On a completed-step replay this step must not read `architecture/` again: the
  * value the original live run persisted is the run's ruling, and re-resolving
  * would silently re-plan a resumed run against a changed tree (or fail mid-walk
- * when a ref no longer resolves). The consumers read that persisted value
- * directly during replay, so this step only advances the walk.
+ * when a ref no longer resolves). Both paths forward the ruling to the first
+ * prompt that renders it.
  */
 export const loadArchitectureContextStep = step({ id: LOAD_ARCHITECTURE_CONTEXT_STEP_ID }).do(
   async (input: TakeItAwayInput): Promise<ContinuationResult> => {
     if (state.isReplayingCompletedStep) {
-      return createFeatureDocStep(input);
+      const persisted = await requireArchitectureContext(
+        "create-feature-doc",
+        architectureRefsForStep("create-feature-doc"),
+      );
+      if (!persisted.ok) {
+        return fail(persisted.failure);
+      }
+      return createFeatureDocStep({ ...input, architectureContext: persisted.context });
     }
 
     const projectDirectory = state.projectCwd ?? state.executionCwd;
@@ -43,6 +51,6 @@ export const loadArchitectureContextStep = step({ id: LOAD_ARCHITECTURE_CONTEXT_
     await state.set(STORY_STATE_KEYS.architectureRefs, [
       ...FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS,
     ]);
-    return createFeatureDocStep(input);
+    return createFeatureDocStep({ ...input, architectureContext: result.context });
   },
 );

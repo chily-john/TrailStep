@@ -1,9 +1,17 @@
 import { type Document, jsonSchema, list, promptSections, section } from "@trailstep/authoring";
+import {
+  architectureRefsForStep,
+  architectureSection,
+  type ResolvedArchitectureContext,
+} from "../../shared/architecture-context/architecture-context.js";
 import { storyViewForExplorer } from "../shared/story/story-view.js";
+
+const EXPLORE_ARCHITECTURE_REFS = architectureRefsForStep("explore-story");
 
 export interface ExploreStoryInput extends Record<string, unknown> {
   readonly currentStory: Document;
   readonly implementationContext?: string;
+  readonly architectureContext: ResolvedArchitectureContext;
 }
 
 export interface ExploreStoryOutput extends Record<string, unknown> {
@@ -37,10 +45,12 @@ export function exploreStoryPrompt({ input }: { readonly input: ExploreStoryInpu
     ),
     section("Active story view", storyViewForExplorer(input.currentStory.content)),
     section("Implementation context", input.implementationContext),
+    architectureSection(EXPLORE_ARCHITECTURE_REFS, input.architectureContext),
     section(
       "Task",
       [
         "Explore only this active story and the local architecture needed to implement it.",
+        "Report which named replaceable boundary owns each relevant file, and flag any seam the story would have to cross.",
         "Read project guidance and nearby source only when needed to identify conventions, affected files, and seams.",
         "Do not implement code, write tests, run validation, or review the solution in this phase.",
         "Return concise evidence: relevant files, likely behavioral seams, and focused validation command hints.",

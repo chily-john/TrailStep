@@ -1,11 +1,19 @@
 import { type Document, jsonSchema, list, promptSections, section } from "@trailstep/authoring";
+import {
+  architectureRefsForStep,
+  architectureSection,
+  type ResolvedArchitectureContext,
+} from "../../shared/architecture-context/architecture-context.js";
 import type { ReviewResult } from "../shared/story/review-schema.js";
 import { storyViewForImplementer } from "../shared/story/story-view.js";
+
+const IMPLEMENT_STORY_ARCHITECTURE_REFS = architectureRefsForStep("implement-story");
 
 export interface ImplementStoryInput extends Record<string, unknown> {
   readonly currentStory: Document;
   readonly attempt: number;
   readonly previousStoryReview?: ReviewResult;
+  readonly architectureContext: ResolvedArchitectureContext;
 }
 
 export interface ImplementStoryOutput extends Record<string, unknown> {
@@ -43,9 +51,10 @@ export function implementStoryPrompt({ input }: { readonly input: ImplementStory
       "You are the story implementer. This legacy prompt should stay scoped to the active story only.",
     ),
     section("Story implementation view", storyViewForImplementer(input.currentStory.content)),
+    architectureSection(IMPLEMENT_STORY_ARCHITECTURE_REFS, input.architectureContext),
     section(
       "Task",
-      `${taskBody}\n\nWrite focused behavioral tests first when needed, make the smallest production change, and run focused validation when feasible. Set \`blocked: true\` with a clear \`blockedReason\` instead of guessing or pretending the story is complete. Otherwise set \`blocked: false\` and use \`summary\` to report files changed, commands run, and concise results.`,
+      `${taskBody}\n\nWrite focused behavioral tests first when needed, make the smallest production change, and run focused validation when feasible. Keep the change inside the named replaceable boundaries above and preserve the determinism/durability expectations it names. Set \`blocked: true\` with a clear \`blockedReason\` instead of guessing or pretending the story is complete. Otherwise set \`blocked: false\` and use \`summary\` to report files changed, commands run, and concise results.`,
     ),
   );
 }

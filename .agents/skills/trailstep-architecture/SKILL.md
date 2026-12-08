@@ -57,6 +57,18 @@ Review set (no checker): `S-3`, `M-2`, `M-7`.
 Budgets: folder width gate 12 / target 8 direct children;
 file lines 600 (style/noExcessiveLinesPerFile, biome-owned).
 
+## Rule authority and this project
+
+- The rules in this skill — the G/S/V/N/M/T set, their severities, fix recipes and
+  budgets — are the universal architecture methodology every agent must apply. Their
+  normative source remains the single home named in the recovery loop below.
+- When the project publishes an `architecture/` directory, `architecture/README.md` is
+  the entry point to how the rules apply here: its charter, decisions and open
+  questions record the project-specific nuances. It is not a competing methodology,
+  and it never relaxes a strict rule.
+- If the two appear to conflict, the universal rule wins: raise the conflict as a finding,
+  not as licence to follow the project's version. Amending a rule is its own process.
+
 ## Recovering from one diagnostic
 
 1. Apply the diagnostic's `Fix:` to the file it names — that recipe is the whole change.

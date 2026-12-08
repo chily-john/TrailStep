@@ -1,5 +1,10 @@
 import type { Document } from "@trailstep/authoring";
 import { list, promptSections, section } from "@trailstep/authoring";
+import {
+  architectureRefsForStep,
+  architectureSection,
+  type ResolvedArchitectureContext,
+} from "../../shared/architecture-context/architecture-context.js";
 import methodologyFragment from "../prompts/feature-methodology.md?raw";
 import implementationStrategyFormatFragment from "../prompts/implementation-strategy-format.md?raw";
 import projectArchitectureGuidanceFragment from "../prompts/project-architecture-guidance.md?raw";
@@ -11,10 +16,15 @@ const fragments = {
   implementationStrategyFormat: implementationStrategyFormatFragment.trimEnd(),
 };
 
+const STRATEGY_ARCHITECTURE_REFS = architectureRefsForStep(
+  "create-or-improve-implementation-strategy",
+);
+
 export interface CreateOrImproveImplementationStrategyInput extends Record<string, unknown> {
   readonly featureDoc: Document;
   readonly previousReview?: ReviewResult;
   readonly attempt: number;
+  readonly architectureContext: ResolvedArchitectureContext;
 }
 
 export function createOrImproveImplementationStrategyPrompt({
@@ -33,6 +43,7 @@ export function createOrImproveImplementationStrategyPrompt({
   return promptSections(
     fragments.methodology,
     fragments.architectureGuidance,
+    architectureSection(STRATEGY_ARCHITECTURE_REFS, input.architectureContext),
     fragments.implementationStrategyFormat,
     section("Feature doc", input.featureDoc.content),
     section(

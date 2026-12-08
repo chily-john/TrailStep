@@ -1,5 +1,7 @@
-import { Document, state, step } from "@trailstep/authoring";
+import { Document, fail, state, step } from "@trailstep/authoring";
+import { architectureRefsForStep } from "../../shared/architecture-context/architecture-context.js";
 import { createOrImproveImplementationStrategyStep } from "../create-or-improve-implementation-strategy/step.js";
+import { requireArchitectureContext } from "../shared/story/story-state.js";
 import { createFeatureDocPrompt } from "./prompt.js";
 
 export const createFeatureDocStep = step({ id: "create-feature-doc" })
@@ -9,5 +11,18 @@ export const createFeatureDocStep = step({ id: "create-feature-doc" })
   })
   .do(async (featureDoc) => {
     await state.set("featureDoc", featureDoc);
-    return createOrImproveImplementationStrategyStep({ featureDoc, attempt: 1 });
+    const architecture = await requireArchitectureContext(
+      "create-feature-doc",
+      // This step hands the context straight to the planner's prompt, so verify
+      // the planner's declared refs before the hand-off.
+      architectureRefsForStep("create-or-improve-implementation-strategy"),
+    );
+    if (!architecture.ok) {
+      return fail(architecture.failure);
+    }
+    return createOrImproveImplementationStrategyStep({
+      featureDoc,
+      attempt: 1,
+      architectureContext: architecture.context,
+    });
   });

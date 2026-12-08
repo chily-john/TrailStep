@@ -37,5 +37,6 @@ export const reviewImplementationStrategyStep: StepFactory<
       featureDoc: input.featureDoc,
       previousReview: review,
       attempt: input.attempt + 1,
+      architectureContext: input.architectureContext,
     });
   });

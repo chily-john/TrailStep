@@ -9,6 +9,11 @@ export function delegateTurnPrompt({ input }: { readonly input: DelegateTurnInpu
     ),
     section("Original task", input.task),
     section("Original context", input.context),
+    // The caller supplies a complete, pre-rendered markdown section (for
+    // example create-flows' `architectureSection` output, which starts with
+    // `## Project architecture`), so inject it verbatim instead of wrapping it
+    // in a second heading. Absent or blank input renders nothing.
+    input.architecture,
     section("Mode", `${input.mode}: ${modeGuidance(input.mode)}`),
     section(
       "Execution location",

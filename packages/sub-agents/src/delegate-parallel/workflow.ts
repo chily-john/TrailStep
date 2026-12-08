@@ -31,7 +31,7 @@ export type {
 
 export const delegateParallel = defineWorkflow<DelegateParallelInput, DelegateParallelOutput>({
   id: "delegateParallel",
-  description: `Fans out 2+ independent codebase tasks across parallel delegate workflows, one branch per task. Each task requires a stable \`id\`, a \`mode\`, and a \`task\` with the bounded work to attempt; shared \`context\`, \`cwd\`, \`maxTurns\`, \`summarize\`, and \`worktree\` values apply as defaults and task-level values override them. A delegate that needs a decision returns a question, which you watch with \`trst_watch\`, answer with \`trst_answer\`, and continue the run with \`trst_resume\`.`,
+  description: `Fans out 2+ independent codebase tasks across parallel delegate workflows, one branch per task. Each task requires a stable \`id\`, a \`mode\`, and a \`task\` with the bounded work to attempt; shared \`context\`, \`architecture\`, \`cwd\`, \`maxTurns\`, \`summarize\`, and \`worktree\` values apply as defaults and task-level values override them. \`architecture\` is caller-resolved, pre-rendered markdown whose text must include its own heading; every task's delegate prompt renders it verbatim. A delegate that needs a decision returns a question, which you watch with \`trst_watch\`, answer with \`trst_answer\`, and continue the run with \`trst_resume\`.`,
   skill: delegateParallelSkill(),
   inputShape: delegateParallelInputShape,
   outputShape: delegateParallelOutputShape,
@@ -109,6 +109,7 @@ export function normalizeDelegateParallelTasks(
       taskSegment: stableSegment(id),
     });
     const context = combineContext(input.context, task.context);
+    const architecture = nonBlank(task.architecture) ?? nonBlank(input.architecture);
     const maxTurns = task.maxTurns ?? input.maxTurns;
     const summarize = task.summarize ?? input.summarize;
 
@@ -121,6 +122,7 @@ export function normalizeDelegateParallelTasks(
         task: taskText,
         mode,
         ...(context === undefined ? {} : { context }),
+        ...(architecture === undefined ? {} : { architecture }),
         ...(cwd === undefined ? {} : { cwd }),
         ...(maxTurns === undefined ? {} : { maxTurns }),
         ...(summarize === undefined ? {} : { summarize }),
@@ -232,6 +234,10 @@ function nonEmpty(value: string | undefined): string | undefined {
   return trimmed && trimmed.length > 0 ? trimmed : undefined;
 }
 
+function nonBlank(value: string | undefined): string | undefined {
+  return value !== undefined && value.trim().length > 0 ? value : undefined;
+}
+
 function stableSegment(value: string): string {
   const segment = value
     .trim()
@@ -259,5 +265,5 @@ x-trailstep-user-facing: false
 
 Use this workflow when a parent agent already has a set of concrete, independent delegate tasks and wants to run them in parallel instead of sequentially. Reach for this when you need to investigate multiple areas, change multiple files, or split explore plus implement plus review work across delegates. It fans out directly to the existing delegate, delegateExplore, delegateReview, and delegateImplement workflows based on each task mode. It does not add a planning agent and does not merge results beyond returning the parallel branch outputs.
 
-Each task must provide a stable \`id\`, \`mode\`, and \`task\` text. Shared \`context\`, \`cwd\`, \`maxTurns\`, \`summarize\`, and \`worktree\` values are applied as defaults; task-level values override them. Managed worktrees under \`worktree.enabled=true\` default per task to \`.trailstep/worktrees/<runName>/<taskId>\` and \`trailstep/delegate/<runName>/<taskId>\` to avoid collisions.`;
+Each task must provide a stable \`id\`, \`mode\`, and \`task\` text. Shared \`context\`, \`architecture\`, \`cwd\`, \`maxTurns\`, \`summarize\`, and \`worktree\` values are applied as defaults; task-level values override them. \`architecture\` is caller-resolved, pre-rendered markdown whose text must include its own heading, and each task's delegate prompt renders it verbatim. Managed worktrees under \`worktree.enabled=true\` default per task to \`.trailstep/worktrees/<runName>/<taskId>\` and \`trailstep/delegate/<runName>/<taskId>\` to avoid collisions.`;
 }

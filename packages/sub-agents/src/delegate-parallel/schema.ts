@@ -5,7 +5,7 @@ import type {
   DelegateOutput,
   DelegateWorktreeInput,
 } from "../delegate/schema.js";
-import { delegateWorktreeInputShape } from "../delegate/schema.js";
+import { architectureInputDescription, delegateWorktreeInputShape } from "../delegate/schema.js";
 
 export type DelegateParallelDelegate =
   | "delegate"
@@ -23,6 +23,12 @@ export interface DelegateParallelTaskInput extends Record<string, unknown> {
   readonly delegate?: DelegateParallelDelegate;
   readonly task: string;
   readonly context?: string;
+  /**
+   * Per-task override for the shared architecture rulings. The text must
+   * include its own heading and is rendered verbatim in this task's delegate
+   * prompt; blank values fall back to the shared default.
+   */
+  readonly architecture?: string;
   readonly cwd?: string;
   readonly maxTurns?: number;
   readonly summarize?: boolean;
@@ -31,6 +37,12 @@ export interface DelegateParallelTaskInput extends Record<string, unknown> {
 
 export interface DelegateParallelInput extends Record<string, unknown> {
   readonly context?: string;
+  /**
+   * Shared architecture rulings applied to every task that does not supply
+   * its own. The text must include its own heading and is rendered verbatim in
+   * each task's delegate prompt.
+   */
+  readonly architecture?: string;
   readonly cwd?: string;
   readonly maxTurns?: number;
   readonly summarize?: boolean;
@@ -61,6 +73,7 @@ export const delegateParallelInputShape = jsonSchema<DelegateParallelInput>({
   type: "object",
   properties: {
     context: { type: "string" },
+    architecture: { type: "string", description: architectureInputDescription },
     cwd: { type: "string" },
     maxTurns: { type: "number" },
     summarize: { type: "boolean" },
@@ -87,6 +100,7 @@ export const delegateParallelInputShape = jsonSchema<DelegateParallelInput>({
           },
           task: { type: "string" },
           context: { type: "string" },
+          architecture: { type: "string", description: architectureInputDescription },
           cwd: { type: "string" },
           maxTurns: { type: "number" },
           summarize: { type: "boolean" },

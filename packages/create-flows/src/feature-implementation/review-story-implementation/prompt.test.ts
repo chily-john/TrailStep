@@ -1,5 +1,31 @@
+import { readFile } from "node:fs/promises";
+
 import { describe, expect, it } from "vitest";
+import {
+  architectureRefsForStep,
+  type ResolvedArchitectureContext,
+  resolveArchitectureContext,
+} from "../../shared/architecture-context/architecture-context.js";
 import { reviewStoryImplementationPrompt } from "./prompt.js";
+
+async function acceptedArchitectureContext(): Promise<ResolvedArchitectureContext> {
+  const charter = await readFile(
+    new URL(
+      "../../shared/architecture-context/fixtures/accepted/architecture/charter.md",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const resolved = resolveArchitectureContext({
+    refs: architectureRefsForStep("review-story-implementation"),
+    files: { "charter.md": charter },
+    stepId: "review-story-implementation",
+  });
+  if (!resolved.ok) {
+    throw new Error(resolved.failure.message);
+  }
+  return resolved.context;
+}
 
 const activeStory = {
   path: "story-001.md",
@@ -24,11 +50,12 @@ const activeStory = {
 };
 
 describe("reviewStoryImplementationPrompt", () => {
-  it("keeps reviewer instructions read-only and renders metadata without diff hunks", () => {
+  it("keeps reviewer instructions read-only and renders metadata without diff hunks", async () => {
     const prompt = reviewStoryImplementationPrompt({
       input: {
         currentStory: activeStory,
         attempt: 1,
+        architectureContext: await acceptedArchitectureContext(),
         explorationSummary: "Relevant files identified.",
         redTestSummary: "Red test created.",
         redEvidence: "pnpm widget:test failed for the intended assertion.",
@@ -48,6 +75,8 @@ describe("reviewStoryImplementationPrompt", () => {
       },
     });
 
+    expect(prompt).toContain("### Critical product guarantees (architecture/charter.md)");
+    expect(prompt).toContain("name the guarantee in requiredImprovements");
     expect(prompt).toContain("Story 001: Active widget story");
     expect(prompt).toContain("Review rubric");
     expect(prompt).toContain("Red Phase");
@@ -77,12 +106,13 @@ describe("reviewStoryImplementationPrompt", () => {
     expect(prompt).not.toContain("Feature workflow methodology");
   });
 
-  it("includes reviewer scoped implementation context without leaking implementer scoped context", () => {
+  it("includes reviewer scoped implementation context without leaking implementer scoped context", async () => {
     const prompt = reviewStoryImplementationPrompt({
       input: {
         currentStory: activeStory,
         attempt: 1,
         implementationContext: "REVIEW_CONTEXT_TOKEN",
+        architectureContext: await acceptedArchitectureContext(),
         gitContext: {
           changedFiles: [],
           committedChangedFiles: [],

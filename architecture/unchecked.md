@@ -1,0 +1,66 @@
+# Unchecked Coverage
+
+> Accepted limits, generated from structured run state. Every cell below is explicitly not verified by this charter; it is not out of scope.
+
+- `package/@trailstep/authoring` — outside analyzed roots (packages/core/src); unchecked until the gate covers it
+- `package/@trailstep/cli` — outside analyzed roots (packages/core/src); unchecked until the gate covers it
+- `package/@trailstep/create-flows` — outside analyzed roots (packages/core/src); unchecked until the gate covers it
+- `package/@trailstep/dashboard` — outside analyzed roots (packages/core/src); unchecked until the gate covers it
+- `package/@trailstep/factory-arch` — outside analyzed roots (packages/core/src); unchecked until the gate covers it
+- `package/@trailstep/mcp` — outside analyzed roots (packages/core/src); unchecked until the gate covers it
+- `package/@trailstep/provider-claude` — outside analyzed roots (packages/core/src); unchecked until the gate covers it
+- `package/@trailstep/provider-codex` — outside analyzed roots (packages/core/src); unchecked until the gate covers it
+- `package/@trailstep/provider-gemini` — outside analyzed roots (packages/core/src); unchecked until the gate covers it
+- `package/@trailstep/provider-pi` — outside analyzed roots (packages/core/src); unchecked until the gate covers it
+- `package/@trailstep/sub-agents` — outside analyzed roots (packages/core/src); unchecked until the gate covers it
+- `package/@trailstep/trailtest` — outside analyzed roots (packages/core/src); unchecked until the gate covers it
+- `rule/C-1` — no checker implementation (owner: doc)
+- `rule/C-2` — no checker implementation (owner: doc)
+- `rule/C-3` — no checker implementation (owner: doc)
+- `rule/C-4` — no checker implementation (owner: doc)
+- `rule/C-5` — no checker implementation (owner: doc)
+- `rule/D-1` — no checker implementation (owner: doc)
+- `rule/D-2` — no checker implementation (owner: doc)
+- `rule/D-3` — no checker implementation (owner: doc)
+- `rule/D-4` — no checker implementation (owner: doc)
+- `rule/D-5` — no checker implementation (owner: doc)
+- `rule/G7` — no checker implementation (owner: knip)
+- `rule/M-1` — no checker implementation (owner: doc)
+- `rule/M-2` — no checker implementation (owner: checker)
+- `rule/M-3` — no checker implementation (owner: doc)
+- `rule/M-4` — no checker implementation (owner: doc)
+- `rule/M-5` — no checker implementation (owner: doc)
+- `rule/M-7` — no checker implementation (owner: checker)
+- `rule/M-8` — no checker implementation (owner: doc)
+- `rule/N-2` — no checker implementation (owner: doc)
+- `rule/N-3` — no checker implementation (owner: doc)
+- `rule/N-4` — no checker implementation (owner: doc)
+- `rule/N-5` — no checker implementation (owner: doc)
+- `rule/P-1` — no checker implementation (owner: doc)
+- `rule/P-2` — no checker implementation (owner: doc)
+- `rule/P-3` — no checker implementation (owner: doc)
+- `rule/P-4` — no checker implementation (owner: doc)
+- `rule/P-5` — no checker implementation (owner: doc)
+- `rule/P-6` — no checker implementation (owner: doc)
+- `rule/P-7` — no checker implementation (owner: doc)
+- `rule/P-8` — no checker implementation (owner: doc)
+- `rule/P-9` — no checker implementation (owner: doc)
+- `rule/S-1` — no checker implementation (owner: doc)
+- `rule/S-2` — no checker implementation (owner: doc)
+- `rule/S-3` — no checker implementation (owner: checker)
+- `rule/S-4` — no checker implementation (owner: doc)
+- `rule/S-7` — no checker implementation (owner: doc)
+- `rule/S-8` — no checker implementation (owner: doc)
+- `rule/T-3` — no checker implementation (owner: doc)
+- `rule/T-4` — no checker implementation (owner: doc)
+- `rule/T-5` — no checker implementation (owner: doc)
+- `rule/V-1` — no checker implementation (owner: doc)
+- `rule/V-2` — no checker implementation (owner: doc)
+- `rule/V-3` — no checker implementation (owner: doc)
+- `rule/V-5` — no checker implementation (owner: doc)
+- `rule/V-7` — no checker implementation (owner: doc)
+- `rule/V-8` — no checker implementation (owner: doc)
+- `rule/X-1` — no checker implementation (owner: doc)
+- `rule/X-2` — no checker implementation (owner: doc)
+- `rule/X-3` — no checker implementation (owner: doc)
+- `rule/X-4` — no checker implementation (owner: doc)

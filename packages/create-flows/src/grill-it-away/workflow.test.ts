@@ -78,9 +78,53 @@ async function handleNonGreenStoryPhase(request: {
   return undefined;
 }
 
+async function createGrillItAwayProject(prefix: string): Promise<string> {
+  const cwd = await mkdtemp(join(tmpdir(), prefix));
+  await mkdir(join(cwd, "architecture"), { recursive: true });
+  await writeFile(
+    join(cwd, "architecture", "README.md"),
+    "# Architecture\n\nAccepted architecture rulings for this test project.\n",
+    "utf8",
+  );
+  await writeFile(
+    join(cwd, "architecture", "charter.md"),
+    [
+      "# Accepted Architecture Charter",
+      "",
+      "## Product purpose",
+      "",
+      "Export widgets from the existing dashboard.",
+      "",
+      "## Important non-goals",
+      "",
+      "- No hosted widget service.",
+      "",
+      "## Critical product guarantees",
+      "",
+      "- Keep runs durable across process exits.",
+      "",
+      "## Named replaceable boundaries",
+      "",
+      "### Provider adapter seam",
+      "",
+      "- Provider flags stay out of workflow definitions.",
+      "",
+      "## Determinism and durability expectations",
+      "",
+      "- Story output stays byte-stable for the same input.",
+      "",
+      "## Credible near-term axes of variation",
+      "",
+      "- Provider target: pi, claude, codex or gemini.",
+    ].join("\n"),
+    "utf8",
+  );
+  return cwd;
+}
+
 describe("grill-it-away", () => {
   it("fails when the completion payload does not match the conversation schema", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-grill-it-away-invalid-"));
+    const cwd = await createGrillItAwayProject("trailstep-grill-it-away-invalid-");
 
     const result = await runWorkflow({
       workflow: grillItAway,
@@ -113,14 +157,14 @@ describe("grill-it-away", () => {
   });
 
   it("once grilling completes, grill-it-away proceeds into feature-implementation's create-feature-doc with the transcript, and runs the full reviewed pipeline through to done", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-grill-it-away-pipeline-"));
+    const cwd = await createGrillItAwayProject("trailstep-grill-it-away-pipeline-");
     await git(cwd, ["init"]);
     await git(cwd, ["config", "user.email", "trailstep@example.test"]);
     await git(cwd, ["config", "user.name", "TrailStep Test"]);
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
     await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", ".trailstep/.gitignore"]);
+    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
     await git(cwd, ["commit", "-m", "initial commit"]);
     const transcript = "User: I want a widget.\nAgent: Tell me more...\nUser: ...";
 
@@ -138,6 +182,9 @@ describe("grill-it-away", () => {
     };
 
     let createFeatureDocPrompt: string | undefined;
+    let implementationStrategyPrompt: string | undefined;
+    let writeRedTestsPrompt: string | undefined;
+    let reviewStoryImplementationPrompt: string | undefined;
 
     const result = await runWorkflow({
       workflow: grillItAway,
@@ -179,6 +226,15 @@ describe("grill-it-away", () => {
         return { exitCode: 0 };
       },
       workingAgentProcessRunner: async (request) => {
+        if (request.outputFile.includes("create-or-improve-implementation-strategy")) {
+          implementationStrategyPrompt = await readFile(request.promptFile, "utf8");
+        }
+        if (request.outputFile.includes("write-red-tests")) {
+          writeRedTestsPrompt = await readFile(request.promptFile, "utf8");
+        }
+        if (request.outputFile.includes("review-story-implementation")) {
+          reviewStoryImplementationPrompt = await readFile(request.promptFile, "utf8");
+        }
         const splitPhaseResult = await handleNonGreenStoryPhase(request);
         if (splitPhaseResult) {
           return splitPhaseResult;
@@ -255,6 +311,14 @@ describe("grill-it-away", () => {
       completedStories: ["Story 001: Build the widget exporter core"],
     });
 
+    expect(implementationStrategyPrompt).toContain("## Project architecture");
+    expect(implementationStrategyPrompt).toContain(
+      "### Critical product guarantees (architecture/charter.md)",
+    );
+    expect(implementationStrategyPrompt).toContain(
+      "### Named replaceable boundaries (architecture/charter.md)",
+    );
+
     const grillStartedIndex = result.events.findIndex(
       (event) => event.type === "step.started" && event.stepId === "grill",
     );
@@ -266,5 +330,19 @@ describe("grill-it-away", () => {
     expect(createFeatureDocStartedIndex).toBeGreaterThan(grillStartedIndex);
 
     expect(createFeatureDocPrompt).toContain(transcript);
+    expect(createFeatureDocPrompt).toContain("### Product purpose (architecture/charter.md)");
+    expect(createFeatureDocPrompt).toContain("### Important non-goals (architecture/charter.md)");
+    expect(createFeatureDocPrompt).not.toContain("### Critical product guarantees");
+
+    // Story-loop entrants re-read the persisted context instead of inheriting
+    // the planner's input, so the red-test prompt proves that path is threaded.
+    expect(writeRedTestsPrompt).toContain(
+      "### Determinism and durability expectations (architecture/charter.md)",
+    );
+    expect(writeRedTestsPrompt).not.toContain("### Critical product guarantees");
+    expect(reviewStoryImplementationPrompt).toContain(
+      "### Critical product guarantees (architecture/charter.md)",
+    );
+    expect(reviewStoryImplementationPrompt).not.toContain("### Determinism and durability");
   });
 });

@@ -10,6 +10,7 @@ import { readWaitArtifactPaths, readWaitId, replayToWaitingStep } from "../../re
 import { replayToRetryFailure } from "../../retry/retry.js";
 import {
   findAnsweredParallelBranches,
+  findPostJoinPendingWait,
   hasSupportedRootParallelTrackRetryMetadata,
   readWorkflowStartedInput,
 } from "./parallel-track.js";
@@ -27,12 +28,19 @@ export async function prepareContinue<TInput extends PlainObject, TOutput extend
   inputSchema: Schema<TInput> | undefined,
 ): Promise<RunInvocation> {
   const hasParallelTrack = await hasSupportedRootParallelTrackRetryMetadata(options.runDir);
-  if (!hasParallelTrack) {
+  // Resolve a post-join wait even when the track metadata is absent: the
+  // branch record (not the scheduler track shape) is what marks the wait as
+  // replayable through the single-continuation path.
+  const postJoinWait = await findPostJoinPendingWait(options.runDir, options.previousEvents);
+  if (!hasParallelTrack || postJoinWait !== undefined) {
     const replay = await replayWithoutClobberingStateOnFailure(options.runDir, () =>
       replayToWaitingStep({
         workflow: options.workflow,
         events: options.previousEvents,
         runDir: options.runDir,
+        ...(postJoinWait === undefined
+          ? {}
+          : { branchId: postJoinWait.branchId, waitEventId: postJoinWait.wait.id }),
       }),
     );
     if (replay.status === "failure") {

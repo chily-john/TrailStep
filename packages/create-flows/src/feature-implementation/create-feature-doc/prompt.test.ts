@@ -1,7 +1,31 @@
 import { readFile } from "node:fs/promises";
 
 import { describe, expect, it } from "vitest";
+import {
+  architectureRefsForStep,
+  type ResolvedArchitectureContext,
+  resolveArchitectureContext,
+} from "../../shared/architecture-context/architecture-context.js";
 import { createFeatureDocPrompt } from "./prompt.js";
+
+async function acceptedArchitectureContext(): Promise<ResolvedArchitectureContext> {
+  const charter = await readFile(
+    new URL(
+      "../../shared/architecture-context/fixtures/accepted/architecture/charter.md",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const resolved = resolveArchitectureContext({
+    refs: architectureRefsForStep("create-feature-doc"),
+    files: { "charter.md": charter },
+    stepId: "create-feature-doc",
+  });
+  if (!resolved.ok) {
+    throw new Error(resolved.failure.message);
+  }
+  return resolved.context;
+}
 
 const sectionContent = (document: string, heading: string): string => {
   const marker = `## ${heading}`;
@@ -36,8 +60,16 @@ describe("createFeatureDocPrompt", () => {
       new URL("./fixtures/broad-request-conversation.md", import.meta.url),
       "utf8",
     );
-    const prompt = createFeatureDocPrompt({ input: { conversation } });
+    const prompt = createFeatureDocPrompt({
+      input: { conversation, architectureContext: await acceptedArchitectureContext() },
+    });
 
+    expect(prompt).toContain("## Project architecture");
+    expect(prompt).toContain("### Product purpose (architecture/charter.md)");
+    expect(prompt).toContain("### Important non-goals (architecture/charter.md)");
+    expect(prompt).toContain(
+      "Treat the project purpose and non-goals in the architecture rulings above as binding",
+    );
     expect(prompt).toContain("existing weekly summary table as CSV");
     expect(prompt).toContain("AI insight summaries");
     expect(prompt).toContain("not as permission to finish a product vision");

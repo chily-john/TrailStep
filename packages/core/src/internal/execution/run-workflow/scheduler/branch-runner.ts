@@ -221,6 +221,7 @@ export async function runBranch(
       workingAgentProcessRunner: options.workingAgentProcessRunner,
       providerWorkingRunner: options.providerWorkingRunner,
       processRunner: options.processRunner,
+      interactiveAttached: options.interactiveAttached,
       ...(resumeWait === undefined ? {} : { resumeWait }),
     }),
   );

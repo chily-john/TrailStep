@@ -1,18 +1,22 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import type { Event } from "../../../../contracts/events/events.types.js";
 import { type Failure, TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
-import type { ContinuationResult, StepNode } from "../../../authoring/step/step.js";
+import type { ContinuationResult, ParallelNode, StepNode } from "../../../authoring/step/step.js";
 import {
   firstPromptPhase,
   getStepPhases,
   hasPromptPhase,
+  isParallelNode,
   isStepNode,
 } from "../../../authoring/step/step.js";
-import type { Workflow } from "../../../authoring/workflow/workflow.js";
+import { isWorkflowInvocationNode, type Workflow } from "../../../authoring/workflow/workflow.js";
 import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
 import { withStepContext } from "../../../run-store/run-context/run-context.js";
-import { resolveStepOutputSchema } from "../../continuation/continuation.js";
+import { branchIdBaseForNode, resolveStepOutputSchema } from "../../continuation/continuation.js";
 
 /**
  * Walks a workflow's `start(...)` continuation forward through its recorded
@@ -45,9 +49,74 @@ export async function replayCompletedSteps<
   let node: ContinuationResult =
     options.startNode ?? options.workflow.start(options.input as TInput);
   const completedAttempts = pairCompletedStepAttempts(options.events);
+  let pendingParallel: PendingParallelJoin | undefined;
 
   for (const attempt of completedAttempts) {
     const { completedEvent, stepIndex } = attempt;
+
+    // A completed parallel fan-out is part of the continuation history even
+    // though its branch steps are not on the linear post-join path. Consume
+    // each branch's recorded output, then replay the post continuation so the
+    // walk can continue from the joined step.
+    while (true) {
+      if (pendingParallel !== undefined) {
+        const branchId = parallelBranchIdForAttempt(pendingParallel.node, completedEvent);
+        if (branchId !== undefined) {
+          const recordedOutput = await readParallelBranchOutput(
+            options.runDir,
+            branchId,
+            completedEvent,
+          );
+          if (!recordedOutput) {
+            return {
+              status: "failure",
+              failure: replayFailure(
+                "resume_missing_step_output",
+                `Completed parallel branch ${branchId} has no recorded output to resume from.`,
+              ),
+            };
+          }
+          pendingParallel.branches[branchId] = recordedOutput;
+          break;
+        }
+
+        node = await joinParallel(pendingParallel);
+        pendingParallel = undefined;
+        continue;
+      }
+
+      if (!isParallelNode(node)) {
+        break;
+      }
+
+      const branchId = parallelBranchIdForAttempt(node, completedEvent);
+      if (branchId === undefined) {
+        node = await joinParallel({ node, branches: {} });
+        continue;
+      }
+
+      const recordedOutput = await readParallelBranchOutput(
+        options.runDir,
+        branchId,
+        completedEvent,
+      );
+      if (!recordedOutput) {
+        return {
+          status: "failure",
+          failure: replayFailure(
+            "resume_missing_step_output",
+            `Completed parallel branch ${branchId} has no recorded output to resume from.`,
+          ),
+        };
+      }
+      pendingParallel = { node, branches: { [branchId]: recordedOutput } };
+      break;
+    }
+
+    if (pendingParallel !== undefined) {
+      continue;
+    }
+
     if (!isStepNode(node)) {
       return {
         status: "failure",
@@ -141,6 +210,10 @@ export async function replayCompletedSteps<
         { replay: { kind: "completed-step" } },
       );
     }
+  }
+
+  if (pendingParallel !== undefined) {
+    node = await joinParallel(pendingParallel);
   }
 
   if (!isStepNode(node) || node.config.id !== options.targetStepId) {
@@ -270,6 +343,83 @@ async function replayStepPhases(
   }
 
   return nextNode;
+}
+
+interface PendingParallelJoin {
+  readonly node: ParallelNode;
+  readonly branches: Record<string, PlainObject>;
+}
+
+/**
+ * The branch id a completed event belongs to, derived from the parallel
+ * node's children and the event's scheduler branch metadata. Returns undefined
+ * when the completed step is the post-join continuation, not a branch.
+ */
+function parallelBranchIdForAttempt(node: ParallelNode, completedEvent: Event): string | undefined {
+  const recordedBranchId =
+    typeof completedEvent.payload.branchId === "string"
+      ? completedEvent.payload.branchId
+      : typeof completedEvent.payload.requestedBranchId === "string"
+        ? completedEvent.payload.requestedBranchId
+        : undefined;
+  if (recordedBranchId === undefined) {
+    return undefined;
+  }
+
+  const derivedCounts = new Map<string, number>();
+  for (const child of node.nodes) {
+    if (!isStepNode(child) && !isWorkflowInvocationNode(child)) {
+      continue;
+    }
+    const explicitBranchId =
+      typeof child === "object" && child !== null && "options" in child
+        ? (child as { readonly options?: { readonly branchId?: string } }).options?.branchId
+        : undefined;
+    let branchId: string;
+    if (explicitBranchId !== undefined) {
+      branchId = explicitBranchId;
+    } else {
+      const base = branchIdBaseForNode(child);
+      const count = (derivedCounts.get(base) ?? 0) + 1;
+      derivedCounts.set(base, count);
+      branchId = `${base}-${count}`;
+    }
+    if (branchId === recordedBranchId) {
+      return branchId;
+    }
+  }
+
+  return undefined;
+}
+
+async function readParallelBranchOutput(
+  runDir: string,
+  branchId: string,
+  completedEvent: Event,
+): Promise<PlainObject | undefined> {
+  const fromEvent = readPlainPayload(completedEvent, "output");
+  if (fromEvent !== undefined) {
+    return fromEvent;
+  }
+
+  try {
+    const branch = JSON.parse(
+      await readFile(join(runDir, "branches", `${branchId}.json`), "utf8"),
+    ) as { readonly output?: unknown };
+    return typeof branch.output === "object" && branch.output !== null
+      ? (branch.output as PlainObject)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function joinParallel(join: PendingParallelJoin): Promise<ContinuationResult> {
+  if (join.node.postContinuation === undefined) {
+    return join.node;
+  }
+
+  return await join.node.postContinuation({ status: "completed", branches: join.branches });
 }
 
 interface CompletedStepAttempt {

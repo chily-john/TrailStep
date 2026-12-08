@@ -1,0 +1,42 @@
+{
+  "passed": false,
+  "summary": "Read-only review against w6/core-migration (03295fb). The load-bearing evidence holds: the 462-name single-subpath core surface (500-line in…[truncated: 1339 chars removed]",
+  "requiredImprovements": [
+    {
+      "severity": "blocking",
+      "category": "contract",
+      "location": "charter.determinismAndDurability[1] (\"track.json is scheduler/recovery metadata ... so neither is a continuation input\") and ARCH-Q-002",
+      "finding": "The claim is false as written and understates the durable contract. Parallel retry/resume planning reads track.json: hasSupportedRootParalle…[truncated: 623 chars removed]",
+      "requiredChange": "Either include track.json (and the branches/<branchId>.json records it points at) in the continuation/compatibility read set with a migratio…[truncated: 206 chars removed]"
+    },
+    {
+      "severity": "blocking",
+      "category": "contract",
+      "location": "charter.guarantees[3] (\"Deterministic orchestration ... event order and persisted JSON are stable\") and charter.determinismAndDurability[0]",
+      "finding": "The guarantee asserts run-to-run stability of event order and persisted JSON for the same workflow, inputs and recorded answers, but that is…[truncated: 665 chars removed]",
+      "requiredChange": "Rewrite the guarantee as schema/identity stability plus append-only trails that are never reordered (timestamps record when, they are not re…[truncated: 165 chars removed]"
+    },
+    {
+      "severity": "advisory",
+      "category": "unsupported-evidence",
+      "location": "decisions[ARCH-001].implementationConsequences[2] and charter.boundaries[0].dependencyImplications",
+      "finding": "The text says four test files import runWorkflow from core; six do: packages/authoring/src/builders.test.ts, packages/authoring/src/prompts.…[truncated: 370 chars removed]",
+      "requiredChange": "Correct the count to six or list the exact files, keeping the point that tests are unpublished and are not a published consumer."
+    },
+    {
+      "severity": "advisory",
+      "category": "contract",
+      "location": "decisions[ARCH-006].decision, Change locality sentence",
+      "finding": "The manifest's unit is RankGroup (factory/arch/src/arch/manifest.ts:148), and ranks 1-3 group internal owners such as packages/core/src/inte…[truncated: 476 chars removed]",
+      "requiredChange": "Scope the clause explicitly (for example 'without adding new rank groups' or 'a new owner group is allowed when it is created by splitting a…[truncated: 91 chars removed]"
+    },
+    {
+      "severity": "advisory",
+      "category": "missing-decision",
+      "location": "decisions[ARCH-006].decision, gate verdict sentence",
+      "finding": "'The three review-only rules are carried by a manual review step' names no step, owner, trigger or recorded verdict. M-2/M-7/S-3 have no imp…[truncated: 149 chars removed]",
+      "requiredChange": "Name the manual review step (where it runs, who owns it, what artifact records the verdict), or state plainly that the three review-only rules are unenforced and outside the gate verdict."
+    }
+  ],
+  "verification": []
+}

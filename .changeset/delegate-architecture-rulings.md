@@ -1,0 +1,5 @@
+---
+"@trailstep/sub-agents": minor
+---
+
+Delegate workflows, including `delegateParallel`, accept an optional `architecture` input: pre-rendered markdown for the target project's architecture rulings, supplied by the caller. The text must include its own heading; delegate prompts carry it verbatim as their own section on every turn and do not add a wrapper heading, so the same rulings frame later turns after a continuation or parent answer. `delegateParallel` applies it as a shared default with an optional per-task override. These rulings are normative for the delegate's work, and the caller resolves them from the target project (for example its `architecture/` directory). Sub-agents does not resolve, paraphrase, truncate, or add rulings; omitting the field leaves existing callers and prompts unchanged. Consumers holding pre-generated per-workflow MCP tool JSONs must regenerate them with `trailstep add` or `trailstep update`: those schemas set `additionalProperties: false`, so they reject `architecture` until regenerated.

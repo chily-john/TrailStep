@@ -70,6 +70,8 @@ export const LEAN_DELEGATE_EXECUTION: AgentExecutionConfig = {
 const TASK_SENTENCE =
   "`task` is required and must be the bounded delegated work the delegate should attempt";
 const CONTEXT_SENTENCE = "`context` is optional background context the delegate should consider.";
+const ARCHITECTURE_SENTENCE =
+  "`architecture` is optional, caller-resolved, pre-rendered markdown for the target project's architecture rulings, which are normative for the delegate's work; the text must include its own heading because it is rendered verbatim without adding one";
 const MODE_SENTENCE =
   "`mode` selects the delegate behavior (explore = read-only investigation, implement = edits files, review = review, general = judgement)";
 const MAX_TURNS_SENTENCE = "`maxTurns` bounds the number of turns";
@@ -88,7 +90,7 @@ const QUESTION_SENTENCE =
  * generated per-workflow MCP tool JSON publishes as the tool description.
  */
 function delegateWorkflowDescription(action: string, modeSentence: string): string {
-  return `${action} ${TASK_SENTENCE}; ${CONTEXT_SENTENCE} ${modeSentence}; ${MAX_TURNS_SENTENCE}; ${SUMMARIZE_SENTENCE} and ${WORKTREE_SENTENCE}. ${QUESTION_SENTENCE}`;
+  return `${action} ${TASK_SENTENCE}; ${CONTEXT_SENTENCE} ${ARCHITECTURE_SENTENCE}; ${modeSentence}; ${MAX_TURNS_SENTENCE}; ${SUMMARIZE_SENTENCE} and ${WORKTREE_SENTENCE}. ${QUESTION_SENTENCE}`;
 }
 
 export function defineDelegateWorkflow(config: DelegateWorkflowConfig) {

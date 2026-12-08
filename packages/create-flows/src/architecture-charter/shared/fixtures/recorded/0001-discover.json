@@ -1,0 +1,337 @@
+{
+  "terminalRoute": "completed",
+  "transcript": "[run] workflow=project/architecture-charter-dev step=1 (discover) mode=brownfield project=TrailStep\n[run] target repo: <home>/Trail…[truncated: 14181 chars removed]",
+  "observations": [
+    {
+      "claim": "Observed: @trailstep/core's entire public promise is one flat namespace — a single \".\" subpath exporting 462 unique names in 17 export block…[truncated: 165 chars removed]",
+      "evidence": [
+        {
+          "path": "packages/core/src/index.ts",
+          "locator": "lines 1-6 (header: 'table of contents', names are the promise); 17 `export {} / export type {}` blocks, 462 unique entries; zero `export *`",
+          "note": "Counted mechanically: 17 blocks, 462 entries, 462 unique names."
+        },
+        {
+          "path": "packages/core/package.json",
+          "locator": "exports map",
+          "note": "Only \".\" is exported (types + import); no internal subpath is publicly reachable. Dependencies are ajv and semver only."
+        },
+        {
+          "path": "packages/core/src/api",
+          "locator": "directory listing",
+          "note": "authoring.ts, contracts.ts, deprecations.ts, evidence.ts, execution.ts, json.ts, providers.ts, runs.ts — the eight seams named by the index blocks; ambient-env.ts sits alongside."
+        }
+      ],
+      "consequence": "Internal folders can be moved without breaking consumers, so a boundary decision must be expressed as a name in this list plus an api/ seam.…[truncated: 96 chars removed]"
+    },
+    {
+      "claim": "Observed: the architecture gate declares 19 rule entries but only 14 are checker-enforced — G3 is a graph metric, G6 is Biome-owned, and S-3…[truncated: 118 chars removed]",
+      "evidence": [
+        {
+          "path": "factory/arch/src/arch/rules/run-rules.ts",
+          "locator": "lines 21-34 (StrictRuleId union), 39-58 (STRICT_RULE_IMPLEMENTATIONS), 60-62 (METRIC_RULE_IDS ['G3'], BIOME_OWNED_RULE_IDS ['G6'], REVIEW_RULE_IDS ['M-2','M-7','S-3'])",
+          "note": "Comment above REVIEW_RULE_IDS: 'Judgment rules stay review-only until their false-positive rate is measured.'"
+        },
+        {
+          "path": ".trailstep/arch/architecture-scorecard.json",
+          "locator": "rules (19 keys, each with violations: 0)",
+          "note": "The scorecard is keyed by declared rule, not by enforced rule, so it reports 0 for rules the checker never runs."
+        }
+      ],
+      "consequence": "A charter that cites '19 rules, 0 violations' as gate evidence overstates enforcement. Guarantees must map onto the 14 strict rules, and the…[truncated: 84 chars removed]"
+    },
+    {
+      "claim": "Observed: the enforced gate is currently clean — 361 files, 1,366 edges, 0 resolution errors, 0 violations on every strict rule — and CI run…[truncated: 112 chars removed]",
+      "evidence": [
+        {
+          "path": ".trailstep/arch/architecture-scorecard.json",
+          "locator": "files / edges / resolutionErrors / metrics",
+          "note": "361 files (264 production, 97 tests); 1,366 edges (1,124 production = 633 value + 491 type; 242 test); SCC count 0; NCA candidates 11 with 0 violations."
+        },
+        {
+          "path": ".github/workflows/ci.yml",
+          "locator": "lines 89-132",
+          "note": "`arch:check --changed --base` for PRs with SARIF, blocking `arch:check --check --sarif` for the full tree, and explicit errors when the gate writes no SARIF ('the gate produced no verdict')."
+        }
+      ],
+      "consequence": "Dependency direction is a satisfied precondition the charter can build on, not a backlog item. Weakening a strict rule requires an explicit …[truncated: 80 chars removed]"
+    },
+    {
+      "claim": "Observed: the binding structural constraint is folder width rather than cycles or reach-ins — SCCs 0, NCA candidates 11 with 0 violations, 1…[truncated: 145 chars removed]",
+      "evidence": [
+        {
+          "path": ".trailstep/arch/architecture-scorecard.json",
+          "locator": "metrics.scc, metrics.nca, metrics.folderWidth",
+          "note": "folderWidth gate 12, target 8, overGate empty, 16 over-target entries; widest are internal/execution and internal/run-store at 12, run-store/lifecycle at 12, several at 11 and 10."
+        },
+        {
+          "path": "packages/core/src/internal",
+          "locator": "directory listing",
+          "note": "authoring, evidence, execution, providers, run-store — 5 children and no room for a 6th without growing the parent."
+        }
+      ],
+      "consequence": "New core capability cannot land as another sibling in execution or run-store without breaching the gate. Routing must be 'new owner under in…[truncated: 224 chars removed]"
+    },
+    {
+      "claim": "Observed: the durable run artifact set is fixed and small — events.jsonl, track.json, run.lock, branches/, steps/<NNNN-stepId>/ — and the ev…[truncated: 140 chars removed]",
+      "evidence": [
+        {
+          "path": "packages/core/src/contracts/events/events.types.ts",
+          "locator": "line 53 (schemaVersion: \"v0\"); lines 16-52 (33-member type union); lines 1-10 (leaf module, imports only the shape contract)",
+          "note": "Union covers workflow.*, step.*, wait.*, subPrompt.*, interactive.* and agent.*."
+        },
+        {
+          "path": ".trailstep/runs/architecture-charter-20261130-194731-7393efce",
+          "locator": "directory listing plus events.jsonl",
+          "note": "Live example: events.jsonl, track.json, run.lock, branches/root.json, steps/<NNNN-stepId>/; the trail contains workflow.started, step.starte…[truncated: 96 chars removed]"
+        }
+      ],
+      "consequence": "These files are the de facto observability contract for the CLI, the MCP watch/answer tools and the dashboard. The charter must say which ar…[truncated: 142 chars removed]"
+    },
+    {
+      "claim": "Observed: recovery is an advisory single-driver lock keyed on pid liveness that deliberately prefers a false \"alive\" over a false \"dead\"; \"u…[truncated: 141 chars removed]",
+      "evidence": [
+        {
+          "path": "packages/core/src/internal/run-store/run-lock/run-lock.ts",
+          "locator": "lines 8-19 (header: advisory lock, released on exit, protects against concurrent execution not lifetime, pid liveness so a SIGKILL cannot br…[truncated: 102 chars removed]",
+          "note": "Header also records the false-alive-over-false-dead preference and that startedAt is kept so an operator can tell a recycled pid apart."
+        }
+      ],
+      "consequence": "A crash leaves the run recoverable by `trailstep continue`, never automatically reclaimed. A charter that promised prompt automatic recovery…[truncated: 102 chars removed]"
+    },
+    {
+      "claim": "Observed: durability is bounded by opt-in retention, and a storage mutation is eligible only when a current-cycle terminal event, a readable…[truncated: 118 chars removed]",
+      "evidence": [
+        {
+          "path": "packages/core/src/internal/run-store/lifecycle/policy.ts",
+          "locator": "lines 10-20 (enabled, archiveAfterDays, deleteAfterDays, per-workflow overrides)",
+          "note": "Policy is resolved as enabled plus global and per-workflow windows."
+        },
+        {
+          "path": "packages/core/src/internal/run-store/lifecycle/eligibility.ts",
+          "locator": "lines 26-34 (64 MB events budget, 256 KB track budget; 'prefers a missed cleanup over a destructive action under unread evidence'), lines 55…[truncated: 202 chars removed]"
+        }
+      ],
+      "consequence": "'Runs persist in .trailstep/runs/' is the default state rather than an unconditional guarantee, and eligibility is not decided from track st…[truncated: 157 chars removed]"
+    },
+    {
+      "claim": "Observed: the user-repo configuration shape is a versioned external contract that refuses to guess unknown versions, while machine-local sta…[truncated: 62 chars removed]",
+      "evidence": [
+        {
+          "path": "packages/core/src/contracts/agents/trailstep-config.types.ts",
+          "locator": "lines 56-58",
+          "note": "`/** Wire/config contract version. Unknown versions must not be guessed. */ readonly schemaVersion: 1;` — shared by the runtime, the config parser and the provider band."
+        },
+        {
+          "path": ".trailstep/config.json",
+          "locator": "whole file",
+          "note": "Untracked per-machine file registering two skill directories by absolute path under ~/.agents/skills."
+        },
+        {
+          "path": ".trailstep/.gitignore",
+          "locator": "line 1",
+          "note": "'*' ignores everything except .gitignore and config.json — so the architecture scorecard, run data and config-local.json are machine-local, not policy."
+        }
+      ],
+      "consequence": "Adding or renaming a config key is externally visible with an upgrade expectation, and a fresh clone carries none of .trailstep — so no guar…[truncated: 94 chars removed]"
+    },
+    {
+      "claim": "Observed: cross-package dependency direction is shallow and acyclic, with core as a dependency leaf and the provider seam as the only adapte…[truncated: 94 chars removed]",
+      "evidence": [
+        {
+          "path": "packages/core/package.json",
+          "locator": "dependencies",
+          "note": "ajv and semver only; zero @trailstep dependencies."
+        },
+        {
+          "path": "packages/cli/package.json",
+          "locator": "dependencies",
+          "note": "@trailstep/core and @trailstep/mcp; ships the `trailstep` bin."
+        },
+        {
+          "path": "packages/mcp/package.json",
+          "locator": "dependencies",
+          "note": "@trailstep/core only, so cli -> mcp stays one-way."
+        },
+        {
+          "path": "packages/create-flows/package.json",
+          "locator": "dependencies",
+          "note": "@trailstep/authoring (and sub-agents likewise); neither depends on core directly."
+        },
+        {
+          "path": "packages/provider-claude/package.json",
+          "locator": "dependencies",
+          "note": "No @trailstep dependency; provider-codex and provider-gemini match, while provider-pi depends on core."
+        },
+        {
+          "path": "packages/dashboard/package.json",
+          "locator": "private flag and dependencies",
+          "note": "Private, depends on core, no exports map; trailtest is private too."
+        }
+      ],
+      "consequence": "Provider authorship is the natural candidate for a narrower, separately versioned commitment, and provider-pi's core dependency is an incons…[truncated: 185 chars removed]"
+    },
+    {
+      "claim": "Observed: the agent-facing surface is five hand-registered MCP tools plus per-workflow generated tools, and the CLI depends on the MCP package that serves them.",
+      "evidence": [
+        {
+          "path": "packages/mcp/src/server.ts",
+          "locator": "lines 65, 86, 124, 157, 226",
+          "note": "trst_run_workflow, trst_watch, trst_answer, trst_resume, trst_list."
+        },
+        {
+          "path": ".trailstep/mcp",
+          "locator": "directory listing",
+          "note": "Generated per-workflow tool JSONs (for example trst_architecture-charter.json, trst_grill-it-away.json) plus per-client (.cursor) payloads."
+        }
+      ],
+      "consequence": "Tool names and input shapes are what installed skills and outside agents actually bind to, so changing them is a breaking change to the agen…[truncated: 70 chars removed]"
+    },
+    {
+      "claim": "Observed: canonical documentation durability is partly broken — eight canonical docs are absent from the OpenViking store, the pointer file'…[truncated: 108 chars removed]",
+      "evidence": [
+        {
+          "path": "docs/README.md",
+          "locator": "working-tree diff, 'Canonical OpenViking doc URIs' -> 'What is actually in the store today' plus 'Docs that are not in the store'",
+          "note": "Lists architecture.md, authoring-workflows.md, cli-reference.md, delegate-reliability-writeup.md, generated-skills.md, getting-started.md, s…[truncated: 95 chars removed]"
+        },
+        {
+          "path": "scripts/refresh-openviking-index.sh",
+          "locator": "lines 18-21",
+          "note": "Restore reads `git show HEAD:docs/<file>` — HEAD no longer contains those files, so the documented recovery path is inert."
+        },
+        {
+          "path": "viking://resources/trailstep/docs",
+          "locator": "store tree",
+          "note": "Holds architecture/, backlog/, factory-maintenance/, openviking-setup.md and README.md; none of the eight."
+        }
+      ],
+      "consequence": "The charter cannot cite the absent docs as approved product statements, and phase 2's premise ('agents can see the rules') is unmet until th…[truncated: 90 chars removed]"
+    },
+    {
+      "claim": "Observed: maintenance cost is concentrated in four test files that hold about 19% of all test lines (13,888 of 72,710).",
+      "evidence": [
+        {
+          "path": "packages/create-flows/src/take-it-away/workflow.test.ts",
+          "locator": "line count",
+          "note": "4,792 lines."
+        },
+        {
+          "path": "packages/cli/src/internals/commands/add/add-command.test.ts",
+          "locator": "line count",
+          "note": "3,608 lines."
+        },
+        {
+          "path": "packages/core/src/internal/execution/run-workflow/run-workflow-parallel-tracks.test.ts",
+          "locator": "line count",
+          "note": "3,527 lines."
+        },
+        {
+          "path": "packages/cli/src/internals/commands/update/update-command.test.ts",
+          "locator": "line count",
+          "note": "1,961 lines; totals measured with `wc -l` over packages/**/*.test.ts."
+        }
+      ],
+      "consequence": "Any charter promise about cheap, local change has to say something about these specific files; splitting them by fixture extraction is the c…[truncated: 85 chars removed]"
+    },
+    {
+      "claim": "Observed: the phase-1 charter machinery lives outside the tree it charts — the inspected branch has no architecture-charter workflow, and th…[truncated: 98 chars removed]",
+      "evidence": [
+        {
+          "path": "packages/create-flows/src",
+          "locator": "directory listing on w6/core-migration",
+          "note": "feature-implementation, grill-it-away, take-it-away, shared — no architecture-charter package."
+        },
+        {
+          "path": ".trailstep/config-local.json",
+          "locator": "whole file",
+          "note": "Registers project/architecture-charter-dev as an absolute path into .trailstep/worktrees/architecture-charter/packages/create-flows#architectureCharter."
+        },
+        {
+          "path": ".trailstep/worktrees/architecture-charter/packages/create-flows/src/architecture-charter/workflow.ts",
+          "locator": "lines 84-105",
+          "note": "defineWorkflow id 'architecture-charter' with initial discovery start; worktree branch feat/architecture-charter is at d5b56c6, 13 commits past w6/core-migration's 03295fb."
+        },
+        {
+          "path": ".trailstep/.gitignore",
+          "locator": "line 1",
+          "note": "'*' — so the config-local registration and the worktree are not part of the repository."
+        }
+      ],
+      "consequence": "A fresh clone cannot reproduce this run, and the charter describes a tree that does not contain its own producer. Either the workflow lands …[truncated: 154 chars removed]"
+    },
+    {
+      "claim": "Observed: both discovery steps are declared interactive, and a detached rerun was cancelled when the follow-up discovery needed a terminal —…[truncated: 116 chars removed]",
+      "evidence": [
+        {
+          "path": ".trailstep/worktrees/architecture-charter/packages/create-flows/src/architecture-charter/discover/step.ts",
+          "locator": "lines 69-74",
+          "note": "`.prompt(discoveryPrompt, { agent: 'architect', mode: 'interactive', output: discoveryResult })` for both the discover and discover-follow-up step factories."
+        },
+        {
+          "path": ".trailstep/runs/architecture-charter-20261130-194731-7393efce/events.jsonl",
+          "locator": "final workflow.cancelled record",
+          "note": "payload.reason: 'interactive discover-follow-up needs an attached terminal session'; source: cli."
+        }
+      ],
+      "consequence": "Unanswered blocking questions cannot be routed past; the run parks or cancels. A test of the rerun path that is not attached to a terminal s…[truncated: 100 chars removed]"
+    }
+  ],
+  "openQuestions": [
+    {
+      "id": "ARCH-Q-001",
+      "kind": "question",
+      "text": "Who is the compatibility promise written for, and which surfaces are promises rather than conveniences? The repository supports four differe…[truncated: 329 chars removed]",
+      "consequence": "This decides whether the 462-name core namespace, the trst_* tool shapes, the authoring API and the provider seam are contracts. Without it …[truncated: 68 chars removed]",
+      "blocksAcceptance": true,
+      "relatedDecisionIds": []
+    },
+    {
+      "id": "ARCH-Q-002",
+      "kind": "question",
+      "text": "What must remain true for a run that already exists on disk, today and after an upgrade — and which of events.jsonl, track.json, run.lock, s…[truncated: 189 chars removed]",
+      "consequence": "These files are already what the CLI, trst_watch/trst_answer and the dashboard read, and the event contract pins v0 with 33 types. Without a…[truncated: 102 chars removed]",
+      "blocksAcceptance": true,
+      "relatedDecisionIds": []
+    },
+    {
+      "id": "ARCH-Q-003",
+      "kind": "question",
+      "text": "Who may archive or delete run data, and what is the intended default? Retention currently activates only when policy.enabled is true, pinnin…[truncated: 142 chars removed]",
+      "consequence": "Observed behaviour and the stated durability claim disagree, and deletion authority also decides what the phase-7 factory may audit. The cha…[truncated: 66 chars removed]",
+      "blocksAcceptance": true,
+      "relatedDecisionIds": []
+    },
+    {
+      "id": "ARCH-Q-004",
+      "kind": "question",
+      "text": "Recovery aggressiveness: is the lock's preference for a false 'alive' over a false 'dead' a permanent position, so a crashed run is recovere…[truncated: 132 chars removed]",
+      "consequence": "A promise of automatic recovery contradicts current behaviour and would need a concurrency test story; promising manual recovery makes the operator step part of the contract.",
+      "blocksAcceptance": true,
+      "relatedDecisionIds": []
+    },
+    {
+      "id": "ARCH-Q-005",
+      "kind": "question",
+      "text": "Breaking-change policy for the surfaces an outside consumer binds to — the @trailstep/core namespace, the trst_* MCP tool names and input sh…[truncated: 166 chars removed]",
+      "consequence": "Without an answer the charter cannot decide whether a renamed export or tool needs a deprecation path, and every 'stable surface' decision is unfalsifiable.",
+      "blocksAcceptance": true,
+      "relatedDecisionIds": []
+    },
+    {
+      "id": "ARCH-Q-006",
+      "kind": "assumption",
+      "text": "Assumption pending confirmation: the eight canonical docs missing from the store, and the uncommitted docs/README.md rewrite that records th…[truncated: 190 chars removed]",
+      "consequence": "If ratified, the charter stays silent on documentation content while still stating the 'agents can see the rules' premise as unmet; if not, …[truncated: 65 chars removed]",
+      "blocksAcceptance": false,
+      "relatedDecisionIds": []
+    },
+    {
+      "id": "ARCH-Q-007",
+      "kind": "assumption",
+      "text": "Assumption pending confirmation: the charter's subject is the product as it exists on w6/core-migration (03295fb), and the in-flight feat/ar…[truncated: 159 chars removed]",
+      "consequence": "If ratified, the charter describes a tree that does not contain its producer and says so once; if not, the charter must cover the tooling branch and its machine-local wiring as part of the product.",
+      "blocksAcceptance": false,
+      "relatedDecisionIds": []
+    }
+  ]
+}

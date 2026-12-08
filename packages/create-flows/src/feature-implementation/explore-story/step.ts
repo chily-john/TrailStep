@@ -1,7 +1,9 @@
-import { state, step } from "@trailstep/authoring";
+import { fail, state, step } from "@trailstep/authoring";
+import { architectureRefsForStep } from "../../shared/architecture-context/architecture-context.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
+  requireArchitectureContext,
   STORY_STATE_KEYS,
 } from "../shared/story/story-state.js";
 import { writeRedTestsStep } from "../write-red-tests/step.js";
@@ -38,6 +40,15 @@ export const exploreStoryStep = step({ id: "explore-story" })
     }
 
     await state.set(STORY_STATE_KEYS.latestExplorationBrief, promptOutput);
+    // The red-test prompt declares a different ruling than exploration, so read
+    // and verify the persisted context instead of forwarding what we rendered.
+    const architecture = await requireArchitectureContext(
+      "explore-story",
+      architectureRefsForStep("write-red-tests"),
+    );
+    if (!architecture.ok) {
+      return fail(architecture.failure);
+    }
     await state.set(STORY_STATE_KEYS.activePhase, "write-red-tests");
     const attempt = await incrementStoryPhaseAttempt("write-red-tests");
     return writeRedTestsStep({
@@ -45,5 +56,6 @@ export const exploreStoryStep = step({ id: "explore-story" })
       explorationBrief: promptOutput,
       attempt,
       implementationContext: await loadStoryPhaseContext("write-red-tests"),
+      architectureContext: architecture.context,
     });
   });

@@ -33,8 +33,13 @@ import {
   shiftRunnableQueuedBranch,
 } from "./worker-pool.js";
 
+export { createResumedBranchEventDecorator } from "./events.js";
 export type { RunWorkflowTrackRetryOptions } from "./scheduler.types.js";
-export { createInitialTrackState, type InitialTrackStateOptions } from "./track-state.js";
+export {
+  createInitialTrackState,
+  type InitialTrackStateOptions,
+  persistBranchWait,
+} from "./track-state.js";
 export type { RunRootContinuationArraySchedulerOptions };
 
 export async function runRootContinuationArrayScheduler(

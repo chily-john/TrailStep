@@ -64,6 +64,23 @@ export async function readCompletedInteractiveOutput(options: {
     });
   }
 
+  if (protocol.requiresHumanTurn === true && protocol.attached === false) {
+    throw new TrailStepFailureError({
+      code: "interactive_human_turn_unavailable",
+      message: `Interactive agent step ${options.stepId} requires a human turn, but the session has no attached TTY.`,
+      details: { stepId: options.stepId, attached: false },
+    });
+  }
+
+  const humanTurns = readHumanTurns(protocol.humanTurns);
+  if (protocol.requiresHumanTurn === true && humanTurns < 1) {
+    throw new TrailStepFailureError({
+      code: "interactive_human_turn_required",
+      message: `Interactive agent step ${options.stepId} requires at least one human turn, but the session recorded ${humanTurns}. Ask the user, wait for their reply, and retry with trailstep continue --human-turns <actual count>.`,
+      details: { stepId: options.stepId, humanTurns },
+    });
+  }
+
   const outputFile = requireProtocolString(protocol.outputFile, "outputFile", options.stepId);
   const output = await readPlainJsonFile(outputFile, {
     readCode: "interactive_output_missing",
@@ -133,6 +150,14 @@ function requireProtocolString(value: unknown, field: string, stepId: string): s
     code: "interactive_session_invalid",
     message: `Interactive agent step ${stepId} interactive.json is missing ${field}.`,
   });
+}
+
+/**
+ * Human turns are agent-reported, so a malformed count is treated as zero for
+ * the required-turn guard. Older protocols simply omit the field.
+ */
+function readHumanTurns(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
 function formatDiagnostics(

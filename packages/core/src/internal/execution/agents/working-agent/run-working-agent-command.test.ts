@@ -1617,6 +1617,79 @@ describe("runWorkingAgentCommand transient spawn retry", () => {
     expect(requests).toHaveLength(3);
   });
 
+  it("retries the same target after a provider 429 instead of burning the chain", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-rate-limited-"));
+    const requests: WorkingAgentProcessRequest[] = [];
+    const rateLimitedEnvelope = JSON.stringify({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [],
+        stopReason: "error",
+        errorMessage: '429: {"type":"rate_limit_error","message":"Rate limit exceeded."}',
+      },
+    });
+
+    const result = await runWorkflow({
+      workflow: retryWorkflow(),
+      input: { task: "rate limited" },
+      runName: "working-agent-rate-limited-run",
+      cwd,
+      trailstepConfig: parseTrailStepConfig({
+        version: 1,
+        providers: {
+          worker: {
+            source: { type: "local-manifest", path: "./worker.trailstep-provider.json" },
+            manifest: {
+              schemaVersion: 1,
+              id: "worker",
+              displayName: "Worker",
+              working: {
+                supported: true,
+                command: "worker-agent",
+                prompt: { kind: "prompt-file" },
+                output: { style: "stdout-json-envelope" },
+              },
+              interactive: { supported: false },
+              model: { supported: false },
+              thinking: { supported: false },
+            },
+          },
+        },
+        agents: { medium: [{ provider: "worker" }] },
+        settings: { spawnRetry: { maxAttempts: 3, baseDelayMs: 0, factor: 1, maxDelayMs: 0 } },
+      }),
+      workingAgentProcessRunner: async (request) => {
+        requests.push(request);
+        if (requests.length === 1) {
+          return { exitCode: 0, stdout: rateLimitedEnvelope };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ result: JSON.stringify({ answer: "recovered" }) }),
+        };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    // Same target, one backoff retry: no fallback target was consumed.
+    expect(requests).toHaveLength(2);
+
+    const failed = result.events.find((event) => event.type === "agent.attemptFailed");
+    expect(failed?.payload).toMatchObject({
+      phase: "work",
+      failureCode: "agent_provider_failed",
+      transient: true,
+      rateLimited: true,
+      decision: "retry",
+    });
+    expect(String(failed?.payload.message)).toContain("rate limited by the provider");
+    expect(String(failed?.payload.message)).not.toContain("output validation");
+  });
+
   it("records failed spawn attempts incrementally in attempts.json", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-attempts-"));
 

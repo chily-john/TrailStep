@@ -150,6 +150,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
         const details = error instanceof TrailStepFailureError ? error.failure.details : undefined;
         const exitCode = exitCodeFromDetails(details);
         const stderrTail = stderrTailFromDetails(details);
+        const rateLimited = isRateLimitedDetails(details);
         const delayMs = canRetry ? spawnRetryDelayMs(spawnRetry, spawnTry) : undefined;
         const decision = canRetry ? "retry" : "nextTarget";
         // Correlation is read by error identity from this attempt’s scope,
@@ -172,6 +173,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
           failureCode: failureSummary.code,
           message: failureSummary.message,
           transient,
+          ...(rateLimited ? { rateLimited: true } : {}),
           decision,
           ...(delayMs === undefined ? {} : { delayMs }),
           ...(stderrTail === undefined ? {} : { stderrTail }),
@@ -190,6 +192,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
               ...(exitCode >= 0 ? { exitCode } : {}),
               failureCode: failureSummary.code,
               transient,
+              ...(rateLimited ? { rateLimited: true } : {}),
               decision,
               ...(delayMs === undefined ? {} : { delayMs }),
               ...(stderrTail === undefined ? {} : { stderrTail }),
@@ -218,15 +221,29 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
     }
   }
 
+  const lastFailure = failures[failures.length - 1];
   throw new TrailStepFailureError({
     code: "agent_target_exhausted",
-    message: `Working agent step ${options.step.id} for role ${options.roleName} exhausted ${failures.length} target(s).`,
+    message:
+      `Working agent step ${options.step.id} for role ${options.roleName} exhausted ${failures.length} target(s)` +
+      (lastFailure === undefined
+        ? "."
+        : `; last failure: ${lastFailure.code} — ${lastFailure.message}`),
     details: {
       stepId: options.step.id,
       roleName: options.roleName,
       attempts: failures,
     },
   });
+}
+
+/** Whether the provider answered with a temporary rate limit (HTTP 429). */
+function isRateLimitedDetails(details: unknown): boolean {
+  return (
+    typeof details === "object" &&
+    details !== null &&
+    (details as { readonly rateLimited?: unknown }).rateLimited === true
+  );
 }
 
 function detailString(details: unknown, field: string): string | undefined {

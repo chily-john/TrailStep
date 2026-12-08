@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { runWorkflow } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
+import { delegateParallelInputShape } from "./schema.js";
 import { delegateParallel, normalizeDelegateParallelTasks } from "./workflow.js";
 
 const execFileAsync = promisify(execFile);
@@ -86,6 +87,39 @@ describe("delegateParallel", () => {
         },
       },
     ]);
+  });
+
+  it("applies shared architecture to every task and lets a task override it", () => {
+    const shared = `## Shared architecture
+
+SHARED_ARCH_TOKEN: shared ruling.`;
+    const override = `## Task architecture
+
+TASK_ARCH_TOKEN: override ruling.`;
+
+    expect(
+      delegateParallelInputShape.diagnostics({
+        architecture: shared,
+        tasks: [{ id: "inherits", mode: "explore", task: "Inherit", architecture: override }],
+      }),
+    ).toEqual([]);
+
+    const normalized = normalizeDelegateParallelTasks(
+      {
+        architecture: shared,
+        tasks: [
+          { id: "inherits", mode: "explore", task: "Inherit" },
+          { id: "overrides", mode: "implement", task: "Override", architecture: override },
+        ],
+      },
+      "parallel-run",
+    );
+
+    expect(normalized.status).toBe("ready");
+    if (normalized.status !== "ready") {
+      throw new Error(normalized.summary);
+    }
+    expect(normalized.tasks.map((task) => task.input.architecture)).toEqual([shared, override]);
   });
 
   it("blocks duplicate task ids before fanning out", () => {
@@ -180,6 +214,93 @@ describe("delegateParallel", () => {
     expect(promptFiles).toHaveLength(2);
   });
 
+  it("renders shared architecture into every task prompt and honors per-task overrides", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-parallel-architecture-"));
+    const shared = `## Project architecture
+
+SHARED_ARCH_TOKEN: run continuity is a disk read.`;
+    const override = `## Project architecture
+
+TASK_ARCH_TOKEN: only this task sees these rulings.`;
+    const prompts = new Map<string, string>();
+
+    const result = await runWorkflow({
+      workflow: delegateParallel,
+      input: {
+        architecture: shared,
+        maxTurns: 1,
+        tasks: [
+          { id: "inherits", mode: "explore", task: "INHERIT_TASK" },
+          { id: "overrides", mode: "implement", task: "OVERRIDE_TASK", architecture: override },
+        ],
+      },
+      runName: "delegate-parallel-architecture",
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 2 },
+      workingAgentProcessRunner: async (request) => {
+        const prompt = await readFile(request.promptFile, "utf8");
+        const task = prompt.includes("INHERIT_TASK") ? "inherits" : "overrides";
+        prompts.set(task, prompt);
+        await writeFile(
+          request.outputFile,
+          JSON.stringify({ status: "completed", summary: `Done ${task}` }),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(prompts.size).toBe(2);
+    const inheritedPrompt = prompts.get("inherits");
+    const overridePrompt = prompts.get("overrides");
+    if (inheritedPrompt === undefined || overridePrompt === undefined) {
+      throw new Error("expected both task prompts");
+    }
+    expect(inheritedPrompt).toContain(shared);
+    expect(inheritedPrompt).not.toContain(override);
+    expect(inheritedPrompt.indexOf(shared)).toBeLessThan(inheritedPrompt.indexOf("## Mode"));
+    expect(overridePrompt).toContain(override);
+    expect(overridePrompt).not.toContain(shared);
+    expect(overridePrompt.indexOf(override)).toBeLessThan(overridePrompt.indexOf("## Mode"));
+  });
+
+  it("renders no architecture section when neither shared nor task architecture is supplied", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-parallel-no-architecture-"));
+    let prompt = "";
+
+    const result = await runWorkflow({
+      workflow: delegateParallel,
+      input: {
+        maxTurns: 1,
+        tasks: [{ id: "plain", mode: "explore", task: "PLAIN_TASK" }],
+      },
+      runName: "delegate-parallel-no-architecture",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        prompt = await readFile(request.promptFile, "utf8");
+        await writeFile(
+          request.outputFile,
+          JSON.stringify({ status: "completed", summary: "Done" }),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(prompt).toContain("PLAIN_TASK");
+    expect(prompt).not.toContain("## Project architecture");
+  });
+
   it("fails fast when a delegated branch fails under current scheduler semantics", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-parallel-fail-fast-"));
     const requestedBranches: string[] = [];
@@ -215,7 +336,11 @@ describe("delegateParallel", () => {
     }
     expect(result.failure).toMatchObject({
       code: "agent_target_exhausted",
-      message: "Working agent step delegate-turn for role delegateAgent exhausted 1 target(s).",
+      // The aggregate names the last target failure so a persistent provider
+      // problem (for example a rate limit) is actionable at the run level.
+      message: expect.stringContaining(
+        "exhausted 1 target(s); last failure: agent_provider_failed",
+      ),
     });
     // The delegate turn is a working-agent step, so the automatic step retry
     // may re-run it once before the failure is reported (the provider exited

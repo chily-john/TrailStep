@@ -317,6 +317,7 @@ export {
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,
   notify,
+  projectDirectory,
   readCancellationMarker,
   resolveAgentExecutionConfig,
   resolveExecutionPolicy,

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -6,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { ArchManifest, RuleSpec } from "./manifest.js";
 import { manifest } from "./manifest.js";
 import {
+  PROJECT_ARCHITECTURE_GUIDANCE,
   readCommittedSkill,
   renderSkill,
   SKILL_ARTIFACT_PATH,
@@ -135,6 +137,91 @@ describe("generated architecture skill", () => {
     for (const rule of STRICT_RULE_IDS) {
       expect(text).not.toContain(`Report-only (visible, never blocking): ${rule}`);
     }
+  });
+
+  /** The authority section, from its heading up to the recovery loop. */
+  function authoritySection(text: string): string {
+    const start = text.indexOf("## Rule authority and this project");
+    const end = text.indexOf("## Recovering from one diagnostic");
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return text.slice(start, end);
+  }
+
+  it("routes to the project architecture entry point only once the project publishes it", () => {
+    const text = readCommittedSkill(REPO_ROOT);
+    const section = authoritySection(text);
+    // Rendered after the rule table and before the recovery loop: the reader
+    // meets the method first, then its application here.
+    expect(text.indexOf("## Rule authority and this project")).toBeGreaterThan(
+      text.indexOf("## Strict rules (these block)"),
+    );
+
+    const entryPointBullets = section
+      .split("\n- ")
+      .map((bullet) => bullet.replace(/\s+/g, " ").trim())
+      .filter((bullet) => bullet.includes("is the entry point"));
+
+    if (existsSync(path.join(REPO_ROOT, "architecture", "README.md"))) {
+      // The directory has landed: the section must name its README as the entry point.
+      expect(section.replace(/\s+/g, " ")).toContain(
+        "`architecture/README.md` is the entry point",
+      );
+      return;
+    }
+
+    // No `architecture/` directory yet: one conditional bullet that names the
+    // path, so it is ready to become unconditional when the project publishes it.
+    expect(entryPointBullets).toHaveLength(1);
+    expect(
+      entryPointBullets[0]?.startsWith(
+        "When the project publishes an `architecture/` directory, `architecture/README.md` is the entry point",
+      ),
+    ).toBe(true);
+  });
+
+  it("states the universal-rules-win precedence unconditionally", () => {
+    const section = authoritySection(readCommittedSkill(REPO_ROOT)).replace(/\s+/g, " ");
+    expect(section).toContain("If the two appear to conflict, the universal rule wins");
+    expect(section).toContain("raise the conflict as a finding");
+    expect(section).toContain("not as licence to follow the project's version.");
+    expect(section).toContain("Amending a rule is its own process.");
+    expect(section).toContain(
+      "not a competing methodology, and it never relaxes a strict rule.",
+    );
+  });
+
+  it("derives the rules from the normative source instead of competing with it", () => {
+    const section = authoritySection(readCommittedSkill(REPO_ROOT)).replace(/\s+/g, " ");
+    expect(section).toContain("are the universal architecture methodology every agent must apply");
+    expect(section).toContain(
+      "Their normative source remains the single home named in the recovery loop below.",
+    );
+    expect(section).not.toContain("definitive method");
+    expect(section).not.toContain("The strict subset is exactly what the gate enforces");
+  });
+
+  it("renders the project-architecture guidance instead of baking it into the artifact", () => {
+    const committed = renderSkill(manifest);
+
+    const rerouted = renderSkill(manifest, {
+      ...PROJECT_ARCHITECTURE_GUIDANCE,
+      entryPoint: "architecture/OTHER.md",
+    });
+    expect(rerouted).not.toBe(committed);
+    expect(rerouted.replace(/\s+/g, " ")).toContain(
+      "`architecture/OTHER.md` is the entry point",
+    );
+    expect(rerouted.replace(/\s+/g, " ")).not.toContain(
+      "`architecture/README.md` is the entry point",
+    );
+
+    const reweighted = renderSkill(manifest, {
+      ...PROJECT_ARCHITECTURE_GUIDANCE,
+      precedence: "the probe's text wins.",
+    });
+    expect(reweighted).not.toBe(committed);
+    expect(reweighted).toContain("If the two appear to conflict, the probe's text wins.");
   });
 
   it("writes the same bytes the renderer returns", async () => {

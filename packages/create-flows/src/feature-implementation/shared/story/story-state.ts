@@ -1,4 +1,11 @@
 import { type Document, state } from "@trailstep/authoring";
+import {
+  type ArchitectureContextFailure,
+  type ArchitectureRef,
+  architectureContextIncompleteFailure,
+  architectureContextStateMissingFailure,
+  type ResolvedArchitectureContext,
+} from "../../../shared/architecture-context/architecture-context.js";
 import { runGit } from "../../commit-reviewed-story/run-git.js";
 
 export const STORY_STATE_KEYS = {
@@ -18,6 +25,8 @@ export const STORY_STATE_KEYS = {
   latestReviewResult: "latestReviewResult",
   latestStoryRouterState: "latestStoryRouterState",
   latestValidationSummary: "latestValidationSummary",
+  architectureContext: "architectureContext",
+  architectureRefs: "architectureRefs",
   storyBaseline: "storyBaseline",
   storyContextQueue: "storyContextQueue",
   storyQueue: "storyQueue",
@@ -143,6 +152,67 @@ export async function recordActiveStoryStartCommit(): Promise<ActiveStoryStartCo
   await state.set(STORY_STATE_KEYS.activeStoryStartCommit, baseline);
   await state.set(STORY_STATE_KEYS.storyBaseline, result.stdout);
   return baseline;
+}
+
+export type RequiredArchitectureContext =
+  | { readonly ok: true; readonly context: ResolvedArchitectureContext }
+  | { readonly ok: false; readonly failure: ArchitectureContextFailure };
+
+/**
+ * Reads the context `load-architecture-context` persisted earlier in the run and
+ * verifies it covers the refs the current step is about to render. Only `.do()`
+ * bodies call this; prompt builders receive the resolved context in their input
+ * and never read run state or files.
+ *
+ * The coverage check makes both persisted keys load-bearing: without it, a step
+ * whose ref the loader never resolved throws from the prompt renderer instead of
+ * failing with a typed, actionable run failure. Branch-scoped consumers must be
+ * given the context explicitly because branch state does not carry the main
+ * track's persisted values.
+ */
+export async function requireArchitectureContext(
+  stepId: string,
+  refs: readonly ArchitectureRef[] = [],
+): Promise<RequiredArchitectureContext> {
+  const context = await readArchitectureState<ResolvedArchitectureContext>(
+    STORY_STATE_KEYS.architectureContext,
+  );
+  if (context === undefined) {
+    return { ok: false, failure: architectureContextStateMissingFailure(stepId) };
+  }
+
+  const declaredRefs = [...new Set(refs)];
+  if (declaredRefs.length === 0) {
+    return { ok: true, context };
+  }
+
+  const loadedRefs =
+    (await readArchitectureState<readonly ArchitectureRef[]>(STORY_STATE_KEYS.architectureRefs)) ??
+    [];
+  const resolvedRefs = new Set(context.refs.map((entry) => entry.ref));
+  const missingFromLoad = declaredRefs.filter((ref) => !loadedRefs.includes(ref));
+  const missingFromContext = declaredRefs.filter((ref) => !resolvedRefs.has(ref));
+  if (missingFromLoad.length > 0 || missingFromContext.length > 0) {
+    return {
+      ok: false,
+      failure: architectureContextIncompleteFailure({
+        stepId,
+        refs: [...new Set([...missingFromLoad, ...missingFromContext])],
+        missingFromLoad,
+        missingFromContext,
+      }),
+    };
+  }
+
+  return { ok: true, context };
+}
+
+/**
+ * A completed-step replay must use the value the original live run persisted,
+ * not one a replayed do phase recomputed.
+ */
+async function readArchitectureState<T>(key: string): Promise<T | undefined> {
+  return state.isReplayingCompletedStep ? state.getPersisted<T>(key) : state.get<T>(key);
 }
 
 export async function loadStoryPhaseContext(

@@ -6,9 +6,12 @@ export function parseContinueInvocation(argv: readonly string[]): ContinueComman
     throw new CliUsageError("Expected continue command.");
   }
 
-  const [, ...args] = argv;
+  const [, ...rawArgs] = argv;
+  const { args, humanTurns } = extractHumanTurns(rawArgs);
+  const withHumanTurns = humanTurns === undefined ? {} : { humanTurns };
+
   if (args.length === 0) {
-    return { mode: "select" };
+    return { mode: "select", ...withHumanTurns };
   }
 
   const modes = ["--interactive-file", "--session-file", "--json-file", "--json"].filter((flag) =>
@@ -17,6 +20,11 @@ export function parseContinueInvocation(argv: readonly string[]): ContinueComman
   if (modes.length === 0 && args.length === 1) {
     const value = args[0];
     if (value && !value.startsWith("--")) {
+      if (humanTurns !== undefined) {
+        throw new CliUsageError(
+          "--human-turns is only valid when continuing an interactive session, not a workflow run.",
+        );
+      }
       return { mode: "run", runNameOrRunDir: value };
     }
   }
@@ -36,16 +44,44 @@ export function parseContinueInvocation(argv: readonly string[]): ContinueComman
   }
 
   if (flag === "--interactive-file") {
-    return { mode: "interactive-file", path: value };
+    return { mode: "interactive-file", path: value, ...withHumanTurns };
   }
 
   if (flag === "--session-file") {
-    return { mode: "session-file", path: value };
+    return { mode: "session-file", path: value, ...withHumanTurns };
   }
 
   if (flag === "--json-file") {
-    return { mode: "json-file", path: value };
+    return { mode: "json-file", path: value, ...withHumanTurns };
   }
 
-  return { mode: "json", json: value };
+  return { mode: "json", json: value, ...withHumanTurns };
+}
+
+function extractHumanTurns(args: readonly string[]): {
+  readonly args: readonly string[];
+  readonly humanTurns?: number;
+} {
+  const flagIndex = args.indexOf("--human-turns");
+  if (flagIndex === -1) {
+    return { args };
+  }
+
+  if (args.indexOf("--human-turns", flagIndex + 1) !== -1) {
+    throw new CliUsageError("--human-turns may be supplied only once.");
+  }
+
+  const value = args[flagIndex + 1];
+  if (value === undefined) {
+    throw new CliUsageError("--human-turns requires a non-negative integer value.");
+  }
+
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+    throw new CliUsageError("--human-turns requires a non-negative integer value.");
+  }
+
+  return {
+    args: [...args.slice(0, flagIndex), ...args.slice(flagIndex + 2)],
+    humanTurns: Number(value),
+  };
 }

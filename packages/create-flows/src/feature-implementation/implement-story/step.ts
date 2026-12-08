@@ -1,6 +1,10 @@
 import { fail, step } from "@trailstep/authoring";
+import { architectureRefsForStep } from "../../shared/architecture-context/architecture-context.js";
 import { reviewStoryImplementationStep } from "../review-story-implementation/step.js";
-import { loadStoryReviewGitContext } from "../shared/story/story-state.js";
+import {
+  loadStoryReviewGitContext,
+  requireArchitectureContext,
+} from "../shared/story/story-state.js";
 import {
   type ImplementStoryInput,
   type ImplementStoryOutput,
@@ -22,10 +26,18 @@ export const implementStoryStep = step({ id: "implement-story" })
       });
     }
 
+    const architecture = await requireArchitectureContext(
+      "implement-story",
+      architectureRefsForStep("review-story-implementation"),
+    );
+    if (!architecture.ok) {
+      return fail(architecture.failure);
+    }
     return reviewStoryImplementationStep({
       currentStory: input.currentStory,
       attempt: input.attempt,
       implementationSummary: promptOutput.summary,
       gitContext: await loadStoryReviewGitContext(),
+      architectureContext: architecture.context,
     });
   });

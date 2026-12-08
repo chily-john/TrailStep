@@ -103,6 +103,53 @@ describe("delegate", () => {
     expect(result.events.some((event) => event.type === "step.artifact")).toBe(true);
   });
 
+  it("carries caller-supplied architecture rulings into every turn", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-architecture-"));
+    const architecture = `## Project architecture
+
+### Critical product guarantees (architecture/charter.md)
+
+ARCH_TOKEN: run continuity is a disk read.`;
+    const prompts: string[] = [];
+
+    const result = await runWorkflow({
+      workflow: delegate,
+      input: { task: "Fix parser path normalization", architecture, maxTurns: 3 },
+      runName: "delegate-architecture-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        prompts.push(await readFile(request.promptFile, "utf8"));
+        await writeFile(
+          request.outputFile,
+          JSON.stringify(
+            prompts.length === 1
+              ? { status: "continue", summary: "First turn done.", memoryPatch: "Continue." }
+              : { status: "completed", summary: "Second turn done." },
+          ),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toMatchObject({ status: "completed", turns: 2 });
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain("Turn: 1 of 3");
+    expect(prompts[1]).toContain("Turn: 2 of 3");
+    for (const prompt of prompts) {
+      expect(prompt).toContain(architecture);
+      expect(prompt.indexOf(architecture)).toBeLessThan(prompt.indexOf("## Mode"));
+    }
+
+    const state = await readState(result.runDir);
+    expect((state["delegate.input"] as { architecture?: string }).architecture).toBe(architecture);
+  });
+
   it("asks multiple questions within one run and returns to delegate turns after answers", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-questions-"));
     let turns = 0;

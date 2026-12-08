@@ -7,7 +7,11 @@ import { errorMessage, isPlainObject } from "../../../../json/json.js";
 import type { StepNode } from "../../../authoring/step/step.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { readBranchRunState } from "../../../run-store/artifacts/artifacts.js";
-import { readPlainPayload } from "../../../run-store/events/events.js";
+import {
+  listPendingWaits,
+  readEventBranchId,
+  readPlainPayload,
+} from "../../../run-store/events/events.js";
 import { withStepContext } from "../../../run-store/run-context/run-context.js";
 import { replayCompletedSteps } from "../replay-completed-steps/replay-completed-steps.js";
 import {
@@ -61,6 +65,13 @@ export async function replayToWaitingStep<
    */
   readonly branchId?: string;
   /**
+   * Optional explicit pending wait event id. Used for a recorded/legacy wait
+   * that predates branch identity on wait events: the branch is known from
+   * the branch record, while the wait event still carries no `branchId`.
+   * The event must still be unresolved.
+   */
+  readonly waitEventId?: string;
+  /**
    * Optional parallel-track scope: explicit step artifact index for the
    * waiting step; overrides the index derived from the wait's artifact paths
    * or step.started history.
@@ -113,12 +124,27 @@ export async function replayToWaitingStep<
     }
   }
 
-  const pendingWait = findLatestPendingWait(options.events, scopeBranchId);
+  const pendingWait =
+    options.waitEventId === undefined
+      ? findLatestPendingWait(options.events, scopeBranchId)
+      : listPendingWaits(options.events).find((event) => event.id === options.waitEventId);
   if (!pendingWait?.stepId) {
     return {
       status: "failure",
       failure: resumeFailure("continue_target_not_waiting", "Continue target has no pending wait."),
     };
+  }
+  if (scopeBranchId !== undefined) {
+    const eventBranchId = readEventBranchId(pendingWait);
+    if (eventBranchId !== undefined && eventBranchId !== scopeBranchId) {
+      return {
+        status: "failure",
+        failure: resumeFailure(
+          "continue_target_not_waiting",
+          `Pending wait ${options.waitEventId ?? pendingWait.id} belongs to branch ${eventBranchId}, not ${scopeBranchId}.`,
+        ),
+      };
+    }
   }
 
   const input = readPlainPayload(startedEvent, "input");
@@ -174,12 +200,20 @@ export async function replayToWaitingStep<
           branchId: scopeBranchId,
         });
   const replaySourceEvents = options.events.slice(0, targetStepStartedIndex);
+  // A wait on a post-join branch cannot be resolved from the workflow's
+  // start tree: the branch was created by a parallel post continuation, not
+  // declared in `start(...)`. Replay the whole completed history and let the
+  // replay walk reconstruct the post join from the branch events. Ordinary
+  // branch scopes keep the sibling-filtered walk even when the narrowed start
+  // tree cannot name the branch.
+  const scopeReplay =
+    scopeBranchId !== undefined &&
+    !(await branchJoinsPostContinuation(options.runDir, scopeBranchId));
   const replay = await replayCompletedSteps({
     workflow: options.workflow,
-    events:
-      scopeBranchId === undefined
-        ? replaySourceEvents
-        : branchScopedReplayEvents(replaySourceEvents, scopeBranchId),
+    events: scopeReplay
+      ? branchScopedReplayEvents(replaySourceEvents, scopeBranchId)
+      : replaySourceEvents,
     input,
     targetStepId: pendingWait.stepId,
     runDir: options.runDir,
@@ -224,6 +258,17 @@ export async function replayToWaitingStep<
     ...(scopeBranchId === undefined ? {} : { branchId: scopeBranchId }),
     wait: wait.wait,
   };
+}
+
+async function branchJoinsPostContinuation(runDir: string, branchId: string): Promise<boolean> {
+  try {
+    const branch = JSON.parse(
+      await readFile(join(runDir, "branches", `${branchId}.json`), "utf8"),
+    ) as { readonly joinContinuation?: unknown };
+    return branch.joinContinuation === true;
+  } catch {
+    return false;
+  }
 }
 
 async function readResumedWaitDetails(

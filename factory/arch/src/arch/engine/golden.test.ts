@@ -55,20 +55,32 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
  * invisible pair (`run-continuation/step-attempt.ts` → `workflow-invocation.ts`).
  * Hence +4 edges / +4 type, measured exactly below and still inside the story
  * tolerance windows.
+ *
+ * RE-ANCHORED at the architecture-charter publication seam: 265 files, 1126
+ * edges (635 value / 491 type). `built-in-steps/project-directory.ts` is one new
+ * production file plus two value edges (the family door re-export and its
+ * run-context import); no existing edge moved.
+ *
+ * RE-ANCHORED at the provider rate-limit repair: 266 files, 1132 edges
+ * (642 value / 490 type). `working-agent/failures/provider-rate-limit.ts` is
+ * one new production file plus five value edges (the failures front door and
+ * three dispatch call sites), and one pair flips from type to value because
+ * `manifest-working-two-phase.ts` now imports both the `SpawnRetryPolicy` type
+ * and `sleep`/`spawnRetryDelayMs` values from the targeting module.
  */
 const GOLDEN = {
-  files: { expected: 264, delta: 5 },
-  edges: { expected: 1124, delta: 15 },
-  valueEdges: { expected: 633, delta: 10 },
-  typeEdges: { expected: 491, delta: 10 },
+  files: { expected: 266, delta: 5 },
+  edges: { expected: 1132, delta: 15 },
+  valueEdges: { expected: 642, delta: 10 },
+  typeEdges: { expected: 490, delta: 10 },
 } as const;
 
-/** Re-measured with `ImportTypeNode` collection on the same tree (W6 E1). */
+/** Re-measured with `ImportTypeNode` collection on the same tree. */
 const MEASURED = {
-  files: 264,
-  edges: 1124,
-  valueEdges: 633,
-  typeEdges: 491,
+  files: 266,
+  edges: 1132,
+  valueEdges: 642,
+  typeEdges: 490,
 } as const;
 
 function expectWithin(

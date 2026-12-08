@@ -48,3 +48,56 @@ export function decorateBranchEvent(
     },
   };
 }
+
+/**
+ * Stateful decorator for a post-join branch resumed through the ordinary
+ * single-continuation path (the scheduler is not running it). It applies the
+ * same payload identity `decorateBranchEvent` gives scheduler-run branches,
+ * advancing the step index on each newly started step so resumed step and
+ * wait events carry the branch identity a later continue needs.
+ */
+export interface ResumedBranchEventDecorator {
+  decorate(event: Event): Event;
+  readonly latestStepIndex: number;
+  readonly latestStepId: string | undefined;
+}
+
+export function createResumedBranchEventDecorator(options: {
+  readonly runId: string;
+  readonly branchId: string;
+  readonly initialStepIndex: number;
+  readonly initialStepId?: string;
+}): ResumedBranchEventDecorator {
+  let latestStepIndex = options.initialStepIndex;
+  let latestStepId = options.initialStepId;
+  const branch: BranchState = {
+    branchId: options.branchId,
+    status: "running",
+    workflowId: "",
+    createdAt: "",
+    updatedAt: "",
+    source: "",
+    latestStepIndex,
+    ...(latestStepId === undefined ? {} : { latestStepId }),
+  };
+
+  return {
+    decorate(event) {
+      if (event.type === "step.started" && event.stepId !== undefined) {
+        latestStepIndex += 1;
+        latestStepId = event.stepId;
+      }
+      branch.latestStepIndex = latestStepIndex;
+      if (latestStepId !== undefined) {
+        branch.latestStepId = latestStepId;
+      }
+      return decorateBranchEvent(event, options.runId, branch, true);
+    },
+    get latestStepIndex() {
+      return latestStepIndex;
+    },
+    get latestStepId() {
+      return latestStepId;
+    },
+  };
+}

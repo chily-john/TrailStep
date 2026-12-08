@@ -1,8 +1,8 @@
 import { TrailStepFailureError } from "../../../../../contracts/failures/failures.js";
 
 /**
- * Working-agent spawn failures that are safe (and worthwhile) to retry with
- * backoff instead of burning the remaining agent targets:
+ * Working-agent failures that are safe (and worthwhile) to retry with backoff
+ * instead of burning the remaining agent targets:
  *
  * - Process-level deaths: the child exited with an NTSTATUS code (the Windows
  *   `0xC0000000+` family, e.g. `0xC0000142` `STATUS_DLL_INIT_FAILED` /
@@ -10,6 +10,9 @@ import { TrailStepFailureError } from "../../../../../contracts/failures/failure
  *   output.
  * - Resource-exhausted spawn errors: the child could not be created at all
  *   (`EAGAIN`, `EMFILE`, `ENFILE`, `ENOMEM`), which is transient by nature.
+ * - Provider rate limits (HTTP 429): the provider answered, but with a
+ *   temporary quota error rather than step output. These retry the same
+ *   target after a backoff; the fan-out width is never reduced.
  *
  * Everything else (the agent ran and failed, timeouts, provider misconfig) is
  * a real failure and must surface immediately.
@@ -37,7 +40,10 @@ export function isTransientWorkingAgentFailure(error: unknown): boolean {
 
   const failure = error.failure;
   if (failure.code === "agent_provider_failed") {
-    return isTransientSpawnExitCode(exitCodeFromDetails(failure.details));
+    return (
+      isRateLimitedFailure(failure) ||
+      isTransientSpawnExitCode(exitCodeFromDetails(failure.details))
+    );
   }
   if (failure.code === "agent_provider_spawn_error") {
     return isTransientSpawnErrorCode(spawnErrorCodeFromDetails(failure.details));
@@ -55,6 +61,11 @@ export function stderrTailFromDetails(details: unknown): string | undefined {
 
 function spawnErrorCodeFromDetails(details: unknown): unknown {
   return readStringField(details, "spawnErrorCode");
+}
+
+/** A provider rate limit is transient by nature: pause, then retry the target. */
+function isRateLimitedFailure(failure: { readonly details?: unknown }): boolean {
+  return readRecord(failure.details)?.rateLimited === true;
 }
 
 function readRecord(details: unknown): Record<string, unknown> | undefined {

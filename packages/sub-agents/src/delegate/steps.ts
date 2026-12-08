@@ -140,6 +140,7 @@ export const prepareDelegateTurnStep: StepFactory<
   const turnInput: DelegateTurnInput = {
     task: input.task,
     ...(input.context === undefined ? {} : { context: input.context }),
+    ...(input.architecture === undefined ? {} : { architecture: input.architecture }),
     mode: input.mode,
     executionCwd,
     ...(input.worktree.enabled ? { worktreePath: executionCwd } : {}),

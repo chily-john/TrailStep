@@ -7,6 +7,7 @@ export { Document, document } from "./document.js";
 export { globalState } from "./global-state.js";
 export type { NotifyApi, NotifyArtifact } from "./notify.js";
 export { notify } from "./notify.js";
+export { projectDirectory } from "./project-directory.js";
 export { state } from "./state.js";
 export type { DeepReadonly, WorkflowInputApi } from "./workflow-input.js";
 export { workflow } from "./workflow-input.js";

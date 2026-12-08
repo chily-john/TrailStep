@@ -46,6 +46,14 @@ export async function runInteractiveAgentCommand(options: {
   readonly signal?: AbortSignal;
   /** Environment inherited by the interactive provider process. */
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /** When true, the step may not complete without at least one human turn. Defaults to false. */
+  readonly requiresHumanTurn?: boolean;
+  /**
+   * Whether this interactive session has an attached TTY for a human to talk
+   * to. Defaults to `Boolean(process.stdin.isTTY)`; tests inject both values
+   * rather than reading `process.stdin` directly.
+   */
+  readonly attached?: boolean;
   /** Receives failures that would otherwise be discarded by the abort path. */
   readonly onUnexpectedError?: (error: unknown) => void;
 }): Promise<{ readonly exitCode: number; readonly output: PlainObject }> {
@@ -82,22 +90,36 @@ async function runInteractiveAgentTarget(options: {
   readonly target: TrailStepAgentTarget;
   readonly signal?: AbortSignal;
   readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly requiresHumanTurn?: boolean;
+  readonly attached?: boolean;
   readonly onUnexpectedError?: (error: unknown) => void;
 }): Promise<{ readonly exitCode: number; readonly output: PlainObject }> {
   const files = options.artifactPaths;
   const thinking = options.target.thinking ?? options.role.thinking;
+  const requiresHumanTurn = options.requiresHumanTurn === true;
+  const attached = options.attached ?? Boolean(process.stdin.isTTY);
   await prepareInteractiveArtifacts({
     files,
     runDir: options.runDir,
     stepId: options.stepId,
     outputSchema: options.outputSchema,
     outputMode: options.outputMode,
+    requiresHumanTurn,
+    attached,
   });
+  if (requiresHumanTurn && !attached) {
+    throw new TrailStepFailureError({
+      code: "interactive_human_turn_unavailable",
+      message: `Interactive agent step ${options.stepId} requires a human turn, but the session has no attached TTY. Run it from an interactive terminal so a human can answer, or change the step so it does not require a human turn.`,
+      details: { stepId: options.stepId, attached },
+    });
+  }
   const prompt = buildInteractivePrompt({
     renderedPrompt: options.renderedPrompt,
     files,
     outputSchema: options.outputSchema,
     outputMode: options.outputMode,
+    requiresHumanTurn,
   });
   const env = { ...definedEnv(options.env), TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile };
   const executionCwd = options.cwd ?? files.stepDir;
@@ -320,6 +342,8 @@ async function prepareInteractiveArtifacts(options: {
   readonly stepId: string;
   readonly outputSchema: Schema;
   readonly outputMode: "session-file" | "json";
+  readonly requiresHumanTurn: boolean;
+  readonly attached: boolean;
 }): Promise<void> {
   await mkdir(options.files.stepDir, { recursive: true });
   await writeFile(
@@ -330,6 +354,9 @@ async function prepareInteractiveArtifacts(options: {
         stepId: options.stepId,
         artifactStepId: options.files.artifactStepId,
         outputMode: options.outputMode,
+        requiresHumanTurn: options.requiresHumanTurn,
+        attached: options.attached,
+        humanTurns: 0,
         runDir: options.runDir,
         stepDir: options.files.stepDir,
         promptFile: options.files.promptFile,
@@ -356,30 +383,54 @@ function buildInteractivePrompt(options: {
   readonly files: StepArtifactPaths;
   readonly outputSchema: Schema;
   readonly outputMode: "session-file" | "json";
+  readonly requiresHumanTurn: boolean;
 }): string {
-  const preamble =
+  const sessionContract = [
+    "This is a live interactive session with a human. You are talking to that human now; this is not a background job and not a request to work alone.",
+    "If the original prompt asks for direction, product input, decisions, or answers, ask the user focused questions in this session and wait for their reply.",
+    "Do not complete the step and do not run `trailstep continue` until the user has answered or has explicitly authorized you to proceed.",
+    "Do not claim, invent, or infer a user answer. Do not self-answer a question the repository already answers.",
+    "If the original prompt genuinely requires no human input, say so explicitly and complete the step.",
+    "When you complete the step, pass the actual number of human turns you observed as `--human-turns <n>`; do not guess a count.",
+    ...(options.requiresHumanTurn
+      ? [
+          "This step requires a human turn: it cannot complete with 0 human turns. Ask the user, wait for their reply, then pass `--human-turns <n>` with `n` at least 1.",
+        ]
+      : []),
+  ];
+
+  const outputMechanics =
     options.outputMode === "session-file"
       ? [
-          "You are running inside a TrailStep interactive step.",
           "Write a dense session description to session-description.md in the current directory.",
           "preserve as much usable context as possible.",
           "describe the conversation rather than aggressively summarize it.",
           "include decisions, rejected options, tradeoffs, constraints, side comments, terminology, open questions, assumptions, file paths, commands, APIs, package names, examples, preferences, reasoning, and abandoned options.",
           "The goal is context preservation, not polish.",
           "Do not omit low-importance details merely because they seem minor.",
-          "When complete, run: trailstep continue --session-file session-description.md",
+          "When complete, run: trailstep continue --session-file session-description.md --human-turns <n>",
         ]
       : [
-          "You are running inside a TrailStep interactive step.",
           "Submit a JSON object matching this schema:",
           JSON.stringify(options.outputSchema.jsonSchema, null, 2),
           "When complete, run one of:",
-          "  trailstep continue --json-file output.json",
-          `  trailstep continue --json '${JSON.stringify(exampleJsonObject(options.outputSchema.jsonSchema))}'`,
+          "  trailstep continue --json-file output.json --human-turns <n>",
+          `  trailstep continue --json '${JSON.stringify(exampleJsonObject(options.outputSchema.jsonSchema))}' --human-turns <n>`,
           "If validation fails, update the JSON so it matches the schema and run trailstep continue again.",
         ];
 
-  return [...preamble, "", "## Original prompt", options.renderedPrompt].join("\n");
+  return [
+    "You are running inside a TrailStep interactive step.",
+    "",
+    "## Session contract",
+    ...sessionContract.map((line) => `- ${line}`),
+    "",
+    "## Output",
+    ...outputMechanics,
+    "",
+    "## Original prompt",
+    options.renderedPrompt,
+  ].join("\n");
 }
 
 async function readCompletedOutput(options: {

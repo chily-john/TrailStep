@@ -195,6 +195,9 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
                 workingAgentProcessRunner: options.workingAgentProcessRunner,
                 providerWorkingRunner: options.providerWorkingRunner,
                 processRunner: options.processRunner,
+                ...(options.interactiveAttached === undefined
+                  ? {}
+                  : { interactiveAttached: options.interactiveAttached }),
                 stepIndex,
                 dispatchProvenance: { ...stepDispatchContext, promptPhaseIndex: phaseIndex },
                 ...(stallPolicy.stallTimeoutMs === undefined
@@ -291,6 +294,10 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
         status: "split",
         nodes: nextNode.nodes,
         source: `step ${config.id}`,
+        // A step may return a parallel node while configuring it: dropping
+        // `options` here would silently downgrade `failurePolicy`
+        // (`all-settled` becomes `fail-fast`) and any concurrency hint.
+        ...(nextNode.options === undefined ? {} : { parallelOptions: nextNode.options }),
         ...context.splitPostContinuations(nextNode.postContinuation),
       },
     };

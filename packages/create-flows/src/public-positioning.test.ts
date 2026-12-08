@@ -41,37 +41,9 @@ describe("public package positioning", () => {
     expect(packageJson.trailstep?.workflows).toEqual({
       takeItAway: "./dist/index.js#takeItAway",
       grillItAway: "./dist/index.js#grillItAway",
+      architectureCharter: "./dist/index.js#architectureCharter",
     });
-    expect(packageJson.trailstep?.recommendedConfig).toMatchObject({
-      agents: {
-        generalist: [
-          { provider: "pi", model: "openrouter/minimax/minimax-m3.1-flash:free" },
-          { provider: "pi", model: "openrouter/meta/muse-spark-1.3" },
-          { provider: "pi", model: "openrouter/xiaomi/mimo-v2.6-pro" },
-        ],
-        planner: [
-          { provider: "pi", model: "openrouter/minimax/minimax-m3.1-flash:free" },
-          { provider: "pi", model: "openrouter/xiaomi/mimo-v2.6-pro" },
-          { provider: "pi", model: "openrouter/xiaomi/mimo-v2.6-flash" },
-          { provider: "pi", model: "openrouter/google/gemini-2.5-flash" },
-        ],
-        explorer: [
-          { provider: "pi", model: "openrouter/minimax/minimax-m3.1-flash:free", thinking: "low" },
-          { provider: "pi", model: "openrouter/deepseek/deepseek-v4-flash-0731", thinking: "low" },
-        ],
-        "smart-implementor": [
-          { provider: "pi", model: "openrouter/minimax/minimax-m3.1-flash:free" },
-          { provider: "pi", model: "openrouter/xiaomi/mimo-v2.6-pro" },
-          { provider: "pi", model: "openrouter/xiaomi/mimo-v2.6-flash" },
-          { provider: "pi", model: "openrouter/google/gemini-2.5-flash" },
-        ],
-        fixer: [{ ref: "debugger" }],
-      },
-      workflows: {
-        "take-it-away": { agents: { storyImplementer: [{ ref: "smart-implementor" }] } },
-        "grill-it-away": { agents: { grillingAgent: [{ ref: "planner" }] } },
-      },
-    });
+    expect(packageJson.trailstep?.recommendedConfig).toBeUndefined();
 
     expect(readme).toMatch(/public/i);
     expect(readme).toMatch(/reusable/i);
@@ -103,5 +75,40 @@ describe("public package positioning", () => {
       .map((name) => name.trim())
       .filter(Boolean);
     expect([...readmeWorkflowNames].sort()).toEqual([...exportedWorkflowNames].sort());
+  });
+
+  it("defines every recommended workflow agent ref in the package agent pool", async () => {
+    const packageJson = JSON.parse(
+      await readFile(new URL("../package.json", import.meta.url), "utf8"),
+    ) as {
+      trailstep?: {
+        recommendedConfig?: {
+          agents?: Record<string, readonly unknown[]>;
+          workflows?: Record<string, { agents?: Record<string, readonly unknown[]> }>;
+        };
+      };
+    };
+    const recommendedConfig = packageJson.trailstep?.recommendedConfig;
+    if (recommendedConfig === undefined) {
+      return;
+    }
+
+    const definedAgents = new Set(Object.keys(recommendedConfig.agents ?? {}));
+    const unknownRefs = Object.entries(recommendedConfig.workflows ?? {}).flatMap(
+      ([workflowId, workflow]) =>
+        Object.entries(workflow.agents ?? {}).flatMap(([roleName, targets]) =>
+          targets.flatMap((target, index) => {
+            if (typeof target !== "object" || target === null || !("ref" in target)) {
+              return [];
+            }
+            const ref = target.ref;
+            return typeof ref === "string" && !definedAgents.has(ref)
+              ? [`workflows.${workflowId}.agents.${roleName}[${index}].ref -> ${ref}`]
+              : [];
+          }),
+        ),
+    );
+
+    expect(unknownRefs).toEqual([]);
   });
 });

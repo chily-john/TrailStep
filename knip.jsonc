@@ -1,6 +1,7 @@
 {
-  // Report-only dead-code sizing for W6 (parent doc §6.3). Knip is wired nowhere:
-  // no package.json script, no CI step; run it by hand as `pnpm exec knip --production`.
+  // Report-only dead-code sizing for W6 (parent doc §6.3). Knip is installed as a
+  // devDependency but has no package.json script or CI step; run it by hand as
+  // `pnpm exec knip --production`.
   "$schema": "https://unpkg.com/knip@6/schema.json",
   // G7/C-2 definition: an entry export with no non-test consumer is unbacked (§6.3).
   "includeEntryExports": true,

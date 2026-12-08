@@ -59,15 +59,25 @@ export async function spawnFormatWithTransientRetry(options: {
   readonly model?: string;
   readonly captureStdout: boolean;
   readonly spawnRetry: SpawnRetryPolicy;
+  /**
+   * 1-based first process-level spawn try. The two-phase loop continues the
+   * counter across format attempts (including rate-limit retries) so every
+   * `agent.spawned` in one step attempt keeps a distinct `formatSpawnTry`.
+   */
+  readonly startSpawnTry?: number;
   readonly progress?: AgentProgressTracker;
   readonly emit: (event: Event) => Promise<void>;
   readonly runId: string;
   readonly workflowId: string;
-}): Promise<{ readonly result: WorkingAgentProcessResult; readonly spawnEventId: string }> {
+}): Promise<{
+  readonly result: WorkingAgentProcessResult;
+  readonly spawnEventId: string;
+  readonly spawnTry: number;
+}> {
   const { spawnRetry } = options;
   const dispatchProvenance = options.dispatchProvenance;
   const parentScope = options.spawnFailureScope;
-  for (let spawnTry = 1; ; spawnTry += 1) {
+  for (let spawnTry = options.startSpawnTry ?? 1; ; spawnTry += 1) {
     // Fresh per-transient-spawn child. Handled transient exits and successes
     // discard it (close without forward); only terminal spawn failures
     // record into it and forward to the command-owned parent before close.
@@ -143,7 +153,7 @@ export async function spawnFormatWithTransientRetry(options: {
         throw error;
       }
       if (result.exitCode === 0) {
-        return { result, spawnEventId };
+        return { result, spawnEventId, spawnTry };
       }
 
       const transient = isTransientSpawnExitCode(result.exitCode);
@@ -365,10 +375,13 @@ export async function outputFileSize(path: string): Promise<number> {
 
 const PHASE_1_TAIL_LIMIT = 2000;
 
-export async function readPhase1Tail(workFile: string): Promise<string> {
+export async function readPhase1Tail(
+  workFile: string,
+  limit = PHASE_1_TAIL_LIMIT,
+): Promise<string> {
   try {
     const workText = await readFile(workFile, "utf8");
-    return workText.length > PHASE_1_TAIL_LIMIT ? workText.slice(-PHASE_1_TAIL_LIMIT) : workText;
+    return workText.length > limit ? workText.slice(-limit) : workText;
   } catch {
     return "";
   }

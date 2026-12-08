@@ -68,6 +68,12 @@ export interface PromptOptions<TOutput extends PlainObject = PlainObject> {
   readonly mode?: "working" | "interactive";
   readonly adapter?: AgentAdapterSelection<PlainObject, TOutput>;
   readonly maxSubPrompts?: number;
+  /**
+   * Interactive-only: require at least one human turn before the step may
+   * complete. A non-interactive prompt that sets this is rejected rather than
+   * silently ignoring it. Defaults to `false` for existing interactive steps.
+   */
+  readonly requiresHumanTurn?: boolean;
 }
 
 export interface SubPromptOptions<TOutput extends PlainObject = PlainObject> {
@@ -304,6 +310,8 @@ export interface ContinuationStepConfig<
   readonly adapter?: AgentAdapterSelection<TInput, TOutput>;
   /** @deprecated Prefer the ordered prompt phase in `StepNode.phases`. */
   readonly maxSubPrompts?: number;
+  /** @deprecated Prefer the ordered prompt phase in `StepNode.phases`. */
+  readonly requiresHumanTurn?: boolean;
   readonly cwd?: StepCwdInput<TInput>;
   readonly retry?: RetryPolicyInput;
   readonly timeout?: TimeoutPolicyInput;

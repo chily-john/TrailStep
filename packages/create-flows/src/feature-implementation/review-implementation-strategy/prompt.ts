@@ -2,6 +2,7 @@ import type { Document } from "@trailstep/authoring";
 import { list, promptSections, section } from "@trailstep/authoring";
 import {
   architectureRefsForStep,
+  architectureRulesSectionForStep,
   architectureSection,
   type ResolvedArchitectureContext,
 } from "../../shared/architecture-context/architecture-context.js";
@@ -50,6 +51,7 @@ export function reviewImplementationStrategyPrompt({
     fragments.methodology,
     fragments.implementationStrategyFormat,
     architectureSection(REVIEW_ARCHITECTURE_REFS, input.architectureContext),
+    architectureRulesSectionForStep("review-implementation-strategy"),
     section("Feature doc", input.featureDoc.content),
     section("Implementation strategy under review", input.implementationStrategy.content),
     section(

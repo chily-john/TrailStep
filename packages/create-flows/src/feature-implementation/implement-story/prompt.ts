@@ -1,6 +1,7 @@
 import { type Document, jsonSchema, list, promptSections, section } from "@trailstep/authoring";
 import {
   architectureRefsForStep,
+  architectureRulesSectionForStep,
   architectureSection,
   type ResolvedArchitectureContext,
 } from "../../shared/architecture-context/architecture-context.js";
@@ -52,6 +53,7 @@ export function implementStoryPrompt({ input }: { readonly input: ImplementStory
     ),
     section("Story implementation view", storyViewForImplementer(input.currentStory.content)),
     architectureSection(IMPLEMENT_STORY_ARCHITECTURE_REFS, input.architectureContext),
+    architectureRulesSectionForStep("implement-story"),
     section(
       "Task",
       `${taskBody}\n\nWrite focused behavioral tests first when needed, make the smallest production change, and run focused validation when feasible. Keep the change inside the named replaceable boundaries above and preserve the determinism/durability expectations it names. Set \`blocked: true\` with a clear \`blockedReason\` instead of guessing or pretending the story is complete. Otherwise set \`blocked: false\` and use \`summary\` to report files changed, commands run, and concise results.`,

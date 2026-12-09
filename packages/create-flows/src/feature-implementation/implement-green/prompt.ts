@@ -1,4 +1,5 @@
 import { type Document, jsonSchema, promptSections, section } from "@trailstep/authoring";
+import { architectureRulesSectionForStep } from "../../shared/architecture-context/architecture-context.js";
 import type { ExploreStoryOutput } from "../explore-story/prompt.js";
 import { storyViewForImplementer } from "../shared/story/story-view.js";
 import type { WriteRedTestsOutput } from "../write-red-tests/prompt.js";
@@ -57,6 +58,7 @@ export function implementGreenPrompt({ input }: { readonly input: ImplementGreen
     section("Exploration summary", input.explorationBrief?.summary ?? "Not provided."),
     section("Red-test summary", input.redTestSummary?.summary ?? "Not provided."),
     section("Red evidence", input.redTestSummary?.redEvidence ?? "Not provided."),
+    architectureRulesSectionForStep("implement-green"),
     input.previousReviewSummary
       ? section(
           "Previous review summary",

@@ -14,6 +14,13 @@ export function delegateTurnPrompt({ input }: { readonly input: DelegateTurnInpu
     // `## Project architecture`), so inject it verbatim instead of wrapping it
     // in a second heading. Absent or blank input renders nothing.
     input.architecture,
+    section(
+      "Architecture discipline",
+      [
+        "If an architecture section is present above, it is normative for this task.",
+        "If it is absent and the task changes module boundaries, read the target project's `architecture/README.md` and architecture skill before planning; do not invent conventions.",
+      ].join("\n"),
+    ),
     section("Mode", `${input.mode}: ${modeGuidance(input.mode)}`),
     section(
       "Execution location",

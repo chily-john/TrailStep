@@ -13,6 +13,7 @@ import { sliceImplementationStoriesPrompt } from "../../feature-implementation/s
 import { storyDoctorPrompt } from "../../feature-implementation/story-doctor/prompt.js";
 import { writeRedTestsPrompt } from "../../feature-implementation/write-red-tests/prompt.js";
 import type { ArchitectureRef, ResolvedArchitectureContext } from "./architecture-context.types.js";
+import { declaresArchitectureRules } from "./architecture-rules.js";
 import {
   FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS,
   FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS_BY_STEP,
@@ -256,6 +257,65 @@ describe("feature-implementation architecture refs", () => {
       } else {
         expect(prompt).toContain("## Project architecture");
       }
+    }
+  });
+});
+
+/** The steps W2 declares as planning, reviewing or implementing module boundaries. */
+const MECHANICAL_RULES_STEPS: ReadonlySet<FeatureImplementationArchitectureStepId> = new Set([
+  "create-or-improve-implementation-strategy",
+  "review-implementation-strategy",
+  "write-red-tests",
+  "implement-story",
+  "implement-green",
+]);
+
+const MECHANICAL_RULES_HEADING = "## Architecture gate (mechanical rules)";
+
+function mechanicalRuleSections(prompt: string): string[] {
+  return prompt.match(/^## Architecture gate \(mechanical rules\)$/gmu) ?? [];
+}
+
+describe("feature-implementation mechanical architecture rules", () => {
+  it("declares the section only for the planner, reviewer and implementer steps", () => {
+    for (const stepId of Object.keys(FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS_BY_STEP)) {
+      const id = stepId as FeatureImplementationArchitectureStepId;
+      expect(declaresArchitectureRules(id), `${stepId} declaration`).toBe(
+        MECHANICAL_RULES_STEPS.has(id),
+      );
+    }
+  });
+
+  it("renders the section exactly once in every declaring prompt", async () => {
+    const context = await acceptedContext();
+
+    for (const stepId of MECHANICAL_RULES_STEPS) {
+      const prompt = promptFor(stepId, context);
+      expect(prompt, `${stepId} must render a prompt`).toBeDefined();
+      if (prompt === undefined) {
+        continue;
+      }
+      expect(mechanicalRuleSections(prompt), `${stepId} section count`).toHaveLength(1);
+      expect(prompt).toContain("pnpm arch:check --changed");
+      expect(prompt).toContain("Normative source:");
+    }
+  });
+
+  it("keeps the section out of every prompt that does not declare it", async () => {
+    const context = await acceptedContext();
+
+    for (const stepId of Object.keys(FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS_BY_STEP)) {
+      const id = stepId as FeatureImplementationArchitectureStepId;
+      if (MECHANICAL_RULES_STEPS.has(id)) {
+        continue;
+      }
+      const prompt = promptFor(id, context);
+      if (prompt === undefined) {
+        continue;
+      }
+      expect(prompt, `${stepId} must not render the section`).not.toContain(
+        MECHANICAL_RULES_HEADING,
+      );
     }
   });
 });

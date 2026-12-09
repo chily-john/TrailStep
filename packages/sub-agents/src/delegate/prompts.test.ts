@@ -51,3 +51,21 @@ describe("delegateTurnPrompt architecture rulings", () => {
     expect(prompt.indexOf(architecture)).toBeLessThan(prompt.indexOf("## Mode"));
   });
 });
+
+describe("delegateTurnPrompt architecture fallback", () => {
+  it("states the generic fallback when no architecture section is supplied", () => {
+    const prompt = delegateTurnPrompt({ input: turnInput() });
+
+    expect(prompt).toContain("If an architecture section is present above, it is normative");
+    expect(prompt).toContain(
+      "read the target project's `architecture/README.md` and architecture skill before planning",
+    );
+    expect(prompt).toContain("do not invent conventions");
+  });
+
+  it("names no TrailStep rule IDs, because it targets arbitrary projects", () => {
+    const prompt = delegateTurnPrompt({ input: turnInput({ architecture }) });
+
+    expect(prompt).not.toMatch(/\b(?:G|S|V|N|M|T)-?[1-9][0-9]?\b/);
+  });
+});

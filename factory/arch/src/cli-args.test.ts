@@ -77,6 +77,28 @@ describe("architecture CLI argument parsing", () => {
     expect(parseError(["--explain", "G8", "--json"])).toContain("not valid with --explain");
     expect(parseError(["--check", "--explain", "G8"])).toContain("cannot be combined");
     expect(parseError(["--check", "--emit-skill", "x.md"])).toContain("cannot be combined");
+    expect(parseError(["--check", "--emit-prompt", "x.md"])).toContain("cannot be combined");
+    expect(parseError(["--emit-skill", "x.md", "--emit-prompt", "y.md"])).toContain(
+      "cannot be combined",
+    );
+  });
+
+  it("parses the prompt-snippet emitter as its own mode", () => {
+    expect(parseCliArgs(["--emit-prompt", "rules.md"])).toMatchObject({
+      mode: "emit-prompt",
+      emitPrompt: "rules.md",
+    });
+    expect(parseCliArgs(["--emit-prompt=rules.md"])).toMatchObject({
+      mode: "emit-prompt",
+      emitPrompt: "rules.md",
+    });
+    expect(parseError(["--emit-prompt"])).toContain("requires a value");
+    expect(parseError(["--emit-prompt", "rules.md", "--json"])).toContain(
+      "not valid with --emit-prompt",
+    );
+    expect(parseError(["--emit-prompt", "rules.md", "--out", "x.json"])).toContain(
+      "only valid in report or check mode",
+    );
   });
 
   it("rejects missing values, stray arguments, and --out outside report mode", () => {
@@ -111,5 +133,7 @@ describe("architecture CLI argument parsing", () => {
     expect(help).toContain("There are no per-rule flags");
     expect(help).toContain("--check");
     expect(help).toContain("Full-tree blocking gate");
+    expect(help).toContain("--emit-prompt <path>");
+    expect(help).toContain("create-flows/src/shared/architecture-context/architecture-rules.md");
   });
 });

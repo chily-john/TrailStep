@@ -12,6 +12,11 @@ export {
   type ResolvedArchitectureRef,
 } from "./architecture-context.types.js";
 export {
+  ARCHITECTURE_RULES_SECTION,
+  architectureRulesSectionForStep,
+  declaresArchitectureRules,
+} from "./architecture-rules.js";
+export {
   architectureRefsForStep,
   FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS,
   FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS_BY_STEP,

@@ -4,13 +4,14 @@
  * The surface is deliberately small: three scopes (`--report`, `--check`,
  * `--changed`), two machine formats (`--json`, `--sarif`), one explicit diff
  * base for CI (`--base <ref-or-commit>`), one explainer (`--explain <rule>`),
- * one artifact path override (`--out <path>`), and the skill emitter
- * (`--emit-skill <path>`, Story 110). There are no per-rule flags: severity
- * lives in the manifest (parent §8.2), so a `--skip G1`-style toggle has no
- * place in this parser.
+ * one artifact path override (`--out <path>`), the skill emitter
+ * (`--emit-skill <path>`, Story 110), and the prompt-snippet emitter
+ * (`--emit-prompt <path>`, W2). There are no per-rule flags: severity lives in
+ * the manifest (parent §8.2), so a `--skip G1`-style toggle has no place in
+ * this parser.
  */
 
-export type CliMode = "report" | "check" | "changed" | "explain" | "emit-skill";
+export type CliMode = "report" | "check" | "changed" | "explain" | "emit-skill" | "emit-prompt";
 export type CliFormat = "human" | "json" | "sarif";
 
 export interface CliOptions {
@@ -22,6 +23,8 @@ export interface CliOptions {
   readonly base: string | null;
   /** Set only by `--emit-skill <path>`; absent for every other mode. */
   readonly emitSkill?: string;
+  /** Set only by `--emit-prompt <path>`; absent for every other mode. */
+  readonly emitPrompt?: string;
   readonly help: boolean;
 }
 
@@ -41,6 +44,7 @@ Usage:
   pnpm arch:check --changed [--base <ref-or-commit>] [--json | --sarif]
   pnpm arch:explain <rule>
   pnpm arch:check --emit-skill <path>
+  pnpm arch:check --emit-prompt <path>
 
 Modes:
   --report        Full-tree scorecard (the default). Writes the scorecard JSON
@@ -66,6 +70,12 @@ Modes:
                   it to <path>. Never runs the checker. The committed artifact is
                   .agents/skills/trailstep-architecture/SKILL.md; its drift test
                   fails until this regeneration runs.
+  --emit-prompt <path>
+                  Regenerates the mechanical-rule prompt snippet from the
+                  manifest and writes it to <path>. Never runs the checker. The
+                  committed artifact is
+                  packages/create-flows/src/shared/architecture-context/architecture-rules.md;
+                  its drift test fails until this regeneration runs.
 
 Output:
   --json          Report mode prints the scorecard JSON (Story 105's golden
@@ -187,6 +197,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
   let out: string | null = null;
   let base: string | null = null;
   let emitSkill: string | null = null;
+  let emitPrompt: string | null = null;
 
   const setMode = (next: CliMode): void => {
     if (modeExplicit && mode !== next) {
@@ -281,6 +292,17 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
         index = parsed.next;
         break;
       }
+      case "--emit-prompt": {
+        if (modeExplicit && mode !== "emit-prompt") {
+          throw new CliUsageError("--emit-prompt cannot be combined with another mode.");
+        }
+        const parsed = flagValue(argv, index, "--emit-prompt", inline);
+        mode = "emit-prompt";
+        modeExplicit = true;
+        emitPrompt = parsed.value;
+        index = parsed.next;
+        break;
+      }
       default: {
         if (argument.startsWith("-")) {
           throw new CliUsageError(`unknown flag "${argument}".`);
@@ -311,8 +333,14 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
   if (mode === "emit-skill" && format !== "human") {
     throw new CliUsageError("--json and --sarif are not valid with --emit-skill.");
   }
+  if (mode === "emit-prompt" && format !== "human") {
+    throw new CliUsageError("--json and --sarif are not valid with --emit-prompt.");
+  }
 
-  return emitSkill === null
+  if (emitSkill !== null) {
+    return { mode, format, rule, out, base, emitSkill, help: false };
+  }
+  return emitPrompt === null
     ? { mode, format, rule, out, base, help: false }
-    : { mode, format, rule, out, base, emitSkill, help: false };
+    : { mode, format, rule, out, base, emitPrompt, help: false };
 }

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildFixtureGraph } from "./arch/engine/index.js";
 import { manifest } from "./arch/manifest.js";
+import { PROMPT_ARTIFACT_PATH, renderPrompt } from "./arch/prompt.js";
 import { FIXTURE_MANIFEST, RULE_FIXTURES } from "./arch/rules/fixtures.test.support.js";
 import { buildScorecard, runRules } from "./arch/rules/index.js";
 import { renderSkill, SKILL_ARTIFACT_PATH } from "./arch/skill.js";
@@ -576,6 +577,27 @@ describe("architecture CLI", () => {
     expect(runCli(["--emit-skill", "x.md", "--json"], test.deps({}))).toBe(2);
     expect(test.stderr()).toContain("not valid with --emit-skill");
     expect(runCli(["--changed", "--emit-skill", "x.md"], test.deps({}))).toBe(2);
+    expect(test.stderr()).toContain("cannot be combined");
+  });
+
+  it("emits the mechanical-rule prompt snippet from the manifest without building the graph", () => {
+    const test = harness(BASE_TREE);
+    const target = "nested/emitted-prompt.md";
+    const code = runCli(["--emit-prompt", target], test.deps({}));
+    expect(code).toBe(0);
+    expect(test.stderr()).toBe("");
+    expect(test.stdout()).toContain("arch:prompt: wrote nested/emitted-prompt.md");
+    expect(readFileSync(`${test.repoRoot}/${target}`, "utf8")).toBe(renderPrompt(manifest));
+  });
+
+  it("tags the sanctioned prompt path and keeps --emit-prompt out of the other modes", () => {
+    const test = harness(BASE_TREE);
+    expect(runCli(["--emit-prompt", PROMPT_ARTIFACT_PATH], test.deps({}))).toBe(0);
+    expect(test.stdout()).toContain(`wrote ${PROMPT_ARTIFACT_PATH} (the sanctioned artifact)`);
+
+    expect(runCli(["--emit-prompt", "x.md", "--json"], test.deps({}))).toBe(2);
+    expect(test.stderr()).toContain("not valid with --emit-prompt");
+    expect(runCli(["--changed", "--emit-prompt", "x.md"], test.deps({}))).toBe(2);
     expect(test.stderr()).toContain("cannot be combined");
   });
 

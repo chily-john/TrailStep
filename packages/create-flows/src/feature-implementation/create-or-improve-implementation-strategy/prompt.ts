@@ -2,6 +2,7 @@ import type { Document } from "@trailstep/authoring";
 import { list, promptSections, section } from "@trailstep/authoring";
 import {
   architectureRefsForStep,
+  architectureRulesSectionForStep,
   architectureSection,
   type ResolvedArchitectureContext,
 } from "../../shared/architecture-context/architecture-context.js";
@@ -44,6 +45,7 @@ export function createOrImproveImplementationStrategyPrompt({
     fragments.methodology,
     fragments.architectureGuidance,
     architectureSection(STRATEGY_ARCHITECTURE_REFS, input.architectureContext),
+    architectureRulesSectionForStep("create-or-improve-implementation-strategy"),
     fragments.implementationStrategyFormat,
     section("Feature doc", input.featureDoc.content),
     section(

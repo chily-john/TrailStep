@@ -12,6 +12,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { manifest, type RuleId } from "./arch/manifest.js";
+import { PROMPT_ARTIFACT_PATH, writePrompt } from "./arch/prompt.js";
 import { RULE_FIXTURES, runRuleOnFixture } from "./arch/rules/fixtures.test.support.js";
 import {
   type CheckFinding,
@@ -240,6 +241,22 @@ function runEmitSkillMode(options: CliOptions, deps: CliDeps): number {
   return 0;
 }
 
+/** `--emit-prompt <path>`: regenerate the prompt snippet, never build the graph. */
+function runEmitPromptMode(options: CliOptions, deps: CliDeps): number {
+  if (options.emitPrompt === undefined) {
+    deps.io.stderr("arch:check: --emit-prompt requires a path.\n");
+    return 2;
+  }
+  const target = path.resolve(deps.io.cwd, options.emitPrompt);
+  const bytes = writePrompt(manifest, target);
+  const relative = displayPath(deps.repoRoot, target);
+  const sanctioned = relative === PROMPT_ARTIFACT_PATH ? " (the sanctioned artifact)" : "";
+  deps.io.stdout(
+    `arch:prompt: wrote ${relative}${sanctioned} — ${bytes} bytes from the manifest\n`,
+  );
+  return 0;
+}
+
 /** Runs one CLI invocation and returns its exit code (never throws for usage). */
 export function runCli(argv: readonly string[], deps: CliDeps): number {
   let options: CliOptions;
@@ -264,6 +281,9 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
     }
     if (options.mode === "emit-skill") {
       return runEmitSkillMode(options, deps);
+    }
+    if (options.mode === "emit-prompt") {
+      return runEmitPromptMode(options, deps);
     }
     const paths: ArchReportPaths = {
       repoRoot: deps.repoRoot,

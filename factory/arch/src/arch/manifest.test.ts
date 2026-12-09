@@ -115,11 +115,16 @@ describe("the architecture manifest", () => {
       expect(group.root.endsWith(`/${group.name}`)).toBe(true);
     }
 
-    // `evidence` becomes a rank-3 group in W6; it is not a top-level folder yet.
+    // `evidence` is a real rank-3 group: its shipped folder is a declared root,
+    // so the execution ↔ evidence exclusion is measured on the real tree.
     expect(manifest.ranks.flatMap((layer) => layer.docGroups)).toContain("evidence");
-    expect(
-      manifest.ranks.flatMap((layer) => layer.groups.map((group) => group.targetGroup)),
-    ).not.toContain("evidence");
+    const evidenceGroup = manifest.ranks
+      .flatMap((layer): readonly RankGroup[] => layer.groups)
+      .find((group) => group.targetGroup === "evidence");
+    expect(evidenceGroup).toMatchObject({
+      name: "evidence",
+      root: "packages/core/src/internal/evidence",
+    });
   });
 
   it("declares only genuinely type-only `<folder>.types.ts` families", () => {
@@ -188,9 +193,9 @@ describe("the architecture manifest", () => {
     }
   });
 
-  it("records the budgets and the Biome-owned file cap", () => {
+  it("records the two-class folder budget and the Biome-owned file cap", () => {
     expect(manifest.budgets).toEqual({
-      folderWidth: { target: 8, gate: 12 },
+      folderWidth: { owner: { gate: 8 }, bandRoot: { gate: 12 } },
       fileLines: {
         limit: 600,
         owner: "biome",

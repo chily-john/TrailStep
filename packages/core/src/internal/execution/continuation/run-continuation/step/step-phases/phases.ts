@@ -1,18 +1,18 @@
-import type { PlainObject } from "../../../../../json/json.js";
-import { isPlainObject } from "../../../../../json/json.js";
+import type { PlainObject } from "../../../../../../json/json.js";
+import { isPlainObject } from "../../../../../../json/json.js";
 import type {
   ContinuationResult,
   DisplayPhase,
   PromptPhase,
   StepNode,
   WaitPhase,
-} from "../../../../authoring/step/step.js";
-import { getStepPhases } from "../../../../authoring/step/step.js";
+} from "../../../../../authoring/step/step.js";
+import { getStepPhases } from "../../../../../authoring/step/step.js";
 import {
   type CancellationMarker,
   throwIfCancellationRequested,
-} from "../../../cancellation/cancellation.js";
-import type { HandleWaitResult, ResumedWaitDetails, WaitingWait } from "../wait/wait.js";
+} from "../../../../cancellation/cancellation.js";
+import type { HandleWaitResult, ResumedWaitDetails, WaitingWait } from "../../wait/wait.js";
 import { throwIfStepTimedOut } from "./control.js";
 
 export type RunStepPhasesResult =

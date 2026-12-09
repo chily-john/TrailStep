@@ -26,6 +26,14 @@ function buildCoreGraph(includeTests: boolean) {
  * children. Tests are included for the folder-width and NCA-candidate
  * measurements, exactly like the parent probe's raw tree.
  *
+ * RE-ANCHORED at W1 G5 logical children (2026-12-09): 271 production files,
+ * 1142 production edges (650 value / 492 type). Five new owner front doors
+ * carry the file delta (three config-section doors, `agent-process`, and
+ * `step-phases`); the G5 width metric is split into the owner class (gate 8)
+ * and the band-root class (gate 12). Colocated tests never add a child, so the
+ * owner tail is empty at max 8 and the separate test-child counts are 89 owner
+ * / 11 band root. Every other strict rule is 0.
+ *
  * RE-ANCHORED at the architecture-charter publication seam: 265 production
  * files, 1126 production edges (635 value / 491 type). One new
  * `built-in-steps` file (`project-directory.ts`) and the family-door re-export
@@ -91,17 +99,29 @@ describe("golden scorecard over packages/core/src", () => {
     const firstDiagnostics = runRules(firstGraph, manifest);
     const first = buildScorecard(firstGraph, manifest, firstDiagnostics);
 
-    expect(first.files.production).toBe(266);
-    expect(first.edges.production).toEqual({ total: 1134, value: 643, type: 491 });
+    expect(first.files.production).toBe(271);
+    expect(first.edges.production).toEqual({ total: 1142, value: 650, type: 492 });
     expect(first.metrics.scc.value).toEqual({ count: 0, groups: 0 });
     expect(first.metrics.scc.all).toEqual({ count: 0, groups: 0 });
     expect(first.metrics.scc.owners.value).toEqual({ count: 0, folders: 0 });
     expect(first.metrics.scc.owners.all).toEqual({ count: 0, folders: 0 });
     expect(first.metrics.nca.candidates).toBe(11);
-    expect(first.metrics.folderWidth.max).toBe(12);
-    expect(first.metrics.folderWidth.maxFolder).toBe("packages/core/src/internal/execution");
-    expect(first.metrics.folderWidth.gate).toBe(12);
-    expect(first.metrics.folderWidth.target).toBe(8);
+    expect(first.metrics.folderWidth.owner.gate).toBe(8);
+    expect(first.metrics.folderWidth.owner.max).toBe(8);
+    expect(first.metrics.folderWidth.owner.maxFolder).toBe("packages/core/src/api");
+    expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(89);
+    expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
+    expect(first.metrics.folderWidth.bandRoot.max).toBe(12);
+    expect(first.metrics.folderWidth.bandRoot.maxFolder).toBe(
+      "packages/core/src/internal/execution",
+    );
+    expect(first.metrics.folderWidth.bandRoot.overGate).toEqual([]);
+    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(11);
+    expect(
+      first.metrics.folderWidth.owner.testChildren +
+        first.metrics.folderWidth.bandRoot.testChildren,
+    ).toBe(first.files.tests);
 
     const secondGraph = buildCoreGraph(true);
     const second = buildScorecard(secondGraph, manifest, runRules(secondGraph, manifest));
@@ -112,7 +132,9 @@ describe("golden scorecard over packages/core/src", () => {
         `all=${first.metrics.scc.all.groups} ` +
         `nca candidates=${first.metrics.nca.candidates} ` +
         `nca violations=${first.metrics.nca.violations} ` +
-        `width=${first.metrics.folderWidth.max} ` +
+        `width owner=${first.metrics.folderWidth.owner.max} ` +
+        `band=${first.metrics.folderWidth.bandRoot.max} ` +
+        `test children=${first.metrics.folderWidth.owner.testChildren + first.metrics.folderWidth.bandRoot.testChildren} ` +
         `cross-group pairs=${first.metrics.crossGroup.pairs}`,
     );
   }, 30_000);

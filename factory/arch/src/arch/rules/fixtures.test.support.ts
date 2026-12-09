@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { buildGraph } from "../engine/build-graph.js";
 import { buildFixtureGraph } from "../engine/fixture-harness.js";
 import { type ArchManifest, manifest } from "../manifest.js";
+import { buildRuleIndex, type RuleIndex } from "./graph-index.js";
 import { STRICT_RULE_IMPLEMENTATIONS, type StrictRuleId } from "./run-rules.js";
 import type { Diagnostic, RuleContext } from "./types.js";
 
@@ -77,6 +78,17 @@ function numberedFiles(folder: string, count: number): Record<string, string> {
   return files;
 }
 
+/** One colocated `<stem>.test.ts` per numbered production file (T-1 shape). */
+function numberedTests(folder: string, count: number): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (let index = 1; index <= count; index += 1) {
+    const name = `part-${String(index).padStart(2, "0")}`;
+    files[`${folder}/${name}.test.ts`] =
+      `export const ${name.replace("-", "_")}_test = ${index};\n`;
+  }
+  return files;
+}
+
 const OWNER_FRONT_DOOR = "src/contracts/owner/owner.ts";
 const OWNER_PRIVATE = "src/contracts/owner/private.ts";
 const TYPED_FRONT_DOOR = "src/contracts/typed-family/typed-family.types.ts";
@@ -140,8 +152,28 @@ export const RULE_FIXTURES: Readonly<Record<StrictRuleId, RuleFixture>> = {
     },
   },
   G5: {
-    pass: { files: numberedFiles("src/runtime/wide", 12) },
-    fail: { files: numberedFiles("src/runtime/wide", 13) },
+    // Both classes in one pair: the band root (`src/runtime`, 12 logical
+    // children) and the owner folder (`wide`, 8 logical children: 8 production
+    // files whose colocated tests never add a child).
+    pass: {
+      includeTests: true,
+      files: {
+        "src/runtime/runtime.ts": "export const runtime = 1;\n",
+        ...numberedFiles("src/runtime", 10),
+        ...numberedFiles("src/runtime/wide", 8),
+        ...numberedTests("src/runtime/wide", 8),
+      },
+    },
+    // 13 logical children at the band root (1 door + 1 folder + 11 files) and
+    // 9 at the owner folder: one diagnostic per class.
+    fail: {
+      includeTests: true,
+      files: {
+        "src/runtime/runtime.ts": "export const runtime = 1;\n",
+        ...numberedFiles("src/runtime", 11),
+        ...numberedFiles("src/runtime/wide", 9),
+      },
+    },
   },
   G8: {
     pass: {
@@ -317,6 +349,27 @@ export const RULE_FIXTURES: Readonly<Record<StrictRuleId, RuleFixture>> = {
 /** The in-memory read seam: fixture rules never read the real filesystem. */
 export function fixtureRuleContext(fixture: FixtureCase): RuleContext {
   return { readSource: (filePath: string) => fixture.files[filePath] };
+}
+
+/**
+ * Reads one fixture's shared rule index (tests included) while the materialized
+ * temp tree is alive. Measurement tests use it to assert logical children and
+ * the separately reported test-child count directly; rules keep using
+ * `runRuleOnFixture`.
+ */
+export function withFixtureIndex<T>(fixture: FixtureCase, read: (index: RuleIndex) => T): T {
+  const materialized = buildFixtureGraph({ files: fixture.files }, FIXTURE_MANIFEST);
+  try {
+    const graph = buildGraph({
+      projectRoot: materialized.projectRoot,
+      tsconfig: join(materialized.projectRoot, "tsconfig.json"),
+      manifest: FIXTURE_MANIFEST,
+      includeTests: true,
+    });
+    return read(buildRuleIndex(graph, FIXTURE_MANIFEST));
+  } finally {
+    materialized.cleanup();
+  }
 }
 
 /** Runs one rule against one fixture and returns only that rule's diagnostics. */

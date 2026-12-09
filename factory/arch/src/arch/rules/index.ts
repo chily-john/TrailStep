@@ -22,7 +22,7 @@ export {
   scopeOperationalDiagnostics,
 } from "./diagnostics.js";
 export type { RuleIndex } from "./graph-index.js";
-export { buildRuleIndex } from "./graph-index.js";
+export { bandRootsOf, buildRuleIndex } from "./graph-index.js";
 export type { ArchCheckResult, StrictRuleId } from "./run-rules.js";
 export {
   BIOME_OWNED_RULE_IDS,

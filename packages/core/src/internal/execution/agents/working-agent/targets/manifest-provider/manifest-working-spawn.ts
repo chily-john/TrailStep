@@ -21,7 +21,7 @@ import {
   dispatchProvenanceFields,
   type SpawnFailureScope,
 } from "../../../../dispatch-provenance/dispatch-provenance.js";
-import { withBoundedSettlement } from "../../../child-process/child-process.js";
+import { withBoundedSettlement } from "../../../agent-process/agent-process.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { appendAttemptLog, appendStderrArtifact } from "../../attempts/attempts.js";
 import { isTransientSpawnExitCode } from "../../failures/failures.js";

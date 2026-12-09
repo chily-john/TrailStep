@@ -154,7 +154,7 @@ export function renderSkill(
     "",
     `Report-only (visible, never blocking): ${inlineRuleList(manifest, "report")}.`,
     `Review set (no checker): ${inlineRuleList(manifest, "review")}.`,
-    `Budgets: folder width gate ${width.gate} / target ${width.target} direct children;`,
+    `Budgets: folder width owner gate ${width.owner.gate} / band root gate ${width.bandRoot.gate} logical children (colocated tests never count);`,
     `file lines ${lines.limit} (${lines.biomeRule}, ${lines.owner}-owned).`,
     "",
     ...projectArchitectureLines(guidance),

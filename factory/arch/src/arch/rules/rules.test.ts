@@ -2,7 +2,14 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { manifest, type RuleId } from "../manifest.js";
 import { diagnosticJson, renderDiagnostic } from "./diagnostics.js";
-import { type FixtureCase, RULE_FIXTURES, runRuleOnFixture } from "./fixtures.test.support.js";
+import {
+  type FixtureCase,
+  RULE_FIXTURES,
+  runRuleOnFixture,
+  withFixtureIndex,
+} from "./fixtures.test.support.js";
+import { colocatedTestChildren, logicalChildren } from "./graph-index.js";
+import { measureFolderWidths } from "./rule-g5.js";
 import { STRICT_RULE_IMPLEMENTATIONS } from "./run-rules.js";
 
 const STRICT_RULE_IDS = manifest.ruleOrder.filter(
@@ -77,12 +84,17 @@ describe("primary violations", () => {
     expect(diagnostic?.message).toContain("layer 0 → 1");
   });
 
-  it("G5 names the measured width against the gate", () => {
-    const [diagnostic] = runRuleOnFixture("G5", RULE_FIXTURES.G5.fail);
-    expect(diagnostic).toMatchObject({
-      file: "src/runtime/wide",
-      target: "13 direct children",
-    });
+  it("G5 names the measured width against each class's gate", () => {
+    const diagnostics = runRuleOnFixture("G5", RULE_FIXTURES.G5.fail);
+
+    expect(diagnostics.map((diagnostic) => diagnostic.file)).toEqual([
+      "src/runtime",
+      "src/runtime/wide",
+    ]);
+    expect(diagnostics[0]?.target).toBe("13 logical children");
+    expect(diagnostics[0]?.message).toContain("band-root gate is 12");
+    expect(diagnostics[1]?.target).toBe("9 logical children");
+    expect(diagnostics[1]?.message).toContain("owner-folder gate is 8");
   });
 
   it("G8 points at the private file and names the front door", () => {
@@ -92,6 +104,135 @@ describe("primary violations", () => {
       target: "src/contracts/owner/private.ts",
     });
     expect(diagnostic?.message).toContain("owner.ts");
+  });
+});
+
+describe("G5 logical children and the two-class budget", () => {
+  const WIDE = "src/runtime/wide";
+
+  function numbered(folder: string, count: number, suffix = ".ts"): Record<string, string> {
+    return Object.fromEntries(
+      Array.from({ length: count }, (_, index) => {
+        const name = `part-${String(index + 1).padStart(2, "0")}${suffix}`;
+        return [`${folder}/${name}`, "export const part = 1;\n"];
+      }),
+    );
+  }
+
+  it("never counts a colocated test as a child", () => {
+    const fixture: FixtureCase = {
+      includeTests: true,
+      files: {
+        [`${WIDE}/wide.ts`]: "export const wide = 1;\n",
+        [`${WIDE}/part-a.ts`]: "export const partA = 1;\n",
+        [`${WIDE}/part-a.test.ts`]: "export const test = 1;\n",
+      },
+    };
+
+    expect(
+      withFixtureIndex(fixture, (index) => ({
+        width: logicalChildren(index, WIDE),
+        tests: colocatedTestChildren(index, WIDE),
+      })),
+    ).toEqual({ width: ["part-a.ts", "wide.ts"], tests: ["part-a.test.ts"] });
+  });
+
+  it("never counts a test without a stem unit as a child", () => {
+    const fixture: FixtureCase = {
+      includeTests: true,
+      files: {
+        [`${WIDE}/wide.ts`]: "export const wide = 1;\n",
+        [`${WIDE}/orphan.test.ts`]: "export const test = 1;\n",
+      },
+    };
+
+    expect(
+      withFixtureIndex(fixture, (index) => ({
+        width: logicalChildren(index, WIDE),
+        tests: colocatedTestChildren(index, WIDE),
+      })),
+    ).toEqual({ width: ["wide.ts"], tests: ["orphan.test.ts"] });
+  });
+
+  it("passes an owner folder at 8 logical children, fails at 9", () => {
+    expect(runRuleOnFixture("G5", { files: numbered(WIDE, 8) })).toEqual([]);
+
+    const diagnostics = runRuleOnFixture("G5", { files: numbered(WIDE, 9) });
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({ file: WIDE, target: "9 logical children" });
+    expect(diagnostics[0]?.message).toBe("has 9 logical children; the owner-folder gate is 8.");
+  });
+
+  it("passes a band root at 12 logical children, fails at 13", () => {
+    const bandRoot = (count: number) => ({
+      files: {
+        "src/runtime/runtime.ts": "export const runtime = 1;\n",
+        ...numbered("src/runtime", count - 1),
+      },
+    });
+
+    expect(runRuleOnFixture("G5", bandRoot(12))).toEqual([]);
+
+    const diagnostics = runRuleOnFixture("G5", bandRoot(13));
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({ file: "src/runtime", target: "13 logical children" });
+    expect(diagnostics[0]?.message).toBe("has 13 logical children; the band-root gate is 12.");
+  });
+
+  it("passes a folder with 8 production files and any number of colocated tests", () => {
+    const fixture: FixtureCase = {
+      includeTests: true,
+      files: {
+        ...numbered(WIDE, 8),
+        ...numbered(WIDE, 8, ".test.ts"),
+        [`${WIDE}/orphan-01.test.ts`]: "export const test = 1;\n",
+        [`${WIDE}/orphan-02.test.ts`]: "export const test = 2;\n",
+      },
+    };
+
+    expect(runRuleOnFixture("G5", fixture)).toEqual([]);
+    expect(
+      withFixtureIndex(fixture, (index) =>
+        measureFolderWidths(index).find((entry) => entry.folder === WIDE),
+      ),
+    ).toMatchObject({ width: 8, tests: 10 });
+  });
+
+  it("excludes a fixture subtree from the count and from the measured folders", () => {
+    const fixtureFiles = Object.fromEntries(
+      Array.from({ length: 13 }, (_, index) => [
+        `${WIDE}/fixtures/case-${String(index + 1).padStart(2, "0")}.ts`,
+        "export const fixture = 1;\n",
+      ]),
+    );
+    const fixture: FixtureCase = {
+      includeTests: true,
+      files: { [`${WIDE}/wide.ts`]: "export const wide = 1;\n", ...fixtureFiles },
+    };
+
+    expect(runRuleOnFixture("G5", fixture)).toEqual([]);
+    expect(
+      withFixtureIndex(fixture, (index) =>
+        measureFolderWidths(index)
+          .filter((entry) => entry.folder.includes("fixtures"))
+          .map((entry) => entry.folder),
+      ),
+    ).toEqual([]);
+  });
+
+  it("derives the band-root class from the manifest's declared roots", () => {
+    const measured = withFixtureIndex(
+      { files: { "src/runtime/runtime.ts": "export const runtime = 1;\n" } },
+      (index) => measureFolderWidths(index),
+    );
+
+    expect(measured).toContainEqual({
+      folder: "src/runtime",
+      class: "bandRoot",
+      width: 1,
+      tests: 0,
+    });
+    expect(measured).toContainEqual({ folder: "src", class: "owner", width: 1, tests: 0 });
   });
 });
 

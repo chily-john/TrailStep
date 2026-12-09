@@ -9,12 +9,18 @@
  */
 
 import type { ArchManifest, RuleId } from "./arch/manifest.js";
-import { type Diagnostic, isStrictRuleId, renderDiagnostic } from "./arch/rules/index.js";
+import {
+  bandRootsOf,
+  type Diagnostic,
+  isStrictRuleId,
+  renderDiagnostic,
+} from "./arch/rules/index.js";
 
 export interface ExplainExample {
   readonly passFiles: readonly string[];
   readonly failFiles: readonly string[];
-  readonly diagnostic: Diagnostic | null;
+  /** Every diagnostic the fail fixture produces; G5's two classes yield two. */
+  readonly diagnostics: readonly Diagnostic[];
 }
 
 export function isKnownRule(manifest: ArchManifest, rule: string): rule is RuleId {
@@ -61,10 +67,18 @@ function legalTargets(manifest: ArchManifest, ruleId: RuleId): string[] {
         "No rank-0 exemption inside a group; an intra-owner import or a front-door import is composition, not a reach-in",
       ];
     }
-    case "G5":
+    case "G5": {
+      const ownerGate = manifest.budgets.folderWidth.owner.gate;
+      const bandRootGate = manifest.budgets.folderWidth.bandRoot.gate;
+      const bandRoots = [...bandRootsOf(manifest)].sort();
       return [
-        `Folder width: gate ${manifest.budgets.folderWidth.gate}, target ${manifest.budgets.folderWidth.target}`,
+        `Logical child: a production file or subfolder; colocated <stem>${manifest.conventions.testSuffix} files never add a child`,
+        "Tests are reported as a separate scorecard count; fixture subtrees are excluded",
+        `Owner folder: gate ${ownerGate} logical children (fixture: ${ownerGate} passes, ${ownerGate + 1} fails)`,
+        `Band root: gate ${bandRootGate} logical children (fixture: ${bandRootGate} passes, ${bandRootGate + 1} fails)`,
+        `Band roots (declared group roots): ${bandRoots.join(", ")}`,
       ];
+    }
     case "G6":
       return [
         `File lines: ${manifest.budgets.fileLines.limit} (owner: ${manifest.budgets.fileLines.owner}, ${manifest.budgets.fileLines.biomeRule})`,
@@ -148,14 +162,16 @@ export function renderExplain(
 
   lines.push(`  Good (fixture tree, no ${ruleId} diagnostic):`, ...fileLines(example.passFiles));
   lines.push(`  Bad (fixture tree, ${ruleId} diagnostic):`);
-  if (example.diagnostic === null) {
+  if (example.diagnostics.length === 0) {
     lines.push(`    the fail fixture produced no ${ruleId} diagnostic (fixture drift).`);
   } else {
-    lines.push(
-      ...renderDiagnostic(example.diagnostic)
-        .split("\n")
-        .map((line) => `    ${line}`),
-    );
+    for (const diagnostic of example.diagnostics) {
+      lines.push(
+        ...renderDiagnostic(diagnostic)
+          .split("\n")
+          .map((line) => `    ${line}`),
+      );
+    }
     lines.push("    Fixture files:", ...fileLines(example.failFiles));
   }
   return `${lines.join("\n")}\n`;

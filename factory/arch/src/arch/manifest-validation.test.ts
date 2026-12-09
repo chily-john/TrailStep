@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { findRepoRoot } from "../repo/root.js";
-import { type ArchManifest, manifest, type RuleId, type RuleSpec } from "./manifest.js";
+import {
+  type ArchManifest,
+  manifest,
+  type RankGroup,
+  type RuleId,
+  type RuleSpec,
+} from "./manifest.js";
 import { assertManifestValid, manifestProblems } from "./manifest-validation.js";
 
 const REPO_ROOT = findRepoRoot();
@@ -72,6 +78,23 @@ describe("manifest validation", () => {
     expect(() => assertManifestValid(manifest, root)).toThrowError(
       /Architecture manifest is invalid[\s\S]*rank-root-missing[\s\S]*packages\/core\/src\/internal\/run-store/,
     );
+  });
+
+  it("requires the evidence group's root to resolve like every rank group", () => {
+    const evidenceRoot = "packages/core/src/internal/evidence";
+    const declared = manifest.ranks
+      .flatMap((layer): readonly RankGroup[] => layer.groups)
+      .find((group) => group.name === "evidence");
+    expect(declared).toMatchObject({ root: evidenceRoot, targetGroup: "evidence" });
+
+    const root = tempTree();
+    expect(manifestProblems(manifest, root)).toEqual([]);
+
+    rmSync(join(root, evidenceRoot), { recursive: true });
+    const problems = manifestProblems(manifest, root);
+
+    expect(problemCodes(problems)).toContain("rank-root-missing");
+    expect(problems.map((problem) => problem.message).join("\n")).toContain(evidenceRoot);
   });
 
   it("fails loudly when a declared type-only family folder is deleted", () => {
@@ -369,6 +392,43 @@ describe("manifest validation", () => {
   it("fails loudly when the normative doc URI is missing", () => {
     const broken: ArchManifest = { ...manifest, docUri: "  " };
     expect(problemCodes(manifestProblems(broken, REPO_ROOT))).toContain("doc-uri-missing");
+  });
+
+  it("fails loudly for an unusable two-class folder budget", () => {
+    const zeroOwner: ArchManifest = {
+      ...manifest,
+      budgets: {
+        ...manifest.budgets,
+        folderWidth: { ...manifest.budgets.folderWidth, owner: { gate: 0 } },
+      },
+    };
+    const ownerProblems = manifestProblems(zeroOwner, REPO_ROOT);
+    expect(problemCodes(ownerProblems)).toContain("budget-invalid");
+    expect(ownerProblems.map((problem) => problem.message).join("\n")).toContain(
+      "folderWidth.owner.gate must be positive",
+    );
+
+    const zeroBandRoot: ArchManifest = {
+      ...manifest,
+      budgets: {
+        ...manifest.budgets,
+        folderWidth: { ...manifest.budgets.folderWidth, bandRoot: { gate: 0 } },
+      },
+    };
+    const bandProblems = manifestProblems(zeroBandRoot, REPO_ROOT);
+    expect(problemCodes(bandProblems)).toContain("budget-invalid");
+    expect(bandProblems.map((problem) => problem.message).join("\n")).toContain(
+      "folderWidth.bandRoot.gate must be positive",
+    );
+
+    const inverted: ArchManifest = {
+      ...manifest,
+      budgets: {
+        ...manifest.budgets,
+        folderWidth: { owner: { gate: 12 }, bandRoot: { gate: 8 } },
+      },
+    };
+    expect(problemCodes(manifestProblems(inverted, REPO_ROOT))).toContain("budget-invalid");
   });
 
   it("fails loudly for a demotion below the noise threshold", () => {

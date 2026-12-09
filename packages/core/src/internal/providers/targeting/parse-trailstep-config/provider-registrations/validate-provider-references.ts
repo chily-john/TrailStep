@@ -1,6 +1,9 @@
-import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
-import type { RawTrailStepAgentMappings, RawTrailStepAgentTarget } from "./parse-agent-targets.js";
-import type { RawTrailStepWorkflowConfig } from "./parse-workflow-agent-mappings.js";
+import { TrailStepFailureError } from "../../../../../contracts/failures/failures.js";
+import type {
+  RawTrailStepAgentMappings,
+  RawTrailStepAgentTarget,
+  RawTrailStepWorkflowConfig,
+} from "../agent-mappings/agent-mappings.js";
 
 export function validateProviderReferences(options: {
   readonly agents: RawTrailStepAgentMappings;

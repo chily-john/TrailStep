@@ -22,17 +22,20 @@ import { dispatchAgentStep } from "../../../agents/agents.js";
 import { readCancellationMarker } from "../../../cancellation/cancellation.js";
 import { resolveStepOutputSchema } from "../../resolve-step-output-schema/resolve-step-output-schema.js";
 import { handleResumedWaitPhase, handleWaitPhase } from "../wait/wait.js";
-import { runWithStepControl, throwIfStepTimedOut } from "./control.js";
-import { resolveStepExecutionCwd } from "./cwd.js";
-import { resolveDisplayPayload } from "./display.js";
 import { continuationFailure, unsupportedContinuationFailure } from "./failures.js";
-import { runStepPhases } from "./phases.js";
 import type {
   ResumeWaitOptions,
   RunContinuationOptions,
   RunContinuationResult,
   StepPostContinuations,
 } from "./step.types.js";
+import {
+  resolveDisplayPayload,
+  resolveStepExecutionCwd,
+  runStepPhases,
+  runWithStepControl,
+  throwIfStepTimedOut,
+} from "./step-phases/step-phases.js";
 
 export type StepAttemptOutcome =
   | { readonly kind: "next"; readonly node: ContinuationResult; readonly source: string }

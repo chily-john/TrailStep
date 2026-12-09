@@ -1,9 +1,9 @@
-import { isRecord } from "../../../../json/json.js";
+import { isRecord } from "../../../../../json/json.js";
 import {
   parseTargetArray,
   type RawTrailStepAgentMappings,
   type RawTrailStepAgentTarget,
-} from "./parse-agent-targets.js";
+} from "./targets.js";
 
 export function parseAgentMappings(
   path: string,

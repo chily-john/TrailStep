@@ -1,6 +1,6 @@
 // Front door for the step flow: one step attempt and the continuation shapes it
-// needs. The phase, control, cwd, and wait helpers stay private to this folder
-// and the sibling wait flow.
+// needs. The phase loop and its control/cwd/display helpers own their own
+// `step-phases` folder; the sibling wait flow stays outside this module.
 export { runStepAttempt, type StepAttemptOutcome } from "./attempt.js";
 export { type RecordedStepAttempts, readRecordedStepAttempts } from "./attempt-history.js";
 export {

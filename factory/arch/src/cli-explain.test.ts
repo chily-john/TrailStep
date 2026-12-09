@@ -8,7 +8,7 @@ function g8Example(): ExplainExample {
   return {
     passFiles: Object.keys(fixture.pass.files).sort(),
     failFiles: Object.keys(fixture.fail.files).sort(),
-    diagnostic: runRuleOnFixture("G8", fixture.fail)[0] ?? null,
+    diagnostics: runRuleOnFixture("G8", fixture.fail),
   };
 }
 
@@ -27,6 +27,20 @@ describe("arch:explain", () => {
     expect(text).toContain("Bad (fixture tree, G8 diagnostic):");
     expect(text).toContain("G8  src/authoring/consumer.ts:1");
     expect(text).toContain("Target: src/contracts/owner/private.ts");
+  });
+
+  it("shows both G5 folder classes and both failing fixture diagnostics", () => {
+    const fixture = RULE_FIXTURES.G5;
+    const text = renderExplain(manifest, "G5", {
+      passFiles: Object.keys(fixture.pass.files).sort(),
+      failFiles: Object.keys(fixture.fail.files).sort(),
+      diagnostics: runRuleOnFixture("G5", fixture.fail),
+    });
+
+    expect(text).toContain("Owner folder: gate 8 logical children (fixture: 8 passes, 9 fails)");
+    expect(text).toContain("Band root: gate 12 logical children (fixture: 12 passes, 13 fails)");
+    expect(text).toContain("the band-root gate is 12");
+    expect(text).toContain("the owner-folder gate is 8");
   });
 
   it("marks review-only and metric rules as having no checker implementation", () => {

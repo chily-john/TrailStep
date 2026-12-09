@@ -1,8 +1,8 @@
-import type { TrailStepSettings } from "../../../../contracts/agents/agents.types.js";
-import { isRecord } from "../../../../json/json.js";
-import { parseAgentMappings } from "./parse-agent-mappings.js";
-import type { RawTrailStepAgentMappings } from "./parse-agent-targets.js";
-import { parseSettings } from "./parse-settings.js";
+import type { TrailStepSettings } from "../../../../../contracts/agents/agents.types.js";
+import { isRecord } from "../../../../../json/json.js";
+import { parseSettings } from "../config-sections/config-sections.js";
+import { parseAgentMappings } from "./mappings.js";
+import type { RawTrailStepAgentMappings } from "./targets.js";
 
 export interface RawTrailStepWorkflowConfig {
   readonly agents?: RawTrailStepAgentMappings;

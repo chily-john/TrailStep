@@ -5,24 +5,24 @@ import type {
   TrailStepAgentTarget,
   TrailStepConfig,
   WorkflowAgentRole,
-} from "../../../../contracts/agents/agents.types.js";
-import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
+} from "../../../../../contracts/agents/agents.types.js";
+import { TrailStepFailureError } from "../../../../../contracts/failures/failures.js";
 import type {
   InteractiveProcessResult,
   InteractiveProcessRunner,
-} from "../../../../contracts/process/process.types.js";
-import type { Schema } from "../../../../contracts/shapes/shapes.types.js";
-import type { PlainObject } from "../../../../json/json.js";
-import { errorMessage } from "../../../../json/json.js";
-import { resolveCliCommandForSpawn } from "../../../providers/cli-runtime/process/process.js";
-import { resolveAgentTargets } from "../../../providers/targeting/targeting.js";
-import type { StepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
-import { reportUnexpectedFailure } from "../../failures/failures.js";
+} from "../../../../../contracts/process/process.types.js";
+import type { Schema } from "../../../../../contracts/shapes/shapes.types.js";
+import type { PlainObject } from "../../../../../json/json.js";
+import { errorMessage } from "../../../../../json/json.js";
+import { resolveCliCommandForSpawn } from "../../../../providers/cli-runtime/process/process.js";
+import { resolveAgentTargets } from "../../../../providers/targeting/targeting.js";
+import type { StepArtifactPaths } from "../../../../run-store/artifacts/artifacts.js";
+import { reportUnexpectedFailure } from "../../../failures/failures.js";
 import {
   isInteractiveCompleted,
   readCompletedInteractiveOutput,
   waitForInteractiveCompletion,
-} from "../../interactive-session/interactive-session.js";
+} from "../../../interactive-session/interactive-session.js";
 import {
   terminateChildProcessTree,
   trackLiveChild,

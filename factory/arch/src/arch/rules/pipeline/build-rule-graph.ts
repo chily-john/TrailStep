@@ -1,0 +1,11 @@
+import { type ArchGraph, type BuildGraphOptions, buildGraph } from "../../engine/engine.js";
+
+/**
+ * Builds the graph the rule layer expects. Test files must be present for
+ * T-1/T-2 (and for G5's separate test-child count); the G rules filter them out
+ * themselves. The CLI (Story 106) should use this entry point so a
+ * production-only graph cannot silently disable the test rules.
+ */
+export function buildRuleGraph(options: BuildGraphOptions): ArchGraph {
+  return buildGraph({ ...options, includeTests: true });
+}

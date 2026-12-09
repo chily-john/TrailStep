@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findRepoRoot } from "../repo/root.js";
+import { findRepoRoot } from "../repo/repo.js";
 import { manifest, type RankGroup } from "./manifest.js";
-import { manifestProblems } from "./manifest-validation.js";
 import {
   CORE_TREE,
   FACTORY_ARCH_TREE,
@@ -11,6 +10,7 @@ import {
   treeSourceExtensions,
   treeTsconfigPath,
 } from "./trees.js";
+import { manifestProblems } from "./validation/validation.js";
 
 const REPO_ROOT = findRepoRoot();
 

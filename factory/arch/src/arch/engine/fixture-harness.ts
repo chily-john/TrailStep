@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { buildGraph } from "./build-graph.js";
-import { isInside } from "./path-utils.js";
-import type { ArchGraph, EngineManifest } from "./types.js";
+import type { ArchGraph, EngineManifest } from "./graph/graph.js";
+import { buildGraph } from "./graph/graph.js";
+import { isInside } from "./toolchain/toolchain.js";
 
 /** An in-memory tree: relative `/`-separated paths mapped to source text. */
 export interface FixtureTree {

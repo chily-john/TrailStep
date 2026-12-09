@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildFixtureGraph } from "./fixture-harness.js";
-import type { EngineManifest } from "./types.js";
+import type { EngineManifest } from "./graph/graph.js";
 
 const MANIFEST: EngineManifest = {
   ranks: [

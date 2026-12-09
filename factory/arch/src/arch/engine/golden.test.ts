@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
-import { findRepoRoot } from "../../repo/root.js";
+import { findRepoRoot } from "../../repo/repo.js";
 import { manifest } from "../manifest.js";
-import { buildGraph } from "./build-graph.js";
+import { buildGraph } from "./graph/build-graph.js";
 import { summarizeGraph } from "./summarize.js";
 
 const REPO_ROOT = findRepoRoot();

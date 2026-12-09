@@ -1,0 +1,55 @@
+/**
+ * Public surface of the architecture policy layer.
+ *
+ * This door exposes the files directly in `arch/`: the registry (the shared
+ * rule table and the per-tree bodies) and the tree/glob helpers. The
+ * subfolders keep their own doors (`coverage/coverage.ts`,
+ * `validation/validation.ts`, `artifacts/artifacts.ts`, `engine/engine.ts`,
+ * `rules/rules.ts`); importing one of those directly is the sanctioned
+ * front-door path, and keeping them out of this facade means a policy file
+ * never has to import a capability that imports it back.
+ */
+
+export type {
+  ArchConventions,
+  ArchManifest,
+  ArchRegistry,
+  CurrentGroupName,
+  DemotionRecord,
+  Exemption,
+  ForbiddenPeerPair,
+  RankGroup,
+  RankLayer,
+  RankLevel,
+  RuleId,
+  RuleSeverity,
+  RuleSpec,
+  TargetGroupName,
+  UnrankedGroup,
+} from "./manifest.js";
+export { manifest } from "./manifest.js";
+export {
+  type ArchTree,
+  CORE_TREE,
+  CORE_TREE_ID,
+  COVERAGE_DEFERRAL_SLICES,
+  type CoverageDeferralSlice,
+  type CoverageExemption,
+  coverageExemptionProblem,
+  DEFAULT_SOURCE_EXTENSIONS,
+  FACTORY_ARCH_TREE,
+  globToRegExp,
+  matchesAnyGlob,
+  type SourceOutOfScope,
+  sourceOutOfScopeProblem,
+  TREES,
+  type TreeExclude,
+  type TreeGate,
+  type TreePolicyProblem,
+  treeExcludeGlobs,
+  treeExcludeProblem,
+  treeIncludeGlobs,
+  treeManifest,
+  treeSourceExtensions,
+  treeTsconfigPath,
+} from "./trees.js";

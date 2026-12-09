@@ -1,0 +1,16 @@
+/**
+ * Public surface of the rule fixtures.
+ *
+ * The fixtures are production data: `arch:explain` renders a good/bad example
+ * by running the rule on these in-memory repos. The file is reachable only
+ * through this door, so production never imports a `.test`-named module.
+ */
+
+export type { FixtureCase, RuleFixture } from "./rule-fixtures.js";
+export {
+  FIXTURE_MANIFEST,
+  fixtureRuleContext,
+  RULE_FIXTURES,
+  runRuleOnFixture,
+  withFixtureIndex,
+} from "./rule-fixtures.js";

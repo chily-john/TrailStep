@@ -12,7 +12,7 @@ import "./typescript-loader.mjs";
 
 import { fileURLToPath } from "node:url";
 
-const entryUrl = new URL("./src/cli.ts", import.meta.url);
+const entryUrl = new URL("./src/cli/cli.ts", import.meta.url);
 
 process.argv[1] = fileURLToPath(entryUrl);
 await import(entryUrl.href);

@@ -1,4 +1,4 @@
-import type { ArchGraph } from "./types.js";
+import type { ArchGraph } from "./graph/graph.js";
 
 /** Per-group counts in the deterministic summary. */
 export interface GroupSummary {

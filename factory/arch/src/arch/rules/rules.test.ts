@@ -1,16 +1,20 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { manifest, type RuleId } from "../manifest.js";
-import { diagnosticJson, renderDiagnostic } from "./diagnostics.js";
+import {
+  colocatedTestChildren,
+  diagnosticJson,
+  logicalChildren,
+  renderDiagnostic,
+} from "./kernel/kernel.js";
+import { STRICT_RULE_IMPLEMENTATIONS } from "./pipeline/pipeline.js";
+import { measureFolderWidths } from "./rule-structure/rule-structure.js";
 import {
   type FixtureCase,
   RULE_FIXTURES,
   runRuleOnFixture,
   withFixtureIndex,
-} from "./fixtures.test.support.js";
-import { colocatedTestChildren, logicalChildren } from "./graph-index.js";
-import { measureFolderWidths } from "./rule-g5.js";
-import { STRICT_RULE_IMPLEMENTATIONS } from "./run-rules.js";
+} from "./shared/shared.js";
 
 const STRICT_RULE_IDS = manifest.ruleOrder.filter(
   (ruleId) => manifest.rules[ruleId].severity === "strict",

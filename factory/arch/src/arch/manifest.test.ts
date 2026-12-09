@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { findRepoRoot } from "../repo/root.js";
+import { findRepoRoot } from "../repo/repo.js";
 import { manifest, type RankGroup, type RuleId } from "./manifest.js";
-import { assertManifestValid, manifestProblems } from "./manifest-validation.js";
+import { assertManifestValid, manifestProblems } from "./validation/validation.js";
 
 const REPO_ROOT = findRepoRoot();
 

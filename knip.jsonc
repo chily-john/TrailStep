@@ -58,13 +58,13 @@
     "factory/arch": {
       // The CLI (`node factory/arch/dist/cli.js`) is the production entry; repo-shape guards
       // under src/repo are test-only pure functions by design (W0 pattern).
-      "entry": ["src/cli.ts!", "src/**/*.test.ts"],
+      "entry": ["src/cli/cli.ts!", "src/**/*.test.ts"],
       "project": [
         "src/**/*.ts!",
         "!src/**/*.test.ts!",
         "src/repo/**/*.ts",
         // Imported only by the manifest self-tests; it is a test-only helper by design.
-        "src/arch/manifest-validation.ts"
+        "src/arch/validation/manifest-validation.ts"
       ]
     }
   }

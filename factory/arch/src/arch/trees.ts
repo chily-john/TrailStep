@@ -250,15 +250,19 @@ export const CORE_TREE = {
 
 /**
  * The checker's own tree: one unranked group rooted at its `src`, neutral
- * conventions, no families. It stays in `report` mode: its findings print and
- * never fail the command; S2 fixes its shape and promotes it after the
- * portable-package split.
+ * conventions, no families. S2 gave it the same structural guarantees as core
+ * (capability folders, owner-named front doors, routed imports), so it is a
+ * blocking tree: its strict set must stay at zero.
  */
 export const FACTORY_ARCH_TREE = {
   id: "factory-arch",
   root: "factory/arch",
   tsconfig: "factory/arch/tsconfig.json",
-  gate: "report",
+  // The build tsconfig excludes `*.test.ts` so `dist` stays production-only;
+  // the analysis tree re-adds them through the S0 include mechanism, so T-1/T-2
+  // and the test counts still see every test file.
+  include: ["src/**/*.ts"],
+  gate: "block",
   ranks: [],
   unrankedGroups: [
     {

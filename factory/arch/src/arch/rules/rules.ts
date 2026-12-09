@@ -1,0 +1,64 @@
+/**
+ * Public surface of the architecture rule layer (Story 105). Engine stays
+ * rule-free; this folder owns rule semantics, diagnostics, and the scorecard.
+ * The CLI (Story 106) consumes `runRules` + `buildScorecard`.
+ *
+ * The implementations are grouped by the question they answer — whole-graph
+ * (`rule-graph/`), folder structure (`rule-structure/`), declarations
+ * (`rule-declaration/`), and tests (`rule-tests/`) — with the shared kernel in
+ * `kernel/`, the pipeline in `pipeline/`, and the production fixtures in
+ * `shared/`. Callers import this door, never a subfolder file, so a deep import
+ * fails G8.
+ */
+
+export {
+  applyExemptions,
+  bandRootsOf,
+  buildRuleIndex,
+  type CheckFinding,
+  createDiagnostic,
+  createDiagnosticComparator,
+  type Diagnostic,
+  type DiagnosticInput,
+  type DiagnosticSet,
+  type DiagnosticTargetKind,
+  diagnosticJson,
+  diagnosticSet,
+  findingJson,
+  isOperationalDiagnostic,
+  type OperationalDiagnostic,
+  type OperationalDiagnosticCode,
+  operationalDiagnosticJson,
+  type RuleContext,
+  type RuleFunction,
+  type RuleIndex,
+  renderDiagnostic,
+  renderFinding,
+  renderOperationalDiagnostic,
+  resolutionErrorDiagnostic,
+  resolutionErrorDiagnostics,
+  scopeOperationalDiagnostics,
+  stronglyConnectedComponents,
+} from "./kernel/kernel.js";
+export {
+  type ArchCheckResult,
+  BIOME_OWNED_RULE_IDS,
+  buildRuleGraph,
+  buildScorecard,
+  buildTreeScorecard,
+  diskRuleContext,
+  isStrictRuleId,
+  METRIC_RULE_IDS,
+  REVIEW_RULE_IDS,
+  runArchCheck,
+  runRules,
+  type Scorecard,
+  type ScorecardMetrics,
+  STRICT_RULE_IMPLEMENTATIONS,
+  type StrictRuleId,
+  scorecardJson,
+  type TreeScorecard,
+  type TreeScorecardInfo,
+} from "./pipeline/pipeline.js";
+export { isG4ReachIn, isG4ScopeFolder } from "./rule-structure/rule-structure.js";
+export { FIXTURE_MANIFEST, RULE_FIXTURES, runRuleOnFixture } from "./shared/shared.js";

@@ -29,8 +29,8 @@ import {
   type ArchTree,
   CORE_TREE,
   type CoverageExemption,
-  FACTORY_ARCH_TREE,
   type SourceOutOfScope,
+  TREES,
 } from "./trees.js";
 
 /** How a rule is enforced. `review` rules have no checker implementation. */
@@ -294,7 +294,10 @@ export interface ArchRegistry extends ArchManifest {
  * G7 is absent (knip owns it).
  */
 export const manifest = deepFreeze({
-  trees: [CORE_TREE, FACTORY_ARCH_TREE],
+  // S3: every workspace package is a tree; core and factory-arch block, the
+  // eleven package trees report. The list lives in `trees.ts` so the registry
+  // and the generated skill cannot disagree about it.
+  trees: TREES,
 
   // The core tree's body, exposed at the top level for the S0 pre-tree CLI
   // surfaces. These are the SAME objects as `CORE_TREE`'s (no copies), so the
@@ -473,79 +476,12 @@ export const manifest = deepFreeze({
   demotions: [],
 
   // D2 scope: every workspace package is either a tree or recorded here with a
-  // reason. S0 declares only `core` and `factory-arch`; those two plus the
-  // eleven deferred packages below account for every `packages/*` and
-  // `factory/*` manifest. The deferred packages are NOT permanently exempt:
-  // S3 gives each one its own report-mode tree. An unlisted package fails the
-  // coverage guard in every mode (exit 2), so a new package cannot be silent.
-  coverageExemptions: [
-    {
-      root: "packages/authoring",
-      reason:
-        "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
-      deferredTo: "S3",
-    },
-    {
-      root: "packages/cli",
-      reason:
-        "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
-      deferredTo: "S3",
-    },
-    {
-      root: "packages/create-flows",
-      reason:
-        "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
-      deferredTo: "S3",
-    },
-    {
-      root: "packages/dashboard",
-      reason:
-        "Deferred to S3: Svelte SFC sources are outside the TS graph until the language-adapter slice.",
-      deferredTo: "S3",
-    },
-    {
-      root: "packages/mcp",
-      reason:
-        "Deferred to S3: package tree not declared yet; `packages/mcp/test` enters via that tree's include.",
-      deferredTo: "S3",
-    },
-    {
-      root: "packages/provider-claude",
-      reason:
-        "Deferred to S3: provider tree not declared yet; providers are in D2 scope, never exempt by policy.",
-      deferredTo: "S3",
-    },
-    {
-      root: "packages/provider-codex",
-      reason:
-        "Deferred to S3: provider tree not declared yet; providers are in D2 scope, never exempt by policy.",
-      deferredTo: "S3",
-    },
-    {
-      root: "packages/provider-gemini",
-      reason:
-        "Deferred to S3: provider tree not declared yet; providers are in D2 scope, never exempt by policy.",
-      deferredTo: "S3",
-    },
-    {
-      root: "packages/provider-pi",
-      reason:
-        "Deferred to S3: provider tree not declared yet; providers are in D2 scope, never exempt by policy.",
-      deferredTo: "S3",
-    },
-    {
-      root: "packages/sub-agents",
-      reason:
-        "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
-      deferredTo: "S3",
-    },
-    {
-      root: "packages/trailtest",
-      reason:
-        "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
-      deferredTo: "S3",
-    },
-  ],
+  // reason. S3 retired the last deferral: all thirteen packages are trees, so
+  // the real set is deliberately empty. The exemption mechanism and its
+  // validator stay (a temporary fixture test still exercises them); a new
+  // package without a tree still fails the coverage guard in every mode
+  // (exit 2), so it cannot be silent.
+  coverageExemptions: [] as readonly CoverageExemption[],
 
   // D2 records the non-source surfaces instead of silently ignoring them. The
   // per-tree file-set check consults this list; entries outside every tree root
@@ -562,6 +498,26 @@ export const manifest = deepFreeze({
     },
     {
       path: "packages/core/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "packages/authoring/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "packages/cli/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "packages/create-flows/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "packages/provider-pi/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "packages/sub-agents/vitest.config.ts",
       reason: "Package test-runner config; toolchain, not analyzed source.",
     },
     {

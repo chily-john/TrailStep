@@ -279,8 +279,74 @@ export const FACTORY_ARCH_TREE = {
   conventions: CORE_CONVENTIONS,
 } as const satisfies ArchTree;
 
-/** The registry's tree order: core first, then the checker's own tree. */
-export const TREES = [CORE_TREE, FACTORY_ARCH_TREE] as const;
+/** One report-only package tree: its package id plus any tree-relative include. */
+interface ReportTreeSpec {
+  readonly id: string;
+  /** Tree-root-relative globs; only a package with a `test/` folder needs one. */
+  readonly include?: readonly string[];
+}
+
+/**
+ * S3 rollout: every remaining workspace package is now a tree. The ids are the
+ * data (the package name is also the tree id and its root's last segment); the
+ * body is produced by `reportTree` so all eleven trees share exactly one
+ * neutral shape: one unranked `src` group, no families, report gate.
+ *
+ * Only `mcp` has a `packages/mcp/test` folder today (T-2 cross-cutting tests),
+ * so it alone carries an `include`; core's tree already includes its own.
+ */
+const REPORT_PACKAGE_TREES = [
+  { id: "authoring" },
+  { id: "cli" },
+  { id: "create-flows" },
+  { id: "dashboard" },
+  { id: "mcp", include: ["test/**/*.ts"] },
+  { id: "provider-claude" },
+  { id: "provider-codex" },
+  { id: "provider-gemini" },
+  { id: "provider-pi" },
+  { id: "sub-agents" },
+  { id: "trailtest" },
+] as const satisfies readonly ReportTreeSpec[];
+
+/**
+ * Builds one package tree from the package id. The group name is the group
+ * root's final segment (`src`), as the manifest validator requires; the tree
+ * root is the package, so `tsconfig` and the analyzed set stay per-package.
+ */
+function reportTree(spec: ReportTreeSpec): ArchTree {
+  const root = `packages/${spec.id}`;
+  const tree: ArchTree = {
+    id: spec.id,
+    root,
+    tsconfig: `${root}/tsconfig.json`,
+    gate: "report",
+    ranks: [],
+    unrankedGroups: [
+      {
+        name: "src",
+        root: `${root}/src`,
+        targetGroup: "src",
+        allowedImportRanks: [],
+      },
+    ],
+    typeOnlyFamilies: [],
+    contractFamilyRoots: [],
+    conventions: CORE_CONVENTIONS,
+  };
+  return spec.include === undefined ? tree : { ...tree, include: spec.include };
+}
+
+/**
+ * The registry's tree order: core first, then the checker's own tree, then the
+ * S3 report-only package trees. Order is the scorecard/SARIF/skill order, so
+ * it stays stable.
+ */
+export const TREES = [
+  CORE_TREE,
+  FACTORY_ARCH_TREE,
+  ...REPORT_PACKAGE_TREES.map(reportTree),
+] as const;
 
 /** The historical blocking tree's id; named where a core-specific reading is intended. */
 export const CORE_TREE_ID = "core";

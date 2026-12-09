@@ -70,6 +70,17 @@ interface ArchManifest {
   readonly rules: Readonly<Record<string, ManifestRuleSpec>>;
   readonly docUri: string;
   readonly budgets: Readonly<Record<string, unknown>>;
+  /**
+   * The multi-tree registry, when the project declares one. A pre-tree
+   * manifest has only the top-level body, so it stays supported.
+   */
+  readonly trees?: readonly ManifestTree[];
+}
+
+/** One tree body: the groups whose roots recompute the analyzed source roots. */
+interface ManifestTree {
+  readonly ranks: readonly ManifestRank[];
+  readonly unrankedGroups: readonly ManifestUnrankedGroup[];
 }
 
 export interface InventoryPackage {
@@ -592,40 +603,45 @@ export function discoverProjectRoots(root: string): DiscoveredProjectRoots {
 
 function computeAnalyzedRoots(manifest: ArchManifest): readonly string[] {
   const roots = new Set<string>();
-  for (const layer of manifest.ranks) {
-    for (const group of layer.groups) {
+  // A multi-tree registry recomputes from every tree; a pre-tree manifest
+  // (only the top-level core body) keeps the original single-body reading.
+  for (const body of manifest.trees ?? [manifest]) {
+    for (const layer of body.ranks) {
+      for (const group of layer.groups) {
+        const root = analyzedRootForGroup(group.root);
+        if (root !== null) {
+          roots.add(root);
+        }
+      }
+    }
+    for (const group of body.unrankedGroups) {
       const root = analyzedRootForGroup(group.root);
       if (root !== null) {
         roots.add(root);
       }
     }
   }
-  for (const group of manifest.unrankedGroups) {
-    const root = analyzedRootForGroup(group.root);
-    if (root !== null) {
-      roots.add(root);
-    }
-  }
   return [...roots].sort();
 }
 
 /**
- * The package root the analyzer's tsconfig covers, derived from a manifest
- * group root (`packages/<name>/src/<capability>` -> `packages/<name>/src`).
- * This is recomputed from the manifest, never read from the scorecard.
+ * The package source root the analyzer's tsconfig covers, derived from a
+ * manifest group root (`packages/<name>/src/<capability>` ->
+ * `packages/<name>/src`, `factory/arch/src` -> `factory/arch/src`). This is
+ * recomputed from the manifest, never read from the scorecard.
  */
 function analyzedRootForGroup(groupRoot: string): string | null {
   const parts = groupRoot.split("/");
+  const srcIndex = parts.indexOf("src");
+  if (srcIndex !== -1) {
+    return parts.slice(0, srcIndex + 1).join("/");
+  }
+  // A group rooted directly under a package still tells us the package.
   const packagesIndex = parts.indexOf("packages");
   if (packagesIndex === -1) {
     return null;
   }
-  const srcIndex = packagesIndex + 2;
-  if (parts[srcIndex] === "src") {
-    return parts.slice(0, srcIndex + 1).join("/");
-  }
-  // A group rooted directly under the package still tells us the package.
-  return parts.slice(0, srcIndex).join("/");
+  return parts.slice(0, packagesIndex + 2).join("/");
 }
 
 function computeAnalyzedPackages(

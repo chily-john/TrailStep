@@ -7,7 +7,12 @@ import { findRepoRoot } from "../../repo/repo.js";
 import { type ArchRegistry, manifest } from "../manifest.js";
 import type { ArchTree } from "../trees.js";
 import { matchesAnyGlob } from "../trees.js";
-import { analyzedTreeFiles, coverageProblems, enumeratedTreeFiles } from "./coverage.js";
+import {
+  analyzedTreeFiles,
+  coverageProblems,
+  discoverWorkspacePackages,
+  enumeratedTreeFiles,
+} from "./coverage.js";
 
 const REPO_ROOT = findRepoRoot();
 const tempRoots: string[] = [];
@@ -351,23 +356,15 @@ describe("coverage guard", () => {
     ).toBe(true);
   });
 
-  it("pins the eleven deferred package exemptions and their rollout reasons", () => {
-    expect(manifest.coverageExemptions.map((entry) => entry.root)).toEqual([
-      "packages/authoring",
-      "packages/cli",
-      "packages/create-flows",
-      "packages/dashboard",
-      "packages/mcp",
-      "packages/provider-claude",
-      "packages/provider-codex",
-      "packages/provider-gemini",
-      "packages/provider-pi",
-      "packages/sub-agents",
-      "packages/trailtest",
-    ]);
-    for (const exemption of manifest.coverageExemptions) {
-      expect(exemption.reason, exemption.root).toMatch(/^Deferred to S3: /);
-      expect(exemption.deferredTo, exemption.root).toBe("S3");
+  it("pins the retired deferral set: every workspace package is a tree", () => {
+    // S3 retires the eleven S0 deferrals by declaring their trees. The pin is
+    // the empty set, deliberately: the exemption mechanism stays available (and
+    // is exercised by the fixture tests above), but no real package is exempt.
+    expect(manifest.coverageExemptions).toEqual([]);
+
+    const treeRoots = new Set(manifest.trees.map((tree) => tree.root));
+    for (const packageRoot of discoverWorkspacePackages(REPO_ROOT)) {
+      expect(treeRoots.has(packageRoot), packageRoot).toBe(true);
     }
   });
 

@@ -88,21 +88,29 @@ describe("manifest validation", () => {
   });
 
   it("requires a known rollout slice on every coverage exemption", () => {
+    // The real set is empty (S3 retired every deferral), so the validator is
+    // exercised with a temporary fixture exemption on a materialised temp tree.
+    const root = tempTree();
+    mkdirSync(join(root, "packages/deferred"), { recursive: true });
     const withDeferral = (deferredTo: string): ArchRegistry =>
       ({
         ...manifest,
-        coverageExemptions: manifest.coverageExemptions.map((entry, index) =>
-          index === 0 ? { ...entry, deferredTo } : entry,
-        ),
+        coverageExemptions: [
+          {
+            root: "packages/deferred",
+            reason: "fixture: proves the deferral-slice validator stays wired",
+            deferredTo,
+          },
+        ],
       }) as unknown as ArchRegistry;
 
-    expect(problemCodes(manifestProblems(withDeferral("S9"), REPO_ROOT))).toContain(
+    expect(problemCodes(manifestProblems(withDeferral("S9"), root))).toContain(
       "coverage-exemption-deferred-to-unknown",
     );
-    expect(problemCodes(manifestProblems(withDeferral(""), REPO_ROOT))).toContain(
+    expect(problemCodes(manifestProblems(withDeferral(""), root))).toContain(
       "coverage-exemption-deferred-to-missing",
     );
-    expect(problemCodes(manifestProblems(withDeferral("S3"), REPO_ROOT))).toEqual([]);
+    expect(problemCodes(manifestProblems(withDeferral("S3"), root))).toEqual([]);
   });
 
   it("pins the committed sourceOutOfScope entries and rejects a root-eclipsing glob", () => {
@@ -110,6 +118,11 @@ describe("manifest validation", () => {
       "scripts/**",
       "vitest.config.ts",
       "packages/core/vitest.config.ts",
+      "packages/authoring/vitest.config.ts",
+      "packages/cli/vitest.config.ts",
+      "packages/create-flows/vitest.config.ts",
+      "packages/provider-pi/vitest.config.ts",
+      "packages/sub-agents/vitest.config.ts",
       "factory/arch/launch.mjs",
       "factory/arch/typescript-loader.mjs",
       "packages/dashboard/**/*.svelte",

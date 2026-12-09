@@ -141,9 +141,28 @@ describe("report mode", () => {
 describe("real registry", () => {
   const REPO_ROOT = findRepoRoot();
 
-  it("analyzes every tree and pins the S0 core delta plus the clean factory gate", () => {
+  it("analyzes every tree and pins the S0 core delta, the clean factory gate and the S3 package trees", () => {
     const report = runArchReport({ repoRoot: REPO_ROOT, trees: manifest.trees });
-    expect(report.trees.map((tree) => tree.tree.id)).toEqual(["core", "factory-arch"]);
+    expect(report.trees.map((tree) => tree.tree.id)).toEqual([
+      "core",
+      "factory-arch",
+      "authoring",
+      "cli",
+      "create-flows",
+      "dashboard",
+      "mcp",
+      "provider-claude",
+      "provider-codex",
+      "provider-gemini",
+      "provider-pi",
+      "sub-agents",
+      "trailtest",
+    ]);
+    expect(report.trees.map((tree) => tree.tree.gate)).toEqual([
+      "block",
+      "block",
+      ...Array.from({ length: 11 }, () => "report" as const),
+    ]);
 
     const core = report.trees[0]?.scorecard;
     const factory = report.trees[1]?.scorecard;
@@ -165,11 +184,41 @@ describe("real registry", () => {
     // S2 gives the checker's own tree the same structural guarantees as core:
     // it is now a blocking tree and its strict set must stay at zero. Re-anchor
     // deliberately when a later slice changes the tree; do not widen silently.
+    expect(factory.files).toEqual({ total: 90, production: 60, tests: 30 });
+    expect(factory.edges.total).toBe(237);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
-    expect(report.scorecard.files.total).toBe(core.files.total + factory.files.total);
-    expect(report.scorecard.strictViolations).toBe(
-      core.strictViolations + factory.strictViolations,
-    );
+
+    // S3 anchor: every remaining package is a report tree. The counts are the
+    // measured tree sizes; strict findings are visible debt, never a failure.
+    // Re-anchor deliberately when a later slice changes a package tree.
+    const packageCounts = report.trees.slice(2).map((tree) => ({
+      id: tree.tree.id,
+      files: tree.scorecard.files.total,
+      edges: tree.scorecard.edges.total,
+      strict: tree.scorecard.strictViolations,
+    }));
+    expect(packageCounts).toEqual([
+      { id: "authoring", files: 7, edges: 10, strict: 0 },
+      { id: "cli", files: 229, edges: 655, strict: 309 },
+      { id: "create-flows", files: 136, edges: 406, strict: 258 },
+      { id: "dashboard", files: 17, edges: 15, strict: 4 },
+      { id: "mcp", files: 18, edges: 30, strict: 13 },
+      { id: "provider-claude", files: 2, edges: 1, strict: 0 },
+      { id: "provider-codex", files: 2, edges: 1, strict: 0 },
+      { id: "provider-gemini", files: 2, edges: 1, strict: 0 },
+      { id: "provider-pi", files: 9, edges: 17, strict: 1 },
+      { id: "sub-agents", files: 12, edges: 20, strict: 9 },
+      { id: "trailtest", files: 7, edges: 8, strict: 0 },
+    ]);
+
+    const sum = (pick: (tree: (typeof report.trees)[number]) => number): number =>
+      report.trees.reduce((total, tree) => total + pick(tree), 0);
+    expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
+    expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
+    expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
+    expect(report.scorecard.files.total).toBe(911);
+    expect(report.scorecard.edges.total).toBe(2828);
+    expect(report.scorecard.strictViolations).toBe(594);
   }, 30_000);
 });

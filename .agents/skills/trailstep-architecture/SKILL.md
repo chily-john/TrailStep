@@ -30,6 +30,17 @@ Run `pnpm verify` before declaring done.
 
 - `core` — `packages/core`, gate: block.
 - `factory-arch` — `factory/arch`, gate: block.
+- `authoring` — `packages/authoring`, gate: report.
+- `cli` — `packages/cli`, gate: report.
+- `create-flows` — `packages/create-flows`, gate: report.
+- `dashboard` — `packages/dashboard`, gate: report.
+- `mcp` — `packages/mcp`, gate: report.
+- `provider-claude` — `packages/provider-claude`, gate: report.
+- `provider-codex` — `packages/provider-codex`, gate: report.
+- `provider-gemini` — `packages/provider-gemini`, gate: report.
+- `provider-pi` — `packages/provider-pi`, gate: report.
+- `sub-agents` — `packages/sub-agents`, gate: report.
+- `trailtest` — `packages/trailtest`, gate: report.
 
 `--report` and `--check` analyze every tree; `--changed` analyzes only the trees its touched
 files belong to. A tree's `gate` decides the verdict: `block` strict findings fail the

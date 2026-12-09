@@ -701,6 +701,21 @@ describe("changed-file tree mapping", () => {
     expect(sourceOutOfScopeGlobs(registry)).toEqual(["docs/**"]);
   });
 
+  it("maps a touched former deferred package to its tree, with no exemption line", () => {
+    // S3 retired the real deferrals; the same touched paths that used to clear
+    // through `exempt:` now resolve to report trees and are analyzed.
+    const mapping = mapTouchedToTrees(manifest, [
+      "packages/create-flows/src/index.ts",
+      "packages/cli/src/index.ts",
+    ]);
+
+    expect(mapping.problems).toEqual([]);
+    expect(mapping.exempt).toEqual([]);
+    expect(mapping.outOfScope).toEqual([]);
+    expect(mapping.trees.map((entry) => entry.tree.id)).toEqual(["cli", "create-flows"]);
+    expect(mapping.trees.map((entry) => entry.tree.gate)).toEqual(["report", "report"]);
+  });
+
   it("clears a touched file under a pinned deferred package and reports it", () => {
     const registry: ArchRegistry = {
       ...registryFor([fixtureTree("packages/a", "a")]),

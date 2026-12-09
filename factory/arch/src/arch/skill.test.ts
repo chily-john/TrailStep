@@ -95,13 +95,14 @@ describe("generated architecture skill", () => {
       "pnpm verify",
       "Run `pnpm verify` before declaring done.",
       "It is not a typecheck substitute.",
-      "`--changed` blocks on touched files; `--check` blocks on the full tree",
+      "`--changed` blocks on touched files in a `gate: block` tree; `--check` blocks when a",
       "there is no `--skip <rule>`",
       manifest.docUri,
       "## Trees",
-      "- `core` — `packages/core`, gate: report.",
+      "- `core` — `packages/core`, gate: block.",
       "- `factory-arch` — `factory/arch`, gate: report.",
-      "`--report` analyzes every tree; `--check`/`--changed` analyze `core` only in this rollout.",
+      "`--report` and `--check` analyze every tree; `--changed` analyzes only the trees its touched",
+      "files belong to. A tree's `gate` decides the verdict: `block` strict findings fail the",
     ]) {
       expect(text).toContain(contract);
     }
@@ -158,7 +159,7 @@ describe("generated architecture skill", () => {
     // Rendered after the rule table and before the recovery loop: the reader
     // meets the method first, then its application here.
     expect(text.indexOf("## Rule authority and this project")).toBeGreaterThan(
-      text.indexOf("## Strict rules (these block)"),
+      text.indexOf("## Strict rules (they block in a `gate: block` tree)"),
     );
 
     const entryPointBullets = section

@@ -113,15 +113,67 @@ describe("coverage guard", () => {
     writePackage(root, "packages/deferred");
 
     const accepted = registry([tree("packages/a")], {
-      coverageExemptions: [{ root: "packages/deferred", reason: "S3 rollout" }],
+      coverageExemptions: [{ root: "packages/deferred", reason: "S3 rollout", deferredTo: "S3" }],
     });
     expect(coverageProblems(accepted, root)).toEqual([]);
 
     const missingReason = registry([tree("packages/a")], {
-      coverageExemptions: [{ root: "packages/deferred", reason: "  " }],
+      coverageExemptions: [{ root: "packages/deferred", reason: "  ", deferredTo: "S3" }],
     });
     expect(coverageProblems(missingReason, root).map((problem) => problem.code)).toContain(
       "coverage-exemption-reason-missing",
+    );
+  });
+
+  it("requires a known rollout slice on every coverage exemption", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writePackage(root, "packages/deferred");
+
+    const missing = registry([tree("packages/a")], {
+      coverageExemptions: [
+        { root: "packages/deferred", reason: "deferred", deferredTo: "" as never },
+      ],
+    });
+    expect(coverageProblems(missing, root).map((problem) => problem.code)).toContain(
+      "coverage-exemption-deferred-to-missing",
+    );
+
+    const unknown = registry([tree("packages/a")], {
+      coverageExemptions: [
+        { root: "packages/deferred", reason: "deferred", deferredTo: "S9" as never },
+      ],
+    });
+    expect(coverageProblems(unknown, root).map((problem) => problem.code)).toContain(
+      "coverage-exemption-deferred-to-unknown",
+    );
+  });
+
+  it("rejects a tree exclusion without a reason or with a vacuous glob", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writeFile(root, "packages/a/test/flow.test.ts", "export const flow = 1;\n");
+    const base = tree("packages/a");
+
+    const blankReason = {
+      ...base,
+      exclude: [{ glob: "test/**", reason: "  " }],
+    };
+    expect(
+      coverageProblems(registry([blankReason]), root).map((problem) => problem.code),
+    ).toContain("tree-exclude-reason-missing");
+
+    for (const glob of ["**", "**/*", "*"]) {
+      const vacuous = { ...base, exclude: [{ glob, reason: "everything" }] };
+      expect(
+        coverageProblems(registry([vacuous]), root).map((problem) => problem.code),
+        glob,
+      ).toContain("tree-exclude-vacuous");
+    }
+
+    const escaping = { ...base, exclude: [{ glob: "../outside/**", reason: "escape" }] };
+    expect(coverageProblems(registry([escaping]), root).map((problem) => problem.code)).toContain(
+      "tree-glob-invalid",
     );
   });
 
@@ -149,13 +201,57 @@ describe("coverage guard", () => {
     ]);
 
     // 2) a tree exclude records the deliberate omission.
-    expect(coverageProblems(registry([{ ...base, exclude: ["test/**"] }]), root)).toEqual([]);
+    expect(
+      coverageProblems(
+        registry([{ ...base, exclude: [{ glob: "test/**", reason: "flat test folder" }] }]),
+        root,
+      ),
+    ).toEqual([]);
 
     // 3) a repo-level sourceOutOfScope record with a reason.
     expect(
       coverageProblems(
         registry([base], {
           sourceOutOfScope: [{ path: "packages/a/test/**", reason: "cross-cutting fixtures" }],
+        }),
+        root,
+      ),
+    ).toEqual([]);
+  });
+
+  it("rejects a sourceOutOfScope glob that eclipses a tree root", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writeFile(root, "packages/a/generated/schema.ts", "export const schema = 1;\n");
+    const base = tree("packages/a");
+
+    // The S1 review's probe: `packages/a/**` cleared every uncovered file in
+    // the tree, so the static guard must reject the entry itself.
+    const problems = coverageProblems(
+      registry([base], {
+        sourceOutOfScope: [{ path: "packages/a/**", reason: "probe: any prose" }],
+      }),
+      root,
+    );
+    expect(problems).toContainEqual(
+      expect.objectContaining({
+        code: "source-out-of-scope-vacuous",
+        message: expect.stringContaining('tree root "packages/a"'),
+      }),
+    );
+    // The rejected entry cannot clear: the uncovered file is still reported.
+    expect(problems).toContainEqual(
+      expect.objectContaining({
+        code: "source-file-uncovered",
+        message: expect.stringContaining('"packages/a/generated/schema.ts"'),
+      }),
+    );
+
+    // A narrow subtree record remains the legal clearing path.
+    expect(
+      coverageProblems(
+        registry([base], {
+          sourceOutOfScope: [{ path: "packages/a/generated/**", reason: "generated schema" }],
         }),
         root,
       ),
@@ -275,6 +371,7 @@ describe("coverage guard", () => {
     ]);
     for (const exemption of manifest.coverageExemptions) {
       expect(exemption.reason, exemption.root).toMatch(/^Deferred to S3: /);
+      expect(exemption.deferredTo, exemption.root).toBe("S3");
     }
   });
 

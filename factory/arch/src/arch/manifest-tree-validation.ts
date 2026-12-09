@@ -11,7 +11,12 @@ import { statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ArchManifest, ArchRegistry } from "./manifest.js";
 import type { ManifestProblem } from "./manifest-validation.js";
-import { treeManifest } from "./trees.js";
+import {
+  coverageExemptionProblem,
+  sourceOutOfScopeProblem,
+  treeExcludeProblem,
+  treeManifest,
+} from "./trees.js";
 
 function isDirectory(path: string): boolean {
   try {
@@ -364,20 +369,21 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
         );
       }
     }
-    for (const [listName, globs] of [
-      ["include", tree.include ?? []],
-      ["exclude", tree.exclude ?? []],
-    ] as const) {
-      for (const glob of globs) {
-        if (glob.trim() === "") {
-          add("tree-glob-empty", `tree "${tree.id}" ${listName} contains an empty glob`);
-        }
-        if (glob.startsWith("/") || glob.includes("..")) {
-          add(
-            "tree-glob-invalid",
-            `tree "${tree.id}" ${listName} glob "${glob}" must be tree-relative and stay inside the tree`,
-          );
-        }
+    for (const glob of tree.include ?? []) {
+      if (glob.trim() === "") {
+        add("tree-glob-empty", `tree "${tree.id}" include contains an empty glob`);
+      }
+      if (glob.startsWith("/") || glob.includes("..")) {
+        add(
+          "tree-glob-invalid",
+          `tree "${tree.id}" include glob "${glob}" must be tree-relative and stay inside the tree`,
+        );
+      }
+    }
+    for (const entry of tree.exclude ?? []) {
+      const problem = treeExcludeProblem(tree.id, entry);
+      if (problem !== null) {
+        add(problem.code, problem.message);
       }
     }
     if (tree.docUri !== undefined && tree.docUri.trim() === "") {
@@ -434,6 +440,10 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
         `coverage exemption for "${exemption.root}" has no reason`,
       );
     }
+    const deferral = coverageExemptionProblem(exemption);
+    if (deferral !== null) {
+      add(deferral.code, deferral.message);
+    }
     if (seenTreeRoots.has(exemption.root)) {
       add(
         "coverage-exemption-overlaps-tree",
@@ -449,14 +459,9 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
   }
 
   for (const entry of manifest.sourceOutOfScope) {
-    if (entry.path.trim() === "") {
-      add("source-out-of-scope-path-missing", "a sourceOutOfScope entry has no path");
-    }
-    if (entry.reason.trim() === "") {
-      add(
-        "source-out-of-scope-reason-missing",
-        `sourceOutOfScope entry "${entry.path}" has no reason`,
-      );
+    const problem = sourceOutOfScopeProblem(entry, treeRoots);
+    if (problem !== null) {
+      add(problem.code, problem.message);
     }
   }
 

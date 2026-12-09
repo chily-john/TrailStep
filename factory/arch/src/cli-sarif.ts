@@ -80,8 +80,9 @@ function sarifResult(
     level: sarifLevel(finding.severity),
     message: { text: `${finding.message} Fix: ${finding.fix}` },
     locations: [sarifLocation(finding)],
-    // Multi-tree results need their tree; changed/check are core-only in S0 but
-    // share this renderer, so they name the tree too rather than omitting it.
+    // Multi-tree results need their tree: report, check, and changed all
+    // analyze the registry's trees, so every result names the tree that
+    // produced it rather than omitting the attribution.
     ...(treeId === undefined ? {} : { properties: { treeId } }),
   };
 }

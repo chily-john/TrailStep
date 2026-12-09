@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildFixtureGraph } from "./arch/engine/index.js";
-import { manifest } from "./arch/manifest.js";
+import { type ArchRegistry, manifest } from "./arch/manifest.js";
 import { PROMPT_ARTIFACT_PATH, renderPrompt } from "./arch/prompt.js";
 import { FIXTURE_MANIFEST, RULE_FIXTURES } from "./arch/rules/fixtures.test.support.js";
 import { buildScorecard, buildTreeScorecard, runRules } from "./arch/rules/index.js";
@@ -92,19 +92,51 @@ interface Harness {
   readonly stderr: () => string;
 }
 
-function harness(files: Readonly<Record<string, string>>): Harness {
+interface HarnessOptions {
+  /** The fixture tree's gate; block is the default (the core-like baseline). */
+  readonly gate?: "block" | "report";
+  /** The fixture tree's root; the empty root makes every fixture path a match. */
+  readonly root?: string;
+  readonly sourceOutOfScope?: ArchRegistry["sourceOutOfScope"];
+  readonly coverageExemptions?: ArchRegistry["coverageExemptions"];
+  /** Overrides the fixture tree's test-file convention (A3 per-tree scoping). */
+  readonly testSuffix?: string;
+}
+
+function harness(files: Readonly<Record<string, string>>, options: HarnessOptions = {}): Harness {
   const fixture = buildFixtureGraph({ files }, FIXTURE_MANIFEST);
   cleanup.push(fixture.cleanup);
   const diagnostics = runRules(fixture.graph, FIXTURE_MANIFEST);
-  const treeScorecard = buildTreeScorecard(fixture.graph, FIXTURE_MANIFEST, diagnostics, {
+  const info = {
     id: "fixture",
-    gate: "report",
-    root: ".",
-  });
+    gate: options.gate ?? "block",
+    root: options.root ?? "",
+  } as const;
+  const treeScorecard = buildTreeScorecard(fixture.graph, FIXTURE_MANIFEST, diagnostics, info);
+  // The fixture project root is the tree root, so the changed-mode mapping can
+  // resolve `src/...` files without a fake workspace layout. The registry is a
+  // fixture registry, not the real one, and the harness stubs coverage.
+  const fixtureTree = {
+    ...CORE_TREE,
+    ...info,
+    tsconfig: "tsconfig.json",
+    include: [],
+    exclude: [],
+    conventions:
+      options.testSuffix === undefined
+        ? CORE_TREE.conventions
+        : { ...CORE_TREE.conventions, testSuffix: options.testSuffix },
+  };
+  const registry: ArchRegistry = {
+    ...manifest,
+    trees: [fixtureTree],
+    coverageExemptions: options.coverageExemptions ?? [],
+    sourceOutOfScope: options.sourceOutOfScope ?? [],
+  };
   const report: ArchReport = {
     trees: [
       {
-        tree: { ...CORE_TREE, id: "fixture", root: "." },
+        tree: fixtureTree,
         graph: fixture.graph,
         diagnostics,
         scorecard: treeScorecard,
@@ -131,6 +163,7 @@ function harness(files: Readonly<Record<string, string>>): Harness {
       repoRoot: options.repoRoot ?? fixture.projectRoot,
       git: options.git,
       report: () => report,
+      registry,
       // The fixture root is not a workspace; coverage is unit-tested separately
       // against purpose-built temp trees.
       coverage: () => [],
@@ -204,7 +237,7 @@ describe("architecture CLI", () => {
     expect(test.stderr()).toBe("");
   });
 
-  it("passes every tree to report and only core to check/changed", () => {
+  it("passes every tree to report and check, and only touched trees to changed", () => {
     const test = harness(BASE_TREE);
     const seen: string[][] = [];
     const deps: CliDeps = {
@@ -218,7 +251,7 @@ describe("architecture CLI", () => {
     expect(runCli(["--report"], deps)).toBe(0);
     expect(runCli(["--check"], deps)).toBe(0);
     expect(runCli(["--changed"], deps)).toBe(0);
-    expect(seen).toEqual([["core", "factory-arch"], ["core"], ["core"]]);
+    expect(seen).toEqual([["fixture"], ["fixture"], ["fixture"]]);
   });
 
   it("check mode exits 0 on a clean tree and writes the scorecard", () => {
@@ -228,16 +261,20 @@ describe("architecture CLI", () => {
     expect(runCli(["--check", "--out", out], test.deps({}))).toBe(0);
     expect(test.stdout()).toContain("Mode: check (blocking; exit 1 on a strict violation)");
     expect(test.stdout()).toContain("Total strict violations: 0");
-    expect(test.stdout()).toContain("Verdict: no strict violations — clean.");
+    expect(test.stdout()).toContain(
+      "Verdict: no strict violations in blocking tree(s) (fixture) — clean.",
+    );
     expect(readFileSync(out, "utf8")).toContain('"schemaVersion": 2');
-    // Check mode's transitional marker: the artifact blocks even though the
-    // tree's registry gate is still `report` until S1 consumes it.
+    // Tree-aware check: the artifact is honest from its own fields. Core's gate
+    // is `block`, and no transitional marker exists.
     const written = JSON.parse(readFileSync(out, "utf8")) as {
       verdictMode?: string;
-      trees: { gate: string }[];
+      trees: { gate: string; strictViolations: number }[];
     };
-    expect(written.verdictMode).toBe("check-core-only");
-    expect(written.trees[0]?.gate).toBe("report");
+    expect(written.verdictMode).toBeUndefined();
+    expect(Object.hasOwn(written, "verdictMode")).toBe(false);
+    expect(written.trees[0]?.gate).toBe("block");
+    expect(written.trees[0]?.strictViolations).toBe(0);
   });
 
   it("check mode exits 1 on a red tree and prints the full diagnostics", () => {
@@ -248,7 +285,9 @@ describe("architecture CLI", () => {
     expect(test.stdout()).toContain("Mode: check (blocking; exit 1 on a strict violation)");
     expect(test.stdout()).toContain("Total strict violations: 1");
     expect(test.stdout()).toContain("G8  src/authoring/consumer.ts:1");
-    expect(test.stdout()).toContain("Verdict: 1 strict violation(s) — blocking.");
+    expect(test.stdout()).toContain(
+      "Verdict: 1 strict violation(s) in blocking tree(s) (fixture) — blocking.",
+    );
     expect(readFileSync(out, "utf8")).toContain('"schemaVersion": 2');
   });
 
@@ -259,15 +298,16 @@ describe("architecture CLI", () => {
     expect(runCli(["--check", "--json", "--out", out], test.deps({}))).toBe(1);
     const parsed = JSON.parse(test.stdout()) as {
       scorecard: { schemaVersion: number; verdictMode?: string };
-      diagnostics: { rule: string; file: string; set: string }[];
+      diagnostics: { rule: string; file: string; set: string; treeId: string }[];
     };
     expect(parsed.scorecard.schemaVersion).toBe(2);
-    expect(parsed.scorecard.verdictMode).toBe("check-core-only");
+    expect(Object.hasOwn(parsed.scorecard, "verdictMode")).toBe(false);
     expect(parsed.diagnostics).toHaveLength(1);
     expect(parsed.diagnostics[0]).toMatchObject({
       rule: "G8",
       file: "src/authoring/consumer.ts",
       set: "hard",
+      treeId: "fixture",
     });
   });
 
@@ -277,11 +317,45 @@ describe("architecture CLI", () => {
 
     expect(runCli(["--check", "--sarif", "--out", out], test.deps({}))).toBe(1);
     const parsed = JSON.parse(test.stdout()) as {
-      runs: { tool: { driver: { name: string } }; results: { ruleId: string; level: string }[] }[];
+      runs: {
+        tool: { driver: { name: string } };
+        results: { ruleId: string; level: string; properties?: { treeId?: string } }[];
+      }[];
     };
     expect(parsed.runs[0]?.tool.driver.name).toBe("trailstep-arch");
     expect(parsed.runs[0]?.results).toEqual([
-      expect.objectContaining({ ruleId: "G8", level: "error" }),
+      expect.objectContaining({
+        ruleId: "G8",
+        level: "error",
+        properties: { treeId: "fixture" },
+      }),
+    ]);
+  });
+
+  it("check mode prints a report tree's strict findings and still exits 0", () => {
+    const test = harness(REACH_IN_TREE, { gate: "report" });
+    const out = `${test.repoRoot}/check-report-gate.json`;
+
+    expect(runCli(["--check", "--out", out], test.deps({}))).toBe(0);
+    expect(test.stdout()).toContain("Tree fixture (gate: report)");
+    expect(test.stdout()).toContain("G8  src/authoring/consumer.ts:1");
+    expect(test.stdout()).toContain("Report trees: 1 strict finding(s), visible but not blocking.");
+    expect(test.stdout()).toContain("Verdict: no blocking tree is declared — clean.");
+
+    const written = JSON.parse(readFileSync(out, "utf8")) as {
+      trees: { gate: string; strictViolations: number }[];
+    };
+    expect(written.trees[0]).toMatchObject({ gate: "report", strictViolations: 1 });
+  });
+
+  it("check --sarif tags every report-tree result and keeps the run clean", () => {
+    const test = harness(REACH_IN_TREE, { gate: "report" });
+    expect(runCli(["--check", "--sarif"], test.deps({}))).toBe(0);
+    const parsed = JSON.parse(test.stdout()) as {
+      runs: { results: { ruleId: string; properties?: { treeId?: string } }[] }[];
+    };
+    expect(parsed.runs[0]?.results).toEqual([
+      expect.objectContaining({ ruleId: "G8", properties: { treeId: "fixture" } }),
     ]);
   });
 
@@ -369,6 +443,156 @@ describe("architecture CLI", () => {
       properties: { treeId: "fixture" },
     });
   });
+
+  it("changed mode analyzes a report tree, prints its findings and exits 0", () => {
+    const test = harness(REACH_IN_TREE, { gate: "report" });
+    const code = runCli(["--changed"], test.deps({ git: dirtyGit(["src/authoring/consumer.ts"]) }));
+    expect(code).toBe(0);
+    expect(test.stdout()).toContain("analyzed by tree: 1 in fixture");
+    expect(test.stdout()).toContain("Tree fixture (gate: report)");
+    expect(test.stdout()).toContain(
+      "Report gate: these findings are visible and do not fail the command.",
+    );
+    expect(test.stdout()).toContain("G8  src/authoring/consumer.ts:1");
+    expect(test.stdout()).toContain("Verdict: no blocking findings (1 in report trees).");
+  });
+
+  it("changed --sarif keeps a report tree's finding visible but non-blocking", () => {
+    const test = harness(REACH_IN_TREE, { gate: "report" });
+    expect(
+      runCli(["--changed", "--sarif"], test.deps({ git: dirtyGit(["src/authoring/consumer.ts"]) })),
+    ).toBe(0);
+    const parsed = JSON.parse(test.stdout()) as {
+      runs: { results: { ruleId: string; level: string; properties?: { treeId?: string } }[] }[];
+    };
+    expect(parsed.runs[0]?.results).toEqual([
+      expect.objectContaining({
+        ruleId: "G8",
+        level: "error",
+        properties: { treeId: "fixture" },
+      }),
+    ]);
+  });
+
+  it("changed mode fails closed on a touched source file outside every tree", () => {
+    const test = harness(BASE_TREE, { root: "src" });
+    const code = runCli(["--changed"], test.deps({ git: dirtyGit(["docs/note.ts"]) }));
+    expect(code).toBe(2);
+    expect(test.stderr()).toContain("[changed-file-outside-trees]");
+    expect(test.stderr()).toContain('"docs/note.ts"');
+    expect(test.stdout()).toBe("");
+  });
+
+  it("changed mode reports a touched deferred package and exits 0", () => {
+    const test = harness(BASE_TREE, {
+      root: "src",
+      coverageExemptions: [
+        {
+          root: "packages/cli",
+          reason: "Deferred to S3: CLI tree not declared yet.",
+          deferredTo: "S3",
+        },
+      ],
+    });
+    const code = runCli(["--changed"], test.deps({ git: dirtyGit(["packages/cli/src/run.ts"]) }));
+    expect(code).toBe(0);
+    expect(test.stdout()).toContain("analyzed by tree: 0 in none");
+    expect(test.stdout()).toContain("exempt: 1 package deferred to S3 (cli)");
+    expect(test.stdout()).toContain("No strict violations in touched files.");
+  });
+
+  it("changed mode still fails closed on an unlisted package beside a deferred one", () => {
+    const test = harness(BASE_TREE, {
+      root: "src",
+      coverageExemptions: [
+        {
+          root: "packages/cli",
+          reason: "Deferred to S3: CLI tree not declared yet.",
+          deferredTo: "S3",
+        },
+      ],
+    });
+    const code = runCli(
+      ["--changed"],
+      test.deps({ git: dirtyGit(["packages/unknown-pkg/src/run.ts"]) }),
+    );
+    expect(code).toBe(2);
+    expect(test.stderr()).toContain("[changed-file-outside-trees]");
+    expect(test.stderr()).toContain('"packages/unknown-pkg/src/run.ts"');
+  });
+
+  it("changed mode scopes with the touched tree's conventions, not core's", () => {
+    const test = harness(
+      {
+        "src/runtime/scope/alpha/alpha.ts": "export const alpha = 1;\n",
+        "src/runtime/scope/alpha/a.probe.ts":
+          'import { beta } from "../beta/beta.js";\nexport const a = beta;\n',
+        "src/runtime/scope/beta/beta.ts":
+          'import { a } from "../alpha/a.probe.js";\nexport const beta = a;\n',
+      },
+      { testSuffix: ".probe.ts" },
+    );
+    // The fixture report was built with the shared convention, so the graph
+    // carries the owner-folder G1 cycle through `a.probe.ts`...
+    expect(firstTree(test.report).diagnostics.map((diagnostic) => diagnostic.rule)).toContain("G1");
+
+    // ...but the touched tree's `.probe.ts` convention makes that file a test
+    // edge, so it is not a cycle participant in changed mode. Core's
+    // `.test.ts` would count it as production and block.
+    const code = runCli(
+      ["--changed"],
+      test.deps({ git: dirtyGit(["src/runtime/scope/alpha/a.probe.ts"]) }),
+    );
+    expect(code).toBe(0);
+    expect(test.stdout()).toContain("No strict violations in touched files.");
+  });
+
+  it("changed mode fails closed on a touched file its tree does not analyze", () => {
+    const test = harness(BASE_TREE);
+    const code = runCli(["--changed"], test.deps({ git: dirtyGit(["src/notes.tsx"]) }));
+    expect(code).toBe(2);
+    expect(test.stderr()).toContain("[changed-file-uncovered]");
+    expect(test.stderr()).toContain('"src/notes.tsx"');
+    expect(test.stderr()).toContain('tree "fixture"');
+  });
+
+  it("changed mode clears a touched root-config edit recorded out of scope", () => {
+    const test = harness(BASE_TREE, {
+      root: "src",
+      sourceOutOfScope: [{ path: "vitest.config.ts", reason: "root test-runner config" }],
+    });
+    const code = runCli(["--changed"], test.deps({ git: dirtyGit(["vitest.config.ts"]) }));
+    expect(code).toBe(0);
+    expect(test.stdout()).toContain("analyzed by tree: 0 in none");
+    expect(test.stdout()).toContain("recorded out of scope: 1");
+    expect(test.stdout()).toContain("No strict violations in touched files.");
+  });
+
+  it("changed mode analyzes a touched factory/arch file instead of ignoring it", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "../../..");
+    let out = "";
+    let err = "";
+    const deps: CliDeps = {
+      io: {
+        stdout: (text) => {
+          out += text;
+        },
+        stderr: (text) => {
+          err += text;
+        },
+        cwd: repoRoot,
+      },
+      repoRoot,
+      git: dirtyGit(["factory/arch/src/arch/trees.ts"]),
+      coverage: () => [],
+    };
+
+    expect(runCli(["--changed"], deps)).toBe(0);
+    expect(out).toContain("analyzed by tree: 1 in factory-arch");
+    expect(out).toContain("Tree factory-arch (gate: report)");
+    expect(out).not.toContain("outside coverage");
+    expect(err).toBe("");
+  }, 30_000);
 
   it("changed mode exits 0 and says so for a touched clean file", () => {
     const test = harness(BASE_TREE);

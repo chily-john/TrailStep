@@ -269,8 +269,8 @@ export interface ArchManifest {
  * The registry: the shared policy plus the tree list and the recorded
  * out-of-scope surfaces. The engine and the rules receive an `ArchManifest`
  * from `treeManifest()`, never this type — a rule cannot branch on the
- * registry. The top-level group fields mirror the core tree for the S0 CLI
- * surfaces that are still core-only (`--check`, `--changed`, `--explain`).
+ * registry. The top-level group fields mirror the core tree for the remaining
+ * core-scoped surface (`--explain`) and the engine's golden tests.
  */
 export interface ArchRegistry extends ArchManifest {
   readonly trees: readonly ArchTree[];
@@ -284,9 +284,9 @@ export interface ArchRegistry extends ArchManifest {
  * The registry: the shared rule table, budgets, exemptions and demotion
  * protocol, plus one entry per analyzed tree (see `trees.ts`).
  *
- * The top-level group fields are the core tree's values, kept as the S0
- * compatibility surface for `arch:explain`, `--changed`, and the engine's
- * golden tests. `treeManifest(manifest, tree)` is the per-tree object the rules
+ * The top-level group fields are the core tree's values, kept as the
+ * compatibility surface for `arch:explain` and the engine's golden tests.
+ * `treeManifest(manifest, tree)` is the per-tree object the rules
  * receive; it is the only path by which a rule sees tree data.
  *
  * Severity sets (rev 4 decision 1): strict = G1, G2, G4, G5, G8, S-5, S-6,
@@ -483,56 +483,67 @@ export const manifest = deepFreeze({
       root: "packages/authoring",
       reason:
         "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
+      deferredTo: "S3",
     },
     {
       root: "packages/cli",
       reason:
         "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
+      deferredTo: "S3",
     },
     {
       root: "packages/create-flows",
       reason:
         "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
+      deferredTo: "S3",
     },
     {
       root: "packages/dashboard",
       reason:
         "Deferred to S3: Svelte SFC sources are outside the TS graph until the language-adapter slice.",
+      deferredTo: "S3",
     },
     {
       root: "packages/mcp",
       reason:
         "Deferred to S3: package tree not declared yet; `packages/mcp/test` enters via that tree's include.",
+      deferredTo: "S3",
     },
     {
       root: "packages/provider-claude",
       reason:
         "Deferred to S3: provider tree not declared yet; providers are in D2 scope, never exempt by policy.",
+      deferredTo: "S3",
     },
     {
       root: "packages/provider-codex",
       reason:
         "Deferred to S3: provider tree not declared yet; providers are in D2 scope, never exempt by policy.",
+      deferredTo: "S3",
     },
     {
       root: "packages/provider-gemini",
       reason:
         "Deferred to S3: provider tree not declared yet; providers are in D2 scope, never exempt by policy.",
+      deferredTo: "S3",
     },
     {
       root: "packages/provider-pi",
       reason:
         "Deferred to S3: provider tree not declared yet; providers are in D2 scope, never exempt by policy.",
+      deferredTo: "S3",
     },
     {
       root: "packages/sub-agents",
       reason:
         "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
+      deferredTo: "S3",
     },
     {
       root: "packages/trailtest",
       reason:
         "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
+      deferredTo: "S3",
     },
   ],
 

@@ -11,11 +11,19 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import type { ArchGraph } from "./arch/engine/types.js";
-import { manifest } from "./arch/manifest.js";
+import { type ArchManifest, type ArchRegistry, manifest } from "./arch/manifest.js";
 import { buildRuleIndex, type RuleIndex } from "./arch/rules/graph-index.js";
 import { type Diagnostic, isStrictRuleId, type StrictRuleId } from "./arch/rules/index.js";
 import { isG4ReachIn, isG4ScopeFolder } from "./arch/rules/rule-g4.js";
 import { stronglyConnectedComponents } from "./arch/rules/scc.js";
+import {
+  type ArchTree,
+  type CoverageExemption,
+  coverageExemptionProblem,
+  matchesAnyGlob,
+  sourceOutOfScopeProblem,
+  treeManifest,
+} from "./arch/trees.js";
 
 export interface GitResult {
   readonly ok: boolean;
@@ -265,6 +273,129 @@ export function listChangedFiles(
   };
 }
 
+/** One touched tree and the touched source files that belong to it. */
+export interface TouchedTree {
+  readonly tree: ArchTree;
+  /** The tree's merged policy: changed-mode scoping uses its own conventions (A3). */
+  readonly policy: ArchManifest;
+  readonly files: readonly string[];
+}
+
+/** The changed-mode mapping: analyzed trees, cleared paths, and coverage errors. */
+export interface ChangedTreeMapping {
+  readonly trees: readonly TouchedTree[];
+  /** Touched source paths cleared by a reasoned `sourceOutOfScope` entry. */
+  readonly outOfScope: readonly string[];
+  /** Touched packages cleared by a pinned coverage deferral; reported, never silent. */
+  readonly exempt: readonly Pick<CoverageExemption, "root" | "deferredTo">[];
+  /** Fail-closed coverage problems; any entry means the command exits 2. */
+  readonly problems: readonly ChangedCoverageProblem[];
+}
+
+/** One changed-mode coverage failure: an exit-2 condition, never a verdict. */
+export interface ChangedCoverageProblem {
+  readonly code: string;
+  readonly message: string;
+}
+
+/**
+ * The longest tree root containing a repo-relative path, or `undefined`.
+ * Registry roots are disjoint (the guard rejects nesting), but the longest
+ * match keeps sibling prefixes (`packages/core` vs `packages/core-x`) and a
+ * caller-supplied nested root unambiguous and deterministic.
+ */
+export function treeForFile(trees: readonly ArchTree[], filePath: string): ArchTree | undefined {
+  let match: ArchTree | undefined;
+  for (const tree of trees) {
+    const inside =
+      tree.root === "" || filePath === tree.root || filePath.startsWith(`${tree.root}/`);
+    if (!inside) {
+      continue;
+    }
+    if (match === undefined || tree.root.length > match.root.length) {
+      match = tree;
+    }
+  }
+  return match;
+}
+
+/**
+ * `sourceOutOfScope` globs that may clear a path. Every entry passes the shared
+ * validator, so a broad or reasonless record clears nothing.
+ */
+export function sourceOutOfScopeGlobs(registry: ArchRegistry): readonly string[] {
+  const treeRoots = registry.trees.map((tree) => tree.root);
+  return registry.sourceOutOfScope
+    .filter((entry) => sourceOutOfScopeProblem(entry, treeRoots) === null)
+    .map((entry) => entry.path);
+}
+
+/**
+ * Maps touched source files to their trees by longest root and fails closed on
+ * a path outside every tree unless a reasoned `sourceOutOfScope` entry clears
+ * it or a pinned `coverageExemption` covers it. A valid deferral is reported,
+ * not silently dropped; an exemption without a known slice stays closed. The
+ * CLI's analyzed-set check is a second phase, so it cannot disagree with the graph.
+ */
+export function mapTouchedToTrees(
+  registry: ArchRegistry,
+  touched: readonly string[],
+): ChangedTreeMapping {
+  const cleared = sourceOutOfScopeGlobs(registry);
+  const deferred = registry.coverageExemptions.filter(
+    (entry) => entry.reason.trim() !== "" && coverageExemptionProblem(entry) === null,
+  );
+  const byTree = new Map<string, string[]>();
+  const exempt = new Map<string, Pick<CoverageExemption, "root" | "deferredTo">>();
+  const outOfScope: string[] = [];
+  const problems: ChangedCoverageProblem[] = [];
+
+  for (const filePath of touched) {
+    const tree = treeForFile(registry.trees, filePath);
+    if (tree === undefined) {
+      const exemption = deferred
+        .filter((entry) => filePath === entry.root || filePath.startsWith(`${entry.root}/`))
+        .sort((left, right) => right.root.length - left.root.length)[0];
+      if (exemption !== undefined) {
+        exempt.set(exemption.root, {
+          root: exemption.root,
+          deferredTo: exemption.deferredTo,
+        });
+      } else if (matchesAnyGlob(cleared, filePath)) {
+        outOfScope.push(filePath);
+      } else {
+        problems.push({
+          code: "changed-file-outside-trees",
+          message: `touched source file "${filePath}" is not under any tree root and is not recorded in sourceOutOfScope with a reason`,
+        });
+      }
+      continue;
+    }
+
+    const files = byTree.get(tree.id);
+    if (files === undefined) {
+      byTree.set(tree.id, [filePath]);
+    } else {
+      files.push(filePath);
+    }
+  }
+
+  return {
+    trees: registry.trees
+      .filter((tree) => byTree.has(tree.id))
+      .map((tree) => ({
+        tree,
+        policy: treeManifest(registry, tree),
+        files: byTree.get(tree.id) ?? [],
+      })),
+    exempt: [...exempt.values()].sort((left, right) =>
+      left.root < right.root ? -1 : left.root > right.root ? 1 : 0,
+    ),
+    outOfScope,
+    problems,
+  };
+}
+
 /**
  * How a rule's diagnostic maps onto the changed-files scope. This table is the
  * normative ratchet: only a touched file's own edges and own folder can block,
@@ -298,7 +429,9 @@ const CHANGED_SCOPE: Readonly<Record<StrictRuleId, ChangedScope>> = {
 export interface ScopeOptions {
   /** The analyzed graph; G1 edge participation and G4 importers need it. */
   readonly graph?: ArchGraph;
-  /** Test-file suffix; defaults to the manifest convention. */
+  /** The touched tree's merged policy; defaults to the shared manifest. */
+  readonly policy?: ArchManifest;
+  /** Test-file suffix; defaults to the policy's convention. */
   readonly testSuffix?: string;
 }
 
@@ -454,8 +587,9 @@ export function scopeDiagnosticsToTouched(
   }
   const touchedSet = new Set(touched);
   const folders = ownFolders(touched);
-  const testSuffix = options.testSuffix ?? manifest.conventions.testSuffix;
-  const index = options.graph === undefined ? undefined : buildRuleIndex(options.graph, manifest);
+  const policy = options.policy ?? manifest;
+  const testSuffix = options.testSuffix ?? policy.conventions.testSuffix;
+  const index = options.graph === undefined ? undefined : buildRuleIndex(options.graph, policy);
   return diagnostics.filter((diagnostic) =>
     scopeMayBlock(diagnostic, touched, touchedSet, folders, options.graph, index, testSuffix),
   );

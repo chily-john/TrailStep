@@ -94,6 +94,15 @@ describe("report mode", () => {
     expect(text).toContain("Total strict violations: 1");
   });
 
+  it("renders byte-identical text across runs", () => {
+    const report = reportFor(REACH_IN_TREE);
+    const first = renderReport(report, "scorecard.json");
+    expect(renderReport(report, "scorecard.json")).toBe(first);
+    expect(renderReport(report, "scorecard.json", { blocking: true })).toBe(
+      renderReport(report, "scorecard.json", { blocking: true }),
+    );
+  });
+
   it("labels the blocking check mode without changing the measurements", () => {
     const report = reportFor(CLEAN_TREE);
     const text = renderReport(report, "scorecard.json", { blocking: true });
@@ -148,7 +157,7 @@ describe("real registry", () => {
     expect(core.files).toEqual({ total: 380, production: 271, tests: 109 });
     expect(core.edges.total).toBe(1427);
     expect(core.strictViolations).toBe(0);
-    expect(core.gate).toBe("report");
+    expect(core.gate).toBe("block");
 
     // The checker's own tree reports its findings and never becomes a gate.
     expect(factory.strictViolations).toBeGreaterThan(0);

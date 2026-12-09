@@ -158,4 +158,32 @@ describe("SARIF rendering", () => {
     expect(sarif.runs[0]?.tool.driver.rules).toEqual([]);
     expect(sarif.runs[0]?.results).toEqual([]);
   });
+
+  it("renders a byte-identical multi-tree log with no duplicate results", () => {
+    const diagnostics = runRuleOnFixture("G8", RULE_FIXTURES.G8.fail);
+    const groups = [
+      { treeId: "core", findings: [] },
+      { treeId: "factory-arch", findings: diagnostics },
+    ];
+    const first = renderSarifGroups(manifest, groups);
+    expect(renderSarifGroups(manifest, groups)).toBe(first);
+
+    const results =
+      (
+        JSON.parse(first) as {
+          runs: {
+            results: {
+              ruleId: string;
+              locations: { physicalLocation: { artifactLocation: { uri: string } } }[];
+              properties?: { treeId?: string };
+            }[];
+          }[];
+        }
+      ).runs[0]?.results ?? [];
+    const keys = results.map(
+      (result) =>
+        `${result.properties?.treeId}:${result.ruleId}:${result.locations[0]?.physicalLocation.artifactLocation.uri}`,
+    );
+    expect(new Set(keys).size).toBe(keys.length);
+  });
 });

@@ -12,9 +12,10 @@
  * shared in `manifest.ts`: `treeManifest()` merges them into the one object the
  * engine and the rules consume, so no rule learns that a registry exists.
  *
- * Rollout note: `gate` is rollout metadata only. In S0 every tree is `report`;
- * `--check`/`--changed` still analyze only the core tree. Tree-aware gating is
- * S1. Severity never moves through `gate` — that is the `DemotionRecord` path.
+ * Rollout note: `gate` is rollout metadata only. Core is the historical
+ * blocking baseline (`block`); every other tree starts in `report` until its
+ * rollout slice promotes it. Severity never moves through `gate` — that is the
+ * `DemotionRecord` path.
  */
 
 import path from "node:path";
@@ -22,6 +23,28 @@ import type { ArchConventions, ArchManifest, RankLayer, UnrankedGroup } from "./
 
 /** How a tree participates in the blocking gates. Rollout-only; never severity. */
 export type TreeGate = "report" | "block";
+
+/** A tree-relative exclusion: the glob plus why the source is deliberately outside. */
+export interface TreeExclude {
+  /** Tree-root-relative glob, the same form `include` uses. */
+  readonly glob: string;
+  readonly reason: string;
+}
+
+/**
+ * The slices that may still own a coverage deferral. This is the closed list
+ * A1 validates against: "deferred" is a checked slice id, not prose. A new
+ * rollout slice that adds a tree adds its id here in that slice, not before.
+ */
+export const COVERAGE_DEFERRAL_SLICES = ["S3"] as const;
+
+export type CoverageDeferralSlice = (typeof COVERAGE_DEFERRAL_SLICES)[number];
+
+/** One malformed policy entry, in the same shape the validators report. */
+export interface TreePolicyProblem {
+  readonly code: string;
+  readonly message: string;
+}
 
 /** One analyzed tree. The body fields are trimmed to just this tree's policy. */
 export interface ArchTree {
@@ -33,8 +56,8 @@ export interface ArchTree {
   readonly tsconfig?: string;
   /** Tree-root-relative globs added to the analyzed file set beyond the tsconfig. */
   readonly include?: readonly string[];
-  /** Tree-root-relative globs excluded from the analyzed file set. */
-  readonly exclude?: readonly string[];
+  /** Tree-root-relative exclusions, each with a reason (A4). */
+  readonly exclude?: readonly TreeExclude[];
   /** File extensions that make a file source for coverage; defaults to the TS set. */
   readonly sourceExtensions?: readonly string[];
   readonly gate: TreeGate;
@@ -52,6 +75,8 @@ export interface CoverageExemption {
   /** Repo-relative package root. */
   readonly root: string;
   readonly reason: string;
+  /** The rollout slice that adds the tree and retires this exemption (A1). */
+  readonly deferredTo: CoverageDeferralSlice;
 }
 
 /** A source surface the checker records as out of scope, with a reason. */
@@ -213,7 +238,9 @@ export const CORE_TREE = {
   include: ["test/**/*.ts"],
   // `vitest.config.ts` is toolchain, not package source; sourceOutOfScope in
   // the registry records it with a reason instead of silently ignoring it.
-  gate: "report",
+  // Core is the historical blocking baseline: S1 consumes this gate instead of
+  // hard-coding the core verdict in the CLI.
+  gate: "block",
   ranks: CORE_RANKS,
   unrankedGroups: CORE_UNRANKED_GROUPS,
   typeOnlyFamilies: CORE_TYPE_ONLY_FAMILIES,
@@ -223,8 +250,9 @@ export const CORE_TREE = {
 
 /**
  * The checker's own tree: one unranked group rooted at its `src`, neutral
- * conventions, no families. It carries its findings in `report` mode; S2 fixes
- * its shape and promotes it after the portable-package split.
+ * conventions, no families. It stays in `report` mode: its findings print and
+ * never fail the command; S2 fixes its shape and promotes it after the
+ * portable-package split.
  */
 export const FACTORY_ARCH_TREE = {
   id: "factory-arch",
@@ -250,7 +278,7 @@ export const FACTORY_ARCH_TREE = {
 /** The registry's tree order: core first, then the checker's own tree. */
 export const TREES = [CORE_TREE, FACTORY_ARCH_TREE] as const;
 
-/** The one tree `--check`/`--changed` analyze in S0 (tree-aware is S1). */
+/** The historical blocking tree's id; named where a core-specific reading is intended. */
 export const CORE_TREE_ID = "core";
 
 /** The tree's absolute tsconfig path (`<root>/tsconfig.json` by default). */
@@ -273,7 +301,156 @@ export function treeIncludeGlobs(tree: ArchTree): readonly string[] {
 }
 
 export function treeExcludeGlobs(tree: ArchTree): readonly string[] {
-  return (tree.exclude ?? []).map((glob) => path.posix.join(tree.root, glob));
+  return (tree.exclude ?? []).map((entry) => path.posix.join(tree.root, entry.glob));
+}
+
+/**
+ * Escapes one glob into a regular expression. `**` spans path segments, `*`
+ * and `?` stay inside one segment. Patterns are repo-relative and anchored, so
+ * `scripts/**` never matches `packages/scripts/...` and `*.config.ts` never
+ * matches a nested config.
+ */
+export function globToRegExp(glob: string): RegExp {
+  let pattern = "";
+  for (let index = 0; index < glob.length; index += 1) {
+    const character = glob[index];
+    if (character === "*") {
+      if (glob[index + 1] === "*") {
+        index += 1;
+        if (glob[index + 1] === "/") {
+          index += 1;
+          pattern += "(?:.*/)?";
+        } else {
+          pattern += ".*";
+        }
+      } else {
+        pattern += "[^/]*";
+      }
+    } else if (character === "?") {
+      pattern += "[^/]";
+    } else if (character !== undefined) {
+      pattern += character.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  return new RegExp(`^${pattern}$`);
+}
+
+/** True when the repo-relative path matches any of the globs. */
+export function matchesAnyGlob(globs: readonly string[], filePath: string): boolean {
+  return globs.some((glob) => globToRegExp(glob).test(filePath));
+}
+
+/**
+ * A tree exclusion problem, or null when the entry is valid data. Shared by
+ * the registry validator and the fail-closed coverage guard so the two cannot
+ * disagree about what a reason is, which globs are legal, or which exclusion
+ * would make coverage vacuous.
+ */
+export function treeExcludeProblem(treeId: string, entry: TreeExclude): TreePolicyProblem | null {
+  const prefix = `tree "${treeId}" exclude`;
+  if (entry.glob.trim() === "") {
+    return { code: "tree-glob-empty", message: `${prefix} contains an empty glob` };
+  }
+  if (entry.glob.startsWith("/") || entry.glob.includes("..")) {
+    return {
+      code: "tree-glob-invalid",
+      message: `${prefix} glob "${entry.glob}" must be tree-relative and stay inside the tree`,
+    };
+  }
+  if (entry.reason.trim() === "") {
+    return {
+      code: "tree-exclude-reason-missing",
+      message: `${prefix} glob "${entry.glob}" has no reason`,
+    };
+  }
+  // A glob with no literal segment (`**`, `**/*`, `*`) matches an empty path,
+  // so it matches the tree root itself and would exclude every source file.
+  if (entry.glob.replace(/[*?/]/g, "") === "") {
+    return {
+      code: "tree-exclude-vacuous",
+      message: `${prefix} glob "${entry.glob}" matches every path in the tree, so coverage would be vacuous`,
+    };
+  }
+  return null;
+}
+
+/**
+ * True when the glob's literal stem covers the tree root and only wildcards
+ * follow it. `packages/core/**` starts at the root; `packages/**` and `**`
+ * start at an ancestor. A wildcard path with its own literal stem below the
+ * root (`packages/core/generated/**`) stays narrow and is not an eclipse.
+ */
+function eclipsesTreeRoot(glob: string, treeRoot: string): boolean {
+  const root = treeRoot.replace(/\/+$/, "");
+  const entryPath = glob.replace(/\/+$/, "");
+  if (root === "" || entryPath === "" || entryPath === root) {
+    return true;
+  }
+  const firstWildcard = entryPath.search(/[*?]/);
+  if (firstWildcard === -1) {
+    return false;
+  }
+  const literal = entryPath.slice(0, firstWildcard);
+  // Only a wildcard-only remainder can reach every path in the tree; a
+  // remainder with literal text names specific files.
+  if (!/^[*?/]+$/.test(entryPath.slice(firstWildcard))) {
+    return false;
+  }
+  const stem = literal.endsWith("/") ? literal.slice(0, -1) : literal;
+  return stem === "" || root.startsWith(stem);
+}
+
+/**
+ * A `sourceOutOfScope` problem, or null when the entry is valid data. Shared
+ * by `registryProblems` and `coverageProblems` so the validator and the
+ * fail-closed guard cannot disagree about which entry is narrow enough to
+ * clear a path. An entry that equals or eclipses a tree root is rejected: both
+ * the changed gate and the static guard consult this list, so one recorded
+ * reason must not be able to make a whole tree's coverage vacuous.
+ */
+export function sourceOutOfScopeProblem(
+  entry: SourceOutOfScope,
+  treeRoots: readonly string[],
+): TreePolicyProblem | null {
+  if (entry.path.trim() === "") {
+    return {
+      code: "source-out-of-scope-path-missing",
+      message: "a sourceOutOfScope entry has no path",
+    };
+  }
+  if (entry.reason.trim() === "") {
+    return {
+      code: "source-out-of-scope-reason-missing",
+      message: `sourceOutOfScope entry "${entry.path}" has no reason`,
+    };
+  }
+  for (const treeRoot of treeRoots) {
+    if (eclipsesTreeRoot(entry.path, treeRoot)) {
+      return {
+        code: "source-out-of-scope-vacuous",
+        message: `sourceOutOfScope entry "${entry.path}" equals or eclipses tree root "${treeRoot}", so one reason could clear the whole tree; record a narrower path under the root instead`,
+      };
+    }
+  }
+  return null;
+}
+
+/** A coverage deferral problem, or null when the exemption names a known slice. */
+export function coverageExemptionProblem(exemption: CoverageExemption): TreePolicyProblem | null {
+  const deferredTo: string | undefined = exemption.deferredTo;
+  if (deferredTo === undefined || deferredTo.trim() === "") {
+    return {
+      code: "coverage-exemption-deferred-to-missing",
+      message: `coverage exemption "${exemption.root}" has no deferredTo slice`,
+    };
+  }
+  if (!(COVERAGE_DEFERRAL_SLICES as readonly string[]).includes(deferredTo)) {
+    return {
+      code: "coverage-exemption-deferred-to-unknown",
+      message: `coverage exemption "${exemption.root}" defers to unknown slice "${deferredTo}"; known slices: ${COVERAGE_DEFERRAL_SLICES.join(", ")}`,
+    };
+  }
+  return null;
 }
 
 /**

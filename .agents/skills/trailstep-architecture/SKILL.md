@@ -12,10 +12,10 @@ description: Recover from TrailStep architecture gate violations. Use when `pnpm
 ## Commands
 
 - `pnpm arch:check --changed` — the fast gate. Checks only the files this change touches
-  against the strict set; exits 1 with one diagnostic per violation, each carrying its fix
-  recipe.
+  against the strict set in the trees those files belong to; exits 1 with one diagnostic per
+  violation in a `gate: block` tree, each carrying its fix recipe.
 - `pnpm arch:check --check` — the full-tree gate. Writes the scorecard, prints every
-  diagnostic, and exits 1 when the tree is red.
+  tree's diagnostics, and exits 1 when a `gate: block` tree is red.
 - `pnpm arch:check` — the full-tree scorecard. Always exits 0: a red scorecard is the
   migration backlog, never a pass/fail answer.
 - `pnpm arch:explain <rule>` — one rule: severity, doc anchor, fix recipe, and a
@@ -28,22 +28,23 @@ Run `pnpm verify` before declaring done.
 
 ## Trees
 
-- `core` — `packages/core`, gate: report.
+- `core` — `packages/core`, gate: block.
 - `factory-arch` — `factory/arch`, gate: report.
 
-`--report` analyzes every tree; `--check`/`--changed` analyze `core` only in this rollout.
-A tree's gate is rollout metadata and never changes a rule's severity.
+`--report` and `--check` analyze every tree; `--changed` analyzes only the trees its touched
+files belong to. A tree's `gate` decides the verdict: `block` strict findings fail the
+command; `report` findings are printed and never fail. Gate never changes a rule's severity.
 
 ## State contract
 
-- `--changed` blocks on touched files; `--check` blocks on the full tree; bare
-  `arch:check`/`--report` only reports. The verify lanes keep composing the reporting and
-  changed scopes.
+- `--changed` blocks on touched files in a `gate: block` tree; `--check` blocks when a
+  `gate: block` tree is red; bare `arch:check`/`--report` only reports. The verify lanes keep
+  composing the reporting and changed scopes.
 - Report-only rules never block; review-set rules have no checker at all.
 - Severity lives in the manifest, never in a flag: there is no `--skip <rule>`.
 - A diagnostic's `Fix:` line is the remediation; the rule anchor explains why.
 
-## Strict rules (these block)
+## Strict rules (they block in a `gate: block` tree)
 
 - `G1` — Break the cycle: remove the edge that closes the loop, or move the shared shape to the lower-ranked group or nearest common ancestor.
 - `G2` — Remove the upward edge; if a lower rank needs the shape, it belongs at rank 0 (`json` or `contracts`).

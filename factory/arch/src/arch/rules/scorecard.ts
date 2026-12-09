@@ -92,14 +92,6 @@ export interface TreeScorecard extends TreeScorecardInfo {
  */
 export interface Scorecard {
   readonly schemaVersion: 2;
-  /**
-   * Present only on the `--check` artifact. S0's check mode blocks on core's
-   * strict findings while every registry tree still carries `gate: "report"`
-   * (S1 consumes the gate), so without this marker a machine consumer would
-   * read the artifact's gate fields as contradicting the CLI verdict. Report
-   * mode omits the field; its absence means the normal tree-gate semantics.
-   */
-  readonly verdictMode?: "check-core-only";
   readonly trees: readonly TreeScorecard[];
   readonly files: { readonly total: number; readonly production: number; readonly tests: number };
   readonly edges: {

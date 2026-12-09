@@ -27,11 +27,17 @@ import { loadTsconfig } from "./engine/tsconfig.js";
 import type { ArchRegistry } from "./manifest.js";
 import type { ArchTree } from "./trees.js";
 import {
+  coverageExemptionProblem,
+  matchesAnyGlob,
+  sourceOutOfScopeProblem,
   treeExcludeGlobs,
+  treeExcludeProblem,
   treeIncludeGlobs,
   treeSourceExtensions,
   treeTsconfigPath,
 } from "./trees.js";
+
+export { matchesAnyGlob };
 
 /** One coverage failure; the same shape as a manifest problem, on purpose. */
 export interface CoverageProblem {
@@ -53,42 +59,6 @@ const IGNORED_DIRECTORY_NAMES = new Set([
 
 /** The workspace roots that declare packages in `pnpm-workspace.yaml`. */
 const WORKSPACE_DIRECTORIES = ["packages", "factory"] as const;
-
-/**
- * Escapes one glob into a regular expression. `**` spans path segments, `*`
- * and `?` stay inside one segment. Patterns are repo-relative and anchored, so
- * `scripts/**` never matches `packages/scripts/...` and `*.config.ts` never
- * matches a nested config.
- */
-function globToRegExp(glob: string): RegExp {
-  let pattern = "";
-  for (let index = 0; index < glob.length; index += 1) {
-    const character = glob[index];
-    if (character === "*") {
-      if (glob[index + 1] === "*") {
-        index += 1;
-        if (glob[index + 1] === "/") {
-          index += 1;
-          pattern += "(?:.*/)?";
-        } else {
-          pattern += ".*";
-        }
-      } else {
-        pattern += "[^/]*";
-      }
-    } else if (character === "?") {
-      pattern += "[^/]";
-    } else if (character !== undefined) {
-      pattern += character.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-    }
-  }
-  return new RegExp(`^${pattern}$`);
-}
-
-/** True when the repo-relative path matches any of the globs. */
-export function matchesAnyGlob(globs: readonly string[], filePath: string): boolean {
-  return globs.some((glob) => globToRegExp(glob).test(filePath));
-}
 
 /**
  * Recursively lists files under `directory`, skipping build/tooling output.
@@ -262,6 +232,10 @@ export function coverageProblems(manifest: ArchRegistry, root: string): readonly
         `coverage exemption "${exemption.root}" has no reason`,
       );
     }
+    const deferral = coverageExemptionProblem(exemption);
+    if (deferral !== null) {
+      add(deferral.code, deferral.message);
+    }
     if (!existsSync(path.join(root, exemption.root))) {
       add(
         "coverage-exemption-missing",
@@ -270,17 +244,24 @@ export function coverageProblems(manifest: ArchRegistry, root: string): readonly
     }
   }
 
-  const outOfScopeGlobs = manifest.sourceOutOfScope.map((entry) => entry.path);
+  const outOfScopeGlobs: string[] = [];
+  const treeRootPaths = [...treeRoots];
   for (const entry of manifest.sourceOutOfScope) {
-    if (entry.reason.trim() === "") {
-      add(
-        "source-out-of-scope-reason-missing",
-        `sourceOutOfScope entry "${entry.path}" has no reason`,
-      );
+    const problem = sourceOutOfScopeProblem(entry, treeRootPaths);
+    if (problem !== null) {
+      add(problem.code, problem.message);
+      continue;
     }
+    outOfScopeGlobs.push(entry.path);
   }
 
   for (const tree of manifest.trees) {
+    for (const entry of tree.exclude ?? []) {
+      const problem = treeExcludeProblem(tree.id, entry);
+      if (problem !== null) {
+        add(problem.code, problem.message);
+      }
+    }
     const treeRoot = path.join(root, tree.root);
     if (!existsSync(treeRoot)) {
       add(

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ArchGraph } from "./arch/engine/index.js";
-import { manifest } from "./arch/manifest.js";
+import { type ArchRegistry, manifest } from "./arch/manifest.js";
 import { createDiagnostic } from "./arch/rules/index.js";
 import {
   createGitRunner,
@@ -13,8 +13,11 @@ import {
   hasStrictViolations,
   isSourceFile,
   listChangedFiles,
+  mapTouchedToTrees,
   parseNameStatus,
   scopeDiagnosticsToTouched,
+  sourceOutOfScopeGlobs,
+  treeForFile,
 } from "./cli-changed.js";
 
 function gitResponse(stdout: string): GitResult {
@@ -599,5 +602,137 @@ describe("changed-file diagnostic scope", () => {
   it("treats only the hard set as blocking", () => {
     expect(hasStrictViolations([reportDiagnostic])).toBe(false);
     expect(hasStrictViolations([fileDiagnostic])).toBe(true);
+  });
+});
+
+describe("changed-file tree mapping", () => {
+  function fixtureTree(packageRoot: string, id = packageRoot) {
+    return {
+      ...manifest.trees[0],
+      id,
+      root: packageRoot,
+      tsconfig: path.posix.join(packageRoot, "tsconfig.json"),
+      include: [],
+      exclude: [],
+      gate: "report" as const,
+    };
+  }
+
+  function registryFor(
+    trees: ArchRegistry["trees"],
+    sourceOutOfScope: ArchRegistry["sourceOutOfScope"] = [],
+  ): ArchRegistry {
+    return { ...manifest, trees, coverageExemptions: [], sourceOutOfScope };
+  }
+
+  it("maps a file to the longest matching root, including sibling prefixes and nesting", () => {
+    const trees = [
+      fixtureTree("packages/core", "core"),
+      fixtureTree("packages/core-x", "core-x"),
+      fixtureTree("packages/core/nested", "nested"),
+    ];
+
+    expect(treeForFile(trees, "packages/core/src/a.ts")?.id).toBe("core");
+    expect(treeForFile(trees, "packages/core-x/src/a.ts")?.id).toBe("core-x");
+    expect(treeForFile(trees, "packages/core/nested/src/a.ts")?.id).toBe("nested");
+    expect(treeForFile(trees, "packages/cored/src/a.ts")).toBeUndefined();
+    expect(treeForFile(trees, "packages/core")).toMatchObject({ id: "core" });
+  });
+
+  it("keeps every mapped file, in registry order and with sorted touched input", () => {
+    const mapping = mapTouchedToTrees(
+      registryFor([fixtureTree("packages/a", "a"), fixtureTree("packages/b", "b")]),
+      ["packages/b/src/a.ts", "packages/a/src/a.ts"],
+    );
+
+    expect(mapping.problems).toEqual([]);
+    expect(mapping.trees.map((entry) => entry.tree.id)).toEqual(["a", "b"]);
+    expect(mapping.trees.map((entry) => entry.files)).toEqual([
+      ["packages/a/src/a.ts"],
+      ["packages/b/src/a.ts"],
+    ]);
+  });
+
+  it("fails closed on a touched source file outside every tree", () => {
+    const mapping = mapTouchedToTrees(registryFor([fixtureTree("packages/a", "a")]), [
+      "docs/outside.ts",
+      "packages/a/src/a.ts",
+    ]);
+
+    expect(mapping.trees.map((entry) => entry.tree.id)).toEqual(["a"]);
+    expect(mapping.problems.map((problem) => problem.code)).toEqual(["changed-file-outside-trees"]);
+    expect(mapping.problems[0]?.message).toContain('"docs/outside.ts"');
+  });
+
+  it("clears an outside-tree path only with a reasoned sourceOutOfScope entry", () => {
+    const registry = registryFor(
+      [fixtureTree("packages/a", "a")],
+      [
+        { path: "docs/**", reason: "documentation sources, not package source" },
+        { path: "scripts/blank-reason.ts", reason: "  " },
+      ],
+    );
+    const mapping = mapTouchedToTrees(registry, [
+      "docs/outside.ts",
+      "scripts/blank-reason.ts",
+      "scripts/unrecorded.ts",
+    ]);
+
+    expect(mapping.outOfScope).toEqual(["docs/outside.ts"]);
+    expect(mapping.problems.map((problem) => problem.code)).toEqual([
+      "changed-file-outside-trees",
+      "changed-file-outside-trees",
+    ]);
+    expect(mapping.problems.map((problem) => problem.message)).toEqual([
+      expect.stringContaining('"scripts/blank-reason.ts"'),
+      expect.stringContaining('"scripts/unrecorded.ts"'),
+    ]);
+  });
+
+  it("never lets a broad sourceOutOfScope entry clear a path", () => {
+    const registry = registryFor(
+      [fixtureTree("packages/a", "a")],
+      [
+        { path: "packages/a/**", reason: "probe: would eclipse the tree" },
+        { path: "docs/**", reason: "documentation sources" },
+      ],
+    );
+
+    expect(sourceOutOfScopeGlobs(registry)).toEqual(["docs/**"]);
+  });
+
+  it("clears a touched file under a pinned deferred package and reports it", () => {
+    const registry: ArchRegistry = {
+      ...registryFor([fixtureTree("packages/a", "a")]),
+      coverageExemptions: [
+        {
+          root: "packages/cli",
+          reason: "Deferred to S3: CLI tree not declared yet.",
+          deferredTo: "S3",
+        },
+      ],
+    };
+    const mapping = mapTouchedToTrees(registry, ["packages/cli/src/run.ts", "packages/a/src/a.ts"]);
+
+    expect(mapping.problems).toEqual([]);
+    expect(mapping.exempt).toEqual([{ root: "packages/cli", deferredTo: "S3" }]);
+    expect(mapping.trees.map((entry) => entry.tree.id)).toEqual(["a"]);
+  });
+
+  it("keeps an invalid coverage deferral fail-closed", () => {
+    const registry: ArchRegistry = {
+      ...registryFor([fixtureTree("packages/a", "a")]),
+      coverageExemptions: [
+        {
+          root: "packages/cli",
+          reason: "Deferred to S9: unknown slice",
+          deferredTo: "S9" as never,
+        },
+      ],
+    };
+    const mapping = mapTouchedToTrees(registry, ["packages/cli/src/run.ts"]);
+
+    expect(mapping.exempt).toEqual([]);
+    expect(mapping.problems.map((problem) => problem.code)).toEqual(["changed-file-outside-trees"]);
   });
 });

@@ -87,6 +87,115 @@ describe("manifest validation", () => {
     expect(manifestProblems(manifest, tempTree())).toEqual([]);
   });
 
+  it("requires a known rollout slice on every coverage exemption", () => {
+    const withDeferral = (deferredTo: string): ArchRegistry =>
+      ({
+        ...manifest,
+        coverageExemptions: manifest.coverageExemptions.map((entry, index) =>
+          index === 0 ? { ...entry, deferredTo } : entry,
+        ),
+      }) as unknown as ArchRegistry;
+
+    expect(problemCodes(manifestProblems(withDeferral("S9"), REPO_ROOT))).toContain(
+      "coverage-exemption-deferred-to-unknown",
+    );
+    expect(problemCodes(manifestProblems(withDeferral(""), REPO_ROOT))).toContain(
+      "coverage-exemption-deferred-to-missing",
+    );
+    expect(problemCodes(manifestProblems(withDeferral("S3"), REPO_ROOT))).toEqual([]);
+  });
+
+  it("pins the committed sourceOutOfScope entries and rejects a root-eclipsing glob", () => {
+    expect(manifest.sourceOutOfScope.map((entry) => entry.path)).toEqual([
+      "scripts/**",
+      "vitest.config.ts",
+      "packages/core/vitest.config.ts",
+      "factory/arch/launch.mjs",
+      "factory/arch/typescript-loader.mjs",
+      "packages/dashboard/**/*.svelte",
+    ]);
+    for (const entry of manifest.sourceOutOfScope) {
+      expect(entry.reason.trim(), entry.path).not.toBe("");
+    }
+
+    const withScope = (path: string): ArchRegistry =>
+      ({
+        ...manifest,
+        // The S1 review's probe: one broad entry cleared a touched-but-
+        // unanalyzed core file and stopped the static guard for the whole tree.
+        sourceOutOfScope: [
+          ...manifest.sourceOutOfScope,
+          { path, reason: "probe: one reason must not clear a whole tree" },
+        ],
+      }) as unknown as ArchRegistry;
+
+    for (const path of [
+      "packages/core",
+      "packages/core/**",
+      "packages/core/*",
+      "packages/**",
+      "**",
+    ]) {
+      const problems = manifestProblems(withScope(path), REPO_ROOT);
+      expect(problemCodes(problems), path).toContain("source-out-of-scope-vacuous");
+      expect(
+        problems.find((problem) => problem.code === "source-out-of-scope-vacuous")?.message,
+        path,
+      ).toContain('tree root "packages/core"');
+    }
+
+    // Narrow records stay legal: a specific file, a subtree, and an exempted
+    // package's language-adapter surface.
+    for (const path of [
+      "packages/core/vitest.config.ts",
+      "packages/core/generated/**",
+      "packages/dashboard/**/*.svelte",
+    ]) {
+      expect(problemCodes(manifestProblems(withScope(path), REPO_ROOT)), path).not.toContain(
+        "source-out-of-scope-vacuous",
+      );
+    }
+  });
+
+  it("rejects a sourceOutOfScope entry without a path or a reason", () => {
+    const withEntry = (entry: { path: string; reason: string }): ArchRegistry =>
+      ({ ...manifest, sourceOutOfScope: [entry] }) as unknown as ArchRegistry;
+
+    expect(
+      problemCodes(manifestProblems(withEntry({ path: "  ", reason: "probe" }), REPO_ROOT)),
+    ).toContain("source-out-of-scope-path-missing");
+    expect(
+      problemCodes(manifestProblems(withEntry({ path: "scripts/**", reason: "  " }), REPO_ROOT)),
+    ).toContain("source-out-of-scope-reason-missing");
+  });
+
+  it("rejects a tree exclusion without a reason or with a vacuous glob", () => {
+    const withExclude = (entry: { glob: string; reason: string }): ArchRegistry =>
+      ({
+        ...manifest,
+        trees: manifest.trees.map((tree) =>
+          tree.id === "factory-arch" ? { ...tree, exclude: [entry] } : tree,
+        ),
+      }) as unknown as ArchRegistry;
+
+    expect(
+      problemCodes(manifestProblems(withExclude({ glob: "test/**", reason: " " }), REPO_ROOT)),
+    ).toContain("tree-exclude-reason-missing");
+    expect(
+      problemCodes(manifestProblems(withExclude({ glob: "**", reason: "all" }), REPO_ROOT)),
+    ).toContain("tree-exclude-vacuous");
+    expect(
+      problemCodes(
+        manifestProblems(withExclude({ glob: "../escape/**", reason: "escape" }), REPO_ROOT),
+      ),
+    ).toContain("tree-glob-invalid");
+    expect(
+      problemCodes(
+        manifestProblems(withExclude({ glob: "generated/**", reason: "build output" }), REPO_ROOT),
+      ),
+    ).toEqual([]);
+  });
+
   it("fails loudly when a rank folder is deleted from a temp copy", () => {
     const root = tempTree();
     const deleted = join(root, "packages/core/src/internal/run-store");

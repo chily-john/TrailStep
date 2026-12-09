@@ -63,13 +63,15 @@ jobs:
           mkdir -p "$report_dir"
           # Capture a non-zero exit without stopping the step so both reports
           # are written even when knip reports an operational error.
-          json_status=0
-          text_status=0
+          status=0
           # --silent keeps pnpm's lifecycle error off stdout so the JSON stays
-          # parseable when knip exits non-zero after reporting findings.
-          pnpm --silent check:dead-code --no-progress --reporter json > "$report_dir/knip-report.json" || json_status=$?
-          pnpm --silent check:dead-code --no-progress > "$report_dir/knip-report.txt" || text_status=$?
-          echo "knip report written to $report_dir (json exit: $json_status, text exit: $text_status)"
+          # parseable when knip exits non-zero after reporting findings. One run
+          # writes both reporters; with multiple reporters knip requires the
+          # `reporter=` prefix on each --output-file.
+          pnpm --silent check:dead-code --no-progress \
+            --reporter json --output-file "json=$report_dir/knip-report.json" \
+            --reporter symbols --output-file "symbols=$report_dir/knip-report.txt" || status=$?
+          echo "knip report written to $report_dir (exit: $status)"
           echo "### Dead-code counts" >> "$GITHUB_STEP_SUMMARY"
           grep -E '^(Unused|Unlisted|Unresolved|Duplicate)' "$report_dir/knip-report.txt" >> "$GITHUB_STEP_SUMMARY" || true
 

@@ -192,6 +192,21 @@ export function manifestProblems(manifest: ArchManifest, root: string): readonly
     seenRoots.add(group.root);
   }
 
+  // A group root nested inside another declared group root would silently
+  // reclassify the inner tree into the looser band-root budget (G5) and make
+  // the class derivation ambiguous. An equality is a duplicate root above,
+  // not a nesting, so the prefix requires the `/` segment boundary.
+  for (const inner of allGroups) {
+    for (const outer of allGroups) {
+      if (inner.root.startsWith(`${outer.root}/`)) {
+        add(
+          "group-root-nested",
+          `group root "${inner.root}" is nested inside declared group root "${outer.root}"`,
+        );
+      }
+    }
+  }
+
   // Declared type-only families are owner folders whose front door is derived
   // (`<folder>.types.ts`), so both the folder and that file must resolve.
   // CONTENT purity (a family really exports only types) needs the compiler API

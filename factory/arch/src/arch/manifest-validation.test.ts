@@ -246,6 +246,36 @@ describe("manifest validation", () => {
     );
   });
 
+  it("rejects a group root nested inside another declared group root", () => {
+    // `runtime` is legacy vocabulary used to avoid duplicating a shipped group
+    // name; the root is the point: it sits strictly inside the evidence group
+    // root, so G5 would classify the inner tree as a looser band root.
+    const nestedGroup: RankGroup = {
+      name: "runtime",
+      root: "packages/core/src/internal/evidence/runtime",
+      targetGroup: "evidence",
+    };
+    const nested: ArchManifest = {
+      ...manifest,
+      ranks: manifest.ranks.map((layer) =>
+        layer.rank === 3 ? { ...layer, groups: [...layer.groups, nestedGroup] } : layer,
+      ),
+    };
+    const root = tempTree();
+    mkdirSync(join(root, nestedGroup.root), { recursive: true });
+
+    const problems = manifestProblems(nested, root);
+
+    expect(problemCodes(problems)).toContain("group-root-nested");
+    expect(problems.map((problem) => problem.message).join("\n")).toContain(
+      'group root "packages/core/src/internal/evidence/runtime" is nested inside declared group root "packages/core/src/internal/evidence"',
+    );
+  });
+
+  it("does not report a nested group root for the real manifest", () => {
+    expect(problemCodes(manifestProblems(manifest, REPO_ROOT))).not.toContain("group-root-nested");
+  });
+
   it("fails loudly when a docGroup is declared by more than one rank", () => {
     const duplicated: ArchManifest = {
       ...manifest,

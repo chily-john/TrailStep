@@ -124,6 +124,10 @@ export function fixtureInventory(): ArchitectureInventory {
       },
     ],
     docRules: ["P-1", "G-1", "G-7", "S-3", "C-4", "T-4"],
+    // Synthetic inventory data, not a current budget reference: the 2026-12-08
+    // G5 amendment moved the budget to production children with owner 8 / band
+    // root 12. Recorded charter transcripts under shared/fixtures/recorded are
+    // historical and must not be rewritten.
     scorecard: {
       present: true,
       path: ".trailstep/arch/architecture-scorecard.json",

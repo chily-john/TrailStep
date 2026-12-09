@@ -106,12 +106,18 @@ describe("golden scorecard over packages/core/src", () => {
     expect(first.metrics.scc.owners.value).toEqual({ count: 0, folders: 0 });
     expect(first.metrics.scc.owners.all).toEqual({ count: 0, folders: 0 });
     expect(first.metrics.nca.candidates).toBe(11);
+    // The per-class folder counts are the drift guard: a future manifest edit
+    // that declares a new group root silently moves owner folders into the
+    // looser band-root class, and these two pins catch that without waiting
+    // for a width violation.
     expect(first.metrics.folderWidth.owner.gate).toBe(8);
+    expect(first.metrics.folderWidth.owner.folders).toBe(82);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("packages/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
     expect(first.metrics.folderWidth.owner.testChildren).toBe(89);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
+    expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.maxFolder).toBe(
       "packages/core/src/internal/execution",

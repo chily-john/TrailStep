@@ -1,11 +1,15 @@
 {
-  // Report-only dead-code sizing for W6 (parent doc §6.3). Knip is installed as a
-  // devDependency but has no package.json script or CI step; run it by hand as
-  // `pnpm exec knip --production`.
+  // Report-only dead-code sizing for W6 (parent doc §6.3). Knip is a root
+  // devDependency; `pnpm check:dead-code` and the report-only CI step run it
+  // and write the report. Exit 1 means findings, not an operational failure.
   "$schema": "https://unpkg.com/knip@6/schema.json",
   // G7/C-2 definition: an entry export with no non-test consumer is unbacked (§6.3).
   "includeEntryExports": true,
   "ignore": [
+    // Generated output and local runtime artifacts are never source.
+    "**/dist/**",
+    "**/.turbo/**",
+    "**/.trailstep/**",
     // Test-only contract fixture module: its only consumers are core's *.test.ts files.
     "packages/core/src/internal/evidence/run-state-contract-fixtures.ts"
   ],
@@ -28,6 +32,10 @@
       "project": ["src/**/*.ts!", "!src/**/*.test.ts!", "!src/test/**!", "test/**/*.ts"]
     },
     "packages/dashboard": {
+      // The Vite config is an explicit entry below; disabling the Vite plugin
+      // avoids loading it (the config imports workspace packages whose ESM-only
+      // exports do not resolve under knip's config loader).
+      "vite": false,
       "entry": [
         "index.html!",
         "src/main.ts!",

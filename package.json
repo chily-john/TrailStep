@@ -24,6 +24,7 @@
     "publish:prepare": "pnpm build && changeset version",
     "check:public-packages": "node scripts/check-public-package-metadata.ts",
     "check:lockfile-sync": "node scripts/check-lockfile-sync.ts",
+    "check:dead-code": "knip --production",
     "pack:public:dry-run": "node scripts/pack-public-packages.ts",
     "sandbox": "node scripts/sandbox.ts"
   },

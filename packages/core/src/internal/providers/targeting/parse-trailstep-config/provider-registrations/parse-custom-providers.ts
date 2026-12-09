@@ -3,9 +3,12 @@ import type {
   TrailStepCustomProviderModelOverrideSupport,
   TrailStepCustomProviderThinkingOverrideSupport,
   WorkflowAgentThinking,
-} from "../../../../contracts/agents/agents.types.js";
-import { isRecord } from "../../../../json/json.js";
-import { parseOptionalStringArray, parseOptionalStringRecord } from "../../manifests/manifests.js";
+} from "../../../../../contracts/agents/agents.types.js";
+import { isRecord } from "../../../../../json/json.js";
+import {
+  parseOptionalStringArray,
+  parseOptionalStringRecord,
+} from "../../../manifests/manifests.js";
 
 const THINKING_LEVELS = new Set<WorkflowAgentThinking>(["low", "medium", "high", "xhigh", "max"]);
 

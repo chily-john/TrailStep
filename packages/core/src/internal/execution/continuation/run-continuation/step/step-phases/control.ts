@@ -1,9 +1,9 @@
-import { TrailStepFailureError } from "../../../../../contracts/failures/failures.js";
+import { TrailStepFailureError } from "../../../../../../contracts/failures/failures.js";
 import {
   type CancellationMarker,
   WorkflowCancellationError,
-} from "../../../cancellation/cancellation.js";
-import { reportUnexpectedFailure } from "../../../failures/failures.js";
+} from "../../../../cancellation/cancellation.js";
+import { reportUnexpectedFailure } from "../../../../failures/failures.js";
 
 export async function runWithStepControl<T>(options: {
   readonly stepId: string;

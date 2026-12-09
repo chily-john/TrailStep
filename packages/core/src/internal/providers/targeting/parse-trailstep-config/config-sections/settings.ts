@@ -2,8 +2,8 @@ import type {
   RetryPolicyInput,
   TrailStepEvidenceSettings,
   TrailStepSettings,
-} from "../../../../contracts/agents/agents.types.js";
-import { isRecord } from "../../../../json/json.js";
+} from "../../../../../contracts/agents/agents.types.js";
+import { isRecord } from "../../../../../json/json.js";
 
 export function parseSettings(
   path: string,

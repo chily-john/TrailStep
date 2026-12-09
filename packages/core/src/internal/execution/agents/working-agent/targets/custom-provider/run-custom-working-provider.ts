@@ -22,7 +22,7 @@ import {
   dispatchProvenanceFields,
   type SpawnFailureScope,
 } from "../../../../dispatch-provenance/dispatch-provenance.js";
-import { withBoundedSettlement } from "../../../child-process/child-process.js";
+import { withBoundedSettlement } from "../../../agent-process/agent-process.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { readWorkingAgentOutput } from "../../../step-agent-output/step-agent-output.js";
 import { buildWorkingAgentArgs } from "./build-working-agent-args.js";

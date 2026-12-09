@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 
 import type { WorkingAgentProcessRunner } from "../../../../../../contracts/process/process.types.js";
-import { terminateChildProcessTree, trackLiveChild } from "../../../child-process/child-process.js";
+import { terminateChildProcessTree, trackLiveChild } from "../../../agent-process/agent-process.js";
 
 export const spawnWorkingAgentProcess: WorkingAgentProcessRunner = async ({
   command,

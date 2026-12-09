@@ -12,8 +12,8 @@ import {
   runWorkflow,
   step,
   type Workflow,
-} from "../../../../index.js";
-import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
+} from "../../../../../index.js";
+import { resolveStepArtifactPaths } from "../../../../run-store/artifacts/artifacts.js";
 import { runInteractiveAgentCommand } from "./run-interactive-agent-command.js";
 
 describe("continuation interactive agent roles", () => {

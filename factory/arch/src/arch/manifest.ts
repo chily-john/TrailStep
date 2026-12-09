@@ -15,9 +15,13 @@
  * and `targetGroup` keep the §8.1 normative names visible: the provider
  * folders (`manifests`, `targeting`, `cli-runtime`, `mcp-config`) still share
  * the `providers` target group, and the single `execution` group replaces the
- * former `runtime` + `agent-execution` pair. `evidence` is not a top-level
- * group today — it still lives inside `run-store`'s analyzed tree and becomes
- * its own rank-3 group during W6.
+ * former `runtime` + `agent-execution` pair. `evidence` is a real rank-3
+ * group: its shipped folder is the group root, and the `execution ↮ evidence`
+ * forbidden pair is measured on the real tree, not just in fixtures.
+ *
+ * G5's budget has two classes (owner folder 8, band root 12): a band root is
+ * any declared group root above, so the class is derived from this manifest
+ * and never from a hardcoded folder list.
  */
 
 /** How a rule is enforced. `review` rules have no checker implementation. */
@@ -54,12 +58,12 @@ export type RankLevel = 0 | 1 | 2 | 3;
 
 /**
  * Group names the manifest vocabulary accepts. Every shipped group is named
- * for its folder root; `evidence` is fixture-only (the real evidence folder is
- * not a top-level group until W6) and is needed by fixtures to exercise the
- * `execution ↮ evidence` exclusion. The trailing `agent-execution`,
- * `providers`, `runs` and `runtime` entries are legacy fixture vocabulary:
- * `RULE_FIXTURES` still models its example tree with the pre-S1b names, so
- * dropping them would rewrite the rule fixtures rather than the manifest.
+ * for its folder root, `evidence` included: its shipped folder is the rank-3
+ * group root, so the `execution ↮ evidence` exclusion is measured on the real
+ * tree. The trailing `agent-execution`, `providers`, `runs` and `runtime`
+ * entries are legacy fixture vocabulary: `RULE_FIXTURES` still models its
+ * example tree with the pre-S1b names, so dropping them would rewrite the rule
+ * fixtures rather than the manifest.
  */
 export type CurrentGroupName =
   | "authoring"
@@ -254,7 +258,11 @@ export interface ArchManifest {
   /** The rule table's own enumeration: ordering for explain/skill generation. */
   readonly ruleOrder: readonly RuleId[];
   readonly budgets: {
-    readonly folderWidth: { readonly target: number; readonly gate: number };
+    /** G5's two folder classes: an owner folder and a declared band root. */
+    readonly folderWidth: {
+      readonly owner: { readonly gate: number };
+      readonly bandRoot: { readonly gate: number };
+    };
     readonly fileLines: {
       readonly limit: number;
       /** Biome owns this budget; the checker records it for `arch:explain` only. */
@@ -368,12 +376,18 @@ export const manifest = deepFreeze({
       // S1b merged the former `runtime` + `agent-execution` pair into one
       // group rooted at the shipped folder, so the group cycle is gone by
       // construction and the owner-folder SCC is computed over the whole
-      // execution tree.
+      // execution tree. `evidence` is its shipped folder's own group: the
+      // read lane is a real rank-3 peer, not fixture-only vocabulary.
       groups: [
         {
           name: "execution",
           root: "packages/core/src/internal/execution",
           targetGroup: "execution",
+        },
+        {
+          name: "evidence",
+          root: "packages/core/src/internal/evidence",
+          targetGroup: "evidence",
         },
       ],
     },
@@ -479,7 +493,7 @@ export const manifest = deepFreeze({
     G5: {
       severity: "strict",
       anchor: "G5 | Max folder width",
-      fix: "Split the folder by flow until it has at most 8 direct children (the migration gate is 12).",
+      fix: "Split the folder by flow until it has at most 8 logical children (owner folder) or 12 (band root); colocated tests never count.",
     },
     G6: {
       severity: "report",
@@ -557,7 +571,15 @@ export const manifest = deepFreeze({
   },
 
   budgets: {
-    folderWidth: { target: 8, gate: 12 },
+    // G5 measures LOGICAL children: a production file or subfolder is one
+    // child, and colocated tests never add a child. T-1 requires a test beside
+    // every unit, so counting them would penalize the required shape; the
+    // scorecard reports their count separately. The band root (a declared group
+    // root) gets the wider gate because it is the §8.1 boundary itself.
+    folderWidth: {
+      owner: { gate: 8 },
+      bandRoot: { gate: 12 },
+    },
     fileLines: {
       limit: 600,
       owner: "biome",

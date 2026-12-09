@@ -22,7 +22,7 @@ import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts
 import { createEvent } from "../../../run-store/events/events.js";
 import { dispatchProvenanceFields } from "../../dispatch-provenance/dispatch-provenance.js";
 import { renderAgentPrompt, runAgentStep } from "../adapter-agent/adapter-agent.js";
-import { runInteractiveAgentCommand } from "../interactive-agent/interactive-agent.js";
+import { runInteractiveAgentCommand } from "../agent-process/agent-process.js";
 import { createAgentProgressTracker } from "../working-agent/liveness/liveness.js";
 import { runWorkingAgentCommand, startAgentHeartbeat } from "../working-agent/working-agent.js";
 

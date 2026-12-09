@@ -1,10 +1,10 @@
 import type { ArchGraph } from "../engine/types.js";
 import type { ArchManifest, RuleId } from "../manifest.js";
-import { buildRuleIndex } from "./graph-index.js";
+import { buildRuleIndex, type FolderClass } from "./graph-index.js";
 import { computeGroupSccs, computeOwnerSccs, groupSccMetric, ownerSccMetric } from "./rule-g1.js";
 import { type CrossGroupMetric, g3CrossGroupMetric } from "./rule-g3.js";
 import { ncaCandidateCount } from "./rule-g4.js";
-import { measureFolderWidths } from "./rule-g5.js";
+import { type FolderWidth, measureFolderWidths } from "./rule-g5.js";
 import type { Diagnostic } from "./types.js";
 
 export interface RuleCount {
@@ -18,13 +18,25 @@ export interface WidthEntry {
   readonly width: number;
 }
 
-export interface FolderWidthMetric {
+/** One folder class's width telemetry: the gate it answers to and its measured tail. */
+export interface WidthClassMetric {
   readonly gate: number;
-  readonly target: number;
+  /** Folders measured in this class (fixture subtrees excluded). */
+  readonly folders: number;
+  /** Colocated tests across this class; never part of `width`. */
+  readonly testChildren: number;
   readonly max: number;
   readonly maxFolder: string;
   readonly overGate: readonly WidthEntry[];
-  readonly overTarget: readonly WidthEntry[];
+}
+
+/**
+ * G5's two classes are reported separately because they have separate gates:
+ * an owner folder allows 8 logical children, a declared band root 12.
+ */
+export interface FolderWidthMetric {
+  readonly owner: WidthClassMetric;
+  readonly bandRoot: WidthClassMetric;
 }
 
 export interface ScorecardMetrics {
@@ -77,24 +89,39 @@ function ruleCounts(
   return counts;
 }
 
+function widthClassMetric(
+  widths: readonly FolderWidth[],
+  folder: FolderClass,
+  gate: number,
+): WidthClassMetric {
+  const entries = widths
+    .filter((entry) => entry.class === folder)
+    .sort(
+      (left, right) =>
+        right.width - left.width ||
+        (left.folder < right.folder ? -1 : left.folder > right.folder ? 1 : 0),
+    );
+  const widest = entries[0] ?? { folder: "", width: 0, tests: 0 };
+  return {
+    gate,
+    folders: entries.length,
+    testChildren: entries.reduce((total, entry) => total + entry.tests, 0),
+    max: widest.width,
+    maxFolder: widest.folder,
+    overGate: entries
+      .filter((entry) => entry.width > gate)
+      .map((entry) => ({ folder: entry.folder, width: entry.width })),
+  };
+}
+
 function widthMetric(
   index: ReturnType<typeof buildRuleIndex>,
   manifest: ArchManifest,
 ): FolderWidthMetric {
-  const { gate, target } = manifest.budgets.folderWidth;
-  const widths = measureFolderWidths(index).sort(
-    (left, right) =>
-      right.width - left.width ||
-      (left.folder < right.folder ? -1 : left.folder > right.folder ? 1 : 0),
-  );
-  const widest = widths[0] ?? { folder: "", width: 0 };
+  const widths = measureFolderWidths(index);
   return {
-    gate,
-    target,
-    max: widest.width,
-    maxFolder: widest.folder,
-    overGate: widths.filter((entry) => entry.width > gate),
-    overTarget: widths.filter((entry) => entry.width > target),
+    owner: widthClassMetric(widths, "owner", manifest.budgets.folderWidth.owner.gate),
+    bandRoot: widthClassMetric(widths, "bandRoot", manifest.budgets.folderWidth.bandRoot.gate),
   };
 }
 

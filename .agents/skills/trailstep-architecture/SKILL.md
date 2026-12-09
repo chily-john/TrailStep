@@ -40,7 +40,7 @@ Run `pnpm verify` before declaring done.
 - `G1` — Break the cycle: remove the edge that closes the loop, or move the shared shape to the lower-ranked group or nearest common ancestor.
 - `G2` — Remove the upward edge; if a lower rank needs the shape, it belongs at rank 0 (`json` or `contracts`).
 - `G4` — Move the shared behavior to the parent as its own capability, or expose it through the owner's front door; G4 applies only to folders below a group root (top-level groups are G2/G3/G8 cases), and a parent barrel is not a remedy.
-- `G5` — Split the folder by flow until it has at most 8 direct children (the migration gate is 12).
+- `G5` — Split the folder by flow until it has at most 8 logical children (owner folder) or 12 (band root); colocated tests never count.
 - `G8` — Import the owner's front door (`<owner>.ts`, or `<owner>.types.ts` for a declared type-only family), not a private sibling.
 - `S-5` — Rename the folder for its capability, adapter, dependency layer, or store; `utils`/`helpers`/`common`/`misc`/`lib` are banned.
 - `S-6` — Move the shared shape into `internal/`; `api/` may import `internal/`, never the reverse.
@@ -54,7 +54,7 @@ Run `pnpm verify` before declaring done.
 
 Report-only (visible, never blocking): `G3`, `G6`.
 Review set (no checker): `S-3`, `M-2`, `M-7`.
-Budgets: folder width gate 12 / target 8 direct children;
+Budgets: folder width owner gate 8 / band root gate 12 logical children (colocated tests never count);
 file lines 600 (style/noExcessiveLinesPerFile, biome-owned).
 
 ## Rule authority and this project

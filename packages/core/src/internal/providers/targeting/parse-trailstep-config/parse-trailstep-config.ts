@@ -7,16 +7,22 @@ import {
   parseTrailStepProviderRegistrations,
   throwValidationFailure,
 } from "../../manifests/manifests.js";
-import { expandAgentRefs } from "./expand-agent-refs.js";
-import { parseAgentMappings } from "./parse-agent-mappings.js";
-import { parseCustomProviders } from "./parse-custom-providers.js";
-import { parseMcpConfig } from "./parse-mcp-config.js";
-import { parseSettings } from "./parse-settings.js";
-import { parseStorageConfig } from "./parse-storage-config.js";
-import { parseWorkflows } from "./parse-workflow-agent-mappings.js";
-import { validateProviderReferences } from "./validate-provider-references.js";
+import {
+  expandAgentRefs,
+  parseAgentMappings,
+  parseWorkflows,
+} from "./agent-mappings/agent-mappings.js";
+import {
+  parseMcpConfig,
+  parseSettings,
+  parseStorageConfig,
+} from "./config-sections/config-sections.js";
+import {
+  parseCustomProviders,
+  validateProviderReferences,
+} from "./provider-registrations/provider-registrations.js";
 
-export { parseMcpConfig } from "./parse-mcp-config.js";
+export { parseMcpConfig } from "./config-sections/config-sections.js";
 
 export type ParsedTrailStepConfig = TrailStepConfig & {
   readonly providers: NonNullable<TrailStepConfig["providers"]>;

@@ -26,7 +26,7 @@ import {
   dispatchProvenanceFields,
   type SpawnFailureScope,
 } from "../../../../dispatch-provenance/dispatch-provenance.js";
-import { renderCustomProviderArgs } from "../../../custom-provider/custom-provider.js";
+import { renderCustomProviderArgs } from "../../../agent-process/agent-process.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { readWorkingAgentOutput } from "../../../step-agent-output/step-agent-output.js";
 import { appendAttemptLog, appendStderrArtifact } from "../../attempts/attempts.js";

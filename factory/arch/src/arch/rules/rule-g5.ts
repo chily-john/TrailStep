@@ -1,43 +1,70 @@
 import type { ArchGraph } from "../engine/types.js";
 import type { ArchManifest } from "../manifest.js";
 import { createDiagnostic } from "./diagnostics.js";
-import { buildRuleIndex, countedChildren, isFixturePath, type RuleIndex } from "./graph-index.js";
+import {
+  buildRuleIndex,
+  colocatedTestChildren,
+  type FolderClass,
+  folderClass,
+  isFixturePath,
+  logicalChildren,
+  type RuleIndex,
+} from "./graph-index.js";
 import type { Diagnostic } from "./types.js";
 
-/** One folder's measured width, sorted by folder path for stable output. */
+/** One folder's measured logical width, sorted by folder path for stable output. */
 export interface FolderWidth {
   readonly folder: string;
+  readonly class: FolderClass;
+  /** Production files plus subfolders; colocated tests never add to it. */
   readonly width: number;
+  /** Colocated tests in this folder, reported separately and never width. */
+  readonly tests: number;
 }
 
-/** All measured folder widths, excluding fixture subtrees. */
+/** All measured folder widths (logical children), excluding fixture subtrees. */
 export function measureFolderWidths(index: RuleIndex): FolderWidth[] {
   return index.folders
     .filter((folder) => !isFixturePath(index, folder))
-    .map((folder) => {
-      const children = countedChildren(index, folder);
-      return { folder, width: children.files.length + children.folders.length };
-    })
+    .map((folder) => ({
+      folder,
+      class: folderClass(index, folder),
+      width: logicalChildren(index, folder).length,
+      tests: colocatedTestChildren(index, folder).length,
+    }))
     .sort((left, right) => (left.folder < right.folder ? -1 : left.folder > right.folder ? 1 : 0));
 }
 
+/** The gate one folder class is measured against. */
+export function folderWidthGate(manifest: ArchManifest, folder: FolderClass): number {
+  return folder === "owner"
+    ? manifest.budgets.folderWidth.owner.gate
+    : manifest.budgets.folderWidth.bandRoot.gate;
+}
+
+/** The class as the diagnostic names it: a hyphenated adjective before `gate`. */
+export function folderClassLabel(folder: FolderClass): string {
+  return folder === "owner" ? "owner-folder" : "band-root";
+}
+
 /**
- * G5: direct children (files + folders, tests included) per folder. Fixture
- * entries are excluded. A violation is above the manifest's gate (12); the
- * target (8) is reported in the scorecard, not used to fail the rule.
+ * G5: logical children per folder — a production file or subfolder is one
+ * child, and colocated tests never add a child (T-1 requires them; the
+ * scorecard reports their count separately). Fixture entries are excluded. The
+ * gate depends on the folder's class: an owner folder allows 8, a declared band
+ * root (a manifest group root) allows 12.
  */
 export function g5FolderWidth(graph: ArchGraph, manifest: ArchManifest): Diagnostic[] {
   const index = buildRuleIndex(graph, manifest);
-  const gate = manifest.budgets.folderWidth.gate;
-  const target = manifest.budgets.folderWidth.target;
 
   return measureFolderWidths(index)
-    .filter((entry) => entry.width > gate)
-    .map((entry) =>
-      createDiagnostic(manifest, "G5", {
+    .filter((entry) => entry.width > folderWidthGate(manifest, entry.class))
+    .map((entry) => {
+      const gate = folderWidthGate(manifest, entry.class);
+      return createDiagnostic(manifest, "G5", {
         file: entry.folder,
-        target: `${entry.width} direct children`,
-        message: `has ${entry.width} direct children; the gate is ${gate} and the target is ${target}.`,
-      }),
-    );
+        target: `${entry.width} logical children`,
+        message: `has ${entry.width} logical children; the ${folderClassLabel(entry.class)} gate is ${gate}.`,
+      });
+    });
 }

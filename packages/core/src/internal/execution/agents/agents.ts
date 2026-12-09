@@ -12,16 +12,16 @@ export {
   runAgentStep,
 } from "./adapter-agent/adapter-agent.js";
 export {
-  dispatchAgentStep,
-  resolvePromptSource,
-  resolveWorkflowAgentRole,
-} from "./dispatch-agent-step/dispatch-agent-step.js";
-export {
   type LaunchInteractiveAgentTargetOptions,
   type LaunchInteractiveAgentTargetResult,
   launchInteractiveAgentTarget,
   runInteractiveAgentCommand,
-} from "./interactive-agent/interactive-agent.js";
+} from "./agent-process/agent-process.js";
+export {
+  dispatchAgentStep,
+  resolvePromptSource,
+  resolveWorkflowAgentRole,
+} from "./dispatch-agent-step/dispatch-agent-step.js";
 export type { WorkingAgentFiles } from "./step-agent-files/step-agent-files.js";
 export {
   type AgentHeartbeat,

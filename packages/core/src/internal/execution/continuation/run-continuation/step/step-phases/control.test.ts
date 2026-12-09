@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { WorkflowCancellationError } from "../../../cancellation/cancellation.js";
+import { WorkflowCancellationError } from "../../../../cancellation/cancellation.js";
 import { runWithStepControl } from "./control.js";
 
 describe("runWithStepControl", () => {

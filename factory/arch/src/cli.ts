@@ -71,7 +71,7 @@ function explainExample(rule: RuleId): ExplainExample | null {
   return {
     passFiles: Object.keys(fixture.pass.files).sort(),
     failFiles: Object.keys(fixture.fail.files).sort(),
-    diagnostic: diagnostics[0] ?? null,
+    diagnostics,
   };
 }
 

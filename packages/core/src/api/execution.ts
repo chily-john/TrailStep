@@ -18,8 +18,8 @@ export type {
 export type {
   LaunchInteractiveAgentTargetOptions,
   LaunchInteractiveAgentTargetResult,
-} from "../internal/execution/agents/interactive-agent/interactive-agent.js";
-export { launchInteractiveAgentTarget } from "../internal/execution/agents/interactive-agent/interactive-agent.js";
+} from "../internal/execution/agents/agent-process/agent-process.js";
+export { launchInteractiveAgentTarget } from "../internal/execution/agents/agent-process/agent-process.js";
 export {
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,

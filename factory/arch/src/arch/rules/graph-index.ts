@@ -24,6 +24,8 @@ export interface RuleIndex {
   readonly folders: readonly string[];
   readonly folderSet: ReadonlySet<string>;
   readonly children: ReadonlyMap<string, FolderChildren>;
+  /** G5's band roots: every declared rank-group and unranked-group root. */
+  readonly bandRoots: ReadonlySet<string>;
 }
 
 /** The package source root: the common ancestor of every declared group root. */
@@ -173,6 +175,7 @@ export function buildRuleIndex(graph: ArchGraph, manifest: ArchManifest): RuleIn
     folders: [...folderSet].sort(),
     folderSet,
     children,
+    bandRoots: bandRootsOf(manifest),
   };
 }
 
@@ -183,7 +186,11 @@ export function isFixturePath(index: RuleIndex, value: string): boolean {
     .some((segment) => index.manifest.conventions.fixtureFolderNames.includes(segment));
 }
 
-/** The folder's direct children, excluding fixture entries (G5). */
+/**
+ * The folder's direct children, excluding fixture entries. G5 derives its
+ * width (and the separate test-child count) from this shape; every other rule
+ * reads it as-is.
+ */
 export function countedChildren(index: RuleIndex, folder: string): FolderChildren {
   const children = index.children.get(folder);
   if (children === undefined) {
@@ -194,6 +201,53 @@ export function countedChildren(index: RuleIndex, folder: string): FolderChildre
     files: children.files.filter((file) => !fixtures.has(path.posix.basename(file))),
     folders: children.folders.filter((name) => !fixtures.has(name)),
   };
+}
+
+/** G5's folder classes: a declared group root is a band root; every other folder is an owner folder. */
+export type FolderClass = "owner" | "bandRoot";
+
+/** Every declared band root: the rank-group roots plus the unranked-group roots. */
+export function bandRootsOf(manifest: ArchManifest): ReadonlySet<string> {
+  return new Set([
+    ...manifest.ranks.flatMap((rank) => rank.groups.map((group) => group.root)),
+    ...manifest.unrankedGroups.map((group) => group.root),
+  ]);
+}
+
+/** G5's class for one folder, derived from the manifest's declared roots (never a list). */
+export function folderClass(index: RuleIndex, folder: string): FolderClass {
+  return index.bandRoots.has(folder) ? "bandRoot" : "owner";
+}
+
+/**
+ * The folder's logical children (G5): one per production file or subfolder.
+ * Colocated tests never add a child: T-1 requires one test beside every unit,
+ * so counting them would penalize the required shape. Fixture entries are
+ * excluded. The returned names are sorted child basenames, so the folder's
+ * logical width is `length`.
+ */
+export function logicalChildren(index: RuleIndex, folder: string): readonly string[] {
+  const children = countedChildren(index, folder);
+  const { testSuffix } = index.manifest.conventions;
+  return [
+    ...children.folders,
+    ...children.files
+      .filter((file) => !path.posix.basename(file).endsWith(testSuffix))
+      .map((file) => path.posix.basename(file)),
+  ].sort();
+}
+
+/**
+ * The folder's colocated test files (T-1's input). They are reported as a
+ * separate scorecard count and never contribute to G5's width.
+ */
+export function colocatedTestChildren(index: RuleIndex, folder: string): readonly string[] {
+  const children = countedChildren(index, folder);
+  const { testSuffix } = index.manifest.conventions;
+  return children.files
+    .filter((file) => path.posix.basename(file).endsWith(testSuffix))
+    .map((file) => path.posix.basename(file))
+    .sort();
 }
 
 /** A production file's folder membership; test files are the T rules' input. */

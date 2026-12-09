@@ -73,20 +73,27 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
  * adds one value edge (`persistBranchWait` through the track-state door) and
  * one type edge (`ResumeWaitOptions.branchId`); the new post-join test file is
  * a test edge and does not change the production file count.
+ *
+ * RE-ANCHORED at W1 G5 logical children (2026-12-09): 271 files, 1142 edges
+ * (650 value / 492 type). The three approved owner-folder splits add five front
+ * doors — `parse-trailstep-config/{agent-mappings,config-sections,provider-registrations}`,
+ * `agents/agent-process`, and `run-continuation/step/step-phases` — so the
+ * delta is door files plus the import edges that now point at them; no module
+ * behavior moved with them.
  */
 const GOLDEN = {
-  files: { expected: 266, delta: 5 },
-  edges: { expected: 1134, delta: 15 },
-  valueEdges: { expected: 643, delta: 10 },
-  typeEdges: { expected: 491, delta: 10 },
+  files: { expected: 271, delta: 5 },
+  edges: { expected: 1142, delta: 15 },
+  valueEdges: { expected: 650, delta: 10 },
+  typeEdges: { expected: 492, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
 const MEASURED = {
-  files: 266,
-  edges: 1134,
-  valueEdges: 643,
-  typeEdges: 491,
+  files: 271,
+  edges: 1142,
+  valueEdges: 650,
+  typeEdges: 492,
 } as const;
 
 function expectWithin(

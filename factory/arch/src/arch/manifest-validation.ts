@@ -370,12 +370,20 @@ export function manifestProblems(manifest: ArchManifest, root: string): readonly
     add("convention-threshold-invalid", "conventions.ncaCandidateDepth must be at least 1");
   }
 
-  // Budgets are consumed by G5/G6 and rendered by `arch:explain`.
-  if (manifest.budgets.folderWidth.target <= 0) {
-    add("budget-invalid", "folderWidth.target must be positive");
+  // Budgets are consumed by G5/G6 and rendered by `arch:explain`. G5 has two
+  // classes, so both gates must be usable and the band root may not be strictly
+  // tighter than an owner folder (a group root is the wider §8.1 boundary).
+  if (manifest.budgets.folderWidth.owner.gate <= 0) {
+    add("budget-invalid", "folderWidth.owner.gate must be positive");
   }
-  if (manifest.budgets.folderWidth.gate < manifest.budgets.folderWidth.target) {
-    add("budget-invalid", "folderWidth.gate must be greater than or equal to folderWidth.target");
+  if (manifest.budgets.folderWidth.bandRoot.gate <= 0) {
+    add("budget-invalid", "folderWidth.bandRoot.gate must be positive");
+  }
+  if (manifest.budgets.folderWidth.bandRoot.gate < manifest.budgets.folderWidth.owner.gate) {
+    add(
+      "budget-invalid",
+      "folderWidth.bandRoot.gate must be greater than or equal to folderWidth.owner.gate",
+    );
   }
   if (manifest.budgets.fileLines.limit <= 0) {
     add("budget-invalid", "fileLines.limit must be positive");

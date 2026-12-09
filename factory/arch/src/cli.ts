@@ -11,7 +11,8 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { manifest, type RuleId } from "./arch/manifest.js";
+import { type CoverageProblem, coverageProblems } from "./arch/coverage.js";
+import { type ArchRegistry, manifest, type RuleId } from "./arch/manifest.js";
 import { PROMPT_ARTIFACT_PATH, writePrompt } from "./arch/prompt.js";
 import { RULE_FIXTURES, runRuleOnFixture } from "./arch/rules/fixtures.test.support.js";
 import {
@@ -23,10 +24,12 @@ import {
   renderDiagnostic,
   renderFinding,
   resolutionErrorDiagnostics,
+  type Scorecard,
   scopeOperationalDiagnostics,
   scorecardJson,
 } from "./arch/rules/index.js";
 import { SKILL_ARTIFACT_PATH, writeSkill } from "./arch/skill.js";
+import { CORE_TREE } from "./arch/trees.js";
 import { type CliOptions, CliUsageError, helpText, parseCliArgs } from "./cli-args.js";
 import {
   type ChangedFiles,
@@ -39,13 +42,13 @@ import { type ExplainExample, isKnownRule, knownRuleIds, renderExplain } from ".
 import {
   type ArchReport,
   type ArchReportPaths,
-  coreTsconfigPath,
   DEFAULT_SCORECARD_PATH,
   renderReport,
   runArchReport,
+  type TreeReport,
   writeScorecard,
 } from "./cli-report.js";
-import { renderSarif } from "./cli-sarif.js";
+import { renderSarif, renderSarifGroups } from "./cli-sarif.js";
 import { findRepoRoot } from "./repo/root.js";
 
 export interface CliIo {
@@ -59,8 +62,10 @@ export interface CliDeps {
   readonly repoRoot: string;
   /** Injectable only for tests; production uses the real git subprocess. */
   readonly git?: GitRunner;
-  /** Injectable only for tests; production builds the real core graph. */
+  /** Injectable only for tests; production builds the real tree graphs. */
   readonly report?: (paths: ArchReportPaths) => ArchReport;
+  /** Injectable only for tests; production runs the fail-closed coverage guard. */
+  readonly coverage?: (registry: ArchRegistry, root: string) => readonly CoverageProblem[];
 }
 
 function explainExample(rule: RuleId): ExplainExample | null {
@@ -114,10 +119,16 @@ function runReportMode(options: CliOptions, deps: CliDeps, paths: ArchReportPath
     deps.io.stdout(`${scorecardJson(report.scorecard)}\n`);
   } else if (options.format === "sarif") {
     deps.io.stdout(
-      `${renderSarif(manifest, [
-        ...report.diagnostics,
-        ...resolutionErrorDiagnostics(report.graph.resolutionErrors),
-      ])}\n`,
+      `${renderSarifGroups(
+        manifest,
+        report.trees.map((tree) => ({
+          treeId: tree.tree.id,
+          findings: [
+            ...tree.diagnostics,
+            ...resolutionErrorDiagnostics(tree.graph.resolutionErrors),
+          ],
+        })),
+      )}\n`,
     );
   } else {
     deps.io.stdout(renderReport(report, displayPath(deps.repoRoot, scorecardPath)));
@@ -125,31 +136,48 @@ function runReportMode(options: CliOptions, deps: CliDeps, paths: ArchReportPath
   return 0;
 }
 
+/** Check and changed analyze exactly one tree in S0: the core tree. */
+function oneTreeReport(report: ArchReport): TreeReport {
+  const tree = report.trees[0];
+  if (tree === undefined) {
+    throw new Error("the report contains no analyzed tree");
+  }
+  return tree;
+}
+
 /** The blocking full-tree mode: same scorecard, same diagnostics, verdict exit. */
 function runCheckMode(options: CliOptions, deps: CliDeps, paths: ArchReportPaths): number {
+  // S0 keeps the pre-tree gate semantics: check analyzes core only and blocks
+  // on its strict findings. The tree's `gate` is rollout metadata that S1
+  // consumes; it does not weaken core's verdict here.
   const report = createReport(deps, paths);
+  const tree = oneTreeReport(report);
   const scorecardPath = scorecardPathFor(options, deps);
-  writeScorecard(report.scorecard, scorecardPath);
-  const blocking = hasStrictViolations(report.diagnostics);
+  // The transitional marker that keeps the machine artifact honest: check mode
+  // blocks on core's strict findings here, while `trees[0].gate` stays `report`
+  // until S1 consumes it. Its absence means normal tree-gate semantics.
+  const scorecard: Scorecard = { ...report.scorecard, verdictMode: "check-core-only" };
+  writeScorecard(scorecard, scorecardPath);
+  const blocking = hasStrictViolations(tree.diagnostics);
 
   if (options.format === "json") {
     deps.io.stdout(
       `${JSON.stringify(
         {
-          scorecard: report.scorecard,
-          diagnostics: report.diagnostics.map(diagnosticJson),
+          scorecard,
+          diagnostics: tree.diagnostics.map(diagnosticJson),
         },
         null,
         2,
       )}\n`,
     );
   } else if (options.format === "sarif") {
-    deps.io.stdout(`${renderSarif(manifest, report.diagnostics)}\n`);
+    deps.io.stdout(`${renderSarif(manifest, tree.diagnostics, { treeId: tree.tree.id })}\n`);
   } else {
     deps.io.stdout(
       renderReport(report, displayPath(deps.repoRoot, scorecardPath), { blocking: true }),
     );
-    deps.io.stdout(renderCheckDiagnostics(report.diagnostics, blocking));
+    deps.io.stdout(renderCheckDiagnostics(tree.diagnostics, blocking));
   }
 
   return blocking ? 1 : 0;
@@ -176,7 +204,7 @@ function renderCheckDiagnostics(diagnostics: readonly Diagnostic[], blocking: bo
   return `${lines.join("\n")}\n`;
 }
 
-function renderChangedHeader(changed: ChangedFiles, report: ArchReport): string {
+function renderChangedHeader(changed: ChangedFiles, report: TreeReport): string {
   const analyzedFiles = new Set(report.graph.files.map((file) => file.path));
   const analyzed = changed.touched.filter((file) => analyzedFiles.has(file)).length;
   return [
@@ -200,7 +228,7 @@ function runChangedMode(options: CliOptions, deps: CliDeps, paths: ArchReportPat
     return 0;
   }
 
-  const report = createReport(deps, paths);
+  const report = oneTreeReport(createReport(deps, paths));
   const scoped: CheckFinding[] = [
     ...scopeDiagnosticsToTouched(report.diagnostics, changed.touched, {
       graph: report.graph,
@@ -214,7 +242,7 @@ function runChangedMode(options: CliOptions, deps: CliDeps, paths: ArchReportPat
   if (options.format === "json") {
     deps.io.stdout(`${JSON.stringify(scoped.map(findingJson), null, 2)}\n`);
   } else if (options.format === "sarif") {
-    deps.io.stdout(`${renderSarif(manifest, scoped)}\n`);
+    deps.io.stdout(`${renderSarif(manifest, scoped, { treeId: report.tree.id })}\n`);
   } else {
     deps.io.stdout(renderChangedHeader(changed, report));
     if (scoped.length === 0) {
@@ -276,6 +304,20 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
   }
 
   try {
+    // Fail-closed in every mode: an unlisted package or an uncovered source
+    // file is an operational error (exit 2), never a smaller green scorecard.
+    const coverage = (deps.coverage ?? coverageProblems)(manifest, deps.repoRoot);
+    if (coverage.length > 0) {
+      deps.io.stderr(
+        `arch:check: architecture coverage is incomplete (${coverage.length} problem${
+          coverage.length === 1 ? "" : "s"
+        }) against ${deps.repoRoot}:\n${coverage
+          .map((problem) => `  - [${problem.code}] ${problem.message}`)
+          .join("\n")}\n`,
+      );
+      return 2;
+    }
+
     if (options.mode === "explain") {
       return explainRule(options.rule ?? "", deps);
     }
@@ -285,9 +327,11 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
     if (options.mode === "emit-prompt") {
       return runEmitPromptMode(options, deps);
     }
+    // S0: report covers every tree; check/changed stay core-only (S1 makes
+    // them tree-aware). This is the one place the split is expressed.
     const paths: ArchReportPaths = {
       repoRoot: deps.repoRoot,
-      tsconfig: coreTsconfigPath(deps.repoRoot),
+      trees: options.mode === "report" ? manifest.trees : [CORE_TREE],
     };
     return options.mode === "changed"
       ? runChangedMode(options, deps, paths)
@@ -311,6 +355,7 @@ function defaultDeps(): CliDeps {
     },
     git: undefined,
     report: undefined,
+    coverage: undefined,
   };
 }
 

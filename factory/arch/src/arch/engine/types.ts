@@ -100,7 +100,6 @@ export interface GraphStats {
   readonly typeEdges: number;
   readonly resolutionErrors: number;
 }
-
 /** The complete graph the rule layer consumes. */
 export interface ArchGraph {
   /** Absolute project root; every `path` above is relative to it. */
@@ -121,4 +120,14 @@ export interface BuildGraphOptions {
   readonly manifest: EngineManifest;
   /** Default `false`: the architecture graph counts production files only. */
   readonly includeTests?: boolean;
+  /**
+   * Project-root-relative globs added to the tsconfig's file list. A tree
+   * supplies its `include` globs here (`packages/<pkg>/test` is the first
+   * consumer); the engine never embeds such a path itself.
+   */
+  readonly include?: readonly string[];
+  /** Project-root-relative globs removed from the analyzed file set. */
+  readonly exclude?: readonly string[];
+  /** File extensions the `include` globs may match; defaults to TypeScript's. */
+  readonly sourceExtensions?: readonly string[];
 }

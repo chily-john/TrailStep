@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { manifest } from "./arch/manifest.js";
 import { RULE_FIXTURES, runRuleOnFixture } from "./arch/rules/fixtures.test.support.js";
 import { createDiagnostic, resolutionErrorDiagnostics } from "./arch/rules/index.js";
-import { renderSarif, sarifLevel } from "./cli-sarif.js";
+import { renderSarif, renderSarifGroups, sarifLevel } from "./cli-sarif.js";
 
 describe("SARIF rendering", () => {
   it("pins the golden shape: one result, rule ID, fix recipe, locations", () => {
@@ -123,6 +123,32 @@ describe("SARIF rendering", () => {
       runs: { results: { level: string }[] }[];
     };
     expect(sarif.runs[0]?.results[0]?.level).toBe("note");
+  });
+
+  it("tags every result with its tree id in a multi-tree log", () => {
+    const diagnostics = runRuleOnFixture("G8", RULE_FIXTURES.G8.fail);
+    const empty = runRuleOnFixture("G8", RULE_FIXTURES.G8.pass);
+    const sarif = JSON.parse(
+      renderSarifGroups(manifest, [
+        { treeId: "core", findings: empty },
+        { treeId: "factory-arch", findings: diagnostics },
+      ]),
+    ) as {
+      runs: {
+        tool: { driver: { rules: { id: string }[] } };
+        results: { properties?: { treeId?: string } }[];
+      }[];
+    };
+
+    expect(sarif.runs[0]?.tool.driver.rules.map((rule) => rule.id)).toEqual(["G8"]);
+    expect(sarif.runs[0]?.results).toHaveLength(diagnostics.length);
+    expect(sarif.runs[0]?.results.map((result) => result.properties)).toEqual(
+      diagnostics.map(() => ({ treeId: "factory-arch" })),
+    );
+    // The single-tree entry point stays byte-compatible when no tree is given.
+    expect(JSON.parse(renderSarif(manifest, diagnostics)) as unknown).toEqual(
+      JSON.parse(renderSarif(manifest, diagnostics, { treeId: undefined })) as unknown,
+    );
   });
 
   it("renders a valid empty document", () => {

@@ -4,13 +4,14 @@ import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { findRepoRoot } from "../repo/root.js";
 import {
-  type ArchManifest,
+  type ArchRegistry,
   manifest,
   type RankGroup,
   type RuleId,
   type RuleSpec,
 } from "./manifest.js";
 import { assertManifestValid, manifestProblems } from "./manifest-validation.js";
+import { treeTsconfigPath } from "./trees.js";
 
 const REPO_ROOT = findRepoRoot();
 const tempRoots: string[] = [];
@@ -40,6 +41,28 @@ function tempTree(): string {
   // W6 target, so the temp tree deliberately does not create it.
   for (const family of manifest.contractFamilyRoots) {
     mkdirSync(join(root, family), { recursive: true });
+  }
+
+  // Every tree root must exist with its group roots and tsconfig: a tree
+  // without an adapter is a validation error, and this temp tree must represent
+  // a valid registry (core's folders above are already materialized).
+  for (const tree of manifest.trees) {
+    mkdirSync(join(root, tree.root), { recursive: true });
+    for (const layer of tree.ranks) {
+      for (const group of layer.groups) {
+        mkdirSync(join(root, group.root), { recursive: true });
+      }
+    }
+    for (const group of tree.unrankedGroups) {
+      mkdirSync(join(root, group.root), { recursive: true });
+    }
+    const tsconfig = treeTsconfigPath(root, tree);
+    mkdirSync(join(tsconfig, ".."), { recursive: true });
+    writeFileSync(tsconfig, "{}\n");
+  }
+  // A coverage exemption must name a real folder (it is never a tree).
+  for (const exemption of manifest.coverageExemptions) {
+    mkdirSync(join(root, exemption.root), { recursive: true });
   }
 
   return root;
@@ -121,7 +144,7 @@ describe("manifest validation", () => {
     // `failures.ts`; declaring it type-only must fail because there is no
     // `failures.types.ts` on disk. (Declaring `contracts/evidence` would pass
     // here by accident: it also carries a private `evidence.types.ts`.)
-    const broken: ArchManifest = {
+    const broken: ArchRegistry = {
       ...manifest,
       typeOnlyFamilies: [...manifest.typeOnlyFamilies, "packages/core/src/contracts/failures"],
     };
@@ -132,7 +155,7 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly for a pending contract family whose folder does not exist", () => {
-    const broken: ArchManifest = {
+    const broken: ArchRegistry = {
       ...manifest,
       contractFamilyRoots: ["packages/core/src/contracts/does-not-exist"],
     };
@@ -145,7 +168,7 @@ describe("manifest validation", () => {
   it("fails loudly when a folder is both materialized and pending", () => {
     // The W6 obligation is one declaration per family; the two lists are
     // disjoint so V-6/G8 have a single source for the door name.
-    const broken: ArchManifest = {
+    const broken: ArchRegistry = {
       ...manifest,
       contractFamilyRoots: ["packages/core/src/contracts/run-context"],
     };
@@ -156,7 +179,7 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly for a duplicate pending contract family", () => {
-    const broken: ArchManifest = {
+    const broken: ArchRegistry = {
       ...manifest,
       contractFamilyRoots: [
         "packages/core/src/contracts/agents",
@@ -170,7 +193,7 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly for a forbidden peer pair outside its rank", () => {
-    const broken: ArchManifest = {
+    const broken: ArchRegistry = {
       ...manifest,
       ranks: manifest.ranks.map((layer) =>
         layer.rank === 2
@@ -188,7 +211,7 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly for a self-pair and a duplicate forbidden peer pair", () => {
-    const selfPair: ArchManifest = {
+    const selfPair: ArchRegistry = {
       ...manifest,
       ranks: manifest.ranks.map((layer) =>
         layer.rank === 2
@@ -200,7 +223,7 @@ describe("manifest validation", () => {
       "rank-forbidden-peer-self",
     );
 
-    const duplicatePair: ArchManifest = {
+    const duplicatePair: ArchRegistry = {
       ...manifest,
       ranks: manifest.ranks.map((layer) =>
         layer.rank === 2
@@ -222,7 +245,7 @@ describe("manifest validation", () => {
   it("fails loudly when a group is re-ranked into another rank's docGroups", () => {
     // The reviewer's mutation: `mcp-config` normally targets `providers` (rank 2);
     // pointing it at `execution` (rank 3) must be a problem.
-    const reranked: ArchManifest = {
+    const reranked: ArchRegistry = {
       ...manifest,
       ranks: manifest.ranks.map((layer) =>
         layer.rank === 2
@@ -255,7 +278,7 @@ describe("manifest validation", () => {
       root: "packages/core/src/internal/evidence/runtime",
       targetGroup: "evidence",
     };
-    const nested: ArchManifest = {
+    const nested: ArchRegistry = {
       ...manifest,
       ranks: manifest.ranks.map((layer) =>
         layer.rank === 3 ? { ...layer, groups: [...layer.groups, nestedGroup] } : layer,
@@ -277,7 +300,7 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly when a docGroup is declared by more than one rank", () => {
-    const duplicated: ArchManifest = {
+    const duplicated: ArchRegistry = {
       ...manifest,
       ranks: manifest.ranks.map((layer) =>
         layer.rank === 1
@@ -292,7 +315,7 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly when a rank owns no groups", () => {
-    const emptyRank: ArchManifest = {
+    const emptyRank: ArchRegistry = {
       ...manifest,
       ranks: manifest.ranks.map((layer) => (layer.rank === 1 ? { ...layer, groups: [] } : layer)),
     };
@@ -301,7 +324,7 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly for an exemption path that does not resolve", () => {
-    const broken: ArchManifest = {
+    const broken: ArchRegistry = {
       ...manifest,
       exemptions: [
         {
@@ -321,7 +344,7 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly for an exemption without a reason", () => {
-    const broken: ArchManifest = {
+    const broken: ArchRegistry = {
       ...manifest,
       exemptions: [{ rule: "G8", path: "packages/dashboard", reason: "   " }],
     };
@@ -330,7 +353,7 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly when a strict rule loses its fix recipe", () => {
-    const broken: ArchManifest = {
+    const broken: ArchRegistry = {
       ...manifest,
       rules: {
         ...manifest.rules,
@@ -346,11 +369,11 @@ describe("manifest validation", () => {
     const missingFromTable = Object.fromEntries(
       Object.entries(manifest.rules).filter(([ruleId]) => ruleId !== "G1"),
     ) as unknown as Readonly<Record<RuleId, RuleSpec>>;
-    const withoutG1: ArchManifest = { ...manifest, rules: missingFromTable };
+    const withoutG1: ArchRegistry = { ...manifest, rules: missingFromTable };
 
     expect(problemCodes(manifestProblems(withoutG1, REPO_ROOT))).toContain("rule-missing");
 
-    const withoutG1Order: ArchManifest = {
+    const withoutG1Order: ArchRegistry = {
       ...manifest,
       ruleOrder: manifest.ruleOrder.filter((ruleId) => ruleId !== "G1"),
     };
@@ -359,13 +382,13 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly for malformed rule conventions", () => {
-    const emptyFolder: ArchManifest = {
+    const emptyFolder: ArchRegistry = {
       ...manifest,
       conventions: { ...manifest.conventions, internalFolder: "" },
     };
     expect(problemCodes(manifestProblems(emptyFolder, REPO_ROOT))).toContain("convention-empty");
 
-    const duplicateNames: ArchManifest = {
+    const duplicateNames: ArchRegistry = {
       ...manifest,
       conventions: {
         ...manifest.conventions,
@@ -376,7 +399,7 @@ describe("manifest validation", () => {
       "convention-list-duplicate",
     );
 
-    const lowThreshold: ArchManifest = {
+    const lowThreshold: ArchRegistry = {
       ...manifest,
       conventions: { ...manifest.conventions, repeatedPrefixThreshold: 1 },
     };
@@ -384,7 +407,7 @@ describe("manifest validation", () => {
       "convention-threshold-invalid",
     );
 
-    const badSuffix: ArchManifest = {
+    const badSuffix: ArchRegistry = {
       ...manifest,
       conventions: { ...manifest.conventions, testSuffix: "test" },
     };
@@ -392,7 +415,7 @@ describe("manifest validation", () => {
       "convention-suffix-invalid",
     );
 
-    const pathAsName: ArchManifest = {
+    const pathAsName: ArchRegistry = {
       ...manifest,
       conventions: { ...manifest.conventions, reservedFilenames: ["src/index.ts"] },
     };
@@ -402,7 +425,7 @@ describe("manifest validation", () => {
 
     // A `/` entry can never equal a folder basename, so it silently disables
     // S-5 (banned names) or the fixture exemption (G5/T rules).
-    const bannedPath: ArchManifest = {
+    const bannedPath: ArchRegistry = {
       ...manifest,
       conventions: { ...manifest.conventions, bannedFolderNames: ["src/utils"] },
     };
@@ -410,7 +433,7 @@ describe("manifest validation", () => {
       "convention-not-a-name",
     );
 
-    const fixturePath: ArchManifest = {
+    const fixturePath: ArchRegistry = {
       ...manifest,
       conventions: { ...manifest.conventions, fixtureFolderNames: ["src/fixtures"] },
     };
@@ -420,12 +443,12 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly when the normative doc URI is missing", () => {
-    const broken: ArchManifest = { ...manifest, docUri: "  " };
+    const broken: ArchRegistry = { ...manifest, docUri: "  " };
     expect(problemCodes(manifestProblems(broken, REPO_ROOT))).toContain("doc-uri-missing");
   });
 
   it("fails loudly for an unusable two-class folder budget", () => {
-    const zeroOwner: ArchManifest = {
+    const zeroOwner: ArchRegistry = {
       ...manifest,
       budgets: {
         ...manifest.budgets,
@@ -438,7 +461,7 @@ describe("manifest validation", () => {
       "folderWidth.owner.gate must be positive",
     );
 
-    const zeroBandRoot: ArchManifest = {
+    const zeroBandRoot: ArchRegistry = {
       ...manifest,
       budgets: {
         ...manifest.budgets,
@@ -451,7 +474,7 @@ describe("manifest validation", () => {
       "folderWidth.bandRoot.gate must be positive",
     );
 
-    const inverted: ArchManifest = {
+    const inverted: ArchRegistry = {
       ...manifest,
       budgets: {
         ...manifest.budgets,
@@ -462,7 +485,7 @@ describe("manifest validation", () => {
   });
 
   it("fails loudly for a demotion below the noise threshold", () => {
-    const broken: ArchManifest = {
+    const broken: ArchRegistry = {
       ...manifest,
       demotions: [
         {
@@ -482,7 +505,7 @@ describe("manifest validation", () => {
   });
 
   it("accepts a demotion that satisfies the protocol", () => {
-    const reviewed: ArchManifest = {
+    const reviewed: ArchRegistry = {
       ...manifest,
       demotions: [
         {

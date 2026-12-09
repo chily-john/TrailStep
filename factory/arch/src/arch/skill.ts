@@ -17,7 +17,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { ArchManifest, RuleId, RuleSpec } from "./manifest.js";
+import type { ArchRegistry, RuleId, RuleSpec } from "./manifest.js";
 
 /**
  * The one sanctioned copy of the artifact, repo-relative and `/`-separated.
@@ -63,17 +63,17 @@ export function readCommittedSkill(repoRoot: string): string {
   return readFileSync(skillArtifactPath(repoRoot), "utf8");
 }
 
-function rulesWithSeverity(manifest: ArchManifest, severity: RuleSpec["severity"]): RuleId[] {
+function rulesWithSeverity(manifest: ArchRegistry, severity: RuleSpec["severity"]): RuleId[] {
   return manifest.ruleOrder.filter((rule) => manifest.rules[rule].severity === severity);
 }
 
-function ruleList(manifest: ArchManifest): string[] {
+function ruleList(manifest: ArchRegistry): string[] {
   return rulesWithSeverity(manifest, "strict").map(
     (rule) => `- \`${rule}\` — ${manifest.rules[rule].fix}`,
   );
 }
 
-function inlineRuleList(manifest: ArchManifest, severity: RuleSpec["severity"]): string {
+function inlineRuleList(manifest: ArchRegistry, severity: RuleSpec["severity"]): string {
   const rules = rulesWithSeverity(manifest, severity);
   return rules.length === 0 ? "none" : rules.map((rule) => `\`${rule}\``).join(", ");
 }
@@ -105,7 +105,7 @@ function projectArchitectureLines(guidance: ProjectArchitectureGuidance): string
  * newline included, so the drift guard is a byte comparison with no trimming.
  */
 export function renderSkill(
-  manifest: ArchManifest,
+  manifest: ArchRegistry,
   guidance: ProjectArchitectureGuidance = PROJECT_ARCHITECTURE_GUIDANCE,
 ): string {
   const width = manifest.budgets.folderWidth;
@@ -139,6 +139,13 @@ export function renderSkill(
     "",
     "Run `pnpm verify` before declaring done.",
     "",
+    "## Trees",
+    "",
+    ...manifest.trees.map((tree) => `- \`${tree.id}\` — \`${tree.root}\`, gate: ${tree.gate}.`),
+    "",
+    "`--report` analyzes every tree; `--check`/`--changed` analyze `core` only in this rollout.",
+    "A tree's gate is rollout metadata and never changes a rule's severity.",
+    "",
     "## State contract",
     "",
     "- `--changed` blocks on touched files; `--check` blocks on the full tree; bare",
@@ -169,7 +176,7 @@ export function renderSkill(
 }
 
 /** Renders and writes the artifact, creating its directory. Returns the byte length. */
-export function writeSkill(manifest: ArchManifest, filePath: string): number {
+export function writeSkill(manifest: ArchRegistry, filePath: string): number {
   const text = renderSkill(manifest);
   mkdirSync(path.dirname(filePath), { recursive: true });
   writeFileSync(filePath, text, "utf8");

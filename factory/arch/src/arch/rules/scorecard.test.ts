@@ -2,21 +2,36 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { findRepoRoot } from "../../repo/root.js";
 import { buildGraph } from "../engine/build-graph.js";
+import { buildFixtureGraph } from "../engine/fixture-harness.js";
 import { manifest } from "../manifest.js";
+import { CORE_TREE, treeManifest } from "../trees.js";
 import { buildRuleGraph } from "./build-rule-graph.js";
+import { FIXTURE_MANIFEST, RULE_FIXTURES } from "./fixtures.test.support.js";
 import { runRules } from "./run-rules.js";
-import { buildScorecard, scorecardJson } from "./scorecard.js";
+import { buildScorecard, buildTreeScorecard, scorecardJson } from "./scorecard.js";
 
 const REPO_ROOT = findRepoRoot();
 const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
+const CORE_POLICY = treeManifest(manifest, CORE_TREE);
+const CORE_INFO = { id: "core", gate: "report", root: "packages/core" } as const;
 
 function buildCoreGraph(includeTests: boolean) {
   return buildGraph({
     projectRoot: REPO_ROOT,
     tsconfig: CORE_TSCONFIG,
-    manifest,
+    manifest: CORE_POLICY,
     includeTests,
   });
+}
+
+function buildCoreTreeScorecard(includeTests: boolean) {
+  const graph = buildCoreGraph(includeTests);
+  const diagnostics = runRules(graph, CORE_POLICY);
+  return {
+    graph,
+    diagnostics,
+    scorecard: buildTreeScorecard(graph, CORE_POLICY, diagnostics, CORE_INFO),
+  };
 }
 
 /**
@@ -95,9 +110,9 @@ function buildCoreGraph(includeTests: boolean) {
  */
 describe("golden scorecard over packages/core/src", () => {
   it("reproduces the evidence table and serializes byte-for-byte identically", () => {
-    const firstGraph = buildCoreGraph(true);
-    const firstDiagnostics = runRules(firstGraph, manifest);
-    const first = buildScorecard(firstGraph, manifest, firstDiagnostics);
+    const firstBuild = buildCoreTreeScorecard(true);
+    const first = firstBuild.scorecard;
+    const firstAggregate = buildScorecard(manifest, [first]);
 
     expect(first.files.production).toBe(271);
     expect(first.edges.production).toEqual({ total: 1142, value: 650, type: 492 });
@@ -129,9 +144,19 @@ describe("golden scorecard over packages/core/src", () => {
         first.metrics.folderWidth.bandRoot.testChildren,
     ).toBe(first.files.tests);
 
-    const secondGraph = buildCoreGraph(true);
-    const second = buildScorecard(secondGraph, manifest, runRules(secondGraph, manifest));
-    expect(scorecardJson(second)).toBe(scorecardJson(first));
+    // Schema v2: the top level aggregates the tree entries; with one tree the
+    // aggregate must equal that tree's measurements exactly.
+    expect(firstAggregate.schemaVersion).toBe(2);
+    expect(firstAggregate.trees).toHaveLength(1);
+    expect(firstAggregate.trees[0]).toBe(first);
+    expect(firstAggregate.files).toEqual(first.files);
+    expect(firstAggregate.edges).toEqual(first.edges);
+    expect(firstAggregate.rules).toEqual(first.rules);
+    expect(firstAggregate.metrics).toEqual(first.metrics);
+    expect(firstAggregate.strictViolations).toBe(0);
+
+    const second = buildCoreTreeScorecard(true).scorecard;
+    expect(scorecardJson(buildScorecard(manifest, [second]))).toBe(scorecardJson(firstAggregate));
 
     console.log(
       `golden scorecard: scc value=${first.metrics.scc.value.groups} ` +
@@ -185,4 +210,53 @@ describe("golden scorecard over packages/core/src", () => {
       .join(" ");
     console.log(`real-tree diagnostics (W6 inputs): ${snapshot}`);
   }, 30_000);
+});
+
+describe("schema-v2 aggregate", () => {
+  it("sums independent trees, merges widths, and serializes deterministically", () => {
+    const build = () => {
+      const trees = [
+        {
+          files: RULE_FIXTURES.G8.pass.files,
+          info: { id: "clean", gate: "report" as const, root: "." },
+        },
+        {
+          files: RULE_FIXTURES.G8.fail.files,
+          info: { id: "red", gate: "report" as const, root: "." },
+        },
+      ].map(({ files, info }) => {
+        const fixture = buildFixtureGraph({ files }, FIXTURE_MANIFEST);
+        try {
+          const diagnostics = runRules(fixture.graph, FIXTURE_MANIFEST);
+          return buildTreeScorecard(fixture.graph, FIXTURE_MANIFEST, diagnostics, info);
+        } finally {
+          fixture.cleanup();
+        }
+      });
+      return buildScorecard(FIXTURE_MANIFEST, trees);
+    };
+
+    const first = build();
+    const [clean, red] = first.trees;
+    expect(clean).toBeDefined();
+    expect(red).toBeDefined();
+    if (clean === undefined || red === undefined) {
+      return;
+    }
+
+    expect(first.schemaVersion).toBe(2);
+    expect(first.trees.map((tree) => tree.id)).toEqual(["clean", "red"]);
+    expect(first.files.total).toBe(clean.files.total + red.files.total);
+    expect(first.edges.total).toBe(clean.edges.total + red.edges.total);
+    expect(first.rules.G8.violations).toBe(clean.rules.G8.violations + red.rules.G8.violations);
+    expect(first.rules.G8.violations).toBeGreaterThan(0);
+    expect(first.strictViolations).toBeGreaterThan(0);
+    expect(first.metrics.nca.candidates).toBe(
+      clean.metrics.nca.candidates + red.metrics.nca.candidates,
+    );
+    expect(first.metrics.folderWidth.owner.folders).toBe(
+      clean.metrics.folderWidth.owner.folders + red.metrics.folderWidth.owner.folders,
+    );
+    expect(scorecardJson(build())).toBe(scorecardJson(first));
+  });
 });

@@ -25,6 +25,7 @@
 
 import type { Dirent } from "node:fs";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -796,7 +797,51 @@ export function readWiring(root: string): ArchitectureInventory["wiring"] {
   };
 }
 
+let typeScriptSiblingHooksRegistered = false;
+
+/**
+ * Native Node runs this `.ts` entry directly but does not rewrite the `.js`
+ * specifiers TypeScript emits: `factory/arch/src/arch/manifest.ts` imports
+ * `./trees.js`, and only `trees.ts` exists on disk. Register a resolver that
+ * retries a missing JavaScript specifier as its TypeScript sibling, scoped to
+ * `factory/arch/src` so nothing else in the process changes resolution.
+ *
+ * This mirrors `factory/arch/typescript-loader.mjs` instead of importing it:
+ * the script is also imported in-process by `arch-inventory.test.ts`, and the
+ * committed loader mutates resolution for the whole process with no path
+ * scope. Registration is lazy, so merely importing the script has no effect.
+ */
+function registerTypeScriptSiblingResolve(): void {
+  if (typeScriptSiblingHooksRegistered) {
+    return;
+  }
+  typeScriptSiblingHooksRegistered = true;
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const parent = context.parentURL;
+      if (
+        parent === undefined ||
+        !parent.startsWith("file:") ||
+        !specifier.startsWith(".") ||
+        !/(?:^|\/)factory\/arch\/src\//u.test(new URL(parent).pathname)
+      ) {
+        return nextResolve(specifier, context);
+      }
+      const url = new URL(specifier, parent);
+      if (!url.pathname.endsWith(".js")) {
+        return nextResolve(specifier, context);
+      }
+      const sourceUrl = new URL(url.href);
+      sourceUrl.pathname = `${url.pathname.slice(0, -".js".length)}.ts`;
+      return !existsSync(url) && existsSync(sourceUrl)
+        ? { url: sourceUrl.href, shortCircuit: true }
+        : nextResolve(specifier, context);
+    },
+  });
+}
+
 export async function buildInventory(root: string): Promise<ArchitectureInventory> {
+  registerTypeScriptSiblingResolve();
   const manifestModule = (await import(
     pathToFileURL(join(root, "factory", "arch", "src", "arch", "manifest.ts")).href
   )) as { readonly manifest: ArchManifest };

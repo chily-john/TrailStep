@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,8 +9,9 @@ import { buildFixtureGraph } from "./arch/engine/index.js";
 import { manifest } from "./arch/manifest.js";
 import { PROMPT_ARTIFACT_PATH, renderPrompt } from "./arch/prompt.js";
 import { FIXTURE_MANIFEST, RULE_FIXTURES } from "./arch/rules/fixtures.test.support.js";
-import { buildScorecard, runRules } from "./arch/rules/index.js";
+import { buildScorecard, buildTreeScorecard, runRules } from "./arch/rules/index.js";
 import { renderSkill, SKILL_ARTIFACT_PATH } from "./arch/skill.js";
+import { CORE_TREE } from "./arch/trees.js";
 import { type CliDeps, type CliIo, isEntrypoint, runCli } from "./cli.js";
 import type { GitResult, GitRunner } from "./cli-changed.js";
 import type { ArchReport } from "./cli-report.js";
@@ -75,6 +76,14 @@ afterEach(() => {
   }
 });
 
+function firstTree(report: ArchReport): ArchReport["trees"][number] {
+  const tree = report.trees[0];
+  if (tree === undefined) {
+    throw new Error("the fixture report has no tree");
+  }
+  return tree;
+}
+
 interface Harness {
   readonly report: ArchReport;
   readonly repoRoot: string;
@@ -87,10 +96,21 @@ function harness(files: Readonly<Record<string, string>>): Harness {
   const fixture = buildFixtureGraph({ files }, FIXTURE_MANIFEST);
   cleanup.push(fixture.cleanup);
   const diagnostics = runRules(fixture.graph, FIXTURE_MANIFEST);
+  const treeScorecard = buildTreeScorecard(fixture.graph, FIXTURE_MANIFEST, diagnostics, {
+    id: "fixture",
+    gate: "report",
+    root: ".",
+  });
   const report: ArchReport = {
-    graph: fixture.graph,
-    diagnostics,
-    scorecard: buildScorecard(fixture.graph, FIXTURE_MANIFEST, diagnostics),
+    trees: [
+      {
+        tree: { ...CORE_TREE, id: "fixture", root: "." },
+        graph: fixture.graph,
+        diagnostics,
+        scorecard: treeScorecard,
+      },
+    ],
+    scorecard: buildScorecard(FIXTURE_MANIFEST, [treeScorecard]),
   };
   let out = "";
   let err = "";
@@ -111,6 +131,9 @@ function harness(files: Readonly<Record<string, string>>): Harness {
       repoRoot: options.repoRoot ?? fixture.projectRoot,
       git: options.git,
       report: () => report,
+      // The fixture root is not a workspace; coverage is unit-tested separately
+      // against purpose-built temp trees.
+      coverage: () => [],
     }),
     stdout: () => out,
     stderr: () => err,
@@ -181,6 +204,23 @@ describe("architecture CLI", () => {
     expect(test.stderr()).toBe("");
   });
 
+  it("passes every tree to report and only core to check/changed", () => {
+    const test = harness(BASE_TREE);
+    const seen: string[][] = [];
+    const deps: CliDeps = {
+      ...test.deps({ git: dirtyGit(["src/authoring/consumer.ts"]) }),
+      report: (paths) => {
+        seen.push(paths.trees.map((tree) => tree.id));
+        return test.report;
+      },
+    };
+
+    expect(runCli(["--report"], deps)).toBe(0);
+    expect(runCli(["--check"], deps)).toBe(0);
+    expect(runCli(["--changed"], deps)).toBe(0);
+    expect(seen).toEqual([["core", "factory-arch"], ["core"], ["core"]]);
+  });
+
   it("check mode exits 0 on a clean tree and writes the scorecard", () => {
     const test = harness(BASE_TREE);
     const out = `${test.repoRoot}/check-scorecard.json`;
@@ -189,7 +229,15 @@ describe("architecture CLI", () => {
     expect(test.stdout()).toContain("Mode: check (blocking; exit 1 on a strict violation)");
     expect(test.stdout()).toContain("Total strict violations: 0");
     expect(test.stdout()).toContain("Verdict: no strict violations — clean.");
-    expect(readFileSync(out, "utf8")).toContain('"schemaVersion": 1');
+    expect(readFileSync(out, "utf8")).toContain('"schemaVersion": 2');
+    // Check mode's transitional marker: the artifact blocks even though the
+    // tree's registry gate is still `report` until S1 consumes it.
+    const written = JSON.parse(readFileSync(out, "utf8")) as {
+      verdictMode?: string;
+      trees: { gate: string }[];
+    };
+    expect(written.verdictMode).toBe("check-core-only");
+    expect(written.trees[0]?.gate).toBe("report");
   });
 
   it("check mode exits 1 on a red tree and prints the full diagnostics", () => {
@@ -201,7 +249,7 @@ describe("architecture CLI", () => {
     expect(test.stdout()).toContain("Total strict violations: 1");
     expect(test.stdout()).toContain("G8  src/authoring/consumer.ts:1");
     expect(test.stdout()).toContain("Verdict: 1 strict violation(s) — blocking.");
-    expect(readFileSync(out, "utf8")).toContain('"schemaVersion": 1');
+    expect(readFileSync(out, "utf8")).toContain('"schemaVersion": 2');
   });
 
   it("check --json emits a valid scorecard-plus-diagnostics object", () => {
@@ -210,10 +258,11 @@ describe("architecture CLI", () => {
 
     expect(runCli(["--check", "--json", "--out", out], test.deps({}))).toBe(1);
     const parsed = JSON.parse(test.stdout()) as {
-      scorecard: { schemaVersion: number };
+      scorecard: { schemaVersion: number; verdictMode?: string };
       diagnostics: { rule: string; file: string; set: string }[];
     };
-    expect(parsed.scorecard.schemaVersion).toBe(1);
+    expect(parsed.scorecard.schemaVersion).toBe(2);
+    expect(parsed.scorecard.verdictMode).toBe("check-core-only");
     expect(parsed.diagnostics).toHaveLength(1);
     expect(parsed.diagnostics[0]).toMatchObject({
       rule: "G8",
@@ -234,6 +283,24 @@ describe("architecture CLI", () => {
     expect(parsed.runs[0]?.results).toEqual([
       expect.objectContaining({ ruleId: "G8", level: "error" }),
     ]);
+  });
+
+  it("exits 2 on an unlisted workspace package in report, check and changed", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "arch-unlisted-"));
+    cleanup.push(() => rmSync(root, { recursive: true, force: true }));
+    mkdirSync(path.join(root, "packages", "unlisted"), { recursive: true });
+    writeFileSync(path.join(root, "packages", "unlisted", "package.json"), "{}\n");
+
+    const test = harness(BASE_TREE);
+    // Drop the harness's coverage stub: this test exercises the real guard.
+    const deps: CliDeps = { ...test.deps({ repoRoot: root }), coverage: undefined };
+
+    for (const mode of ["--report", "--check", "--changed"] as const) {
+      expect(runCli([mode], deps), mode).toBe(2);
+    }
+    expect(test.stderr()).toContain("architecture coverage is incomplete");
+    expect(test.stderr()).toContain("package-unlisted");
+    expect(test.stderr()).toContain("packages/unlisted");
   });
 
   it("check mode exits 2 on an operational error", () => {
@@ -265,7 +332,7 @@ describe("architecture CLI", () => {
     const test = harness(REACH_IN_TREE);
     const out = `${test.repoRoot}/scorecard.json`;
     expect(runCli(["--report", "--out", out], test.deps({}))).toBe(0);
-    expect(test.stdout()).toContain("Architecture scorecard — full tree");
+    expect(test.stdout()).toContain("Architecture scorecard — 1 tree");
     expect(test.stdout()).toContain("Total strict violations: 1");
   });
 
@@ -277,8 +344,10 @@ describe("architecture CLI", () => {
       schemaVersion: number;
       rules: Record<string, unknown>;
     };
-    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.schemaVersion).toBe(2);
     expect(Object.hasOwn(parsed.rules, "G8")).toBe(true);
+    // The check-mode marker never leaks into report mode's artifact.
+    expect(Object.hasOwn(parsed, "verdictMode")).toBe(false);
   });
 
   it("report --sarif emits a SARIF driver", () => {
@@ -286,10 +355,19 @@ describe("architecture CLI", () => {
     const out = `${test.repoRoot}/scorecard.json`;
     expect(runCli(["--report", "--sarif", "--out", out], test.deps({}))).toBe(0);
     const parsed = JSON.parse(test.stdout()) as {
-      runs: { tool: { driver: { name: string } }; results: { ruleId: string; level: string }[] }[];
+      runs: {
+        tool: { driver: { name: string } };
+        results: { ruleId: string; level: string; properties?: { treeId?: string } }[];
+      }[];
     };
     expect(parsed.runs[0]?.tool.driver.name).toBe("trailstep-arch");
-    expect(parsed.runs[0]?.results[0]).toMatchObject({ ruleId: "G8", level: "error" });
+    // The report renderer must tag results via the group path; a regression to
+    // the single-tree renderer would drop `properties.treeId` here.
+    expect(parsed.runs[0]?.results[0]).toMatchObject({
+      ruleId: "G8",
+      level: "error",
+      properties: { treeId: "fixture" },
+    });
   });
 
   it("changed mode exits 0 and says so for a touched clean file", () => {
@@ -403,12 +481,12 @@ describe("architecture CLI", () => {
   it("changed mode exits 0 for a clean file in a V-6 folder under a G5-red ancestor", () => {
     const test = harness(DEBT_TREE);
     expect(
-      test.report.diagnostics.some(
+      firstTree(test.report).diagnostics.some(
         (diagnostic) => diagnostic.rule === "G5" && diagnostic.file === "src/runtime",
       ),
     ).toBe(true);
     expect(
-      test.report.diagnostics.some(
+      firstTree(test.report).diagnostics.some(
         (diagnostic) => diagnostic.rule === "V-6" && diagnostic.file === "src/runtime/clean",
       ),
     ).toBe(true);
@@ -425,7 +503,9 @@ describe("architecture CLI", () => {
 
   it("changed mode does not block G1 for a file that only lives in a cyclic group", () => {
     const test = harness(DEBT_TREE);
-    expect(test.report.diagnostics.some((diagnostic) => diagnostic.rule === "G1")).toBe(true);
+    expect(firstTree(test.report).diagnostics.some((diagnostic) => diagnostic.rule === "G1")).toBe(
+      true,
+    );
 
     const code = runCli(["--changed"], test.deps({ git: dirtyGit(["src/json/clean-file.ts"]) }));
     expect(code).toBe(0);

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { ArchManifest, RuleSpec } from "./manifest.js";
+import type { ArchRegistry, RuleSpec } from "./manifest.js";
 import { manifest } from "./manifest.js";
 import {
   PROJECT_ARCHITECTURE_GUIDANCE,
@@ -41,12 +41,12 @@ const REVIEW_RULE_IDS = manifest.ruleOrder.filter(
 );
 
 /** A manifest superset: the red phase without touching the real manifest. */
-function withExtraStrictRule(rule: string, spec: RuleSpec): ArchManifest {
+function withExtraStrictRule(rule: string, spec: RuleSpec): ArchRegistry {
   return {
     ...manifest,
     rules: { ...manifest.rules, [rule]: spec },
     ruleOrder: [...manifest.ruleOrder, rule],
-  } as unknown as ArchManifest;
+  } as unknown as ArchRegistry;
 }
 
 describe("generated architecture skill", () => {
@@ -98,6 +98,10 @@ describe("generated architecture skill", () => {
       "`--changed` blocks on touched files; `--check` blocks on the full tree",
       "there is no `--skip <rule>`",
       manifest.docUri,
+      "## Trees",
+      "- `core` — `packages/core`, gate: report.",
+      "- `factory-arch` — `factory/arch`, gate: report.",
+      "`--report` analyzes every tree; `--check`/`--changed` analyze `core` only in this rollout.",
     ]) {
       expect(text).toContain(contract);
     }

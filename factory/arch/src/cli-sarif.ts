@@ -72,6 +72,7 @@ function findingRuleId(finding: CheckFinding): string {
 function sarifResult(
   finding: CheckFinding,
   ruleIndex: ReadonlyMap<string, number>,
+  treeId: string | undefined,
 ): Record<string, unknown> {
   return {
     ruleId: findingRuleId(finding),
@@ -79,7 +80,16 @@ function sarifResult(
     level: sarifLevel(finding.severity),
     message: { text: `${finding.message} Fix: ${finding.fix}` },
     locations: [sarifLocation(finding)],
+    // Multi-tree results need their tree; changed/check are core-only in S0 but
+    // share this renderer, so they name the tree too rather than omitting it.
+    ...(treeId === undefined ? {} : { properties: { treeId } }),
   };
+}
+
+/** One tree's findings in a shared SARIF log. */
+export interface SarifGroup {
+  readonly treeId?: string;
+  readonly findings: readonly CheckFinding[];
 }
 
 /**
@@ -87,7 +97,21 @@ function sarifResult(
  * operational codes follow the manifest rules in sorted order, results keep
  * the finding order, and JSON is pretty-printed so CI diffs stay readable.
  */
-export function renderSarif(manifest: ArchManifest, findings: readonly CheckFinding[]): string {
+export function renderSarif(
+  manifest: ArchManifest,
+  findings: readonly CheckFinding[],
+  options: { readonly treeId?: string } = {},
+): string {
+  return renderSarifGroups(manifest, [{ treeId: options.treeId, findings }]);
+}
+
+/**
+ * A deterministic SARIF log over several trees: rules are deduplicated in
+ * manifest order (then operational codes), and every result keeps its tree id
+ * so a multi-tree report is attributable. Findings keep their input order.
+ */
+export function renderSarifGroups(manifest: ArchManifest, groups: readonly SarifGroup[]): string {
+  const findings = groups.flatMap((group) => group.findings);
   const presentRules = new Set(
     findings
       .filter((finding): finding is Diagnostic => !isOperationalDiagnostic(finding))
@@ -123,7 +147,9 @@ export function renderSarif(manifest: ArchManifest, findings: readonly CheckFind
             ],
           },
         },
-        results: findings.map((finding) => sarifResult(finding, ruleIndex)),
+        results: groups.flatMap((group) =>
+          group.findings.map((finding) => sarifResult(finding, ruleIndex, group.treeId)),
+        ),
       },
     ],
   };

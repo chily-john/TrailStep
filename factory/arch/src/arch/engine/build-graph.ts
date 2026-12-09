@@ -49,7 +49,11 @@ function compareResolutionErrors(left: ResolutionError, right: ResolutionError):
 export function buildGraph(options: BuildGraphOptions): ArchGraph {
   const projectRoot = path.resolve(options.projectRoot);
   const loaded = loadTsconfig(options.tsconfig);
-  const sourceFiles = collectSourceFiles(loaded, projectRoot, options.includeTests ?? false);
+  const sourceFiles = collectSourceFiles(loaded, projectRoot, options.includeTests ?? false, {
+    include: options.include,
+    exclude: options.exclude,
+    sourceExtensions: options.sourceExtensions,
+  });
   const fileSet = new Set(sourceFiles);
   const groupIndex = buildGroupIndex(options.manifest, projectRoot);
   const cache = createResolutionCache(projectRoot, loaded.options);

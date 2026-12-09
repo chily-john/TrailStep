@@ -34,8 +34,13 @@ export {
   runRules,
   STRICT_RULE_IMPLEMENTATIONS,
 } from "./run-rules.js";
-export type { Scorecard, ScorecardMetrics } from "./scorecard.js";
-export { buildScorecard, scorecardJson } from "./scorecard.js";
+export type {
+  Scorecard,
+  ScorecardMetrics,
+  TreeScorecard,
+  TreeScorecardInfo,
+} from "./scorecard.js";
+export { buildScorecard, buildTreeScorecard, scorecardJson } from "./scorecard.js";
 export type {
   CheckFinding,
   Diagnostic,

@@ -26,6 +26,14 @@ description: Recover from TrailStep architecture gate violations. Use when `pnpm
 
 Run `pnpm verify` before declaring done.
 
+## Trees
+
+- `core` — `packages/core`, gate: report.
+- `factory-arch` — `factory/arch`, gate: report.
+
+`--report` analyzes every tree; `--check`/`--changed` analyze `core` only in this rollout.
+A tree's gate is rollout metadata and never changes a rule's severity.
+
 ## State contract
 
 - `--changed` blocks on touched files; `--check` blocks on the full tree; bare

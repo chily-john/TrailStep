@@ -1,10 +1,11 @@
 /**
- * The architecture checker's single data file.
+ * The architecture checker's shared policy registry.
  *
  * The engine (Story 104+) is product code: it must contain zero repository
- * strings. Everything project-specific — ranks and their folder roots, rule
- * severities, doc anchors, one-line fix recipes, budgets, exemptions, declared
- * type-only families, and the demotion log — lives here.
+ * strings. Everything project-specific — the tree list, ranks and their folder
+ * roots, rule severities, doc anchors, one-line fix recipes, budgets,
+ * exemptions, declared type-only families, and the demotion log — lives here
+ * or in the sibling `trees.ts`, which owns the per-tree body.
  *
  * Normative source: `viking://resources/trailstep/docs/architecture/codebase-architecture.md`
  * (§2.2 scorecard, §8.1 ranks, §10 tests, and the rule sections), as amended by
@@ -23,6 +24,14 @@
  * any declared group root above, so the class is derived from this manifest
  * and never from a hardcoded folder list.
  */
+
+import {
+  type ArchTree,
+  CORE_TREE,
+  type CoverageExemption,
+  FACTORY_ARCH_TREE,
+  type SourceOutOfScope,
+} from "./trees.js";
 
 /** How a rule is enforced. `review` rules have no checker implementation. */
 export type RuleSeverity = "strict" | "report" | "review";
@@ -57,41 +66,17 @@ export type RuleId =
 export type RankLevel = 0 | 1 | 2 | 3;
 
 /**
- * Group names the manifest vocabulary accepts. Every shipped group is named
- * for its folder root, `evidence` included: its shipped folder is the rank-3
- * group root, so the `execution ↮ evidence` exclusion is measured on the real
- * tree. The trailing `agent-execution`, `providers`, `runs` and `runtime`
- * entries are legacy fixture vocabulary: `RULE_FIXTURES` still models its
- * example tree with the pre-S1b names, so dropping them would rewrite the rule
- * fixtures rather than the manifest.
+ * The group-name vocabulary. It is a validated string rather than a closed
+ * union so a new tree (a package outside `packages/core`) can declare its own
+ * groups without a cast. `manifestProblems` is the validator: names must be
+ * non-empty kebab-case, each group's root must end in its name, and every
+ * `targetGroup` must be declared by that tree's `docGroups` or an unranked
+ * group. The type deliberately stays open; the runtime stays closed.
  */
-export type CurrentGroupName =
-  | "authoring"
-  | "cli-runtime"
-  | "contracts"
-  | "deprecations"
-  | "execution"
-  | "json"
-  | "manifests"
-  | "mcp-config"
-  | "run-store"
-  | "targeting"
-  | "agent-execution"
-  | "evidence"
-  | "providers"
-  | "runs"
-  | "runtime";
+export type CurrentGroupName = string;
 
-/** The normative group names declared by amended §8.1. */
-export type TargetGroupName =
-  | "authoring"
-  | "contracts"
-  | "deprecations"
-  | "evidence"
-  | "execution"
-  | "json"
-  | "providers"
-  | "run-store";
+/** The normative group names declared by amended §8.1; same validated vocabulary. */
+export type TargetGroupName = string;
 
 /** One rule's severity, doc anchor, and one-line fix recipe. */
 export interface RuleSpec {
@@ -281,169 +266,46 @@ export interface ArchManifest {
 }
 
 /**
- * The manifest.
+ * The registry: the shared policy plus the tree list and the recorded
+ * out-of-scope surfaces. The engine and the rules receive an `ArchManifest`
+ * from `treeManifest()`, never this type — a rule cannot branch on the
+ * registry. The top-level group fields mirror the core tree for the S0 CLI
+ * surfaces that are still core-only (`--check`, `--changed`, `--explain`).
+ */
+export interface ArchRegistry extends ArchManifest {
+  readonly trees: readonly ArchTree[];
+  /** Workspace packages deliberately outside every tree, each with a reason. */
+  readonly coverageExemptions: readonly CoverageExemption[];
+  /** Non-source surfaces recorded as outside the analyzed set, with reasons. */
+  readonly sourceOutOfScope: readonly SourceOutOfScope[];
+}
+
+/**
+ * The registry: the shared rule table, budgets, exemptions and demotion
+ * protocol, plus one entry per analyzed tree (see `trees.ts`).
  *
- * G2's layer order is the flattened `docGroups` across ranks (parent §13.2's
- * `layers` list): every import must point to a group earlier in that list.
- * Rank 0 is ordered `json, contracts`, so `contracts → json` is downward and
- * `json → contracts` is upward — the one-way rule is owned by the order, with
- * no peer-import exception. Folders that share a `targetGroup` share a layer.
+ * The top-level group fields are the core tree's values, kept as the S0
+ * compatibility surface for `arch:explain`, `--changed`, and the engine's
+ * golden tests. `treeManifest(manifest, tree)` is the per-tree object the rules
+ * receive; it is the only path by which a rule sees tree data.
  *
  * Severity sets (rev 4 decision 1): strict = G1, G2, G4, G5, G8, S-5, S-6,
  * S-9, V-4, V-6, N-1, M-6, T-1, T-2; report = G3, G6; review = M-2, M-7, S-3.
  * G7 is absent (knip owns it).
  */
 export const manifest = deepFreeze({
-  ranks: [
-    {
-      rank: 0,
-      // Parent §13.2's `layers` list starts `["json", "contracts", ...]`:
-      // `contracts` may import `json`, never the reverse. The order is the rule,
-      // so rank 0 is the sanctioned peer edge and declares no forbidden pair.
-      docGroups: ["json", "contracts"],
-      forbiddenPeers: [],
-      groups: [
-        {
-          name: "json",
-          root: "packages/core/src/json",
-          targetGroup: "json",
-        },
-        {
-          name: "contracts",
-          root: "packages/core/src/contracts",
-          targetGroup: "contracts",
-        },
-      ],
-    },
-    {
-      rank: 1,
-      docGroups: ["authoring"],
-      forbiddenPeers: [],
-      groups: [
-        {
-          name: "authoring",
-          root: "packages/core/src/internal/authoring",
-          targetGroup: "authoring",
-        },
-      ],
-    },
-    {
-      rank: 2,
-      docGroups: ["providers", "run-store"],
-      // §8.1: rank 2 "May import 0–1" — the two groups of the band are closed
-      // to each other. `run-store → providers` is ordered downward by
-      // `docGroups`, so the layer list alone would let it pass; this pair is
-      // what makes the band exclusion real.
-      forbiddenPeers: [{ from: "providers", to: "run-store" }],
-      // The four provider folders share the `providers` layer, but each group
-      // is named for its own root (the manifest's root/name rule).
-      groups: [
-        {
-          name: "manifests",
-          root: "packages/core/src/internal/providers/manifests",
-          targetGroup: "providers",
-        },
-        {
-          name: "targeting",
-          root: "packages/core/src/internal/providers/targeting",
-          targetGroup: "providers",
-        },
-        {
-          name: "cli-runtime",
-          root: "packages/core/src/internal/providers/cli-runtime",
-          targetGroup: "providers",
-        },
-        {
-          name: "mcp-config",
-          root: "packages/core/src/internal/providers/mcp-config",
-          targetGroup: "providers",
-        },
-        {
-          name: "run-store",
-          root: "packages/core/src/internal/run-store",
-          targetGroup: "run-store",
-        },
-      ],
-    },
-    {
-      rank: 3,
-      docGroups: ["execution", "evidence"],
-      // §8.1: rank 3 "May import 0–2" and `execution ↮ evidence` — "never, in
-      // either direction" ("the write path never imports the read path").
-      // `execution → evidence` is caught by the layer order; the reverse edge is
-      // ordered downward, so the pair is the load-bearing half.
-      forbiddenPeers: [{ from: "execution", to: "evidence" }],
-      // S1b merged the former `runtime` + `agent-execution` pair into one
-      // group rooted at the shipped folder, so the group cycle is gone by
-      // construction and the owner-folder SCC is computed over the whole
-      // execution tree. `evidence` is its shipped folder's own group: the
-      // read lane is a real rank-3 peer, not fixture-only vocabulary.
-      groups: [
-        {
-          name: "execution",
-          root: "packages/core/src/internal/execution",
-          targetGroup: "execution",
-        },
-        {
-          name: "evidence",
-          root: "packages/core/src/internal/evidence",
-          targetGroup: "evidence",
-        },
-      ],
-    },
-  ],
+  trees: [CORE_TREE, FACTORY_ARCH_TREE],
 
-  // §8.1: `deprecations` has no rank; it is a leaf policy artifact that may
-  // import rank 0 and is imported by nobody.
-  unrankedGroups: [
-    {
-      name: "deprecations",
-      root: "packages/core/src/deprecations",
-      targetGroup: "deprecations",
-      allowedImportRanks: [0],
-    },
-  ],
-
-  // Owner folders whose public front door is `<folder>.types.ts` (V-6/N-2).
-  // Single-file pure-type families; the front-door filename is derived from the
-  // folder name, never listed here (parent §13.2). `dispatch-provenance` is not
-  // a member: it exports the runtime const DISPATCH_PROVENANCE_SCHEMA_VERSION,
-  // and V-6 names a runtime-value family's front door `<folder>.ts`.
-  typeOnlyFamilies: [
-    "packages/core/src/contracts/agents",
-    "packages/core/src/contracts/events",
-    "packages/core/src/contracts/process",
-    "packages/core/src/contracts/run-context",
-    "packages/core/src/contracts/shapes",
-  ],
-
-  // W6 has materialized every declared contract family: each folder listed in
-  // `typeOnlyFamilies` owns its `<folder>.types.ts` door, so no pending target
-  // remains. The old `agents` caveat is resolved: its runtime exports
-  // (`DEFAULT_AGENT_EXECUTION`, `collectAgentExecutionDiagnostics`,
-  // `resolveAgentExecutionConfig`) moved to the execution owner, and the family
-  // is genuinely type-only. This list stays empty; a new pending family is
-  // added only with its door work order.
-  contractFamilyRoots: [],
+  // The core tree's body, exposed at the top level for the S0 pre-tree CLI
+  // surfaces. These are the SAME objects as `CORE_TREE`'s (no copies), so the
+  // registry and the compatibility surface cannot drift.
+  ranks: CORE_TREE.ranks,
+  unrankedGroups: CORE_TREE.unrankedGroups,
+  typeOnlyFamilies: CORE_TREE.typeOnlyFamilies,
+  contractFamilyRoots: CORE_TREE.contractFamilyRoots,
+  conventions: CORE_TREE.conventions,
 
   docUri: "viking://resources/trailstep/docs/architecture/codebase-architecture.md",
-
-  // Story 105's rule vocabulary. These are the only place role folder names
-  // and shape thresholds are written down; rule sources read them as data.
-  conventions: {
-    internalFolder: "internal",
-    publicSurfaceFolder: "api",
-    crossCuttingTestFolder: "test",
-    testSuffix: ".test.ts",
-    typeOnlySuffix: ".types.ts",
-    schemaSuffix: ".schema.ts",
-    fixtureFolderNames: ["fixtures", "__fixtures__"],
-    bannedFolderNames: ["utils", "helpers", "common", "misc", "lib"],
-    reservedFilenames: ["types.ts", "helpers.ts", "constants.ts", "utils.ts", "index.ts"],
-    repeatedPrefixThreshold: 3,
-    ncaCandidateDepth: 2,
-    packageRootBucket: "(root)",
-  },
 
   ruleOrder: [
     "G1",
@@ -609,7 +471,103 @@ export const manifest = deepFreeze({
 
   // Empty at green. Add a record only by following `demotionProtocol`.
   demotions: [],
-} as const satisfies ArchManifest);
+
+  // D2 scope: every workspace package is either a tree or recorded here with a
+  // reason. S0 declares only `core` and `factory-arch`; those two plus the
+  // eleven deferred packages below account for every `packages/*` and
+  // `factory/*` manifest. The deferred packages are NOT permanently exempt:
+  // S3 gives each one its own report-mode tree. An unlisted package fails the
+  // coverage guard in every mode (exit 2), so a new package cannot be silent.
+  coverageExemptions: [
+    {
+      root: "packages/authoring",
+      reason:
+        "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
+    },
+    {
+      root: "packages/cli",
+      reason:
+        "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
+    },
+    {
+      root: "packages/create-flows",
+      reason:
+        "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
+    },
+    {
+      root: "packages/dashboard",
+      reason:
+        "Deferred to S3: Svelte SFC sources are outside the TS graph until the language-adapter slice.",
+    },
+    {
+      root: "packages/mcp",
+      reason:
+        "Deferred to S3: package tree not declared yet; `packages/mcp/test` enters via that tree's include.",
+    },
+    {
+      root: "packages/provider-claude",
+      reason:
+        "Deferred to S3: provider tree not declared yet; providers are in D2 scope, never exempt by policy.",
+    },
+    {
+      root: "packages/provider-codex",
+      reason:
+        "Deferred to S3: provider tree not declared yet; providers are in D2 scope, never exempt by policy.",
+    },
+    {
+      root: "packages/provider-gemini",
+      reason:
+        "Deferred to S3: provider tree not declared yet; providers are in D2 scope, never exempt by policy.",
+    },
+    {
+      root: "packages/provider-pi",
+      reason:
+        "Deferred to S3: provider tree not declared yet; providers are in D2 scope, never exempt by policy.",
+    },
+    {
+      root: "packages/sub-agents",
+      reason:
+        "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
+    },
+    {
+      root: "packages/trailtest",
+      reason:
+        "Deferred to S3: package tree not declared yet; in D2 scope, enters coverage with its tree.",
+    },
+  ],
+
+  // D2 records the non-source surfaces instead of silently ignoring them. The
+  // per-tree file-set check consults this list; entries outside every tree root
+  // are documentary records for the same scope decision.
+  sourceOutOfScope: [
+    {
+      path: "scripts/**",
+      reason:
+        "Pre-install entry points run before `pnpm install`; `node:` imports only, not package source.",
+    },
+    {
+      path: "vitest.config.ts",
+      reason: "Root test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "packages/core/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "factory/arch/launch.mjs",
+      reason:
+        "Node launcher shim for the committed TS loader; a `.mjs` script, outside the source extensions.",
+    },
+    {
+      path: "factory/arch/typescript-loader.mjs",
+      reason: "Node module-resolution hook; a `.mjs` script, outside the source extensions.",
+    },
+    {
+      path: "packages/dashboard/**/*.svelte",
+      reason: "Svelte SFCs need the language-adapter slice; recorded, not silently skipped.",
+    },
+  ],
+} as const satisfies ArchRegistry);
 
 /**
  * Recursively freezes a plain data object so a caller cannot mutate the

@@ -1,5 +1,6 @@
 import type { ArchGraph } from "../engine/types.js";
 import type { ArchManifest, RuleId } from "../manifest.js";
+import { diagnosticJson } from "./diagnostics.js";
 import { buildRuleIndex, type FolderClass } from "./graph-index.js";
 import { computeGroupSccs, computeOwnerSccs, groupSccMetric, ownerSccMetric } from "./rule-g1.js";
 import { type CrossGroupMetric, g3CrossGroupMetric } from "./rule-g3.js";
@@ -59,9 +60,15 @@ export interface ScorecardMetrics {
   };
 }
 
-/** The serialization-safe report Story 106 writes and Story 107 uploads. */
-export interface Scorecard {
-  readonly schemaVersion: 1;
+/** The tree identity the scorecard records, without the policy body. */
+export interface TreeScorecardInfo {
+  readonly id: string;
+  readonly gate: "report" | "block";
+  readonly root: string;
+}
+
+/** One tree's complete measurement; the aggregate is built from these. */
+export interface TreeScorecard extends TreeScorecardInfo {
   readonly files: { readonly total: number; readonly production: number; readonly tests: number };
   readonly edges: {
     readonly total: number;
@@ -70,6 +77,39 @@ export interface Scorecard {
   };
   readonly resolutionErrors: number;
   readonly rules: Readonly<Record<RuleId, RuleCount>>;
+  readonly metrics: ScorecardMetrics;
+  /** The strict findings this tree contributes to the verdict. */
+  readonly strictViolations: number;
+  /** The machine diagnostic list, in stable rule/file order. */
+  readonly diagnostics: readonly ReturnType<typeof diagnosticJson>[];
+}
+
+/**
+ * The serialization-safe report (schema v2, D6): the top level is the
+ * aggregate over every analyzed tree and `trees[]` carries each tree's own
+ * counts and diagnostics. The arrays and rule keys are sorted, so the JSON is
+ * byte-stable across runs and machines.
+ */
+export interface Scorecard {
+  readonly schemaVersion: 2;
+  /**
+   * Present only on the `--check` artifact. S0's check mode blocks on core's
+   * strict findings while every registry tree still carries `gate: "report"`
+   * (S1 consumes the gate), so without this marker a machine consumer would
+   * read the artifact's gate fields as contradicting the CLI verdict. Report
+   * mode omits the field; its absence means the normal tree-gate semantics.
+   */
+  readonly verdictMode?: "check-core-only";
+  readonly trees: readonly TreeScorecard[];
+  readonly files: { readonly total: number; readonly production: number; readonly tests: number };
+  readonly edges: {
+    readonly total: number;
+    readonly production: { readonly total: number; readonly value: number; readonly type: number };
+    readonly test: number;
+  };
+  readonly resolutionErrors: number;
+  readonly rules: Readonly<Record<RuleId, RuleCount>>;
+  readonly strictViolations: number;
   readonly metrics: ScorecardMetrics;
 }
 
@@ -146,15 +186,16 @@ function ungroupedMetric(graph: ArchGraph): ScorecardMetrics["ungrouped"] {
 }
 
 /**
- * Builds the deterministic scorecard from the graph, the manifest, and the
- * violations. All arrays are sorted and all keys follow the manifest's rule
- * order, so the JSON is byte-stable across runs and machines.
+ * Builds one tree's deterministic measurement from its graph, its merged
+ * manifest, and its violations. `tree` is identity only (id, gate, root); the
+ * rules never see this object.
  */
-export function buildScorecard(
+export function buildTreeScorecard(
   graph: ArchGraph,
   manifest: ArchManifest,
   diagnostics: readonly Diagnostic[],
-): Scorecard {
+  tree: TreeScorecardInfo,
+): TreeScorecard {
   const index = buildRuleIndex(graph, manifest);
   const production = index.productionFiles.length;
   const tests = index.testFiles.length;
@@ -164,7 +205,9 @@ export function buildScorecard(
   const productionEdges = index.productionEdges;
 
   return {
-    schemaVersion: 1,
+    id: tree.id,
+    gate: tree.gate,
+    root: tree.root,
     files: { total: graph.files.length, production, tests },
     edges: {
       total: graph.stats.edges,
@@ -184,6 +227,121 @@ export function buildScorecard(
       crossGroup: g3CrossGroupMetric(graph, manifest),
       ungrouped: ungroupedMetric(graph),
     },
+    strictViolations: diagnostics.filter((diagnostic) => diagnostic.set === "hard").length,
+    diagnostics: diagnostics.map(diagnosticJson),
+  };
+}
+
+function sumWidthClass(entries: readonly WidthClassMetric[]): WidthClassMetric {
+  const withMax = entries.filter((entry) => entry.folders > 0);
+  const widest = withMax.reduce<WidthClassMetric | undefined>(
+    (current, entry) => (current === undefined || entry.max > current.max ? entry : current),
+    undefined,
+  );
+  return {
+    gate: entries.reduce((gate, entry) => Math.max(gate, entry.gate), entries[0]?.gate ?? 0),
+    folders: entries.reduce((total, entry) => total + entry.folders, 0),
+    testChildren: entries.reduce((total, entry) => total + entry.testChildren, 0),
+    max: widest?.max ?? 0,
+    maxFolder: widest?.maxFolder ?? "",
+    overGate: entries
+      .flatMap((entry) => entry.overGate)
+      .sort(
+        (left, right) =>
+          right.width - left.width ||
+          (left.folder < right.folder ? -1 : left.folder > right.folder ? 1 : 0),
+      ),
+  };
+}
+
+/** The aggregate of independent per-tree metrics: counts add, widths merge. */
+function aggregateMetrics(trees: readonly TreeScorecard[]): ScorecardMetrics {
+  const width = (key: "owner" | "bandRoot"): WidthClassMetric =>
+    sumWidthClass(trees.map((tree) => tree.metrics.folderWidth[key]));
+  return {
+    scc: {
+      value: {
+        count: trees.reduce((total, tree) => total + tree.metrics.scc.value.count, 0),
+        groups: trees.reduce((total, tree) => total + tree.metrics.scc.value.groups, 0),
+      },
+      all: {
+        count: trees.reduce((total, tree) => total + tree.metrics.scc.all.count, 0),
+        groups: trees.reduce((total, tree) => total + tree.metrics.scc.all.groups, 0),
+      },
+      owners: {
+        value: {
+          count: trees.reduce((total, tree) => total + tree.metrics.scc.owners.value.count, 0),
+          folders: trees.reduce((total, tree) => total + tree.metrics.scc.owners.value.folders, 0),
+        },
+        all: {
+          count: trees.reduce((total, tree) => total + tree.metrics.scc.owners.all.count, 0),
+          folders: trees.reduce((total, tree) => total + tree.metrics.scc.owners.all.folders, 0),
+        },
+      },
+    },
+    nca: {
+      candidates: trees.reduce((total, tree) => total + tree.metrics.nca.candidates, 0),
+      violations: trees.reduce((total, tree) => total + tree.metrics.nca.violations, 0),
+    },
+    folderWidth: { owner: width("owner"), bandRoot: width("bandRoot") },
+    crossGroup: {
+      edges: trees.reduce((total, tree) => total + tree.metrics.crossGroup.edges, 0),
+      pairs: trees.reduce((total, tree) => total + tree.metrics.crossGroup.pairs, 0),
+      downwardPairs: trees.reduce(
+        (total, tree) => total + tree.metrics.crossGroup.downwardPairs,
+        0,
+      ),
+      upwardPairs: trees.reduce((total, tree) => total + tree.metrics.crossGroup.upwardPairs, 0),
+      sidewaysPairs: trees.reduce(
+        (total, tree) => total + tree.metrics.crossGroup.sidewaysPairs,
+        0,
+      ),
+    },
+    ungrouped: {
+      files: trees.reduce((total, tree) => total + tree.metrics.ungrouped.files, 0),
+      valueEdgesOut: trees.reduce((total, tree) => total + tree.metrics.ungrouped.valueEdgesOut, 0),
+      typeEdgesOut: trees.reduce((total, tree) => total + tree.metrics.ungrouped.typeEdgesOut, 0),
+    },
+  };
+}
+
+/**
+ * Aggregates independent tree measurements (schema v2). Each tree has its own
+ * graph, so SCC counts, edge counts and violation counts simply add; widths
+ * merge by taking the widest folder and the union of over-gate folders.
+ * `trees` keeps registry order, so the JSON is byte-stable.
+ */
+export function buildScorecard(manifest: ArchManifest, trees: readonly TreeScorecard[]): Scorecard {
+  const rules = {} as Record<RuleId, RuleCount>;
+  for (const ruleId of manifest.ruleOrder) {
+    rules[ruleId] = {
+      severity: manifest.rules[ruleId].severity,
+      violations: trees.reduce((total, tree) => total + tree.rules[ruleId].violations, 0),
+      files: trees.reduce((total, tree) => total + tree.rules[ruleId].files, 0),
+    };
+  }
+
+  return {
+    schemaVersion: 2,
+    trees,
+    files: {
+      total: trees.reduce((total, tree) => total + tree.files.total, 0),
+      production: trees.reduce((total, tree) => total + tree.files.production, 0),
+      tests: trees.reduce((total, tree) => total + tree.files.tests, 0),
+    },
+    edges: {
+      total: trees.reduce((total, tree) => total + tree.edges.total, 0),
+      production: {
+        total: trees.reduce((total, tree) => total + tree.edges.production.total, 0),
+        value: trees.reduce((total, tree) => total + tree.edges.production.value, 0),
+        type: trees.reduce((total, tree) => total + tree.edges.production.type, 0),
+      },
+      test: trees.reduce((total, tree) => total + tree.edges.test, 0),
+    },
+    resolutionErrors: trees.reduce((total, tree) => total + tree.resolutionErrors, 0),
+    rules,
+    strictViolations: trees.reduce((total, tree) => total + tree.strictViolations, 0),
+    metrics: aggregateMetrics(trees),
   };
 }
 

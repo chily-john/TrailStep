@@ -63,25 +63,52 @@ export function isTestFile(fileName: string): boolean {
 }
 
 /**
- * The analyzed file list: tsconfig inputs under the project root, with tests
- * filtered unless asked for. Sorted with a code-unit comparator so two builds
- * of the same tree produce the same order on every machine.
+ * The analyzed file list: tsconfig inputs under the project root, plus any
+ * project-root-relative `include` globs the caller supplies (a tree's extra
+ * source set), with tests filtered unless asked for. Sorted with a code-unit
+ * comparator so two builds of the same tree produce the same order on every
+ * machine.
  */
+export interface SourceFileSelection {
+  readonly include?: readonly string[];
+  readonly exclude?: readonly string[];
+  readonly sourceExtensions?: readonly string[];
+}
+
 export function collectSourceFiles(
   loaded: LoadedTsconfig,
   projectRoot: string,
   includeTests: boolean,
+  selection: SourceFileSelection = {},
 ): readonly string[] {
   const files = new Set<string>();
 
-  for (const fileName of loaded.fileNames) {
+  const accept = (fileName: string): void => {
     if (!isInside(projectRoot, fileName)) {
-      continue;
+      return;
     }
     if (!includeTests && isTestFile(fileName)) {
-      continue;
+      return;
     }
-    files.add(fileName);
+    files.add(path.resolve(fileName));
+  };
+
+  for (const fileName of loaded.fileNames) {
+    accept(fileName);
+  }
+
+  const include = selection.include ?? [];
+  if (include.length > 0) {
+    const excluded = selection.exclude ?? [];
+    const matched = ts.sys.readDirectory(
+      projectRoot,
+      selection.sourceExtensions,
+      excluded.length === 0 ? undefined : excluded,
+      include,
+    );
+    for (const fileName of matched) {
+      accept(fileName);
+    }
   }
 
   return [...files].sort(compareStrings);

@@ -42,7 +42,7 @@ Layers, low → high (project order): `runtime`, `surfaces`, `transport`, `produ
 - `provider-gemini` — `packages/provider-gemini`, layer: `surfaces`, gate: report.
 - `provider-pi` — `packages/provider-pi`, layer: `surfaces`, gate: block.
 - `sub-agents` — `packages/sub-agents`, layer: `products`, gate: block.
-- `trailtest` — `packages/trailtest`, layer: `surfaces`, gate: report.
+- `trailtest` — `packages/trailtest`, layer: `surfaces`, gate: block.
 
 `--report` and `--check` analyze every tree; `--changed` analyzes only the trees its touched
 files belong to. A tree's `gate` decides the verdict: `block` strict findings fail the

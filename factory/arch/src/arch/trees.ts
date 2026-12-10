@@ -331,7 +331,7 @@ const REPORT_PACKAGE_TREES = [
   { id: "provider-gemini", layer: "surfaces" },
   { id: "provider-pi", layer: "surfaces", gate: "block" },
   { id: "sub-agents", layer: "products", gate: "block" },
-  { id: "trailtest", layer: "surfaces" },
+  { id: "trailtest", layer: "surfaces", gate: "block" },
 ] as const satisfies readonly ReportTreeSpec[];
 
 /**

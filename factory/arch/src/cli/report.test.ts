@@ -197,7 +197,8 @@ describe("real registry", () => {
       // Per-tree migration 3 promotes sub-agents once its delegate/ and
       // delegate-parallel/ front doors clear G8, V-6 and G4.
       "block",
-      "report",
+      // Per-tree promotion: trailtest had strict 0 with no recorded blocker.
+      "block",
     ]);
 
     const core = report.trees[0]?.scorecard;

@@ -297,7 +297,8 @@ describe("real registry", () => {
     // test's direct type import): edges 681 -> 679; files 248 and strict 184
     // hold. Re-anchor deliberately; do not widen silently.
     // cli package-shape migration C3: every owner folder with direct
-    // production files now has its `<folder>.ts` front door (29 new doors; five
+    // production files now has its `<folder>.ts` front door (28 doors plus
+    // `test-support.ts`; five
     // of the six pre-existing doors extended, the sixth — workflows/registry —
     // already exported every name its callers need) and all 146 cross-folder
     // production reach-ins are rerouted through them: V-6 29 -> 0 and G8 146 ->
@@ -313,6 +314,21 @@ describe("real registry", () => {
     // (S-7). Strict 184 -> 5; files 248 -> 277 is the 29 new doors and edges
     // 679 -> 707 is their re-export surface. Re-anchor deliberately; do not
     // widen silently.
+    // cli package-shape migration C4: `src/index.ts` becomes a table of contents
+    // (shebang, one import, one export clause per api seam, `void runIfMain()`), the public
+    // surface moves to eight `api/<owner>.ts` seams, and the executable entry
+    // moves to the `invocation/` composition root with `ambient.ts` as its one
+    // ambient boundary. Files 277 -> 289 and edges 707 -> 731 are those twelve
+    // files and their re-export edges. Strict 5 -> 6 is one NEW finding, and it
+    // is structural, not a regression the slice could avoid: `api/` and
+    // `invocation/` are now two direct children of `src` that import into
+    // `internal/` (before, only `index.ts` did), so G4 flags `internal` itself
+    // as a private-helper shared by two sibling areas. No pre-existing
+    // diagnostic changed: the five band G4s (agents, commands/integrations,
+    // packages, project, workflows) keep their exact counts and membership.
+    // Clearing the sixth needs the same treatment as the other five — a
+    // declared rank group in the rank slice — or a parent `internal/` barrel,
+    // which C3 already rejected. Re-anchor deliberately; do not widen silently.
     const packageCounts = report.trees.slice(2).map((tree) => ({
       id: tree.tree.id,
       files: tree.scorecard.files.total,
@@ -321,7 +337,7 @@ describe("real registry", () => {
     }));
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 277, edges: 707, strict: 5 },
+      { id: "cli", files: 289, edges: 731, strict: 6 },
       { id: "create-flows", files: 136, edges: 406, strict: 258 },
       { id: "dashboard", files: 19, edges: 20, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
@@ -338,12 +354,12 @@ describe("real registry", () => {
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
     expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
     expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
-    expect(report.scorecard.files.total).toBe(973);
-    expect(report.scorecard.edges.total).toBe(2915);
+    expect(report.scorecard.files.total).toBe(985);
+    expect(report.scorecard.edges.total).toBe(2939);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(263);
+    expect(report.scorecard.strictViolations).toBe(264);
   }, 30_000);
 });

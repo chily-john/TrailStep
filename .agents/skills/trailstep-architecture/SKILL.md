@@ -39,7 +39,7 @@ Layers, low → high (project order): `runtime`, `surfaces`, `transport`, `produ
 - `mcp` — `packages/mcp`, layer: `transport`, gate: block.
 - `provider-claude` — `packages/provider-claude`, layer: `surfaces`, gate: block.
 - `provider-codex` — `packages/provider-codex`, layer: `surfaces`, gate: block.
-- `provider-gemini` — `packages/provider-gemini`, layer: `surfaces`, gate: report.
+- `provider-gemini` — `packages/provider-gemini`, layer: `surfaces`, gate: block.
 - `provider-pi` — `packages/provider-pi`, layer: `surfaces`, gate: block.
 - `sub-agents` — `packages/sub-agents`, layer: `products`, gate: block.
 - `trailtest` — `packages/trailtest`, layer: `surfaces`, gate: block.

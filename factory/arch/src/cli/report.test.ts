@@ -191,7 +191,7 @@ describe("real registry", () => {
       // The three provider adapters had strict 0 with no recorded blocker.
       "block",
       "block",
-      "report",
+      "block",
       // Per-tree migration 1 promotes provider-pi once its sessions/ front door
       // clears V-4/V-6; the gate, not the rule table, changed here.
       "block",

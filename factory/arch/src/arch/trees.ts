@@ -328,7 +328,7 @@ const REPORT_PACKAGE_TREES = [
   { id: "mcp", layer: "transport", include: ["test/**/*.ts"], gate: "block" },
   { id: "provider-claude", layer: "surfaces", gate: "block" },
   { id: "provider-codex", layer: "surfaces", gate: "block" },
-  { id: "provider-gemini", layer: "surfaces" },
+  { id: "provider-gemini", layer: "surfaces", gate: "block" },
   { id: "provider-pi", layer: "surfaces", gate: "block" },
   { id: "sub-agents", layer: "products", gate: "block" },
   { id: "trailtest", layer: "surfaces", gate: "block" },

@@ -20,8 +20,8 @@ import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/
 import { resolveProjectRoot } from "../../../project/root/root.js";
 import { resolveRunsRoot } from "../../../project/runs-root/runs-root.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
-import { writeRunWorkflowRef } from "../../wait-run/wait-run.js";
-import { createTerminalEventLogger } from "../run/terminal-event-logger.js";
+import { createTerminalEventLogger } from "../../observe/terminal-event-logger.js";
+import { writeRunWorkflowRef } from "../../observe/wait-run.js";
 import { listEligibleRetryRuns } from "./eligible-retry-runs.js";
 import { parseRetryInvocation } from "./parse-retry-invocation.js";
 import type { RetryCommandArgs } from "./retry-command.types.js";

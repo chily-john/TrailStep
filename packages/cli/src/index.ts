@@ -19,8 +19,8 @@ import {
   type TrailStepCliPrompts,
   usageText,
 } from "./internal/command-contract/command-contract.js";
+import { CliInputError } from "./internal/commands/input/input.js";
 import { resolveCommand } from "./internal/commands/registry/command-registry.js";
-import { CliInputError } from "./internal/commands/run-lifecycle/run/load-run-input.js";
 import type { TrailStepDeprecationEntry } from "./internal/notices/deprecations/deprecation-scanner.js";
 import { CliConfigError } from "./internal/project/config/config.js";
 import { parseWorkflowId } from "./internal/workflows/reference/reference.js";
@@ -31,11 +31,11 @@ import type {
   SkillsCliResolver,
 } from "./internal/workflows/skills/skills-cli.js";
 
+export type { InputSource } from "./internal/commands/input/input.js";
 export {
   CliInputError,
   loadJsonInput,
-} from "./internal/commands/run-lifecycle/run/load-run-input.js";
-export type { InputSource } from "./internal/commands/run-lifecycle/run/run-command.types.js";
+} from "./internal/commands/input/input.js";
 export type {
   LoadTrailStepProjectConfigOptions,
   TrailStepProjectConfig,
@@ -293,7 +293,7 @@ if (
 }
 
 // Story 001 JSON contract + generation helpers now live in
-// internals/mcp-tools/mcp-tool-generation.ts (generateMcpToolJson), which is
+// internal/agents/mcp/tool-json/tool-generation.ts (generateMcpToolJson), which is
 // wired into the `add` and `update --workflows` command flows.
 export {
   generateMcpToolJson,
@@ -301,4 +301,4 @@ export {
   type McpToolWorkflowInput,
   mcpToolInputFromWorkflow,
   workflowSourceSnapshot,
-} from "./internal/agents/mcp/mcp-tool-generation.js";
+} from "./internal/agents/mcp/tool-json/tool-json.js";

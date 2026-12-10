@@ -1,5 +1,6 @@
 import { CliUsageError } from "../../../command-contract/command-contract.js";
-import type { InputOverride, ParsedRunOptions } from "./run-command.types.js";
+import type { InputOverride } from "../../input/input.js";
+import type { ParsedRunOptions } from "./run-command.types.js";
 
 export function parseRunArgs(rest: readonly string[]): ParsedRunOptions | undefined {
   let inlineInput: string | undefined;

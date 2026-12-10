@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises";
-import { findMcpToolJsonsToRemoveForRegistration } from "../../../agents/mcp/mcp-tool-generation.js";
+import { findMcpToolJsonsToRemoveForRegistration } from "../../../agents/mcp/tool-json/tool-json.js";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
 import { parseCommandFlags } from "../../../command-contract/flags.js";
@@ -133,7 +133,7 @@ async function findRegisteredEntry(
  * registration is gone, so the MCP server stops publishing a tool for a
  * workflow that no longer resolves. Skipped while another scope still
  * registers the same ref (the tool JSON is shared by ref and still live).
- * File naming/removal rules live in mcp-tool-generation.ts; failures here are
+ * File naming/removal rules live in tool-json/tool-generation.ts; failures here are
  * reported as warnings and never fail the remove.
  */
 async function removeGeneratedMcpToolJsonIfOrphaned(

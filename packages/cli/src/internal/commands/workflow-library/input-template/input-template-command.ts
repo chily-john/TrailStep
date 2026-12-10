@@ -2,7 +2,7 @@ import { isPlainObject, type Workflow } from "@trailstep/core";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
-import { workflowInputSchema } from "../../run-lifecycle/run/input-overrides.js";
+import { workflowInputSchema } from "../../input/input.js";
 
 interface InputTemplateArgs {
   readonly workflowId: string;

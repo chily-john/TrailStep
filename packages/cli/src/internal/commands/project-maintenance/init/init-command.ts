@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
-import { runAgentSetupWizard } from "../../../agents/config/agent-setup-wizard.js";
-import { offerMcpRegistration } from "../../../agents/mcp/mcp-registration.js";
+import { runAgentSetupWizard } from "../../../agents/config/setup-wizard.js";
+import { offerMcpRegistration } from "../../../agents/mcp/registration/registration.js";
 import {
   createPackagedTrailStepSkillInstallationMarkers,
   hasCurrentTrailStepSkillInstallationMarkers,

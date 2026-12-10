@@ -18,8 +18,8 @@ import {
 } from "@trailstep/core";
 
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { CliInputError } from "../../run-lifecycle/run/load-run-input.js";
-import { readEventsForRun, resolveRunDirectory } from "../../wait-run/wait-run.js";
+import { CliInputError } from "../../input/input.js";
+import { readEventsForRun, resolveRunDirectory } from "../../observe/wait-run.js";
 import type { CancelCommandArgs } from "./cancel-command.types.js";
 import { parseCancelInvocation } from "./parse-cancel-invocation.js";
 

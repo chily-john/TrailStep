@@ -263,6 +263,39 @@ describe("real registry", () => {
     // five ambient reads threaded out (M-6 5 -> 0). Strict 309 -> 204: the old
     // contract reach-ins collapse while new V-6 findings appear on folders whose
     // doors are slice C2's job. Re-anchor deliberately; do not widen silently.
+    //
+    // cli package-shape migration C2a: the six over-wide command/capability
+    // folders split on their decision seams, the three `record-utils.ts` copies
+    // collapse into one `internal/project/config/records.ts`, and the shared run
+    // input/observation helpers move to their nearest common ancestor (files
+    // 231 -> 229: one new owner file replaces three copies; edges 661 -> 660).
+    // G5 4 -> 0 and V-4 1 -> 0 are the slice's wins. Strict 204 -> 244 is the
+    // new C2b door debt (V-6 33 -> 39, G8 156 -> 186, G4 10 -> 14) plus five new
+    // G1 parent <-> child cycles. Doors cannot clear those cycles: each nested
+    // folder imports parent implementations while the parent imports the child's
+    // shared shapes or composition, so C2b must move the shared shape down (or
+    // accept the debt); rerouting alone cannot break an owner-folder cycle.
+    // Re-anchor deliberately; do not widen silently.
+    // cli package-shape migration C2b: the five parent <-> child cycles C2a
+    // introduced are removed by de-nesting each owner folder into a band of
+    // leaf folders, moving the shared shapes DOWN into the leaf that owns them
+    // (the MCP launch/spawn shapes into invocation, the two run-input shapes
+    // into input/, the agent-entry and provider-package domain shapes with
+    // their capabilities, the add source/registration shapes with their
+    // leaves). G1 5 -> 0 is the slice's headline, and it holds because no
+    // folder's direct files import its own sub-folders. Every new leaf gets its
+    // `<leaf>.ts` door derived from its actual outside callers, so the reach-in
+    // debt falls as well: V-6 39 -> 29, G8 186 -> 146, G4 14 -> 9. Strict
+    // 244 -> 184; files 229 -> 248 and edges 660 -> 681 are the fourteen new
+    // doors plus the split `.types.ts` files. Re-anchor deliberately; do not
+    // widen silently.
+    // cli package-shape migration C2a+C2b blocking-fix pass: the duplicate
+    // `ProviderReferrer` private copy is removed, the dead `AddRegistryTarget`
+    // re-export and the MCP registration door's test-only exports are deleted,
+    // and the providers scope guard is shared through the listing door. Four
+    // re-export edges go and two imports arrive (the guard and the colocated
+    // test's direct type import): edges 681 -> 679; files 248 and strict 184
+    // hold. Re-anchor deliberately; do not widen silently.
     const packageCounts = report.trees.slice(2).map((tree) => ({
       id: tree.tree.id,
       files: tree.scorecard.files.total,
@@ -271,7 +304,7 @@ describe("real registry", () => {
     }));
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 231, edges: 661, strict: 204 },
+      { id: "cli", files: 248, edges: 679, strict: 184 },
       { id: "create-flows", files: 136, edges: 406, strict: 258 },
       { id: "dashboard", files: 19, edges: 20, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
@@ -288,12 +321,12 @@ describe("real registry", () => {
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
     expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
     expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
-    expect(report.scorecard.files.total).toBe(927);
-    expect(report.scorecard.edges.total).toBe(2869);
+    expect(report.scorecard.files.total).toBe(944);
+    expect(report.scorecard.edges.total).toBe(2887);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(462);
+    expect(report.scorecard.strictViolations).toBe(442);
   }, 30_000);
 });

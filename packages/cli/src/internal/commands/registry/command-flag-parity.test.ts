@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { parseAgentsCommandArgs } from "../integrations/agents/agents-args.js";
+import { parseAgentsCommandArgs } from "../integrations/agents/dispatch/dispatch.js";
 import { mcpCommand } from "../integrations/mcp/command.js";
-import { parseProvidersCommandArgs } from "../integrations/providers/providers-args.js";
+import { parseProvidersCommandArgs } from "../integrations/providers/dispatch/dispatch.js";
 import { initCommand } from "../project-maintenance/init/init-command.js";
-import { parseAddCommandArgs } from "../workflow-library/add/add-args.js";
+import { parseAddCommandArgs } from "../workflow-library/add/dispatch/dispatch.js";
 import { removeCommand } from "../workflow-library/remove/remove-command.js";
 
 /**
  * Regression coverage for the shared command flag parser
- * (`internals/command-framework/flags.ts`): every command must keep parsing
+ * (`internal/command-contract/flags.ts`): every command must keep parsing
  * exactly the flags it parsed before the parser was shared.
  */
 describe("command flag parsing parity", () => {

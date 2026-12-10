@@ -10,7 +10,7 @@ import {
   findLatestPendingWait,
   readEventsForRun,
   resolveRunDirectory,
-} from "../../wait-run/wait-run.js";
+} from "../../observe/wait-run.js";
 
 interface OutputCommandArgs {
   readonly runNameOrRunDir: string;

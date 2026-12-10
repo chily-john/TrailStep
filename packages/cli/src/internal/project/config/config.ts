@@ -5,6 +5,12 @@ import { join } from "node:path";
 import { isRecord, parseTrailStepConfig, type TrailStepConfig } from "@trailstep/core";
 import { resolveProviderEvidenceRootsInScope } from "./provider-evidence-settings.js";
 
+// The project config door also owns the record-shaped helpers the command flows
+// share. `records.ts` defines them; this re-export keeps one import path for
+// config consumers. The module-private `isNodeError` below is a third, narrower
+// predicate used only for `readFile` failures; it is not these helpers.
+export { hasErrorCode, isNodeError, isRecord, toMutableRecord } from "./records.js";
+
 export class CliConfigError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
@@ -326,6 +332,7 @@ function extractDiagnostics(error: unknown): string[] {
     : [];
 }
 
+/** Narrow `readFile` predicate: a record with a `code`, used for ENOENT only. */
 function isNodeError(error: unknown): error is { readonly code: string } {
   return isRecord(error) && "code" in error;
 }

@@ -14,7 +14,7 @@ import {
   readWaitAnswerFile,
   resolveRunDirectory,
   waitEventBranchId,
-} from "../../wait-run/wait-run.js";
+} from "../../observe/wait-run.js";
 import { continueCommand } from "../continue/continue-command.js";
 
 export interface AnswerCommandArgs {

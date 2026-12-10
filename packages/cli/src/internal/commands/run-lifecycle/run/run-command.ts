@@ -10,13 +10,12 @@ import {
 import { resolveProjectRoot } from "../../../project/root/root.js";
 import { resolveRunsRoot } from "../../../project/runs-root/runs-root.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
-import { writeRunWorkflowRef } from "../../wait-run/wait-run.js";
+import { applyInputOverrides, loadJsonInput } from "../../input/input.js";
+import { createTerminalEventLogger } from "../../observe/terminal-event-logger.js";
+import { writeRunWorkflowRef } from "../../observe/wait-run.js";
 import { generateRunName } from "./generate-run-name.js";
-import { applyInputOverrides } from "./input-overrides.js";
-import { loadJsonInput } from "./load-run-input.js";
 import { parseRunInvocation } from "./parse-run-invocation.js";
 import type { RunCommandArgs } from "./run-command.types.js";
-import { createTerminalEventLogger } from "./terminal-event-logger.js";
 
 export const runCommand: CliCommand<RunCommandArgs> = {
   name: "run",

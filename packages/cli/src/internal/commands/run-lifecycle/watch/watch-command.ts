@@ -14,9 +14,9 @@ import {
 } from "@trailstep/core";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
-import { resolveRunDirectory } from "../../wait-run/wait-run.js";
-import { CliInputError } from "../run/load-run-input.js";
-import { createTerminalEventLogger } from "../run/terminal-event-logger.js";
+import { CliInputError } from "../../input/input.js";
+import { createTerminalEventLogger } from "../../observe/terminal-event-logger.js";
+import { resolveRunDirectory } from "../../observe/wait-run.js";
 
 interface WatchCommandArgs {
   readonly runNameOrRunDir: string;

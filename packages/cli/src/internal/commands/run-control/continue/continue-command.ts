@@ -19,15 +19,15 @@ import {
 } from "../../../project/config/config.js";
 import { resolveProjectRoot } from "../../../project/root/root.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
-import { CliInputError } from "../../run-lifecycle/run/load-run-input.js";
-import { createTerminalEventLogger } from "../../run-lifecycle/run/terminal-event-logger.js";
+import { CliInputError } from "../../input/input.js";
+import { createTerminalEventLogger } from "../../observe/terminal-event-logger.js";
 import {
   findLatestPendingWait,
   readEventsForRun,
   readRunWorkflowRef,
   readWaitAnswerFile,
   resolveRunDirectory,
-} from "../../wait-run/wait-run.js";
+} from "../../observe/wait-run.js";
 import { findActiveInteractiveSessions } from "./active-interactive-sessions.js";
 import type { ContinueCommandArgs } from "./continue-command.types.js";
 import { parseContinueInvocation } from "./parse-continue-invocation.js";

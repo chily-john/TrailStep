@@ -14,6 +14,7 @@ import {
   coverageExemptionProblem,
   sourceOutOfScopeProblem,
   treeExcludeProblem,
+  treeLayerProblems,
   treeManifest,
 } from "../trees.js";
 import type { ManifestProblem } from "./manifest-validation.js";
@@ -64,22 +65,23 @@ export function treeBodyProblems(
     ...body.unrankedGroups.map((group) => group.targetGroup),
   ]);
 
-  // Ranks: ordered, unique, contiguous, and each folder root resolves with the
-  // group's name as its final path segment.
+  // Ranks: non-negative integers, strictly ascending in declared order, and
+  // each folder root resolves with the group's name as its final path segment.
+  // The ladder is open-ended (no union), so a fifth or twentieth rank is data.
   let previousRank = -1;
   const seenRanks = new Set<number>();
   // A target group belongs to exactly one layer, so a repeat makes G2's order
   // ambiguous. This also catches a duplicate inside one rank's docGroups.
   const seenDocGroups = new Set<string>();
-  for (const [index, layer] of body.ranks.entries()) {
+  for (const layer of body.ranks) {
+    if (!Number.isInteger(layer.rank) || layer.rank < 0) {
+      add("rank-invalid", `rank ${layer.rank} must be a non-negative integer`);
+    }
     if (layer.rank <= previousRank) {
       add(
         "rank-order",
         `rank ${layer.rank} appears after rank ${previousRank}; ranks must be strictly ascending`,
       );
-    }
-    if (layer.rank !== index) {
-      add("rank-order", `rank ${layer.rank} is not the next contiguous rank (expected ${index})`);
     }
     previousRank = layer.rank;
     if (seenRanks.has(layer.rank)) {
@@ -310,6 +312,13 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
 
   if (manifest.trees.length === 0) {
     add("trees-empty", "the registry declares no trees; there is nothing to analyze");
+  }
+
+  // Layer configuration is project data. An empty ladder, a duplicate or
+  // malformed id, or a tree naming an undeclared layer is an operational
+  // error: the layer rule must never guess an order.
+  for (const problem of treeLayerProblems(manifest)) {
+    add(problem.code, problem.message);
   }
 
   // The registry is fail-closed: a tree without its folder or its toolchain is

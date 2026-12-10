@@ -13,8 +13,9 @@
  * engine and the rules consume, so no rule learns that a registry exists.
  *
  * Rollout note: `gate` is rollout metadata only. Core is the historical
- * blocking baseline (`block`); every other tree starts in `report` until its
- * rollout slice promotes it. Severity never moves through `gate` — that is the
+ * blocking baseline (`block`); factory-arch and mcp were promoted by their own
+ * slices, and the remaining package trees start in `report` until their rollout
+ * promotes them. Severity never moves through `gate` — that is the
  * `DemotionRecord` path.
  */
 
@@ -23,6 +24,16 @@ import type { ArchConventions, ArchManifest, RankLayer, UnrankedGroup } from "./
 
 /** How a tree participates in the blocking gates. Rollout-only; never severity. */
 export type TreeGate = "report" | "block";
+
+/**
+ * The project's package layers, ordered low → high. This is configuration, not
+ * vocabulary: a project may declare one layer or twenty, and the rule layer
+ * only ever reads the order (`index(layer)`), never a count or a known id.
+ *
+ * TrailStep's current ladder is data for this project; a future engine/library
+ * re-org can reshape it by editing this list and each tree's `layer`.
+ */
+export const TREE_LAYERS = ["runtime", "surfaces", "transport", "products", "tooling"] as const;
 
 /** A tree-relative exclusion: the glob plus why the source is deliberately outside. */
 export interface TreeExclude {
@@ -50,6 +61,12 @@ export interface TreePolicyProblem {
 export interface ArchTree {
   /** Stable id used by the scorecard, SARIF, and the generated skill. */
   readonly id: string;
+  /**
+   * This tree's package layer, one of the registry's `treeLayers` ids. The
+   * folder-rank ladder is a SEPARATE scale; layers order packages, ranks order
+   * folders inside one tree.
+   */
+  readonly layer: string;
   /** Repo-relative package root (`packages/core`, `factory/arch`). */
   readonly root: string;
   /** Repo-relative tsconfig; defaults to `<root>/tsconfig.json`. */
@@ -231,6 +248,7 @@ const CORE_CONTRACT_FAMILY_ROOTS = [] as const;
 /** The blocking baseline tree; its values are the historical manifests. */
 export const CORE_TREE = {
   id: "core",
+  layer: "runtime",
   root: "packages/core",
   tsconfig: "packages/core/tsconfig.json",
   // D4: `packages/core/test` is cross-cutting tests in a separate folder (T-2);
@@ -256,6 +274,7 @@ export const CORE_TREE = {
  */
 export const FACTORY_ARCH_TREE = {
   id: "factory-arch",
+  layer: "tooling",
   root: "factory/arch",
   tsconfig: "factory/arch/tsconfig.json",
   // The build tsconfig excludes `*.test.ts` so `dist` stays production-only;
@@ -279,11 +298,15 @@ export const FACTORY_ARCH_TREE = {
   conventions: CORE_CONVENTIONS,
 } as const satisfies ArchTree;
 
-/** One report-only package tree: its package id plus any tree-relative include. */
+/** One package tree: its package id, layer, gate and any tree-relative include. */
 interface ReportTreeSpec {
   readonly id: string;
+  /** One of the registry's `treeLayers` ids. */
+  readonly layer: string;
   /** Tree-root-relative globs; only a package with a `test/` folder needs one. */
   readonly include?: readonly string[];
+  /** Defaults to `report`; S4 promotes mcp to `block` after its fix. */
+  readonly gate?: TreeGate;
 }
 
 /**
@@ -296,17 +319,18 @@ interface ReportTreeSpec {
  * so it alone carries an `include`; core's tree already includes its own.
  */
 const REPORT_PACKAGE_TREES = [
-  { id: "authoring" },
-  { id: "cli" },
-  { id: "create-flows" },
-  { id: "dashboard" },
-  { id: "mcp", include: ["test/**/*.ts"] },
-  { id: "provider-claude" },
-  { id: "provider-codex" },
-  { id: "provider-gemini" },
-  { id: "provider-pi" },
-  { id: "sub-agents" },
-  { id: "trailtest" },
+  { id: "authoring", layer: "surfaces" },
+  { id: "cli", layer: "products" },
+  { id: "create-flows", layer: "products" },
+  { id: "dashboard", layer: "products" },
+  // S4 fixes the tools front door and promotes mcp to the blocking gate.
+  { id: "mcp", layer: "transport", include: ["test/**/*.ts"], gate: "block" },
+  { id: "provider-claude", layer: "surfaces" },
+  { id: "provider-codex", layer: "surfaces" },
+  { id: "provider-gemini", layer: "surfaces" },
+  { id: "provider-pi", layer: "surfaces" },
+  { id: "sub-agents", layer: "products" },
+  { id: "trailtest", layer: "surfaces" },
 ] as const satisfies readonly ReportTreeSpec[];
 
 /**
@@ -318,9 +342,10 @@ function reportTree(spec: ReportTreeSpec): ArchTree {
   const root = `packages/${spec.id}`;
   const tree: ArchTree = {
     id: spec.id,
+    layer: spec.layer,
     root,
     tsconfig: `${root}/tsconfig.json`,
-    gate: "report",
+    gate: spec.gate ?? "report",
     ranks: [],
     unrankedGroups: [
       {
@@ -350,6 +375,52 @@ export const TREES = [
 
 /** The historical blocking tree's id; named where a core-specific reading is intended. */
 export const CORE_TREE_ID = "core";
+
+/**
+ * Layer-configuration problems, or an empty list when the ladder is valid data.
+ *
+ * Shared by registry validation and the fail-closed coverage guard, so the CLI
+ * exits 2 on an empty ladder, a duplicate or non-kebab-case id, a tree without
+ * a layer, or a tree naming a layer the project does not declare. The rule
+ * layer never guesses a missing layer: this validation runs first.
+ */
+export function treeLayerProblems(registry: {
+  readonly treeLayers: readonly string[];
+  readonly trees: readonly Pick<ArchTree, "id" | "layer">[];
+}): readonly TreePolicyProblem[] {
+  const problems: TreePolicyProblem[] = [];
+  const add = (code: string, message: string): void => {
+    problems.push({ code, message });
+  };
+  const layerPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+  if (registry.treeLayers.length === 0) {
+    add("tree-layers-empty", "treeLayers must declare at least one layer id");
+  }
+  const seen = new Set<string>();
+  for (const layer of registry.treeLayers) {
+    if (!layerPattern.test(layer)) {
+      add("tree-layer-name-invalid", `tree layer id "${layer}" must be non-empty kebab-case`);
+    }
+    if (seen.has(layer)) {
+      add("tree-layer-duplicate", `tree layer id "${layer}" is declared more than once`);
+    }
+    seen.add(layer);
+  }
+
+  for (const tree of registry.trees) {
+    if (tree.layer.trim() === "") {
+      add("tree-layer-missing", `tree "${tree.id}" declares no layer`);
+    } else if (!seen.has(tree.layer)) {
+      add(
+        "tree-layer-unknown",
+        `tree "${tree.id}" names layer "${tree.layer}", which treeLayers does not declare (${registry.treeLayers.join(", ")})`,
+      );
+    }
+  }
+
+  return problems;
+}
 
 /** The tree's absolute tsconfig path (`<root>/tsconfig.json` by default). */
 export function treeTsconfigPath(repoRoot: string, tree: ArchTree): string {

@@ -1,5 +1,5 @@
 import type { ArchGraph } from "../../engine/engine.js";
-import type { ArchManifest, RuleId } from "../../manifest.js";
+import { type ArchManifest, REPO_LEVEL_RULE_IDS, type RuleId } from "../../manifest.js";
 import type { Diagnostic } from "../kernel/kernel.js";
 import { buildRuleIndex, diagnosticJson, type FolderClass } from "../kernel/kernel.js";
 import {
@@ -21,6 +21,12 @@ export interface RuleCount {
   readonly violations: number;
   readonly files: number;
 }
+
+/**
+ * A tree's rule table contains only per-tree rules. Repo-level rules (G9) are
+ * deliberately absent: a zero row would pretend the rule ran inside the tree.
+ */
+export type TreeRuleCounts = Readonly<Partial<Record<RuleId, RuleCount>>>;
 
 export interface WidthEntry {
   readonly folder: string;
@@ -71,6 +77,8 @@ export interface ScorecardMetrics {
 /** The tree identity the scorecard records, without the policy body. */
 export interface TreeScorecardInfo {
   readonly id: string;
+  /** One of the registry's `treeLayers` ids; a separate scale from folder ranks. */
+  readonly layer: string;
   readonly gate: "report" | "block";
   readonly root: string;
 }
@@ -84,7 +92,7 @@ export interface TreeScorecard extends TreeScorecardInfo {
     readonly test: number;
   };
   readonly resolutionErrors: number;
-  readonly rules: Readonly<Record<RuleId, RuleCount>>;
+  readonly rules: TreeRuleCounts;
   readonly metrics: ScorecardMetrics;
   /** The strict findings this tree contributes to the verdict. */
   readonly strictViolations: number;
@@ -116,9 +124,13 @@ export interface Scorecard {
 function ruleCounts(
   manifest: ArchManifest,
   diagnostics: readonly Diagnostic[],
+  options: { readonly includeRepoLevel: boolean } = { includeRepoLevel: true },
 ): Record<RuleId, RuleCount> {
   const counts = {} as Record<RuleId, RuleCount>;
   for (const ruleId of manifest.ruleOrder) {
+    if (!options.includeRepoLevel && (REPO_LEVEL_RULE_IDS as readonly string[]).includes(ruleId)) {
+      continue;
+    }
     const matching = diagnostics.filter((diagnostic) => diagnostic.rule === ruleId);
     counts[ruleId] = {
       severity: manifest.rules[ruleId].severity,
@@ -206,6 +218,7 @@ export function buildTreeScorecard(
 
   return {
     id: tree.id,
+    layer: tree.layer,
     gate: tree.gate,
     root: tree.root,
     files: { total: graph.files.length, production, tests },
@@ -219,7 +232,7 @@ export function buildTreeScorecard(
       test: graph.stats.edges - productionEdges.length,
     },
     resolutionErrors: graph.stats.resolutionErrors,
-    rules: ruleCounts(manifest, diagnostics),
+    rules: ruleCounts(manifest, diagnostics, { includeRepoLevel: false }),
     metrics: {
       scc: { ...scc, owners },
       nca: { candidates: ncaCandidateCount(graph, manifest), violations: g4Violations },
@@ -310,14 +323,28 @@ function aggregateMetrics(trees: readonly TreeScorecard[]): ScorecardMetrics {
  * graph, so SCC counts, edge counts and violation counts simply add; widths
  * merge by taking the widest folder and the union of over-gate folders.
  * `trees` keeps registry order, so the JSON is byte-stable.
+ *
+ * `repoLevelDiagnostics` are the strict findings of rules that run once over
+ * the whole package graph (G9). They are added to the aggregate rule counts and
+ * verdict total, never to a tree: a per-tree entry for a repo-level rule would
+ * pretend the rule ran there.
  */
-export function buildScorecard(manifest: ArchManifest, trees: readonly TreeScorecard[]): Scorecard {
+export function buildScorecard(
+  manifest: ArchManifest,
+  trees: readonly TreeScorecard[],
+  repoLevelDiagnostics: readonly Diagnostic[] = [],
+): Scorecard {
+  const repoRules = ruleCounts(manifest, repoLevelDiagnostics);
   const rules = {} as Record<RuleId, RuleCount>;
   for (const ruleId of manifest.ruleOrder) {
     rules[ruleId] = {
       severity: manifest.rules[ruleId].severity,
-      violations: trees.reduce((total, tree) => total + tree.rules[ruleId].violations, 0),
-      files: trees.reduce((total, tree) => total + tree.rules[ruleId].files, 0),
+      violations:
+        trees.reduce((total, tree) => total + (tree.rules[ruleId]?.violations ?? 0), 0) +
+        repoRules[ruleId].violations,
+      files:
+        trees.reduce((total, tree) => total + (tree.rules[ruleId]?.files ?? 0), 0) +
+        repoRules[ruleId].files,
     };
   }
 
@@ -340,7 +367,9 @@ export function buildScorecard(manifest: ArchManifest, trees: readonly TreeScore
     },
     resolutionErrors: trees.reduce((total, tree) => total + tree.resolutionErrors, 0),
     rules,
-    strictViolations: trees.reduce((total, tree) => total + tree.strictViolations, 0),
+    strictViolations:
+      trees.reduce((total, tree) => total + tree.strictViolations, 0) +
+      repoLevelDiagnostics.filter((diagnostic) => diagnostic.set === "hard").length,
     metrics: aggregateMetrics(trees),
   };
 }

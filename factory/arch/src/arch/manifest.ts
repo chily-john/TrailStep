@@ -30,6 +30,7 @@ import {
   CORE_TREE,
   type CoverageExemption,
   type SourceOutOfScope,
+  TREE_LAYERS,
   TREES,
 } from "./trees.js";
 
@@ -49,6 +50,7 @@ export type RuleId =
   | "G5"
   | "G6"
   | "G8"
+  | "G9"
   | "S-3"
   | "S-5"
   | "S-6"
@@ -62,8 +64,21 @@ export type RuleId =
   | "T-1"
   | "T-2";
 
-/** The four numbered ranks in amended §8.1. A typo is a compile error. */
-export type RankLevel = 0 | 1 | 2 | 3;
+/**
+ * One folder-rank number. Deliberately NOT a closed union: a project's folder
+ * ladder grows by declaring another rank. Validation (not the type) enforces a
+ * non-negative integer, strictly ascending in the declared order. Tree layers
+ * are a separate named scale and never share this type.
+ */
+export type RankLevel = number;
+
+/**
+ * Strict rules that run ONCE over the whole package boundary (G9), never as a
+ * per-tree `RuleFunction`. The classification lives beside `RuleId` so the
+ * package rule, the pipeline, and the generated artifacts agree by type.
+ */
+export type RepoLevelRuleId = "G9";
+export const REPO_LEVEL_RULE_IDS = ["G9"] as const satisfies readonly RepoLevelRuleId[];
 
 /**
  * The group-name vocabulary. It is a validated string rather than a closed
@@ -117,7 +132,11 @@ export interface ForbiddenPeerPair {
 }
 
 export interface RankLayer {
-  /** The §8.1 rank band (0–3). G2's layer index comes from `docGroups`, not this. */
+  /**
+   * The folder ladder's rank (non-negative, ascending). G2's layer index comes
+   * from the flattened `docGroups`, not from this number, so the two scales stay
+   * independent.
+   */
   readonly rank: RankLevel;
   /**
    * The §8.1 groups occupying this rank (the W6 target names), in layer order.
@@ -273,6 +292,12 @@ export interface ArchManifest {
  * core-scoped surface (`--explain`) and the engine's golden tests.
  */
 export interface ArchRegistry extends ArchManifest {
+  /**
+   * The project's package layers, ordered low → high. This is configuration:
+   * the rule layer reads the order and never a count or a known id. Folder
+   * ranks are a separate scale.
+   */
+  readonly treeLayers: readonly string[];
   readonly trees: readonly ArchTree[];
   /** Workspace packages deliberately outside every tree, each with a reason. */
   readonly coverageExemptions: readonly CoverageExemption[];
@@ -289,14 +314,19 @@ export interface ArchRegistry extends ArchManifest {
  * `treeManifest(manifest, tree)` is the per-tree object the rules
  * receive; it is the only path by which a rule sees tree data.
  *
- * Severity sets (rev 4 decision 1): strict = G1, G2, G4, G5, G8, S-5, S-6,
- * S-9, V-4, V-6, N-1, M-6, T-1, T-2; report = G3, G6; review = M-2, M-7, S-3.
- * G7 is absent (knip owns it).
+ * Severity sets (rev 4 decision 1, S4 adds G9): strict = G1, G2, G4, G5, G8,
+ * G9 (repo-level, once per invocation), S-5, S-6, S-9, V-4, V-6, N-1, M-6,
+ * T-1, T-2; report = G3, G6; review = M-2, M-7, S-3. G7 is absent (knip owns
+ * it).
  */
 export const manifest = deepFreeze({
-  // S3: every workspace package is a tree; core and factory-arch block, the
-  // eleven package trees report. The list lives in `trees.ts` so the registry
-  // and the generated skill cannot disagree about it.
+  // D8: package layers are project data (low → high). Each tree names one by
+  // id; no rule may hardcode a count, an id, or a package name.
+  treeLayers: TREE_LAYERS,
+
+  // S3: every workspace package is a tree. S4 promotes mcp to the blocking
+  // gate; every other package tree stays report-only. The list lives in
+  // `trees.ts` so the registry and the generated skill cannot disagree.
   trees: TREES,
 
   // The core tree's body, exposed at the top level for the S0 pre-tree CLI
@@ -318,6 +348,7 @@ export const manifest = deepFreeze({
     "G5",
     "G6",
     "G8",
+    "G9",
     "S-3",
     "S-5",
     "S-6",
@@ -372,6 +403,13 @@ export const manifest = deepFreeze({
       severity: "strict",
       anchor: "G8 | Reach-ins",
       fix: "Import the owner's front door (`<owner>.ts`, or `<owner>.types.ts` for a declared type-only family), not a private sibling.",
+    },
+    G9: {
+      severity: "strict",
+      anchor: "G9 | Package dependencies point down the layer order",
+      fix: "Make every package dependency point to a strictly lower tree layer, import only the package root, and declare every workspace package the source imports.",
+      notes:
+        "Repo-level: evaluated once per invocation over every tree package's package.json and source specifiers, never per tree. Production dependencies/peerDependencies and production source imports form layering edges; dev-only edges never constrain layering. Deep package subpaths are always violations. Undeclared is a production value import without a dependencies/peerDependencies declaration; test files may use devDependencies.",
     },
     "S-3": {
       severity: "review",

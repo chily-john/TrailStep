@@ -7,20 +7,24 @@
  */
 
 export { buildRuleGraph } from "./build-rule-graph.js";
-export type { ArchCheckResult, StrictRuleId } from "./run-rules.js";
+export type { ArchCheckResult, RepoLevelRuleId, StrictRuleId } from "./run-rules.js";
 export {
   BIOME_OWNED_RULE_IDS,
   diskRuleContext,
+  isRepoLevelRuleId,
   isStrictRuleId,
   METRIC_RULE_IDS,
+  REPO_LEVEL_RULE_IDS,
   REVIEW_RULE_IDS,
   runArchCheck,
   runRules,
   STRICT_RULE_IMPLEMENTATIONS,
 } from "./run-rules.js";
 export type {
+  RuleCount,
   Scorecard,
   ScorecardMetrics,
+  TreeRuleCounts,
   TreeScorecard,
   TreeScorecardInfo,
 } from "./scorecard.js";

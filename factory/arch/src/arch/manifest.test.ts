@@ -1,6 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { findRepoRoot } from "../repo/repo.js";
-import { manifest, type RankGroup, type RuleId } from "./manifest.js";
+import { manifest, type RankGroup, type RankLevel, type RuleId } from "./manifest.js";
+import { treeBodyProblems } from "./validation/manifest-tree-validation.js";
 import { assertManifestValid, manifestProblems } from "./validation/validation.js";
 
 const REPO_ROOT = findRepoRoot();
@@ -12,6 +16,7 @@ const STRICT_RULES = [
   "G4",
   "G5",
   "G8",
+  "G9",
   "S-5",
   "S-6",
   "S-9",
@@ -59,6 +64,37 @@ describe("the architecture manifest", () => {
     expect(manifest.unrankedGroups).toHaveLength(1);
     expect(manifest.unrankedGroups[0].targetGroup).toBe("deprecations");
     expect(manifest.unrankedGroups[0].allowedImportRanks).toEqual([0]);
+  });
+
+  it("keeps RankLevel open: a fifth folder rank is a number, not a union error", () => {
+    // Compile-time proof: the closed `0 | 1 | 2 | 3` union is gone.
+    const fifth: RankLevel = 4;
+    expect(fifth).toBe(4);
+
+    // Runtime proof: a project ladder with five ranks validates; the fixture
+    // supplies a real folder root for each rank.
+    const root = mkdtempSync(join(tmpdir(), "trailstep-five-ranks-"));
+    try {
+      const ranks = Array.from({ length: 5 }, (_, rank) => {
+        const name = `layer-${rank}`;
+        mkdirSync(join(root, "src", name), { recursive: true });
+        return {
+          rank,
+          docGroups: [name],
+          forbiddenPeers: [],
+          groups: [{ name, root: `src/${name}`, targetGroup: name }],
+        };
+      });
+      expect(
+        treeBodyProblems(
+          { ranks, unrankedGroups: [], typeOnlyFamilies: [], contractFamilyRoots: [] },
+          root,
+          "",
+        ),
+      ).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("records the §8.1 same-rank exclusions as manifest data", () => {

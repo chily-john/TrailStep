@@ -35,12 +35,13 @@ import {
   loadPerWorkflowTools,
   type PerWorkflowToolDefinition,
   resolvePerWorkflowToolsEnabled,
-} from "./tools/per_workflow.js";
-import { runWorkflowTool } from "./tools/run_workflow.js";
-import { trstAnswer } from "./tools/trst_answer.js";
-import { trstList } from "./tools/trst_list.js";
-import { trstResume } from "./tools/trst_resume.js";
-import { type TrstWatchProgressEvent, trst_watch } from "./tools/trst_watch.js";
+  runWorkflowTool,
+  type TrstWatchProgressEvent,
+  trst_watch,
+  trstAnswer,
+  trstList,
+  trstResume,
+} from "./tools/tools.js";
 
 export interface McpToolDefinition {
   readonly name: string;

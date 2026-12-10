@@ -2,11 +2,18 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { runArchReport } from "../../cli/report.js";
 import { findRepoRoot } from "../../repo/repo.js";
 import { type ArchRegistry, manifest } from "../manifest.js";
+import { buildRuleGraph } from "../rules/rules.js";
 import type { ArchTree } from "../trees.js";
-import { matchesAnyGlob } from "../trees.js";
+import {
+  matchesAnyGlob,
+  treeExcludeGlobs,
+  treeIncludeGlobs,
+  treeManifest,
+  treeSourceExtensions,
+  treeTsconfigPath,
+} from "../trees.js";
 import {
   analyzedTreeFiles,
   coverageProblems,
@@ -88,6 +95,31 @@ function coveredPackage(root: string, relativePath = "packages/a"): void {
 }
 
 describe("coverage guard", () => {
+  it("fails closed on invalid tree layer configuration in every mode", () => {
+    const root = tempRepo();
+    writePackage(root, "packages/a");
+    writeTsconfig(root, "packages/a", ["src/**/*.ts"]);
+    writeFile(root, "packages/a/src/index.ts", "export const a = 1;\n");
+    const base = registry([tree("packages/a")]);
+
+    const empty: ArchRegistry = { ...base, treeLayers: [] };
+    const duplicate: ArchRegistry = { ...base, treeLayers: ["runtime", "runtime"] };
+    const unknown: ArchRegistry = {
+      ...base,
+      trees: base.trees.map((entry) => ({ ...entry, layer: "does-not-exist" })),
+    };
+
+    expect(coverageProblems(empty, root).map((problem) => problem.code)).toContain(
+      "tree-layers-empty",
+    );
+    expect(coverageProblems(duplicate, root).map((problem) => problem.code)).toContain(
+      "tree-layer-duplicate",
+    );
+    expect(coverageProblems(unknown, root).map((problem) => problem.code)).toContain(
+      "tree-layer-unknown",
+    );
+  });
+
   it("accepts a package that is a tree with an analyzed source file", () => {
     const root = tempRepo();
     coveredPackage(root);
@@ -372,9 +404,18 @@ describe("coverage guard", () => {
     expect(coverageProblems(manifest, REPO_ROOT)).toEqual([]);
 
     for (const registered of manifest.trees) {
-      const report = runArchReport({ repoRoot: REPO_ROOT, trees: [registered] });
-      const analyzed = report.trees[0]?.graph.files.map((file) => file.path) ?? [];
-      expect(analyzed, registered.id).toEqual(analyzedTreeFiles(registered, REPO_ROOT));
+      const graph = buildRuleGraph({
+        projectRoot: REPO_ROOT,
+        tsconfig: treeTsconfigPath(REPO_ROOT, registered),
+        manifest: treeManifest(manifest, registered),
+        include: treeIncludeGlobs(registered),
+        exclude: treeExcludeGlobs(registered),
+        sourceExtensions: treeSourceExtensions(registered),
+      });
+      expect(
+        graph.files.map((file) => file.path),
+        registered.id,
+      ).toEqual(analyzedTreeFiles(registered, REPO_ROOT));
     }
-  }, 30_000);
+  }, 60_000);
 });

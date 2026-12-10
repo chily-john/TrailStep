@@ -87,7 +87,11 @@ function sarifResult(
   };
 }
 
-/** One tree's findings in a shared SARIF log. */
+/**
+ * One group's findings in a shared SARIF log. `treeId` is a tree id for
+ * per-tree findings, or the literal `"packages"` for the repo-level G9 rule;
+ * the namespace is explicit because G9 is never attributed to a tree.
+ */
 export interface SarifGroup {
   readonly treeId?: string;
   readonly findings: readonly CheckFinding[];

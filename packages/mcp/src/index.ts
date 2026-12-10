@@ -12,31 +12,20 @@ import { serveStdio, tools } from "./server.js";
 
 export type { CreateServerOptions, McpToolDefinition } from "./server.js";
 export { createServer, serveStdio } from "./server.js";
-export {
-  loadPerWorkflowTools,
-  type PerWorkflowToolDefinition,
-  resolvePerWorkflowToolsEnabled,
-} from "./tools/per_workflow.js";
 // Answer / resume adapters over the real CLI wait-answer and continue seams
 // (see ./tools/). Answers are persisted into the run's real wait answer files;
 // there is no run_context.json side-channel.
 export {
+  loadPerWorkflowTools,
+  type PerWorkflowToolDefinition,
+  resolvePerWorkflowToolsEnabled,
   type TrstAnswerOptions,
   type TrstAnswerResult,
-  trstAnswer as trst_answer,
-} from "./tools/trst_answer.js";
-export {
   type TrstListOptions,
   type TrstListResult,
   type TrstListWorkflowEntry,
-  trstList as trst_list,
-} from "./tools/trst_list.js";
-export {
   type TrstResumeOptions,
   type TrstResumeResult,
-  trstResume as trst_resume,
-} from "./tools/trst_resume.js";
-export {
   type TrstWatchCrash,
   type TrstWatchCrashCode,
   type TrstWatchFailure,
@@ -50,7 +39,10 @@ export {
   type TrstWatchWait,
   type TrstWatchWaitFor,
   trst_watch,
-} from "./tools/trst_watch.js";
+  trstAnswer as trst_answer,
+  trstList as trst_list,
+  trstResume as trst_resume,
+} from "./tools/tools.js";
 export { tools };
 
 interface EntryArgs {

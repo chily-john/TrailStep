@@ -44,7 +44,7 @@ function fixtureReport(
   const fixture = buildFixtureGraph({ files }, FIXTURE_MANIFEST);
   cleanup.push(fixture.cleanup);
   const diagnostics = runRules(fixture.graph, FIXTURE_MANIFEST);
-  const info = { id, gate: "report" as const, root: "." };
+  const info = { id, layer: "fixture", gate: "report" as const, root: "." };
   return {
     tree: { ...CORE_TREE, ...info },
     graph: fixture.graph,
@@ -57,6 +57,7 @@ function reportFor(files: Readonly<Record<string, string>>): ArchReport {
   const tree = fixtureReport(files, "clean");
   return {
     trees: [tree],
+    packages: { diagnostics: [] },
     scorecard: buildScorecard(FIXTURE_MANIFEST, [tree.scorecard]),
   };
 }
@@ -69,7 +70,7 @@ describe("report mode", () => {
     expect(text).toContain("Architecture scorecard — 1 tree");
     expect(text).toContain("Mode: report (never blocks; exit 0)");
     expect(text).toContain("Aggregate");
-    expect(text).toContain("Tree clean (gate: report) — .");
+    expect(text).toContain("Tree clean (layer: fixture, gate: report) — .");
     expect(text).toContain("Files: 6 (6 production, 0 test)");
     expect(text).toContain("Resolution errors: 0");
     expect(text).toContain("  G8   strict    0 violations /   0 files");
@@ -82,12 +83,13 @@ describe("report mode", () => {
     const reachIn = fixtureReport(REACH_IN_TREE, "reach-in");
     const report: ArchReport = {
       trees: [clean, reachIn],
+      packages: { diagnostics: [] },
       scorecard: buildScorecard(FIXTURE_MANIFEST, [clean.scorecard, reachIn.scorecard]),
     };
 
     const text = renderReport(report, "scorecard.json");
     expect(text).toContain("Architecture scorecard — 2 trees");
-    expect(text).toContain("Tree reach-in (gate: report) — .");
+    expect(text).toContain("Tree reach-in (layer: fixture, gate: report) — .");
     expect(report.scorecard.files.total).toBe(12);
     expect(report.scorecard.edges.total).toBe(
       clean.scorecard.edges.total + reachIn.scorecard.edges.total,
@@ -158,10 +160,39 @@ describe("real registry", () => {
       "sub-agents",
       "trailtest",
     ]);
+    expect(report.trees.map((tree) => tree.tree.layer)).toEqual([
+      "runtime",
+      "tooling",
+      "surfaces",
+      "products",
+      "products",
+      "products",
+      "transport",
+      "surfaces",
+      "surfaces",
+      "surfaces",
+      "surfaces",
+      "products",
+      "surfaces",
+    ]);
+    expect(report.scorecard.trees.map((tree) => tree.layer)).toEqual(
+      report.trees.map((tree) => tree.tree.layer),
+    );
     expect(report.trees.map((tree) => tree.tree.gate)).toEqual([
       "block",
       "block",
-      ...Array.from({ length: 11 }, () => "report" as const),
+      "report",
+      "report",
+      "report",
+      "report",
+      // S4 promotes mcp after its front-door fix.
+      "block",
+      "report",
+      "report",
+      "report",
+      "report",
+      "report",
+      "report",
     ]);
 
     const core = report.trees[0]?.scorecard;
@@ -184,8 +215,12 @@ describe("real registry", () => {
     // S2 gives the checker's own tree the same structural guarantees as core:
     // it is now a blocking tree and its strict set must stay at zero. Re-anchor
     // deliberately when a later slice changes the tree; do not widen silently.
-    expect(factory.files).toEqual({ total: 90, production: 60, tests: 30 });
-    expect(factory.edges.total).toBe(237);
+    // S4 adds the repo-level G9 model under `arch/rules/rule-structure/package`
+    // (five production files plus its unit test), the CLI verdict helper, and
+    // one engine door export, so the checker's own tree grows by seven files
+    // while staying strict-clean.
+    expect(factory.files).toEqual({ total: 97, production: 66, tests: 31 });
+    expect(factory.edges.total).toBe(263);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -203,7 +238,7 @@ describe("real registry", () => {
       { id: "cli", files: 229, edges: 655, strict: 309 },
       { id: "create-flows", files: 136, edges: 406, strict: 258 },
       { id: "dashboard", files: 17, edges: 15, strict: 4 },
-      { id: "mcp", files: 18, edges: 30, strict: 13 },
+      { id: "mcp", files: 19, edges: 27, strict: 0 },
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
       { id: "provider-codex", files: 2, edges: 1, strict: 0 },
       { id: "provider-gemini", files: 2, edges: 1, strict: 0 },
@@ -217,8 +252,12 @@ describe("real registry", () => {
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
     expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
     expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
-    expect(report.scorecard.files.total).toBe(911);
-    expect(report.scorecard.edges.total).toBe(2828);
-    expect(report.scorecard.strictViolations).toBe(594);
+    expect(report.scorecard.files.total).toBe(919);
+    expect(report.scorecard.edges.total).toBe(2851);
+    // Repo-level G9 is clean on the committed tree; the aggregate strict total
+    // is the tree sum (594 - mcp's 13) plus G9's zero.
+    expect(report.scorecard.rules.G9.violations).toBe(0);
+    expect(report.packages.diagnostics).toEqual([]);
+    expect(report.scorecard.strictViolations).toBe(581);
   }, 30_000);
 });

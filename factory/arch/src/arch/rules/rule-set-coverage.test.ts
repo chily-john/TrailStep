@@ -3,17 +3,22 @@ import { buildFixtureGraph } from "../engine/engine.js";
 import { manifest } from "../manifest.js";
 import {
   BIOME_OWNED_RULE_IDS,
+  isRepoLevelRuleId,
   isStrictRuleId,
   METRIC_RULE_IDS,
+  REPO_LEVEL_RULE_IDS,
   REVIEW_RULE_IDS,
   STRICT_RULE_IMPLEMENTATIONS,
 } from "./pipeline/pipeline.js";
 import { g3CrossGroupMetric } from "./rule-graph/rule-graph.js";
+import { evaluatePackageRule, PACKAGE_RULE_FIXTURES } from "./rules.js";
 import { FIXTURE_MANIFEST, RULE_FIXTURES, runRuleOnFixture } from "./shared/shared.js";
 
 /**
  * The coverage map is explicit: every manifest rule must be one of
- *   - strict: an implementation and a pass/fail fixture pair;
+ *   - strict: a per-tree implementation and a pass/fail graph fixture pair;
+ *   - repo-level strict: G9, one implementation over the package boundary and
+ *     its own pass/fail package fixture;
  *   - metric: a graph metric with its own metric test (G3);
  *   - Biome-owned: a manifest pointer, never a duplicate (G6);
  *   - review: documented as unimplemented (M-2, M-7, S-3).
@@ -26,13 +31,14 @@ describe("rule coverage map", () => {
       ...METRIC_RULE_IDS,
       ...BIOME_OWNED_RULE_IDS,
       ...REVIEW_RULE_IDS,
+      ...REPO_LEVEL_RULE_IDS,
     ]);
     expect([...classified].sort()).toEqual([...manifest.ruleOrder].sort());
   });
 
   it("gives every strict rule an implementation and both fixtures", () => {
     for (const ruleId of manifest.ruleOrder) {
-      if (manifest.rules[ruleId].severity !== "strict") {
+      if (manifest.rules[ruleId].severity !== "strict" || isRepoLevelRuleId(ruleId)) {
         continue;
       }
       expect(isStrictRuleId(ruleId), `${ruleId} implementation`).toBe(true);
@@ -46,6 +52,31 @@ describe("rule coverage map", () => {
         0,
       );
     }
+  });
+
+  it("runs G9 once over a package fixture, never as a per-tree implementation", () => {
+    expect(manifest.rules.G9.severity).toBe("strict");
+    expect(isRepoLevelRuleId("G9")).toBe(true);
+    expect(isStrictRuleId("G9")).toBe(false);
+    expect(REPO_LEVEL_RULE_IDS).toContain("G9");
+
+    const fixture = PACKAGE_RULE_FIXTURES.G9;
+    expect(evaluatePackageRule(manifest, fixture.pass)).toEqual([]);
+    const diagnostics = evaluatePackageRule(manifest, fixture.fail);
+    expect(diagnostics.length).toBeGreaterThan(0);
+    for (const diagnostic of diagnostics) {
+      expect(diagnostic.rule).toBe("G9");
+      expect(diagnostic.severity).toBe("strict");
+      expect(diagnostic.set).toBe("hard");
+      expect(diagnostic.fix).toBe(manifest.rules.G9.fix);
+      expect(diagnostic.docAnchor).toBe(manifest.rules.G9.anchor);
+    }
+    expect(diagnostics.map((diagnostic) => diagnostic.message.split(":")[0])).toEqual([
+      "package-layer-upward",
+      "package-layer-upward",
+      "package-deep-specifier",
+      "package-undeclared-dependency",
+    ]);
   });
 
   it("keeps G3 as a metric: no implementation, no violation list", () => {

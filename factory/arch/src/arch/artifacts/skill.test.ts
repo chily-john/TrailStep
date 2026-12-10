@@ -99,8 +99,9 @@ describe("generated architecture skill", () => {
       "there is no `--skip <rule>`",
       manifest.docUri,
       "## Trees",
-      "- `core` — `packages/core`, gate: block.",
-      "- `factory-arch` — `factory/arch`, gate: block.",
+      "Layers, low → high (project order): `runtime`, `surfaces`, `transport`, `products`, `tooling`.",
+      "- `core` — `packages/core`, layer: `runtime`, gate: block.",
+      "- `factory-arch` — `factory/arch`, layer: `tooling`, gate: block.",
       "`--report` and `--check` analyze every tree; `--changed` analyzes only the trees its touched",
       "files belong to. A tree's `gate` decides the verdict: `block` strict findings fail the",
     ]) {

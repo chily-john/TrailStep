@@ -9,6 +9,8 @@
  */
 
 export { buildGraph } from "./build-graph.js";
+export type { CollectedSpecifier } from "./collect-specifiers.js";
+export { collectSpecifiers } from "./collect-specifiers.js";
 export type {
   ArchGraph,
   BuildGraphOptions,

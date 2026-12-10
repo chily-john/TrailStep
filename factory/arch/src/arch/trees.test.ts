@@ -4,8 +4,10 @@ import { manifest, type RankGroup } from "./manifest.js";
 import {
   CORE_TREE,
   FACTORY_ARCH_TREE,
+  TREE_LAYERS,
   treeExcludeGlobs,
   treeIncludeGlobs,
+  treeLayerProblems,
   treeManifest,
   treeSourceExtensions,
   treeTsconfigPath,
@@ -41,6 +43,8 @@ describe("tree registry", () => {
     expect(Object.hasOwn(policy, "sourceOutOfScope")).toBe(false);
     expect(Object.hasOwn(policy, "gate")).toBe(false);
     expect(Object.hasOwn(policy, "include")).toBe(false);
+    // Tree layers are repo configuration: a per-tree rule must not read them.
+    expect(Object.hasOwn(policy, "treeLayers")).toBe(false);
   });
 
   it("keeps the core tree's merged manifest equal to the historical top-level values", () => {
@@ -93,6 +97,42 @@ describe("tree registry", () => {
     };
     const codes = manifestProblems(broken, REPO_ROOT).map((problem) => problem.code);
     expect(codes).toContain("group-name-invalid");
+  });
+
+  it("declares the project layer ladder as data and names one layer per tree", () => {
+    expect(TREE_LAYERS).toEqual(["runtime", "surfaces", "transport", "products", "tooling"]);
+    expect(manifest.treeLayers).toBe(TREE_LAYERS);
+    for (const tree of manifest.trees) {
+      expect(manifest.treeLayers, tree.id).toContain(tree.layer);
+    }
+    expect(treeLayerProblems(manifest)).toEqual([]);
+    // The config drives the relation, not a hardcoded index: the same trees
+    // reordered are still valid data.
+    expect(treeLayerProblems({ ...manifest, treeLayers: [...TREE_LAYERS].reverse() })).toEqual([]);
+  });
+
+  it("fails closed on an empty, duplicate, malformed or unknown layer", () => {
+    expect(
+      treeLayerProblems({ ...manifest, treeLayers: [] }).map((problem) => problem.code),
+    ).toEqual(expect.arrayContaining(["tree-layers-empty", "tree-layer-unknown"]));
+    expect(
+      treeLayerProblems({ ...manifest, treeLayers: [...TREE_LAYERS, "runtime"] }).map(
+        (problem) => problem.code,
+      ),
+    ).toContain("tree-layer-duplicate");
+    expect(
+      treeLayerProblems({ ...manifest, treeLayers: [...TREE_LAYERS, "Not_Kebab"] }).map(
+        (problem) => problem.code,
+      ),
+    ).toContain("tree-layer-name-invalid");
+    expect(
+      treeLayerProblems({
+        ...manifest,
+        trees: manifest.trees.map((tree) =>
+          tree.id === "core" ? { ...tree, layer: "does-not-exist" } : tree,
+        ),
+      }).map((problem) => problem.code),
+    ).toContain("tree-layer-unknown");
   });
 
   it("rejects an empty tree registry", () => {

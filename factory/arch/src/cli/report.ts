@@ -11,6 +11,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  type ArchRegistry,
   type ArchTree,
   manifest,
   treeExcludeGlobs,
@@ -25,6 +26,10 @@ import {
   buildScorecard,
   buildTreeScorecard,
   type Diagnostic,
+  type PackageRuleResult,
+  REPO_LEVEL_RULE_IDS,
+  type RuleCount,
+  runPackageRule,
   runRules,
   type Scorecard,
   scorecardJson,
@@ -36,8 +41,14 @@ export const DEFAULT_SCORECARD_PATH = ".trailstep/arch/architecture-scorecard.js
 
 export interface ArchReportPaths {
   readonly repoRoot: string;
-  /** The trees to analyze. Report mode passes the registry; check/changed pass core. */
+  /** The trees to analyze. Report/check pass the registry; changed passes touched trees. */
   readonly trees: readonly ArchTree[];
+  /**
+   * The full registry for the repo-level package rule. Changed mode analyzes
+   * only touched trees but still evaluates G9 once over the whole workspace.
+   * Defaults to the committed registry.
+   */
+  readonly registry?: ArchRegistry;
 }
 
 /** One analyzed tree: its identity, graph, findings and measurement. */
@@ -50,6 +61,8 @@ export interface TreeReport {
 
 export interface ArchReport {
   readonly trees: readonly TreeReport[];
+  /** G9's repo-level findings; never attributed to one tree. */
+  readonly packages: PackageRuleResult;
   readonly scorecard: Scorecard;
 }
 
@@ -60,6 +73,12 @@ export interface ArchReport {
  * aggregate is a pure sum of measurements.
  */
 export function runArchReport(paths: ArchReportPaths): ArchReport {
+  const registry = paths.registry ?? manifest;
+  // G9 runs once per invocation over the whole workspace, not per tree: a
+  // per-tree run would both duplicate findings and hide cross-tree edges.
+  const packages: PackageRuleResult = {
+    diagnostics: runPackageRule(registry, paths.repoRoot, registry),
+  };
   const trees = paths.trees.map((tree): TreeReport => {
     const treePolicy = treeManifest(manifest, tree);
     const graph = buildRuleGraph({
@@ -81,9 +100,11 @@ export function runArchReport(paths: ArchReportPaths): ArchReport {
 
   return {
     trees,
+    packages,
     scorecard: buildScorecard(
       manifest,
       trees.map((tree) => tree.scorecard),
+      packages.diagnostics,
     ),
   };
 }
@@ -97,8 +118,14 @@ function countLabel(count: number, width: number, singular: string, plural: stri
   return `${String(count).padStart(width)} ${count === 1 ? singular : plural}`;
 }
 
-function ruleLine(rules: Scorecard["rules"], ruleId: (typeof manifest.ruleOrder)[number]): string {
+function ruleLine(
+  rules: Readonly<Partial<Record<(typeof manifest.ruleOrder)[number], RuleCount>>>,
+  ruleId: (typeof manifest.ruleOrder)[number],
+): string {
   const count = rules[ruleId];
+  if (count === undefined) {
+    return `  ${ruleId.padEnd(4)} (not evaluated per tree)`;
+  }
   return `  ${ruleId.padEnd(4)} ${count.severity.padEnd(6)} ${countLabel(count.violations, 4, "violation", "violations")} / ${countLabel(count.files, 3, "file", "files")}`;
 }
 
@@ -147,15 +174,24 @@ export function renderReport(
     "  Rules:",
     ...manifest.ruleOrder.map((ruleId) => `  ${ruleLine(scorecard.rules, ruleId)}`),
     `  Total strict violations: ${scorecard.strictViolations}`,
+    "",
+    "Packages (repo-level, not tree-scoped)",
+    ...manifest.ruleOrder
+      .filter((ruleId) => (REPO_LEVEL_RULE_IDS as readonly string[]).includes(ruleId))
+      .map((ruleId) => `  ${ruleLine(scorecard.rules, ruleId)}`),
+    `  Total strict violations: ${report.packages.diagnostics.length}`,
   ];
 
+  const perTreeRules = manifest.ruleOrder.filter(
+    (ruleId) => !(REPO_LEVEL_RULE_IDS as readonly string[]).includes(ruleId),
+  );
   for (const tree of report.trees) {
     lines.push(
       "",
-      `Tree ${tree.tree.id} (gate: ${tree.scorecard.gate}) — ${tree.tree.root}`,
+      `Tree ${tree.tree.id} (layer: ${tree.scorecard.layer}, gate: ${tree.scorecard.gate}) — ${tree.tree.root}`,
       ...metricsLines(tree.scorecard).map((line) => `  ${line}`),
       "  Rules:",
-      ...manifest.ruleOrder.map((ruleId) => `  ${ruleLine(tree.scorecard.rules, ruleId)}`),
+      ...perTreeRules.map((ruleId) => `  ${ruleLine(tree.scorecard.rules, ruleId)}`),
       `  Total strict violations: ${tree.scorecard.strictViolations}`,
     );
   }

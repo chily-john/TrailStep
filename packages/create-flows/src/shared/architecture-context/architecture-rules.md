@@ -18,6 +18,7 @@ apply here and its gate commands, when they differ from the TrailStep examples b
 - `G4` — Move the shared behavior to the parent as its own capability, or expose it through the owner's front door; G4 applies only to folders below a group root (top-level groups are G2/G3/G8 cases), and a parent barrel is not a remedy.
 - `G5` — Split the folder by flow until it has at most 8 logical children (owner folder) or 12 (band root); colocated tests never count.
 - `G8` — Import the owner's front door (`<owner>.ts`, or `<owner>.types.ts` for a declared type-only family), not a private sibling.
+- `G9` — Make every package dependency point to a strictly lower tree layer, import only the package root, and declare every workspace package the source imports.
 - `S-5` — Rename the folder for its capability, adapter, dependency layer, or store; `utils`/`helpers`/`common`/`misc`/`lib` are banned.
 - `S-6` — Move the shared shape into `internal/`; `api/` may import `internal/`, never the reverse.
 - `S-9` — Fold the single-child folder up unless its name carries a real distinction.

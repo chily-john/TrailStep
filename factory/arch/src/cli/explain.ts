@@ -8,10 +8,11 @@
  * passed in here, so this module stays a pure renderer.
  */
 
-import type { ArchManifest, RuleId } from "../arch/arch.js";
+import type { ArchManifest, ArchRegistry, RuleId } from "../arch/arch.js";
 import {
   bandRootsOf,
   type Diagnostic,
+  isRepoLevelRuleId,
   isStrictRuleId,
   renderDiagnostic,
 } from "../arch/rules/rules.js";
@@ -31,7 +32,7 @@ export function knownRuleIds(manifest: ArchManifest): readonly RuleId[] {
   return manifest.ruleOrder;
 }
 
-function legalTargets(manifest: ArchManifest, ruleId: RuleId): string[] {
+function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
   switch (ruleId) {
     case "G1":
     case "G2": {
@@ -116,6 +117,17 @@ function legalTargets(manifest: ArchManifest, ruleId: RuleId): string[] {
         `Test suffix: ${manifest.conventions.testSuffix}`,
         `Cross-cutting test folder: ${manifest.conventions.crossCuttingTestFolder}/`,
       ];
+    case "G9": {
+      const layers = manifest.treeLayers;
+      return [
+        `Layers, low → high (project order): ${layers.join(", ")}`,
+        "A package dependency is legal only when the importer's layer index is strictly greater than the dependency's.",
+        "Edges: production dependencies/peerDependencies plus production source imports; dev-only edges never constrain layering.",
+        "Deep package subpaths are always violations; a published package.json export is not a source-import licence.",
+        "Undeclared: a production value import needs dependencies/peerDependencies; a test file may use devDependencies.",
+        "Runs once per invocation over every tree package; never attributed to one tree.",
+      ];
+    }
     case "G3":
       return [`Severity: ${manifest.rules[ruleId].severity} (no violation list)`];
     default:
@@ -133,7 +145,7 @@ function fileLines(files: readonly string[]): string[] {
 }
 
 export function renderExplain(
-  manifest: ArchManifest,
+  manifest: ArchRegistry,
   ruleId: RuleId,
   example: ExplainExample | null,
 ): string {
@@ -153,7 +165,7 @@ export function renderExplain(
   lines.push("Legal targets:", ...legalTargets(manifest, ruleId).map((line) => `  ${line}`));
   lines.push("Example:");
 
-  if (!isStrictRuleId(ruleId) || example === null) {
+  if (!(isStrictRuleId(ruleId) || isRepoLevelRuleId(ruleId)) || example === null) {
     lines.push(
       "  none — this rule has no checker implementation (report metric, Biome-owned, or review-only).",
     );

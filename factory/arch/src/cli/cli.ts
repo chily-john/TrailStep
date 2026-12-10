@@ -22,14 +22,19 @@ import { type CoverageProblem, coverageProblems } from "../arch/coverage/coverag
 import {
   type CheckFinding,
   diagnosticJson,
+  evaluatePackageRule,
   findingJson,
+  isRepoLevelRuleId,
   isStrictRuleId,
+  PACKAGE_RULE_FIXTURES,
+  packageFixtureFiles,
   RULE_FIXTURES,
   renderDiagnostic,
   renderFinding,
   resolutionErrorDiagnostics,
   runRuleOnFixture,
   scopeOperationalDiagnostics,
+  scopePackageDiagnostics,
   scorecardJson,
 } from "../arch/rules/rules.js";
 import { findRepoRoot } from "../repo/repo.js";
@@ -55,6 +60,7 @@ import {
   writeScorecard,
 } from "./report.js";
 import { renderSarifGroups } from "./sarif.js";
+import { type CheckVerdict, changedVerdict, checkVerdict } from "./verdicts.js";
 
 export interface CliIo {
   readonly stdout: (text: string) => void;
@@ -76,6 +82,14 @@ export interface CliDeps {
 }
 
 function explainExample(rule: RuleId): ExplainExample | null {
+  if (isRepoLevelRuleId(rule)) {
+    const fixture = PACKAGE_RULE_FIXTURES[rule];
+    return {
+      passFiles: packageFixtureFiles(fixture.pass),
+      failFiles: packageFixtureFiles(fixture.fail),
+      diagnostics: evaluatePackageRule(manifest, fixture.fail),
+    };
+  }
   if (!isStrictRuleId(rule)) {
     return null;
   }
@@ -126,16 +140,18 @@ function runReportMode(options: CliOptions, deps: CliDeps, paths: ArchReportPath
     deps.io.stdout(`${scorecardJson(report.scorecard)}\n`);
   } else if (options.format === "sarif") {
     deps.io.stdout(
-      `${renderSarifGroups(
-        manifest,
-        report.trees.map((tree) => ({
+      `${renderSarifGroups(manifest, [
+        ...report.trees.map((tree) => ({
           treeId: tree.tree.id,
           findings: [
             ...tree.diagnostics,
             ...resolutionErrorDiagnostics(tree.graph.resolutionErrors),
           ],
         })),
-      )}\n`,
+        // Repo-level findings are their own SARIF group: `packages` is a
+        // namespace, never a fourteenth tree.
+        { treeId: "packages", findings: report.packages.diagnostics },
+      ])}\n`,
     );
   } else {
     deps.io.stdout(renderReport(report, displayPath(deps.repoRoot, scorecardPath)));
@@ -156,7 +172,13 @@ function runCheckMode(options: CliOptions, deps: CliDeps, paths: ArchReportPaths
   writeScorecard(report.scorecard, scorecardPath);
 
   const blockingTrees = report.trees.filter((tree) => tree.tree.gate === "block");
-  const blocking = blockingTrees.some((tree) => hasStrictViolations(tree.diagnostics));
+  // G9 is repo-level and strict: it blocks regardless of a tree's rollout gate.
+  const packageDiagnostics = report.packages.diagnostics;
+  const packageBlocking = packageDiagnostics.filter(
+    (diagnostic) => diagnostic.set === "hard",
+  ).length;
+  const blocking =
+    blockingTrees.some((tree) => hasStrictViolations(tree.diagnostics)) || packageBlocking > 0;
   const strictCount = (trees: readonly TreeReport[]): number =>
     trees.reduce(
       (total, tree) =>
@@ -171,12 +193,18 @@ function runCheckMode(options: CliOptions, deps: CliDeps, paths: ArchReportPaths
       `${JSON.stringify(
         {
           scorecard: report.scorecard,
-          diagnostics: report.trees.flatMap((tree) =>
-            tree.diagnostics.map((diagnostic) => ({
+          diagnostics: [
+            ...report.trees.flatMap((tree) =>
+              tree.diagnostics.map((diagnostic) => ({
+                ...diagnosticJson(diagnostic),
+                treeId: tree.tree.id,
+              })),
+            ),
+            ...packageDiagnostics.map((diagnostic) => ({
               ...diagnosticJson(diagnostic),
-              treeId: tree.tree.id,
+              treeId: "packages",
             })),
-          ),
+          ],
         },
         null,
         2,
@@ -184,49 +212,62 @@ function runCheckMode(options: CliOptions, deps: CliDeps, paths: ArchReportPaths
     );
   } else if (options.format === "sarif") {
     deps.io.stdout(
-      `${renderSarifGroups(
-        manifest,
-        report.trees.map((tree) => ({ treeId: tree.tree.id, findings: tree.diagnostics })),
-      )}\n`,
+      `${renderSarifGroups(manifest, [
+        ...report.trees.map((tree) => ({ treeId: tree.tree.id, findings: tree.diagnostics })),
+        { treeId: "packages", findings: packageDiagnostics },
+      ])}\n`,
     );
   } else {
     deps.io.stdout(
       renderReport(report, displayPath(deps.repoRoot, scorecardPath), { blocking: true }),
     );
     deps.io.stdout(
-      renderCheckDiagnostics(report, { blocking, blockingViolations, reportViolations }),
+      renderCheckDiagnostics(report, {
+        blocking,
+        blockingViolations,
+        reportViolations,
+        packageViolations: packageBlocking,
+      }),
     );
   }
 
   return blocking ? 1 : 0;
 }
 
-interface CheckVerdict {
-  readonly blocking: boolean;
-  readonly blockingViolations: number;
-  readonly reportViolations: number;
-}
-
 /**
  * The full diagnostic list after the scorecard, grouped per tree so a
  * report-gate finding is visibly not part of the verdict.
  */
-function renderCheckDiagnostics(report: ArchReport, verdict: CheckVerdict): string {
+interface CheckDiagnosticsVerdict extends CheckVerdict {
+  readonly blocking: boolean;
+  readonly reportViolations: number;
+}
+
+function renderCheckDiagnostics(report: ArchReport, verdict: CheckDiagnosticsVerdict): string {
   const lines = ["", "Full diagnostics — all trees:"];
   for (const tree of report.trees) {
-    lines.push("", `Tree ${tree.tree.id} (gate: ${tree.tree.gate}) — ${tree.tree.root}`);
+    lines.push(
+      "",
+      `Tree ${tree.tree.id} (layer: ${tree.tree.layer}, gate: ${tree.tree.gate}) — ${tree.tree.root}`,
+    );
     if (tree.diagnostics.length === 0) {
       lines.push("  No strict violations.");
     } else {
       lines.push(tree.diagnostics.map(renderDiagnostic).join("\n\n"));
     }
   }
+  lines.push("", "Packages (repo-level, not tree-scoped)");
+  if (report.packages.diagnostics.length === 0) {
+    lines.push("  No strict violations.");
+  } else {
+    lines.push(report.packages.diagnostics.map(renderDiagnostic).join("\n\n"));
+  }
   const blockingNames = report.trees
     .filter((tree) => tree.tree.gate === "block")
     .map((tree) => tree.tree.id)
     .join(", ");
   const verdictLine = verdict.blocking
-    ? `Verdict: ${verdict.blockingViolations} strict violation(s) in blocking tree(s) (${blockingNames}) — blocking.`
+    ? checkVerdict(verdict, blockingNames)
     : blockingNames === ""
       ? "Verdict: no blocking tree is declared — clean."
       : `Verdict: no strict violations in blocking tree(s) (${blockingNames}) — clean.`;
@@ -323,11 +364,14 @@ function runChangedMode(options: CliOptions, deps: CliDeps): number {
   let groups: ChangedGroup[] = [];
   let clearedUnderTree = 0;
   const uncovered: { readonly code: string; readonly message: string }[] = [];
+  // G9 is evaluated once over the whole workspace, even when only a subset of
+  // trees is analyzed for per-tree findings.
+  const report = createReport(deps, {
+    repoRoot: deps.repoRoot,
+    trees: mapping.trees.map((entry) => entry.tree),
+    registry,
+  });
   if (mapping.trees.length > 0) {
-    const report = createReport(deps, {
-      repoRoot: deps.repoRoot,
-      trees: mapping.trees.map((entry) => entry.tree),
-    });
     const cleared = sourceOutOfScopeGlobs(registry);
     groups = mapping.trees.map((entry) => {
       const tree = treeReportFor(report, entry.tree.id);
@@ -371,7 +415,13 @@ function runChangedMode(options: CliOptions, deps: CliDeps): number {
     return 2;
   }
 
-  const blocking = groups.some((group) => group.tree.gate === "block" && group.findings.length > 0);
+  // A repo-level finding blocks only when it names a touched source file; a
+  // declaration edge lives in package.json and is a report/check finding.
+  const packageFindings = scopePackageDiagnostics(report.packages.diagnostics, changed.touched);
+  const packageCount = packageFindings.length;
+  const blocking =
+    groups.some((group) => group.tree.gate === "block" && group.findings.length > 0) ||
+    packageCount > 0;
   const blockedCount = groups
     .filter((group) => group.tree.gate === "block")
     .reduce((total, group) => total + group.findings.length, 0);
@@ -382,38 +432,50 @@ function runChangedMode(options: CliOptions, deps: CliDeps): number {
   if (options.format === "json") {
     deps.io.stdout(
       `${JSON.stringify(
-        groups.flatMap((group) =>
-          group.findings.map((finding) => ({ ...findingJson(finding), treeId: group.tree.id })),
-        ),
+        [
+          ...groups.flatMap((group) =>
+            group.findings.map((finding) => ({ ...findingJson(finding), treeId: group.tree.id })),
+          ),
+          ...packageFindings.map((finding) => ({
+            ...findingJson(finding),
+            treeId: "packages",
+          })),
+        ],
         null,
         2,
       )}\n`,
     );
   } else if (options.format === "sarif") {
     deps.io.stdout(
-      `${renderSarifGroups(
-        manifest,
-        groups.map((group) => ({ treeId: group.tree.id, findings: group.findings })),
-      )}\n`,
+      `${renderSarifGroups(manifest, [
+        ...groups.map((group) => ({ treeId: group.tree.id, findings: group.findings })),
+        { treeId: "packages", findings: packageFindings },
+      ])}\n`,
     );
   } else {
     deps.io.stdout(renderChangedHeader(changed, mapping, clearedUnderTree));
-    if (blockedCount + reportCount === 0) {
+    if (blockedCount + reportCount + packageCount === 0) {
       deps.io.stdout("No strict violations in touched files.\n");
     } else {
       for (const group of groups) {
         if (group.findings.length === 0) {
           continue;
         }
-        deps.io.stdout(`Tree ${group.tree.id} (gate: ${group.tree.gate}) — ${group.tree.root}\n`);
+        deps.io.stdout(
+          `Tree ${group.tree.id} (layer: ${group.tree.layer}, gate: ${group.tree.gate}) — ${group.tree.root}\n`,
+        );
         if (group.tree.gate !== "block") {
           deps.io.stdout("Report gate: these findings are visible and do not fail the command.\n");
         }
         deps.io.stdout(`${group.findings.map(renderFinding).join("\n\n")}\n`);
       }
+      if (packageCount > 0) {
+        deps.io.stdout("Packages (repo-level, not tree-scoped) — G9\n");
+        deps.io.stdout(`${packageFindings.map(renderFinding).join("\n\n")}\n`);
+      }
       deps.io.stdout(
         blocking
-          ? `Verdict: ${blockedCount} finding(s) in a blocking tree — blocking.\n`
+          ? changedVerdict(blockedCount, packageCount)
           : `Verdict: no blocking findings${reportCount === 0 ? "." : ` (${reportCount} in report trees).`}\n`,
       );
     }
@@ -496,8 +558,13 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
       return runEmitPromptMode(options, deps);
     }
     // All gating modes consume the registry: report/check analyze every tree,
-    // and changed analyzes only the trees its touched files map to.
-    const paths: ArchReportPaths = { repoRoot: deps.repoRoot, trees: registry.trees };
+    // and changed analyzes only the trees its touched files map to. G9 still
+    // receives the whole registry so it can see every package boundary.
+    const paths: ArchReportPaths = {
+      repoRoot: deps.repoRoot,
+      trees: registry.trees,
+      registry,
+    };
     return options.mode === "changed"
       ? runChangedMode(options, deps)
       : options.mode === "check"

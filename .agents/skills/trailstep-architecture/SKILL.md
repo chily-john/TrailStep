@@ -28,19 +28,21 @@ Run `pnpm verify` before declaring done.
 
 ## Trees
 
-- `core` — `packages/core`, gate: block.
-- `factory-arch` — `factory/arch`, gate: block.
-- `authoring` — `packages/authoring`, gate: report.
-- `cli` — `packages/cli`, gate: report.
-- `create-flows` — `packages/create-flows`, gate: report.
-- `dashboard` — `packages/dashboard`, gate: report.
-- `mcp` — `packages/mcp`, gate: report.
-- `provider-claude` — `packages/provider-claude`, gate: report.
-- `provider-codex` — `packages/provider-codex`, gate: report.
-- `provider-gemini` — `packages/provider-gemini`, gate: report.
-- `provider-pi` — `packages/provider-pi`, gate: report.
-- `sub-agents` — `packages/sub-agents`, gate: report.
-- `trailtest` — `packages/trailtest`, gate: report.
+Layers, low → high (project order): `runtime`, `surfaces`, `transport`, `products`, `tooling`.
+
+- `core` — `packages/core`, layer: `runtime`, gate: block.
+- `factory-arch` — `factory/arch`, layer: `tooling`, gate: block.
+- `authoring` — `packages/authoring`, layer: `surfaces`, gate: report.
+- `cli` — `packages/cli`, layer: `products`, gate: report.
+- `create-flows` — `packages/create-flows`, layer: `products`, gate: report.
+- `dashboard` — `packages/dashboard`, layer: `products`, gate: report.
+- `mcp` — `packages/mcp`, layer: `transport`, gate: block.
+- `provider-claude` — `packages/provider-claude`, layer: `surfaces`, gate: report.
+- `provider-codex` — `packages/provider-codex`, layer: `surfaces`, gate: report.
+- `provider-gemini` — `packages/provider-gemini`, layer: `surfaces`, gate: report.
+- `provider-pi` — `packages/provider-pi`, layer: `surfaces`, gate: report.
+- `sub-agents` — `packages/sub-agents`, layer: `products`, gate: report.
+- `trailtest` — `packages/trailtest`, layer: `surfaces`, gate: report.
 
 `--report` and `--check` analyze every tree; `--changed` analyzes only the trees its touched
 files belong to. A tree's `gate` decides the verdict: `block` strict findings fail the
@@ -62,6 +64,7 @@ command; `report` findings are printed and never fail. Gate never changes a rule
 - `G4` — Move the shared behavior to the parent as its own capability, or expose it through the owner's front door; G4 applies only to folders below a group root (top-level groups are G2/G3/G8 cases), and a parent barrel is not a remedy.
 - `G5` — Split the folder by flow until it has at most 8 logical children (owner folder) or 12 (band root); colocated tests never count.
 - `G8` — Import the owner's front door (`<owner>.ts`, or `<owner>.types.ts` for a declared type-only family), not a private sibling.
+- `G9` — Make every package dependency point to a strictly lower tree layer, import only the package root, and declare every workspace package the source imports.
 - `S-5` — Rename the folder for its capability, adapter, dependency layer, or store; `utils`/`helpers`/`common`/`misc`/`lib` are banned.
 - `S-6` — Move the shared shape into `internal/`; `api/` may import `internal/`, never the reverse.
 - `S-9` — Fold the single-child folder up unless its name carries a real distinction.

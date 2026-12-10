@@ -7,7 +7,7 @@ import {
   logicalChildren,
   renderDiagnostic,
 } from "./kernel/kernel.js";
-import { STRICT_RULE_IMPLEMENTATIONS } from "./pipeline/pipeline.js";
+import { REPO_LEVEL_RULE_IDS, STRICT_RULE_IMPLEMENTATIONS } from "./pipeline/pipeline.js";
 import { measureFolderWidths } from "./rule-structure/rule-structure.js";
 import {
   type FixtureCase,
@@ -17,7 +17,9 @@ import {
 } from "./shared/shared.js";
 
 const STRICT_RULE_IDS = manifest.ruleOrder.filter(
-  (ruleId) => manifest.rules[ruleId].severity === "strict",
+  (ruleId) =>
+    manifest.rules[ruleId].severity === "strict" &&
+    !(REPO_LEVEL_RULE_IDS as readonly string[]).includes(ruleId),
 );
 
 function withoutFile(fixture: FixtureCase, path: string): FixtureCase {

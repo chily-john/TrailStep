@@ -164,7 +164,10 @@ function readEngineSources(directory: string, base: string = directory): EngineS
 }
 
 /** The explain-command fixture data: synthetic repos, not engine/rule policy. */
-const FIXTURE_DATA_MODULE = "shared/rule-fixtures.ts";
+const FIXTURE_DATA_MODULES = new Set([
+  "shared/rule-fixtures.ts",
+  "rule-structure/package/package-fixtures.ts",
+]);
 
 describe("engine portability", () => {
   it("keeps every non-test engine source free of repository literals", () => {
@@ -181,11 +184,14 @@ describe("engine portability", () => {
   it("keeps every non-test rule source free of repository literals", () => {
     const allSources = readEngineSources(RULES_DIRECTORY);
 
-    // The fixture data is the one deliberate exception: it builds an in-memory
-    // repository, so it must name repo-shaped paths and group names. Assert the
-    // file is present before filtering so the exemption cannot go vacuous.
-    expect(allSources.map((source) => source.file)).toContain(FIXTURE_DATA_MODULE);
-    const sources = allSources.filter((source) => source.file !== FIXTURE_DATA_MODULE);
+    // Fixture data is the deliberate exception: it builds in-memory
+    // repositories, so it must name repo-shaped paths and group names. Assert
+    // each recognized fixture module is present before filtering so an
+    // exemption cannot go vacuous.
+    for (const fixtureModule of FIXTURE_DATA_MODULES) {
+      expect(allSources.map((source) => source.file)).toContain(fixtureModule);
+    }
+    const sources = allSources.filter((source) => !FIXTURE_DATA_MODULES.has(source.file));
 
     // Non-vacuous floor: the rule layer, not an empty directory, is scanned.
     expect(sources.length).toBeGreaterThanOrEqual(12);

@@ -32,6 +32,7 @@ import {
   treeExcludeGlobs,
   treeExcludeProblem,
   treeIncludeGlobs,
+  treeLayerProblems,
   treeSourceExtensions,
   treeTsconfigPath,
 } from "../trees.js";
@@ -190,6 +191,12 @@ export function coverageProblems(manifest: ArchRegistry, root: string): readonly
   const add = (code: string, message: string): void => {
     problems.push({ code, message });
   };
+
+  // Layer configuration gates every mode: an empty, duplicate or unknown layer
+  // is an operational error (exit 2), never a silently reordered policy.
+  for (const problem of treeLayerProblems(manifest)) {
+    add(problem.code, problem.message);
+  }
 
   const treeRoots = new Set(manifest.trees.map((tree) => tree.root));
   const exemptions = new Set(manifest.coverageExemptions.map((entry) => entry.root));

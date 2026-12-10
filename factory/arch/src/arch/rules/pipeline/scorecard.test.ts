@@ -12,7 +12,7 @@ import { buildScorecard, buildTreeScorecard, scorecardJson } from "./scorecard.j
 const REPO_ROOT = findRepoRoot();
 const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
 const CORE_POLICY = treeManifest(manifest, CORE_TREE);
-const CORE_INFO = { id: "core", gate: "report", root: "packages/core" } as const;
+const CORE_INFO = { id: "core", layer: "runtime", gate: "report", root: "packages/core" } as const;
 
 function buildCoreGraph(includeTests: boolean) {
   return buildGraph({
@@ -150,7 +150,14 @@ describe("golden scorecard over packages/core/src", () => {
     expect(firstAggregate.trees[0]).toBe(first);
     expect(firstAggregate.files).toEqual(first.files);
     expect(firstAggregate.edges).toEqual(first.edges);
-    expect(firstAggregate.rules).toEqual(first.rules);
+    // The aggregate adds repo-level G9; every per-tree rule matches exactly.
+    for (const ruleId of manifest.ruleOrder) {
+      if (ruleId === "G9") {
+        continue;
+      }
+      expect(firstAggregate.rules[ruleId]).toEqual(first.rules[ruleId]);
+    }
+    expect(first.rules.G9).toBeUndefined();
     expect(firstAggregate.metrics).toEqual(first.metrics);
     expect(firstAggregate.strictViolations).toBe(0);
 
@@ -217,11 +224,11 @@ describe("schema-v2 aggregate", () => {
       const trees = [
         {
           files: RULE_FIXTURES.G8.pass.files,
-          info: { id: "clean", gate: "report" as const, root: "." },
+          info: { id: "clean", layer: "fixture", gate: "report" as const, root: "." },
         },
         {
           files: RULE_FIXTURES.G8.fail.files,
-          info: { id: "red", gate: "report" as const, root: "." },
+          info: { id: "red", layer: "fixture", gate: "report" as const, root: "." },
         },
       ].map(({ files, info }) => {
         const fixture = buildFixtureGraph({ files }, FIXTURE_MANIFEST);
@@ -247,8 +254,13 @@ describe("schema-v2 aggregate", () => {
     expect(first.trees.map((tree) => tree.id)).toEqual(["clean", "red"]);
     expect(first.files.total).toBe(clean.files.total + red.files.total);
     expect(first.edges.total).toBe(clean.edges.total + red.edges.total);
-    expect(first.rules.G8.violations).toBe(clean.rules.G8.violations + red.rules.G8.violations);
+    expect(first.rules.G8.violations).toBe(
+      (clean.rules.G8?.violations ?? 0) + (red.rules.G8?.violations ?? 0),
+    );
     expect(first.rules.G8.violations).toBeGreaterThan(0);
+    // A repo-level rule is absent from each tree's table, not a fake zero.
+    expect(clean.rules.G9).toBeUndefined();
+    expect(red.rules.G9).toBeUndefined();
     expect(first.strictViolations).toBeGreaterThan(0);
     expect(first.metrics.nca.candidates).toBe(
       clean.metrics.nca.candidates + red.metrics.nca.candidates,

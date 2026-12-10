@@ -1,7 +1,8 @@
 import path from "node:path";
 import ts from "typescript";
 import type { ArchGraph } from "../../engine/engine.js";
-import type { ArchManifest, RuleId } from "../../manifest.js";
+import type { ArchManifest, RepoLevelRuleId, RuleId } from "../../manifest.js";
+import { REPO_LEVEL_RULE_IDS } from "../../manifest.js";
 import type { Diagnostic, RuleContext, RuleFunction } from "../kernel/kernel.js";
 import { applyExemptions, createDiagnosticComparator } from "../kernel/kernel.js";
 import {
@@ -17,7 +18,12 @@ import { g1Cycles, g2UpwardImports } from "../rule-graph/rule-graph.js";
 import { g4NcaViolations, g5FolderWidth, g8ReachIns } from "../rule-structure/rule-structure.js";
 import { t1ColocatedTests, t2CrossCuttingTests } from "../rule-tests/rule-tests.js";
 
-/** The rev-4 strict set; every entry must have a fixtures entry and a test. */
+/**
+ * The per-tree strict set: every entry is a `RuleFunction` over one tree's
+ * graph and has a pass/fail graph fixture. Repo-level strict rules (G9) are a
+ * separate set: they read every tree's package boundary once and must never
+ * pretend to be per-tree.
+ */
 export type StrictRuleId =
   | "G1"
   | "G2"
@@ -35,9 +41,9 @@ export type StrictRuleId =
   | "T-2";
 
 /**
- * The strict set's implementations. The coverage test asserts this record and
- * the manifest's strict rules are the same set, so deleting an implementation
- * (or a manifest rule) fails loudly.
+ * The per-tree strict set's implementations. The coverage test asserts this
+ * record plus `REPO_LEVEL_RULE_IDS` and the manifest's strict rules are the
+ * same set, so deleting an implementation (or a manifest rule) fails loudly.
  */
 export const STRICT_RULE_IMPLEMENTATIONS: Readonly<Record<StrictRuleId, RuleFunction>> = {
   G1: g1Cycles,
@@ -66,6 +72,14 @@ export const REVIEW_RULE_IDS = ["M-2", "M-7", "S-3"] as const;
 export function isStrictRuleId(rule: RuleId): rule is StrictRuleId {
   return Object.hasOwn(STRICT_RULE_IMPLEMENTATIONS, rule);
 }
+
+/** True for a strict rule whose implementation is repo-level, not per-tree. */
+export function isRepoLevelRuleId(rule: RuleId): rule is RepoLevelRuleId {
+  return (REPO_LEVEL_RULE_IDS as readonly RuleId[]).includes(rule);
+}
+
+export type { RepoLevelRuleId };
+export { REPO_LEVEL_RULE_IDS };
 
 /**
  * The production read seam: rules that need source text receive it through the

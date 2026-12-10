@@ -141,7 +141,12 @@ export function renderSkill(
     "",
     "## Trees",
     "",
-    ...manifest.trees.map((tree) => `- \`${tree.id}\` — \`${tree.root}\`, gate: ${tree.gate}.`),
+    `Layers, low → high (project order): ${manifest.treeLayers.map((layer) => `\`${layer}\``).join(", ")}.`,
+    "",
+    ...manifest.trees.map(
+      (tree) =>
+        `- \`${tree.id}\` — \`${tree.root}\`, layer: \`${tree.layer}\`, gate: ${tree.gate}.`,
+    ),
     "",
     "`--report` and `--check` analyze every tree; `--changed` analyzes only the trees its touched",
     "files belong to. A tree's `gate` decides the verdict: `block` strict findings fail the",

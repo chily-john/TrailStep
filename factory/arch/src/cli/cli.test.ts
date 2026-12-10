@@ -16,6 +16,7 @@ import { buildFixtureGraph } from "../arch/engine/engine.js";
 import {
   buildScorecard,
   buildTreeScorecard,
+  createDiagnostic,
   FIXTURE_MANIFEST,
   RULE_FIXTURES,
   runRules,
@@ -117,6 +118,7 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
   const diagnostics = runRules(fixture.graph, FIXTURE_MANIFEST);
   const info = {
     id: "fixture",
+    layer: "fixture",
     gate: options.gate ?? "block",
     root: options.root ?? "",
   } as const;
@@ -150,6 +152,7 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
         scorecard: treeScorecard,
       },
     ],
+    packages: { diagnostics: [] },
     scorecard: buildScorecard(FIXTURE_MANIFEST, [treeScorecard]),
   };
   let out = "";
@@ -178,6 +181,26 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
     }),
     stdout: () => out,
     stderr: () => err,
+  };
+}
+
+/** A report carrying one seeded repo-level G9 finding at `file`. */
+function withPackageFinding(test: Harness, file: string): ArchReport {
+  const diagnostic = createDiagnostic(FIXTURE_MANIFEST, "G9", {
+    file,
+    line: 1,
+    column: 1,
+    target: "src/contracts/contracts.ts",
+    message: "package-layer-upward: seeded fixture finding.",
+  });
+  return {
+    ...test.report,
+    packages: { diagnostics: [diagnostic] },
+    scorecard: buildScorecard(
+      FIXTURE_MANIFEST,
+      test.report.trees.map((tree) => tree.scorecard),
+      [diagnostic],
+    ),
   };
 }
 
@@ -340,12 +363,69 @@ describe("architecture CLI", () => {
     ]);
   });
 
+  it("check mode blocks a repo-level G9 finding even when every tree is clean", () => {
+    const test = harness(BASE_TREE);
+    const report = withPackageFinding(test, "src/authoring/consumer.ts");
+    const deps: CliDeps = { ...test.deps({}), report: () => report };
+    const out = `${test.repoRoot}/check-packages.json`;
+
+    expect(runCli(["--check", "--out", out], deps)).toBe(1);
+    expect(test.stdout()).toContain("Packages (repo-level, not tree-scoped)");
+    expect(test.stdout()).toContain("G9  src/authoring/consumer.ts:1");
+    expect(test.stdout()).toContain("Verdict: 1 package-level violation(s) — blocking.");
+    expect(JSON.parse(readFileSync(out, "utf8")).rules.G9.violations).toBe(1);
+  });
+
+  it("tags G9 as the packages namespace in check JSON and SARIF", () => {
+    const test = harness(BASE_TREE);
+    const report = withPackageFinding(test, "src/authoring/consumer.ts");
+    const deps: CliDeps = { ...test.deps({}), report: () => report };
+
+    expect(runCli(["--check", "--json"], deps)).toBe(1);
+    const json = JSON.parse(test.stdout()) as {
+      diagnostics: { rule: string; treeId: string }[];
+    };
+    expect(json.diagnostics).toEqual([expect.objectContaining({ rule: "G9", treeId: "packages" })]);
+
+    const sarifRun = harness(BASE_TREE);
+    expect(runCli(["--check", "--sarif"], { ...sarifRun.deps({}), report: () => report })).toBe(1);
+    const sarif = JSON.parse(sarifRun.stdout()) as {
+      runs: { results: { ruleId: string; properties?: { treeId?: string } }[] }[];
+    };
+    expect(sarif.runs[0]?.results).toEqual([
+      expect.objectContaining({ ruleId: "G9", properties: { treeId: "packages" } }),
+    ]);
+  });
+
+  it("changed mode blocks a touched G9 finding and scopes it like any other finding", () => {
+    const test = harness(BASE_TREE);
+    const report = withPackageFinding(test, "src/authoring/consumer.ts");
+    const deps: CliDeps = {
+      ...test.deps({ git: dirtyGit(["src/authoring/consumer.ts"]) }),
+      report: () => report,
+    };
+
+    expect(runCli(["--changed"], deps)).toBe(1);
+    expect(test.stdout()).toContain("Packages (repo-level, not tree-scoped) — G9");
+    expect(test.stdout()).toContain("G9  src/authoring/consumer.ts:1");
+    expect(test.stdout()).toContain("Verdict: 1 package-level finding(s) — blocking.");
+
+    // The same pre-existing finding does not block an unrelated touched file.
+    const untouched = harness(BASE_TREE);
+    const untouchedDeps: CliDeps = {
+      ...untouched.deps({ git: dirtyGit(["src/json/json.ts"]) }),
+      report: () => report,
+    };
+    expect(runCli(["--changed"], untouchedDeps)).toBe(0);
+    expect(untouched.stdout()).not.toContain("G9  ");
+  });
+
   it("check mode prints a report tree's strict findings and still exits 0", () => {
     const test = harness(REACH_IN_TREE, { gate: "report" });
     const out = `${test.repoRoot}/check-report-gate.json`;
 
     expect(runCli(["--check", "--out", out], test.deps({}))).toBe(0);
-    expect(test.stdout()).toContain("Tree fixture (gate: report)");
+    expect(test.stdout()).toContain("Tree fixture (layer: fixture, gate: report)");
     expect(test.stdout()).toContain("G8  src/authoring/consumer.ts:1");
     expect(test.stdout()).toContain("Report trees: 1 strict finding(s), visible but not blocking.");
     expect(test.stdout()).toContain("Verdict: no blocking tree is declared — clean.");
@@ -457,7 +537,7 @@ describe("architecture CLI", () => {
     const code = runCli(["--changed"], test.deps({ git: dirtyGit(["src/authoring/consumer.ts"]) }));
     expect(code).toBe(0);
     expect(test.stdout()).toContain("analyzed by tree: 1 in fixture");
-    expect(test.stdout()).toContain("Tree fixture (gate: report)");
+    expect(test.stdout()).toContain("Tree fixture (layer: fixture, gate: report)");
     expect(test.stdout()).toContain(
       "Report gate: these findings are visible and do not fail the command.",
     );

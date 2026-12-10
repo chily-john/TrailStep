@@ -14,6 +14,7 @@ export { buildFixtureGraph } from "./fixture-harness.js";
 export type {
   ArchGraph,
   BuildGraphOptions,
+  CollectedSpecifier,
   EdgeKind,
   EngineManifest,
   GraphEdge,
@@ -22,7 +23,7 @@ export type {
   GraphStats,
   ResolutionError,
 } from "./graph/graph.js";
-export { buildGraph } from "./graph/graph.js";
+export { buildGraph, collectSpecifiers } from "./graph/graph.js";
 export type { GraphSummary, GroupSummary } from "./summarize.js";
 export { summarizeGraph } from "./summarize.js";
 export {

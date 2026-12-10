@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { manifest } from "../arch/arch.js";
-import { RULE_FIXTURES, runRuleOnFixture } from "../arch/rules/rules.js";
+import {
+  evaluatePackageRule,
+  PACKAGE_RULE_FIXTURES,
+  packageFixtureFiles,
+  RULE_FIXTURES,
+  runRuleOnFixture,
+} from "../arch/rules/rules.js";
 import { type ExplainExample, isKnownRule, knownRuleIds, renderExplain } from "./explain.js";
 
 function g8Example(): ExplainExample {
@@ -41,6 +47,25 @@ describe("arch:explain", () => {
     expect(text).toContain("Band root: gate 12 logical children (fixture: 12 passes, 13 fails)");
     expect(text).toContain("the band-root gate is 12");
     expect(text).toContain("the owner-folder gate is 8");
+  });
+
+  it("renders G9's project layer order and its repo-level fixture example", () => {
+    const fixture = PACKAGE_RULE_FIXTURES.G9;
+    const text = renderExplain(manifest, "G9", {
+      passFiles: packageFixtureFiles(fixture.pass),
+      failFiles: packageFixtureFiles(fixture.fail),
+      diagnostics: evaluatePackageRule(manifest, fixture.fail),
+    });
+
+    expect(text).toContain("G9 — G9 | Package dependencies point down the layer order");
+    expect(text).toContain(
+      "Layers, low → high (project order): runtime, surfaces, transport, products, tooling",
+    );
+    expect(text).toContain("Runs once per invocation over every tree package");
+    expect(text).toContain("package-layer-upward");
+    expect(text).toContain("package-deep-specifier");
+    expect(text).toContain("package-undeclared-dependency");
+    expect(text).toContain("Good (fixture tree, no G9 diagnostic)");
   });
 
   it("marks review-only and metric rules as having no checker implementation", () => {

@@ -202,7 +202,7 @@
       }
     },
     {
-      "includes": ["packages/provider-pi/src/pi-usage.ts"],
+      "includes": ["packages/provider-pi/src/sessions/usage.ts"],
       "linter": {
         "rules": {
           "style": {

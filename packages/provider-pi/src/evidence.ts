@@ -5,10 +5,12 @@ import type {
   ProviderUsageEvidenceV1,
 } from "@trailstep/core";
 
-import { correlatePiSessions } from "./pi-session-correlation.js";
-import { discoverPiSessions } from "./pi-session-discovery.js";
-import { PI_SESSION_PROVIDER_ID } from "./pi-session-format.js";
-import { aggregatePiUsage } from "./pi-usage.js";
+import {
+  aggregatePiUsage,
+  correlatePiSessions,
+  discoverPiSessions,
+  PI_SESSION_PROVIDER_ID,
+} from "./sessions/sessions.js";
 
 export const PI_EVIDENCE_ADAPTER_REVISION = "1" as const;
 

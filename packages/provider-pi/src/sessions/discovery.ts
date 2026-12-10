@@ -3,12 +3,12 @@ import { isAbsolute, join, relative, sep } from "node:path";
 
 import type { ProviderEvidenceDiagnostic } from "@trailstep/core";
 
-import type { PiSessionUsageRecord } from "./pi-session-format.js";
+import type { PiSessionUsageRecord } from "./format.js";
 import {
   createPiSessionReadBudget,
   type PiSessionReadBudget,
   readPiSessionFile,
-} from "./pi-session-reader.js";
+} from "./reader.js";
 
 /**
  * Authorized-root discovery.

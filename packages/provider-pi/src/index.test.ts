@@ -115,4 +115,18 @@ describe("@trailstep/provider-pi hygiene capabilities", () => {
       expect(flag, "hygiene flags must be single argv tokens").toMatch(/^\S+$/u);
     }
   });
+
+  it("keeps the runtime export surface frozen", () => {
+    // The sessions/ front door move is a shape change; the package surface is
+    // not. Pin the exact runtime names so a dropped or renamed re-export fails
+    // here instead of disappearing silently from the published surface.
+    expect(Object.keys(providerPi).sort()).toEqual([
+      "PI_EVIDENCE_ADAPTER_REVISION",
+      "PI_SESSION_MAX_SUPPORTED_VERSION",
+      "PI_SESSION_MIN_SUPPORTED_VERSION",
+      "PI_SESSION_PROVIDER_ID",
+      "piEvidenceAdapter",
+      "trailstepProvider",
+    ]);
+  });
 });

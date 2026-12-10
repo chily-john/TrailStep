@@ -7,7 +7,7 @@ import {
   type PiSessionUsageRecord,
   parsePiSessionHeader,
   parsePiSessionRecord,
-} from "./pi-session-format.js";
+} from "./format.js";
 
 /**
  * Non-mutating bounded JSONL reader.

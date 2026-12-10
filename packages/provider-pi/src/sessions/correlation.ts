@@ -6,7 +6,7 @@ import type {
   RunEvidenceRunRef,
 } from "@trailstep/core";
 
-import type { PiDiscoveredSession } from "./pi-session-discovery.js";
+import type { PiDiscoveredSession } from "./discovery.js";
 
 /**
  * Candidate-run correlation.

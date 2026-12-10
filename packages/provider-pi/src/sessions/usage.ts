@@ -7,9 +7,9 @@ import type {
   RunEvidenceRunRef,
 } from "@trailstep/core";
 
-import type { PiSessionAttribution } from "./pi-session-correlation.js";
-import type { PiDiscoveredSession } from "./pi-session-discovery.js";
-import { type PiSessionUsageRecord, piActivityId } from "./pi-session-format.js";
+import type { PiSessionAttribution } from "./correlation.js";
+import type { PiDiscoveredSession } from "./discovery.js";
+import { type PiSessionUsageRecord, piActivityId } from "./format.js";
 
 /**
  * Usage extraction, stable-identity deduplication and aggregation.

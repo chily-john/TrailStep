@@ -190,7 +190,9 @@ describe("real registry", () => {
       "report",
       "report",
       "report",
-      "report",
+      // Per-tree migration 1 promotes provider-pi once its sessions/ front door
+      // clears V-4/V-6; the gate, not the rule table, changed here.
+      "block",
       "report",
       "report",
     ]);
@@ -227,7 +229,10 @@ describe("real registry", () => {
 
     // S3 anchor: every remaining package is a report tree. The counts are the
     // measured tree sizes; strict findings are visible debt, never a failure.
-    // Re-anchor deliberately when a later slice changes a package tree.
+    // Re-anchor deliberately when a later slice changes a package tree. The
+    // first per-tree migration (provider-pi) already ran: its sessions/ front
+    // door took the tree to strict 0 and promoted it to block, so the next
+    // slice re-anchors these numbers rather than "fixing" them.
     const packageCounts = report.trees.slice(2).map((tree) => ({
       id: tree.tree.id,
       files: tree.scorecard.files.total,
@@ -243,7 +248,7 @@ describe("real registry", () => {
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
       { id: "provider-codex", files: 2, edges: 1, strict: 0 },
       { id: "provider-gemini", files: 2, edges: 1, strict: 0 },
-      { id: "provider-pi", files: 9, edges: 17, strict: 1 },
+      { id: "provider-pi", files: 10, edges: 19, strict: 0 },
       { id: "sub-agents", files: 12, edges: 20, strict: 9 },
       { id: "trailtest", files: 7, edges: 8, strict: 0 },
     ]);
@@ -253,12 +258,12 @@ describe("real registry", () => {
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
     expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
     expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
-    expect(report.scorecard.files.total).toBe(920);
-    expect(report.scorecard.edges.total).toBe(2852);
+    expect(report.scorecard.files.total).toBe(921);
+    expect(report.scorecard.edges.total).toBe(2854);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
-    // is the tree sum (594 - mcp's 13) plus G9's zero.
+    // is the sum of every tree's strict count plus G9's zero.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(581);
+    expect(report.scorecard.strictViolations).toBe(580);
   }, 30_000);
 });

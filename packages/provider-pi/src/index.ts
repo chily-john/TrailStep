@@ -92,4 +92,4 @@ export {
   PI_SESSION_MAX_SUPPORTED_VERSION,
   PI_SESSION_MIN_SUPPORTED_VERSION,
   PI_SESSION_PROVIDER_ID,
-} from "./pi-session-format.js";
+} from "./sessions/sessions.js";

@@ -40,7 +40,7 @@ Layers, low → high (project order): `runtime`, `surfaces`, `transport`, `produ
 - `provider-claude` — `packages/provider-claude`, layer: `surfaces`, gate: report.
 - `provider-codex` — `packages/provider-codex`, layer: `surfaces`, gate: report.
 - `provider-gemini` — `packages/provider-gemini`, layer: `surfaces`, gate: report.
-- `provider-pi` — `packages/provider-pi`, layer: `surfaces`, gate: report.
+- `provider-pi` — `packages/provider-pi`, layer: `surfaces`, gate: block.
 - `sub-agents` — `packages/sub-agents`, layer: `products`, gate: report.
 - `trailtest` — `packages/trailtest`, layer: `surfaces`, gate: report.
 

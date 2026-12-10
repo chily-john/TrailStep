@@ -32,7 +32,7 @@ export interface PiSessionHeader {
 export interface PiSessionUsageRecord {
   readonly entryId: string;
   readonly facet: PiUsageFacet;
-  /** Raw `usage` payload; validated by `pi-usage.ts`. */
+  /** Raw `usage` payload; validated by `usage.ts`. */
   readonly usage: unknown;
   readonly activityKind:
     | "assistant"

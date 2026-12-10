@@ -13,7 +13,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 
 import { piEvidenceAdapter } from "./evidence.js";
-import { createPiSessionReadBudget, readPiSessionFile } from "./pi-session-reader.js";
+import { createPiSessionReadBudget, readPiSessionFile } from "./sessions/sessions.js";
 
 const FIXTURE_DIR = fileURLToPath(new URL("./test-fixtures/", import.meta.url));
 const LIMITS = {

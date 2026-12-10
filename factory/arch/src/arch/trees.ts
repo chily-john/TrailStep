@@ -305,7 +305,7 @@ interface ReportTreeSpec {
   readonly layer: string;
   /** Tree-root-relative globs; only a package with a `test/` folder needs one. */
   readonly include?: readonly string[];
-  /** Defaults to `report`; S4 promotes mcp to `block` after its fix. */
+  /** Defaults to `report`; a tree is promoted to `block` at measured strict 0. */
   readonly gate?: TreeGate;
 }
 
@@ -313,13 +313,14 @@ interface ReportTreeSpec {
  * S3 rollout: every remaining workspace package is now a tree. The ids are the
  * data (the package name is also the tree id and its root's last segment); the
  * body is produced by `reportTree` so all eleven trees share exactly one
- * neutral shape: one unranked `src` group, no families, report gate.
+ * neutral shape: one unranked `src` group, no families, and the `report` gate
+ * unless that tree has earned `block`.
  *
  * Only `mcp` has a `packages/mcp/test` folder today (T-2 cross-cutting tests),
  * so it alone carries an `include`; core's tree already includes its own.
  */
 const REPORT_PACKAGE_TREES = [
-  { id: "authoring", layer: "surfaces" },
+  { id: "authoring", layer: "surfaces", gate: "block" },
   { id: "cli", layer: "products" },
   { id: "create-flows", layer: "products" },
   { id: "dashboard", layer: "products" },

@@ -181,7 +181,8 @@ describe("real registry", () => {
     expect(report.trees.map((tree) => tree.tree.gate)).toEqual([
       "block",
       "block",
-      "report",
+      // Per-tree promotion: authoring had strict 0 with no recorded blocker.
+      "block",
       "report",
       "report",
       "report",

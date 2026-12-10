@@ -32,7 +32,7 @@ Layers, low → high (project order): `runtime`, `surfaces`, `transport`, `produ
 
 - `core` — `packages/core`, layer: `runtime`, gate: block.
 - `factory-arch` — `factory/arch`, layer: `tooling`, gate: block.
-- `authoring` — `packages/authoring`, layer: `surfaces`, gate: report.
+- `authoring` — `packages/authoring`, layer: `surfaces`, gate: block.
 - `cli` — `packages/cli`, layer: `products`, gate: report.
 - `create-flows` — `packages/create-flows`, layer: `products`, gate: report.
 - `dashboard` — `packages/dashboard`, layer: `products`, gate: report.

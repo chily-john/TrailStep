@@ -326,7 +326,7 @@ const REPORT_PACKAGE_TREES = [
   { id: "dashboard", layer: "products" },
   // S4 fixes the tools front door and promotes mcp to the blocking gate.
   { id: "mcp", layer: "transport", include: ["test/**/*.ts"], gate: "block" },
-  { id: "provider-claude", layer: "surfaces" },
+  { id: "provider-claude", layer: "surfaces", gate: "block" },
   { id: "provider-codex", layer: "surfaces" },
   { id: "provider-gemini", layer: "surfaces" },
   { id: "provider-pi", layer: "surfaces", gate: "block" },

@@ -37,7 +37,7 @@ Layers, low → high (project order): `runtime`, `surfaces`, `transport`, `produ
 - `create-flows` — `packages/create-flows`, layer: `products`, gate: report.
 - `dashboard` — `packages/dashboard`, layer: `products`, gate: report.
 - `mcp` — `packages/mcp`, layer: `transport`, gate: block.
-- `provider-claude` — `packages/provider-claude`, layer: `surfaces`, gate: report.
+- `provider-claude` — `packages/provider-claude`, layer: `surfaces`, gate: block.
 - `provider-codex` — `packages/provider-codex`, layer: `surfaces`, gate: report.
 - `provider-gemini` — `packages/provider-gemini`, layer: `surfaces`, gate: report.
 - `provider-pi` — `packages/provider-pi`, layer: `surfaces`, gate: block.

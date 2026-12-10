@@ -188,7 +188,8 @@ describe("real registry", () => {
       "report",
       // S4 promotes mcp after its front-door fix.
       "block",
-      "report",
+      // The three provider adapters had strict 0 with no recorded blocker.
+      "block",
       "report",
       "report",
       // Per-tree migration 1 promotes provider-pi once its sessions/ front door

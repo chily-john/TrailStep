@@ -12,7 +12,7 @@ import type { Diagnostic } from "../../kernel/kernel.js";
 /** One module specifier occurrence in a source file. */
 export interface PackageSourceSpecifier {
   readonly specifier: string;
-  /** Runtime load or type-only reference (the graph's edge kind). */
+  /** Runtime load or type-only reference (the graph's edge kind); both are dependencies. */
   readonly kind: "value" | "type";
   /** 1-based, matching editor and SARIF positions. */
   readonly line: number;

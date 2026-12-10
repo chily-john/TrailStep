@@ -14,6 +14,13 @@ export type DiagnosticSet = "hard" | "report" | "review";
  */
 export type DiagnosticTargetKind = "group" | "owner";
 
+/** One contributing location for a diagnostic with more than one origin. */
+export interface DiagnosticOrigin {
+  readonly file: string;
+  readonly line: number | null;
+  readonly column: number | null;
+}
+
 /**
  * One violation, in the §9.1 contract shape. Folder-level rules use the folder
  * as `file` and `null` for `line`/`column`; every rule carries the manifest's
@@ -28,6 +35,12 @@ export interface Diagnostic {
   readonly target: string;
   /** Set only by rules whose target has more than one namespace (G1). */
   readonly targetKind?: DiagnosticTargetKind;
+  /**
+   * Every location that creates this finding (G9's declaration plus imports).
+   * `file`/`line`/`column` is the reporting location; changed mode consumes
+   * this list so a touched non-reporting origin can still block.
+   */
+  readonly origins?: readonly DiagnosticOrigin[];
   readonly message: string;
   readonly fix: string;
   readonly docAnchor: string;
@@ -86,6 +99,7 @@ export interface DiagnosticInput {
   readonly file: string;
   readonly target: string;
   readonly targetKind?: DiagnosticTargetKind;
+  readonly origins?: readonly DiagnosticOrigin[];
   readonly message: string;
   readonly line?: number | null;
   readonly column?: number | null;

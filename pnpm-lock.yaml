@@ -168,9 +168,9 @@ importers:
       '@biomejs/biome':
         specifier: ^2.5.8
         version: 2.5.8
-      '@trailstep/core':
+      '@trailstep/trailtest':
         specifier: workspace:*
-        version: link:../core
+        version: link:../trailtest
       '@types/node':
         specifier: ^26.2.0
         version: 26.2.0
@@ -310,9 +310,9 @@ importers:
       '@biomejs/biome':
         specifier: ^2.5.8
         version: 2.5.8
-      '@trailstep/core':
+      '@trailstep/trailtest':
         specifier: workspace:*
-        version: link:../core
+        version: link:../trailtest
       '@types/node':
         specifier: ^26.2.0
         version: 26.2.0

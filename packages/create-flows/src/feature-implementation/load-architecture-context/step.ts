@@ -1,5 +1,5 @@
+import type { ContinuationResult } from "@trailstep/authoring";
 import { fail, state, step } from "@trailstep/authoring";
-import type { ContinuationResult } from "@trailstep/core";
 import {
   architectureRefsForStep,
   FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS,

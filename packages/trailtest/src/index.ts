@@ -1,3 +1,5 @@
+export { runWorkflow, TRAILSTEP_GITIGNORE_BODY } from "@trailstep/core";
+
 export const trailtestPackageMarker = "@trailstep/trailtest";
 
 export const testkitPackageMarker = trailtestPackageMarker;

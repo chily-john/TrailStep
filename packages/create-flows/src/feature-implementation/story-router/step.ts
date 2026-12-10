@@ -1,6 +1,5 @@
-import type { Document } from "@trailstep/authoring";
+import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { fail, state, step } from "@trailstep/authoring";
-import type { ContinuationResult } from "@trailstep/core";
 
 import { incrementStoryPhaseAttempt, STORY_STATE_KEYS } from "../shared/story/story-state.js";
 import { storyIsolationPreflightStep } from "../story-isolation-preflight/step.js";

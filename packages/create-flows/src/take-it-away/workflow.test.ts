@@ -4,14 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import {
-  done,
-  type Event,
-  runWorkflow,
-  step,
-  TRAILSTEP_GITIGNORE_BODY,
-  type Workflow,
-} from "@trailstep/core";
+import { done, type Event, step, type Workflow } from "@trailstep/authoring";
+import { runWorkflow, TRAILSTEP_GITIGNORE_BODY } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { createFeatureDocStep } from "../feature-implementation/create-feature-doc/step.js";

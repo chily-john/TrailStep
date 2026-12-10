@@ -1,9 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
-
-import type { Document } from "@trailstep/authoring";
+import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { fail, state, step } from "@trailstep/authoring";
-import type { ContinuationResult } from "@trailstep/core";
 import { architectureRefsForStep } from "../../shared/architecture-context/architecture-context.js";
 import type { ExploreStoryOutput } from "../explore-story/prompt.js";
 import {

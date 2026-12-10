@@ -303,7 +303,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.8",
-    "@trailstep/core": "workspace:*",
+    "@trailstep/trailtest": "workspace:*",
     "@types/node": "^26.2.0",
     "tsup": "^8.5.0",
     "typescript": "^5.8.3",

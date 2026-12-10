@@ -5,25 +5,32 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { type ArchRegistry, CORE_TREE, manifest } from "../arch/arch.js";
+import {
+  type ArchRegistry,
+  type ArchTree,
+  CORE_TREE,
+  manifest,
+  treeManifest,
+} from "../arch/arch.js";
 import {
   PROMPT_ARTIFACT_PATH,
   renderPrompt,
   renderSkill,
   SKILL_ARTIFACT_PATH,
 } from "../arch/artifacts/artifacts.js";
-import { buildFixtureGraph } from "../arch/engine/engine.js";
+import { type ArchGraph, buildFixtureGraph } from "../arch/engine/engine.js";
 import {
   buildScorecard,
   buildTreeScorecard,
   createDiagnostic,
   FIXTURE_MANIFEST,
   RULE_FIXTURES,
+  runPackageRule,
   runRules,
 } from "../arch/rules/rules.js";
 import type { GitResult, GitRunner } from "./changed.js";
 import { type CliDeps, type CliIo, isEntrypoint, runCli } from "./cli.js";
-import type { ArchReport } from "./report.js";
+import type { ArchReport, ArchReportPaths } from "./report.js";
 
 const BASE_TREE = {
   "src/json/json.ts": "export const json = 1;\n",
@@ -182,6 +189,145 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
     stdout: () => out,
     stderr: () => err,
   };
+}
+
+interface PackageGitFixture {
+  /** Repo-relative package root. */
+  readonly root: string;
+  readonly name: string;
+  readonly layer: string;
+  readonly dependencies?: readonly string[];
+  readonly devDependencies?: readonly string[];
+  readonly source: string;
+}
+
+/** Writes a real two-package workspace; G9 reads its package.json files. */
+function packageWorkspace(
+  packages: readonly PackageGitFixture[],
+  treeLayers: readonly string[],
+): {
+  readonly root: string;
+  readonly registry: ArchRegistry;
+  readonly filesByTree: ReadonlyMap<string, readonly string[]>;
+} {
+  const root = mkdtempSync(path.join(tmpdir(), "arch-g9-"));
+  cleanup.push(() => rmSync(root, { recursive: true, force: true }));
+  const filesByTree = new Map<string, readonly string[]>();
+  const trees = packages.map((pkg): ArchTree => {
+    mkdirSync(path.join(root, pkg.root, "src"), { recursive: true });
+    writeFileSync(
+      path.join(root, pkg.root, "package.json"),
+      `${JSON.stringify(
+        {
+          name: pkg.name,
+          dependencies: Object.fromEntries(
+            (pkg.dependencies ?? []).map((dependency) => [dependency, "workspace:*"]),
+          ),
+          devDependencies: Object.fromEntries(
+            (pkg.devDependencies ?? []).map((dependency) => [dependency, "workspace:*"]),
+          ),
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(
+      path.join(root, pkg.root, "tsconfig.json"),
+      '{"compilerOptions":{},"include":["src/**/*.ts"]}\n',
+    );
+    const sourcePath = `${pkg.root}/src/index.ts`;
+    writeFileSync(path.join(root, pkg.root, "src", "index.ts"), pkg.source);
+    const id = pkg.root.split("/")[1] ?? pkg.name;
+    filesByTree.set(id, [sourcePath]);
+    return {
+      ...CORE_TREE,
+      id,
+      layer: pkg.layer,
+      root: pkg.root,
+      tsconfig: `${pkg.root}/tsconfig.json`,
+      include: ["src/**/*.ts"],
+      gate: "report",
+      ranks: [],
+      unrankedGroups: [],
+      typeOnlyFamilies: [],
+      contractFamilyRoots: [],
+    };
+  });
+  return {
+    root,
+    registry: { ...manifest, treeLayers, trees } as ArchRegistry,
+    filesByTree,
+  };
+}
+
+/** A real G9 report; per-tree graphs stay empty because only G9 is under test. */
+function realG9Report(
+  filesByTree: ReadonlyMap<string, readonly string[]>,
+): (paths: ArchReportPaths) => ArchReport {
+  return (paths) => {
+    const policy = paths.registry ?? manifest;
+    const packages = { diagnostics: runPackageRule(policy, paths.repoRoot, policy) };
+    const trees = paths.trees.map((tree) => {
+      const files = filesByTree.get(tree.id) ?? [];
+      const graph: ArchGraph = {
+        projectRoot: paths.repoRoot,
+        files: files.map((filePath) => ({
+          path: filePath,
+          group: null,
+          rank: null,
+          layerIndex: null,
+          targetGroup: null,
+        })),
+        edges: [],
+        groups: [],
+        resolutionErrors: [],
+        stats: {
+          files: files.length,
+          edges: 0,
+          valueEdges: 0,
+          typeEdges: 0,
+          resolutionErrors: 0,
+        },
+      };
+      return {
+        tree,
+        graph,
+        diagnostics: [],
+        scorecard: buildTreeScorecard(graph, treeManifest(policy, tree), [], tree),
+      };
+    });
+    return {
+      trees,
+      packages,
+      scorecard: buildScorecard(
+        policy,
+        trees.map((tree) => tree.scorecard),
+        packages.diagnostics,
+      ),
+    };
+  };
+}
+
+function commitPackageWorkspace(root: string): void {
+  const git = (args: readonly string[]): void => {
+    const result = spawnSync("git", [...args], {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Arch Test",
+        GIT_AUTHOR_EMAIL: "arch@example.test",
+        GIT_COMMITTER_NAME: "Arch Test",
+        GIT_COMMITTER_EMAIL: "arch@example.test",
+      },
+    });
+    if (result.status !== 0) {
+      throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+    }
+  };
+  git(["init", "-q"]);
+  git(["add", "-A"]);
+  git(["-c", "commit.gpgsign=false", "commit", "-q", "-m", "initial"]);
 }
 
 /** A report carrying one seeded repo-level G9 finding at `file`. */
@@ -396,6 +542,143 @@ describe("architecture CLI", () => {
       expect.objectContaining({ ruleId: "G9", properties: { treeId: "packages" } }),
     ]);
   });
+
+  it("drives a real G9 violation through check, changed and the packages namespace", () => {
+    const workspace = packageWorkspace(
+      [
+        {
+          root: "packages/low",
+          name: "@fixture/low",
+          layer: "runtime",
+          dependencies: ["@fixture/high"],
+          source: 'import type { High } from "@fixture/high";\nexport const value: High = 1;\n',
+        },
+        {
+          root: "packages/high",
+          name: "@fixture/high",
+          layer: "products",
+          source: "export type High = number;\n",
+        },
+      ],
+      ["runtime", "products"],
+    );
+    commitPackageWorkspace(workspace.root);
+
+    let out = "";
+    let err = "";
+    const deps: CliDeps = {
+      io: {
+        stdout: (text) => {
+          out += text;
+        },
+        stderr: (text) => {
+          err += text;
+        },
+        cwd: workspace.root,
+      },
+      repoRoot: workspace.root,
+      registry: workspace.registry,
+      coverage: () => [],
+      report: realG9Report(workspace.filesByTree),
+    };
+    const scorecardPath = path.join(workspace.root, "scorecard.json");
+
+    // --check: the declaration is the report site, aggregate count is real.
+    expect(runCli(["--check", "--json", "--out", scorecardPath], deps)).toBe(1);
+    const checked = JSON.parse(out) as {
+      scorecard: { rules: Record<string, { violations: number }> };
+      diagnostics: { rule: string; file: string; treeId: string }[];
+    };
+    expect(checked.scorecard.rules.G9?.violations).toBe(1);
+    expect(checked.diagnostics).toEqual([
+      expect.objectContaining({
+        rule: "G9",
+        file: "packages/low/package.json",
+        treeId: "packages",
+      }),
+    ]);
+    expect(err).toBe("");
+
+    // --check --sarif carries the same repo-level namespace.
+    out = "";
+    expect(runCli(["--check", "--sarif"], deps)).toBe(1);
+    const checkedSarif = JSON.parse(out) as {
+      runs: { results: { ruleId: string; properties?: { treeId?: string } }[] }[];
+    };
+    expect(checkedSarif.runs[0]?.results).toEqual([
+      expect.objectContaining({ ruleId: "G9", properties: { treeId: "packages" } }),
+    ]);
+
+    // --changed: touch the source import, NOT package.json. The declaration
+    // still names the report site; the source origin is what makes it block.
+    writeFileSync(
+      path.join(workspace.root, "packages/low/src/index.ts"),
+      'import type { High } from "@fixture/high";\n// touched\nexport const value: High = 1;\n',
+    );
+    out = "";
+    expect(runCli(["--changed", "--json"], deps)).toBe(1);
+    const changed = JSON.parse(out) as { rule: string; file: string; treeId: string }[];
+    expect(changed).toEqual([
+      expect.objectContaining({
+        rule: "G9",
+        file: "packages/low/package.json",
+        treeId: "packages",
+      }),
+    ]);
+  }, 30_000);
+
+  it("blocks a type-only production import of a dev-only package through --check", () => {
+    const workspace = packageWorkspace(
+      [
+        {
+          root: "packages/base",
+          name: "@fixture/base",
+          layer: "runtime",
+          source: "export type Base = number;\n",
+        },
+        {
+          root: "packages/consumer",
+          name: "@fixture/consumer",
+          layer: "products",
+          devDependencies: ["@fixture/base"],
+          source: 'import type { Base } from "@fixture/base";\nexport const value: Base = 1;\n',
+        },
+      ],
+      ["runtime", "products"],
+    );
+    commitPackageWorkspace(workspace.root);
+
+    let out = "";
+    const deps: CliDeps = {
+      io: {
+        stdout: (text) => {
+          out += text;
+        },
+        stderr: () => {},
+        cwd: workspace.root,
+      },
+      repoRoot: workspace.root,
+      registry: workspace.registry,
+      coverage: () => [],
+      report: realG9Report(workspace.filesByTree),
+    };
+
+    expect(
+      runCli(["--check", "--json", "--out", path.join(workspace.root, "scorecard.json")], deps),
+    ).toBe(1);
+    const parsed = JSON.parse(out) as {
+      diagnostics: { rule: string; file: string; message: string; treeId: string }[];
+    };
+    // The edge points downward, so only the type-only declaration check fires.
+    expect(parsed.diagnostics).toEqual([
+      expect.objectContaining({
+        rule: "G9",
+        file: "packages/consumer/src/index.ts",
+        treeId: "packages",
+      }),
+    ]);
+    expect(parsed.diagnostics[0]?.message).toContain("package-undeclared-dependency");
+  }, 30_000);
 
   it("changed mode blocks a touched G9 finding and scopes it like any other finding", () => {
     const test = harness(BASE_TREE);

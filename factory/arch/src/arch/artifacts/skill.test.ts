@@ -56,16 +56,16 @@ describe("generated architecture skill", () => {
 
   it("represents a manifest change without regeneration as drift", () => {
     const mutated = renderSkill(
-      withExtraStrictRule("G9", {
+      withExtraStrictRule("G99", {
         severity: "strict",
-        anchor: "G9 | Drift probe",
+        anchor: "G99 | Drift probe",
         fix: "Fix the drift probe rule.",
       }),
     );
 
     // The rendered text changed, so the committed artifact would no longer match.
     expect(mutated).not.toBe(readCommittedSkill(REPO_ROOT));
-    expect(mutated).toContain("`G9`");
+    expect(mutated).toContain("`G99`");
     // Re-severitying an existing rule must also be visible.
     const demoted = renderSkill(
       withExtraStrictRule("G1", {

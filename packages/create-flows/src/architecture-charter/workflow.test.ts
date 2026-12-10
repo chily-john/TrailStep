@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { runWorkflow } from "@trailstep/core";
+import { runWorkflow } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { fixtureInventory } from "./inventory/fixtures.js";

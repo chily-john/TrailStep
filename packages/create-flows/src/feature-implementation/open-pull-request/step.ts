@@ -1,9 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-
-import type { Document } from "@trailstep/authoring";
+import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { done, state, step } from "@trailstep/authoring";
-import type { ContinuationResult } from "@trailstep/core";
 import {
   defaultTakeItAwayWorkflowOptions,
   type TakeItAwayWorkflowOptions,

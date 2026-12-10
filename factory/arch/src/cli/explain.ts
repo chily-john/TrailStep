@@ -124,7 +124,7 @@ function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
         "A package dependency is legal only when the importer's layer index is strictly greater than the dependency's.",
         "Edges: production dependencies/peerDependencies plus production source imports; dev-only edges never constrain layering.",
         "Deep package subpaths are always violations; a published package.json export is not a source-import licence.",
-        "Undeclared: a production value import needs dependencies/peerDependencies; a test file may use devDependencies.",
+        "Undeclared: a production import (value or type) needs dependencies/peerDependencies; a test file may use devDependencies.",
         "Runs once per invocation over every tree package; never attributed to one tree.",
       ];
     }

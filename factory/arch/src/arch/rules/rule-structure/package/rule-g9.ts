@@ -9,16 +9,21 @@
  *   - `package-deep-specifier`: a workspace package imported through any
  *     subpath (`<name>/<anything>`) is a violation. There is no exception; a
  *     published `./package.json` export is not a source-import licence.
- *   - `package-undeclared-dependency`: a production VALUE import of a workspace
+ *   - `package-undeclared-dependency`: a production import of a workspace
  *     package that the importing `package.json` does not declare in
- *     dependencies or peerDependencies; a test file may rely on a dev
- *     declaration. Type-only imports are erased at runtime and are covered by
- *     the deep-specifier/layering checks, not this runtime-dependency check.
+ *     dependencies or peerDependencies. A production `import type` is still a
+ *     dependency on the package, so it needs the same declaration; a test file
+ *     may rely on a dev declaration.
  *
  * Edge sources: production `dependencies`/`peerDependencies` plus source
  * specifiers in non-test files. A test file's source import is a dev-only edge:
  * it never constrains layering, and it is undeclared only when the package has
  * no declaration of any kind.
+ *
+ * Provenance: an edge keeps every declaration and source-import origin, not
+ * one winning location. The diagnostic is reported at the declaration when one
+ * exists (else the first origin), and changed mode blocks when ANY origin is
+ * touched, so a source edit cannot hide behind a `package.json` location.
  */
 
 import type { ArchManifest, ArchRegistry } from "../../../manifest.js";
@@ -30,13 +35,31 @@ import {
 import { collectPackageInput } from "./package-model.js";
 import type { PackageInfo, PackageInput } from "./package-types.js";
 
-interface LayerEdge {
-  readonly from: PackageInfo;
-  readonly to: PackageInfo;
-  /** Where the edge is reported: the declaration wins over a source import. */
+interface LayerOrigin {
   readonly file: string;
   readonly line: number | null;
   readonly column: number | null;
+  /** A `package.json` declaration origin; it wins the report location. */
+  readonly declaration: boolean;
+}
+
+interface LayerEdge {
+  readonly from: PackageInfo;
+  readonly to: PackageInfo;
+  /** Every declaration and source import that creates this package pair. */
+  readonly origins: readonly LayerOrigin[];
+}
+
+/** Declaration first, then file/line/column; byte-stable across runs. */
+function compareOrigins(left: LayerOrigin, right: LayerOrigin): number {
+  if (left.declaration !== right.declaration) {
+    return left.declaration ? -1 : 1;
+  }
+  return (
+    (left.file < right.file ? -1 : left.file > right.file ? 1 : 0) ||
+    (left.line ?? 0) - (right.line ?? 0) ||
+    (left.column ?? 0) - (right.column ?? 0)
+  );
 }
 
 function sortedNames(values: readonly string[]): readonly string[] {
@@ -83,14 +106,28 @@ function requireLayer(positions: ReadonlyMap<string, number>, pkg: PackageInfo):
 /**
  * The layering edges: every production dependency/peer dependency between tree
  * packages, plus every workspace specifier in a non-test source file. Edges are
- * deduplicated per package pair; the declaration's `package.json` location wins
- * because removing the declaration is the complete fix.
+ * deduplicated per package pair, but each edge keeps every origin that creates
+ * it: the `package.json` declaration and each source import. The declaration is
+ * the reporting location when present; changed mode consumes all origins.
  */
 function layerEdges(
   input: PackageInput,
   packagesByName: ReadonlyMap<string, PackageInfo>,
 ): readonly LayerEdge[] {
-  const edges = new Map<string, LayerEdge>();
+  const edges = new Map<
+    string,
+    { from: PackageInfo; to: PackageInfo; origins: Map<string, LayerOrigin> }
+  >();
+
+  const addOrigin = (from: PackageInfo, to: PackageInfo, origin: LayerOrigin): void => {
+    const key = `${from.id}\u0000${to.id}`;
+    const edge = edges.get(key) ?? { from, to, origins: new Map<string, LayerOrigin>() };
+    const originKey = `${origin.file}\u0000${origin.line ?? ""}\u0000${origin.column ?? ""}\u0000${origin.declaration ? "declaration" : "import"}`;
+    if (!edge.origins.has(originKey)) {
+      edge.origins.set(originKey, origin);
+    }
+    edges.set(key, edge);
+  };
 
   for (const pkg of input.packages) {
     for (const dependency of sortedNames([...pkg.dependencies, ...pkg.peerDependencies])) {
@@ -98,12 +135,11 @@ function layerEdges(
       if (target === undefined || target.id === pkg.id) {
         continue;
       }
-      edges.set(`${pkg.id}\u0000${target.id}`, {
-        from: pkg,
-        to: target,
+      addOrigin(pkg, target, {
         file: `${pkg.root}/package.json`,
         line: null,
         column: null,
+        declaration: true,
       });
     }
   }
@@ -122,25 +158,27 @@ function layerEdges(
         if (target === undefined || target.id === pkg.id) {
           continue;
         }
-        const key = `${pkg.id}\u0000${target.id}`;
-        if (!edges.has(key)) {
-          edges.set(key, {
-            from: pkg,
-            to: target,
-            file: file.path,
-            line: specifier.line,
-            column: specifier.column,
-          });
-        }
+        addOrigin(pkg, target, {
+          file: file.path,
+          line: specifier.line,
+          column: specifier.column,
+          declaration: false,
+        });
       }
     }
   }
 
-  return [...edges.values()].sort(
-    (left, right) =>
-      (left.from.id < right.from.id ? -1 : left.from.id > right.from.id ? 1 : 0) ||
-      (left.to.id < right.to.id ? -1 : left.to.id > right.to.id ? 1 : 0),
-  );
+  return [...edges.values()]
+    .map((edge) => ({
+      from: edge.from,
+      to: edge.to,
+      origins: [...edge.origins.values()].sort(compareOrigins),
+    }))
+    .sort(
+      (left, right) =>
+        (left.from.id < right.from.id ? -1 : left.from.id > right.from.id ? 1 : 0) ||
+        (left.to.id < right.to.id ? -1 : left.to.id > right.to.id ? 1 : 0),
+    );
 }
 
 function layerDiagnostics(
@@ -157,15 +195,26 @@ function layerDiagnostics(
     if (fromPosition > toPosition) {
       continue;
     }
+    const primary = edge.origins.find((origin) => origin.declaration) ?? edge.origins[0];
+    if (primary === undefined) {
+      continue;
+    }
     const relation =
       fromPosition === toPosition
         ? `at the same layer (${edge.from.layer})`
         : `at layer "${edge.to.layer}", above "${edge.from.layer}"`;
     diagnostics.push(
       createDiagnostic(manifest, "G9", {
-        file: edge.file,
-        line: edge.line,
-        column: edge.column,
+        file: primary.file,
+        line: primary.line,
+        column: primary.column,
+        // Changed mode blocks when any origin is touched; the report stays at
+        // one deterministic location.
+        origins: edge.origins.map((origin) => ({
+          file: origin.file,
+          line: origin.line,
+          column: origin.column,
+        })),
         target: edge.to.name,
         message: `package-layer-upward: ${edge.from.name} depends on ${edge.to.name}, which is ${relation}; dependencies must point to a strictly lower layer.`,
       }),
@@ -175,8 +224,12 @@ function layerDiagnostics(
   return diagnostics;
 }
 
-/** Runtime declarations for one file: dev declarations only count for tests. */
-function runtimeDeclared(pkg: PackageInfo, isTest: boolean): ReadonlySet<string> {
+/**
+ * Declarations that satisfy one file: dev declarations only count for tests.
+ * The import's value/type kind does not matter: a production `import type` is
+ * still a dependency on the package and needs a production declaration.
+ */
+function declaredDependencies(pkg: PackageInfo, isTest: boolean): ReadonlySet<string> {
   return new Set([
     ...pkg.dependencies,
     ...pkg.peerDependencies,
@@ -211,7 +264,7 @@ function sourceDiagnostics(
           );
         }
 
-        if (specifier.kind === "value" && !runtimeDeclared(pkg, file.isTest).has(dependency)) {
+        if (!declaredDependencies(pkg, file.isTest).has(dependency)) {
           diagnostics.push(
             createDiagnostic(manifest, "G9", {
               file: file.path,
@@ -269,14 +322,19 @@ export function runPackageRule(
 }
 
 /**
- * Changed mode's ratchet: a repo-level finding blocks only when it names a
- * touched source file. Declaration edges live in `package.json` (not a tracked
- * source file) and stay report/check findings.
+ * Changed mode's ratchet: a repo-level finding blocks when ANY origin of the
+ * edge is a touched source file. A declaration origin alone lives in an
+ * untracked-source `package.json`, but a source import of an already-declared
+ * dependency still makes the touched file block.
  */
 export function scopePackageDiagnostics(
   diagnostics: readonly Diagnostic[],
   touched: readonly string[],
 ): readonly Diagnostic[] {
   const touchedSet = new Set(touched);
-  return diagnostics.filter((diagnostic) => touchedSet.has(diagnostic.file));
+  return diagnostics.filter((diagnostic) => {
+    const origins =
+      diagnostic.origins === undefined ? [{ file: diagnostic.file }] : diagnostic.origins;
+    return origins.some((origin) => touchedSet.has(origin.file));
+  });
 }

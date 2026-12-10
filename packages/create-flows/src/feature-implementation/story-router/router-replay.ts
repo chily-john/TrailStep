@@ -1,6 +1,5 @@
-import type { Document } from "@trailstep/authoring";
+import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { fail, state } from "@trailstep/authoring";
-import type { ContinuationResult } from "@trailstep/core";
 
 import { MAX_STORY_VALIDATION_ATTEMPTS } from "../../shared/constants.js";
 import { implementGreenStep } from "../implement-green/step.js";

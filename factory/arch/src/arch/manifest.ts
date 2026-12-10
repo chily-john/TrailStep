@@ -409,7 +409,7 @@ export const manifest = deepFreeze({
       anchor: "G9 | Package dependencies point down the layer order",
       fix: "Make every package dependency point to a strictly lower tree layer, import only the package root, and declare every workspace package the source imports.",
       notes:
-        "Repo-level: evaluated once per invocation over every tree package's package.json and source specifiers, never per tree. Production dependencies/peerDependencies and production source imports form layering edges; dev-only edges never constrain layering. Deep package subpaths are always violations. Undeclared is a production value import without a dependencies/peerDependencies declaration; test files may use devDependencies.",
+        "Repo-level: evaluated once per invocation over every tree package's package.json and source specifiers, never per tree. Production dependencies/peerDependencies and production source imports form layering edges; dev-only edges never constrain layering. Deep package subpaths are always violations. Undeclared is a production import (value or type) without a dependencies/peerDependencies declaration; test files may use devDependencies.",
     },
     "S-3": {
       severity: "review",

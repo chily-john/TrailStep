@@ -218,9 +218,10 @@ describe("real registry", () => {
     // S4 adds the repo-level G9 model under `arch/rules/rule-structure/package`
     // (five production files plus its unit test), the CLI verdict helper, and
     // one engine door export, so the checker's own tree grows by seven files
-    // while staying strict-clean.
-    expect(factory.files).toEqual({ total: 97, production: 66, tests: 31 });
-    expect(factory.edges.total).toBe(263);
+    // while staying strict-clean. S5 adds the dependency-ladder pin: one test
+    // file and one test edge.
+    expect(factory.files).toEqual({ total: 98, production: 66, tests: 32 });
+    expect(factory.edges.total).toBe(264);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -252,8 +253,8 @@ describe("real registry", () => {
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
     expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
     expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
-    expect(report.scorecard.files.total).toBe(919);
-    expect(report.scorecard.edges.total).toBe(2851);
+    expect(report.scorecard.files.total).toBe(920);
+    expect(report.scorecard.edges.total).toBe(2852);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the tree sum (594 - mcp's 13) plus G9's zero.
     expect(report.scorecard.rules.G9.violations).toBe(0);

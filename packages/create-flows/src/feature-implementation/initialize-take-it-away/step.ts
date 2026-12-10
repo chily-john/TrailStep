@@ -1,5 +1,5 @@
+import type { ContinuationResult } from "@trailstep/authoring";
 import { state, step } from "@trailstep/authoring";
-import type { ContinuationResult } from "@trailstep/core";
 import {
   normalizeTakeItAwayWorkflowOptions,
   type TakeItAwayInput,

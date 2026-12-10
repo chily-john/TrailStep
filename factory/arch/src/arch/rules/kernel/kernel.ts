@@ -45,6 +45,7 @@ export type {
   CheckFinding,
   Diagnostic,
   DiagnosticInput,
+  DiagnosticOrigin,
   DiagnosticSet,
   DiagnosticTargetKind,
   OperationalDiagnostic,

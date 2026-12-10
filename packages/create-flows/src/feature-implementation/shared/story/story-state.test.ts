@@ -2,7 +2,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { defineWorkflow, done, fail, runWorkflow, state, step } from "@trailstep/core";
+import { defineWorkflow, done, fail, state, step } from "@trailstep/authoring";
+import { runWorkflow } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import type {

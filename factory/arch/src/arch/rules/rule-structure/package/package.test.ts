@@ -7,6 +7,7 @@ import {
   PACKAGE_RULE_FIXTURES,
   type PackageInfo,
   type PackageInput,
+  scopePackageDiagnostics,
 } from "./package.js";
 
 const REPO_ROOT = findRepoRoot();
@@ -122,7 +123,7 @@ describe("G9 package boundary rule", () => {
     expect(evaluatePackageRule(manifest, withDev)).toEqual([]);
   });
 
-  it("requires a production declaration for a production value import", () => {
+  it("requires a production declaration for value and type imports", () => {
     const low: PackageInfo = {
       ...packageByName(PACKAGE_RULE_FIXTURES.G9.pass, "@fixture/base"),
       id: "low",
@@ -133,7 +134,7 @@ describe("G9 package boundary rule", () => {
       devDependencies: [],
       files: [],
     };
-    const high = (kind: "value" | "type"): PackageInfo => ({
+    const high = (kind: "value" | "type", isTest = false): PackageInfo => ({
       ...packageByName(PACKAGE_RULE_FIXTURES.G9.pass, "@fixture/middle"),
       id: "high",
       name: "@fixture/high",
@@ -143,23 +144,86 @@ describe("G9 package boundary rule", () => {
       devDependencies: ["@fixture/low"],
       files: [
         {
-          path: "packages/high/src/index.ts",
-          isTest: false,
+          path: `packages/high/src/index${isTest ? ".test" : ""}.ts`,
+          isTest,
           specifiers: [{ specifier: "@fixture/low", kind, line: 1, column: 1 }],
         },
       ],
     });
-    const input = (kind: "value" | "type"): PackageInput => ({
+    const input = (kind: "value" | "type", isTest = false): PackageInput => ({
       treeLayers: ["low", "high"],
-      packages: [low, high(kind)],
+      packages: [low, high(kind, isTest)],
     });
 
-    // A dev declaration is not a runtime dependency for production code.
+    // A dev declaration is not a production dependency for production code,
+    // whether the import is a value or an erased type-only reference.
     expect(messages(input("value"))).toEqual([
       expect.stringContaining("package-undeclared-dependency"),
     ]);
-    // A type-only import is erased at runtime and is not this check's concern.
-    expect(evaluatePackageRule(manifest, input("type"))).toEqual([]);
+    expect(messages(input("type"))).toEqual([
+      expect.stringContaining("package-undeclared-dependency"),
+    ]);
+    // The same type-only import in a test file is satisfied by devDependencies.
+    expect(evaluatePackageRule(manifest, input("type", true))).toEqual([]);
+  });
+
+  it("keeps every edge origin and scopes changed mode by any origin", () => {
+    const high: PackageInfo = {
+      ...packageByName(PACKAGE_RULE_FIXTURES.G9.pass, "@fixture/middle"),
+      id: "high",
+      root: "packages/high",
+      name: "@fixture/high",
+      layer: "high",
+      dependencies: [],
+      peerDependencies: [],
+      devDependencies: [],
+      files: [],
+    };
+    const low = (declared: boolean, kind: "value" | "type"): PackageInfo => ({
+      ...packageByName(PACKAGE_RULE_FIXTURES.G9.pass, "@fixture/base"),
+      id: "low",
+      root: "packages/low",
+      name: "@fixture/low",
+      layer: "low",
+      dependencies: declared ? ["@fixture/high"] : [],
+      peerDependencies: [],
+      devDependencies: [],
+      files: [
+        {
+          path: "packages/low/src/index.ts",
+          isTest: false,
+          specifiers: [{ specifier: "@fixture/high", kind, line: 3, column: 1 }],
+        },
+      ],
+    });
+    const input = (declared: boolean, kind: "value" | "type"): PackageInput => ({
+      treeLayers: ["low", "high"],
+      packages: [low(declared, kind), high],
+    });
+
+    // The declaration exists: report there, but keep the source import too.
+    const declared = evaluatePackageRule(manifest, input(true, "type"));
+    expect(declared).toHaveLength(1);
+    expect(declared[0]?.file).toBe("packages/low/package.json");
+    expect(declared[0]?.origins).toEqual([
+      { file: "packages/low/package.json", line: null, column: null },
+      { file: "packages/low/src/index.ts", line: 3, column: 1 },
+    ]);
+    // A touched source import blocks even though the finding names package.json.
+    expect(scopePackageDiagnostics(declared, ["packages/low/src/index.ts"])).toEqual(declared);
+    expect(scopePackageDiagnostics(declared, ["packages/high/src/index.ts"])).toEqual([]);
+
+    // Without a declaration the first (only) source origin is the report site.
+    const sourceOnly = evaluatePackageRule(manifest, input(false, "type"));
+    // The source-only edge is also an undeclared production import: two
+    // diagnostics, both reported where the source creates the edge.
+    expect(sourceOnly).toHaveLength(2);
+    expect(sourceOnly.every((diagnostic) => diagnostic.file === "packages/low/src/index.ts")).toBe(
+      true,
+    );
+    expect(sourceOnly[0]?.origins).toEqual([
+      { file: "packages/low/src/index.ts", line: 3, column: 1 },
+    ]);
   });
 
   it("flips a seeded edge when treeLayers is reordered, with no rule edit", () => {

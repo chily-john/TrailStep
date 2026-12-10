@@ -1,6 +1,5 @@
-import type { Document } from "@trailstep/authoring";
+import type { Document, Failure } from "@trailstep/authoring";
 import { state } from "@trailstep/authoring";
-import type { Failure } from "@trailstep/core";
 
 import type { ReviewResult } from "../shared/story/review-schema.js";
 import {

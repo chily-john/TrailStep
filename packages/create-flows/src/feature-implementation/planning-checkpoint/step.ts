@@ -1,3 +1,4 @@
+import type { ContinuationResult } from "@trailstep/authoring";
 import {
   type Document,
   fail,
@@ -6,7 +7,6 @@ import {
   state,
   step,
 } from "@trailstep/authoring";
-import type { ContinuationResult } from "@trailstep/core";
 import { architectureRefsForStep } from "../../shared/architecture-context/architecture-context.js";
 import type { TakeItAwayWorkflowOptions } from "../../shared/input-schema.js";
 import { createOrImproveImplementationStrategyStep } from "../create-or-improve-implementation-strategy/step.js";

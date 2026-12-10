@@ -48,6 +48,7 @@ export function createDiagnostic(
     column: input.column ?? null,
     target: input.target,
     ...(input.targetKind === undefined ? {} : { targetKind: input.targetKind }),
+    ...(input.origins === undefined ? {} : { origins: input.origins }),
     message: input.message,
     fix: spec.fix,
     docAnchor: spec.anchor,

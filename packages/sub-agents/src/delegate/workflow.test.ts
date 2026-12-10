@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { runWorkflow } from "@trailstep/core";
+import { runWorkflow } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { delegate, delegateExplore, delegateImplement, delegateReview } from "./workflow.js";

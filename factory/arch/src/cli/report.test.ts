@@ -254,6 +254,15 @@ describe("real registry", () => {
     // edges) while strict 9 -> 0, so the tree joins the blocking gate. Its
     // report has 0 resolution errors, so no recorded non-TS edge keeps it in
     // report the way dashboard's SFC import does.
+    // cli package-shape migration C1: `internals/` becomes the `internal/`
+    // capability-band tree and the command framework splits into a rank-0
+    // `command-contract/` and the composition-only `commands/registry/`, so the
+    // single owner-folder cycle disappears (G1 1 -> 0) and the contract is a
+    // leaf. Two contract-owned type families move in beside it (files 229 ->
+    // 231, edges 655 -> 661) and M-6 becomes live on the renamed folder with its
+    // five ambient reads threaded out (M-6 5 -> 0). Strict 309 -> 204: the old
+    // contract reach-ins collapse while new V-6 findings appear on folders whose
+    // doors are slice C2's job. Re-anchor deliberately; do not widen silently.
     const packageCounts = report.trees.slice(2).map((tree) => ({
       id: tree.tree.id,
       files: tree.scorecard.files.total,
@@ -262,7 +271,7 @@ describe("real registry", () => {
     }));
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 229, edges: 655, strict: 309 },
+      { id: "cli", files: 231, edges: 661, strict: 204 },
       { id: "create-flows", files: 136, edges: 406, strict: 258 },
       { id: "dashboard", files: 19, edges: 20, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
@@ -279,12 +288,12 @@ describe("real registry", () => {
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
     expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
     expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
-    expect(report.scorecard.files.total).toBe(925);
-    expect(report.scorecard.edges.total).toBe(2863);
+    expect(report.scorecard.files.total).toBe(927);
+    expect(report.scorecard.edges.total).toBe(2869);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(567);
+    expect(report.scorecard.strictViolations).toBe(462);
   }, 30_000);
 });

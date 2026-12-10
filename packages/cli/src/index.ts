@@ -18,32 +18,38 @@ import {
   type PackageCommandRunner,
   type TrailStepCliPrompts,
   usageText,
-} from "./internals/command-framework/command.types.js";
-import { resolveCommand } from "./internals/command-framework/command-registry.js";
-import { CliInputError } from "./internals/commands/run/load-run-input.js";
-import { CliConfigError } from "./internals/config/config.js";
-import type { TrailStepDeprecationEntry } from "./internals/deprecation-scan/deprecation-scanner.js";
-import { parseWorkflowId } from "./internals/workflow-reference/workflow-reference.js";
-import { WorkflowResolutionError } from "./internals/workflow-resolution/workflow-resolution-error.js";
+} from "./internal/command-contract/command-contract.js";
+import { resolveCommand } from "./internal/commands/registry/command-registry.js";
+import { CliInputError } from "./internal/commands/run-lifecycle/run/load-run-input.js";
+import type { TrailStepDeprecationEntry } from "./internal/notices/deprecations/deprecation-scanner.js";
+import { CliConfigError } from "./internal/project/config/config.js";
+import { parseWorkflowId } from "./internal/workflows/reference/reference.js";
+import { WorkflowResolutionError } from "./internal/workflows/resolution/resolution-error.js";
 
 import type {
   SkillsCliProcessRunner,
   SkillsCliResolver,
-} from "./internals/workflow-skills/skills-cli.js";
+} from "./internal/workflows/skills/skills-cli.js";
 
-export { CliInputError, loadJsonInput } from "./internals/commands/run/load-run-input.js";
-export type { InputSource } from "./internals/commands/run/run-command.types.js";
+export {
+  CliInputError,
+  loadJsonInput,
+} from "./internal/commands/run-lifecycle/run/load-run-input.js";
+export type { InputSource } from "./internal/commands/run-lifecycle/run/run-command.types.js";
 export type {
   LoadTrailStepProjectConfigOptions,
   TrailStepProjectConfig,
-} from "./internals/config/config.js";
+} from "./internal/project/config/config.js";
 export {
   CliConfigError,
   loadTrailStepConfig,
   loadTrailStepProjectConfig,
-} from "./internals/config/config.js";
-export { type DiscoveredWorkflow, discoverWorkflows } from "./internals/discovery/discovery.js";
-export type { WorkflowReference } from "./internals/workflow-reference/workflow-reference.types.js";
+} from "./internal/project/config/config.js";
+export {
+  type DiscoveredWorkflow,
+  discoverWorkflows,
+} from "./internal/workflows/discovery/discovery.js";
+export type { WorkflowReference } from "./internal/workflows/reference/workflow-reference.types.js";
 export { CliUsageError, parseWorkflowId, usageText, WorkflowResolutionError };
 
 declare const process:
@@ -295,4 +301,4 @@ export {
   type McpToolWorkflowInput,
   mcpToolInputFromWorkflow,
   workflowSourceSnapshot,
-} from "./internals/mcp-tools/mcp-tool-generation.js";
+} from "./internal/agents/mcp/mcp-tool-generation.js";

@@ -5,7 +5,7 @@ import { isRecord } from "@trailstep/core";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { main } from "./index.js";
-import { withTestCustomProviders } from "./test/provider-fixtures.js";
+import { withTestCustomProviders } from "./test-support/provider-fixtures.js";
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await mkdir(dirname(path), { recursive: true });

@@ -4,7 +4,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { generateMcpToolJson } from "../../cli/src/internals/mcp-tools/mcp-tool-generation.js";
+import { generateMcpToolJson } from "../../cli/src/internal/agents/mcp/mcp-tool-generation.js";
 import { createServer } from "../src/server.js";
 
 // Per-workflow MCP tools + list-mode config fallback contract:

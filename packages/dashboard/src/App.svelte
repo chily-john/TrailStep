@@ -1,9 +1,7 @@
 <script lang="ts">
 import { onMount } from "svelte";
-
-import { connectRunEventStream, fetchDashboardRuns } from "./events/connector";
-import type { DashboardEventRow } from "./events/reducer";
-import type { DashboardRunSummary } from "./server/runs";
+import { connectRunEventStream, type DashboardEventRow, fetchDashboardRuns } from "./events/events";
+import type { DashboardRunSummary } from "./server/server";
 
 let runs: readonly DashboardRunSummary[] = [];
 let selectedRunId = "";

@@ -1,7 +1,7 @@
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
 
-import { trailstepDashboardPlugin } from "./src/server/vite-plugin";
+import { trailstepDashboardPlugin } from "./src/server/server";
 
 export default defineConfig(({ command }) => ({
   build: {

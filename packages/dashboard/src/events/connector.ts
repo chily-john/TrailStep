@@ -1,5 +1,5 @@
 import type { Event } from "@trailstep/core";
-import type { DashboardRunSummary } from "../server/runs";
+import type { DashboardRunSummary } from "../server/server";
 import { type DashboardEventsState, reduceDashboardEvents } from "./reducer";
 
 export interface DashboardRunsResponse {

@@ -193,7 +193,9 @@ describe("real registry", () => {
       // Per-tree migration 1 promotes provider-pi once its sessions/ front door
       // clears V-4/V-6; the gate, not the rule table, changed here.
       "block",
-      "report",
+      // Per-tree migration 3 promotes sub-agents once its delegate/ and
+      // delegate-parallel/ front doors clear G8, V-6 and G4.
+      "block",
       "report",
     ]);
 
@@ -242,6 +244,13 @@ describe("real registry", () => {
     // resolve, so a block gate would fail `--changed` on any legitimate edit to
     // `src/main.ts` until the Svelte language-adapter slice lands. Strict 0 is
     // necessary, not sufficient for promotion.
+    //
+    // Per-tree migration 3 (sub-agents) adds the delegate/ and
+    // delegate-parallel/ front doors and reroutes the six reach-ins through
+    // them: files 12 -> 14 (two doors) and edges 20 -> 24 (each door's re-export
+    // edges) while strict 9 -> 0, so the tree joins the blocking gate. Its
+    // report has 0 resolution errors, so no recorded non-TS edge keeps it in
+    // report the way dashboard's SFC import does.
     const packageCounts = report.trees.slice(2).map((tree) => ({
       id: tree.tree.id,
       files: tree.scorecard.files.total,
@@ -258,7 +267,7 @@ describe("real registry", () => {
       { id: "provider-codex", files: 2, edges: 1, strict: 0 },
       { id: "provider-gemini", files: 2, edges: 1, strict: 0 },
       { id: "provider-pi", files: 10, edges: 19, strict: 0 },
-      { id: "sub-agents", files: 12, edges: 20, strict: 9 },
+      { id: "sub-agents", files: 14, edges: 24, strict: 0 },
       { id: "trailtest", files: 7, edges: 8, strict: 0 },
     ]);
 
@@ -267,12 +276,12 @@ describe("real registry", () => {
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
     expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
     expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
-    expect(report.scorecard.files.total).toBe(923);
-    expect(report.scorecard.edges.total).toBe(2859);
+    expect(report.scorecard.files.total).toBe(925);
+    expect(report.scorecard.edges.total).toBe(2863);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(576);
+    expect(report.scorecard.strictViolations).toBe(567);
   }, 30_000);
 });

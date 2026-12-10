@@ -1,5 +1,5 @@
 import { defineWorkflow, done, parallel, state, step } from "@trailstep/authoring";
-import type { DelegateMode, DelegateWorktreeInput } from "../delegate/schema.js";
+import type { DelegateMode, DelegateWorktreeInput } from "../delegate/delegate.js";
 import {
   delegate,
   delegateArchitectPlanner,
@@ -11,7 +11,7 @@ import {
   delegateSchemaFormatter,
   delegateSimpleExplore,
   delegateSmartImplementor,
-} from "../delegate/workflow.js";
+} from "../delegate/delegate.js";
 import {
   type DelegateParallelDelegate,
   type DelegateParallelInput,

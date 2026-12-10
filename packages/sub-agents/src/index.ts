@@ -9,5 +9,5 @@ export {
   delegateSchemaFormatter,
   delegateSimpleExplore,
   delegateSmartImplementor,
-} from "./delegate/workflow.js";
-export { delegateParallel } from "./delegate-parallel/workflow.js";
+} from "./delegate/delegate.js";
+export { delegateParallel } from "./delegate-parallel/delegate-parallel.js";

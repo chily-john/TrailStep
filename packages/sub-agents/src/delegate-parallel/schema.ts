@@ -4,8 +4,8 @@ import type {
   DelegateMode,
   DelegateOutput,
   DelegateWorktreeInput,
-} from "../delegate/schema.js";
-import { architectureInputDescription, delegateWorktreeInputShape } from "../delegate/schema.js";
+} from "../delegate/delegate.js";
+import { architectureInputDescription, delegateWorktreeInputShape } from "../delegate/delegate.js";
 
 export type DelegateParallelDelegate =
   | "delegate"

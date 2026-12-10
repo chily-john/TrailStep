@@ -16,20 +16,17 @@ import {
   type CliCommandContext,
   CliUsageError,
   type PackageCommandRunner,
+  type SkillsCliProcessRunner,
+  type SkillsCliResolver,
   type TrailStepCliPrompts,
+  type TrailStepDeprecationEntry,
   usageText,
 } from "./internal/command-contract/command-contract.js";
 import { CliInputError } from "./internal/commands/input/input.js";
-import { resolveCommand } from "./internal/commands/registry/command-registry.js";
-import type { TrailStepDeprecationEntry } from "./internal/notices/deprecations/deprecation-scanner.js";
+import { resolveCommand } from "./internal/commands/registry/registry.js";
 import { CliConfigError } from "./internal/project/config/config.js";
 import { parseWorkflowId } from "./internal/workflows/reference/reference.js";
-import { WorkflowResolutionError } from "./internal/workflows/resolution/resolution-error.js";
-
-import type {
-  SkillsCliProcessRunner,
-  SkillsCliResolver,
-} from "./internal/workflows/skills/skills-cli.js";
+import { WorkflowResolutionError } from "./internal/workflows/resolution/resolution.js";
 
 export type { InputSource } from "./internal/commands/input/input.js";
 export {
@@ -49,7 +46,7 @@ export {
   type DiscoveredWorkflow,
   discoverWorkflows,
 } from "./internal/workflows/discovery/discovery.js";
-export type { WorkflowReference } from "./internal/workflows/reference/workflow-reference.types.js";
+export type { WorkflowReference } from "./internal/workflows/reference/reference.js";
 export { CliUsageError, parseWorkflowId, usageText, WorkflowResolutionError };
 
 declare const process:

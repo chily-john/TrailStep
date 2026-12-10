@@ -3,6 +3,7 @@ import type { TrailStepDeprecationEntry } from "./deprecation-entry.types.js";
 import type { SkillsCliProcessRunner, SkillsCliResolver } from "./skills-resolver.types.js";
 
 export type { TrailStepDeprecationEntry } from "./deprecation-entry.types.js";
+export { parseCommandFlags } from "./flags.js";
 export type {
   SkillsCliProcessRunner,
   SkillsCliResolver,

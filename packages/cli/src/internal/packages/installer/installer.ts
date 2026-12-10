@@ -7,6 +7,11 @@ import type {
   PackageCommandRunner,
 } from "../../command-contract/command-contract.js";
 
+export type { NpmPackageMetadata } from "./npm-registry.js";
+export { fetchNpmPackageMetadata, NpmRegistryError } from "./npm-registry.js";
+export type { PackageJsonDependencyUpdate } from "./package-json-rewrite.js";
+export { preserveRangeStyle, rewritePackageJsonDependencies } from "./package-json-rewrite.js";
+
 export type PackageManagerName = "pnpm" | "npm" | "yarn" | "bun";
 
 export type PackageDependencySaveType = "dependencies" | "devDependencies";

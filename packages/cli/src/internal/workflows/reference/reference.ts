@@ -1,6 +1,12 @@
 import { CliUsageError } from "../../command-contract/command-contract.js";
 import type { BundleWorkflowReference, WorkflowReference } from "./workflow-reference.types.js";
 
+export { isDirectWorkflowFileReference } from "./direct-file-reference.js";
+export type {
+  BundleWorkflowReference,
+  WorkflowReference,
+} from "./workflow-reference.types.js";
+
 export function parseWorkflowId(workflowId: string): WorkflowReference {
   const bundleRef = parseBundleWorkflowId(workflowId);
   if (bundleRef) {

@@ -1,13 +1,13 @@
-import type { ConfiguredCustomProvider } from "../../../../agents/config/configure-target-flow.js";
-import { configureLiteralAgentTarget } from "../../../../agents/config/configure-target-flow.js";
+import type { ConfiguredCustomProvider } from "../../../../agents/config/config.js";
 import {
   addAgentEntryItem,
+  blockDeleteWhenAgentReferrersExist,
+  configureLiteralAgentTarget,
+  confirmAgentConfigSave,
   editAgentEntryItem,
   removeAgentEntryItem,
   reorderAgentEntryItem,
-} from "../../../../agents/config/entry-items-flow.js";
-import { blockDeleteWhenAgentReferrersExist } from "../../../../agents/config/referrers.js";
-import { confirmAgentConfigSave } from "../../../../agents/config/save-confirm-flow.js";
+} from "../../../../agents/config/config.js";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";

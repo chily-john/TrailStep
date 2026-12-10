@@ -17,7 +17,7 @@ import {
   isOfficialProviderPackageName,
   officialProviderIdForSelection,
   officialProviderSpecFor,
-} from "../../packages/providers/official-providers.js";
+} from "../../packages/providers/providers.js";
 import { discoverPiModelOverrides } from "./pi-model-discovery.js";
 
 const PROVIDER_DEFAULT_CHOICE = "Use provider default";

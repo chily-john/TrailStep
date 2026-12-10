@@ -1,6 +1,6 @@
 import { generateRunName as generateCoreRunName } from "@trailstep/core";
 
-import type { WorkflowReference } from "../../../workflows/reference/workflow-reference.types.js";
+import type { WorkflowReference } from "../../../workflows/reference/reference.js";
 
 export interface GenerateRunNameOptions {
   workflowRef: WorkflowReference;

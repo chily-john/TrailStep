@@ -4,23 +4,21 @@ import {
   type CliCommandContext,
   CliUsageError,
 } from "../../../../command-contract/command-contract.js";
-import { formatDeprecationFinding } from "../../../../notices/deprecations/deprecation-formatter.js";
+import { formatDeprecationFinding } from "../../../../notices/deprecations/deprecations.js";
+import type { UpdateCommandArgs } from "../../../../notices/updates/updates.js";
 import {
   type GlobalCliUpdatePlan,
   resolveGlobalCliUpdateTarget,
-} from "../../../../notices/updates/global-cli-update-target.js";
-import {
   resolveTrailStepSelfUpdateTargets,
+  resolveWorkflowPackageUpdateTargets,
   type TrailStepSelfUpdatePlan,
   UpdateTargetResolutionError,
-} from "../../../../notices/updates/update-targets.js";
-import type { UpdateCommandArgs } from "../../../../notices/updates/update-targets.types.js";
-import {
-  resolveWorkflowPackageUpdateTargets,
   type WorkflowPackageUpdatePlan,
-} from "../../../../notices/updates/workflow-update-targets.js";
-import { defaultPackageCommandRunner } from "../../../../packages/installer/installer.js";
-import { NpmRegistryError } from "../../../../packages/installer/npm-registry.js";
+} from "../../../../notices/updates/updates.js";
+import {
+  defaultPackageCommandRunner,
+  NpmRegistryError,
+} from "../../../../packages/installer/installer.js";
 import {
   applyRecommendedConfigApplications,
   confirmRecommendedConfigAdditions,

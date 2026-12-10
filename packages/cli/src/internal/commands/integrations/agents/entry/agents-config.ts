@@ -1,9 +1,9 @@
-import type { ConfiguredCustomProvider } from "../../../../agents/config/configure-target-flow.js";
-import { readAgentEntryItems } from "../../../../agents/config/entry-items-flow.js";
+import type { ConfiguredCustomProvider } from "../../../../agents/config/config.js";
 import {
   blockDeleteWhenAgentReferrersExist,
+  readAgentEntryItems,
   renameAgentRefs,
-} from "../../../../agents/config/referrers.js";
+} from "../../../../agents/config/config.js";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { toMutableRecord } from "../../../../project/config/config.js";

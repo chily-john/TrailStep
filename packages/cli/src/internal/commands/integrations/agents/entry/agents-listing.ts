@@ -1,7 +1,8 @@
 import { resolveAgentTargets, type TrailStepConfig } from "@trailstep/core";
-
-import { findAgentReferrers } from "../../../../agents/config/referrers.js";
-import { isAgentTargetsUnavailableError } from "../../../../agents/config/targets-error.js";
+import {
+  findAgentReferrers,
+  isAgentTargetsUnavailableError,
+} from "../../../../agents/config/config.js";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import {
@@ -21,8 +22,8 @@ import {
 import {
   type ResolvedWorkflowReference,
   resolveWorkflowReference,
+  WorkflowResolutionError,
 } from "../../../../workflows/resolution/resolution.js";
-import { WorkflowResolutionError } from "../../../../workflows/resolution/resolution-error.js";
 import type {
   AgentExplainParams,
   AgentExplainWorkflowParams,

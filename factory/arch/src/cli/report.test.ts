@@ -296,6 +296,23 @@ describe("real registry", () => {
     // re-export edges go and two imports arrive (the guard and the colocated
     // test's direct type import): edges 681 -> 679; files 248 and strict 184
     // hold. Re-anchor deliberately; do not widen silently.
+    // cli package-shape migration C3: every owner folder with direct
+    // production files now has its `<folder>.ts` front door (29 new doors; five
+    // of the six pre-existing doors extended, the sixth — workflows/registry —
+    // already exported every name its callers need) and all 146 cross-folder
+    // production reach-ins are rerouted through them: V-6 29 -> 0 and G8 146 ->
+    // 0, which also clears the
+    // four door-clearable G4 containers (command-contract, observe,
+    // workflows/reference, workflows/registry), so G4 9 -> 5. The five
+    // remaining G4s are band containers (agents, packages, project, workflows,
+    // commands/integrations) whose children are the real owners; they clear in
+    // the rank slice when those containers become declared rank groups, not by
+    // adding a parent barrel. The same slice removes the three contract-owned
+    // shape re-exports that still gave `TrailStepDeprecationEntry`,
+    // `SkillsCliResolver` and `SkillsCliProcessRunner` a second public path
+    // (S-7). Strict 184 -> 5; files 248 -> 277 is the 29 new doors and edges
+    // 679 -> 707 is their re-export surface. Re-anchor deliberately; do not
+    // widen silently.
     const packageCounts = report.trees.slice(2).map((tree) => ({
       id: tree.tree.id,
       files: tree.scorecard.files.total,
@@ -304,7 +321,7 @@ describe("real registry", () => {
     }));
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 248, edges: 679, strict: 184 },
+      { id: "cli", files: 277, edges: 707, strict: 5 },
       { id: "create-flows", files: 136, edges: 406, strict: 258 },
       { id: "dashboard", files: 19, edges: 20, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
@@ -321,12 +338,12 @@ describe("real registry", () => {
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
     expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
     expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
-    expect(report.scorecard.files.total).toBe(944);
-    expect(report.scorecard.edges.total).toBe(2887);
+    expect(report.scorecard.files.total).toBe(973);
+    expect(report.scorecard.edges.total).toBe(2915);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(442);
+    expect(report.scorecard.strictViolations).toBe(263);
   }, 30_000);
 });

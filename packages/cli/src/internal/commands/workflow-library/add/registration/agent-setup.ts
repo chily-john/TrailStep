@@ -1,9 +1,11 @@
 import { resolveAgentTargets, type TrailStepConfig, type WorkflowAgentRole } from "@trailstep/core";
-import { configureLiteralAgentTarget } from "../../../../agents/config/configure-target-flow.js";
-import { isAgentTargetsUnavailableError } from "../../../../agents/config/targets-error.js";
+import {
+  configureLiteralAgentTarget,
+  isAgentTargetsUnavailableError,
+} from "../../../../agents/config/config.js";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
-import { OFFICIAL_PROVIDER_IDS } from "../../../../packages/providers/official-providers.js";
+import { OFFICIAL_PROVIDER_IDS } from "../../../../packages/providers/providers.js";
 import { isRecord, loadTrailStepProjectConfig } from "../../../../project/config/config.js";
 import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";
 import {

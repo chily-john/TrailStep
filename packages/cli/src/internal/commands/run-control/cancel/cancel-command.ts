@@ -19,7 +19,7 @@ import {
 
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliInputError } from "../../input/input.js";
-import { readEventsForRun, resolveRunDirectory } from "../../observe/wait-run.js";
+import { readEventsForRun, resolveRunDirectory } from "../../observe/observe.js";
 import type { CancelCommandArgs } from "./cancel-command.types.js";
 import { parseCancelInvocation } from "./parse-cancel-invocation.js";
 

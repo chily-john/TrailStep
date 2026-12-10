@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import type { TrailStepCliPrompts } from "../../../command-contract/command-contract.js";
-import { promptSelect } from "../../../project/prompts/prompt-helpers.js";
+import { promptSelect } from "../../../project/prompts/prompts.js";
 import type { McpRegistrationScope } from "./registration.types.js";
 
 export const DEFAULT_GITIGNORE_ENTRY = ".mcp.json";

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { gt, valid } from "semver";
 
 import type { PackageCommandRunner } from "../../command-contract/command-contract.js";
-import { fetchNpmPackageMetadata } from "../../packages/installer/npm-registry.js";
+import { fetchNpmPackageMetadata } from "../../packages/installer/installer.js";
 import { selectLatestStable, UpdateTargetResolutionError } from "./update-targets.js";
 
 export type GlobalCliPackageManager = "npm" | "pnpm" | "yarn" | "bun";

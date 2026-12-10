@@ -5,7 +5,7 @@ import {
   mergeRecommendedConfig,
   readRecommendedConfigPlanFromPackageJsonFile,
 } from "../../../../project/recommended-config/recommended-config.js";
-import { workflowPackageInstallRootForMetadata } from "../../../../workflows/packages/install-root.js";
+import { workflowPackageInstallRootForMetadata } from "../../../../workflows/packages/packages.js";
 import {
   configPathForScope,
   listRegisteredWorkflowEntries,

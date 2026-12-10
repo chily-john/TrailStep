@@ -1,11 +1,11 @@
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
-import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompt-helpers.js";
+import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompts.js";
 import { discoverWorkflows } from "../../../workflows/discovery/discovery.js";
 import {
   cleanupRemovedWorkflowPackageInstall,
   reportRemovedWorkflowPackageInstallCleanup,
-} from "../../../workflows/packages/uninstall.js";
+} from "../../../workflows/packages/packages.js";
 import {
   assertNamespaceMatchesScope,
   assertValidRegistrationName,
@@ -20,7 +20,7 @@ import {
   writeRawTrailStepConfigFile,
 } from "../../../workflows/registry/registry.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
-import { warnIfGeneratedSkillDirectoryExists } from "../../../workflows/skills/generated-skill-warning.js";
+import { warnIfGeneratedSkillDirectoryExists } from "../../../workflows/skills/skills.js";
 
 type WorkflowsCommandArgs = Record<string, never>;
 

@@ -1,13 +1,15 @@
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import {
   type DeprecationFinding,
+  resolveDeprecationScanTargets,
+  resolveInstalledTrailStepVersions,
   scanWorkflowSourceForDeprecations,
-} from "../../../../notices/deprecations/deprecation-scanner.js";
-import { resolveInstalledTrailStepVersions } from "../../../../notices/deprecations/resolve-installed-trailstep-versions.js";
-import { resolveDeprecationScanTargets } from "../../../../notices/deprecations/scan-targets.js";
-import type { TrailStepSelfUpdatePlan } from "../../../../notices/updates/update-targets.js";
-import type { UpdateCommandArgs } from "../../../../notices/updates/update-targets.types.js";
-import type { WorkflowPackageUpdatePlan } from "../../../../notices/updates/workflow-update-targets.js";
+} from "../../../../notices/deprecations/deprecations.js";
+import type {
+  TrailStepSelfUpdatePlan,
+  UpdateCommandArgs,
+  WorkflowPackageUpdatePlan,
+} from "../../../../notices/updates/updates.js";
 
 export interface CollectPreflightFindingsOptions {
   readonly args: UpdateCommandArgs;

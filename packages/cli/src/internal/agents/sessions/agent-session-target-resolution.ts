@@ -1,6 +1,6 @@
 import type { TrailStepAgentTarget, TrailStepConfig } from "@trailstep/core";
 
-import { isOfficialProviderId } from "../../packages/providers/official-providers.js";
+import { isOfficialProviderId } from "../../packages/providers/providers.js";
 
 export type AgentSessionResolutionKind =
   | "default-agent"

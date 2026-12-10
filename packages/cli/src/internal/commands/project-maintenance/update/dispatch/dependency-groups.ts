@@ -1,6 +1,6 @@
-import type { WorkflowPackageUpdateTarget } from "../../../../notices/updates/workflow-update-targets.js";
-import type { PackageJsonDependencyUpdate } from "../../../../packages/installer/package-json-rewrite.js";
-import { preserveRangeStyle } from "../../../../packages/installer/package-json-rewrite.js";
+import type { WorkflowPackageUpdateTarget } from "../../../../notices/updates/updates.js";
+import type { PackageJsonDependencyUpdate } from "../../../../packages/installer/installer.js";
+import { preserveRangeStyle } from "../../../../packages/installer/installer.js";
 
 export interface DependencyUpdateGroup {
   readonly installRoot: string;

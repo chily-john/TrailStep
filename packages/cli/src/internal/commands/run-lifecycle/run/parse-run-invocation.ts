@@ -1,6 +1,9 @@
 import { CliUsageError } from "../../../command-contract/command-contract.js";
-import { parseBundleWorkflowId, parseWorkflowId } from "../../../workflows/reference/reference.js";
-import { isDirectWorkflowFileReference } from "../../../workflows/resolution/resolution.js";
+import {
+  isDirectWorkflowFileReference,
+  parseBundleWorkflowId,
+  parseWorkflowId,
+} from "../../../workflows/reference/reference.js";
 import { parseRunArgs } from "./parse-run-args.js";
 import type { RunCommandArgs } from "./run-command.types.js";
 

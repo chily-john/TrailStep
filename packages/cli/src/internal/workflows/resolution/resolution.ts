@@ -5,23 +5,32 @@ import type { Workflow } from "@trailstep/core";
 
 import { loadTrailStepProjectConfig } from "../../project/config/config.js";
 import { discoverWorkflows } from "../discovery/discovery.js";
-import { workflowPackageInstallRootForMetadata } from "../packages/install-root.js";
-import { isDirectWorkflowFileReference } from "../reference/direct-file-reference.js";
-import { parseBundleWorkflowId, parseWorkflowId } from "../reference/reference.js";
-import type {
-  BundleWorkflowReference,
-  WorkflowReference,
-} from "../reference/workflow-reference.types.js";
-import { findRegisteredWorkflowEntryInScopes } from "../registry/registry.js";
+import { workflowPackageInstallRootForMetadata } from "../packages/packages.js";
+import type { BundleWorkflowReference, WorkflowReference } from "../reference/reference.js";
+import {
+  isDirectWorkflowFileReference,
+  parseBundleWorkflowId,
+  parseWorkflowId,
+} from "../reference/reference.js";
 import type {
   WorkflowPackageRegistryMetadata,
   WorkflowRegistryScope,
-} from "../registry/workflow-registry.types.js";
+} from "../registry/registry.js";
+import { findRegisteredWorkflowEntryInScopes } from "../registry/registry.js";
 import { hasBundleWorkflowManifest, loadBundleWorkflow } from "./bundle-resolver.js";
 import { loadDirectWorkflowFile } from "./direct-file-resolver.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
 
-export { isDirectWorkflowFileReference } from "../reference/direct-file-reference.js";
+export type { BundleWorkflowSpecifier } from "./bundle-resolver.js";
+export {
+  hasBundleWorkflowManifest,
+  listBundleWorkflowNames,
+  loadBundleWorkflow,
+  parseManifestTarget,
+  readBundleWorkflowManifest,
+} from "./bundle-resolver.js";
+export { loadDirectWorkflowExports } from "./direct-file-resolver.js";
+export { WorkflowResolutionError } from "./resolution-error.js";
 
 export interface ResolveWorkflowReferenceOptions {
   readonly cwd: string;

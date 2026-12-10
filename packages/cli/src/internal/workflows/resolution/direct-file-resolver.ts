@@ -6,7 +6,7 @@ import { isPlainObject, type Workflow } from "@trailstep/core";
 import { tsImport } from "tsx/esm/api";
 
 import { CliUsageError } from "../../command-contract/command-contract.js";
-import { isWorkflow } from "../discovery/workflow-validator.js";
+import { isWorkflow } from "../discovery/discovery.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
 
 export interface LoadDirectWorkflowFileOptions {

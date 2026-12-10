@@ -1,4 +1,4 @@
-import { openAgentSession } from "../../../agents/sessions/open-agent-session.js";
+import { openAgentSession } from "../../../agents/sessions/sessions.js";
 import { type CliCommand, CliUsageError } from "../../../command-contract/command-contract.js";
 import { loadTrailStepConfig } from "../../../project/config/config.js";
 

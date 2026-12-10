@@ -11,8 +11,11 @@ import {
   resolveInstalledPackageManifest,
   resolvePackageEntryFilePath,
 } from "../../workflows/discovery/discovery.js";
-import { workflowPackageInstallRootForMetadata } from "../../workflows/packages/install-root.js";
-import { parseBundleWorkflowId } from "../../workflows/reference/reference.js";
+import { workflowPackageInstallRootForMetadata } from "../../workflows/packages/packages.js";
+import {
+  isDirectWorkflowFileReference,
+  parseBundleWorkflowId,
+} from "../../workflows/reference/reference.js";
 import {
   listRegisteredWorkflowEntries,
   type WorkflowPackageRegistryMetadata,
@@ -20,8 +23,7 @@ import {
 import {
   parseManifestTarget,
   readBundleWorkflowManifest,
-} from "../../workflows/resolution/bundle-resolver.js";
-import { isDirectWorkflowFileReference } from "../../workflows/resolution/resolution.js";
+} from "../../workflows/resolution/resolution.js";
 
 export interface DeprecationScanTarget {
   readonly sourceFile: string;

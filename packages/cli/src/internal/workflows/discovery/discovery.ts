@@ -8,6 +8,8 @@ import { isPlainObject, isRecord, type Workflow } from "@trailstep/core";
 
 import { isWorkflow } from "./workflow-validator.js";
 
+export { isWorkflow } from "./workflow-validator.js";
+
 export type PackageJson = {
   name?: string;
   main?: string;

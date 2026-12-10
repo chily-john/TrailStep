@@ -5,8 +5,8 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { isPlainObject, type Workflow } from "@trailstep/core";
-import { isWorkflow } from "../discovery/workflow-validator.js";
-import type { BundleWorkflowReference } from "../reference/workflow-reference.types.js";
+import { isWorkflow } from "../discovery/discovery.js";
+import type { BundleWorkflowReference } from "../reference/reference.js";
 import { listDirectWorkflowExports } from "./direct-file-resolver.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
 

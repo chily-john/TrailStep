@@ -1,5 +1,5 @@
 import type { TrailStepProviderManifest } from "@trailstep/core";
-import type { LoadedProviderPackageDefinition } from "../../../../packages/providers/provider-package-loader.js";
+import type { LoadedProviderPackageDefinition } from "../../../../packages/providers/providers.js";
 import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";
 
 export type ProviderManifestWithStoredMetadata = TrailStepProviderManifest & {

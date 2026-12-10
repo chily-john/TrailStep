@@ -1,14 +1,14 @@
 import type { TrailStepConfig } from "@trailstep/core";
 import {
   AgentSessionTargetResolutionError,
+  openAgentSession,
   resolveAgentSessionTarget,
-} from "../../../agents/sessions/agent-session-target-resolution.js";
-import { openAgentSession } from "../../../agents/sessions/open-agent-session.js";
+} from "../../../agents/sessions/sessions.js";
 import { type CliCommand, CliUsageError } from "../../../command-contract/command-contract.js";
 import { loadTrailStepConfig } from "../../../project/config/config.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
-import { runCommand } from "../run/run-command.js";
-import type { RunCommandArgs } from "../run/run-command.types.js";
+import type { RunCommandArgs } from "../run/run.js";
+import { runCommand } from "../run/run.js";
 
 export const runOrOpenCommand: CliCommand<RunCommandArgs> = {
   name: "run-or-open",

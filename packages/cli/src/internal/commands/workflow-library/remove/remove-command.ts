@@ -1,12 +1,11 @@
 import { rm } from "node:fs/promises";
 import { findMcpToolJsonsToRemoveForRegistration } from "../../../agents/mcp/tool-json/tool-json.js";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { CliUsageError } from "../../../command-contract/command-contract.js";
-import { parseCommandFlags } from "../../../command-contract/flags.js";
+import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
 import {
   cleanupRemovedWorkflowPackageInstall,
   reportRemovedWorkflowPackageInstallCleanup,
-} from "../../../workflows/packages/uninstall.js";
+} from "../../../workflows/packages/packages.js";
 import {
   configPathForScope,
   deleteWorkflowRegistryEntryFromConfig,
@@ -17,7 +16,7 @@ import {
   type WorkflowRegistryScope,
   writeRawTrailStepConfigFile,
 } from "../../../workflows/registry/registry.js";
-import { warnIfGeneratedSkillDirectoryExists } from "../../../workflows/skills/generated-skill-warning.js";
+import { warnIfGeneratedSkillDirectoryExists } from "../../../workflows/skills/skills.js";
 
 interface RemoveCommandArgs {
   readonly ref: string;

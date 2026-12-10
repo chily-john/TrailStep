@@ -12,7 +12,7 @@ import {
   type WorkflowRegistryScope,
   writeRawTrailStepConfigFile,
 } from "../../workflows/registry/registry.js";
-import { distributeWorkflowSkill } from "../../workflows/skills/skills-cli.js";
+import { distributeWorkflowSkill } from "../../workflows/skills/skills.js";
 
 export const PACKAGED_TRAILSTEP_SKILLS = [
   {

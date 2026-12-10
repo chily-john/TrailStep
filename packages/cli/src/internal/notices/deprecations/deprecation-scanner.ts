@@ -6,10 +6,8 @@ import {
   findDeprecationsAsOf,
 } from "@trailstep/core";
 
-import type { TrailStepDeprecationEntry } from "../../command-contract/deprecation-entry.types.js";
+import type { TrailStepDeprecationEntry } from "../../command-contract/command-contract.js";
 import { extractTrailStepImportTokens } from "./import-specifier-tokens.js";
-
-export type { TrailStepDeprecationEntry } from "../../command-contract/deprecation-entry.types.js";
 
 export type TrailStepDeprecationSeverity = "warning" | "blocking";
 type TrailStepDeprecationSeverityState = "none" | TrailStepDeprecationSeverity;

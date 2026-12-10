@@ -1,8 +1,10 @@
 import type { Workflow } from "@trailstep/core";
-import type { InstalledNpmWorkflowPackage } from "../../../../workflows/packages/installer.js";
-import type { WorkflowPackageInstallSnapshot } from "../../../../workflows/packages/package-install-rollback.js";
+import type {
+  InstalledNpmWorkflowPackage,
+  WorkflowPackageInstallSnapshot,
+} from "../../../../workflows/packages/packages.js";
 import type { WorkflowPackageRegistryMetadata } from "../../../../workflows/registry/registry.js";
-import type { BundleWorkflowSpecifier } from "../../../../workflows/resolution/bundle-resolver.js";
+import type { BundleWorkflowSpecifier } from "../../../../workflows/resolution/resolution.js";
 
 /**
  * A registry target produced by source resolution. Defined here (not with the

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { atomicWriteJson, isRecord } from "@trailstep/core";
 
 import { CliUsageError } from "../../command-contract/command-contract.js";
-import { isDirectWorkflowFileReference } from "../reference/direct-file-reference.js";
+import { isDirectWorkflowFileReference } from "../reference/reference.js";
 import type {
   WorkflowPackageInstallOwnership,
   WorkflowPackageRegistryMetadata,

@@ -3,8 +3,8 @@ import type {
   CliCommand,
   CliCommandContext,
 } from "../../../../command-contract/command-contract.js";
-import { promptSelect } from "../../../../project/prompts/prompt-helpers.js";
-import { WorkflowPackageInstallError } from "../../../../workflows/packages/installer.js";
+import { promptSelect } from "../../../../project/prompts/prompts.js";
+import { WorkflowPackageInstallError } from "../../../../workflows/packages/packages.js";
 import { writeWorkflowRegistryEntries } from "../../../../workflows/registry/registry.js";
 import {
   type AddRegistrationPlan,

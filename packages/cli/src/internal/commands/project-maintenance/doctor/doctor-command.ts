@@ -9,14 +9,14 @@ import {
   type CliCommandContext,
   CliUsageError,
 } from "../../../command-contract/command-contract.js";
-import { formatDeprecationFinding } from "../../../notices/deprecations/deprecation-formatter.js";
 import {
   type DeprecationFinding,
+  formatDeprecationFinding,
+  resolveDeprecationScanTargets,
+  resolveInstalledTrailStepVersions,
   scanWorkflowSourceForDeprecations,
-} from "../../../notices/deprecations/deprecation-scanner.js";
-import { resolveInstalledTrailStepVersions } from "../../../notices/deprecations/resolve-installed-trailstep-versions.js";
-import { resolveDeprecationScanTargets } from "../../../notices/deprecations/scan-targets.js";
-import { workflowPackageInstallRootForMetadata } from "../../../workflows/packages/install-root.js";
+} from "../../../notices/deprecations/deprecations.js";
+import { workflowPackageInstallRootForMetadata } from "../../../workflows/packages/packages.js";
 import {
   configPathForScope,
   listRegisteredWorkflowEntries,

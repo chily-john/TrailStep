@@ -2,7 +2,7 @@ import path from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "@trailstep/mcp";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { parseCommandFlags } from "../../../command-contract/flags.js";
+import { parseCommandFlags } from "../../../command-contract/command-contract.js";
 
 interface McpCommandArgs {
   readonly project?: string;

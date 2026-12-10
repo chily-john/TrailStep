@@ -1,5 +1,4 @@
-import { CliUsageError } from "../../../../command-contract/command-contract.js";
-import { parseCommandFlags } from "../../../../command-contract/flags.js";
+import { CliUsageError, parseCommandFlags } from "../../../../command-contract/command-contract.js";
 
 import type { AddCommandArgs } from "./add-command.types.js";
 

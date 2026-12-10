@@ -1,8 +1,8 @@
-import { configureLiteralAgentTarget } from "../../../../agents/config/configure-target-flow.js";
 import {
   type AgentConfigSaveContext,
+  configureLiteralAgentTarget,
   confirmAgentConfigSave,
-} from "../../../../agents/config/save-confirm-flow.js";
+} from "../../../../agents/config/config.js";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { toMutableRecord } from "../../../../project/config/config.js";

@@ -2,8 +2,10 @@ import type {
   CliCommandContext,
   PackageCommandRunner,
 } from "../../../../command-contract/command-contract.js";
-import { detectPackageManager } from "../../../../packages/installer/installer.js";
-import { rewritePackageJsonDependencies } from "../../../../packages/installer/package-json-rewrite.js";
+import {
+  detectPackageManager,
+  rewritePackageJsonDependencies,
+} from "../../../../packages/installer/installer.js";
 import type { DependencyUpdateGroup } from "./dependency-groups.js";
 
 export interface DependencyInstallFailure {

@@ -7,13 +7,7 @@ import type {
   SkillsCliProcessRunner,
   SkillsCliResolver,
   SkillsCliRunResult,
-} from "../../command-contract/skills-resolver.types.js";
-
-export type {
-  SkillsCliProcessRunner,
-  SkillsCliResolver,
-  SkillsCliRunResult,
-} from "../../command-contract/skills-resolver.types.js";
+} from "../../command-contract/command-contract.js";
 
 export type SkillsCliDistributionTarget = "project" | "user";
 

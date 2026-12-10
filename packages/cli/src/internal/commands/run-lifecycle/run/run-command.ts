@@ -2,7 +2,7 @@ import type { Event } from "@trailstep/core";
 import { runWorkflow } from "@trailstep/core";
 
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { maybeWriteRunUpdateNotice } from "../../../notices/updates/run-update-notice.js";
+import { maybeWriteRunUpdateNotice } from "../../../notices/updates/updates.js";
 import {
   loadTrailStepProjectConfig,
   writeConfigScopeErrors,
@@ -11,8 +11,7 @@ import { resolveProjectRoot } from "../../../project/root/root.js";
 import { resolveRunsRoot } from "../../../project/runs-root/runs-root.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
 import { applyInputOverrides, loadJsonInput } from "../../input/input.js";
-import { createTerminalEventLogger } from "../../observe/terminal-event-logger.js";
-import { writeRunWorkflowRef } from "../../observe/wait-run.js";
+import { createTerminalEventLogger, writeRunWorkflowRef } from "../../observe/observe.js";
 import { generateRunName } from "./generate-run-name.js";
 import { parseRunInvocation } from "./parse-run-invocation.js";
 import type { RunCommandArgs } from "./run-command.types.js";

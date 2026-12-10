@@ -1,8 +1,10 @@
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
-import { migrateLegacyCustomProvidersConfig } from "../../../../packages/providers/provider-config-migration.js";
-import { loadProviderPackage } from "../../../../packages/providers/provider-package-loader.js";
-import { resolveRegisteredProviderPackageRoot } from "../../../../packages/providers/provider-package-root.js";
+import {
+  loadProviderPackage,
+  migrateLegacyCustomProvidersConfig,
+  resolveRegisteredProviderPackageRoot,
+} from "../../../../packages/providers/providers.js";
 import { isRecord, toMutableRecord } from "../../../../project/config/config.js";
 import {
   configPathForScope,

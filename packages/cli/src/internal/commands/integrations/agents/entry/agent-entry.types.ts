@@ -1,4 +1,4 @@
-import type { ConfiguredCustomProvider } from "../../../../agents/config/configure-target-flow.js";
+import type { ConfiguredCustomProvider } from "../../../../agents/config/config.js";
 import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";
 
 /** Thinking effort an agent entry may request; `none` writes no `thinking` key. */

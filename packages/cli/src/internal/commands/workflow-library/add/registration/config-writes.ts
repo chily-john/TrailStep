@@ -6,13 +6,13 @@ import {
   type RecommendedConfigPlan,
   readRecommendedConfigPlanFromPackageJsonFile,
 } from "../../../../project/recommended-config/recommended-config.js";
+import { isDirectWorkflowFileReference } from "../../../../workflows/reference/reference.js";
 import {
   configPathForScope,
   readRawTrailStepConfigFile,
   type WorkflowRegistryScope,
   writeRawTrailStepConfigFile,
 } from "../../../../workflows/registry/registry.js";
-import { isDirectWorkflowFileReference } from "../../../../workflows/resolution/resolution.js";
 
 import type { PreparedAddSource } from "../source/source.js";
 

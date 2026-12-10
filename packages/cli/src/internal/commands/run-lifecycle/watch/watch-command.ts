@@ -15,8 +15,7 @@ import {
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
 import { CliInputError } from "../../input/input.js";
-import { createTerminalEventLogger } from "../../observe/terminal-event-logger.js";
-import { resolveRunDirectory } from "../../observe/wait-run.js";
+import { createTerminalEventLogger, resolveRunDirectory } from "../../observe/observe.js";
 
 interface WatchCommandArgs {
   readonly runNameOrRunDir: string;

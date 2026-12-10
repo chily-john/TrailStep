@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { runAgentSetupWizard } from "../../../agents/config/setup-wizard.js";
+import { runAgentSetupWizard } from "../../../agents/config/config.js";
 import { offerMcpRegistration } from "../../../agents/mcp/registration/registration.js";
 import {
   createPackagedTrailStepSkillInstallationMarkers,
@@ -16,8 +16,7 @@ import type {
   CliCommandContext,
   TrailStepCliPrompts,
 } from "../../../command-contract/command-contract.js";
-import { CliUsageError } from "../../../command-contract/command-contract.js";
-import { parseCommandFlags } from "../../../command-contract/flags.js";
+import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
 import {
   createPackageAddCommand,
   defaultPackageCommandRunner,
@@ -26,10 +25,10 @@ import {
 } from "../../../packages/installer/installer.js";
 import {
   isOfficialProviderPackageName,
+  loadProviderPackage,
   OFFICIAL_PROVIDER_PACKAGES,
-} from "../../../packages/providers/official-providers.js";
-import { loadProviderPackage } from "../../../packages/providers/provider-package-loader.js";
-import { promptSelect, promptText } from "../../../project/prompts/prompt-helpers.js";
+} from "../../../packages/providers/providers.js";
+import { promptSelect, promptText } from "../../../project/prompts/prompts.js";
 import {
   configPathForScope,
   readRawTrailStepConfigFile,

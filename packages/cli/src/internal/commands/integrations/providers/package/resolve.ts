@@ -12,11 +12,11 @@ import {
   detectPackageManager,
   isPnpmWorkspaceRoot,
 } from "../../../../packages/installer/installer.js";
-import { loadProviderPackage } from "../../../../packages/providers/provider-package-loader.js";
 import {
+  loadProviderPackage,
   type ProviderPackageRef,
   parseProviderPackageRef,
-} from "../../../../packages/providers/provider-package-ref.js";
+} from "../../../../packages/providers/providers.js";
 import { isNodeError, isRecord } from "../../../../project/config/config.js";
 import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";
 import { parseProviderManifest } from "./manifest.js";

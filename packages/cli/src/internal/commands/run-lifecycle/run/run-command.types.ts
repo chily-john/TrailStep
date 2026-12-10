@@ -1,4 +1,4 @@
-import type { WorkflowReference } from "../../../workflows/reference/workflow-reference.types.js";
+import type { WorkflowReference } from "../../../workflows/reference/reference.js";
 import type { InputOverride, InputSource } from "../../input/input.js";
 
 export interface ParsedRunOptions {

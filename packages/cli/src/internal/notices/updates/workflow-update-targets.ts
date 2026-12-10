@@ -1,21 +1,23 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PackageCommandRunner } from "../../command-contract/command-contract.js";
-import { fetchNpmPackageMetadata } from "../../packages/installer/npm-registry.js";
+import { fetchNpmPackageMetadata } from "../../packages/installer/installer.js";
 import {
   resolveInstalledPackageManifest,
   resolvePackageEntryFilePath,
 } from "../../workflows/discovery/discovery.js";
-import { workflowPackageInstallRootForMetadata } from "../../workflows/packages/install-root.js";
-import { parseBundleWorkflowId } from "../../workflows/reference/reference.js";
+import { workflowPackageInstallRootForMetadata } from "../../workflows/packages/packages.js";
+import {
+  isDirectWorkflowFileReference,
+  parseBundleWorkflowId,
+} from "../../workflows/reference/reference.js";
 import {
   listRegisteredWorkflowEntries,
   type RegisteredWorkflowEntry,
   type WorkflowPackageRegistryMetadata,
   type WorkflowRegistryScope,
 } from "../../workflows/registry/registry.js";
-import { isDirectWorkflowFileReference } from "../../workflows/resolution/resolution.js";
-import { resolveBundleWorkflowScanTargets } from "../deprecations/scan-targets.js";
+import { resolveBundleWorkflowScanTargets } from "../deprecations/deprecations.js";
 import {
   type DependencySection,
   readPackageDependencyEntry,

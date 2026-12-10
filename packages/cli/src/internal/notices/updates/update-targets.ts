@@ -9,7 +9,7 @@ import type { PackageCommandRunner } from "../../command-contract/command-contra
 import {
   fetchNpmPackageMetadata,
   type NpmPackageMetadata,
-} from "../../packages/installer/npm-registry.js";
+} from "../../packages/installer/installer.js";
 
 const trailstepPackageNames = [
   "@trailstep/core",

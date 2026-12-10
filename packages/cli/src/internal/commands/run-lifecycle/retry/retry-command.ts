@@ -16,12 +16,11 @@ import {
   loadTrailStepProjectConfig,
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
-import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompt-helpers.js";
+import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompts.js";
 import { resolveProjectRoot } from "../../../project/root/root.js";
 import { resolveRunsRoot } from "../../../project/runs-root/runs-root.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
-import { createTerminalEventLogger } from "../../observe/terminal-event-logger.js";
-import { writeRunWorkflowRef } from "../../observe/wait-run.js";
+import { createTerminalEventLogger, writeRunWorkflowRef } from "../../observe/observe.js";
 import { listEligibleRetryRuns } from "./eligible-retry-runs.js";
 import { parseRetryInvocation } from "./parse-retry-invocation.js";
 import type { RetryCommandArgs } from "./retry-command.types.js";

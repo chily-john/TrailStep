@@ -1,7 +1,9 @@
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
-import { workflowPackageInstallRootForScope } from "../../../../workflows/packages/install-root.js";
-import { parseWorkflowPackageRef } from "../../../../workflows/packages/reference.js";
+import {
+  parseWorkflowPackageRef,
+  workflowPackageInstallRootForScope,
+} from "../../../../workflows/packages/packages.js";
 import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";
 
 import {

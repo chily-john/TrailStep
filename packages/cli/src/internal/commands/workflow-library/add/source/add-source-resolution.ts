@@ -4,21 +4,18 @@ import { join, resolve } from "node:path";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { hasErrorCode, isRecord } from "../../../../project/config/config.js";
-import { promptMultiSelect, promptSelect } from "../../../../project/prompts/prompt-helpers.js";
-import { workflowPackageInstallRootForScope } from "../../../../workflows/packages/install-root.js";
-import {
-  type InstalledNpmWorkflowPackage,
-  installNpmWorkflowPackage,
-} from "../../../../workflows/packages/installer.js";
+import { promptMultiSelect, promptSelect } from "../../../../project/prompts/prompts.js";
 import {
   createWorkflowPackageInstallSnapshot,
-  rollbackWorkflowPackageInstall,
-  type WorkflowPackageInstallSnapshot,
-} from "../../../../workflows/packages/package-install-rollback.js";
-import {
+  type InstalledNpmWorkflowPackage,
+  installNpmWorkflowPackage,
   type ParsedWorkflowPackageRef,
   parseWorkflowPackageRef,
-} from "../../../../workflows/packages/reference.js";
+  rollbackWorkflowPackageInstall,
+  type WorkflowPackageInstallSnapshot,
+  workflowPackageInstallRootForScope,
+} from "../../../../workflows/packages/packages.js";
+import { isDirectWorkflowFileReference } from "../../../../workflows/reference/reference.js";
 import type {
   WorkflowPackageRegistryMetadata,
   WorkflowRegistryScope,
@@ -28,10 +25,9 @@ import {
   hasBundleWorkflowManifest,
   listBundleWorkflowNames,
   loadBundleWorkflow,
-} from "../../../../workflows/resolution/bundle-resolver.js";
-import { loadDirectWorkflowExports } from "../../../../workflows/resolution/direct-file-resolver.js";
-import { isDirectWorkflowFileReference } from "../../../../workflows/resolution/resolution.js";
-import { WorkflowResolutionError } from "../../../../workflows/resolution/resolution-error.js";
+  loadDirectWorkflowExports,
+  WorkflowResolutionError,
+} from "../../../../workflows/resolution/resolution.js";
 import type {
   AddRegistryTarget,
   AddWorkflowCandidate,

@@ -1,7 +1,7 @@
 import {
   hasConfiguredAgentEntries,
   runAgentSetupWizard,
-} from "../../../../agents/config/setup-wizard.js";
+} from "../../../../agents/config/config.js";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import {

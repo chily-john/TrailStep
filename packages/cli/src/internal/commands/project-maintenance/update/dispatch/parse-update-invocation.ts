@@ -1,8 +1,5 @@
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
-import type {
-  UpdateCommandArgs,
-  UpdateScope,
-} from "../../../../notices/updates/update-targets.types.js";
+import type { UpdateCommandArgs, UpdateScope } from "../../../../notices/updates/updates.js";
 
 export function parseUpdateInvocation(argv: readonly string[]): UpdateCommandArgs {
   if (argv[0] !== "update") {

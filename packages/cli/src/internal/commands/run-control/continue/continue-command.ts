@@ -20,14 +20,14 @@ import {
 import { resolveProjectRoot } from "../../../project/root/root.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
 import { CliInputError } from "../../input/input.js";
-import { createTerminalEventLogger } from "../../observe/terminal-event-logger.js";
 import {
+  createTerminalEventLogger,
   findLatestPendingWait,
   readEventsForRun,
   readRunWorkflowRef,
   readWaitAnswerFile,
   resolveRunDirectory,
-} from "../../observe/wait-run.js";
+} from "../../observe/observe.js";
 import { findActiveInteractiveSessions } from "./active-interactive-sessions.js";
 import type { ContinueCommandArgs } from "./continue-command.types.js";
 import { parseContinueInvocation } from "./parse-continue-invocation.js";

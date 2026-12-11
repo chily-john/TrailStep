@@ -3,9 +3,9 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-
+import type { ArchitectureInventory, InventorySource } from "../shared/step-io.types.js";
 import { buildFallbackInventory } from "./discover.js";
-import { type ArchitectureInventory, type InventorySource, validateInventory } from "./types.js";
+import { validateInventory } from "./inventory.js";
 
 const execFileAsync = promisify(execFile);
 

@@ -2,11 +2,11 @@ import { Document } from "@trailstep/authoring";
 import { describe, expect, it } from "vitest";
 
 import { fixtureInventory } from "../inventory/fixtures.js";
-import { buildInitialCoverage } from "../inventory/types.js";
+import { buildInitialCoverage } from "../shared/coverage.js";
 import { baseDecision, baseProposal } from "../shared/fixtures.js";
 import type { ArchitectureProposal, ArchitectureReviewResult } from "../shared/schemas.js";
+import type { ReviewStepInput } from "../shared/step-io.types.js";
 import { reviewPrompt } from "./prompt.js";
-import type { ReviewStepInput } from "./step.js";
 
 function reviewInput(overrides: Partial<ReviewStepInput> = {}): ReviewStepInput {
   const proposal: ArchitectureProposal = baseProposal();

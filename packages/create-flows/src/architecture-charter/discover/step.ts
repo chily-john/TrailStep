@@ -1,6 +1,5 @@
 import {
   type ContinuationResult,
-  type Document,
   document,
   fail,
   type StepFactory,
@@ -8,25 +7,12 @@ import {
   step,
 } from "@trailstep/authoring";
 
-import type { DraftStepInput } from "../draft/step.js";
+import { mergeCoverage } from "../shared/coverage.js";
+import { emptyIdLedger, sortedUnique } from "../shared/proposal.js";
+import { renderCoverageMatrix, renderDiscoveryReport, renderTranscript } from "../shared/render.js";
 import {
-  type ArchitectureInventory,
-  mergeCoverage,
-  renderCoverageMatrix,
-} from "../inventory/types.js";
-import { type ArchitectureIdLedger, emptyIdLedger, sortedUnique } from "../shared/proposal.js";
-import { renderDiscoveryReport, renderTranscript } from "../shared/render.js";
-import {
-  type ArchitectureCompiledResearch,
-  type ArchitectureDiscoveryDecision,
   type ArchitectureObservation,
-  type ArchitectureProposal,
-  type ArchitectureReconResult,
-  type ArchitectureResearchResult,
-  type ArchitectureReviewResult,
-  type CoverageCell,
   type DiscoveryResult,
-  type DraftOpenQuestion,
   discoveryResult,
 } from "../shared/schemas.js";
 import {
@@ -36,47 +22,8 @@ import {
   recordFollowUpReviewCycle,
   recordInitialReviewCycle,
 } from "../shared/state.js";
+import type { DiscoveryStepInput, DraftStepInput } from "../shared/step-io.types.js";
 import { discoveryPrompt } from "./prompt.js";
-
-export interface DiscoveryStepInput extends Record<string, unknown> {
-  readonly mode: "greenfield" | "brownfield";
-  readonly projectName?: string;
-  readonly context?: string;
-  readonly priorTranscript?: string;
-  readonly priorObservations?: readonly ArchitectureObservation[];
-  readonly priorOpenQuestions?: readonly DraftOpenQuestion[];
-  readonly latestReview?: ArchitectureReviewResult;
-  readonly blockingQuestions: readonly DraftOpenQuestion[];
-  readonly followUpNumber: number;
-  /**
-   * Deterministic redraft context threaded through the graph. These values are
-   * carried in step inputs rather than reloaded from run state so replaying a
-   * completed step judges it with the same context it originally saw.
-   */
-  readonly nextFollowUpNumber?: number;
-  readonly idLedger?: ArchitectureIdLedger;
-  readonly resolvedBlockingIds?: readonly string[];
-  readonly reviewCycle?: number;
-  readonly previousProposal?: ArchitectureProposal;
-  /**
-   * Deterministic coverage denominator threaded from the inventory step. The
-   * inventory is never re-read on a follow-up: the step input records exactly
-   * what discovery saw, so a replayed step is judged with the same ledger.
-   */
-  readonly inventory?: ArchitectureInventory;
-  readonly inventoryRef?: string;
-  readonly inventorySource?: "script" | "cache" | "fallback";
-  readonly inventoryDocument?: Document;
-  readonly coverage?: readonly CoverageCell[];
-  readonly coverageDocument?: Document;
-  /** Evidence-first context threaded from reconnaissance and research. */
-  readonly recon?: ArchitectureReconResult;
-  readonly reconDocument?: Document;
-  readonly researchResolutions?: readonly ArchitectureResearchResult[];
-  readonly compiledResearch?: ArchitectureCompiledResearch;
-  readonly discoveryDecision?: ArchitectureDiscoveryDecision;
-  readonly confirmedInferences?: DiscoveryResult["confirmedInferences"];
-}
 
 export interface DiscoveryStepOptions extends Record<string, unknown> {
   readonly id: "discover" | "discover-follow-up";

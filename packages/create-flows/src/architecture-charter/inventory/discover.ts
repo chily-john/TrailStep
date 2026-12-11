@@ -14,7 +14,11 @@ import type { Dirent } from "node:fs";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { ArchitectureInventory, InventoryPackage, InventoryUnavailableRoot } from "./types.js";
+import type {
+  ArchitectureInventory,
+  InventoryPackage,
+  InventoryUnavailableRoot,
+} from "../shared/step-io.types.js";
 
 const SCORECARD_PATH = ".trailstep/arch/architecture-scorecard.json";
 const KNIP_PATHS = ["knip.jsonc", "knip.json", "knip.ts", "knip.js"] as const;

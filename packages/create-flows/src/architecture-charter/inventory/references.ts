@@ -10,12 +10,8 @@ import type {
   ArchitectureProposal,
   CoverageCell,
 } from "../shared/schemas.js";
-import {
-  type ArchitectureInventory,
-  canonicalRuleId,
-  knownManifestGroups,
-  knownRuleIds,
-} from "./types.js";
+import type { ArchitectureInventory } from "../shared/step-io.types.js";
+import { canonicalRuleId, knownManifestGroups, knownRuleIds } from "./inventory.js";
 
 export interface CoverageReferenceValidation {
   readonly valid: boolean;

@@ -8,21 +8,29 @@ import {
   type PublishAcceptedArtifactsInput,
   publishAcceptedArtifactsStep,
 } from "./approval/published-step.js";
-import type { CheckpointStepInput } from "./approval/step.js";
 import { createCheckpointStep } from "./approval/step.js";
-import { createDiscoveryStep, type DiscoveryStepInput } from "./discover/step.js";
-import { createDraftStep, type DraftStepInput } from "./draft/step.js";
+import { createDiscoveryStep } from "./discover/step.js";
+import { createDraftStep } from "./draft/step.js";
 import { createInventoryStep } from "./inventory/step.js";
-import { createReconStep, type ReconStepInput } from "./recon/step.js";
-import { createRenderProposalStep, type RenderProposalInput } from "./render/step.js";
-import { type CompileResearchInput, createCompileResearchStep } from "./research/step.js";
-import { createReviewStep, type ReviewStepInput } from "./review/step.js";
+import { createReconStep } from "./recon/step.js";
+import { createRenderProposalStep } from "./render/step.js";
+import { createCompileResearchStep } from "./research/step.js";
+import { createReviewStep } from "./review/step.js";
 import {
   type ArchitectureCharterInput,
   type ArchitectureCharterOutput,
   architectureCharterInput,
   architectureCharterOutput,
 } from "./shared/schemas.js";
+import type {
+  CheckpointStepInput,
+  CompileResearchInput,
+  DiscoveryStepInput,
+  DraftStepInput,
+  ReconStepInput,
+  RenderProposalInput,
+  ReviewStepInput,
+} from "./shared/step-io.types.js";
 
 export type { ArchitectureCharterInput } from "./shared/schemas.js";
 

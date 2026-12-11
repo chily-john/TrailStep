@@ -6,8 +6,7 @@ import {
   hasZeroCoveredCells,
   validateCoverageReferences,
 } from "../inventory/references.js";
-import type { ArchitectureInventory } from "../inventory/types.js";
-import { coverageKey } from "../inventory/types.js";
+import { coverageKey } from "../shared/coverage.js";
 import { unresolvedBlockingQuestions } from "../shared/proposal.js";
 import type {
   ArchitectureInferenceConfirmation,
@@ -16,6 +15,7 @@ import type {
   ArchitectureReviewResult,
   CoverageCell,
 } from "../shared/schemas.js";
+import type { ArchitectureInventory } from "../shared/step-io.types.js";
 import { synthesizeDuplicationFindings } from "./duplication.js";
 
 export const MAX_DRAFTS_PER_REVIEW_CYCLE = 3;

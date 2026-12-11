@@ -1,20 +1,17 @@
 import { type ContinuationResult, document, type StepFactory, step } from "@trailstep/authoring";
 
-import type { DiscoveryStepInput } from "../discover/step.js";
-import type { DraftStepInput } from "../draft/step.js";
-import type { ReviewStepInput } from "../review/step.js";
 import { renderProposal } from "../shared/render.js";
-import type { ArchitectureRevisionResult } from "../shared/schemas.js";
 import {
   type DecisionArtifact,
   type ProposalArtifacts,
   persistProposalArtifacts,
 } from "../shared/state.js";
+import type {
+  DiscoveryStepInput,
+  RenderProposalInput,
+  ReviewStepInput,
+} from "../shared/step-io.types.js";
 import { routeAfterRender } from "./route.js";
-
-export interface RenderProposalInput extends DraftStepInput {
-  readonly revision: ArchitectureRevisionResult;
-}
 
 export interface RenderProposalOptions extends Record<string, unknown> {
   readonly nextFollowUp: (input: DiscoveryStepInput) => ContinuationResult;

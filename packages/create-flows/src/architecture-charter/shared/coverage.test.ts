@@ -1,14 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { fixtureInventory } from "./fixtures.js";
-import {
-  buildInitialCoverage,
-  coverageKey,
-  mergeCoverage,
-  renderCoverageMatrix,
-  renderUnchecked,
-  summarizeCoverage,
-} from "./types.js";
+import { fixtureInventory } from "../inventory/fixtures.js";
+import { buildInitialCoverage, coverageKey, mergeCoverage, summarizeCoverage } from "./coverage.js";
+import { renderCoverageMatrix, renderUnchecked } from "./render.js";
 
 const inventory = fixtureInventory();
 const inventoryCells = buildInitialCoverage(inventory, {

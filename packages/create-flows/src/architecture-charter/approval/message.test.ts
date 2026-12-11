@@ -8,7 +8,8 @@ import type {
   ArchitectureReviewResult,
   DraftOpenQuestion,
 } from "../shared/schemas.js";
-import { buildCheckpointMessage, type CheckpointExhaustion } from "./message.js";
+import type { CheckpointExhaustion } from "../shared/step-io.types.js";
+import { buildCheckpointMessage } from "./message.js";
 
 function question(id: string, overrides: Partial<DraftOpenQuestion> = {}): DraftOpenQuestion {
   return {

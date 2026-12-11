@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { baseRevisionResult } from "../shared/fixtures.js";
+import type { DraftStepInput } from "../shared/step-io.types.js";
 import { draftPrompt } from "./prompt.js";
-import type { DraftStepInput } from "./step.js";
 
 function input(overrides: Partial<DraftStepInput> = {}): DraftStepInput {
   return {

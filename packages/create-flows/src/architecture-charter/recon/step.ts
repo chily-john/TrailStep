@@ -1,38 +1,19 @@
 import {
   type ContinuationResult,
-  type Document,
   document,
   parallel,
   type StepFactory,
   step,
 } from "@trailstep/authoring";
 
-import type { ArchitectureInventory } from "../inventory/types.js";
-import {
-  type CompileResearchInput,
-  createResearchStep,
-  readResearchResults,
-  researchBranchId,
-} from "../research/step.js";
+import { createResearchStep, readResearchResults, researchBranchId } from "../research/step.js";
 import {
   type ArchitectureCandidateQuestion,
   type ArchitectureReconResult,
   architectureReconResult,
-  type CoverageCell,
 } from "../shared/schemas.js";
+import type { CompileResearchInput, ReconStepInput } from "../shared/step-io.types.js";
 import { reconPrompt } from "./prompt.js";
-
-export interface ReconStepInput extends Record<string, unknown> {
-  readonly mode: "brownfield";
-  readonly projectName?: string;
-  readonly context?: string;
-  readonly inventory: ArchitectureInventory;
-  readonly inventoryRef?: string;
-  readonly inventorySource?: "script" | "cache" | "fallback";
-  readonly inventoryDocument?: Document;
-  readonly coverage: readonly CoverageCell[];
-  readonly coverageDocument?: Document;
-}
 
 export interface ReconStepOptions extends Record<string, unknown> {
   readonly nextCompile: (input: CompileResearchInput) => ContinuationResult;

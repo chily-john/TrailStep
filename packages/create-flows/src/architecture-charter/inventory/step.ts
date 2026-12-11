@@ -11,16 +11,14 @@ import {
   step,
 } from "@trailstep/authoring";
 
-import type { DiscoveryStepInput } from "../discover/step.js";
-import type { ReconStepInput } from "../recon/step.js";
+import { buildInitialCoverage } from "../shared/coverage.js";
+import { renderCoverageMatrix } from "../shared/render.js";
+import type {
+  DiscoveryStepInput,
+  InventoryStepInput,
+  ReconStepInput,
+} from "../shared/step-io.types.js";
 import { loadInventory } from "./source.js";
-import { buildInitialCoverage, renderCoverageMatrix } from "./types.js";
-
-export interface InventoryStepInput extends Record<string, unknown> {
-  readonly mode: "greenfield" | "brownfield";
-  readonly projectName?: string;
-  readonly context?: string;
-}
 
 export interface InventoryStepOptions extends Record<string, unknown> {
   readonly nextDiscover: (input: DiscoveryStepInput) => ContinuationResult;

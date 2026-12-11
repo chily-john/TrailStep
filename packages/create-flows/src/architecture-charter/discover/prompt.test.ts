@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { fixtureInventory } from "../inventory/fixtures.js";
-import { buildInitialCoverage } from "../inventory/types.js";
+import { buildInitialCoverage } from "../shared/coverage.js";
+import type { DiscoveryStepInput } from "../shared/step-io.types.js";
 import { discoveryPrompt } from "./prompt.js";
-import type { DiscoveryStepInput } from "./step.js";
 
 function input(overrides: Partial<DiscoveryStepInput> = {}): DiscoveryStepInput {
   return {

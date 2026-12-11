@@ -1,7 +1,11 @@
 import { type ContinuationResult, document, type StepFactory, step } from "@trailstep/authoring";
 
-import { renderCoverageMatrix, renderUnchecked } from "../inventory/types.js";
-import { renderAdvisories, renderProposal } from "../shared/render.js";
+import {
+  renderAdvisories,
+  renderCoverageMatrix,
+  renderProposal,
+  renderUnchecked,
+} from "../shared/render.js";
 import type {
   ArchitectureCharterDecisionOutput,
   ArchitectureCharterLimitsOutput,

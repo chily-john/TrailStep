@@ -8,6 +8,7 @@ import type {
   CoverageCell,
   DraftOpenQuestion,
 } from "../shared/schemas.js";
+import type { ArchitectureResearchFailure } from "../shared/step-io.types.js";
 
 export interface CompileResearchOptions extends Record<string, unknown> {
   readonly recon: ArchitectureReconResult;
@@ -21,12 +22,6 @@ export interface CompileResearchOptions extends Record<string, unknown> {
    * blocker.
    */
   readonly researchFailures?: readonly ArchitectureResearchFailure[];
-}
-
-export interface ArchitectureResearchFailure extends Record<string, unknown> {
-  readonly questionId: string;
-  readonly code?: string;
-  readonly message: string;
 }
 
 /** What a research fan-out settled into: usable answers plus branch failures. */

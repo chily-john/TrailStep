@@ -1,35 +1,19 @@
 import { type ContinuationResult, type StepFactory, step } from "@trailstep/authoring";
 
-import type { CheckpointExhaustion } from "../approval/message.js";
-import type { CheckpointStepInput } from "../approval/step.js";
-import type { DraftStepInput } from "../draft/step.js";
-import {
-  type ArchitectureProposal,
-  type ArchitectureReviewResult,
-  architectureReviewResult,
-} from "../shared/schemas.js";
-import { type ProposalArtifacts, persistReviewResult } from "../shared/state.js";
+import { type ArchitectureReviewResult, architectureReviewResult } from "../shared/schemas.js";
+import { persistReviewResult } from "../shared/state.js";
+import type {
+  CheckpointExhaustion,
+  CheckpointStepInput,
+  DraftStepInput,
+  ReviewStepInput,
+} from "../shared/step-io.types.js";
 import { reviewPrompt } from "./prompt.js";
 import {
   MAX_DRAFTS_PER_REVIEW_CYCLE,
   normalizeReviewResult,
   synthesizeEmptyRejectionFinding,
 } from "./route.js";
-
-export interface ReviewStepInput extends DraftStepInput {
-  readonly proposal: ArchitectureProposal;
-  readonly artifacts: ProposalArtifacts;
-  /** The exact proposal the previous review saw; present after the first attempt. */
-  readonly previousProposal?: ArchitectureProposal;
-  /** Earlier reviews in this cycle, oldest first; present after the first attempt. */
-  readonly priorReviews?: readonly {
-    readonly draftAttempt: number;
-    readonly review: ArchitectureReviewResult;
-  }[];
-  /** True only for the single consistency re-prompt after an empty rejection. */
-  readonly consistencyRetried?: boolean;
-  readonly previousEmptyReview?: ArchitectureReviewResult;
-}
 
 export interface ReviewStepOptions extends Record<string, unknown> {
   readonly nextReview: (input: ReviewStepInput) => ContinuationResult;

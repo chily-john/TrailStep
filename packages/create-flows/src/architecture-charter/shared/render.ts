@@ -1,3 +1,4 @@
+import { coverageKey, summarizeCoverage } from "./coverage.js";
 import { sortDecisions, sortQuestions } from "./proposal.js";
 import type {
   ArchitectureDecisionProposal,
@@ -6,6 +7,7 @@ import type {
   ArchitectureObservation,
   ArchitectureProposal,
   ArchitectureReviewResult,
+  CoverageCell,
   DraftOpenQuestion,
 } from "./schemas.js";
 
@@ -260,6 +262,65 @@ export function renderAdvisories(review: ArchitectureReviewResult | undefined): 
     "# Review Advisories",
     "",
     "> Published limits, generated from the final review's structured findings. These findings are advisory: acceptance did not require them to be applied, and they are recorded here rather than silently dropped.",
+    "",
+    body,
+    "",
+  ].join("\n");
+}
+
+/**
+ * The deterministic coverage ledger, one row per cell. Rendering is one
+ * concern: the coverage matrix and the unchecked list live beside the other
+ * run document renderers, not beside the model that builds them.
+ */
+export function renderCoverageMatrix(
+  cells: readonly CoverageCell[],
+  options: { readonly inventoryPath?: string } = {},
+): string {
+  const summary = summarizeCoverage(cells);
+  const rows = cells.map((entry) => {
+    const citation = entry.ref ? ` — \`${entry.ref}\`` : "";
+    const reason = entry.reason ? ` (${entry.reason})` : "";
+    return `| \`${entry.source}/${entry.subject}\` | ${entry.status}${reason}${citation} |`;
+  });
+
+  return [
+    "# Source Coverage Matrix",
+    "",
+    "> Run artifact. It records which sources were read and which rule IDs own an obligation; it is not a capability index or a second home for rule semantics.",
+    "",
+    ...(options.inventoryPath ? [`- Inventory: ${options.inventoryPath}`] : []),
+    `- Covered: ${summary.covered}`,
+    `- Unchecked: ${summary.unchecked}`,
+    `- Out of scope: ${summary.outOfScope}`,
+    `- Total cells: ${summary.total}`,
+    "",
+    "| Cell | Status |",
+    "| --- | --- |",
+    ...rows,
+    "",
+  ].join("\n");
+}
+
+export function renderUnchecked(cells: readonly CoverageCell[]): string {
+  const unchecked = cells
+    .filter((entry) => entry.status === "unchecked")
+    .sort((left, right) => coverageKey(left).localeCompare(coverageKey(right)));
+
+  const body =
+    unchecked.length === 0
+      ? "_No unchecked cells were recorded._"
+      : unchecked
+          .map(
+            (entry) =>
+              `- \`${coverageKey(entry)}\` — ${entry.reason?.trim() || "no reason recorded"}`,
+          )
+          .join("\n");
+
+  return [
+    "# Unchecked Coverage",
+    "",
+    "> Accepted limits, generated from structured run state. Every cell below is explicitly not verified by this charter; it is not out of scope.",
     "",
     body,
     "",

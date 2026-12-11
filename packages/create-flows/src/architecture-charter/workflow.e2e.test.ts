@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { runWorkflow, TRAILSTEP_GITIGNORE_BODY } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 import { PUBLISHED_ARCHITECTURE_MARKER } from "./approval/publish.js";
-import { type ArchitectureInventory, buildInitialCoverage } from "./inventory/types.js";
+import { buildInitialCoverage } from "./shared/coverage.js";
 import {
   baseDecision,
   baseFutureExpansion,
@@ -24,6 +24,7 @@ import type {
   DiscoveryResult,
   DraftOpenQuestion,
 } from "./shared/schemas.js";
+import type { ArchitectureInventory } from "./shared/step-io.types.js";
 import { architectureCharter } from "./workflow.js";
 
 const execFileAsync = promisify(execFile);

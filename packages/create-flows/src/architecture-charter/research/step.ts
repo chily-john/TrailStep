@@ -1,6 +1,5 @@
 import {
   type ContinuationResult,
-  type Document,
   document,
   done,
   type StepFactory,
@@ -8,20 +7,13 @@ import {
   step,
 } from "@trailstep/authoring";
 
-import type { DiscoveryStepInput } from "../discover/step.js";
-import type { DraftStepInput } from "../draft/step.js";
-import {
-  type ArchitectureInventory,
-  mergeCoverage,
-  renderCoverageMatrix,
-} from "../inventory/types.js";
-import { renderDiscoveryReport, renderTranscript } from "../shared/render.js";
+import { mergeCoverage } from "../shared/coverage.js";
+import { renderCoverageMatrix, renderDiscoveryReport, renderTranscript } from "../shared/render.js";
 import {
   type ArchitectureCandidateQuestion,
   type ArchitectureCompiledResearch,
   type ArchitectureDiscoveryDecision,
   type ArchitectureInferenceConfirmation,
-  type ArchitectureReconResult,
   type ArchitectureResearchResult,
   architectureResearchResult,
   type CoverageCell,
@@ -32,38 +24,16 @@ import {
   recordDiscoveryEvidence,
   recordInitialReviewCycle,
 } from "../shared/state.js";
-import type { ArchitectureResearchFailure, ResearchSettlement } from "./compile.js";
+import type {
+  ArchitectureResearchFailure,
+  CompileResearchInput,
+  DiscoveryStepInput,
+  DraftStepInput,
+  ResearchBranchInput,
+} from "../shared/step-io.types.js";
+import type { ResearchSettlement } from "./compile.js";
 import { candidateToOpenQuestion, compileResearch } from "./compile.js";
 import { researchPrompt } from "./prompt.js";
-
-export interface ResearchBranchInput extends Record<string, unknown> {
-  readonly question: ArchitectureCandidateQuestion;
-  readonly mode: "brownfield";
-  readonly projectName?: string;
-  readonly context?: string;
-  readonly inventory?: ArchitectureInventory;
-  readonly inventoryRef?: string;
-  readonly inventoryDocument?: Document;
-  readonly coverage?: readonly CoverageCell[];
-  readonly recon: ArchitectureReconResult;
-}
-
-export interface CompileResearchInput extends Record<string, unknown> {
-  readonly mode: "brownfield";
-  readonly projectName?: string;
-  readonly context?: string;
-  readonly inventory: ArchitectureInventory;
-  readonly inventoryRef?: string;
-  readonly inventorySource?: "script" | "cache" | "fallback";
-  readonly inventoryDocument?: Document;
-  readonly coverage: readonly CoverageCell[];
-  readonly coverageDocument?: Document;
-  readonly recon: ArchitectureReconResult;
-  readonly reconDocument: Document;
-  readonly research: readonly ArchitectureResearchResult[];
-  /** Branches that failed; each names the blocking question it owed an answer. */
-  readonly researchFailures?: readonly ArchitectureResearchFailure[];
-}
 
 export interface CompileResearchStepOptions extends Record<string, unknown> {
   readonly nextDiscover: (input: DiscoveryStepInput) => ContinuationResult;

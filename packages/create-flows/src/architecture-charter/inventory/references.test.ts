@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-
+import { buildInitialCoverage, mergeCoverage } from "../shared/coverage.js";
 import { baseProposal } from "../shared/fixtures.js";
 import type { ArchitectureProposal } from "../shared/schemas.js";
 import { fixtureInventory } from "./fixtures.js";
@@ -11,7 +11,6 @@ import {
   hasZeroCoveredCells,
   validateCoverageReferences,
 } from "./references.js";
-import { buildInitialCoverage, mergeCoverage } from "./types.js";
 
 const inventory = fixtureInventory();
 

@@ -1,68 +1,9 @@
-import {
-  type ContinuationResult,
-  type Document,
-  fail,
-  type StepFactory,
-  step,
-} from "@trailstep/authoring";
-
-import type { DraftStepInput } from "../draft/step.js";
-import type { ArchitectureInventory } from "../inventory/types.js";
-import type {
-  ArchitectureCompiledResearch,
-  ArchitectureDiscoveryDecision,
-  ArchitectureInferenceConfirmation,
-  ArchitectureObservation,
-  ArchitectureProposal,
-  ArchitectureReconResult,
-  ArchitectureResearchResult,
-  ArchitectureReviewResult,
-  CoverageCell,
-  DraftOpenQuestion,
-} from "../shared/schemas.js";
-import {
-  nextCheckpointWaitId,
-  type ProposalArtifacts,
-  recordHumanRevision,
-} from "../shared/state.js";
+import { type ContinuationResult, fail, type StepFactory, step } from "@trailstep/authoring";
+import { nextCheckpointWaitId, recordHumanRevision } from "../shared/state.js";
+import type { CheckpointStepInput, DraftStepInput } from "../shared/step-io.types.js";
 import type { AcceptedArtifactsInput } from "./accepted-step.js";
 import { checkpointWaitOutput, findCheckpointAnswer, parseCheckpointAnswer } from "./answer.js";
-import { buildCheckpointMessage, type CheckpointExhaustion } from "./message.js";
-
-export interface CheckpointStepInput extends Record<string, unknown> {
-  readonly mode: "greenfield" | "brownfield";
-  readonly projectName?: string;
-  readonly context?: string;
-  readonly transcript: string;
-  readonly observations: readonly ArchitectureObservation[];
-  readonly blockingQuestions: readonly DraftOpenQuestion[];
-  readonly proposal: ArchitectureProposal;
-  readonly artifacts: ProposalArtifacts;
-  readonly latestReview: ArchitectureReviewResult;
-  /**
-   * Present when the reviewer's draft budget ran out and the workflow parked
-   * the proposal at this checkpoint instead of failing the run.
-   */
-  readonly exhaustion?: CheckpointExhaustion;
-  readonly idLedger: DraftStepInput["idLedger"];
-  readonly resolvedBlockingIds: readonly string[];
-  readonly nextFollowUpNumber: number;
-  readonly draftAttempt: number;
-  readonly reviewCycle: number;
-  readonly emptyRevisions?: number;
-  readonly inventory?: ArchitectureInventory;
-  readonly inventoryRef?: string;
-  readonly inventorySource?: "script" | "cache" | "fallback";
-  readonly inventoryDocument?: Document;
-  readonly coverage?: readonly CoverageCell[];
-  readonly coverageDocument?: Document;
-  readonly recon?: ArchitectureReconResult;
-  readonly reconDocument?: Document;
-  readonly researchResolutions?: readonly ArchitectureResearchResult[];
-  readonly compiledResearch?: ArchitectureCompiledResearch;
-  readonly discoveryDecision?: ArchitectureDiscoveryDecision;
-  readonly confirmedInferences?: readonly ArchitectureInferenceConfirmation[];
-}
+import { buildCheckpointMessage } from "./message.js";
 
 export interface CheckpointStepOptions extends Record<string, unknown> {
   readonly nextDraft: (input: DraftStepInput) => ContinuationResult;

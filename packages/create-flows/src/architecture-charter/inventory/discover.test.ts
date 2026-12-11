@@ -3,9 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { buildInitialCoverage, coverageKey } from "../shared/coverage.js";
 import { buildFallbackInventory, discoverProjectRoots } from "./discover.js";
-import { buildInitialCoverage, coverageKey } from "./types.js";
 
 async function project(files: Readonly<Record<string, string>>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "trailstep-create-flows-discover-"));

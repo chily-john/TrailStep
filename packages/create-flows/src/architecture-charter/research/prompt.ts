@@ -1,6 +1,6 @@
 import { list, promptSections, section } from "@trailstep/authoring";
 
-import type { ResearchBranchInput } from "./step.js";
+import type { ResearchBranchInput } from "../shared/step-io.types.js";
 
 export function researchPrompt({ input }: { readonly input: ResearchBranchInput }): string {
   const anchors = input.inventory?.docAnchors ?? [];

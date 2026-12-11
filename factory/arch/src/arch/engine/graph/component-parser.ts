@@ -83,7 +83,9 @@ function parseErrorAt(
  * Extracts every `<script …>…</script>` body in source order. A block with a
  * `src` attribute is rejected (the script is not in this file, so its imports
  * cannot be measured here); an unclosed open tag is rejected and ends
- * extraction, because the rest of the file is inside that block.
+ * extraction, because the rest of the file is inside that block. The attribute
+ * match is anchored to an attribute-name position, so a `data-src`, `srcset`
+ * or `x-src` attribute is not a `src` attribute.
  */
 function scriptBlocks(sourceText: string): {
   readonly blocks: readonly ScriptBlock[];
@@ -110,7 +112,7 @@ function scriptBlocks(sourceText: string): {
       });
       break;
     }
-    if (/\bsrc\s*=/i.test(attributes)) {
+    if (/(?:^|\s)src\s*=/i.test(attributes)) {
       errors.push({
         offset: open.index,
         message:

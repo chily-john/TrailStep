@@ -859,6 +859,85 @@ describe("graph building", () => {
     }
   });
 
+  it("accepts data-src, srcset and x-src and collects the inline block's imports", () => {
+    // Only an attribute named exactly `src` selects an external script; a
+    // prefixed/suffixed name is another attribute, so the inline block parses.
+    const variants = [
+      '<script lang="ts" data-src="./App.ts">',
+      '<script srcset="./App.ts">',
+      '<script x-src="./App.ts">',
+    ];
+    for (const openTag of variants) {
+      const fixture = buildFixtureGraph(
+        {
+          files: {
+            "src/source/main.ts": 'import App from "./App.svelte";\nexport const app = App;\n',
+            "src/source/App.svelte": `${openTag}\nimport { door } from "../target/door";\nvoid door;\n</script>\n`,
+            "src/target/door.ts": "export const door = 1;\n",
+          },
+          adapters: [SVELTE_COMPONENT],
+        },
+        TWO_GROUP_MANIFEST,
+      );
+
+      try {
+        expect(fixture.graph.parseErrors, openTag).toEqual([]);
+        expect(
+          fixture.graph.componentEdges.filter((edge) => edge.from === "src/source/App.svelte"),
+        ).toEqual([
+          expect.objectContaining({
+            from: "src/source/App.svelte",
+            to: "src/target/door.ts",
+            kind: "value",
+            line: 2,
+          }),
+        ]);
+      } finally {
+        fixture.cleanup();
+      }
+    }
+  });
+
+  it("rejects only a real src attribute on the opening script tag", () => {
+    const variants = [
+      '<script src="./App.ts"></script>\n',
+      '<script src = "./App.ts"></script>\n',
+      '<script lang="ts" src="./App.ts"></script>\n',
+      '<script\n  data-x="1"\n  src="./App.ts"\n></script>\n',
+    ];
+    for (const source of variants) {
+      const fixture = buildFixtureGraph(
+        {
+          files: {
+            "src/source/main.ts": 'import App from "./App.svelte";\nexport const app = App;\n',
+            "src/source/App.svelte": source,
+            "src/source/App.ts": "export const app = 1;\n",
+          },
+          adapters: [SVELTE_COMPONENT],
+        },
+        TWO_GROUP_MANIFEST,
+      );
+
+      try {
+        expect(fixture.graph.parseErrors, source).toHaveLength(1);
+        expect(fixture.graph.parseErrors[0]).toMatchObject({
+          file: "src/source/App.svelte",
+          line: 1,
+        });
+        expect(fixture.graph.parseErrors[0]?.message).toContain('src="…"');
+        // The rejected block contributes no specifiers, so the referenced
+        // script is not an edge from the component.
+        expect(fixture.graph.components).toHaveLength(1);
+        expect(
+          fixture.graph.componentEdges.filter((edge) => edge.from === "src/source/App.svelte"),
+          source,
+        ).toEqual([]);
+      } finally {
+        fixture.cleanup();
+      }
+    }
+  });
+
   it("records a component's asset import without inventing an edge", () => {
     const fixture = buildFixtureGraph(
       {

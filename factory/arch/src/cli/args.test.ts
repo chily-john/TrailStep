@@ -19,6 +19,8 @@ describe("architecture CLI argument parsing", () => {
       rule: null,
       out: null,
       base: null,
+      gate: false,
+      failOnUnallowlisted: false,
       help: false,
     });
   });
@@ -97,7 +99,7 @@ describe("architecture CLI argument parsing", () => {
       "not valid with --emit-prompt",
     );
     expect(parseError(["--emit-prompt", "rules.md", "--out", "x.json"])).toContain(
-      "only valid in report or check mode",
+      "only valid in report, check or dead-code mode",
     );
   });
 
@@ -139,7 +141,7 @@ describe("architecture CLI argument parsing", () => {
     expect(parseError(["--out"])).toContain("requires a value");
     expect(parseError(["--base"])).toContain("requires a value");
     expect(parseError(["--changed", "--out", "/tmp/x.json"])).toContain(
-      "only valid in report or check mode",
+      "only valid in report, check or dead-code mode",
     );
     expect(parseError(["--report", "--base", "origin/main"])).toContain(
       "only valid in changed or ratchet mode",
@@ -154,6 +156,61 @@ describe("architecture CLI argument parsing", () => {
   it("returns help without requiring other flags", () => {
     expect(parseCliArgs(["--help"])).toMatchObject({ help: true });
     expect(parseCliArgs(["-h"])).toMatchObject({ help: true });
+  });
+
+  it("parses the dead-code lane and its switches", () => {
+    expect(parseCliArgs(["--dead-code"])).toMatchObject({
+      mode: "dead-code",
+      gate: false,
+      failOnUnallowlisted: false,
+    });
+    // `--report` is also the lane's report variant, and composes in either order.
+    expect(parseCliArgs(["--dead-code", "--report"])).toMatchObject({
+      mode: "dead-code",
+      gate: false,
+    });
+    expect(parseCliArgs(["--report", "--dead-code", "--json"])).toMatchObject({
+      mode: "dead-code",
+      format: "json",
+    });
+    expect(
+      parseCliArgs([
+        "--dead-code",
+        "--gate",
+        "--fail-on-unallowlisted",
+        "--json",
+        "--out",
+        "/tmp/backlog.json",
+      ]),
+    ).toMatchObject({
+      mode: "dead-code",
+      gate: true,
+      failOnUnallowlisted: true,
+      format: "json",
+      out: "/tmp/backlog.json",
+    });
+  });
+
+  it("rejects dead-code switches outside the lane", () => {
+    expect(parseError(["--gate"])).toContain("only valid with --dead-code");
+    expect(parseError(["--fail-on-unallowlisted"])).toContain("only valid with --dead-code");
+    expect(parseError(["--dead-code", "--fail-on-unallowlisted"])).toContain("requires --gate");
+    expect(parseError(["--dead-code", "--report", "--gate"])).toContain("mutually exclusive");
+    expect(parseError(["--dead-code", "--gate", "--report"])).toContain("mutually exclusive");
+    expect(parseError(["--dead-code", "--sarif"])).toContain("not valid with --dead-code");
+    expect(parseError(["--dead-code", "--base", "origin/main"])).toContain(
+      "changed or ratchet mode",
+    );
+  });
+
+  it("documents the dead-code lane, the allowlist and the promotion switch", () => {
+    const help = helpText();
+    expect(help).toContain("--dead-code");
+    expect(help).toContain("--fail-on-unallowlisted");
+    expect(help).toContain("dead-code.allowlist.json");
+    expect(help).toContain("dead-code-backlog.json");
+    expect(help).toContain("90 days");
+    expect(help).toContain("test-only fixture");
   });
 
   it("documents the changed-file base rule and the artifact path", () => {

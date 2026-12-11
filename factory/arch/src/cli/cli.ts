@@ -45,6 +45,7 @@ import {
   scorecardJson,
 } from "../arch/rules/rules.js";
 import { assertManifestValid } from "../arch/validation/validation.js";
+import { type DeadCodeCliOptions, runDeadCodeCli } from "../dead-code/dead-code.js";
 import { findRepoRoot } from "../repo/repo.js";
 import { type CliOptions, CliUsageError, helpText, parseCliArgs } from "./args.js";
 import {
@@ -84,6 +85,8 @@ export interface CliDeps {
   readonly git?: GitRunner;
   /** Injectable only for tests; production builds the real tree graphs. */
   readonly report?: (paths: ArchReportPaths) => ArchReport;
+  /** Injectable only for tests; production runs knip through the real launcher. */
+  readonly deadCode?: (options: DeadCodeCliOptions) => number;
   /** Injectable only for tests; production fails closed on the committed manifest. */
   readonly validateManifest?: (registry: ArchRegistry, root: string) => void;
   /** Injectable only for tests; production runs the fail-closed coverage guard. */
@@ -471,6 +474,20 @@ function runEmitPromptMode(options: CliOptions, deps: CliDeps): number {
   return 0;
 }
 
+/** `--dead-code`: forward the CLI flags; the lane owns its paths and knip. */
+function runDeadCodeMode(options: CliOptions, deps: CliDeps): number {
+  const run = deps.deadCode ?? runDeadCodeCli;
+
+  return run({
+    repoRoot: deps.repoRoot,
+    cwd: deps.io.cwd,
+    out: options.out,
+    gate: options.gate,
+    failOnUnallowlisted: options.failOnUnallowlisted,
+    json: options.format === "json",
+  });
+}
+
 /** Runs one CLI invocation and returns its exit code (never throws for usage). */
 export function runCli(argv: readonly string[], deps: CliDeps): number {
   let options: CliOptions;
@@ -518,6 +535,10 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
     if (options.mode === "emit-prompt") {
       return runEmitPromptMode(options, deps);
     }
+    // The dead-code lane owns knip, not the rule layer: no scorecard is built.
+    if (options.mode === "dead-code") {
+      return runDeadCodeMode(options, deps);
+    }
     // The ratchet builds its own reports (one at the merge base, one at HEAD)
     // and never writes the scorecard artifact.
     if (options.mode === "ratchet") {
@@ -553,6 +574,7 @@ function defaultDeps(): CliDeps {
     },
     git: undefined,
     report: undefined,
+    deadCode: undefined,
     validateManifest: undefined,
     coverage: undefined,
     registry: undefined,

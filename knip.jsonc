@@ -1,7 +1,12 @@
 {
   // Report-only dead-code sizing for W6 (parent doc §6.3). Knip is a root
-  // devDependency; `pnpm check:dead-code` and the report-only CI step run it
-  // and write the report. Exit 1 means findings, not an operational failure.
+  // devDependency; `pnpm check:dead-code` runs the raw report, and the
+  // V-10 lane (`pnpm check:dead-code:report` / `:gate`) runs knip itself and
+  // joins the findings against `dead-code.allowlist.json` beside this file.
+  // The allowlist lives here, not inside factory/arch: it is repo-wide policy
+  // for this lane, and every entry carries an OI/BH finding id plus an ISO
+  // expiry (<= 90 days) except permanent `test-only fixture` entries. Exit 1
+  // means findings, not an operational failure.
   "$schema": "https://unpkg.com/knip@6/schema.json",
   // G7/C-2 definition: an entry export with no non-test consumer is unbacked (§6.3).
   "includeEntryExports": true,

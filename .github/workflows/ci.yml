@@ -75,6 +75,18 @@ jobs:
           echo "### Dead-code counts" >> "$GITHUB_STEP_SUMMARY"
           grep -E '^(Unused|Unlisted|Unresolved|Duplicate)' "$report_dir/knip-report.txt" >> "$GITHUB_STEP_SUMMARY" || true
 
+      # --- Dead-code gate (V-10: knip + expiring allowlist) -------------------
+      # The lane runs knip itself and joins the findings against
+      # dead-code.allowlist.json. Expiry, a malformed allowlist and an entry
+      # without a finding id block today; unallowlisted findings stay the fix
+      # pass's backlog until the promotion step adds --fail-on-unallowlisted.
+      # The grouped backlog lands in the uploaded report directory.
+      - name: Dead-code gate (allowlist expiry)
+        run: |
+          report_dir="${RUNNER_TEMP:-$(mktemp -d)}/knip"
+          mkdir -p "$report_dir"
+          pnpm --silent check:dead-code:gate --out "$report_dir/dead-code-backlog.json"
+
       - name: Upload dead-code report
         if: always()
         continue-on-error: true

@@ -25,6 +25,8 @@
     "check:public-packages": "node scripts/check-public-package-metadata.ts",
     "check:lockfile-sync": "node scripts/check-lockfile-sync.ts",
     "check:dead-code": "knip --production",
+    "check:dead-code:report": "node factory/arch/launch.mjs --dead-code",
+    "check:dead-code:gate": "node factory/arch/launch.mjs --dead-code --gate",
     "pack:public:dry-run": "node scripts/pack-public-packages.ts",
     "sandbox": "node scripts/sandbox.ts"
   },

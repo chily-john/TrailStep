@@ -5,10 +5,11 @@
  * `--changed`, `--ratchet`), two machine formats (`--json`, `--sarif`), one
  * explicit base for CI (`--base <ref-or-commit>`), one explainer
  * (`--explain <rule>`), one artifact path override (`--out <path>`), the skill
- * emitter (`--emit-skill <path>`, Story 110), and the prompt-snippet emitter
- * (`--emit-prompt <path>`, W2). There are no per-rule flags: severity lives in
- * the manifest (parent §8.2), so a `--skip G1`-style toggle has no place in
- * this parser.
+ * emitter (`--emit-skill <path>`, Story 110), the prompt-snippet emitter
+ * (`--emit-prompt <path>`, W2), and the knip-backed dead-code lane
+ * (`--dead-code`, V-10) with its `--gate` / `--fail-on-unallowlisted` switches.
+ * There are no per-rule flags: severity lives in the manifest (parent §8.2), so
+ * a `--skip G1`-style toggle has no place in this parser.
  */
 
 export type CliMode =
@@ -16,6 +17,7 @@ export type CliMode =
   | "check"
   | "changed"
   | "ratchet"
+  | "dead-code"
   | "explain"
   | "emit-skill"
   | "emit-prompt";
@@ -28,6 +30,10 @@ export interface CliOptions {
   readonly out: string | null;
   /** Set only by `--base <ref>`; changed and ratchet modes only. */
   readonly base: string | null;
+  /** Set only by `--gate`; dead-code mode only. */
+  readonly gate: boolean;
+  /** Set only by `--fail-on-unallowlisted`; dead-code gate mode only. */
+  readonly failOnUnallowlisted: boolean;
   /** Set only by `--emit-skill <path>`; absent for every other mode. */
   readonly emitSkill?: string;
   /** Set only by `--emit-prompt <path>`; absent for every other mode. */
@@ -50,6 +56,7 @@ Usage:
   pnpm arch:check --check [--json | --sarif] [--out <path>]
   pnpm arch:check --changed [--base <ref-or-commit>] [--json | --sarif]
   pnpm arch:check --ratchet --base <ref-or-commit> [--json]
+  pnpm arch:check --dead-code [--gate [--fail-on-unallowlisted]] [--json] [--out <path>]
   pnpm arch:explain <rule>
   pnpm arch:check --emit-skill <path>
   pnpm arch:check --emit-prompt <path>
@@ -70,6 +77,20 @@ Modes:
                   when a new blocking tree carries strict debt, or when a tree
                   disappears. Requires --base. Report trees and block
                   promotions pass. See the ratchet rule below.
+  --dead-code     Knip's production dead-export lane (V-10). Runs
+                  knip --production --reporter json, joins its symbol findings
+                  against dead-code.allowlist.json, writes the grouped backlog
+                  artifact, and prints allowed / unallowlisted / expired counts.
+                  Never reimplements knip. --report (the default) does not fail
+                  on expiry or findings; --gate enforces allowlist integrity.
+  --gate          Dead-code mode only. Fails on a malformed allowlist, an entry
+                  without an OI/BH finding id (unless its reason is exactly
+                  "test-only fixture"), or an entry past its expiry date.
+  --fail-on-unallowlisted
+                  Dead-code mode with --gate only. Also fails on every
+                  unallowlisted finding: the single promotion switch for the
+                  fix pass. Off today because the backlog is the fix list, not
+                  an exception list.
   --base <ref>    Changed and ratchet modes. Resolves <ref> to a commit,
                   computes merge-base HEAD <ref>, and uses that merge base:
                   --changed diffs it against HEAD; --ratchet measures both
@@ -96,17 +117,26 @@ Output:
   --json          Report mode prints the scorecard JSON (Story 105's golden
                   format); check mode prints the scorecard plus the full
                   diagnostics; changed mode prints the scoped diagnostics as
-                  JSON; ratchet mode prints its comparison as a small object.
+                  JSON; ratchet mode prints its comparison as a small object;
+                  dead-code mode prints the backlog JSON.
   --sarif         Prints SARIF 2.1.0 for the selected diagnostics (one result
                   per violation, rule ID as ruleId, fix recipe in the message).
                   Not valid with --ratchet: the ratchet verdict is a diff of
-                  counts, not a diagnostic list.
-  --out <path>    Report- and check-mode scorecard path. Relative paths resolve
-                  against the current directory.
+                  counts, not a diagnostic list. Not valid with --dead-code
+                  either: the lane reports counts, not rule diagnostics.
+  --out <path>    Report- and check-mode scorecard path; dead-code-mode backlog
+                  path. Relative paths resolve against the current directory.
 
 Scorecard artifact:
   Default: .trailstep/arch/architecture-scorecard.json (gitignored run output,
   never a committed path).
+
+Dead-code artifacts:
+  Backlog: .trailstep/arch/dead-code-backlog.json (gitignored run output) unless
+  --out names another path. Allowlist: dead-code.allowlist.json at the repo
+  root, beside knip.jsonc: repo-wide policy for this lane, not checker source.
+  An entry carries an OI/BH finding id and an ISO expiry at most 90 days out;
+  only reason: "test-only fixture" may omit the finding id.
 
 Changed-file rule:
   The file list is git's, with deleted files and non-source files excluded. A
@@ -164,10 +194,11 @@ Ratchet rule (--ratchet):
 
 Exit codes:
   0  report mode, check mode on a clean tree, changed mode with no strict
-     violation among touched files, or a clean ratchet (including no delta)
+     violation among touched files, a clean ratchet (including no delta), or
+     dead-code report/gate mode with a valid allowlist and no expired entry
   1  check mode found a strict violation on the full tree, changed mode found
-     one among touched files, the ratchet found a rise/demotion/removal, or
-     --explain got an unknown rule
+     one among touched files, the ratchet found a rise/demotion/removal,
+     --explain got an unknown rule, or dead-code gate mode failed
   2  usage or operational error
 
 There are no per-rule flags. Severity lives in the manifest; use the demotion
@@ -221,7 +252,41 @@ function validateBaseMode(mode: CliMode, base: string | null): void {
 }
 
 function modeAllowsOut(mode: CliMode): boolean {
-  return mode === "report" || mode === "check";
+  return mode === "report" || mode === "check" || mode === "dead-code";
+}
+
+/**
+ * Kept as a function for the same control-flow reason as `validateBaseMode`:
+ * the `mode` local is narrowed by the parser's own assignments, and an inline
+ * `mode === "dead-code"` inside a case reads as unreachable.
+ */
+function isDeadCodeLane(mode: CliMode): boolean {
+  return mode === "dead-code";
+}
+
+/**
+ * `--gate` and `--fail-on-unallowlisted` are dead-code-only switches; the
+ * stricter one needs the weaker one, so a promotion command cannot silently
+ * skip allowlist integrity.
+ */
+function validateDeadCodeFlags(options: {
+  readonly mode: CliMode;
+  readonly gate: boolean;
+  readonly failOnUnallowlisted: boolean;
+  readonly format: CliFormat;
+}): void {
+  if (options.mode === "dead-code" && options.format === "sarif") {
+    throw new CliUsageError("--sarif is not valid with --dead-code.");
+  }
+  if (options.gate && options.mode !== "dead-code") {
+    throw new CliUsageError("--gate is only valid with --dead-code.");
+  }
+  if (options.failOnUnallowlisted && options.mode !== "dead-code") {
+    throw new CliUsageError("--fail-on-unallowlisted is only valid with --dead-code.");
+  }
+  if (options.failOnUnallowlisted && !options.gate) {
+    throw new CliUsageError("--fail-on-unallowlisted requires --gate.");
+  }
 }
 
 /**
@@ -255,10 +320,21 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
   let base: string | null = null;
   let emitSkill: string | null = null;
   let emitPrompt: string | null = null;
+  let gate = false;
+  let failOnUnallowlisted = false;
+  let reportExplicit = false;
 
   const setMode = (next: CliMode): void => {
     if (modeExplicit && mode !== next) {
-      throw new CliUsageError("--report, --check, --changed and --ratchet are mutually exclusive.");
+      // `--report` is also the dead-code lane's report variant, so the two
+      // compose in either order instead of fighting over one enum value.
+      if (mode === "report" && next === "dead-code") {
+        mode = next;
+        return;
+      }
+      throw new CliUsageError(
+        "--report, --check, --changed, --ratchet and --dead-code are mutually exclusive.",
+      );
     }
     mode = next;
     modeExplicit = true;
@@ -271,12 +347,22 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     switch (name) {
       case "--help":
       case "-h":
-        return { mode, format, rule, out, base, help: true };
+        return { mode, format, rule, out, base, gate, failOnUnallowlisted, help: true };
       case "--report":
         if (inline !== null) {
           throw new CliUsageError("--report takes no value.");
         }
+        if (isDeadCodeLane(mode)) {
+          // The dead-code lane's report variant; mutually exclusive with --gate.
+          if (gate) {
+            throw new CliUsageError("--report and --gate are mutually exclusive.");
+          }
+          reportExplicit = true;
+          index += 1;
+          break;
+        }
         setMode("report");
+        reportExplicit = true;
         index += 1;
         break;
       case "--check":
@@ -298,6 +384,30 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
           throw new CliUsageError("--ratchet takes no value.");
         }
         setMode("ratchet");
+        index += 1;
+        break;
+      case "--dead-code":
+        if (inline !== null) {
+          throw new CliUsageError("--dead-code takes no value.");
+        }
+        setMode("dead-code");
+        index += 1;
+        break;
+      case "--gate":
+        if (inline !== null) {
+          throw new CliUsageError("--gate takes no value.");
+        }
+        if (reportExplicit) {
+          throw new CliUsageError("--report and --gate are mutually exclusive.");
+        }
+        gate = true;
+        index += 1;
+        break;
+      case "--fail-on-unallowlisted":
+        if (inline !== null) {
+          throw new CliUsageError("--fail-on-unallowlisted takes no value.");
+        }
+        failOnUnallowlisted = true;
         index += 1;
         break;
       case "--explain": {
@@ -388,8 +498,9 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     throw new CliUsageError("a rule ID is only valid with --explain.");
   }
   if (out !== null && !modeAllowsOut(mode)) {
-    throw new CliUsageError("--out is only valid in report or check mode.");
+    throw new CliUsageError("--out is only valid in report, check or dead-code mode.");
   }
+  validateDeadCodeFlags({ mode, gate, failOnUnallowlisted, format });
   validateBaseMode(mode, base);
   validateRatchetMode(mode, base, format);
   if (mode === "explain" && format !== "human") {
@@ -402,10 +513,18 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     throw new CliUsageError("--json and --sarif are not valid with --emit-prompt.");
   }
 
+  const options: CliOptions = {
+    mode,
+    format,
+    rule,
+    out,
+    base,
+    gate,
+    failOnUnallowlisted,
+    help: false,
+  };
   if (emitSkill !== null) {
-    return { mode, format, rule, out, base, emitSkill, help: false };
+    return { ...options, emitSkill };
   }
-  return emitPrompt === null
-    ? { mode, format, rule, out, base, help: false }
-    : { mode, format, rule, out, base, emitPrompt, help: false };
+  return emitPrompt === null ? options : { ...options, emitPrompt };
 }

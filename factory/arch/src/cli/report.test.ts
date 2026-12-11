@@ -383,8 +383,8 @@ describe("real registry", () => {
     // (three engine/manifest/kernel imports plus the declaration door's
     // re-export). Strict stays 0; components stay 0 (no `.svelte` in the
     // checker).
-    expect(factory.files).toEqual({ total: 110, production: 75, tests: 35, components: 0 });
-    expect(factory.edges.total).toBe(305);
+    expect(factory.files).toEqual({ total: 123, production: 82, tests: 41, components: 0 });
+    expect(factory.edges.total).toBe(338);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -699,7 +699,7 @@ describe("real registry", () => {
       },
       {
         id: "factory-arch",
-        files: { total: 110, production: 75, tests: 35, components: 0 },
+        files: { total: 123, production: 82, tests: 41, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -919,9 +919,12 @@ describe("real registry", () => {
     // slice's own source and are re-anchored deliberately. PA1 adds V-6b's
     // detector and its door export to `factory-arch`: 1029 -> 1030 files
     // (production 74 -> 75) and 3014 -> 3018 edges (the detector's three
-    // imports plus the declaration door's re-export).
-    expect(report.scorecard.files.total).toBe(1030);
-    expect(report.scorecard.edges.total).toBe(3018);
+    // imports plus the declaration door's re-export). PA2 adds the dead-code
+    // lane (V-10): seven production modules, six colocated tests and the CLI's
+    // door import move the aggregate 1030 -> 1043 files and 3018 -> 3051 edges;
+    // factory-arch 110/75/35 -> 123/82/41, strict stays 0 in every tree.
+    expect(report.scorecard.files.total).toBe(1043);
+    expect(report.scorecard.edges.total).toBe(3051);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

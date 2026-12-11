@@ -1,0 +1,260 @@
+/**
+ * The dead-code allowlist: V-10's expiring exception list.
+ *
+ * The committed data lives at `dead-code.allowlist.json` in the repo root,
+ * beside `knip.jsonc`. That is placement, not an accident: the list is
+ * repo-wide policy for the knip lane, and `knip.jsonc`'s header comment is the
+ * config-side entry point a reader finds first. The checker reads the file and
+ * never owns a copy, so the fix pass edits one data file instead of checking
+ * source out of the tool.
+ *
+ * Shape: `{ file, symbol, finding, reason, expires }`.
+ * - `file` is a normalized repo-relative POSIX path (`./`, `..`, a leading
+ *   slash, a backslash or a duplicate slash is malformed, not normalized away:
+ *   a sloppy path silently never matches a finding).
+ * - `symbol` is the exported name knip reported.
+ * - `finding` is an OI/BH id from `architecture/open-issues.md` or the bug hunt.
+ *   It may be empty only for `reason: "test-only fixture"`, which is permanent
+ *   by definition.
+ * - `expires` is an ISO calendar date no more than 90 days out (the amendment's
+ *   anti-gaming ceiling). Comparing UTC day numbers makes the check
+ *   timezone-safe: a machine west of UTC cannot buy an extra day, and an
+ *   entry is valid through the end of its own UTC date.
+ *
+ * Parsing is fail-closed but never throws on bad entries: it returns the valid
+ * entries plus one problem per defect. Gate mode fails on any problem, report
+ * mode prints them and keeps measuring the backlog.
+ */
+
+import path from "node:path";
+
+/** The only reason that may omit a finding id. */
+const TEST_ONLY_FIXTURE_REASON = "test-only fixture";
+
+/** The amendment's §3.1/§4.1 ceiling for an exception's lifetime. */
+const MAX_EXPIRY_DAYS = 90;
+
+const MILLISECONDS_PER_DAY = 86_400_000;
+
+/** `YYYY-MM-DD`, the only accepted expiry form. */
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
+
+/** The finding ids this repo uses: `OI-003` from open issues, `BH4-1` from the bug hunt. */
+const FINDING_ID = /^(?:OI-\d+|BH\d+(?:-\d+)?)$/u;
+
+const ENTRY_FIELDS = ["file", "symbol", "finding", "reason", "expires"] as const;
+
+/** One allowlist entry after validation. */
+export interface AllowlistEntry {
+  readonly file: string;
+  readonly symbol: string;
+  readonly finding: string;
+  readonly reason: string;
+  /** `YYYY-MM-DD`, inclusive in UTC. */
+  readonly expires: string;
+}
+
+/** One defect in the allowlist file, with the entry index when it has one. */
+export interface AllowlistProblem {
+  /** `null` for a file-level problem (not an array, invalid JSON). */
+  readonly index: number | null;
+  readonly message: string;
+}
+
+/** The valid entries plus every defect found while reading them. */
+export interface ParsedAllowlist {
+  readonly entries: readonly AllowlistEntry[];
+  readonly problems: readonly AllowlistProblem[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The UTC day number for an ISO date, or `null` when the string is not a real
+ * calendar date. `Date.UTC` rolls `2026-02-30` into March, so the round-trip
+ * check is what rejects it.
+ */
+function calendarDay(isoDate: string): number | null {
+  const match = ISO_DATE.exec(isoDate);
+  if (match === null) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const millis = Date.UTC(year, month - 1, day);
+  const date = new Date(millis);
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return Math.floor(millis / MILLISECONDS_PER_DAY);
+}
+
+/** The UTC day number for an ISO date; `NaN` when the date is not a calendar date. */
+export function dayNumber(isoDate: string): number {
+  const day = calendarDay(isoDate);
+  return day === null ? Number.NaN : day;
+}
+
+/** The UTC calendar date of `now`, as `YYYY-MM-DD`: the injected clock's reading. */
+export function todayIso(now: Date): string {
+  return now.toISOString().slice(0, 10);
+}
+
+/**
+ * A normalized repo-relative POSIX path. Rejecting non-normalized input is
+ * deliberate: `./src/x.ts` and `src/x.ts` name one file, and a normalizing
+ * loader would let a typo look like a working exception.
+ */
+function repoRelativeProblem(file: string): string | null {
+  if (file === "" || file.includes("\\") || file.includes("\u0000")) {
+    return "file must be a non-empty repo-relative POSIX path";
+  }
+  if (path.posix.isAbsolute(file)) {
+    return "file must be repo-relative, not absolute";
+  }
+  if (
+    file !== path.posix.normalize(file) ||
+    file === "." ||
+    file === ".." ||
+    file.startsWith("../")
+  ) {
+    return "file must be normalized (no leading `./`, `..`, `//` or trailing `/`)";
+  }
+
+  return null;
+}
+
+function entryProblems(value: Record<string, unknown>, today: string): string[] {
+  const problems: string[] = [];
+  const keys = Object.keys(value);
+  const missing = ENTRY_FIELDS.filter((field) => !keys.includes(field));
+  const unknown = keys.filter((key) => !(ENTRY_FIELDS as readonly string[]).includes(key));
+  if (missing.length > 0) {
+    problems.push(`missing field(s): ${missing.join(", ")}`);
+  }
+  if (unknown.length > 0) {
+    problems.push(`unknown field(s): ${unknown.join(", ")}`);
+  }
+
+  const file = typeof value.file === "string" ? value.file : null;
+  if (file === null) {
+    problems.push("file must be a string");
+  } else {
+    const problem = repoRelativeProblem(file);
+    if (problem !== null) {
+      problems.push(problem);
+    }
+  }
+
+  const symbol = typeof value.symbol === "string" ? value.symbol : null;
+  if (symbol === null) {
+    problems.push("symbol must be a string");
+  } else if (symbol.trim() === "" || symbol.trim() !== symbol) {
+    problems.push("symbol must be the exported name, trimmed and non-empty");
+  }
+
+  const reason = typeof value.reason === "string" ? value.reason : null;
+  if (reason === null || reason.trim() === "") {
+    problems.push("reason must say why the exception exists");
+  }
+
+  const finding = typeof value.finding === "string" ? value.finding : null;
+  if (finding === null) {
+    problems.push("finding must be a string");
+  } else if (finding === "") {
+    if (reason !== TEST_ONLY_FIXTURE_REASON) {
+      problems.push(
+        `finding must name an OI/BH id; an empty finding is allowed only with reason ${JSON.stringify(TEST_ONLY_FIXTURE_REASON)}`,
+      );
+    }
+  } else if (!FINDING_ID.test(finding)) {
+    problems.push(`finding ${JSON.stringify(finding)} is not an OI/BH id (e.g. OI-003 or BH4-1)`);
+  }
+
+  const expires = typeof value.expires === "string" ? value.expires : null;
+  if (expires === null) {
+    problems.push("expires must be an ISO date string");
+  } else {
+    const expiresDay = calendarDay(expires);
+    if (expiresDay === null) {
+      problems.push(`expires ${JSON.stringify(expires)} is not an ISO calendar date (YYYY-MM-DD)`);
+    } else {
+      const todayDay = dayNumber(today);
+      if (expiresDay - todayDay > MAX_EXPIRY_DAYS) {
+        problems.push(
+          `expires ${JSON.stringify(expires)} is more than ${MAX_EXPIRY_DAYS} days after ${today}; an exception cannot be renewed for longer than that`,
+        );
+      }
+    }
+  }
+
+  return problems;
+}
+
+/**
+ * Validates one parsed allowlist document. The clock is injected as a UTC ISO
+ * date so expiry and the 90-day ceiling are deterministic in tests.
+ */
+export function parseAllowlist(input: unknown, today: string): ParsedAllowlist {
+  if (Number.isNaN(dayNumber(today))) {
+    throw new Error(`today must be an ISO date (YYYY-MM-DD), got ${JSON.stringify(today)}`);
+  }
+  if (!Array.isArray(input)) {
+    return {
+      entries: [],
+      problems: [
+        {
+          index: null,
+          message: "allowlist must be a JSON array of { file, symbol, finding, reason, expires }",
+        },
+      ],
+    };
+  }
+
+  const problems: AllowlistProblem[] = [];
+  const entries: AllowlistEntry[] = [];
+  const firstEntry = new Map<string, number>();
+
+  input.forEach((value, index) => {
+    if (!isRecord(value)) {
+      problems.push({ index, message: "entry must be a JSON object" });
+      return;
+    }
+    const found = entryProblems(value, today);
+    for (const message of found) {
+      problems.push({ index, message });
+    }
+    if (found.length > 0) {
+      return;
+    }
+
+    const entry: AllowlistEntry = {
+      file: value.file as string,
+      symbol: value.symbol as string,
+      finding: value.finding as string,
+      reason: value.reason as string,
+      expires: value.expires as string,
+    };
+    const key = `${entry.file}\u0000${entry.symbol}`;
+    const earlier = firstEntry.get(key);
+    if (earlier !== undefined) {
+      problems.push({
+        index,
+        message: `duplicates entry ${earlier} for ${entry.file} ${entry.symbol}`,
+      });
+      return;
+    }
+    firstEntry.set(key, index);
+    entries.push(entry);
+  });
+
+  return { entries, problems };
+}

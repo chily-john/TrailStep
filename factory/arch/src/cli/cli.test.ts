@@ -40,6 +40,7 @@ import {
   runPackageRule,
   runRules,
 } from "../arch/rules/rules.js";
+import type { DeadCodeCliOptions } from "../dead-code/dead-code.js";
 import type { GitResult, GitRunner } from "./changed.js";
 import { type CliDeps, type CliIo, isEntrypoint, runCli } from "./cli.js";
 import type { ArchReport, ArchReportPaths } from "./report.js";
@@ -1547,6 +1548,34 @@ describe("architecture CLI", () => {
     expect(runCli(["--report", "--changed"], test.deps({}))).toBe(2);
     expect(test.stderr()).toContain("mutually exclusive");
     expect(test.stderr()).toContain("Usage:");
+  });
+
+  it("dispatches the dead-code lane with resolved paths and its switches", () => {
+    const test = harness(BASE_TREE);
+    const received: DeadCodeCliOptions[] = [];
+    const deadCode = (options: DeadCodeCliOptions): number => {
+      received.push(options);
+      return 3;
+    };
+
+    expect(
+      runCli(["--dead-code", "--gate", "--fail-on-unallowlisted", "--out", "out/backlog.json"], {
+        ...test.deps({}),
+        deadCode,
+      }),
+    ).toBe(3);
+    expect(received[0]).toEqual({
+      repoRoot: test.repoRoot,
+      cwd: test.repoRoot,
+      out: "out/backlog.json",
+      gate: true,
+      failOnUnallowlisted: true,
+      json: false,
+    });
+
+    expect(runCli(["--dead-code"], { ...test.deps({}), deadCode })).toBe(3);
+    expect(received[1]?.out).toBeNull();
+    expect(received[1]?.gate).toBe(false);
   });
 
   it("canonicalizes the entrypoint and fails closed on an unreadable path", () => {

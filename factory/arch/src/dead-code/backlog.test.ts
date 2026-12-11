@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import type { AllowlistEntry, AllowlistProblem } from "./allowlist.js";
+import { buildBacklog } from "./backlog.js";
+import { evaluateDeadCode } from "./gate.js";
+import type { KnipConfigReview } from "./knip-config.js";
+import type { DeadCodeFinding, OtherFinding } from "./knip-report.js";
+
+const TODAY = "2026-12-11";
+const TREES: readonly { readonly id: string; readonly root: string }[] = [
+  { id: "core", root: "packages/core" },
+  { id: "factory-arch", root: "factory/arch" },
+];
+
+function finding(file: string, symbol: string, kind: DeadCodeFinding["kind"] = "export") {
+  return { file, symbol, kind } as const;
+}
+
+function entry(file: string, symbol: string, expires = "2027-01-10"): AllowlistEntry {
+  return { file, symbol, finding: "OI-003", reason: "waiting", expires };
+}
+
+const REVIEW: KnipConfigReview = {
+  configPath: "knip.jsonc",
+  entries: [],
+  migrate: [],
+  unreviewed: [],
+  missing: [],
+};
+
+function backlogOf(options: {
+  findings: readonly DeadCodeFinding[];
+  allowlist?: readonly AllowlistEntry[];
+  trees?: readonly { readonly id: string; readonly root: string }[];
+  other?: readonly OtherFinding[];
+  problems?: readonly AllowlistProblem[];
+}) {
+  const evaluation = evaluateDeadCode(options.findings, options.allowlist ?? [], TODAY);
+
+  return buildBacklog({
+    allowlistPath: "dead-code.allowlist.json",
+    allowlistEntryCount: options.allowlist?.length ?? 0,
+    trees: options.trees ?? TREES,
+    evaluation,
+    other: options.other ?? [],
+    allowlistProblems: options.problems ?? [],
+    knipConfig: REVIEW,
+  });
+}
+
+describe("dead-code backlog", () => {
+  it("groups unallowlisted findings by tree in registry order, with the root bucket last", () => {
+    const backlog = backlogOf({
+      findings: [
+        finding("scripts/arch-inventory.ts", "readWiring"),
+        finding("packages/core/src/a.ts", "alpha"),
+        finding("factory/arch/src/repo/repo.ts", "findRepoRoot"),
+        finding("packages/core/src/b.ts", "beta", "type"),
+      ],
+      allowlist: [entry("packages/core/src/a.ts", "alpha")],
+    });
+
+    expect(backlog.counts).toEqual({
+      findings: 4,
+      files: 4,
+      allowed: 1,
+      unallowlisted: 3,
+      expired: 0,
+      stale: 0,
+      allowlistEntries: 1,
+    });
+    expect(backlog.byKind).toEqual({ export: 3, type: 1 });
+    expect(backlog.trees.map(({ id, root, count }) => ({ id, root, count }))).toEqual([
+      { id: "core", root: "packages/core", count: 1 },
+      { id: "factory-arch", root: "factory/arch", count: 1 },
+      { id: "(repo root)", root: ".", count: 1 },
+    ]);
+    expect(backlog.trees[0]?.findings.map((item) => item.symbol)).toEqual(["beta"]);
+  });
+
+  it("assigns a finding to the deepest declared root", () => {
+    const backlog = backlogOf({
+      findings: [
+        finding("packages/core/src/internal/run-store/a.ts", "nested"),
+        finding("packages/core/src/other/b.ts", "outer"),
+      ],
+      trees: [
+        { id: "core", root: "packages/core" },
+        { id: "internal", root: "packages/core/src/internal" },
+      ],
+    });
+
+    expect(backlog.trees.map(({ id, count }) => ({ id, count }))).toEqual([
+      { id: "core", count: 1 },
+      { id: "internal", count: 1 },
+    ]);
+    expect(backlog.trees[0]?.findings[0]?.symbol).toBe("outer");
+  });
+
+  it("carries the artifacts the fix pass needs: other findings, problems, expiry and staleness", () => {
+    const backlog = backlogOf({
+      findings: [
+        finding("packages/core/src/a.ts", "alpha"),
+        finding("packages/core/src/a.ts", "beta"),
+      ],
+      allowlist: [
+        entry("packages/core/src/a.ts", "beta", "2020-01-01"),
+        entry("packages/core/src/a.ts", "gone"),
+      ],
+      other: [
+        { kind: "dependency", file: "package.json", symbol: "@trailstep/provider-pi" },
+        {
+          kind: "file",
+          file: "packages/cli/src/fixture.ts",
+          symbol: "packages/cli/src/fixture.ts",
+        },
+      ],
+      problems: [{ index: null, message: "allowlist is not valid JSON: unexpected end" }],
+    });
+
+    expect(backlog.other.map(({ kind }) => kind)).toEqual(["dependency", "file"]);
+    expect(backlog.expiredEntries.map(({ symbol }) => symbol)).toEqual(["beta"]);
+    expect(backlog.staleEntries.map(({ symbol }) => symbol)).toEqual(["gone"]);
+    expect(backlog.allowlistProblems).toHaveLength(1);
+    expect(backlog.counts.expired).toBe(1);
+    expect(backlog.counts.stale).toBe(1);
+    expect(backlog.trees[0]?.findings.map(({ symbol }) => symbol)).toEqual(["alpha", "beta"]);
+  });
+});

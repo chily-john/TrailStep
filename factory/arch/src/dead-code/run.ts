@@ -1,0 +1,343 @@
+/**
+ * The dead-code lane's process contract: read the allowlist and knip.jsonc, run
+ * knip in production mode, join, write the backlog, and decide an exit code.
+ *
+ * Exit codes mirror the architecture CLI's vocabulary:
+ *   0  report mode, or gate mode with a valid allowlist and no expired entry
+ *   1  gate mode failures (expired entry, malformed allowlist, and — only with
+ *      `--fail-on-unallowlisted` — unallowlisted findings)
+ *   2  operational error: unreadable knip.jsonc/allowlist, knip itself failed,
+ *      or the backlog artifact could not be written
+ *
+ * The clock and every external effect are injected through `DeadCodeIo`, so the
+ * runner's tests use fixtures and never invoke knip. `defaultDeadCodeIo` is the
+ * only production wiring; `knip --production --reporter json` is the only
+ * detection implementation — this lane never reimplements knip's analysis.
+ */
+
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { TREES } from "../arch/arch.js";
+import { type ParsedAllowlist, parseAllowlist, todayIso } from "./allowlist.js";
+import { buildBacklog, type DeadCodeBacklog } from "./backlog.js";
+import { evaluateDeadCode } from "./gate.js";
+import { KNIP_CONFIG_PATH, type KnipConfigReview, reviewKnipConfig } from "./knip-config.js";
+import { type KnipFindings, readKnipReport } from "./knip-report.js";
+
+/** The committed allowlist, relative to the repo root. */
+const DEAD_CODE_ALLOWLIST_PATH = "dead-code.allowlist.json";
+
+/** Default backlog artifact, under the gitignored `.trailstep/` run tree. */
+const DEFAULT_DEAD_CODE_BACKLOG_PATH = ".trailstep/arch/dead-code-backlog.json";
+
+/** One knip invocation's parsed-or-not output and its exit status. */
+interface KnipRun {
+  readonly json: unknown;
+  readonly exitCode: number;
+}
+
+/** Every external effect the lane needs; tests replace it with an in-memory double. */
+interface DeadCodeIo {
+  readonly readText: (file: string) => string;
+  readonly writeText: (file: string, text: string) => void;
+  readonly runKnip: (repoRoot: string) => KnipRun;
+  readonly stdout: (text: string) => void;
+  readonly stderr: (text: string) => void;
+  readonly now: () => Date;
+}
+
+/** One invocation's resolved options: paths are absolute, modes are explicit. */
+interface DeadCodeRunOptions {
+  readonly repoRoot: string;
+  readonly allowlistPath: string;
+  readonly backlogPath: string;
+  readonly gate: boolean;
+  readonly failOnUnallowlisted: boolean;
+  /** Print the backlog JSON on stdout as well as writing it. */
+  readonly json: boolean;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function count(noun: string, value: number): string {
+  const plural = noun.endsWith("y") ? `${noun.slice(0, -1)}ies` : `${noun}s`;
+  return `${value} ${value === 1 ? noun : plural}`;
+}
+
+function displayPath(repoRoot: string, file: string): string {
+  const relative = path.relative(repoRoot, file);
+  return (relative === "" ? "." : relative).split(path.sep).join("/");
+}
+
+function parseAllowlistText(text: string, today: string): ParsedAllowlist {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    return {
+      entries: [],
+      problems: [{ index: null, message: `allowlist is not valid JSON: ${messageOf(error)}` }],
+    };
+  }
+
+  return parseAllowlist(parsed, today);
+}
+
+/** The production knip run: one JSON reporter, no progress noise, no shell. */
+function runKnipProduction(repoRoot: string): KnipRun {
+  const args = ["--silent", "exec", "knip", "--production", "--no-progress", "--reporter", "json"];
+  const result = spawnSync("pnpm", args, {
+    cwd: repoRoot,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (result.error !== undefined) {
+    throw new Error(`cannot run knip through pnpm: ${result.error.message}`);
+  }
+  // Knip exits 1 after reporting findings; the JSON on stdout is still the report.
+  if (result.status !== 0 && result.status !== 1) {
+    const detail = (result.stderr ?? "").trim();
+    throw new Error(
+      `knip --production failed (exit ${result.status ?? "signal"}): ${detail || "no output"}`,
+    );
+  }
+
+  let json: unknown;
+  try {
+    json = JSON.parse(result.stdout ?? "");
+  } catch {
+    throw new Error(
+      `knip --production exited ${result.status} but its stdout was not a JSON report`,
+    );
+  }
+
+  return { json, exitCode: result.status };
+}
+
+/** The production seams: real files, real knip, the process clock and streams. */
+function defaultDeadCodeIo(): DeadCodeIo {
+  return {
+    readText: (file) => readFileSync(file, "utf8"),
+    writeText: (file, text) => {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, text);
+    },
+    runKnip: runKnipProduction,
+    stdout: (text) => process.stdout.write(text),
+    stderr: (text) => process.stderr.write(text),
+    now: () => new Date(),
+  };
+}
+
+interface Measurement {
+  readonly today: string;
+  readonly allowlist: ParsedAllowlist;
+  readonly findings: KnipFindings;
+  readonly knipConfig: KnipConfigReview;
+}
+
+function measure(options: DeadCodeRunOptions, io: DeadCodeIo): Measurement {
+  const today = todayIso(io.now());
+
+  let allowlistText: string;
+  try {
+    allowlistText = io.readText(options.allowlistPath);
+  } catch (error) {
+    throw new Error(
+      `cannot read the dead-code allowlist at ${displayPath(options.repoRoot, options.allowlistPath)}: ${messageOf(error)}`,
+    );
+  }
+
+  let knipConfigText: string;
+  try {
+    knipConfigText = io.readText(path.resolve(options.repoRoot, KNIP_CONFIG_PATH));
+  } catch (error) {
+    throw new Error(`cannot read ${KNIP_CONFIG_PATH}: ${messageOf(error)}`);
+  }
+
+  const knip = io.runKnip(options.repoRoot);
+  if (knip.exitCode > 1) {
+    throw new Error(
+      `knip --production exited ${knip.exitCode}; the dead-code lane needs exit 0 (clean) or 1 (findings)`,
+    );
+  }
+
+  return {
+    today,
+    allowlist: parseAllowlistText(allowlistText, today),
+    findings: readKnipReport(knip.json),
+    knipConfig: reviewKnipConfig(knipConfigText),
+  };
+}
+
+function summaryLines(backlog: DeadCodeBacklog, backlogPath: string): string[] {
+  const otherCounts = new Map<string, number>();
+  for (const finding of backlog.other) {
+    otherCounts.set(finding.kind, (otherCounts.get(finding.kind) ?? 0) + 1);
+  }
+  const other = [...otherCounts.entries()]
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([kind, value]) => `${kind} ${value}`)
+    .join(", ");
+  const review = backlog.knipConfig;
+
+  return [
+    `dead-code: ${count("unbacked symbol", backlog.counts.findings)} in ${count("file", backlog.counts.files)}: ${count("export", backlog.byKind.export)}, ${count("type", backlog.byKind.type)}`,
+    `dead-code: allowed ${backlog.counts.allowed} / unallowlisted ${backlog.counts.unallowlisted} / expired ${backlog.counts.expired}; allowlist ${count("entry", backlog.counts.allowlistEntries)}, ${count("stale entry", backlog.counts.stale)}`,
+    `dead-code: other ${backlog.other.length}${other === "" ? "" : ` (${other})`}`,
+    `dead-code: backlog ${backlogPath}`,
+    `dead-code: knip.jsonc ${count("exemption", review.entries.length)} reviewed, ${review.unreviewed.length} unreviewed, ${review.missing.length} missing, ${count("entry", review.migrate.length)} to migrate`,
+  ];
+}
+
+function gateFailures(
+  options: DeadCodeRunOptions,
+  backlog: DeadCodeBacklog,
+  problems: readonly { readonly index: number | null; readonly message: string }[],
+): string[] {
+  if (!options.gate) {
+    return [];
+  }
+  const failures: string[] = [];
+  if (problems.length > 0) {
+    failures.push(`malformed allowlist (${count("problem", problems.length)})`);
+  }
+  if (backlog.counts.expired > 0) {
+    failures.push(`${count("expired allowlist entry", backlog.counts.expired)}`);
+  }
+  if (options.failOnUnallowlisted && backlog.counts.unallowlisted > 0) {
+    failures.push(
+      `${count("unallowlisted finding", backlog.counts.unallowlisted)} (--fail-on-unallowlisted)`,
+    );
+  }
+
+  return failures;
+}
+
+function report(
+  options: DeadCodeRunOptions,
+  io: DeadCodeIo,
+  backlog: DeadCodeBacklog,
+  problems: readonly { readonly index: number | null; readonly message: string }[],
+): number {
+  const backlogText = `${JSON.stringify(backlog, null, 2)}\n`;
+  io.writeText(options.backlogPath, backlogText);
+
+  const backlogPath = displayPath(options.repoRoot, options.backlogPath);
+  if (options.json) {
+    io.stdout(backlogText);
+  } else {
+    io.stdout(`${summaryLines(backlog, backlogPath).join("\n")}\n`);
+  }
+
+  for (const problem of problems) {
+    io.stderr(
+      `dead-code: allowlist problem: ${problem.index === null ? "" : `entry ${problem.index}: `}${problem.message}\n`,
+    );
+  }
+  for (const entry of backlog.expiredEntries) {
+    io.stderr(
+      `dead-code: expired entry: ${entry.file} ${entry.symbol} (${entry.finding === "" ? "test-only fixture" : entry.finding}) expired ${entry.expires}\n`,
+    );
+  }
+  for (const entry of backlog.staleEntries) {
+    io.stderr(
+      `dead-code: stale entry: ${entry.file} ${entry.symbol} matched no finding; delete it when the symbol is gone\n`,
+    );
+  }
+  if (backlog.knipConfig.unreviewed.length > 0) {
+    io.stderr(
+      `dead-code: knip.jsonc has ${count("exemption", backlog.knipConfig.unreviewed.length)} without a recorded verdict: ${backlog.knipConfig.unreviewed
+        .map((ref) => `${ref.workspace} ${ref.pattern}`)
+        .join(", ")}\n`,
+    );
+  }
+  if (backlog.knipConfig.missing.length > 0) {
+    io.stderr(
+      `dead-code: knip.jsonc review names ${count("entry", backlog.knipConfig.missing.length)} the config no longer declares: ${backlog.knipConfig.missing
+        .map((ref) => `${ref.workspace} ${ref.pattern}`)
+        .join(", ")}\n`,
+    );
+  }
+
+  const failures = gateFailures(options, backlog, problems);
+  if (failures.length > 0) {
+    io.stderr(`dead-code: gate failed: ${failures.join("; ")}\n`);
+    return 1;
+  }
+  if (options.gate) {
+    io.stderr("dead-code: gate passed (allowlist valid, no expired entries).\n");
+    return 0;
+  }
+
+  io.stderr(
+    "dead-code: report mode does not fail on expiry or findings; use --gate for allowlist integrity and --gate --fail-on-unallowlisted to enforce the backlog.\n",
+  );
+
+  return 0;
+}
+
+/** The CLI's view of one invocation: paths stay the lane's business, not the caller's. */
+export interface DeadCodeCliOptions {
+  readonly repoRoot: string;
+  /** The invocation's working directory; a relative `--out` resolves against it. */
+  readonly cwd: string;
+  readonly out: string | null;
+  readonly gate: boolean;
+  readonly failOnUnallowlisted: boolean;
+  readonly json: boolean;
+}
+
+/**
+ * Resolves the committed allowlist and the backlog artifact, then runs the
+ * lane with the production IO. `run.ts` owns both paths because the lane owns
+ * its own inputs; the CLI only forwards its flags.
+ */
+export function runDeadCodeCli(
+  options: DeadCodeCliOptions,
+  io: DeadCodeIo = defaultDeadCodeIo(),
+): number {
+  return runDeadCode(
+    {
+      repoRoot: options.repoRoot,
+      allowlistPath: path.resolve(options.repoRoot, DEAD_CODE_ALLOWLIST_PATH),
+      backlogPath:
+        options.out === null
+          ? path.resolve(options.repoRoot, DEFAULT_DEAD_CODE_BACKLOG_PATH)
+          : path.resolve(options.cwd, options.out),
+      gate: options.gate,
+      failOnUnallowlisted: options.failOnUnallowlisted,
+      json: options.json,
+    },
+    io,
+  );
+}
+
+/** Runs the lane and returns its exit code; never throws for a reporting error. */
+function runDeadCode(options: DeadCodeRunOptions, io: DeadCodeIo): number {
+  try {
+    const measurement = measure(options, io);
+    const evaluation = evaluateDeadCode(
+      measurement.findings.findings,
+      measurement.allowlist.entries,
+      measurement.today,
+    );
+    const backlog = buildBacklog({
+      allowlistPath: displayPath(options.repoRoot, options.allowlistPath),
+      allowlistEntryCount: measurement.allowlist.entries.length,
+      trees: TREES,
+      evaluation,
+      other: measurement.findings.other,
+      allowlistProblems: measurement.allowlist.problems,
+      knipConfig: measurement.knipConfig,
+    });
+
+    return report(options, io, backlog, measurement.allowlist.problems);
+  } catch (error) {
+    io.stderr(`dead-code: ${messageOf(error)}\n`);
+    return 2;
+  }
+}

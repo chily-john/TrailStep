@@ -44,6 +44,8 @@ describe("portable architecture CLI entry", () => {
 
     expect(scripts["arch:check"]).toBe(`node ${LAUNCHER}`);
     expect(scripts["arch:explain"]).toBe(`node ${LAUNCHER} --explain`);
+    expect(scripts["check:dead-code:report"]).toBe(`node ${LAUNCHER} --dead-code`);
+    expect(scripts["check:dead-code:gate"]).toBe(`node ${LAUNCHER} --dead-code --gate`);
 
     for (const name of ["verify", "verify:quick"]) {
       expect(scripts[name]).toContain("pnpm arch:check");

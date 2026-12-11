@@ -13,8 +13,11 @@
 /** Whether an edge is needed at runtime or only by the type checker (G-2a). */
 export type EdgeKind = "value" | "type";
 
-/** What an adapter-resolved target is. S1 ships assets; S2 fills components. */
+/** What an adapter-resolved target is: leaf data, or a parsed code carrier. */
 export type EngineAdapterRole = "asset" | "component";
+
+/** The component parser kinds the engine implements. A new syntax family is code. */
+export type EngineComponentParserId = "script-block";
 
 /**
  * The adapter fields the engine needs. The registry's `LanguageAdapter`
@@ -26,6 +29,8 @@ export interface EngineLanguageAdapter {
   readonly extension: string;
   readonly query?: string;
   readonly role: EngineAdapterRole;
+  /** The parser a component adapter runs; `role: "asset"` forbids it. */
+  readonly parser?: EngineComponentParserId;
   readonly include?: readonly string[];
 }
 
@@ -96,8 +101,8 @@ export interface GraphEdge {
 }
 
 /**
- * A parsed component node. S1 keeps this collection empty; S2 fills it. It is
- * deliberately outside `files`, so every source-only rule reader stays blind.
+ * A parsed component node. It is deliberately outside `files`, so every
+ * source-only rule reader stays blind: no rule sees this array.
  */
 export interface GraphComponent {
   readonly path: string;
@@ -123,7 +128,7 @@ export interface RecordedImport {
   readonly column: number;
 }
 
-/** A component parse diagnostic. S1 keeps this collection empty; S2 fills it. */
+/** A component parse diagnostic. Never a silent leaf: one entry per failure. */
 export interface ParseError {
   readonly file: string;
   readonly line: number;
@@ -160,8 +165,8 @@ export interface ArchGraph {
   readonly files: readonly GraphFile[];
   /**
    * Component nodes and their edges are separate collections so no source rule
-   * ever reads them. S1 leaves both empty; S2 fills them. `files`/`edges` stay
-   * TypeScript-source-only.
+   * ever reads them. `files`/`edges` stay TypeScript-source-only; a component
+   * is reachable only through `components`/`componentEdges`.
    */
   readonly components: readonly GraphComponent[];
   readonly edges: readonly GraphEdge[];

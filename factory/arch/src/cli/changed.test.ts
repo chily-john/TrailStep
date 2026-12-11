@@ -119,12 +119,16 @@ describe("changed-file parsing", () => {
     expect(parsed.deleted).toEqual(["src/gone.ts"]);
   });
 
-  it("recognises TypeScript source only", () => {
+  it("recognises TypeScript source, plus a component extension the tree declares", () => {
     expect(isSourceFile("src/a.ts")).toBe(true);
     expect(isSourceFile("src/a.tsx")).toBe(true);
     expect(isSourceFile("src/a.mts")).toBe(true);
     expect(isSourceFile("docs/readme.md")).toBe(false);
     expect(isSourceFile("package.json")).toBe(false);
+    // A declared component extension is source; an undeclared one is not.
+    expect(isSourceFile("src/App.svelte", [".svelte"])).toBe(true);
+    expect(isSourceFile("src/App.svelte")).toBe(false);
+    expect(isSourceFile("src/App.vue", [".svelte"])).toBe(false);
   });
 });
 
@@ -149,6 +153,30 @@ describe("listChangedFiles", () => {
       touched: ["src/a.ts", "src/b.ts"],
       deleted: ["src/gone.ts"],
       nonSource: ["README.md"],
+    });
+  });
+
+  it("treats a declared component extension as source and an undeclared one as non-source", () => {
+    const git = fakeGit((command) => {
+      if (command === STATUS) {
+        return gitResponse(" M src/App.svelte\0");
+      }
+      if (command === "diff --name-status -z HEAD --") {
+        return gitResponse("M\0src/App.svelte\0M\0src/Other.vue\0");
+      }
+      if (command === "ls-files --others --exclude-standard -z") {
+        return gitResponse("");
+      }
+      return { ok: false, stdout: "", stderr: `unexpected: ${command}` };
+    });
+
+    expect(listChangedFiles("/repo", git, { sourceExtensions: [".svelte"] })).toMatchObject({
+      touched: ["src/App.svelte"],
+      nonSource: ["src/Other.vue"],
+    });
+    expect(listChangedFiles("/repo", git)).toMatchObject({
+      touched: [],
+      nonSource: ["src/App.svelte", "src/Other.vue"],
     });
   });
 

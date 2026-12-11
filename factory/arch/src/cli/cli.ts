@@ -11,7 +11,13 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { type ArchRegistry, manifest, matchesAnyGlob, type RuleId } from "../arch/arch.js";
+import {
+  type ArchRegistry,
+  manifest,
+  matchesAnyGlob,
+  type RuleId,
+  treeComponentExtensions,
+} from "../arch/arch.js";
 import {
   PROMPT_ARTIFACT_PATH,
   SKILL_ARTIFACT_PATH,
@@ -28,6 +34,7 @@ import {
   isStrictRuleId,
   PACKAGE_RULE_FIXTURES,
   packageFixtureFiles,
+  parseErrorDiagnostics,
   RULE_FIXTURES,
   renderFinding,
   resolutionErrorDiagnostics,
@@ -40,12 +47,12 @@ import { assertManifestValid } from "../arch/validation/validation.js";
 import { findRepoRoot } from "../repo/repo.js";
 import { type CliOptions, CliUsageError, helpText, parseCliArgs } from "./args.js";
 import {
-  type ChangedFiles,
-  type ChangedTreeMapping,
+  exemptSummaryLines,
   type GitRunner,
   hasStrictViolations,
   listChangedFiles,
   mapTouchedToTrees,
+  renderChangedHeader,
   scopeDiagnosticsToTouched,
   sourceOutOfScopeGlobs,
 } from "./changed.js";
@@ -149,6 +156,7 @@ function runReportMode(options: CliOptions, deps: CliDeps, paths: ArchReportPath
           findings: [
             ...tree.diagnostics,
             ...resolutionErrorDiagnostics(tree.graph.resolutionErrors),
+            ...parseErrorDiagnostics(tree.graph.parseErrors),
           ],
         })),
         // Repo-level findings are their own SARIF group: `packages` is a
@@ -237,47 +245,6 @@ function runCheckMode(options: CliOptions, deps: CliDeps, paths: ArchReportPaths
   return blocking ? 1 : 0;
 }
 
-function renderChangedHeader(
-  changed: ChangedFiles,
-  mapping: ChangedTreeMapping,
-  clearedUnderTree: number,
-): string {
-  const analyzed =
-    mapping.trees.reduce((total, entry) => total + entry.files.length, 0) - clearedUnderTree;
-  const names = mapping.trees.map((entry) => entry.tree.id).join(", ") || "none";
-  const lines = [
-    `arch:check --changed  base: ${changed.base}`,
-    `  touched source files: ${changed.touched.length} (deleted excluded: ${changed.deleted.length}; non-source excluded: ${changed.nonSource.length})`,
-    `  analyzed by tree: ${analyzed} in ${names}`,
-  ];
-  const outOfScope = mapping.outOfScope.length + clearedUnderTree;
-  if (outOfScope > 0) {
-    lines.push(`  recorded out of scope: ${outOfScope}`);
-  }
-  lines.push(...exemptSummaryLines(mapping).map((line) => `  ${line}`), "");
-  return `${lines.join("\n")}\n`;
-}
-
-/**
- * One deterministic line per deferral slice. Recorded deferrals are a known
- * state, not a silent skip: a touched deferred package is always named with
- * its slice, packages alphabetically.
- */
-function exemptSummaryLines(mapping: ChangedTreeMapping): string[] {
-  const bySlice = new Map<string, string[]>();
-  for (const entry of mapping.exempt) {
-    const names = bySlice.get(entry.deferredTo) ?? [];
-    names.push(path.posix.basename(entry.root));
-    bySlice.set(entry.deferredTo, names);
-  }
-  return [...bySlice.entries()]
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    .map(([slice, names]) => {
-      const packages = [...new Set(names)].sort();
-      return `exempt: ${packages.length} package${packages.length === 1 ? "" : "s"} deferred to ${slice} (${packages.join(", ")})`;
-    });
-}
-
 function treeReportFor(report: ArchReport, treeId: string): TreeReport {
   const tree = report.trees.find((candidate) => candidate.tree.id === treeId);
   if (tree === undefined) {
@@ -287,7 +254,13 @@ function treeReportFor(report: ArchReport, treeId: string): TreeReport {
 }
 
 function runChangedMode(options: CliOptions, deps: CliDeps): number {
-  const changed = listChangedFiles(deps.repoRoot, deps.git, { base: options.base });
+  const changedRegistry = deps.registry ?? manifest;
+  const changed = listChangedFiles(deps.repoRoot, deps.git, {
+    base: options.base,
+    // A tree-declared component extension is source in changed mode: the
+    // adapter resolves and parses it, so the edit is analyzable.
+    sourceExtensions: treeComponentExtensions(changedRegistry.trees),
+  });
 
   // Zero touched source files is a clean answer, not a check to narrate.
   if (changed.touched.length === 0) {
@@ -299,7 +272,7 @@ function runChangedMode(options: CliOptions, deps: CliDeps): number {
     return 0;
   }
 
-  const registry = deps.registry ?? manifest;
+  const registry = changedRegistry;
   const mapping = mapTouchedToTrees(registry, changed.touched);
   if (mapping.problems.length > 0) {
     deps.io.stderr(
@@ -332,9 +305,14 @@ function runChangedMode(options: CliOptions, deps: CliDeps): number {
     const cleared = sourceOutOfScopeGlobs(registry);
     groups = mapping.trees.map((entry) => {
       const tree = treeReportFor(report, entry.tree.id);
-      // The graph's file set is the analyzed set: using the same object the
-      // rules see is what makes the unanalyzed-file check trustworthy.
-      const analyzed = new Set(tree.graph.files.map((file) => file.path));
+      // The analyzed set is the graph's file set plus its component nodes:
+      // using the same objects the rules and the parser see is what makes the
+      // unanalyzed-file check trustworthy. A touched component that nothing
+      // imports is in neither set, so it still fails closed below.
+      const analyzed = new Set([
+        ...tree.graph.files.map((file) => file.path),
+        ...tree.graph.components.map((component) => component.path),
+      ]);
       const scopedFiles: string[] = [];
       for (const file of entry.files) {
         if (analyzed.has(file)) {
@@ -357,6 +335,10 @@ function runChangedMode(options: CliOptions, deps: CliDeps): number {
           }),
           ...scopeOperationalDiagnostics(
             resolutionErrorDiagnostics(tree.graph.resolutionErrors),
+            scopedFiles,
+          ),
+          ...scopeOperationalDiagnostics(
+            parseErrorDiagnostics(tree.graph.parseErrors),
             scopedFiles,
           ),
         ],

@@ -61,7 +61,10 @@ export interface ChangedFiles {
   /** Human label for the diff base, printed by `--changed`. */
   readonly base: string;
   readonly dirty: boolean;
-  /** Touched TypeScript source files, sorted and unique (deleted excluded). */
+  /**
+   * Touched source files, sorted and unique (deleted excluded). TypeScript plus
+   * any component extension a tree declares, so a component edit is analyzed.
+   */
   readonly touched: readonly string[];
   /** Deleted paths, excluded from the check: a deleted file cannot violate. */
   readonly deleted: readonly string[];
@@ -76,9 +79,18 @@ export interface ParsedNameStatus {
 
 const SOURCE_SUFFIXES = [".ts", ".tsx", ".mts", ".cts"] as const;
 
-/** True for TypeScript source; docs, JSON, config and shell files never count. */
-export function isSourceFile(filePath: string): boolean {
-  return SOURCE_SUFFIXES.some((suffix) => filePath.endsWith(suffix));
+/**
+ * True for TypeScript source, plus any component extension a tree declares.
+ * Docs, JSON, config, shell files, and undeclared component suffixes never
+ * count; an asset suffix stays non-source in this slice. A declared component
+ * extension is source because the adapter resolves and parses it, so `--changed`
+ * sees the edit instead of silently dropping it.
+ */
+export function isSourceFile(filePath: string, extraSuffixes: readonly string[] = []): boolean {
+  return (
+    SOURCE_SUFFIXES.some((suffix) => filePath.endsWith(suffix)) ||
+    extraSuffixes.some((suffix) => filePath.endsWith(suffix))
+  );
 }
 
 function requireGit(result: GitResult, command: string): string {
@@ -143,6 +155,12 @@ export interface ListChangedFilesOptions {
    * absent keeps the local default (dirty tree → HEAD, clean tree → upstream).
    */
   readonly base?: string | null;
+  /**
+   * Extra source suffixes: the component extensions the registry declares.
+   * Absent keeps the historical TypeScript-only classification, so a caller
+   * that has no registry (a unit test, a fixture) cannot widen by accident.
+   */
+  readonly sourceExtensions?: readonly string[];
 }
 
 function firstMergeBase(git: GitRunner, target: string): string | null {
@@ -272,13 +290,60 @@ export function listChangedFiles(
   }
 
   const unique = [...new Set(paths)].sort();
+  const componentSuffixes = options.sourceExtensions ?? [];
   return {
     base: selection.base,
     dirty,
-    touched: unique.filter(isSourceFile),
+    touched: unique.filter((entry) => isSourceFile(entry, componentSuffixes)),
     deleted: parsed.deleted,
-    nonSource: unique.filter((entry) => !isSourceFile(entry)),
+    nonSource: unique.filter((entry) => !isSourceFile(entry, componentSuffixes)),
   };
+}
+
+/**
+ * The `--changed` header. It names the diff base, how many touched files were
+ * source/deleted/non-source, and which trees the source files mapped to, so the
+ * scope decision is visible before any finding text.
+ */
+export function renderChangedHeader(
+  changed: ChangedFiles,
+  mapping: ChangedTreeMapping,
+  clearedUnderTree: number,
+): string {
+  const analyzed =
+    mapping.trees.reduce((total, entry) => total + entry.files.length, 0) - clearedUnderTree;
+  const names = mapping.trees.map((entry) => entry.tree.id).join(", ") || "none";
+  const lines = [
+    `arch:check --changed  base: ${changed.base}`,
+    `  touched source files: ${changed.touched.length} (deleted excluded: ${changed.deleted.length}; non-source excluded: ${changed.nonSource.length})`,
+    `  analyzed by tree: ${analyzed} in ${names}`,
+  ];
+  const outOfScope = mapping.outOfScope.length + clearedUnderTree;
+  if (outOfScope > 0) {
+    lines.push(`  recorded out of scope: ${outOfScope}`);
+  }
+  lines.push(...exemptSummaryLines(mapping).map((line) => `  ${line}`), "");
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * One deterministic line per deferral slice. Recorded deferrals are a known
+ * state, not a silent skip: a touched deferred package is always named with
+ * its slice, packages alphabetically.
+ */
+export function exemptSummaryLines(mapping: ChangedTreeMapping): string[] {
+  const bySlice = new Map<string, string[]>();
+  for (const entry of mapping.exempt) {
+    const names = bySlice.get(entry.deferredTo) ?? [];
+    names.push(path.posix.basename(entry.root));
+    bySlice.set(entry.deferredTo, names);
+  }
+  return [...bySlice.entries()]
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([slice, names]) => {
+      const packages = [...new Set(names)].sort();
+      return `exempt: ${packages.length} package${packages.length === 1 ? "" : "s"} deferred to ${slice} (${packages.join(", ")})`;
+    });
 }
 
 /** One touched tree and the touched source files that belong to it. */

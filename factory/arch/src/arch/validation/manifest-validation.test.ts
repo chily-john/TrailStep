@@ -132,7 +132,6 @@ describe("manifest validation", () => {
       "packages/sub-agents/vitest.config.ts",
       "factory/arch/launch.mjs",
       "factory/arch/typescript-loader.mjs",
-      "packages/dashboard/**/*.svelte",
     ]);
     for (const entry of manifest.sourceOutOfScope) {
       expect(entry.reason.trim(), entry.path).not.toBe("");
@@ -164,8 +163,9 @@ describe("manifest validation", () => {
       ).toContain('tree root "packages/core"');
     }
 
-    // Narrow records stay legal: a specific file, a subtree, and an exempted
-    // package's language-adapter surface.
+    // Narrow records stay legal: a specific file, a subtree, and a nested
+    // extension glob. The `.svelte` glob is a validator probe, not a committed
+    // record: the dashboard declares its component adapter instead.
     for (const path of [
       "packages/core/vitest.config.ts",
       "packages/core/generated/**",

@@ -54,6 +54,7 @@ export {
   type TreePolicyProblem,
   treeAdapterProblems,
   treeAdapters,
+  treeComponentExtensions,
   treeExcludeGlobs,
   treeExcludeProblem,
   treeIncludeGlobs,

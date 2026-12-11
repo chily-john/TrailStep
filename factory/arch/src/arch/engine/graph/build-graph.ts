@@ -8,6 +8,7 @@ import {
   relativePosixPath,
 } from "../toolchain/toolchain.js";
 import { collectSpecifiers } from "./collect-specifiers.js";
+import { parseComponentScripts } from "./component-parser.js";
 import type {
   ArchGraph,
   BuildGraphOptions,
@@ -37,12 +38,25 @@ function compareEdges(left: GraphEdge, right: GraphEdge): number {
   );
 }
 
+function compareComponents(left: GraphComponent, right: GraphComponent): number {
+  return compareStrings(left.path, right.path);
+}
+
 function compareResolutionErrors(left: ResolutionError, right: ResolutionError): number {
   return (
     compareStrings(left.from, right.from) ||
     left.line - right.line ||
     left.column - right.column ||
     compareStrings(left.specifier, right.specifier)
+  );
+}
+
+function compareParseErrors(left: ParseError, right: ParseError): number {
+  return (
+    compareStrings(left.file, right.file) ||
+    left.line - right.line ||
+    left.column - right.column ||
+    compareStrings(left.message, right.message)
   );
 }
 
@@ -85,8 +99,16 @@ function adapterContextFor(
  * have no group on both ends). An unresolved relative path or undeclared
  * package is not dropped — it is a `ResolutionError`.
  *
- * Determinism: files are sorted before analysis and edges/errors are sorted
- * afterwards, so the same tree always serializes byte-for-byte identically.
+ * Adapters (PF9): a tree may declare non-TypeScript import rules. An asset
+ * (`?raw` Markdown) is a `RecordedImport` with no node and no edge. A component
+ * (`.svelte`) becomes a `GraphComponent`, its parsed script imports become
+ * `componentEdges`, and both stay outside `files`/`edges` so no source rule
+ * reads them. A component whose script does not parse is still a node and is
+ * reported as a `ParseError` — never a silent leaf.
+ *
+ * Determinism: files, components, edges, parse errors and recorded imports are
+ * sorted before the graph is returned, so the same tree always serializes
+ * byte-for-byte identically.
  */
 export function buildGraph(options: BuildGraphOptions): ArchGraph {
   const projectRoot = path.resolve(options.projectRoot);
@@ -100,6 +122,9 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
   const groupIndex = buildGroupIndex(options.manifest, projectRoot);
   const cache = createResolutionCache(projectRoot, loaded.options);
   const adapterContext = adapterContextFor(options, projectRoot);
+  const adapterById = new Map(
+    (options.adapters ?? []).map((adapter) => [adapter.id, adapter] as const),
+  );
 
   // Resolve every file's group once; edge lookups then stay cheap and do not
   // re-walk the group table for each of the ~900 specifiers.
@@ -109,12 +134,33 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
   }
 
   const files: GraphFile[] = [];
-  const components: GraphComponent[] = [];
+  const componentsByPath = new Map<string, GraphComponent>();
+  const pendingComponents = new Set<string>();
   const edges: GraphEdge[] = [];
   const componentEdges: GraphEdge[] = [];
   const recordedImports: RecordedImport[] = [];
   const resolutionErrors: ResolutionError[] = [];
   const parseErrors: ParseError[] = [];
+
+  /** The node for one component target, created once per path. */
+  const componentFor = (absoluteFile: string, adapterId: string): GraphComponent => {
+    const existing = componentsByPath.get(absoluteFile);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const group = groupForFile(groupIndex, absoluteFile);
+    const component: GraphComponent = {
+      path: relativePosixPath(projectRoot, absoluteFile),
+      group: group?.name ?? null,
+      rank: group?.rank ?? null,
+      layerIndex: group?.layerIndex ?? null,
+      targetGroup: group?.targetGroup ?? null,
+      adapterId,
+    };
+    componentsByPath.set(absoluteFile, component);
+    pendingComponents.add(absoluteFile);
+    return component;
+  };
 
   for (const absoluteFile of sourceFiles) {
     const sourceText = ts.sys.readFile(absoluteFile);
@@ -149,6 +195,8 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
         outcome.adapterId !== null &&
         outcome.role !== null
       ) {
+        // A source-declared adapter import is a recorded import; a component
+        // target also opens a component node and the edge into it.
         recordedImports.push({
           from: filePath,
           specifier: specifier.specifier,
@@ -159,6 +207,19 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
           line: specifier.line,
           column: specifier.column,
         });
+        if (outcome.role === "component") {
+          const component = componentFor(target, outcome.adapterId);
+          componentEdges.push({
+            from: filePath,
+            to: component.path,
+            specifier: specifier.specifier,
+            kind: specifier.kind,
+            line: specifier.line,
+            column: specifier.column,
+            fromGroup: group?.name ?? null,
+            toGroup: component.group,
+          });
+        }
       } else if (outcome.kind === "file" && target !== null && fileSet.has(target)) {
         const targetGroup = groupByFile.get(target) ?? null;
         edges.push({
@@ -184,8 +245,115 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
     }
   }
 
+  // The component worklist: parse each component once, in sorted path order, so
+  // a component reached from two importers is still one node and one parse.
+  for (;;) {
+    const next = [...pendingComponents].sort(compareStrings)[0];
+    if (next === undefined) {
+      break;
+    }
+    pendingComponents.delete(next);
+    const component = componentsByPath.get(next);
+    if (component === undefined) {
+      continue;
+    }
+    const sourceText = ts.sys.readFile(next);
+    if (sourceText === undefined) {
+      throw new Error(`Cannot read component file "${next}".`);
+    }
+    const adapter = adapterById.get(component.adapterId);
+    if (adapter?.parser !== "script-block") {
+      // Registry validation forbids this; a caller that skips validation still
+      // fails closed instead of treating the component as an empty leaf.
+      parseErrors.push({
+        file: component.path,
+        line: 1,
+        column: 1,
+        message: `component adapter "${component.adapterId}" declares no known parser (parser must be "script-block")`,
+      });
+      continue;
+    }
+
+    const parsed = parseComponentScripts(component.path, sourceText);
+    for (const error of parsed.parseErrors) {
+      parseErrors.push(error);
+    }
+    for (const specifier of parsed.specifiers) {
+      const outcome = resolveSpecifier(
+        specifier.specifier,
+        next,
+        loaded.options,
+        cache,
+        adapterContext,
+      );
+      const target = outcome.resolvedPath;
+      if (
+        outcome.kind === "recorded" &&
+        outcome.role === "component" &&
+        target !== null &&
+        outcome.adapterId !== null
+      ) {
+        // A component's own imports are component edges, never recorded
+        // imports: recorded imports are the source-declared adapter surface.
+        const targetComponent = componentFor(target, outcome.adapterId);
+        componentEdges.push({
+          from: component.path,
+          to: targetComponent.path,
+          specifier: specifier.specifier,
+          kind: specifier.kind,
+          line: specifier.line,
+          column: specifier.column,
+          fromGroup: component.group,
+          toGroup: targetComponent.group,
+        });
+      } else if (
+        outcome.kind === "recorded" &&
+        outcome.role === "asset" &&
+        target !== null &&
+        outcome.adapterId !== null
+      ) {
+        // An asset has no node and no edge, so recording it is the only way a
+        // component's asset reference stays visible. (A component target is
+        // represented by the component edge above, not as a recorded import.)
+        recordedImports.push({
+          from: component.path,
+          specifier: specifier.specifier,
+          target: relativePosixPath(projectRoot, target),
+          adapterId: outcome.adapterId,
+          role: outcome.role,
+          kind: specifier.kind,
+          line: specifier.line,
+          column: specifier.column,
+        });
+      } else if (outcome.kind === "file" && target !== null && fileSet.has(target)) {
+        componentEdges.push({
+          from: component.path,
+          to: relativePosixPath(projectRoot, target),
+          specifier: specifier.specifier,
+          kind: specifier.kind,
+          line: specifier.line,
+          column: specifier.column,
+          fromGroup: component.group,
+          toGroup: groupByFile.get(target)?.name ?? null,
+        });
+      } else if (outcome.kind === "missing") {
+        resolutionErrors.push({
+          from: component.path,
+          specifier: specifier.specifier,
+          kind: specifier.kind,
+          line: specifier.line,
+          column: specifier.column,
+          reason: outcome.reason ?? "unresolved module",
+        });
+      }
+    }
+  }
+
+  const components = [...componentsByPath.values()].sort(compareComponents);
   edges.sort(compareEdges);
+  componentEdges.sort(compareEdges);
   recordedImports.sort(compareRecordedImports);
+  parseErrors.sort(compareParseErrors);
   resolutionErrors.sort(compareResolutionErrors);
 
   return {

@@ -26,7 +26,11 @@ import {
   renderSkill,
   SKILL_ARTIFACT_PATH,
 } from "../arch/artifacts/artifacts.js";
-import { type ArchGraph, buildFixtureGraph } from "../arch/engine/engine.js";
+import {
+  type ArchGraph,
+  buildFixtureGraph,
+  type EngineLanguageAdapter,
+} from "../arch/engine/engine.js";
 import {
   buildScorecard,
   buildTreeScorecard,
@@ -60,6 +64,19 @@ const MISSING_IMPORT_TREE = {
   ...BASE_TREE,
   "src/authoring/broken.ts":
     'import { missing } from "./does-not-exist.js";\nexport const broken = missing;\n',
+} as const;
+
+/** A tree-declared `.svelte` component adapter (PF9 S2). */
+const SVELTE_COMPONENT_ADAPTERS: readonly EngineLanguageAdapter[] = [
+  { id: "svelte", extension: ".svelte", role: "component", parser: "script-block" },
+];
+
+/** A source importing a component, and the component importing a TS owner. */
+const COMPONENT_TREE = {
+  ...BASE_TREE,
+  "src/guard/main.ts": 'import App from "./App.svelte";\nexport const app = App;\n',
+  "src/guard/App.svelte":
+    '<script lang="ts">\nimport { owner } from "../contracts/owner/owner.js";\nvoid owner;\n</script>\n\n<main>{owner}</main>\n',
 } as const;
 
 /** 13 direct files + one subfolder put `src/runtime` over the G5 gate (12). */
@@ -129,10 +146,15 @@ interface HarnessOptions {
   readonly coverageExemptions?: ArchRegistry["coverageExemptions"];
   /** Overrides the fixture tree's test-file convention (A3 per-tree scoping). */
   readonly testSuffix?: string;
+  /** Tree-declared adapters (PF9); absent keeps the fixture TS-only. */
+  readonly adapters?: readonly EngineLanguageAdapter[];
 }
 
 function harness(files: Readonly<Record<string, string>>, options: HarnessOptions = {}): Harness {
-  const fixture = buildFixtureGraph({ files }, FIXTURE_MANIFEST);
+  const fixture = buildFixtureGraph(
+    options.adapters === undefined ? { files } : { files, adapters: options.adapters },
+    FIXTURE_MANIFEST,
+  );
   cleanup.push(fixture.cleanup);
   const diagnostics = runRules(fixture.graph, FIXTURE_MANIFEST);
   const info = {
@@ -151,6 +173,7 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
     tsconfig: "tsconfig.json",
     include: [],
     exclude: [],
+    ...(options.adapters === undefined ? {} : { adapters: options.adapters }),
     conventions:
       options.testSuffix === undefined
         ? CORE_TREE.conventions
@@ -1078,6 +1101,85 @@ describe("architecture CLI", () => {
     expect(test.stdout()).toContain("No strict violations in touched files.");
   });
 
+  it("analyzes a touched component through its tree's declared adapter", () => {
+    const adapters = SVELTE_COMPONENT_ADAPTERS;
+    const test = harness(COMPONENT_TREE, { adapters });
+    const code = runCli(["--changed"], test.deps({ git: dirtyGit(["src/guard/App.svelte"]) }));
+
+    expect(code).toBe(0);
+    expect(test.stdout()).toContain("touched source files: 1");
+    expect(test.stdout()).toContain("analyzed by tree: 1 in fixture");
+    expect(test.stdout()).toContain("No strict violations in touched files.");
+  });
+
+  it("blocks a touched component with a parse error in a blocking tree", () => {
+    const test = harness(
+      {
+        ...COMPONENT_TREE,
+        "src/guard/App.svelte":
+          '<script lang="ts">\nimport { owner } from "../contracts/owner/owner.js";\n',
+      },
+      { adapters: SVELTE_COMPONENT_ADAPTERS },
+    );
+    const code = runCli(
+      ["--changed", "--json"],
+      test.deps({ git: dirtyGit(["src/guard/App.svelte"]) }),
+    );
+
+    expect(code).toBe(1);
+    const parsed = JSON.parse(test.stdout()) as {
+      code: string;
+      file: string;
+      line: number;
+      set: string;
+      message: string;
+    }[];
+    expect(parsed).toEqual([
+      expect.objectContaining({
+        kind: "operational",
+        code: "ARCH-PARSE",
+        file: "src/guard/App.svelte",
+        line: 1,
+        set: "error",
+      }),
+    ]);
+    expect(parsed[0]?.message).toContain("unclosed <script> block");
+  });
+
+  it("keeps a touched component parse error visible but non-blocking in a report tree", () => {
+    const test = harness(
+      {
+        ...COMPONENT_TREE,
+        "src/guard/App.svelte":
+          '<script lang="ts">\nimport { owner } from "../contracts/owner/owner.js";\n',
+      },
+      { adapters: SVELTE_COMPONENT_ADAPTERS, gate: "report" },
+    );
+    const code = runCli(["--changed"], test.deps({ git: dirtyGit(["src/guard/App.svelte"]) }));
+
+    expect(code).toBe(0);
+    expect(test.stdout()).toContain(
+      "Report gate: these findings are visible and do not fail the command.",
+    );
+    expect(test.stdout()).toContain("ARCH-PARSE  src/guard/App.svelte:1");
+    expect(test.stdout()).toContain("Verdict: no blocking findings (1 in report trees).");
+  });
+
+  it("fails closed on a touched component nothing imports", () => {
+    const test = harness(
+      {
+        ...COMPONENT_TREE,
+        "src/guard/Orphan.svelte": "<template-only />\n",
+      },
+      { adapters: SVELTE_COMPONENT_ADAPTERS },
+    );
+    const code = runCli(["--changed"], test.deps({ git: dirtyGit(["src/guard/Orphan.svelte"]) }));
+
+    expect(code).toBe(2);
+    expect(test.stderr()).toContain("[changed-file-uncovered]");
+    expect(test.stderr()).toContain('"src/guard/Orphan.svelte"');
+  });
+
   it("changed mode analyzes a touched factory/arch file instead of ignoring it", () => {
     const repoRoot = path.resolve(import.meta.dirname, "../../../..");
     let out = "";
@@ -1101,6 +1203,31 @@ describe("architecture CLI", () => {
     expect(out).toContain("analyzed by tree: 1 in factory-arch");
     expect(out).toContain("No strict violations in touched files.");
     expect(out).not.toContain("outside coverage");
+    expect(err).toBe("");
+  }, 30_000);
+
+  it("analyzes a touched dashboard component through the real registry", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "../../../..");
+    let out = "";
+    let err = "";
+    const deps: CliDeps = {
+      io: {
+        stdout: (text) => {
+          out += text;
+        },
+        stderr: (text) => {
+          err += text;
+        },
+        cwd: repoRoot,
+      },
+      repoRoot,
+      git: dirtyGit(["packages/dashboard/src/App.svelte"]),
+    };
+
+    expect(runCli(["--changed"], deps)).toBe(0);
+    expect(out).toContain("touched source files: 1");
+    expect(out).toContain("analyzed by tree: 1 in dashboard");
+    expect(out).toContain("No strict violations in touched files.");
     expect(err).toBe("");
   }, 30_000);
 

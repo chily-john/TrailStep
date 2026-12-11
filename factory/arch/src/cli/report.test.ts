@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { CORE_TREE, manifest } from "../arch/arch.js";
-import { buildFixtureGraph, type EngineLanguageAdapter } from "../arch/engine/engine.js";
+import {
+  buildFixtureGraph,
+  type EngineLanguageAdapter,
+  summarizeGraph,
+} from "../arch/engine/engine.js";
 import {
   buildScorecard,
   buildTreeScorecard,
@@ -134,6 +138,63 @@ describe("report mode", () => {
     expect(JSON.stringify(withAdapter.trees[0]?.diagnostics)).toBe(
       JSON.stringify(withoutAdapter.trees[0]?.diagnostics),
     );
+  });
+
+  it("produces byte-identical rule diagnostics and a golden summary with an unrelated component", () => {
+    const componentAdapters: readonly EngineLanguageAdapter[] = [
+      { id: "svelte", extension: ".svelte", role: "component", parser: "script-block" },
+    ];
+    const withComponent = reportFor(
+      {
+        ...CLEAN_TREE,
+        "src/authoring/consumer.ts":
+          'import { owner } from "../contracts/owner/owner.js";\nimport View from "./Consumer.svelte";\nexport const consumer = owner;\nvoid View;\n',
+        "src/authoring/Consumer.svelte":
+          '<script lang="ts">\nimport { owner } from "../contracts/owner/owner.js";\nvoid owner;\n</script>\n',
+      },
+      componentAdapters,
+    );
+    const withoutComponent = reportFor(CLEAN_TREE, componentAdapters);
+    const componentGraph = withComponent.trees[0]?.graph;
+    const plainGraph = withoutComponent.trees[0]?.graph;
+    expect(componentGraph).toBeDefined();
+    expect(plainGraph).toBeDefined();
+    if (componentGraph === undefined || plainGraph === undefined) {
+      return;
+    }
+
+    // The component and its two edges (in from consumer.ts, out to the owner
+    // module) exist and are visible in the graph...
+    expect(componentGraph.components.map((entry) => entry.path)).toEqual([
+      "src/authoring/Consumer.svelte",
+    ]);
+    expect(componentGraph.componentEdges.map((edge) => [edge.from, edge.to, edge.kind])).toEqual([
+      ["src/authoring/Consumer.svelte", "src/contracts/owner/owner.ts", "value"],
+      ["src/authoring/consumer.ts", "src/authoring/Consumer.svelte", "value"],
+    ]);
+    // ...but no rule sees them, so the diagnostics and the golden summary are
+    // byte-identical to the same tree without the component. This is the
+    // invariance guard against a future reader treating components as source.
+    expect(JSON.stringify(withComponent.trees[0]?.diagnostics)).toBe(
+      JSON.stringify(withoutComponent.trees[0]?.diagnostics),
+    );
+    expect(JSON.stringify(summarizeGraph(componentGraph))).toBe(
+      JSON.stringify(summarizeGraph(plainGraph)),
+    );
+    expect(withComponent.trees[0]?.scorecard.files).toEqual({
+      total: 7,
+      production: 6,
+      tests: 0,
+      components: 1,
+    });
+    expect(withComponent.trees[0]?.scorecard.edges.component).toEqual({
+      total: 2,
+      value: 2,
+      type: 0,
+    });
+    expect(withComponent.trees[0]?.scorecard.parseErrors).toBe(0);
+    expect(withComponent.trees[0]?.scorecard.resolutionErrors).toBe(0);
+    expect(withComponent.trees[0]?.scorecard.strictViolations).toBe(0);
   });
 
   it("writes the schema-v3 scorecard JSON to the requested path", () => {
@@ -312,8 +373,13 @@ describe("real registry", () => {
     // to take module specifiers from the canonical engine collector, so the
     // same guard test gains one edge (repo -> engine door): 296 -> 297. No
     // analyzed file is added; strict stays 0.
-    expect(factory.files).toEqual({ total: 108, production: 73, tests: 35, components: 0 });
-    expect(factory.edges.total).toBe(297);
+    // PF9 S2 adds the component parser module (`engine/graph/component-parser.ts`)
+    // and the coverage guard's `treeManifest` door import: 108/73/35 ->
+    // 109/74/35 and 297 -> 301 (the parser's two imports, its one importer, and
+    // the coverage edge). Strict stays 0; components stay 0 (no `.svelte` in
+    // the checker).
+    expect(factory.files).toEqual({ total: 109, production: 74, tests: 35, components: 0 });
+    expect(factory.edges.total).toBe(301);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -586,7 +652,11 @@ describe("real registry", () => {
       { id: "authoring", files: 7, edges: 10, strict: 0 },
       { id: "cli", files: 290, edges: 748, strict: 0 },
       { id: "create-flows", files: 167, edges: 424, strict: 0 },
-      { id: "dashboard", files: 19, edges: 20, strict: 0 },
+      // PF9 S2 makes the dashboard's `.svelte` SFC a component node: files
+      // 19 -> 20 (one component) and edges 20 -> 23 (main.ts -> App.svelte,
+      // App.svelte -> events/events, App.svelte -> server/server). Production
+      // and test counts do not move; the component is its own collection.
+      { id: "dashboard", files: 20, edges: 23, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
       { id: "provider-codex", files: 2, edges: 1, strict: 0 },
@@ -621,7 +691,7 @@ describe("real registry", () => {
       },
       {
         id: "factory-arch",
-        files: { total: 108, production: 73, tests: 35, components: 0 },
+        files: { total: 109, production: 74, tests: 35, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -649,10 +719,10 @@ describe("real registry", () => {
       },
       {
         id: "dashboard",
-        files: { total: 19, production: 11, tests: 8, components: 0 },
-        recordedImports: { total: 0, asset: 0, component: 0 },
+        files: { total: 20, production: 11, tests: 8, components: 1 },
+        recordedImports: { total: 1, asset: 0, component: 1 },
         parseErrors: 0,
-        resolutionErrors: 1,
+        resolutionErrors: 0,
       },
       {
         id: "mcp",
@@ -726,9 +796,87 @@ describe("real registry", () => {
         ? undefined
         : runArchReport({ repoRoot: REPO_ROOT, trees: [createFlows.tree] }).trees[0];
     expect(JSON.stringify(repeated?.graph.recordedImports)).toBe(JSON.stringify(recordedImports));
-    expect(report.scorecard.recordedImports).toEqual({ total: 10, asset: 10, component: 0 });
+    // PF9 S2: the dashboard's `.svelte` surface is a real node with parsed
+    // script imports, and the one recorded import is the component reference
+    // from `main.ts`. The SFC's own imports are component edges, not records.
+    const dashboard = report.trees.find((tree) => tree.tree.id === "dashboard");
+    expect(dashboard?.graph.components).toEqual([
+      {
+        path: "packages/dashboard/src/App.svelte",
+        group: "src",
+        rank: null,
+        layerIndex: null,
+        targetGroup: "src",
+        adapterId: "svelte",
+      },
+    ]);
+    expect(
+      dashboard?.graph.componentEdges.map((edge) => [
+        edge.from,
+        edge.to,
+        edge.kind,
+        edge.line,
+        edge.column,
+        edge.fromGroup,
+        edge.toGroup,
+      ]),
+    ).toEqual([
+      [
+        "packages/dashboard/src/App.svelte",
+        "packages/dashboard/src/events/events.ts",
+        "value",
+        3,
+        1,
+        "src",
+        "src",
+      ],
+      [
+        "packages/dashboard/src/App.svelte",
+        "packages/dashboard/src/server/server.ts",
+        "type",
+        4,
+        1,
+        "src",
+        "src",
+      ],
+      [
+        "packages/dashboard/src/main.ts",
+        "packages/dashboard/src/App.svelte",
+        "value",
+        3,
+        1,
+        "src",
+        "src",
+      ],
+    ]);
+    expect(dashboard?.graph.recordedImports).toEqual([
+      {
+        from: "packages/dashboard/src/main.ts",
+        specifier: "./App.svelte",
+        target: "packages/dashboard/src/App.svelte",
+        adapterId: "svelte",
+        role: "component",
+        kind: "value",
+        line: 3,
+        column: 1,
+      },
+    ]);
+    expect(dashboard?.scorecard.files).toEqual({
+      total: 20,
+      production: 11,
+      tests: 8,
+      components: 1,
+    });
+    expect(dashboard?.scorecard.edges.component).toEqual({ total: 3, value: 2, type: 1 });
+    expect(dashboard?.scorecard.parseErrors).toBe(0);
+    expect(dashboard?.scorecard.resolutionErrors).toBe(0);
+    // The dashboard's own rule diagnostics are unchanged: component edges are
+    // not in `graph.edges`, so no rule body sees them.
+    expect(dashboard?.scorecard.strictViolations).toBe(0);
+
+    expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });
     expect(report.scorecard.parseErrors).toBe(0);
-    expect(report.scorecard.resolutionErrors).toBe(1);
+    expect(report.scorecard.resolutionErrors).toBe(0);
 
     const sum = (pick: (tree: (typeof report.trees)[number]) => number): number =>
       report.trees.reduce((total, tree) => total + pick(tree), 0);
@@ -754,8 +902,15 @@ describe("real registry", () => {
     // `explore-story` (1030 -> 1027 files, 3018 -> 3006 edges) and its prompt
     // test (300 -> 299 tests). PF8 adds one test edge from the widened
     // repo-shape guard to the engine door (3006 -> 3007); no file moves.
-    expect(report.scorecard.files.total).toBe(1027);
-    expect(report.scorecard.edges.total).toBe(3007);
+    // PF9 S2 moves the aggregate by the dashboard component plus the checker's
+    // own new parser module: 1027 -> 1029 files (one component, one production
+    // file) and 3007 -> 3014 edges (three component edges from the dashboard;
+    // the parser's two imports and its one importer plus the coverage guard's
+    // door import in the factory tree). The work order's 1028/3010 estimate
+    // counted the dashboard delta only; the measured numbers include the
+    // slice's own source and are re-anchored deliberately.
+    expect(report.scorecard.files.total).toBe(1029);
+    expect(report.scorecard.edges.total).toBe(3014);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

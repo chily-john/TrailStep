@@ -12,6 +12,19 @@ export interface CollectedSpecifier {
 }
 
 /**
+ * A 1-based position in the reporting file. `collectSpecifiers` parses a
+ * fragment and shifts its findings by a base so a caller that extracted the
+ * fragment from a larger file (a component's `<script>` block) reports the
+ * enclosing file's coordinates instead of the fragment's.
+ */
+export interface SourcePosition {
+  readonly line: number;
+  readonly column: number;
+}
+
+const FILE_START: SourcePosition = { line: 1, column: 1 };
+
+/**
  * `import type`, and an import whose named bindings are all `type`, are
  * type-only. A default or namespace binding is a value binding even when the
  * author only uses it in type positions. A mixed list (`{ type A, b }`) is a
@@ -92,6 +105,17 @@ function importedTypeLiteral(node: ts.ImportTypeNode): ts.StringLiteralLike | nu
     : null;
 }
 
+/** Shifts a fragment-relative position onto the enclosing file's coordinates. */
+function shiftPosition(position: SourcePosition, base: SourcePosition): SourcePosition {
+  if (base.line === 1 && base.column === 1) {
+    return position;
+  }
+  return {
+    line: base.line + position.line - 1,
+    column: position.line === 1 ? base.column + position.column - 1 : position.column,
+  };
+}
+
 /**
  * Collects every module specifier in source order: static imports (including
  * side-effect imports), `export … from`, literal dynamic `import()` calls, and
@@ -102,21 +126,28 @@ function importedTypeLiteral(node: ts.ImportTypeNode): ts.StringLiteralLike | nu
  * Dynamic imports are collected whenever the arity is at least one, so import
  * attributes cannot hide a load; `ImportTypeNode` is classified as `type` so a
  * type-level module reference is visible to the type-edge rules.
+ *
+ * The component parser parses each `<script>` body once (it needs TypeScript's
+ * own parse diagnostics) and passes the same tree here, so a fragment is never
+ * parsed twice; `base` keeps the enclosing file's line/column.
  */
-export function collectSpecifiers(
-  fileName: string,
-  sourceText: string,
+export function collectParsedSpecifiers(
+  sourceFile: ts.SourceFile,
+  base: SourcePosition = FILE_START,
 ): readonly CollectedSpecifier[] {
-  const sourceFile = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true);
   const collected: CollectedSpecifier[] = [];
 
   const add = (literal: ts.StringLiteralLike, kind: EdgeKind, positionNode: ts.Node): void => {
     const position = sourceFile.getLineAndCharacterOfPosition(positionNode.getStart(sourceFile));
+    const shifted = shiftPosition(
+      { line: position.line + 1, column: position.character + 1 },
+      base,
+    );
     collected.push({
       specifier: literal.text,
       kind,
-      line: position.line + 1,
-      column: position.character + 1,
+      line: shifted.line,
+      column: shifted.column,
     });
   };
 
@@ -147,4 +178,20 @@ export function collectSpecifiers(
   visit(sourceFile);
 
   return collected;
+}
+
+/**
+ * Collects every module specifier in source order. `base` shifts the reported
+ * positions, which is how a component's script body keeps the `.svelte` file's
+ * line/column (see `component-parser.ts`).
+ */
+export function collectSpecifiers(
+  fileName: string,
+  sourceText: string,
+  base: SourcePosition = FILE_START,
+): readonly CollectedSpecifier[] {
+  return collectParsedSpecifiers(
+    ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true),
+    base,
+  );
 }

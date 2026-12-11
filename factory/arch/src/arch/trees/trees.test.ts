@@ -3,12 +3,14 @@ import { findRepoRoot } from "../../repo/repo.js";
 import { type ArchRegistry, manifest, type RankGroup, treeManifest } from "../manifest.js";
 import { manifestProblems } from "../validation/validation.js";
 import {
+  type ArchTree,
   CORE_TREE,
   CREATE_FLOWS_TREE,
   FACTORY_ARCH_TREE,
   type LanguageAdapter,
   TREE_LAYERS,
   treeAdapters,
+  treeComponentExtensions,
   treeExcludeGlobs,
   treeIncludeGlobs,
   treeLayerProblems,
@@ -134,6 +136,22 @@ describe("tree registry", () => {
     ]);
     expect(treeAdapters(CREATE_FLOWS_TREE)).toEqual([MARKDOWN_RAW]);
     expect(treeAdapters(CORE_TREE)).toEqual([]);
+  });
+
+  it("declares the dashboard svelte component adapter and no `.svelte` scope record", () => {
+    const dashboard = manifest.trees.find((tree) => tree.id === "dashboard");
+    expect(treeAdapters(dashboard as ArchTree)).toEqual([
+      { id: "svelte", extension: ".svelte", role: "component", parser: "script-block" },
+    ]);
+    // Every other generated tree stays TS-only; create-flows keeps its asset.
+    expect(
+      manifest.trees
+        .filter((tree) => tree.id !== "dashboard")
+        .flatMap((tree) => treeAdapters(tree).map((adapter) => adapter.extension)),
+    ).toEqual([".md"]);
+    // The adapter is the resolution mechanism; the old scope record is gone.
+    expect(manifest.sourceOutOfScope.some((entry) => entry.path.includes(".svelte"))).toBe(false);
+    expect(treeComponentExtensions(manifest.trees)).toEqual([".svelte"]);
   });
 
   it("fails closed on malformed adapter declarations", () => {

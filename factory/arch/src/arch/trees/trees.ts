@@ -29,6 +29,7 @@ export {
   TREES,
   treeAdapterProblems,
   treeAdapters,
+  treeComponentExtensions,
   treeExcludeGlobs,
   treeExcludeProblem,
   treeIncludeGlobs,

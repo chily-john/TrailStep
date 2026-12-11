@@ -101,6 +101,24 @@ export function treeAdapters(tree: ArchTree): readonly LanguageAdapter[] {
   return tree.adapters ?? [];
 }
 
+/**
+ * Every component extension the trees declare. Changed mode treats a touched
+ * file with one of these suffixes as source: the adapter resolves and parses
+ * it, so a component edit is analyzable instead of silently non-source. Asset
+ * suffixes stay non-source in this slice.
+ */
+export function treeComponentExtensions(trees: readonly ArchTree[]): readonly string[] {
+  const extensions = new Set<string>();
+  for (const tree of trees) {
+    for (const adapter of treeAdapters(tree)) {
+      if (adapter.role === "component") {
+        extensions.add(adapter.extension);
+      }
+    }
+  }
+  return [...extensions].sort();
+}
+
 const ADAPTER_ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const KNOWN_COMPONENT_PARSERS: readonly ComponentParserId[] = ["script-block"];
 

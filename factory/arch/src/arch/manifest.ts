@@ -431,7 +431,10 @@ export const manifest = deepFreeze({
 
   // D2 records the non-source surfaces instead of silently ignoring them. The
   // per-tree file-set check consults this list; entries outside every tree root
-  // are documentary records for the same scope decision.
+  // are documentary records for the same scope decision. The dashboard's
+  // `.svelte` SFCs left this list in PF9 S2: its tree now declares the
+  // `svelte` component adapter, so a component is resolved, parsed and counted
+  // (an unimported one fails coverage) instead of being recorded as unseen.
   sourceOutOfScope: [
     {
       path: "scripts/**",
@@ -474,10 +477,6 @@ export const manifest = deepFreeze({
     {
       path: "factory/arch/typescript-loader.mjs",
       reason: "Node module-resolution hook; a `.mjs` script, outside the source extensions.",
-    },
-    {
-      path: "packages/dashboard/**/*.svelte",
-      reason: "Svelte SFCs need the language-adapter slice; recorded, not silently skipped.",
     },
   ],
 } as const satisfies ArchRegistry);

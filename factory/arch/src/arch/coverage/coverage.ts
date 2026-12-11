@@ -17,18 +17,34 @@
  * coverage. Keeping the guard out of the registry means the S0 scope decision
  * (two trees) and the coverage rule (every package is a tree or an exemption)
  * can be reviewed as one list without a dependency cycle.
+ *
+ * Components (PF9 S2) are the one exception to the TS-only enumeration: a
+ * component is not a `sourceExtensions` entry and must not become one (it is
+ * not a TypeScript input). A tree that declares a component adapter is checked
+ * by building that tree's graph — the only object that knows which components
+ * an import actually reached — and requiring every declared component file to
+ * be a `components` node. An unimported component therefore fails coverage
+ * (`component-file-uncovered`) instead of becoming a silent blind spot.
  */
 
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { compareStrings, isInside, loadTsconfig, relativePosixPath } from "../engine/engine.js";
+import { treeManifest } from "../arch.js";
+import {
+  buildGraph,
+  compareStrings,
+  isInside,
+  loadTsconfig,
+  relativePosixPath,
+} from "../engine/engine.js";
 import type { ArchRegistry } from "../manifest.js";
 import type { ArchTree } from "../trees/trees.js";
 import {
   coverageExemptionProblem,
   matchesAnyGlob,
   sourceOutOfScopeProblem,
+  treeAdapters,
   treeExcludeGlobs,
   treeExcludeProblem,
   treeIncludeGlobs,
@@ -166,6 +182,74 @@ export function analyzedTreeFiles(tree: ArchTree, root: string): readonly string
   }
 
   return [...files].map((fileName) => relativePosixPath(root, fileName)).sort(compareStrings);
+}
+
+/**
+ * One tree's component coverage: every file the tree's component adapters
+ * declare must be a node the graph reached from a source or another component.
+ * The adapter's `include` globs are tree-root-relative (validated), so the walk
+ * is the adapter's declaration ∩ the tree root, minus the tree's exclusions and
+ * any reasoned `sourceOutOfScope` path.
+ *
+ * The graph is built only when the tree declares a component adapter; an
+ * asset-only tree (`?raw` Markdown) never pays for it, and a TS-only tree keeps
+ * today's coverage walk exactly.
+ */
+function componentCoverageProblems(
+  manifest: ArchRegistry,
+  tree: ArchTree,
+  root: string,
+  outOfScopeGlobs: readonly string[],
+): readonly CoverageProblem[] {
+  const componentAdapters = treeAdapters(tree).filter((adapter) => adapter.role === "component");
+  if (componentAdapters.length === 0) {
+    return [];
+  }
+
+  // `includeTests: true` mirrors `buildRuleGraph`: the tree's analyzed set
+  // contains its tests, so a component imported only by a colocated test is
+  // covered here too. Anything less would fail a component the report analyzes.
+  const graph = buildGraph({
+    projectRoot: root,
+    tsconfig: treeTsconfigPath(root, tree),
+    manifest: treeManifest(manifest, tree),
+    include: treeIncludeGlobs(tree),
+    exclude: treeExcludeGlobs(tree),
+    sourceExtensions: treeSourceExtensions(tree),
+    adapters: treeAdapters(tree),
+    treeRoot: tree.root,
+    includeTests: true,
+  });
+  const covered = new Set(graph.components.map((component) => component.path));
+  const treeRoot = path.join(root, tree.root);
+  const excluded = treeExcludeGlobs(tree);
+  const problems: CoverageProblem[] = [];
+  const reported = new Set<string>();
+
+  for (const absolute of walkFiles(treeRoot)) {
+    const repoPath = relativePosixPath(root, absolute);
+    const treeRelative = path.posix.relative(tree.root, repoPath);
+    const adapter = componentAdapters.find(
+      (candidate) =>
+        absolute.toLowerCase().endsWith(candidate.extension) &&
+        (candidate.include === undefined ||
+          candidate.include.length === 0 ||
+          candidate.include.some((glob) => path.posix.matchesGlob(treeRelative, glob))),
+    );
+    if (adapter === undefined || covered.has(repoPath) || reported.has(repoPath)) {
+      continue;
+    }
+    if (matchesAnyGlob(excluded, repoPath) || matchesAnyGlob(outOfScopeGlobs, repoPath)) {
+      continue;
+    }
+    reported.add(repoPath);
+    problems.push({
+      code: "component-file-uncovered",
+      message: `tree "${tree.id}": component "${repoPath}" is declared by adapter "${adapter.id}" but no analyzed source or component imports it; import it, exclude it with a reason, or remove it`,
+    });
+  }
+
+  return problems;
 }
 
 /** Every file under the tree root whose extension makes it source. */
@@ -313,6 +397,10 @@ export function coverageProblems(manifest: ArchRegistry, root: string): readonly
         "source-file-uncovered",
         `tree "${tree.id}": "${filePath}" matches the tree's source extensions but is not in its analyzed set; add it to include, exclude it, or record it in sourceOutOfScope with a reason`,
       );
+    }
+
+    for (const problem of componentCoverageProblems(manifest, tree, root, outOfScopeGlobs)) {
+      add(problem.code, problem.message);
     }
   }
 

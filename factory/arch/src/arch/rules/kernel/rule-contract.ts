@@ -50,11 +50,16 @@ export interface Diagnostic {
 
 /**
  * A stable machine code for a finding that is not a manifest rule. Resolution
- * failures are operational errors: they must block a touched file, but they do
- * not belong to the architecture rule vocabulary (no severity, anchor, fix
- * recipe, or exemption lives in the manifest for them).
+ * failures and component parse failures are operational errors: they must
+ * block a touched file, but they do not belong to the architecture rule
+ * vocabulary (no severity, anchor, fix recipe, or exemption lives in the
+ * manifest for them).
+ *
+ * `ARCH-PARSE` mirrors `ARCH-RESOLVE` scoping exactly: report-visible in every
+ * tree, blocking in `--changed` for a touched in-scope file, and a promotion
+ * precondition (`parseErrors: 0`) rather than a rule.
  */
-export type OperationalDiagnosticCode = "ARCH-RESOLVE";
+export type OperationalDiagnosticCode = "ARCH-RESOLVE" | "ARCH-PARSE";
 
 /**
  * A non-rule finding. It deliberately has no `rule`, `docAnchor`, or `docUri`:

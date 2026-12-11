@@ -1,4 +1,4 @@
-import type { ResolutionError } from "../../engine/engine.js";
+import type { ParseError, ResolutionError } from "../../engine/engine.js";
 import type { ArchManifest, RuleId } from "../../manifest.js";
 import type {
   CheckFinding,
@@ -119,6 +119,34 @@ export function resolutionErrorDiagnostics(
   return errors.map(resolutionErrorDiagnostic);
 }
 
+const PARSE_FIX =
+  "Fix the component's <script> block: inline it (no src attribute), close it, and correct the TypeScript so it parses.";
+
+/**
+ * Turns one component parse failure into an operational diagnostic. The engine
+ * already knows the component, position and reason; the CLI only supplies the
+ * actionable wording. A parse failure is never a silent leaf: this is the
+ * report and `--changed` surface for it.
+ */
+export function parseErrorDiagnostic(error: ParseError): OperationalDiagnostic {
+  return {
+    kind: "operational",
+    code: "ARCH-PARSE",
+    severity: "error",
+    file: error.file,
+    line: error.line,
+    column: error.column,
+    target: error.file,
+    message: error.message,
+    fix: PARSE_FIX,
+    set: "error",
+  };
+}
+
+export function parseErrorDiagnostics(errors: readonly ParseError[]): OperationalDiagnostic[] {
+  return errors.map(parseErrorDiagnostic);
+}
+
 export function isOperationalDiagnostic(finding: CheckFinding): finding is OperationalDiagnostic {
   return "kind" in finding && finding.kind === "operational";
 }
@@ -167,7 +195,7 @@ export function findingJson(finding: CheckFinding): Record<string, unknown> {
     : diagnosticJson(finding);
 }
 
-/** Resolution failures block only when their importer is a touched file. */
+/** Operational failures block only when their importer is a touched file. */
 export function scopeOperationalDiagnostics(
   diagnostics: readonly OperationalDiagnostic[],
   touched: readonly string[],

@@ -4,7 +4,7 @@
  */
 
 import { CORE_CONVENTIONS } from "./core-trees.js";
-import type { ArchTree, TreeGate } from "./tree-types.js";
+import type { ArchTree, LanguageAdapter, TreeGate } from "./tree-types.js";
 
 /** One package tree: its package id, layer, gate and any tree-relative include. */
 interface ReportTreeSpec {
@@ -13,9 +13,22 @@ interface ReportTreeSpec {
   readonly layer: string;
   /** Tree-root-relative globs; only a package with a `test/` folder needs one. */
   readonly include?: readonly string[];
+  /** Declared non-TypeScript import adapters (data; no rule reads them). */
+  readonly adapters?: readonly LanguageAdapter[];
   /** Defaults to `report`; a tree is promoted to `block` at measured strict 0. */
   readonly gate?: TreeGate;
 }
+
+/**
+ * The dashboard's Svelte single-file components (PF9 S2). A component is code,
+ * not a leaf asset: the engine parses its `<script>` block and keeps it in the
+ * separate `components`/`componentEdges` collections, so no source rule sees
+ * it. Declared here rather than as a `sourceOutOfScope` record, an `include`
+ * glob or a `sourceExtensions` entry: the adapter is the resolution mechanism.
+ */
+const DASHBOARD_ADAPTERS: readonly LanguageAdapter[] = [
+  { id: "svelte", extension: ".svelte", role: "component", parser: "script-block" },
+];
 
 /**
  * S3 rollout: every remaining workspace package is now a tree. The ids are the
@@ -35,7 +48,7 @@ interface ReportTreeSpec {
  */
 export const REPORT_PACKAGE_TREES = [
   { id: "authoring", layer: "surfaces", gate: "block" },
-  { id: "dashboard", layer: "products" },
+  { id: "dashboard", layer: "products", adapters: DASHBOARD_ADAPTERS },
   // S4 fixes the tools front door and promotes mcp to the blocking gate.
   { id: "mcp", layer: "transport", include: ["test/**/*.ts"], gate: "block" },
   { id: "provider-claude", layer: "surfaces", gate: "block" },
@@ -69,5 +82,6 @@ export function reportTree(spec: ReportTreeSpec): ArchTree {
     contractFamilyRoots: [],
     conventions: CORE_CONVENTIONS,
   };
-  return spec.include === undefined ? tree : { ...tree, include: spec.include };
+  const withAdapters = spec.adapters === undefined ? tree : { ...tree, adapters: spec.adapters };
+  return spec.include === undefined ? withAdapters : { ...withAdapters, include: spec.include };
 }

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { findRepoRoot } from "../../repo/repo.js";
 import { type ArchRegistry, manifest, treeManifest } from "../manifest.js";
 import { buildRuleGraph } from "../rules/rules.js";
-import type { ArchTree } from "../trees/trees.js";
+import type { ArchTree, LanguageAdapter } from "../trees/trees.js";
 import {
   matchesAnyGlob,
   treeExcludeGlobs,
@@ -87,6 +87,13 @@ function registry(
   };
 }
 
+const SVELTE_COMPONENT: LanguageAdapter = {
+  id: "svelte",
+  extension: ".svelte",
+  role: "component",
+  parser: "script-block",
+};
+
 function coveredPackage(root: string, relativePath = "packages/a"): void {
   writePackage(root, relativePath);
   writeTsconfig(root, relativePath, ["src/**/*.ts"]);
@@ -137,6 +144,60 @@ describe("coverage guard", () => {
         message: expect.stringContaining('"packages/unlisted"'),
       }),
     );
+  });
+
+  it("accepts an imported component and fails an unimported one", () => {
+    const imported = tempRepo();
+    coveredPackage(imported);
+    writeFile(
+      imported,
+      "packages/a/src/main.ts",
+      'import App from "./App.svelte";\nexport const app = App;\n',
+    );
+    writeFile(imported, "packages/a/src/App.svelte", "<template-only />\n");
+    const componentTree: ArchTree = {
+      ...tree("packages/a"),
+      adapters: [SVELTE_COMPONENT],
+    };
+
+    expect(coverageProblems(registry([componentTree]), imported)).toEqual([]);
+
+    const orphaned = tempRepo();
+    coveredPackage(orphaned);
+    writeFile(
+      orphaned,
+      "packages/a/src/main.ts",
+      'import App from "./App.svelte";\nexport const app = App;\n',
+    );
+    writeFile(orphaned, "packages/a/src/App.svelte", "<template-only />\n");
+    writeFile(orphaned, "packages/a/src/Orphan.svelte", "<template-only />\n");
+
+    const problems = coverageProblems(registry([componentTree]), orphaned);
+    expect(problems).toEqual([
+      expect.objectContaining({
+        code: "component-file-uncovered",
+        message: expect.stringContaining('"packages/a/src/Orphan.svelte"'),
+      }),
+    ]);
+  });
+
+  it("still accepts an imported component when an unrelated one is excluded with a reason", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writeFile(
+      root,
+      "packages/a/src/main.ts",
+      'import App from "./App.svelte";\nexport const app = App;\n',
+    );
+    writeFile(root, "packages/a/src/App.svelte", "<template-only />\n");
+    writeFile(root, "packages/a/src/orphan/Orphan.svelte", "<template-only />\n");
+    const componentTree: ArchTree = {
+      ...tree("packages/a"),
+      adapters: [SVELTE_COMPONENT],
+      exclude: [{ glob: "src/orphan/**", reason: "fixture components live outside the app graph" }],
+    };
+
+    expect(coverageProblems(registry([componentTree]), root)).toEqual([]);
   });
 
   it("accepts a recorded exemption and rejects a missing reason", () => {

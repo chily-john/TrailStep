@@ -125,7 +125,9 @@ const PINNED_TREES = [
     root: "packages/dashboard",
     tsconfig: "packages/dashboard/tsconfig.json",
     gate: "report",
-    adapters: [],
+    // PF9 S2: the SFCs are a declared component surface, not a
+    // sourceOutOfScope record. The adapter is the resolution mechanism.
+    adapters: [{ id: "svelte", extension: ".svelte", role: "component", parser: "script-block" }],
     include: [],
     exclude: [],
     dispatchers: [],
@@ -290,10 +292,6 @@ const PINNED_SOURCE_OUT_OF_SCOPE = [
   {
     path: "factory/arch/typescript-loader.mjs",
     reason: "Node module-resolution hook; a `.mjs` script, outside the source extensions.",
-  },
-  {
-    path: "packages/dashboard/**/*.svelte",
-    reason: "Svelte SFCs need the language-adapter slice; recorded, not silently skipped.",
   },
 ] as const;
 

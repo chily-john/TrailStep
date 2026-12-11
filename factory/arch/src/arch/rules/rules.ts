@@ -29,6 +29,8 @@ export {
   type OperationalDiagnostic,
   type OperationalDiagnosticCode,
   operationalDiagnosticJson,
+  parseErrorDiagnostic,
+  parseErrorDiagnostics,
   type RuleContext,
   type RuleFunction,
   type RuleIndex,

@@ -22,6 +22,13 @@ const MANIFEST: EngineManifest = {
   unrankedGroups: [],
 };
 
+const SVELTE_COMPONENT = {
+  id: "svelte",
+  extension: ".svelte",
+  role: "component",
+  parser: "script-block",
+} as const;
+
 const TWO_GROUP_MANIFEST: EngineManifest = {
   ranks: [
     {
@@ -554,6 +561,409 @@ describe("graph building", () => {
       expect(withoutDeclaration.graph.recordedImports).toEqual(
         withDeclaration.graph.recordedImports,
       );
+    } finally {
+      withDeclaration.cleanup();
+      withoutDeclaration.cleanup();
+    }
+  });
+
+  it("parses a component's script imports into component edges, not source edges", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/source/main.ts": 'import App from "./ui/App.svelte";\nexport const app = App;\n',
+          "src/source/ui/App.svelte": [
+            '<script lang="ts">',
+            'import { door } from "../../target/door";',
+            'import type { Shape } from "../../target/shape";',
+            "const shape: Shape = { value: door };",
+            "void shape;",
+            "</script>",
+            "",
+            "<main>{door}</main>",
+            "",
+          ].join("\n"),
+          "src/target/door.ts": "export const door = 1;\n",
+          "src/target/shape.ts": "export type Shape = { value: number };\n",
+        },
+        adapters: [SVELTE_COMPONENT],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      const graph = fixture.graph;
+      // The component is a node in its own collection; `files` stays TS-only.
+      expect(graph.files.map((file) => file.path)).toEqual([
+        "src/source/main.ts",
+        "src/target/door.ts",
+        "src/target/shape.ts",
+      ]);
+      expect(graph.components).toEqual([
+        {
+          path: "src/source/ui/App.svelte",
+          group: "source",
+          rank: 1,
+          layerIndex: 1,
+          targetGroup: "source",
+          adapterId: "svelte",
+        },
+      ]);
+      // One edge in (main -> component) and two out (component -> its imports);
+      // kind/line/column are each file's own coordinates.
+      expect(graph.componentEdges).toEqual([
+        {
+          from: "src/source/main.ts",
+          to: "src/source/ui/App.svelte",
+          specifier: "./ui/App.svelte",
+          kind: "value",
+          line: 1,
+          column: 1,
+          fromGroup: "source",
+          toGroup: "source",
+        },
+        {
+          from: "src/source/ui/App.svelte",
+          to: "src/target/door.ts",
+          specifier: "../../target/door",
+          kind: "value",
+          line: 2,
+          column: 1,
+          fromGroup: "source",
+          toGroup: "target",
+        },
+        {
+          from: "src/source/ui/App.svelte",
+          to: "src/target/shape.ts",
+          specifier: "../../target/shape",
+          kind: "type",
+          line: 3,
+          column: 1,
+          fromGroup: "source",
+          toGroup: "target",
+        },
+      ]);
+      // Only the source-declared import is recorded; the SFC's own imports are
+      // component edges.
+      expect(graph.recordedImports).toEqual([
+        {
+          from: "src/source/main.ts",
+          specifier: "./ui/App.svelte",
+          target: "src/source/ui/App.svelte",
+          adapterId: "svelte",
+          role: "component",
+          kind: "value",
+          line: 1,
+          column: 1,
+        },
+      ]);
+      // Source rules see none of it.
+      expect(graph.edges).toEqual([]);
+      expect(graph.parseErrors).toEqual([]);
+      expect(graph.resolutionErrors).toEqual([]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("resolves a component-to-component import once, into one node", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/source/main.ts":
+            'import Shell from "./Shell.svelte";\nexport const shell = Shell;\n',
+          "src/source/Shell.svelte":
+            '<script lang="ts">\nimport Panel from "./Panel.svelte";\nvoid Panel;\n</script>\n',
+          "src/source/Panel.svelte": "<template-only />\n",
+        },
+        adapters: [SVELTE_COMPONENT],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      const graph = fixture.graph;
+      expect(graph.components.map((component) => component.path)).toEqual([
+        "src/source/Panel.svelte",
+        "src/source/Shell.svelte",
+      ]);
+      expect(graph.componentEdges).toEqual([
+        expect.objectContaining({
+          from: "src/source/Shell.svelte",
+          to: "src/source/Panel.svelte",
+          kind: "value",
+          line: 2,
+        }),
+        expect.objectContaining({
+          from: "src/source/main.ts",
+          to: "src/source/Shell.svelte",
+          kind: "value",
+          line: 1,
+        }),
+      ]);
+      // The SFC's own import is not a recorded import: the count stays at the
+      // one source-declared component reference.
+      expect(graph.recordedImports.map((entry) => entry.from)).toEqual(["src/source/main.ts"]);
+      // A template-only component has no outgoing edges and no parse failure.
+      expect(graph.parseErrors).toEqual([]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("maps an ungrouped component to the null group without failing", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/source/main.ts":
+            'import Root from "../../Root.svelte";\nexport const root = Root;\n',
+          "Root.svelte": "<template-only />\n",
+        },
+        adapters: [SVELTE_COMPONENT],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      expect(fixture.graph.components).toEqual([
+        {
+          path: "Root.svelte",
+          group: null,
+          rank: null,
+          layerIndex: null,
+          targetGroup: null,
+          adapterId: "svelte",
+        },
+      ]);
+      expect(fixture.graph.componentEdges[0]).toMatchObject({
+        from: "src/source/main.ts",
+        to: "Root.svelte",
+        fromGroup: "source",
+        toGroup: null,
+      });
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("concatenates multiple script blocks in source order with the SFC's positions", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/source/main.ts": 'import App from "./App.svelte";\nexport const app = App;\n',
+          "src/source/App.svelte": [
+            "<h1>title</h1>",
+            '<script lang="ts">',
+            'import { door } from "../target/door";',
+            "</script>",
+            '<script context="module" lang="js">',
+            'import { shape } from "../target/shape";',
+            "void shape;",
+            "</script>",
+            "",
+          ].join("\n"),
+          "src/target/door.ts": "export const door = 1;\n",
+          "src/target/shape.ts": "export const shape = 1;\n",
+        },
+        adapters: [SVELTE_COMPONENT],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      const outgoing = fixture.graph.componentEdges.filter(
+        (edge) => edge.from === "src/source/App.svelte",
+      );
+      expect(outgoing.map((edge) => [edge.to, edge.line, edge.kind])).toEqual([
+        ["src/target/door.ts", 3, "value"],
+        ["src/target/shape.ts", 6, "value"],
+      ]);
+      expect(fixture.graph.parseErrors).toEqual([]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("reports exactly one parse error for an unclosed script block", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/source/main.ts": 'import App from "./App.svelte";\nexport const app = App;\n',
+          "src/source/App.svelte": '<script lang="ts">\nimport "./missing";\n',
+        },
+        adapters: [SVELTE_COMPONENT],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      const graph = fixture.graph;
+      expect(graph.components.map((component) => component.path)).toEqual([
+        "src/source/App.svelte",
+      ]);
+      expect(graph.parseErrors).toEqual([
+        {
+          file: "src/source/App.svelte",
+          line: 1,
+          column: 1,
+          message: "unclosed <script> block; the component's script cannot be parsed",
+        },
+      ]);
+      expect(graph.resolutionErrors).toEqual([]);
+      expect(graph.componentEdges).toHaveLength(1);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("reports a src-attribute script block and TypeScript syntax errors as parse errors", () => {
+    const srcAttribute = buildFixtureGraph(
+      {
+        files: {
+          "src/source/main.ts": 'import App from "./App.svelte";\nexport const app = App;\n',
+          "src/source/App.svelte": '<script src="./App.ts"></script>\n',
+          "src/source/App.ts": "export const app = 1;\n",
+        },
+        adapters: [SVELTE_COMPONENT],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+    const syntaxError = buildFixtureGraph(
+      {
+        files: {
+          "src/source/main.ts": 'import App from "./App.svelte";\nexport const app = App;\n',
+          "src/source/App.svelte": '<script lang="ts">\nconst broken = ;\n</script>\n',
+        },
+        adapters: [SVELTE_COMPONENT],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      expect(srcAttribute.graph.parseErrors).toHaveLength(1);
+      expect(srcAttribute.graph.parseErrors[0]?.message).toContain('src="…"');
+      expect(srcAttribute.graph.components).toHaveLength(1);
+
+      expect(syntaxError.graph.parseErrors).toHaveLength(1);
+      expect(syntaxError.graph.parseErrors[0]).toMatchObject({
+        file: "src/source/App.svelte",
+        line: 2,
+      });
+      expect(syntaxError.graph.parseErrors[0]?.message).toContain("Expression expected");
+      // A malformed component is never a leaf: the node exists even though no
+      // specifier could be collected from the bad statement.
+      expect(syntaxError.graph.components).toHaveLength(1);
+    } finally {
+      srcAttribute.cleanup();
+      syntaxError.cleanup();
+    }
+  });
+
+  it("records a component's asset import without inventing an edge", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/source/main.ts": 'import App from "./App.svelte";\nexport const app = App;\n',
+          "src/source/App.svelte":
+            '<script lang="ts">\nimport rules from "../assets/rules.md?raw";\nvoid rules;\n</script>\n',
+          "src/assets/rules.md": "# rules\n",
+        },
+        adapters: [
+          SVELTE_COMPONENT,
+          { id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" },
+        ],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      expect(fixture.graph.recordedImports).toEqual([
+        {
+          from: "src/source/App.svelte",
+          specifier: "../assets/rules.md?raw",
+          target: "src/assets/rules.md",
+          adapterId: "markdown-raw",
+          role: "asset",
+          kind: "value",
+          line: 2,
+          column: 1,
+        },
+        {
+          from: "src/source/main.ts",
+          specifier: "./App.svelte",
+          target: "src/source/App.svelte",
+          adapterId: "svelte",
+          role: "component",
+          kind: "value",
+          line: 1,
+          column: 1,
+        },
+      ]);
+      expect(
+        fixture.graph.componentEdges.filter((edge) => edge.to === "src/assets/rules.md"),
+      ).toEqual([]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("still errors on a component import of an undeclared extension", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/source/main.ts": 'import App from "./App.svelte";\nexport const app = App;\n',
+          "src/source/App.svelte":
+            '<script lang="ts">\nimport widget from "../target/widget.custom";\nvoid widget;\n</script>\n',
+          "src/target/widget.custom": "not ts\n",
+        },
+        adapters: [SVELTE_COMPONENT],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      expect(fixture.graph.resolutionErrors).toEqual([
+        {
+          from: "src/source/App.svelte",
+          specifier: "../target/widget.custom",
+          kind: "value",
+          line: 2,
+          column: 1,
+          reason: expect.stringContaining("did not resolve"),
+        },
+      ]);
+      expect(fixture.graph.componentEdges).toHaveLength(1);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("resolves a component with and without an ambient .d.ts declaration", () => {
+    const baseFiles = {
+      "src/source/main.ts": 'import App from "./App.svelte";\nexport const app = App;\n',
+      "src/source/App.svelte": "<template-only />\n",
+    } as const;
+    const withDeclaration = buildFixtureGraph(
+      {
+        files: {
+          ...baseFiles,
+          "src/svelte.d.ts":
+            'declare module "*.svelte" {\n  const component: unknown;\n  export default component;\n}\n',
+        },
+        adapters: [SVELTE_COMPONENT],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+    const withoutDeclaration = buildFixtureGraph(
+      { files: baseFiles, adapters: [SVELTE_COMPONENT] },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      expect(withDeclaration.graph.components).toHaveLength(1);
+      expect(withoutDeclaration.graph.components).toEqual(withDeclaration.graph.components);
+      expect(withoutDeclaration.graph.componentEdges).toEqual(withDeclaration.graph.componentEdges);
+      expect(withoutDeclaration.graph.resolutionErrors).toEqual([]);
     } finally {
       withDeclaration.cleanup();
       withoutDeclaration.cleanup();

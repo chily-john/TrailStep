@@ -17,6 +17,8 @@ export {
   findingJson,
   isOperationalDiagnostic,
   operationalDiagnosticJson,
+  parseErrorDiagnostic,
+  parseErrorDiagnostics,
   renderDiagnostic,
   renderFinding,
   renderOperationalDiagnostic,

@@ -4,6 +4,7 @@ import {
   architectureSection,
   type ResolvedArchitectureContext,
 } from "../../shared/architecture-context/architecture-context.js";
+import type { ExploreStoryOutput } from "../shared/step-io.types.js";
 import { storyViewForExplorer } from "../shared/story/story-view.js";
 
 const EXPLORE_ARCHITECTURE_REFS = architectureRefsForStep("explore-story");
@@ -12,15 +13,6 @@ export interface ExploreStoryInput extends Record<string, unknown> {
   readonly currentStory: Document;
   readonly implementationContext?: string;
   readonly architectureContext: ResolvedArchitectureContext;
-}
-
-export interface ExploreStoryOutput extends Record<string, unknown> {
-  readonly blocked: boolean;
-  readonly blockedReason?: string;
-  readonly summary: string;
-  readonly relevantFiles: readonly string[];
-  readonly testSeams: readonly string[];
-  readonly recommendedValidationCommands: readonly string[];
 }
 
 export const exploreStoryOutput = jsonSchema<ExploreStoryOutput>({

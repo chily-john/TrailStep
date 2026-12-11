@@ -5,7 +5,7 @@ import {
   architectureSection,
   type ResolvedArchitectureContext,
 } from "../../shared/architecture-context/architecture-context.js";
-import type { ExploreStoryOutput } from "../explore-story/prompt.js";
+import type { ExploreStoryOutput, WriteRedTestsOutput } from "../shared/step-io.types.js";
 import { storyViewForTestWriter } from "../shared/story/story-view.js";
 
 const RED_TEST_ARCHITECTURE_REFS = architectureRefsForStep("write-red-tests");
@@ -16,14 +16,6 @@ export interface WriteRedTestsInput extends Record<string, unknown> {
   readonly attempt: number;
   readonly implementationContext?: string;
   readonly architectureContext: ResolvedArchitectureContext;
-}
-
-export interface WriteRedTestsOutput extends Record<string, unknown> {
-  readonly blocked: boolean;
-  readonly blockedReason?: string;
-  readonly summary: string;
-  readonly redEvidence: string;
-  readonly changedFiles: readonly string[];
 }
 
 export const writeRedTestsOutput = jsonSchema<WriteRedTestsOutput>({

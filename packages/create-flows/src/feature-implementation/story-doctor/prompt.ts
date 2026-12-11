@@ -1,8 +1,10 @@
 import { type Document, jsonSchema, promptSections, section } from "@trailstep/authoring";
-import type { ExploreStoryOutput } from "../explore-story/prompt.js";
-import type { ImplementGreenOutput } from "../implement-green/prompt.js";
+import type {
+  ExploreStoryOutput,
+  ImplementGreenOutput,
+  WriteRedTestsOutput,
+} from "../shared/step-io.types.js";
 import { storyViewForImplementer } from "../shared/story/story-view.js";
-import type { WriteRedTestsOutput } from "../write-red-tests/prompt.js";
 
 export interface StoryDoctorValidationCommand extends Record<string, unknown> {
   readonly command: string;

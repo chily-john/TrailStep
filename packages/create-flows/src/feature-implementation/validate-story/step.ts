@@ -1,6 +1,7 @@
 import { fail, state, step } from "@trailstep/authoring";
 import { architectureRefsForStep } from "../../shared/architecture-context/architecture-context.js";
 import { reviewStoryImplementationStep } from "../review-story-implementation/step.js";
+import type { ValidateStoryOutput } from "../shared/step-io.types.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
@@ -8,7 +9,7 @@ import {
   requireArchitectureContext,
   STORY_STATE_KEYS,
 } from "../shared/story/story-state.js";
-import type { ValidateStoryInput, ValidateStoryOutput } from "./prompt.js";
+import type { ValidateStoryInput } from "./prompt.js";
 import { runFocusedStoryValidation } from "./validation-runner.js";
 
 export const validateStoryStep = step({ id: "validate-story" }).do(

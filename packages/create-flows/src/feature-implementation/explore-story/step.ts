@@ -1,5 +1,6 @@
 import { fail, state, step } from "@trailstep/authoring";
 import { architectureRefsForStep } from "../../shared/architecture-context/architecture-context.js";
+import type { ExploreStoryOutput } from "../shared/step-io.types.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
@@ -7,12 +8,7 @@ import {
   STORY_STATE_KEYS,
 } from "../shared/story/story-state.js";
 import { writeRedTestsStep } from "../write-red-tests/step.js";
-import {
-  type ExploreStoryInput,
-  type ExploreStoryOutput,
-  exploreStoryOutput,
-  exploreStoryPrompt,
-} from "./prompt.js";
+import { type ExploreStoryInput, exploreStoryOutput, exploreStoryPrompt } from "./prompt.js";
 
 export const exploreStoryStep = step({ id: "explore-story" })
   .prompt<ExploreStoryInput, ExploreStoryOutput>(exploreStoryPrompt, {

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { ValidateStoryInput, ValidateStoryOutput, ValidationCommandResult } from "./prompt.js";
+import type { ValidateStoryOutput, ValidationCommandResult } from "../shared/step-io.types.js";
+import type { ValidateStoryInput } from "./prompt.js";
 
 const execFileAsync = promisify(execFile);
 const MAX_COMMANDS = 5;

@@ -3,7 +3,7 @@ import { isAbsolute, join, relative } from "node:path";
 import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { fail, state, step } from "@trailstep/authoring";
 import { architectureRefsForStep } from "../../shared/architecture-context/architecture-context.js";
-import type { ExploreStoryOutput } from "../explore-story/prompt.js";
+import type { ExploreStoryOutput } from "../shared/step-io.types.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,

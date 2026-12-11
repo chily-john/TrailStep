@@ -1,16 +1,12 @@
 import { state, step } from "@trailstep/authoring";
+import type { ImplementGreenOutput } from "../shared/step-io.types.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
   STORY_STATE_KEYS,
 } from "../shared/story/story-state.js";
 import { validateStoryStep } from "../validate-story/step.js";
-import {
-  type ImplementGreenInput,
-  type ImplementGreenOutput,
-  implementGreenOutput,
-  implementGreenPrompt,
-} from "./prompt.js";
+import { type ImplementGreenInput, implementGreenOutput, implementGreenPrompt } from "./prompt.js";
 
 export const implementGreenStep = step({ id: "implement-green" })
   .prompt<ImplementGreenInput, ImplementGreenOutput>(implementGreenPrompt, {

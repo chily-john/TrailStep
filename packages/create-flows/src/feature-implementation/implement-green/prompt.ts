@@ -1,8 +1,11 @@
 import { type Document, jsonSchema, promptSections, section } from "@trailstep/authoring";
 import { architectureRulesSectionForStep } from "../../shared/architecture-context/architecture-context.js";
-import type { ExploreStoryOutput } from "../explore-story/prompt.js";
+import type {
+  ExploreStoryOutput,
+  ImplementGreenOutput,
+  WriteRedTestsOutput,
+} from "../shared/step-io.types.js";
 import { storyViewForImplementer } from "../shared/story/story-view.js";
-import type { WriteRedTestsOutput } from "../write-red-tests/prompt.js";
 
 export interface ImplementGreenValidationCommand extends Record<string, unknown> {
   readonly command: string;
@@ -19,13 +22,6 @@ export interface ImplementGreenInput extends Record<string, unknown> {
   readonly requiredImprovements?: readonly string[];
   readonly failedValidationSummary?: string;
   readonly failedValidationCommands?: readonly ImplementGreenValidationCommand[];
-}
-
-export interface ImplementGreenOutput extends Record<string, unknown> {
-  readonly blocked: boolean;
-  readonly blockedReason?: string;
-  readonly summary: string;
-  readonly changedFiles: readonly string[];
 }
 
 export const implementGreenOutput = jsonSchema<ImplementGreenOutput>({

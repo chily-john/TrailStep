@@ -1,16 +1,12 @@
 import { state, step } from "@trailstep/authoring";
 import { implementGreenStep } from "../implement-green/step.js";
+import type { WriteRedTestsOutput } from "../shared/step-io.types.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
   STORY_STATE_KEYS,
 } from "../shared/story/story-state.js";
-import {
-  type WriteRedTestsInput,
-  type WriteRedTestsOutput,
-  writeRedTestsOutput,
-  writeRedTestsPrompt,
-} from "./prompt.js";
+import { type WriteRedTestsInput, writeRedTestsOutput, writeRedTestsPrompt } from "./prompt.js";
 
 export const writeRedTestsStep = step({ id: "write-red-tests" })
   .prompt<WriteRedTestsInput, WriteRedTestsOutput>(writeRedTestsPrompt, {

@@ -7,6 +7,7 @@ import {
   STORY_DOCTOR_VALIDATION_FAILURE_THRESHOLD,
 } from "../../shared/review-limits.js";
 import { implementGreenStep } from "../implement-green/step.js";
+import type { ValidateStoryOutput } from "../shared/step-io.types.js";
 import type { ReviewResult } from "../shared/story/review-schema.js";
 import { reviewPasses } from "../shared/story/review-schema.js";
 import {
@@ -16,7 +17,6 @@ import {
   type StoryRouterState,
 } from "../shared/story/story-state.js";
 import { storyDoctorStep } from "../story-doctor/step.js";
-import type { ValidateStoryOutput } from "../validate-story/prompt.js";
 import { loadRouterRetryCounts, persistRetryRouterState } from "./retry-state.js";
 import type { BlockedStoryRoute } from "./router.types.js";
 import { formatBlockedRouteFailure } from "./state.js";

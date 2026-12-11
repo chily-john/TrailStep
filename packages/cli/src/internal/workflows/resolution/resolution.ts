@@ -4,6 +4,10 @@ import { isAbsolute, resolve } from "node:path";
 import type { Workflow } from "@trailstep/core";
 
 import { loadTrailStepProjectConfig } from "../../project/config/config.js";
+import type {
+  WorkflowPackageRegistryMetadata,
+  WorkflowRegistryScope,
+} from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { discoverWorkflows } from "../discovery/discovery.js";
 import { workflowPackageInstallRootForMetadata } from "../packages/packages.js";
 import type { BundleWorkflowReference, WorkflowReference } from "../reference/reference.js";
@@ -12,10 +16,6 @@ import {
   parseBundleWorkflowId,
   parseWorkflowId,
 } from "../reference/reference.js";
-import type {
-  WorkflowPackageRegistryMetadata,
-  WorkflowRegistryScope,
-} from "../registry/registry.js";
 import { findRegisteredWorkflowEntryInScopes } from "../registry/registry.js";
 import { hasBundleWorkflowManifest, loadBundleWorkflow } from "./bundle-resolver.js";
 import { loadDirectWorkflowFile } from "./direct-file-resolver.js";

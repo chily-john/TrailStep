@@ -1,11 +1,11 @@
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { promptSelect, promptText, promptYesNo } from "../../../../project/prompts/prompts.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import { isDirectWorkflowFileReference } from "../../../../workflows/reference/reference.js";
 import {
   assertNamespaceMatchesScope,
   findExistingRegistrationScope,
-  type WorkflowRegistryScope,
 } from "../../../../workflows/registry/registry.js";
 
 import type { AddRegistryTarget, PreparedAddSource } from "../source/source.js";

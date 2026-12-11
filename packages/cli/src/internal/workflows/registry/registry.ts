@@ -5,22 +5,14 @@ import { join } from "node:path";
 import { atomicWriteJson, isRecord } from "@trailstep/core";
 
 import { CliUsageError } from "../../command-contract/command-contract.js";
-import { isDirectWorkflowFileReference } from "../reference/reference.js";
 import type {
   WorkflowPackageInstallOwnership,
   WorkflowPackageRegistryMetadata,
   WorkflowPackageSourceType,
   WorkflowRegistryContext,
   WorkflowRegistryScope,
-} from "./workflow-registry.types.js";
-
-export type {
-  WorkflowPackageInstallOwnership,
-  WorkflowPackageRegistryMetadata,
-  WorkflowPackageSourceType,
-  WorkflowRegistryContext,
-  WorkflowRegistryScope,
-} from "./workflow-registry.types.js";
+} from "../../workflow-vocabulary/workflow-vocabulary.js";
+import { isDirectWorkflowFileReference } from "../reference/reference.js";
 
 export function configPathForScope(
   scope: WorkflowRegistryScope,

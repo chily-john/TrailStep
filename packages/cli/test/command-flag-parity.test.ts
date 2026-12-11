@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseAgentsCommandArgs } from "../integrations/agents/dispatch/dispatch.js";
-import { mcpCommand } from "../integrations/mcp/command.js";
-import { parseProvidersCommandArgs } from "../integrations/providers/dispatch/dispatch.js";
-import { initCommand } from "../project-maintenance/init/init-command.js";
-import { parseAddCommandArgs } from "../workflow-library/add/dispatch/dispatch.js";
-import { removeCommand } from "../workflow-library/remove/remove-command.js";
+import { parseAgentsCommandArgs } from "../src/internal/commands/integrations/agents/dispatch/dispatch.js";
+import { mcpCommand } from "../src/internal/commands/integrations/mcp/command.js";
+import { parseProvidersCommandArgs } from "../src/internal/commands/integrations/providers/dispatch/dispatch.js";
+import { initCommand } from "../src/internal/commands/project-maintenance/init/init-command.js";
+import { parseAddCommandArgs } from "../src/internal/commands/workflow-library/add/dispatch/dispatch.js";
+import { removeCommand } from "../src/internal/commands/workflow-library/remove/remove-command.js";
 
 /**
  * Regression coverage for the shared command flag parser

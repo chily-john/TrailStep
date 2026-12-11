@@ -9,11 +9,13 @@ import {
   detectPackageManager,
   isPnpmWorkspaceRoot,
 } from "../../packages/installer/installer.js";
+import type {
+  WorkflowPackageRegistryMetadata,
+  WorkflowRegistryContext,
+} from "../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   listRegisteredWorkflowEntries,
   type RegisteredWorkflowEntry,
-  type WorkflowPackageRegistryMetadata,
-  type WorkflowRegistryContext,
 } from "../registry/registry.js";
 import { workflowPackageInstallRootForMetadata } from "./install-root.js";
 

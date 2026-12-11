@@ -1,6 +1,7 @@
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
 import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompts.js";
+import type { WorkflowRegistryContext } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 import { discoverWorkflows } from "../../../workflows/discovery/discovery.js";
 import {
   cleanupRemovedWorkflowPackageInstall,
@@ -16,7 +17,6 @@ import {
   moveWorkflowRegistryEntryInConfig,
   type RegisteredWorkflowEntry,
   readRawTrailStepConfigFile,
-  type WorkflowRegistryContext,
   writeRawTrailStepConfigFile,
 } from "../../../workflows/registry/registry.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";

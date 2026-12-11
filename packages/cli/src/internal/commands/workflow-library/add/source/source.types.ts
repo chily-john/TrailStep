@@ -1,9 +1,9 @@
 import type { Workflow } from "@trailstep/core";
+import type { WorkflowPackageRegistryMetadata } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import type {
   InstalledNpmWorkflowPackage,
   WorkflowPackageInstallSnapshot,
 } from "../../../../workflows/packages/packages.js";
-import type { WorkflowPackageRegistryMetadata } from "../../../../workflows/registry/registry.js";
 import type { BundleWorkflowSpecifier } from "../../../../workflows/resolution/resolution.js";
 
 /**

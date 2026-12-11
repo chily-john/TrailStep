@@ -5,6 +5,10 @@ import type { CliCommandContext } from "../../../../command-contract/command-con
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { hasErrorCode, isRecord } from "../../../../project/config/config.js";
 import { promptMultiSelect, promptSelect } from "../../../../project/prompts/prompts.js";
+import type {
+  WorkflowPackageRegistryMetadata,
+  WorkflowRegistryScope,
+} from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   createWorkflowPackageInstallSnapshot,
   type InstalledNpmWorkflowPackage,
@@ -16,10 +20,6 @@ import {
   workflowPackageInstallRootForScope,
 } from "../../../../workflows/packages/packages.js";
 import { isDirectWorkflowFileReference } from "../../../../workflows/reference/reference.js";
-import type {
-  WorkflowPackageRegistryMetadata,
-  WorkflowRegistryScope,
-} from "../../../../workflows/registry/registry.js";
 import {
   type BundleWorkflowSpecifier,
   hasBundleWorkflowManifest,

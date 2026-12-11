@@ -6,10 +6,10 @@ import {
   resolveRegisteredProviderPackageRoot,
 } from "../../../../packages/providers/providers.js";
 import { isRecord, toMutableRecord } from "../../../../project/config/config.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   configPathForScope,
   readRawTrailStepConfigFile,
-  type WorkflowRegistryScope,
   writeRawTrailStepConfigFile,
 } from "../../../../workflows/registry/registry.js";
 import {

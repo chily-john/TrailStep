@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import { findMcpToolJsonsToRemoveForRegistration } from "../../../agents/mcp/tool-json/tool-json.js";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
+import type { WorkflowRegistryScope } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   cleanupRemovedWorkflowPackageInstall,
   reportRemovedWorkflowPackageInstallCleanup,
@@ -13,7 +14,6 @@ import {
   type RegisteredWorkflowEntry,
   readRawTrailStepConfigFile,
   toMutableWorkflowRegistry,
-  type WorkflowRegistryScope,
   writeRawTrailStepConfigFile,
 } from "../../../workflows/registry/registry.js";
 import { warnIfGeneratedSkillDirectoryExists } from "../../../workflows/skills/skills.js";

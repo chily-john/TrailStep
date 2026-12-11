@@ -5,7 +5,7 @@ import type {
   WorkflowPackageRegistryMetadata,
   WorkflowRegistryContext,
   WorkflowRegistryScope,
-} from "../registry/registry.js";
+} from "../../workflow-vocabulary/workflow-vocabulary.js";
 
 export function workflowPackageInstallRootForScope(
   scope: WorkflowRegistryScope,

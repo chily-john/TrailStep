@@ -2,6 +2,10 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PackageCommandRunner } from "../../command-contract/command-contract.js";
 import { fetchNpmPackageMetadata } from "../../packages/installer/installer.js";
+import type {
+  WorkflowPackageRegistryMetadata,
+  WorkflowRegistryScope,
+} from "../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   resolveInstalledPackageManifest,
   resolvePackageEntryFilePath,
@@ -14,8 +18,6 @@ import {
 import {
   listRegisteredWorkflowEntries,
   type RegisteredWorkflowEntry,
-  type WorkflowPackageRegistryMetadata,
-  type WorkflowRegistryScope,
 } from "../../workflows/registry/registry.js";
 import { resolveBundleWorkflowScanTargets } from "../deprecations/deprecations.js";
 import {

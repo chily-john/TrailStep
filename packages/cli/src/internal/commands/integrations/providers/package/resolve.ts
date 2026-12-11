@@ -18,7 +18,7 @@ import {
   parseProviderPackageRef,
 } from "../../../../packages/providers/providers.js";
 import { isNodeError, isRecord } from "../../../../project/config/config.js";
-import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import { parseProviderManifest } from "./manifest.js";
 import type {
   LoadedProviderDefinition,

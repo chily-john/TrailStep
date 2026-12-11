@@ -329,6 +329,44 @@ describe("real registry", () => {
     // Clearing the sixth needs the same treatment as the other five — a
     // declared rank group in the rank slice — or a parent `internal/` barrel,
     // which C3 already rejected. Re-anchor deliberately; do not widen silently.
+    // cli package-shape migration C5: the capability bands become declared rank
+    // groups (`command-contract` 0 through `registry` 6, plus the unranked
+    // `input`/`observe`/`test-support` leaves), so every container the six G4s
+    // named moves out of G4's scope: G4 6 -> 0. Files 289 and edges 731 do not
+    // move — ranks are manifest data, not source. Strict 6 -> 5 is those six
+    // cleared against three group-level findings the single `src` group could
+    // not express: G1 1 is the measured `packages`/`workflows` cycle (providers
+    // reads `WorkflowRegistryScope` from `workflows/registry`; `workflows/packages`
+    // installs through `packages/installer`), G2 2 is that same pair pointing
+    // upward inside rank 2's docGroup order, and T-2 2 are colocated tests that
+    // now span two groups. A shared rank is not a legal peer edge in this
+    // engine, so none of the three is fixable by manifest data: the next slice
+    // breaks the cycle and moves the two tests, and strict 0 is its target.
+    // Re-anchor deliberately; do not widen silently.
+    // cli package-shape migration C6: the rank findings C5 surfaced are closed by
+    // moving shape, not by re-ranking. The registry's five-name vocabulary module
+    // (a leaf that declares types and imports nothing) becomes the rank-0
+    // `workflow-vocabulary` capability with its own door, the registry door stops
+    // re-exporting those names, and 35 consumers import them from the vocabulary
+    // door instead. That removes `packages → workflows` entirely: G1 1 -> 0 (the
+    // `packages`/`workflows` group SCC is gone), G2 2 -> 0 (no upward edge left),
+    // G4 stays 0, and the ladder becomes the eight layers the slice names
+    // (`packages` 2, `workflows` 3, the vocabulary sharing rank 0 with
+    // `command-contract`). The two cross-cutting tests move to
+    // `packages/cli/test/` (T-2 2 -> 0), which is why the tree gains
+    // `include: ["test/**/*.ts"]`: the analyzed set must keep them. Strict 5 -> 0
+    // is the acceptance criterion.
+    // Files 289 -> 290 is the new vocabulary door (the moved type module is a
+    // rename, the two tests are moves; neither changes the count). Edges
+    // 731 -> 748 is structural, not drift — a statement counts once per import, so
+    // the vocabulary reroute is: removed 20 statements (18 that pointed at the
+    // registry door for a vocabulary type — 17 whole `import type` statements plus
+    // `resolution.ts`'s — and the registry door's own two statements to the moved
+    // type module), added 37 (36 to the vocabulary door: the 35 consumers plus
+    // `registry.ts`, and the door's own statement to its type module).
+    // 731 - 20 + 37 = 748. The two test moves remove and re-add the same eight
+    // statements, so they contribute nothing. No rule fires on any of it.
+    // Re-anchor deliberately; do not widen silently.
     const packageCounts = report.trees.slice(2).map((tree) => ({
       id: tree.tree.id,
       files: tree.scorecard.files.total,
@@ -337,7 +375,7 @@ describe("real registry", () => {
     }));
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 289, edges: 731, strict: 6 },
+      { id: "cli", files: 290, edges: 748, strict: 0 },
       { id: "create-flows", files: 136, edges: 406, strict: 258 },
       { id: "dashboard", files: 19, edges: 20, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
@@ -354,12 +392,12 @@ describe("real registry", () => {
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
     expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
     expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
-    expect(report.scorecard.files.total).toBe(985);
-    expect(report.scorecard.edges.total).toBe(2939);
+    expect(report.scorecard.files.total).toBe(986);
+    expect(report.scorecard.edges.total).toBe(2956);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(264);
+    expect(report.scorecard.strictViolations).toBe(258);
   }, 30_000);
 });

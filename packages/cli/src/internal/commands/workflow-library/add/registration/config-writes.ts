@@ -6,11 +6,11 @@ import {
   type RecommendedConfigPlan,
   readRecommendedConfigPlanFromPackageJsonFile,
 } from "../../../../project/recommended-config/recommended-config.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import { isDirectWorkflowFileReference } from "../../../../workflows/reference/reference.js";
 import {
   configPathForScope,
   readRawTrailStepConfigFile,
-  type WorkflowRegistryScope,
   writeRawTrailStepConfigFile,
 } from "../../../../workflows/registry/registry.js";
 

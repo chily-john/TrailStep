@@ -1,5 +1,5 @@
 import { CliUsageError, parseCommandFlags } from "../../../../command-contract/command-contract.js";
-import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import { parseScope } from "../listing/listing.js";
 
 import type { ProviderCommandArgs } from "./providers-command.types.js";

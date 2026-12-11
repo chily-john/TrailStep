@@ -16,13 +16,15 @@ import {
   resolveInstalledTrailStepVersions,
   scanWorkflowSourceForDeprecations,
 } from "../../../notices/deprecations/deprecations.js";
+import type {
+  WorkflowPackageRegistryMetadata,
+  WorkflowRegistryScope,
+} from "../../../workflow-vocabulary/workflow-vocabulary.js";
 import { workflowPackageInstallRootForMetadata } from "../../../workflows/packages/packages.js";
 import {
   configPathForScope,
   listRegisteredWorkflowEntries,
   readRawTrailStepConfigFile,
-  type WorkflowPackageRegistryMetadata,
-  type WorkflowRegistryScope,
 } from "../../../workflows/registry/registry.js";
 
 interface DoctorCommandArgs {

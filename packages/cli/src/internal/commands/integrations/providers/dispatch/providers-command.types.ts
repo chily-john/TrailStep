@@ -1,4 +1,4 @@
-import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 
 /** The `providers` command's argv contract. */
 export type ProviderCommandArgs =

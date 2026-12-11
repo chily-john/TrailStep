@@ -1,6 +1,6 @@
 import type { TrailStepProviderManifest } from "@trailstep/core";
 import type { LoadedProviderPackageDefinition } from "../../../../packages/providers/providers.js";
-import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 
 export type ProviderManifestWithStoredMetadata = TrailStepProviderManifest & {
   readonly environment?: {

@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 
 import { isRecord } from "@trailstep/core";
-
+import type { WorkflowPackageRegistryMetadata } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   discoverWorkflows,
   type InstalledPackageManifest,
@@ -16,10 +16,7 @@ import {
   isDirectWorkflowFileReference,
   parseBundleWorkflowId,
 } from "../../workflows/reference/reference.js";
-import {
-  listRegisteredWorkflowEntries,
-  type WorkflowPackageRegistryMetadata,
-} from "../../workflows/registry/registry.js";
+import { listRegisteredWorkflowEntries } from "../../workflows/registry/registry.js";
 import {
   parseManifestTarget,
   readBundleWorkflowManifest,

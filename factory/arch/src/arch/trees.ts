@@ -230,6 +230,102 @@ const CORE_UNRANKED_GROUPS = [
   },
 ] as const satisfies readonly UnrankedGroup[];
 
+/** The cli tree's one root prefix: a group is `internal/<suffix>`. */
+const CLI_INTERNAL = "packages/cli/src/internal";
+
+/**
+ * The cli tree's folder ranks, derived from the measured production group graph.
+ *
+ * Each layer is a set of groups with no upward edge between them. C5 had to put
+ * `packages` and `workflows` in one layer because a provider package imported the
+ * workflow registry's scope type, while a workflow package installed through the
+ * package installer. C6 removed that edge instead of ranking it: the registry's
+ * vocabulary (`WorkflowRegistryScope` and its four siblings) is a leaf type
+ * module, so it moved to the rank-0 `workflow-vocabulary` capability that both
+ * layers now import. `packages` then sits below `workflows`, and the one edge
+ * they keep (`workflows/packages → packages/installer`) points down.
+ *
+ * `command-contract` is rank 0 because 100+ cross-folder imports used to target
+ * `command.types.ts` before it became a folder with a door. `workflow-vocabulary`
+ * joins it at rank 0: both are shared shape that every higher layer may name,
+ * neither imports the other, and a docGroup appears in exactly one rank. `commands`
+ * is one layer so a command band may compose another (the `add` command uses the
+ * providers command's helpers); `registry` sits above them because it is the only
+ * folder that imports every command.
+ *
+ * `internal/` has exactly eight children — one per rank-0 capability plus
+ * `project`, `packages`, `workflows`, `agents`, `notices` and `commands` — which is
+ * its G5 owner-folder gate. The next capability under `internal/` needs a band,
+ * not a ninth sibling.
+ *
+ * The table is `[docGroups, groups]` per rank, each group `[root suffix,
+ * targetGroup]`. A layer's index IS its rank, a group's root is
+ * `packages/cli/src/internal/<suffix>`, and its name is the suffix's last
+ * segment — so the validator's name/root rule holds by construction.
+ */
+const CLI_LAYERS = [
+  [
+    ["contract"],
+    [
+      ["command-contract", "contract"],
+      ["workflow-vocabulary", "contract"],
+    ],
+  ],
+  [["project"], [["project", "project"]]],
+  [["packages"], [["packages", "packages"]]],
+  [["workflows"], [["workflows", "workflows"]]],
+  [["agents"], [["agents", "agents"]]],
+  [["notices"], [["notices", "notices"]]],
+  [
+    ["commands"],
+    [
+      ["commands/run-lifecycle", "commands"],
+      ["commands/run-control", "commands"],
+      ["commands/workflow-library", "commands"],
+      ["commands/project-maintenance", "commands"],
+      ["commands/integrations", "commands"],
+    ],
+  ],
+  [["registry"], [["commands/registry", "registry"]]],
+] as const;
+
+const CLI_RANKS = CLI_LAYERS.map(([docGroups, groups], rank) => ({
+  rank,
+  docGroups,
+  forbiddenPeers: [],
+  groups: groups.map(([suffix, targetGroup]) => ({
+    name: path.posix.basename(suffix),
+    root: `${CLI_INTERNAL}/${suffix}`,
+    targetGroup,
+  })),
+})) satisfies readonly RankLayer[];
+
+/**
+ * The cli tree's unranked leaves: helpers whose direction is one-way and tiny.
+ * An unranked group is not unconstrained — its `allowedImportRanks` is the whole
+ * of what it may import, and an edge outside that list is a G2 violation.
+ */
+const CLI_UNRANKED_GROUPS = [
+  {
+    name: "input",
+    root: "packages/cli/src/internal/commands/input",
+    targetGroup: "command-contract",
+    allowedImportRanks: [] as const,
+  },
+  {
+    name: "observe",
+    root: "packages/cli/src/internal/commands/observe",
+    targetGroup: "command-contract",
+    allowedImportRanks: [0] as const,
+  },
+  {
+    name: "test-support",
+    root: "packages/cli/src/test-support",
+    targetGroup: "command-contract",
+    allowedImportRanks: [] as const,
+  },
+] as const satisfies readonly UnrankedGroup[];
+
 /**
  * Owner folders whose public front door is `<folder>.types.ts` (V-6/N-2).
  * The front-door filename is derived from the folder name, never listed here.
@@ -298,6 +394,32 @@ export const FACTORY_ARCH_TREE = {
   conventions: CORE_CONVENTIONS,
 } as const satisfies ArchTree;
 
+/**
+ * The cli tree: the package-shape migration's last tree. It keeps the neutral
+ * conventions and gains the folder ranks C5 derived and C6 re-layered, so G2
+ * enforces direction inside the package instead of staying silent on a single
+ * unranked group.
+ */
+export const CLI_TREE = {
+  id: "cli",
+  layer: "products",
+  root: "packages/cli",
+  tsconfig: "packages/cli/tsconfig.json",
+  // C6 moved the two cross-cutting tests to `packages/cli/test` (T-2's only
+  // correct home for a test with no unit that spans groups), so the analyzed set
+  // has to keep them: `vitest` and this tree check them, not `tsc -p
+  // tsconfig.json` (whose `include` stays `src/**/*.ts`, exactly like core and
+  // mcp). This is the one `include` change in the slice and it WIDENS coverage —
+  // the invariant list forbids narrowing or dodging, never adding a file.
+  include: ["test/**/*.ts"],
+  gate: "report",
+  ranks: CLI_RANKS,
+  unrankedGroups: CLI_UNRANKED_GROUPS,
+  typeOnlyFamilies: [],
+  contractFamilyRoots: [],
+  conventions: CORE_CONVENTIONS,
+} as const satisfies ArchTree;
+
 /** One package tree: its package id, layer, gate and any tree-relative include. */
 interface ReportTreeSpec {
   readonly id: string;
@@ -312,16 +434,19 @@ interface ReportTreeSpec {
 /**
  * S3 rollout: every remaining workspace package is now a tree. The ids are the
  * data (the package name is also the tree id and its root's last segment); the
- * body is produced by `reportTree` so all eleven trees share exactly one
- * neutral shape: one unranked `src` group, no families, and the `report` gate
- * unless that tree has earned `block`.
+ * body is produced by `reportTree` so all ten trees share exactly one neutral
+ * shape: one unranked `src` group, no families, and the `report` gate unless
+ * that tree has earned `block`. `cli` left this list in C5: it has its own
+ * `CLI_TREE` entry with the folder ranks that slice derived.
  *
- * Only `mcp` has a `packages/mcp/test` folder today (T-2 cross-cutting tests),
- * so it alone carries an `include`; core's tree already includes its own.
+ * `cli` is not in this list: it has its own `CLI_TREE` entry (above) with the
+ * folder ranks C5/C6 derived. Of the generated trees only `mcp` has a
+ * `packages/mcp/test` folder today (T-2 cross-cutting tests), so it alone needs
+ * an `include` here; core's tree already includes its own, and `cli`'s include
+ * sits on its `CLI_TREE` entry.
  */
 const REPORT_PACKAGE_TREES = [
   { id: "authoring", layer: "surfaces", gate: "block" },
-  { id: "cli", layer: "products" },
   { id: "create-flows", layer: "products" },
   { id: "dashboard", layer: "products" },
   // S4 fixes the tools front door and promotes mcp to the blocking gate.
@@ -366,12 +491,15 @@ function reportTree(spec: ReportTreeSpec): ArchTree {
 /**
  * The registry's tree order: core first, then the checker's own tree, then the
  * S3 report-only package trees. Order is the scorecard/SARIF/skill order, so
- * it stays stable.
+ * it stays stable. `cli` takes the slot its generated entry had in S3 — after
+ * `authoring` — so C5 changes no tree's position.
  */
 export const TREES = [
   CORE_TREE,
   FACTORY_ARCH_TREE,
-  ...REPORT_PACKAGE_TREES.map(reportTree),
+  ...REPORT_PACKAGE_TREES.filter((spec) => spec.id === "authoring").map(reportTree),
+  CLI_TREE,
+  ...REPORT_PACKAGE_TREES.filter((spec) => spec.id !== "authoring").map(reportTree),
 ] as const;
 
 /** The historical blocking tree's id; named where a core-specific reading is intended. */

@@ -1,5 +1,5 @@
 import type { ConfiguredCustomProvider } from "../../../../agents/config/config.js";
-import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 
 /** Thinking effort an agent entry may request; `none` writes no `thinking` key. */
 export type AgentThinking = "none" | "low" | "medium" | "high" | "xhigh" | "max";

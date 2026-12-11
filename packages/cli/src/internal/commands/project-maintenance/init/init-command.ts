@@ -29,10 +29,10 @@ import {
   OFFICIAL_PROVIDER_PACKAGES,
 } from "../../../packages/providers/providers.js";
 import { promptSelect, promptText } from "../../../project/prompts/prompts.js";
+import type { WorkflowRegistryScope } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   configPathForScope,
   readRawTrailStepConfigFile,
-  type WorkflowRegistryScope,
   writeRawTrailStepConfigFile,
 } from "../../../workflows/registry/registry.js";
 

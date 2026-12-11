@@ -13,11 +13,11 @@ import {
   writeConfigScopeErrors,
 } from "../../../../project/config/config.js";
 import { resolveProjectRoot } from "../../../../project/root/root.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   configPathForScope,
   listRegisteredWorkflowEntries,
   readRawTrailStepConfigFile,
-  type WorkflowRegistryScope,
 } from "../../../../workflows/registry/registry.js";
 import {
   type ResolvedWorkflowReference,

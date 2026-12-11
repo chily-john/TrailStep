@@ -7,11 +7,11 @@ import {
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { toMutableRecord } from "../../../../project/config/config.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   configPathForScope,
   readRawTrailStepConfigFile,
   updateRawTrailStepConfigFile,
-  type WorkflowRegistryScope,
 } from "../../../../workflows/registry/registry.js";
 import type {
   AgentDeleteParams,

@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 import { isRecord } from "@trailstep/core";
 
 import type { CliCommandContext } from "../../command-contract/command-contract.js";
+import type { WorkflowRegistryScope } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   configPathForScope,
   readRawTrailStepConfigFile,
-  type WorkflowRegistryScope,
   writeRawTrailStepConfigFile,
 } from "../../workflows/registry/registry.js";
 import { distributeWorkflowSkill } from "../../workflows/skills/skills.js";

@@ -1,4 +1,4 @@
-import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import type { AddRegistryTarget } from "../source/source.js";
 
 export interface AddRegistration {

@@ -1,10 +1,12 @@
 import { isRecord } from "@trailstep/core";
 import { CliUsageError } from "../../command-contract/command-contract.js";
+import type {
+  WorkflowRegistryContext,
+  WorkflowRegistryScope,
+} from "../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   configPathForScope,
   readRawTrailStepConfigFile,
-  type WorkflowRegistryContext,
-  type WorkflowRegistryScope,
   writeRawTrailStepConfigFile,
 } from "../../workflows/registry/registry.js";
 

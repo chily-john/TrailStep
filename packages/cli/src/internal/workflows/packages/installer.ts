@@ -15,7 +15,7 @@ import type {
   WorkflowPackageInstallOwnership,
   WorkflowRegistryContext,
   WorkflowRegistryScope,
-} from "../registry/registry.js";
+} from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { workflowPackageInstallRootForScope } from "./install-root.js";
 import type { ParsedWorkflowPackageRef } from "./reference.js";
 

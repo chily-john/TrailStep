@@ -2,8 +2,8 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isRecord } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
-import { withTestCustomProviders } from "../../../test-support/provider-fixtures.js";
-import { loadTrailStepProjectConfig } from "./config.js";
+import { loadTrailStepProjectConfig } from "../src/internal/project/config/config.js";
+import { withTestCustomProviders } from "../src/test-support/provider-fixtures.js";
 
 async function writeConfig(cwd: string, value: unknown): Promise<void> {
   await mkdir(join(cwd, ".trailstep"), { recursive: true });

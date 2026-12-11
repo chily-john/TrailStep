@@ -7,7 +7,7 @@ import type { CliCommandContext } from "../../../../command-contract/command-con
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { OFFICIAL_PROVIDER_IDS } from "../../../../packages/providers/providers.js";
 import { isRecord, loadTrailStepProjectConfig } from "../../../../project/config/config.js";
-import type { WorkflowRegistryScope } from "../../../../workflows/registry/registry.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   listNamedAgentChoices,
   writeNamedAgent,

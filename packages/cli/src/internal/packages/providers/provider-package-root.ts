@@ -2,7 +2,7 @@ import { join, resolve } from "node:path";
 
 import type { TrailStepProviderRegistration, TrailStepProviderSource } from "@trailstep/core";
 import type { CliCommandContext } from "../../command-contract/command-contract.js";
-import type { WorkflowRegistryScope } from "../../workflows/registry/registry.js";
+import type { WorkflowRegistryScope } from "../../workflow-vocabulary/workflow-vocabulary.js";
 
 /** Sources that can resolve to an installed package with executable exports. */
 export type RegisteredPackageProviderSource = Extract<

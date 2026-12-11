@@ -497,7 +497,7 @@ const PINNED_TREES = [
     exclude: [],
     sourceExtensions: null,
     adapters: [{ id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" }],
-    gate: "report",
+    gate: "block",
     ranks: PINNED_CREATE_FLOWS_RANKS,
     unrankedGroups: [],
     dispatchers: [

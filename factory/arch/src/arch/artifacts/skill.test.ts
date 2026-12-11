@@ -121,7 +121,7 @@ describe("generated architecture skill", () => {
     };
 
     expect(renderSkill(withDispatcher)).toContain(
-      `- \`create-flows\` — \`packages/create-flows\`, layer: \`products\`, gate: report, dispatchers: \`${dispatcher}\`.`,
+      `- \`create-flows\` — \`packages/create-flows\`, layer: \`products\`, gate: block, dispatchers: \`${dispatcher}\`.`,
     );
   });
 

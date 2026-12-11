@@ -736,8 +736,8 @@ describe("changed-file tree mapping", () => {
 
   it("maps a touched former deferred package to its tree, with no exemption line", () => {
     // S3 retired the real deferrals; the same touched paths that used to clear
-    // through `exempt:` now resolve to their trees and are analyzed. cli's
-    // C7 promotion moves its mapped gate to block; create-flows stays report.
+    // through `exempt:` now resolve to their trees and are analyzed. C7 moved
+    // cli's mapped gate to block; PF12 moves create-flows' too.
     const mapping = mapTouchedToTrees(manifest, [
       "packages/create-flows/src/index.ts",
       "packages/cli/src/index.ts",
@@ -747,7 +747,7 @@ describe("changed-file tree mapping", () => {
     expect(mapping.exempt).toEqual([]);
     expect(mapping.outOfScope).toEqual([]);
     expect(mapping.trees.map((entry) => entry.tree.id)).toEqual(["cli", "create-flows"]);
-    expect(mapping.trees.map((entry) => entry.tree.gate)).toEqual(["block", "report"]);
+    expect(mapping.trees.map((entry) => entry.tree.gate)).toEqual(["block", "block"]);
   });
 
   it("clears a touched file under a pinned deferred package and reports it", () => {

@@ -267,7 +267,9 @@ describe("real registry", () => {
       // `--check` and `--changed` under block while staying exit 0 under report
       // in a scratch mirror. The gate, not the rule table, decides.
       "block",
-      "report",
+      // PF12 promotes create-flows: the ten `?raw` prompt fragments are
+      // recorded markdown-raw assets, so the tree reports 0 resolution errors.
+      "block",
       "block",
       // S4 promotes mcp after its front-door fix.
       "block",
@@ -383,8 +385,10 @@ describe("real registry", () => {
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
-    // S3 anchor: every remaining package is a report tree. The counts are the
-    // measured tree sizes; strict findings are visible debt, never a failure.
+    // S3 anchor: the generated package trees started as report trees; PF12
+    // promotes the last of them, so every tree is blocking now. The counts are
+    // the measured tree sizes; strict findings are visible debt, never a
+    // failure.
     // Re-anchor deliberately when a later slice changes a package tree. The
     // first per-tree migration (provider-pi) already ran: its sessions/ front
     // door took the tree to strict 0 and promoted it to block, so the next

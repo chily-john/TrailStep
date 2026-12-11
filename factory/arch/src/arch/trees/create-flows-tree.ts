@@ -4,8 +4,8 @@
  * A5 gave the package front doors; A6 is the data-only slice that declares the
  * one dispatcher and the five-layer ladder. PF9-S1 declares the Markdown
  * `?raw` adapter, so the ten prompt fragments resolve as recorded assets
- * instead of resolution errors; the tree stays `report` until a separate
- * promotion slice reviews the gate.
+ * instead of resolution errors; PF12 promotes the tree once that adapter leaves
+ * zero resolution errors, so the recorded imports no longer hold the gate back.
  */
 
 import path from "node:path";
@@ -63,15 +63,16 @@ const CREATE_FLOWS_RANKS = CREATE_FLOWS_LAYERS.map(([docGroups, groups], rank) =
 
 /**
  * The create-flows tree: A5's front doors plus A6's declared dispatcher and
- * eight rank groups. PF9-S1 declares the Markdown `?raw` adapter; the tree
- * stays `report` until its own promotion slice.
+ * eight rank groups. PF9-S1 declares the Markdown `?raw` adapter, so the ten
+ * prompt fragments are recorded assets rather than resolution errors; PF12
+ * promotes the tree to the blocking gate on that zero-resolution-error report.
  */
 export const CREATE_FLOWS_TREE = {
   id: "create-flows",
   layer: "products",
   root: "packages/create-flows",
   tsconfig: "packages/create-flows/tsconfig.json",
-  gate: "report",
+  gate: "block",
   ranks: CREATE_FLOWS_RANKS,
   // The ten prompt fragments are imported with Vite's `?raw` query. They are
   // leaf data, not source files: the adapter records them and never parses or

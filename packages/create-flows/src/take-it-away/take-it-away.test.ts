@@ -516,7 +516,6 @@ describe("take-it-away", () => {
       "deterministic-context-preflight",
       "write-red-tests",
       "implement-green",
-      "implement-story",
       "review-story-implementation",
     ];
     const requestedOutputFiles: string[] = [];

@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 
 import { createFeatureDocPrompt } from "../../feature-implementation/steps/bootstrap/create-feature-doc/prompt.js";
-import { implementStoryPrompt } from "../../feature-implementation/steps/bootstrap/implement-story/prompt.js";
 import { reviewStoryImplementationPrompt } from "../../feature-implementation/steps/review/review-story-implementation/prompt.js";
 import { exploreStoryPrompt } from "../../feature-implementation/steps/story/explore-story/prompt.js";
 import { implementGreenPrompt } from "../../feature-implementation/steps/story/implement-green/prompt.js";
@@ -115,11 +114,6 @@ const PROMPT_CASES: Record<FeatureImplementationArchitectureStepId, PromptCase> 
     kind: "prompt",
     build: (architectureContext) =>
       writeRedTestsPrompt({ input: { currentStory: story, attempt: 1, architectureContext } }),
-  },
-  "implement-story": {
-    kind: "prompt",
-    build: (architectureContext) =>
-      implementStoryPrompt({ input: { currentStory: story, attempt: 1, architectureContext } }),
   },
   "review-story-implementation": {
     kind: "prompt",
@@ -266,7 +260,6 @@ const MECHANICAL_RULES_STEPS: ReadonlySet<FeatureImplementationArchitectureStepI
   "create-or-improve-implementation-strategy",
   "review-implementation-strategy",
   "write-red-tests",
-  "implement-story",
   "implement-green",
 ]);
 

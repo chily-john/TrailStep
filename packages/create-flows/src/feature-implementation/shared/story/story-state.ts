@@ -44,7 +44,6 @@ export type StoryPhase =
   | "implement-green"
   | "story-doctor"
   | "validate-story"
-  | "implement-story"
   | "review-story-implementation"
   | "commit-reviewed-story";
 

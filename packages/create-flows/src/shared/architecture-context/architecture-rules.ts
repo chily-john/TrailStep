@@ -20,7 +20,6 @@ const DECLARING_STEPS: ReadonlySet<FeatureImplementationArchitectureStepId> = ne
   "create-or-improve-implementation-strategy",
   "review-implementation-strategy",
   "write-red-tests",
-  "implement-story",
   "implement-green",
 ]);
 

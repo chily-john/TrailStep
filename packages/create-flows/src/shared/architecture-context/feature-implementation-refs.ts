@@ -43,12 +43,6 @@ export const FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS_BY_STEP = {
   // Red tests turn determinism/durability expectations into assertions; the
   // ruling decides what is allowed to be non-deterministic.
   "write-red-tests": ["charter#determinism-and-durability-expectations"],
-  // The legacy combined implementer both crosses boundaries and preserves
-  // determinism, so it declares both.
-  "implement-story": [
-    "charter#named-replaceable-boundaries",
-    "charter#determinism-and-durability-expectations",
-  ],
   // The pass/fail decision turns on whether the story broke a guarantee.
   "review-story-implementation": ["charter#critical-product-guarantees"],
   // No refs: the green change is derived from the red test, the story and the

@@ -552,11 +552,15 @@ describe("real registry", () => {
     // its behaviour test (files 170 -> 172, edges 430 -> 444: seven production
     // import statements and seven test ones), reroutes the review step's retry
     // through the checkpoint door, and declares the second dispatcher. G1 1 ->
-    // 0 leaves strict 3 -> 2 (the two dead-step V-6s).
+    // 0 leaves strict 3 -> 2 (the two dead-step V-6s). PF6 removes the dead
+    // steps: commit 1 deletes `implement-story` (files 172 -> 170, production
+    // 130 -> 128; edges 444 -> 436 for its two source modules) and moves its
+    // contract test to `shared/story/`, so the test count stays 42. V-6 2 -> 1
+    // leaves create-flows strict 2 -> 1.
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
       { id: "cli", files: 290, edges: 748, strict: 0 },
-      { id: "create-flows", files: 172, edges: 444, strict: 2 },
+      { id: "create-flows", files: 170, edges: 436, strict: 1 },
       { id: "dashboard", files: 19, edges: 20, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
@@ -587,7 +591,7 @@ describe("real registry", () => {
       { id: "cli", files: { total: 290, production: 209, tests: 81 }, resolutionErrors: 0 },
       {
         id: "create-flows",
-        files: { total: 172, production: 130, tests: 42 },
+        files: { total: 170, production: 128, tests: 42 },
         resolutionErrors: 10,
       },
       { id: "dashboard", files: { total: 19, production: 11, tests: 8 }, resolutionErrors: 1 },
@@ -618,15 +622,18 @@ describe("real registry", () => {
     // validation-door edge (3009 -> 3010) and the repo-shape guard test with
     // its two edges (1029 -> 1030 files, 3010 -> 3012 edges).
     // PF5 adds the route-failed-review step and its test to `create-flows`
-    // (1030 -> 1032 files, 3012 -> 3026 edges); no other tree moves.
-    expect(report.scorecard.files.total).toBe(1032);
-    expect(report.scorecard.edges.total).toBe(3026);
+    // (1030 -> 1032 files, 3012 -> 3026 edges); no other tree moves. PF6
+    // commit 1 deletes `implement-story` (1032 -> 1030 files, 3026 -> 3018
+    // edges); the moved contract test keeps the test count.
+    expect(report.scorecard.files.total).toBe(1030);
+    expect(report.scorecard.edges.total).toBe(3018);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second
-    // declared dispatcher, with the two dead-step V-6s untouched.
+    // declared dispatcher, with the two dead-step V-6s untouched. PF6 commit 1
+    // deletes `implement-story`, so V-6 2 -> 1.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(2);
+    expect(report.scorecard.strictViolations).toBe(1);
   }, 30_000);
 });

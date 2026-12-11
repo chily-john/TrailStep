@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import { createFeatureDocPrompt } from "../../feature-implementation/steps/bootstrap/create-feature-doc/prompt.js";
 import { reviewStoryImplementationPrompt } from "../../feature-implementation/steps/review/review-story-implementation/prompt.js";
-import { exploreStoryPrompt } from "../../feature-implementation/steps/story/explore-story/prompt.js";
 import { implementGreenPrompt } from "../../feature-implementation/steps/story/implement-green/prompt.js";
 import { storyDoctorPrompt } from "../../feature-implementation/steps/story/story-doctor/prompt.js";
 import { writeRedTestsPrompt } from "../../feature-implementation/steps/story/write-red-tests/prompt.js";
@@ -104,11 +103,6 @@ const PROMPT_CASES: Record<FeatureImplementationArchitectureStepId, PromptCase> 
       sliceImplementationStoriesPrompt({
         input: { featureDoc, implementationStrategy, architectureContext },
       }),
-  },
-  "explore-story": {
-    kind: "prompt",
-    build: (architectureContext) =>
-      exploreStoryPrompt({ input: { currentStory: story, architectureContext } }),
   },
   "write-red-tests": {
     kind: "prompt",

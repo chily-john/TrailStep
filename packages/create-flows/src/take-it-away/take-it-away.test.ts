@@ -129,21 +129,6 @@ async function handleNonGreenStoryPhase(request: {
     return { exitCode: 0 };
   }
 
-  if (request.outputFile.includes("explore-story")) {
-    await writeFile(
-      request.outputFile,
-      JSON.stringify({
-        blocked: false,
-        summary: "Explored the active story.",
-        relevantFiles: ["widget.txt"],
-        testSeams: ["widget behavior"],
-        recommendedValidationCommands: ["pnpm --filter @trailstep/create-flows test"],
-      }),
-      "utf8",
-    );
-    return { exitCode: 0 };
-  }
-
   if (request.outputFile.includes("write-red-tests")) {
     await writeFile(
       request.outputFile,
@@ -1332,7 +1317,6 @@ describe("take-it-away", () => {
     const storyOneReviewToken = "STORY_001_REVIEW_TOKEN";
     const storyOneContextToken = "STORY_001_CONTEXT_TOKEN";
     const storyTwoContextToken = "STORY_002_CONTEXT_TOKEN";
-    const storyTwoExplorationToken = "STORY_002_EXPLORATION_TOKEN";
     const storyTwoRedToken = "STORY_002_RED_TOKEN";
     const staleStoryOneTokens = [
       storyOneExplorationToken,
@@ -1482,22 +1466,6 @@ describe("take-it-away", () => {
           ? "Story 002"
           : "Story 001";
 
-        if (request.outputFile.includes("explore-story")) {
-          await writeFile(
-            request.outputFile,
-            JSON.stringify({
-              blocked: false,
-              summary:
-                storyLabel === "Story 001" ? storyOneExplorationToken : storyTwoExplorationToken,
-              relevantFiles: ["widget.txt"],
-              testSeams: [`${storyLabel} behavior`],
-              recommendedValidationCommands: ["pnpm --filter @trailstep/create-flows test"],
-            }),
-            "utf8",
-          );
-          return { exitCode: 0 };
-        }
-
         if (request.outputFile.includes("write-red-tests")) {
           await writeFile(
             request.outputFile,
@@ -1611,7 +1579,6 @@ describe("take-it-away", () => {
     expect(state.activeStory?.content).toContain("Story 002: Add exporter observability");
     expect(state.activeStoryContext).toEqual({
       "deterministic-context-preflight": storyTwoContextToken,
-      "explore-story": storyTwoContextToken,
       "implement-green": storyTwoContextToken,
       "review-story-implementation": "",
       "validate-story": storyTwoContextToken,
@@ -2576,21 +2543,6 @@ describe("take-it-away", () => {
           return { exitCode: 0 };
         }
 
-        if (request.outputFile.includes("explore-story")) {
-          await writeFile(
-            request.outputFile,
-            JSON.stringify({
-              blocked: false,
-              summary: "Explored the active story.",
-              relevantFiles: ["widget.txt"],
-              testSeams: ["widget behavior"],
-              recommendedValidationCommands: ["pnpm --filter @trailstep/create-flows test"],
-            }),
-            "utf8",
-          );
-          return { exitCode: 0 };
-        }
-
         if (request.outputFile.includes("write-red-tests")) {
           await writeFile(
             request.outputFile,
@@ -3292,21 +3244,6 @@ describe("take-it-away", () => {
           return { exitCode: 0 };
         }
 
-        if (request.outputFile.includes("explore-story")) {
-          await writeFile(
-            request.outputFile,
-            JSON.stringify({
-              blocked: false,
-              summary: "Explored the active story.",
-              relevantFiles: ["widget.txt"],
-              testSeams: ["widget behavior"],
-              recommendedValidationCommands: ["pnpm --filter @trailstep/create-flows test"],
-            }),
-            "utf8",
-          );
-          return { exitCode: 0 };
-        }
-
         if (request.outputFile.includes("write-red-tests")) {
           await writeFile(
             request.outputFile,
@@ -3491,7 +3428,6 @@ describe("take-it-away", () => {
           event.type === "step.started" &&
           typeof event.stepId === "string" &&
           [
-            "explore-story",
             "write-red-tests",
             "implement-green",
             "validate-story",
@@ -4088,7 +4024,6 @@ describe("take-it-away", () => {
       "PRIOR_STORY_VALIDATION_TOKEN",
       "PRIOR_STORY_REVIEW_TOKEN",
     ] as const;
-    const storyTwoExplorationToken = "STORY_002_EXPLORATION_TOKEN";
     const storyTwoRedToken = "STORY_002_RED_TOKEN";
     const storyTwoImplementationToken = "STORY_002_IMPLEMENTATION_TOKEN";
     const storyTwoValidationToken = "STORY_002_VALIDATION_TOKEN";
@@ -4201,21 +4136,6 @@ describe("take-it-away", () => {
         const storyLabel = prompt.includes("Story 002: Add exporter observability")
           ? "Story 002"
           : "Story 001";
-
-        if (request.outputFile.includes("explore-story")) {
-          await writeFile(
-            request.outputFile,
-            JSON.stringify({
-              blocked: false,
-              summary: storyLabel === "Story 001" ? priorStoryTokens[0] : storyTwoExplorationToken,
-              relevantFiles: [storyLabel === "Story 001" ? "widget.txt" : "observability.txt"],
-              testSeams: [`${storyLabel} behavior`],
-              recommendedValidationCommands: ["pnpm --filter @trailstep/create-flows test"],
-            }),
-            "utf8",
-          );
-          return { exitCode: 0 };
-        }
 
         if (request.outputFile.includes("write-red-tests")) {
           const redToken = storyLabel === "Story 001" ? priorStoryTokens[1] : storyTwoRedToken;

@@ -8,9 +8,7 @@ The remaining feature-implementation steps now declare and render architecture r
 `write-red-tests` and `review-story-implementation` each declare their own refs in
 `FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS_BY_STEP` and render only those, so the feature
 writer, planning reviewer, slicer, red-test writer and story reviewer argue from the
-project's own rulings instead of generic conventions. `explore-story` and `implement-story`
-declare their refs and carry the same verified forwarders, but no current continuation routes
-into them; their wiring is prepared for a future caller rather than exercised today.
+project's own rulings instead of generic conventions.
 `review-implementation-strategy` renders the same two rulings the planner cited and names
 them in its review criteria, so the reviewer can check the plan against the guarantees and
 boundaries it claims to respect.

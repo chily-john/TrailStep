@@ -37,9 +37,6 @@ export const FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS_BY_STEP = {
     "charter#named-replaceable-boundaries",
     "charter#credible-near-term-axes-of-variation",
   ],
-  // Exploration names the files and seams a story touches, so it must know
-  // which boundary owns each of them.
-  "explore-story": ["charter#named-replaceable-boundaries"],
   // Red tests turn determinism/durability expectations into assertions; the
   // ruling decides what is allowed to be non-deterministic.
   "write-red-tests": ["charter#determinism-and-durability-expectations"],

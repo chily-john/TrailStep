@@ -21,7 +21,6 @@ export {
   STORY_STATE_KEYS,
 } from "./story-state.js";
 export {
-  storyViewForExplorer,
   storyViewForImplementer,
   storyViewForReviewer,
   storyViewForTestWriter,

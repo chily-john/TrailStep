@@ -32,21 +32,6 @@ async function handleNonGreenStoryPhase(request: {
     return { exitCode: 0 };
   }
 
-  if (request.outputFile.includes("explore-story")) {
-    await writeFile(
-      request.outputFile,
-      JSON.stringify({
-        blocked: false,
-        summary: "Explored the active story.",
-        relevantFiles: ["widget.txt"],
-        testSeams: ["widget behavior"],
-        recommendedValidationCommands: ["pnpm --filter @trailstep/create-flows test"],
-      }),
-      "utf8",
-    );
-    return { exitCode: 0 };
-  }
-
   if (request.outputFile.includes("write-red-tests")) {
     await writeFile(
       request.outputFile,

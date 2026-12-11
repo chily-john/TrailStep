@@ -39,7 +39,6 @@ export type StoryPhase =
   | "story-router"
   | "story-isolation-preflight"
   | "deterministic-context-preflight"
-  | "explore-story"
   | "write-red-tests"
   | "implement-green"
   | "story-doctor"
@@ -47,11 +46,7 @@ export type StoryPhase =
   | "review-story-implementation"
   | "commit-reviewed-story";
 
-export type BlockedStoryPhase =
-  | "explore-story"
-  | "write-red-tests"
-  | "implement-green"
-  | "validate-story";
+export type BlockedStoryPhase = "write-red-tests" | "implement-green" | "validate-story";
 
 export type BlockedStoryRouteSourceReason =
   | "failed-exploration"
@@ -102,7 +97,6 @@ export interface ActiveStoryStartCommit {
 
 export type StoryRoutedContextPhase =
   | "deterministic-context-preflight"
-  | "explore-story"
   | "write-red-tests"
   | "implement-green"
   | "validate-story"

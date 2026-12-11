@@ -14,15 +14,6 @@ type StorySectionTitle = (typeof STORY_SECTION_TITLES)[number];
 
 const KNOWN_SECTION_TITLES = new Set<string>(STORY_SECTION_TITLES.map(normalizeHeading));
 
-export function storyViewForExplorer(storyContent: string): string {
-  return storyView(storyContent, [
-    "Dependencies",
-    "Goal",
-    "User-Visible / Integration-Visible Slice",
-    "Acceptance Criteria",
-  ]);
-}
-
 export function storyViewForTestWriter(storyContent: string): string {
   return storyView(storyContent, [
     "Dependencies",

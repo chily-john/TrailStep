@@ -117,7 +117,6 @@ function buildStoryPhaseContexts(
 ): StoryPhaseContexts {
   const phases: readonly StoryRoutedContextPhase[] = [
     "deterministic-context-preflight",
-    "explore-story",
     "write-red-tests",
     "implement-green",
     "validate-story",

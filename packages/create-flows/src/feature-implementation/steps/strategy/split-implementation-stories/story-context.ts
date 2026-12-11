@@ -2,7 +2,6 @@ export type StoryContextAudience = "implementer" | "reviewer" | "all";
 
 export type StoryContextPhase =
   | "deterministic-context-preflight"
-  | "explore-story"
   | "write-red-tests"
   | "implement-green"
   | "validate-story"
@@ -150,7 +149,6 @@ function splitMetadataList(value: string): readonly string[] {
 function isStoryContextPhase(value: string): value is StoryContextPhase {
   return [
     "deterministic-context-preflight",
-    "explore-story",
     "write-red-tests",
     "implement-green",
     "validate-story",
@@ -183,10 +181,7 @@ function blockMatchesStory(block: ParsedStoryContextBlock, storyContent: string)
 }
 
 function blockMatchesPhase(block: ParsedStoryContextBlock, phase: StoryContextPhase): boolean {
-  if (!block.phases || block.phases === "all" || block.phases.includes(phase)) {
-    return true;
-  }
-  return phase === "deterministic-context-preflight" && block.phases.includes("explore-story");
+  return !block.phases || block.phases === "all" || block.phases.includes(phase);
 }
 
 function extractStoryLabels(storyContent: string): readonly string[] {

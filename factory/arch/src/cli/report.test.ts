@@ -556,11 +556,15 @@ describe("real registry", () => {
     // steps: commit 1 deletes `implement-story` (files 172 -> 170, production
     // 130 -> 128; edges 444 -> 436 for its two source modules) and moves its
     // contract test to `shared/story/`, so the test count stays 42. V-6 2 -> 1
-    // leaves create-flows strict 2 -> 1.
+    // leaves create-flows strict 2 -> 1. Commit 2 deletes `explore-story`
+    // (files 170 -> 167, production 128 -> 126, tests 42 -> 41; edges 436 ->
+    // 424 for its prompt, step and prompt test), and V-6 1 -> 0 leaves
+    // create-flows strict 1 -> 0. The V-6 residue is now empty by deletion, not
+    // by a padding door: no front door was added for either removed factory.
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
       { id: "cli", files: 290, edges: 748, strict: 0 },
-      { id: "create-flows", files: 170, edges: 436, strict: 1 },
+      { id: "create-flows", files: 167, edges: 424, strict: 0 },
       { id: "dashboard", files: 19, edges: 20, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
@@ -591,7 +595,7 @@ describe("real registry", () => {
       { id: "cli", files: { total: 290, production: 209, tests: 81 }, resolutionErrors: 0 },
       {
         id: "create-flows",
-        files: { total: 170, production: 128, tests: 42 },
+        files: { total: 167, production: 126, tests: 41 },
         resolutionErrors: 10,
       },
       { id: "dashboard", files: { total: 19, production: 11, tests: 8 }, resolutionErrors: 1 },
@@ -624,16 +628,19 @@ describe("real registry", () => {
     // PF5 adds the route-failed-review step and its test to `create-flows`
     // (1030 -> 1032 files, 3012 -> 3026 edges); no other tree moves. PF6
     // commit 1 deletes `implement-story` (1032 -> 1030 files, 3026 -> 3018
-    // edges); the moved contract test keeps the test count.
-    expect(report.scorecard.files.total).toBe(1030);
-    expect(report.scorecard.edges.total).toBe(3018);
+    // edges); the moved contract test keeps the test count. Commit 2 deletes
+    // `explore-story` (1030 -> 1027 files, 3018 -> 3006 edges) and its prompt
+    // test (300 -> 299 tests).
+    expect(report.scorecard.files.total).toBe(1027);
+    expect(report.scorecard.edges.total).toBe(3006);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second
     // declared dispatcher, with the two dead-step V-6s untouched. PF6 commit 1
-    // deletes `implement-story`, so V-6 2 -> 1.
+    // deletes `implement-story`, so V-6 2 -> 1; commit 2 deletes `explore-story`
+    // and leaves V-6 empty by deletion, so aggregate strict 1 -> 0.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(1);
+    expect(report.scorecard.strictViolations).toBe(0);
   }, 30_000);
 });

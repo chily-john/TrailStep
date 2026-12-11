@@ -157,6 +157,32 @@ jobs:
           fi
           exit "$status"
 
+      - name: Architecture ratchet (merge base)
+        # PF3: the ratchet measures the merge base and HEAD and fails when a
+        # tree's strict count rises, a block gate is demoted to report, a new
+        # blocking tree carries debt, or a tree disappears. A re-anchored policy
+        # pin cannot hide any of those. The human output is the verdict, so this
+        # step redirects nothing and never continues on error.
+        run: |
+          if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
+            if [ -z "${GITHUB_BASE_REF:-}" ]; then
+              echo "::error::GITHUB_BASE_REF is required on pull_request; refusing a ratchet without a base"
+              exit 1
+            fi
+            # The same base the changed gate uses: the PR's target branch.
+            base="origin/${GITHUB_BASE_REF}"
+          else
+            base="${{ github.event.before }}"
+            # A branch's first push has no `before` commit (or an all-zero
+            # sha), so there is nothing to ratchet against. That is a skip, not
+            # a failure.
+            if [ -z "$base" ] || printf '%s' "$base" | grep -Eq '^0+$'; then
+              echo "arch:check --ratchet: no push base commit (event: ${GITHUB_EVENT_NAME:-unknown}); skipping the ratchet"
+              exit 0
+            fi
+          fi
+          pnpm --silent arch:check --ratchet --base "$base"
+
       - name: Architecture scorecard (telemetry)
         # Writes .trailstep/arch/architecture-scorecard.json for the artifact
         # below. Telemetry only: the blocking verdict is the step above.

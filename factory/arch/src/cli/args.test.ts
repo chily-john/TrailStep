@@ -101,6 +101,39 @@ describe("architecture CLI argument parsing", () => {
     );
   });
 
+  it("parses the ratchet mode with an explicit base", () => {
+    expect(parseCliArgs(["--ratchet", "--base", "origin/main"])).toMatchObject({
+      mode: "ratchet",
+      base: "origin/main",
+      format: "human",
+    });
+    expect(parseCliArgs(["--ratchet", "--base=85247aa"])).toMatchObject({
+      mode: "ratchet",
+      base: "85247aa",
+    });
+    expect(parseCliArgs(["--base", "HEAD", "--ratchet", "--json"])).toMatchObject({
+      mode: "ratchet",
+      base: "HEAD",
+      format: "json",
+    });
+  });
+
+  it("rejects ratchet misuse: no base, another mode, or a SARIF format", () => {
+    expect(parseError(["--ratchet"])).toContain("requires --base");
+    expect(parseError(["--ratchet", "--base", "HEAD", "--report"])).toContain("mutually exclusive");
+    expect(parseError(["--report", "--ratchet", "--base", "HEAD"])).toContain("mutually exclusive");
+    expect(parseError(["--ratchet", "--base", "HEAD", "--explain", "G8"])).toContain(
+      "cannot be combined",
+    );
+    expect(parseError(["--ratchet", "--base", "HEAD", "--emit-skill", "x.md"])).toContain(
+      "cannot be combined",
+    );
+    expect(parseError(["--ratchet", "--base", "HEAD", "--sarif"])).toContain(
+      "not valid with --ratchet",
+    );
+    expect(parseError(["--ratchet=HEAD"])).toContain("takes no value");
+  });
+
   it("rejects missing values, stray arguments, and --out outside report mode", () => {
     expect(parseError(["--explain"])).toContain("requires a value");
     expect(parseError(["--out"])).toContain("requires a value");
@@ -109,10 +142,10 @@ describe("architecture CLI argument parsing", () => {
       "only valid in report or check mode",
     );
     expect(parseError(["--report", "--base", "origin/main"])).toContain(
-      "only valid in changed mode",
+      "only valid in changed or ratchet mode",
     );
     expect(parseError(["--explain", "G8", "--base", "origin/main"])).toContain(
-      "only valid in changed mode",
+      "only valid in changed or ratchet mode",
     );
     expect(parseError(["--wat"])).toContain('unknown flag "--wat"');
     expect(parseError(["G8"])).toContain('unexpected argument "G8"');
@@ -135,5 +168,16 @@ describe("architecture CLI argument parsing", () => {
     expect(help).toContain("Full-tree blocking gate");
     expect(help).toContain("--emit-prompt <path>");
     expect(help).toContain("create-flows/src/shared/architecture-context/architecture-rules.md");
+  });
+
+  it("documents the ratchet rule and its base requirement", () => {
+    const help = helpText();
+    expect(help).toContain("--ratchet --base <ref-or-commit>");
+    expect(help).toContain("Changed and ratchet modes");
+    expect(help).toContain("no architecture delta (base is HEAD)");
+    expect(help).toContain("strict rise");
+    expect(help).toContain("gate demotion");
+    expect(help).toContain("removed tree");
+    expect(help).toContain("Ratchet rule");
   });
 });

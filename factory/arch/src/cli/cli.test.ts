@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -406,6 +414,38 @@ function explicitBaseGit(touched: readonly string[]): GitRunner {
   });
 }
 
+const RATCHET_BASE_SHA = "abcdef1234567890abcdef1234567890abcdef12";
+const RATCHET_HEAD_SHA = "1234567890abcdef1234567890abcdef12345678";
+
+/**
+ * The two-sha git contract the ratchet needs. `worktrees` collects the paths
+ * `git worktree add` created so a test can prove the cleanup removed them.
+ */
+function ratchetGit(worktrees: string[]): GitRunner {
+  return fakeGit((command) => {
+    if (command.startsWith("rev-parse --verify --quiet ")) {
+      return gitResult(`${RATCHET_BASE_SHA}\n`);
+    }
+    if (command === `merge-base HEAD ${RATCHET_BASE_SHA}`) {
+      return gitResult(`${RATCHET_BASE_SHA}\n`);
+    }
+    if (command === "rev-parse HEAD") {
+      return gitResult(`${RATCHET_HEAD_SHA}\n`);
+    }
+    if (command.startsWith("worktree add --detach --quiet ")) {
+      const target = command.split(" ")[4] ?? "";
+      mkdirSync(target, { recursive: true });
+      writeFileSync(`${target}/base.ts`, "export const base = 1;\n");
+      worktrees.push(target);
+      return gitResult("");
+    }
+    if (command.startsWith("worktree remove --force ")) {
+      return gitResult("");
+    }
+    return gitResult(`unexpected: ${command}`, false);
+  });
+}
+
 describe("architecture CLI", () => {
   it("prints help and exits 0", () => {
     const test = harness(BASE_TREE);
@@ -771,6 +811,62 @@ describe("architecture CLI", () => {
     expect(test.stderr()).toContain("cannot be combined");
     expect(runCli(["--check", "--emit-skill", "x.md"], test.deps({}))).toBe(2);
     expect(test.stderr()).toContain("cannot be combined");
+  });
+
+  it("ratchet requires --base and refuses another mode or a SARIF format", () => {
+    const test = harness(BASE_TREE);
+    expect(runCli(["--ratchet"], test.deps({}))).toBe(2);
+    expect(test.stderr()).toContain("--ratchet requires --base");
+    expect(runCli(["--ratchet", "--base", "HEAD", "--check"], test.deps({}))).toBe(2);
+    expect(test.stderr()).toContain("mutually exclusive");
+    expect(runCli(["--ratchet", "--base", "HEAD", "--sarif"], test.deps({}))).toBe(2);
+    expect(test.stderr()).toContain("not valid with --ratchet");
+  });
+
+  it("ratchet --base HEAD prints the no-delta line and exits 0", () => {
+    const test = harness(BASE_TREE);
+    const git = fakeGit((command) => {
+      if (command.startsWith("rev-parse --verify --quiet ")) {
+        return gitResult(`${RATCHET_HEAD_SHA}\n`);
+      }
+      if (command === `merge-base HEAD ${RATCHET_HEAD_SHA}`) {
+        return gitResult(`${RATCHET_HEAD_SHA}\n`);
+      }
+      if (command === "rev-parse HEAD") {
+        return gitResult(`${RATCHET_HEAD_SHA}\n`);
+      }
+      return gitResult(`unexpected: ${command}`, false);
+    });
+
+    expect(runCli(["--ratchet", "--base", "HEAD"], test.deps({ git }))).toBe(0);
+    expect(test.stdout()).toBe("no architecture delta (base is HEAD)\n");
+    expect(test.stderr()).toBe("");
+  });
+
+  it("ratchet compares the base report with HEAD and fails on a strict rise", () => {
+    const base = harness(BASE_TREE);
+    const head = harness(REACH_IN_TREE);
+    const worktrees: string[] = [];
+    const deps: CliDeps = {
+      ...head.deps({ git: ratchetGit(worktrees) }),
+      report: (paths: ArchReportPaths): ArchReport =>
+        paths.repoRoot === head.repoRoot ? head.report : base.report,
+    };
+
+    expect(runCli(["--ratchet", "--base", "origin/main"], deps)).toBe(1);
+    expect(head.stdout()).toContain(
+      "arch:check --ratchet  base: merge-base HEAD origin/main (abcdef123456)",
+    );
+    expect(head.stdout()).toContain("fixture: strict 0 -> 1, gate block -> block");
+    expect(head.stdout()).toContain("[strict-rise] fixture: strict violations rose 0 -> 1");
+    expect(worktrees).toHaveLength(1);
+    expect(existsSync(path.dirname(worktrees[0] ?? ""))).toBe(false);
+
+    expect(runCli(["--ratchet", "--base", "origin/main", "--json"], deps)).toBe(1);
+    expect(head.stdout()).toContain('"base": "merge-base HEAD origin/main (abcdef123456)"');
+    expect(head.stdout()).toContain('"code": "strict-rise"');
+    expect(worktrees).toHaveLength(2);
+    expect(existsSync(path.dirname(worktrees[1] ?? ""))).toBe(false);
   });
 
   it("report mode prints the scorecard and always exits 0, even when red", () => {

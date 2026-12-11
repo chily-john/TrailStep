@@ -29,7 +29,6 @@ import {
   PACKAGE_RULE_FIXTURES,
   packageFixtureFiles,
   RULE_FIXTURES,
-  renderDiagnostic,
   renderFinding,
   resolutionErrorDiagnostics,
   runRuleOnFixture,
@@ -50,6 +49,7 @@ import {
   sourceOutOfScopeGlobs,
 } from "./changed.js";
 import { type ExplainExample, isKnownRule, knownRuleIds, renderExplain } from "./explain.js";
+import { executeRatchet } from "./ratchet.js";
 import {
   type ArchReport,
   type ArchReportPaths,
@@ -60,7 +60,7 @@ import {
   writeScorecard,
 } from "./report.js";
 import { renderSarifGroups } from "./sarif.js";
-import { type CheckVerdict, changedVerdict, checkVerdict } from "./verdicts.js";
+import { changedVerdict, renderCheckDiagnostics } from "./verdicts.js";
 
 export interface CliIo {
   readonly stdout: (text: string) => void;
@@ -232,52 +232,6 @@ function runCheckMode(options: CliOptions, deps: CliDeps, paths: ArchReportPaths
   }
 
   return blocking ? 1 : 0;
-}
-
-/**
- * The full diagnostic list after the scorecard, grouped per tree so a
- * report-gate finding is visibly not part of the verdict.
- */
-interface CheckDiagnosticsVerdict extends CheckVerdict {
-  readonly blocking: boolean;
-  readonly reportViolations: number;
-}
-
-function renderCheckDiagnostics(report: ArchReport, verdict: CheckDiagnosticsVerdict): string {
-  const lines = ["", "Full diagnostics — all trees:"];
-  for (const tree of report.trees) {
-    lines.push(
-      "",
-      `Tree ${tree.tree.id} (layer: ${tree.tree.layer}, gate: ${tree.tree.gate}) — ${tree.tree.root}`,
-    );
-    if (tree.diagnostics.length === 0) {
-      lines.push("  No strict violations.");
-    } else {
-      lines.push(tree.diagnostics.map(renderDiagnostic).join("\n\n"));
-    }
-  }
-  lines.push("", "Packages (repo-level, not tree-scoped)");
-  if (report.packages.diagnostics.length === 0) {
-    lines.push("  No strict violations.");
-  } else {
-    lines.push(report.packages.diagnostics.map(renderDiagnostic).join("\n\n"));
-  }
-  const blockingNames = report.trees
-    .filter((tree) => tree.tree.gate === "block")
-    .map((tree) => tree.tree.id)
-    .join(", ");
-  const verdictLine = verdict.blocking
-    ? checkVerdict(verdict, blockingNames)
-    : blockingNames === ""
-      ? "Verdict: no blocking tree is declared — clean."
-      : `Verdict: no strict violations in blocking tree(s) (${blockingNames}) — clean.`;
-  lines.push("", verdictLine);
-  if (verdict.reportViolations > 0) {
-    lines.push(
-      `Report trees: ${verdict.reportViolations} strict finding(s), visible but not blocking.`,
-    );
-  }
-  return `${lines.join("\n")}\n`;
 }
 
 function renderChangedHeader(
@@ -484,6 +438,23 @@ function runChangedMode(options: CliOptions, deps: CliDeps): number {
   return blocking ? 1 : 0;
 }
 
+/** `--ratchet --base <ref>`: compare the merge base's scorecard with HEAD's. */
+function runRatchetMode(options: CliOptions, deps: CliDeps, registry: ArchRegistry): number {
+  const execution = executeRatchet(
+    options.base ?? "",
+    {
+      repoRoot: deps.repoRoot,
+      git: deps.git,
+      measure: (paths) => createReport(deps, paths),
+      trees: registry.trees,
+      registry,
+    },
+    options.format === "json" ? "json" : "human",
+  );
+  deps.io.stdout(execution.output);
+  return execution.exitCode;
+}
+
 /** `--emit-skill <path>`: regenerate the artifact, never build the graph. */
 function runEmitSkillMode(options: CliOptions, deps: CliDeps): number {
   if (options.emitSkill === undefined) {
@@ -556,6 +527,11 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
     }
     if (options.mode === "emit-prompt") {
       return runEmitPromptMode(options, deps);
+    }
+    // The ratchet builds its own reports (one at the merge base, one at HEAD)
+    // and never writes the scorecard artifact.
+    if (options.mode === "ratchet") {
+      return runRatchetMode(options, deps, registry);
     }
     // All gating modes consume the registry: report/check analyze every tree,
     // and changed analyzes only the trees its touched files map to. G9 still

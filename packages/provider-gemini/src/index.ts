@@ -23,6 +23,9 @@ export const trailstepProvider = {
       ],
       followUp: {
         supported: true,
+        // gemini's resolveSessionId adopts an unknown --session-id as the new
+        // session's id, so phase 1 can pin the id phase 2 resumes.
+        sessionIdFlag: "--session-id",
         resumeArgs: [
           "-p",
           "@{{promptFile}}",

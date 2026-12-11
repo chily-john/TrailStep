@@ -954,22 +954,22 @@ describe("runWorkingAgentCommand", () => {
       stdio: "pipe",
       model: "gemini-2.5-pro",
     });
-    expect(requests[0]?.args).toEqual([
+    // Phase 1 pins the session through --session-id (gemini adopts an unknown
+    // id as the new session's id), and Phase 2 resumes that same id.
+    const phase1Args = requests[0]?.args ?? [];
+    const sessionId = phase1Args[phase1Args.length - 1];
+    expect(sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(phase1Args).toEqual([
       "-p",
       `@${requests[0]?.promptFile}`,
       "--output-format",
       "json",
       "-m",
       "gemini-2.5-pro",
+      "--session-id",
+      sessionId,
     ]);
-    // No sessionIdFlag: Phase 1 keeps the legacy argv; the format follow-up
-    // pins the session through resumeArgs.
-    const phase2Args = requests[1]?.args ?? [];
-    const resumeSessionId = phase2Args[phase2Args.length - 1];
-    expect(resumeSessionId).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-    );
-    expect(phase2Args).toEqual([
+    expect(requests[1]?.args).toEqual([
       "-p",
       `@${requests[1]?.promptFile}`,
       "--output-format",
@@ -977,14 +977,15 @@ describe("runWorkingAgentCommand", () => {
       "-m",
       "gemini-2.5-pro",
       "--resume",
-      resumeSessionId,
+      sessionId,
     ]);
   });
 
-  it("runs the official Codex provider package manifest with exec, -o, model, and thinking flags", async () => {
+  it("runs the official Codex provider package manifest in a single phase with exec, -o, model, and thinking flags", async () => {
     const provider = await loadOfficialProviderPackage("codex");
     expect(provider.manifest.thinking.levels).toEqual(["low", "medium", "high", "xhigh"]);
     expect(provider.manifest.thinking.levels).not.toContain("max");
+    expect(provider.manifest.working.followUp).toMatchObject({ supported: false });
 
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-official-codex-"));
     const requests: WorkingAgentProcessRequest[] = [];
@@ -994,17 +995,15 @@ describe("runWorkingAgentCommand", () => {
       target: { provider: "codex", model: "gpt-5", thinking: "xhigh" },
       runner: async (request) => {
         requests.push(request);
-        if (requests.length === 1) {
-          await writeFile(request.outputFile, "codex work report", "utf8");
-          return { exitCode: 0 };
-        }
         await writeFile(request.outputFile, JSON.stringify({ answer: "codex ok" }), "utf8");
         return { exitCode: 0 };
       },
     });
 
     expect(result.output).toEqual({ answer: "codex ok" });
-    expect(requests).toHaveLength(2);
+    // codex exec cannot pin a new session id, so followUp is unsupported and
+    // the legacy single phase owns output.json directly (no resume spawn).
+    expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ command: "codex", cwd, stdio: "inherit", model: "gpt-5" });
     expect(requests[0]?.args).toEqual([
       "exec",
@@ -1017,25 +1016,8 @@ describe("runWorkingAgentCommand", () => {
       `@${requests[0]?.promptFile}`,
     ]);
     expect(requests[0]?.args).not.toContain("--output-file");
-    // Phase 1 -o writes the tmp work file; only Phase 2 owns output.json.
-    expect(requests[0]?.outputFile).toContain("work.txt");
-    expect(requests[1]?.outputFile).toContain("output.json");
-    const resumeSessionId = requests[1]?.args?.[2];
-    expect(resumeSessionId).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-    );
-    expect(requests[1]?.args).toEqual([
-      "exec",
-      "resume",
-      resumeSessionId,
-      "-o",
-      requests[1]?.outputFile,
-      "-m",
-      "gpt-5",
-      "-c",
-      "model_reasoning_effort=xhigh",
-      `@${requests[1]?.promptFile}`,
-    ]);
+    expect(requests[0]?.args).not.toContain("resume");
+    expect(requests[0]?.outputFile).toContain("output.json");
   });
 
   it("runs the official Pi provider package manifest with -p, JSON mode, and model/thinking overrides", async () => {

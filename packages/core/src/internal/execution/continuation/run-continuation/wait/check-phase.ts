@@ -165,6 +165,14 @@ export async function handleCheckWaitPhase(options: {
     );
     return { status: "satisfied", waitId, output };
   } catch (error) {
+    // Resolve the paths here rather than reusing the happy path's binding: a
+    // failure may occur before the pending branch assigns them, and the
+    // failure must resolve the wait identity keyed in waitEventKey.
+    const artifactPaths = resolveWaitArtifactPaths({
+      runDir: options.runDir,
+      stepArtifactId: options.stepArtifactId,
+      waitId,
+    });
     await options.emit(
       createEvent({
         runId: options.runId,
@@ -175,6 +183,7 @@ export async function handleCheckWaitPhase(options: {
           waitId,
           kind: "check",
           phaseIndex: options.phaseIndex,
+          artifactPaths: artifactPaths.runRelative,
           failure: stepExecutionFailure(error),
         },
       }),

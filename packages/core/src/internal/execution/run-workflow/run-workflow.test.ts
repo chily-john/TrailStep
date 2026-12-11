@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { Event } from "../../../contracts/events/events.types.js";
 import { done, fail, notify, step, workflow as workflowInput } from "../../../index.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
+import { listPendingWaits } from "../../run-store/events/wait-events.js";
 import { runWorkflow } from "./run-workflow.js";
 
 async function reportCreatedWorktree(path: string): Promise<void> {
@@ -639,6 +640,61 @@ describe("runWorkflow runtime front-door", () => {
       "step.failed",
       "workflow.failed",
     ]);
+  });
+
+  it("resolves the parked check wait when its retry fails", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-runtime-check-wait-failed-"));
+    let checkCalls = 0;
+    const workflow: Workflow<{ sha: string }, { ok: boolean }> = {
+      id: "check-wait-failed-resolution",
+      inputShape: { sha: "string" },
+      outputShape: { ok: "boolean" },
+      start(input) {
+        return step({ id: "ci" })
+          .wait(
+            async ({ wait }) => {
+              checkCalls += 1;
+              if (checkCalls === 1) {
+                return wait.pending({ id: "ci", message: "Waiting for CI" });
+              }
+              throw new Error("CI API unavailable");
+            },
+            { output: { ok: "boolean" } },
+          )
+          .do(() => done({ ok: true }))(input);
+      },
+    };
+
+    const first = await runWorkflow({
+      workflow,
+      input: { sha: "abc123" },
+      runName: "check-wait-failed-resolution-run",
+      cwd,
+    });
+
+    expect(first.status).toBe("waiting");
+    if (first.status !== "waiting") {
+      throw new Error("Expected the first run to wait.");
+    }
+    expect(first.wait.waitId).toBe("ci");
+
+    const second = await runWorkflow({
+      workflow,
+      continue: { runDir: first.runDir },
+      cwd,
+    });
+
+    expect(second.status).toBe("failure");
+    if (second.status !== "failure") {
+      throw new Error("Expected the continued run to fail.");
+    }
+    const started = second.events.find((event) => event.type === "wait.started");
+    const failed = second.events.find((event) => event.type === "wait.failed");
+    // The failure resolves the same wait the start parked: same waitId and
+    // the same artifact identity, which is what waitEventKey matches on.
+    expect(failed?.payload.waitId).toBe(started?.payload.waitId);
+    expect(failed?.payload.artifactPaths).toEqual(started?.payload.artifactPaths);
+    expect(listPendingWaits(second.events)).toEqual([]);
   });
 
   it("schema-validates check wait output", async () => {

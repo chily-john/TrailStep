@@ -34,6 +34,7 @@ describe("@trailstep/provider-gemini exports", () => {
           ],
           followUp: {
             supported: true,
+            sessionIdFlag: "--session-id",
             resumeArgs: [
               "-p",
               "@{{promptFile}}",

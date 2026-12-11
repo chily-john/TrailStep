@@ -169,9 +169,17 @@ function parseFollowUp(
     }
     resumeArgs = value.resumeArgs;
   }
+  // A supported follow-up resumes a session the first phase must have pinned;
+  // without a flag the runner would resume a session id the CLI never created.
+  if (sessionIdFlag === undefined) {
+    diagnostics.push(
+      `${path}.sessionIdFlag is required when supported is true; add the flag this CLI uses to pin a new session id (for example "--session-id").`,
+    );
+    return null;
+  }
   return {
     supported: true,
-    ...(sessionIdFlag === undefined ? {} : { sessionIdFlag }),
+    sessionIdFlag,
     ...(resumeArgs === undefined ? {} : { resumeArgs }),
   };
 }

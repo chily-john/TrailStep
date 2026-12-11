@@ -171,6 +171,20 @@ describe("provider manifest validation", () => {
       });
     });
 
+    it("rejects followUp supported true without sessionIdFlag", () => {
+      const diagnostics: string[] = [];
+
+      expect(
+        parseWithFollowUp(
+          { supported: true, resumeArgs: ["--resume", "{{sessionId}}"] },
+          diagnostics,
+        ),
+      ).toBeUndefined();
+      expect(diagnostics).toEqual([
+        'trailstepProvider.manifest.working.followUp.sessionIdFlag is required when supported is true; add the flag this CLI uses to pin a new session id (for example "--session-id").',
+      ]);
+    });
+
     it("reports diagnostics for malformed followUp shapes", () => {
       const nonArrayResumeArgsDiagnostics: string[] = [];
       expect(

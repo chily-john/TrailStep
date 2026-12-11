@@ -2,7 +2,12 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { TREES } from "../arch/arch.js";
+import { manifest, TREES, treeManifest } from "../arch/arch.js";
+import {
+  type CollectedSpecifier,
+  collectSpecifiers,
+  type EdgeKind,
+} from "../arch/engine/engine.js";
 import { findRepoRoot } from "./repo.js";
 
 /**
@@ -10,14 +15,34 @@ import { findRepoRoot } from "./repo.js";
  * production set and is proved by a positive fixture (the defect is caught)
  * and a negative fixture (the clean shape passes). The literal allowlists
  * below are measurements, not policy: every entry carries its measured reason.
+ *
+ * Specifiers come from the canonical engine collector, so literal dynamic
+ * `import()` calls, import attributes, and `import("…").T` type references
+ * count for the same reasons the scorecard sees them. The local walk only
+ * labels an edge's form; it never re-decides whether a specifier counts.
  */
 
 const REPO_ROOT = findRepoRoot();
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"] as const;
+/**
+ * Script-block SFCs outside the analyzed TypeScript set. `.vue` is listed even
+ * though the repo has no Vue SFC today: the collector is extension-driven, so a
+ * new SFC language joins one list instead of hiding its imports. Markdown is
+ * deliberately absent: it has no import edge syntax, and its links are not
+ * module resolution.
+ */
+const SFC_EXTENSIONS = [".svelte", ".vue"] as const;
 const FIXTURE_FOLDERS = new Set(["fixtures", "__fixtures__"]);
-const IGNORED_FOLDERS = new Set(["node_modules", "dist", ".turbo", "coverage"]);
-const TEST_FILE = /\.(?:test|spec)\.(?:[cm]?[jt]s)$/;
-const TEST_IMPORT = /\.test\.[cm]?[jt]s$/;
+const IGNORED_FOLDERS = new Set(["node_modules", "dist", ".turbo"]);
+/**
+ * Generated at a package root (`<pkg>/coverage`), never deeper. Skipping the
+ * name at every depth hid `factory/arch/src/arch/coverage/`, a real analyzed
+ * source folder (and a door), from these guards.
+ */
+const GENERATED_ROOT_FOLDERS = new Set(["coverage"]);
+/** A test/spec source, whatever its extension: collection and import detection share it. */
+const TEST_SUFFIX = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const WORKSPACE_GLOBS = ["packages/*", "factory/*"] as const;
 
 interface SourceText {
   readonly path: string;
@@ -28,12 +53,32 @@ interface ParsedFile extends SourceText {
   readonly ast: ts.SourceFile;
 }
 
+type ScriptForm = "static" | "dynamic" | "type-reference";
+
+/** One module reference, with the collector's kind and the statement form that produced it. */
+type ModuleRef = {
+  readonly file: string;
+  readonly specifier: string;
+  readonly kind: EdgeKind;
+  readonly form: ScriptForm;
+};
+
 /** A door: `<folder>/<folder>.ts` plus its owner folder (repo-relative, `/`-separated). */
 type Door = { path: string; folder: string };
-type OutsideReExport = { door: string; specifier: string; target: string };
+type DoorConsumerEdge = {
+  readonly door: string;
+  readonly importer: string;
+  readonly specifier: string;
+  readonly kind: EdgeKind;
+  readonly form: ScriptForm;
+};
+type OutsideReExport = { door: string; specifier: string; target: string; allowed: string };
 type Definition = { package: string; name: string; file: string };
 type DuplicateDefinition = { package: string; name: string; files: readonly string[] };
 type ShapeViolation = { file: string; statement: string };
+type CrossPackageSourceImport = { file: string; specifier: string; target: string; owner: string };
+type PublicSurface = { readonly tree: string; readonly root: string; readonly folder: string };
+type ApiSurfaceEntry = { readonly tree: string; readonly file: string };
 
 function toRepoPath(absolute: string): string {
   return path.relative(REPO_ROOT, absolute).split(path.sep).join("/");
@@ -50,15 +95,20 @@ function treeSourceRoots(): readonly string[] {
   return TREES.map((tree) => path.join(REPO_ROOT, tree.root, "src"));
 }
 
-function walk(directory: string, accept: (name: string) => boolean): string[] {
+/**
+ * Recursive file walk. Symlinks are skipped (the walk only descends into real
+ * directories); the workspace has none today, so the analyzed set is complete.
+ */
+function walk(directory: string, accept: (name: string) => boolean, depth = 0): string[] {
   const found: string[] = [];
   const entries = readdirSync(directory, { withFileTypes: true });
 
   for (const entry of entries) {
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (!IGNORED_FOLDERS.has(entry.name) && !FIXTURE_FOLDERS.has(entry.name)) {
-        found.push(...walk(full, accept));
+      const generated = depth === 0 && GENERATED_ROOT_FOLDERS.has(entry.name);
+      if (!generated && !IGNORED_FOLDERS.has(entry.name) && !FIXTURE_FOLDERS.has(entry.name)) {
+        found.push(...walk(full, accept, depth + 1));
       }
     } else if (entry.isFile() && accept(entry.name)) {
       found.push(full);
@@ -68,42 +118,54 @@ function walk(directory: string, accept: (name: string) => boolean): string[] {
   return found;
 }
 
-function collectProductionSources(): readonly SourceText[] {
-  const sources: SourceText[] = [];
-  const seen = new Set<string>();
+/** Every workspace package root (`<owner>/<name>`), from the declared workspace globs. */
+function workspacePackageRoots(): readonly string[] {
+  const roots: string[] = [];
+  for (const glob of WORKSPACE_GLOBS) {
+    const owner = glob.replace("/*", "");
+    for (const entry of readdirSync(path.join(REPO_ROOT, owner), { withFileTypes: true })) {
+      if (!entry.isDirectory() || IGNORED_FOLDERS.has(entry.name)) continue;
+      if (existsSync(path.join(REPO_ROOT, owner, entry.name, "package.json"))) {
+        roots.push(`${owner}/${entry.name}`);
+      }
+    }
+  }
+  return roots.sort(compare);
+}
 
-  for (const root of treeSourceRoots()) {
-    if (!existsSync(root)) continue;
-    for (const absolute of walk(root, (name) => {
+/** One package walk, partitioned into TypeScript sources and SFC importers. */
+function collectWorkspaceSources(packages: readonly string[]): {
+  readonly ts: readonly SourceText[];
+  readonly sfc: readonly SourceText[];
+} {
+  const tsSources: SourceText[] = [];
+  const sfcSources: SourceText[] = [];
+
+  for (const pkg of packages) {
+    const accepted = walk(path.join(REPO_ROOT, pkg), (name) => {
       const extension = path.extname(name);
-      return (SOURCE_EXTENSIONS as readonly string[]).includes(extension) && !TEST_FILE.test(name);
-    })) {
-      const repoPath = toRepoPath(absolute);
-      if (seen.has(repoPath)) continue;
-      seen.add(repoPath);
-      sources.push({ path: repoPath, source: readFileSync(absolute, "utf8") });
+      return (
+        (SOURCE_EXTENSIONS as readonly string[]).includes(extension) ||
+        (SFC_EXTENSIONS as readonly string[]).includes(extension)
+      );
+    });
+
+    for (const absolute of accepted) {
+      const entry = { path: toRepoPath(absolute), source: readFileSync(absolute, "utf8") };
+      if ((SFC_EXTENSIONS as readonly string[]).includes(path.extname(entry.path))) {
+        sfcSources.push(entry);
+      } else {
+        tsSources.push(entry);
+      }
     }
   }
 
-  return sources.sort((left, right) => compare(left.path, right.path));
+  const byPath = (left: SourceText, right: SourceText): number => compare(left.path, right.path);
+  return { ts: tsSources.sort(byPath), sfc: sfcSources.sort(byPath) };
 }
 
-/** Svelte SFCs are outside the analyzed set but still import production TS. */
-function collectSvelteSources(): readonly SourceText[] {
-  const sources: SourceText[] = [];
-
-  for (const root of treeSourceRoots()) {
-    if (!existsSync(root)) continue;
-    for (const absolute of walk(root, (name) => name.endsWith(".svelte"))) {
-      sources.push({ path: toRepoPath(absolute), source: readFileSync(absolute, "utf8") });
-    }
-  }
-
-  return sources.sort((left, right) => compare(left.path, right.path));
-}
-
-function parseSources(sources: readonly SourceText[]): readonly ParsedFile[] {
-  return sources.map((entry) => ({
+function parseFile(entry: SourceText): ParsedFile {
+  return {
     ...entry,
     ast: ts.createSourceFile(
       entry.path,
@@ -112,42 +174,96 @@ function parseSources(sources: readonly SourceText[]): readonly ParsedFile[] {
       true,
       entry.path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
     ),
+  };
+}
+
+function parseSources(sources: readonly SourceText[]): readonly ParsedFile[] {
+  return sources.map(parseFile);
+}
+
+/**
+ * The form of every specifier-bearing statement, keyed by the same 1-based
+ * line/column the collector reports. The collector owns whether a specifier
+ * counts; this map only distinguishes a static edge from a literal dynamic
+ * `import()` and from an `import("…").T` type reference.
+ */
+function formsOf(ast: ts.SourceFile): ReadonlyMap<string, ScriptForm> {
+  const forms = new Map<string, ScriptForm>();
+  const mark = (node: ts.Node, form: ScriptForm): void => {
+    const position = ast.getLineAndCharacterOfPosition(node.getStart(ast));
+    forms.set(`${position.line + 1}:${position.character + 1}`, form);
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isImportDeclaration(node) ||
+      (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined)
+    ) {
+      mark(node, "static");
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length >= 1
+    ) {
+      mark(node, "dynamic");
+    } else if (ts.isImportTypeNode(node)) {
+      mark(node, "type-reference");
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ast);
+
+  return forms;
+}
+
+function toModuleRefs(
+  file: string,
+  collected: readonly CollectedSpecifier[],
+  forms: ReadonlyMap<string, ScriptForm>,
+): readonly ModuleRef[] {
+  return collected.map((reference) => ({
+    file,
+    specifier: reference.specifier,
+    kind: reference.kind,
+    form: forms.get(`${reference.line}:${reference.column}`) ?? "static",
   }));
 }
 
-function staticSpecifiers(ast: ts.SourceFile): string[] {
-  const specifiers: string[] = [];
-
-  for (const statement of ast.statements) {
-    if (ts.isImportDeclaration(statement) && ts.isStringLiteralLike(statement.moduleSpecifier)) {
-      specifiers.push(statement.moduleSpecifier.text);
-    } else if (
-      ts.isExportDeclaration(statement) &&
-      statement.moduleSpecifier !== undefined &&
-      ts.isStringLiteralLike(statement.moduleSpecifier)
-    ) {
-      specifiers.push(statement.moduleSpecifier.text);
-    }
-  }
-
-  return specifiers;
+function moduleRefs(file: ParsedFile): readonly ModuleRef[] {
+  return toModuleRefs(file.path, collectSpecifiers(file.path, file.source), formsOf(file.ast));
 }
 
-/** `import`/`export … from` inside a Svelte `<script>` block, without a TS parse. */
-function svelteSpecifiers(source: string): string[] {
-  const specifiers: string[] = [];
+/** `<script>` bodies of an SFC; the template is markup, not module syntax. */
+function sfcScripts(source: string): readonly string[] {
+  const scripts: string[] = [];
+  for (const match of source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) {
+    scripts.push(match[1] ?? "");
+  }
+  return scripts;
+}
 
-  for (const block of source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) {
-    const script = block[1] ?? "";
-    for (const match of script.matchAll(/\b(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']/g)) {
-      if (match[1] !== undefined) specifiers.push(match[1]);
-    }
-    for (const match of script.matchAll(/\bimport\s*["']([^"']+)["']/g)) {
-      if (match[1] !== undefined) specifiers.push(match[1]);
-    }
+/**
+ * Imports and re-exports inside an SFC's script blocks. The parser sees the
+ * script only, so template markup can neither produce nor hide an edge.
+ */
+function sfcRefs(entry: SourceText): readonly ModuleRef[] {
+  const refs: ModuleRef[] = [];
+
+  let index = 0;
+  for (const script of sfcScripts(entry.source)) {
+    const parseName = `${entry.path}#script${index}.ts`;
+    index += 1;
+    const ast = ts.createSourceFile(
+      parseName,
+      script,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+    refs.push(...toModuleRefs(entry.path, collectSpecifiers(parseName, script), formsOf(ast)));
   }
 
-  return specifiers;
+  return refs;
 }
 
 /**
@@ -190,48 +306,76 @@ function isUnderApi(repoPath: string): boolean {
 }
 
 /** A production file `<folder>/<folder>.ts`, outside `api/` and `index.ts`. */
-function collectDoors(files: readonly ParsedFile[]): readonly Door[] {
-  return files
+function collectDoors(paths: readonly string[]): readonly Door[] {
+  return paths
     .filter((file) => {
-      if (!file.path.endsWith(".ts") || TEST_FILE.test(file.path)) return false;
-      const folder = path.posix.dirname(file.path);
-      const stem = path.posix.basename(file.path, ".ts");
-      return stem === path.posix.basename(folder) && !isUnderApi(file.path);
+      if (!file.endsWith(".ts") || TEST_SUFFIX.test(file)) return false;
+      const folder = path.posix.dirname(file);
+      const stem = path.posix.basename(file, ".ts");
+      return stem === path.posix.basename(folder) && !isUnderApi(file);
     })
-    .map((file) => ({ path: file.path, folder: path.posix.dirname(file.path) }))
+    .map((file) => ({ path: file, folder: path.posix.dirname(file) }))
     .sort((left, right) => compare(left.path, right.path));
 }
 
+/**
+ * Every outside edge into a door. A door's own folder is its implementation, so
+ * an import from a sibling file there is not evidence the door is reachable from
+ * elsewhere. Static imports, literal dynamic imports, and `import("…").T` type
+ * references all count; the edge keeps its kind and form.
+ */
+function doorConsumerEdges(
+  refs: readonly ModuleRef[],
+  known: ReadonlySet<string>,
+): readonly DoorConsumerEdge[] {
+  const doors = new Set(collectDoors([...known]).map((door) => door.path));
+  const edges: DoorConsumerEdge[] = [];
+  const seen = new Set<string>();
+
+  for (const reference of refs) {
+    const door = resolveRelative(reference.file, reference.specifier, known);
+    if (door === null || !doors.has(door)) continue;
+    if (path.posix.dirname(reference.file) === path.posix.dirname(door)) continue;
+
+    const edge: DoorConsumerEdge = {
+      door,
+      importer: reference.file,
+      specifier: reference.specifier,
+      kind: reference.kind,
+      form: reference.form,
+    };
+    const key = [edge.door, edge.importer, edge.specifier, edge.kind, edge.form].join("\u0000");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    edges.push(edge);
+  }
+
+  return edges.sort(
+    (left, right) =>
+      compare(left.door, right.door) ||
+      compare(left.importer, right.importer) ||
+      compare(left.specifier, right.specifier),
+  );
+}
+
 function doorsWithoutConsumers(
-  files: readonly ParsedFile[],
-  extraImporters: readonly SourceText[] = [],
+  edges: readonly DoorConsumerEdge[],
+  known: ReadonlySet<string>,
   declaredEntrypoints: readonly string[] = [],
 ): string[] {
-  const known = new Set(files.map((file) => file.path));
-  const doors = new Set(collectDoors(files).map((door) => door.path));
-  const consumed = new Set<string>();
+  const doors = collectDoors([...known]);
+  const consumed = new Set(edges.map((edge) => edge.door));
 
   // A declared composition root is consumed by its process launcher, even when
   // that launcher is outside the analyzed set and uses a dynamic import.
   for (const entrypoint of declaredEntrypoints) {
-    if (doors.has(entrypoint)) consumed.add(entrypoint);
+    if (doors.some((door) => door.path === entrypoint)) consumed.add(entrypoint);
   }
 
-  const record = (importer: string, specifier: string): void => {
-    const target = resolveRelative(importer, specifier, known);
-    if (target === null || !doors.has(target)) return;
-    if (path.posix.dirname(importer) === path.posix.dirname(target)) return;
-    consumed.add(target);
-  };
-
-  for (const file of files) {
-    for (const specifier of staticSpecifiers(file.ast)) record(file.path, specifier);
-  }
-  for (const file of extraImporters) {
-    for (const specifier of svelteSpecifiers(file.source)) record(file.path, specifier);
-  }
-
-  return [...doors].filter((door) => !consumed.has(door)).sort(compare);
+  return doors
+    .map((door) => door.path)
+    .filter((door) => !consumed.has(door))
+    .sort(compare);
 }
 
 function outsideReExports(
@@ -243,7 +387,7 @@ function outsideReExports(
   const violations: OutsideReExport[] = [];
   const seen = new Set<string>();
 
-  for (const door of collectDoors(files)) {
+  for (const door of collectDoors(files.map((file) => file.path))) {
     const file = byPath.get(door.path);
 
     for (const statement of file?.ast.statements ?? []) {
@@ -263,6 +407,9 @@ function outsideReExports(
       // shared shape. A sibling folder's file, another owner's file, or any
       // ancestor above the src root is a violation.
       const targetFolder = path.posix.dirname(target);
+      const treeRoot = treeRoots.find(
+        (root) => door.folder === root || door.folder.startsWith(`${root}/`),
+      );
       const ancestorDirect =
         door.folder.startsWith(`${targetFolder}/`) &&
         treeRoots.some((root) => targetFolder === root || targetFolder.startsWith(`${root}/`));
@@ -270,7 +417,14 @@ function outsideReExports(
         const key = `${door.path}\u0000${specifier}`;
         if (!seen.has(key)) {
           seen.add(key);
-          violations.push({ door: door.path, specifier, target });
+          violations.push({
+            door: door.path,
+            specifier,
+            target,
+            allowed: `own folder ${door.folder}/ plus direct files in ancestors up to ${
+              treeRoot ?? "(no declared tree root)"
+            }`,
+          });
         }
       }
     }
@@ -281,11 +435,17 @@ function outsideReExports(
   );
 }
 
+/**
+ * `export *`, `export type *`, and `export * as ns` each erase the public
+ * surface, so every form is a violation.
+ */
 function starExports(files: readonly ParsedFile[]): string[] {
   return files
     .filter((file) =>
       file.ast.statements.some(
-        (statement) => ts.isExportDeclaration(statement) && statement.exportClause === undefined,
+        (statement) =>
+          ts.isExportDeclaration(statement) &&
+          (statement.exportClause === undefined || ts.isNamespaceExport(statement.exportClause)),
       ),
     )
     .map((file) => file.path)
@@ -296,6 +456,11 @@ function packageOf(file: string): string {
   return file.split("/").slice(0, 2).join("/");
 }
 
+/**
+ * Exported names that must be unique inside a package. Enums and namespaces are
+ * declaration kinds with a type/value name; `export const`/`function` are
+ * ordinary value names and may repeat across modules.
+ */
 function exportedDefinitions(files: readonly ParsedFile[]): Definition[] {
   const definitions: Definition[] = [];
 
@@ -309,13 +474,24 @@ function exportedDefinitions(files: readonly ParsedFile[]): Definition[] {
           false);
       if (!exported) continue;
 
-      if (ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) {
+      if (
+        ts.isTypeAliasDeclaration(statement) ||
+        ts.isInterfaceDeclaration(statement) ||
+        ts.isEnumDeclaration(statement)
+      ) {
         definitions.push({
           package: packageOf(file.path),
           name: statement.name.text,
           file: file.path,
         });
       } else if (ts.isClassDeclaration(statement) && statement.name !== undefined) {
+        definitions.push({
+          package: packageOf(file.path),
+          name: statement.name.text,
+          file: file.path,
+        });
+      } else if (ts.isModuleDeclaration(statement) && ts.isIdentifier(statement.name)) {
+        // `declare module "x"` has a string name and is ambient, not a namespace.
         definitions.push({
           package: packageOf(file.path),
           name: statement.name.text,
@@ -348,28 +524,67 @@ function duplicateDefinitions(files: readonly ParsedFile[]): DuplicateDefinition
     .sort((left, right) => compare(left.package, right.package) || compare(left.name, right.name));
 }
 
-function testFileImports(files: readonly ParsedFile[]): { file: string; specifier: string }[] {
+/**
+ * A relative import or re-export whose specifier names a test/spec module. The
+ * repo writes NodeNext `.js` specifiers, so the specifier suffix is the
+ * resolved target's suffix; `test-support` is a name, not a test suffix.
+ */
+function testFileImports(refs: readonly ModuleRef[]): { file: string; specifier: string }[] {
   const violations: { file: string; specifier: string }[] = [];
 
-  for (const file of files) {
-    for (const specifier of staticSpecifiers(file.ast)) {
-      if (specifier.startsWith(".") && TEST_IMPORT.test(specifier)) {
-        violations.push({ file: file.path, specifier });
-      }
+  for (const reference of refs) {
+    if (reference.specifier.startsWith(".") && TEST_SUFFIX.test(reference.specifier)) {
+      violations.push({ file: reference.file, specifier: reference.specifier });
     }
   }
 
-  return violations.sort((left, right) => compare(left.file, right.file));
+  return violations.sort(
+    (left, right) => compare(left.file, right.file) || compare(left.specifier, right.specifier),
+  );
 }
 
-const API_FILE = /^(?:packages\/(?:core|cli))\/src\/api\/[^/]+\.ts$/;
+/** The registry is the source of truth for every tree's public-surface folder. */
+const PUBLIC_SURFACES: readonly PublicSurface[] = TREES.map((tree) => ({
+  tree: tree.id,
+  root: tree.root,
+  folder: treeManifest(manifest, tree).conventions.publicSurfaceFolder,
+}));
 
-/** Every `api/*.ts` statement must be `export … from "…"`; no local code. */
-function apiShapeViolations(files: readonly ParsedFile[]): ShapeViolation[] {
+/** core/cli put the surface under `src/`; the tree root is also scanned for the other shape. */
+function apiSurfaceDirectories(surface: PublicSurface): readonly string[] {
+  return [`${surface.root}/${surface.folder}`, `${surface.root}/src/${surface.folder}`];
+}
+
+function apiSurfaceEntries(
+  files: readonly ParsedFile[],
+  surfaces: readonly PublicSurface[],
+): readonly ApiSurfaceEntry[] {
+  const treeByFolder = new Map<string, string>();
+  for (const surface of surfaces) {
+    for (const base of apiSurfaceDirectories(surface)) treeByFolder.set(base, surface.tree);
+  }
+
+  const entries: ApiSurfaceEntry[] = [];
+  for (const file of files) {
+    const tree = treeByFolder.get(path.posix.dirname(file.path));
+    if (tree !== undefined) entries.push({ tree, file: file.path });
+  }
+
+  return entries.sort(
+    (left, right) => compare(left.tree, right.tree) || compare(left.file, right.file),
+  );
+}
+
+/** Every `api/*.ts` statement must be `export … from "…"`; no local code or side effects. */
+function apiShapeViolations(
+  files: readonly ParsedFile[],
+  surfaces: readonly PublicSurface[],
+): ShapeViolation[] {
+  const apiFiles = new Set(apiSurfaceEntries(files, surfaces).map((entry) => entry.file));
   const violations: ShapeViolation[] = [];
 
   for (const file of files) {
-    if (!API_FILE.test(file.path)) continue;
+    if (!apiFiles.has(file.path)) continue;
     for (const statement of file.ast.statements) {
       if (ts.isExportDeclaration(statement) && statement.moduleSpecifier !== undefined) continue;
       violations.push({ file: file.path, statement: statement.getText(file.ast) });
@@ -379,9 +594,86 @@ function apiShapeViolations(files: readonly ParsedFile[]): ShapeViolation[] {
   return violations.sort((left, right) => compare(left.file, right.file));
 }
 
-const productionFiles = parseSources(collectProductionSources());
+/** Reads each tree's declared public folder from disk: the registry, not a core/cli pair. */
+function collectApiFiles(): readonly ParsedFile[] {
+  const parsed = new Map(productionFiles.map((file) => [file.path, file]));
+  const files: ParsedFile[] = [];
+
+  for (const surface of PUBLIC_SURFACES) {
+    for (const base of apiSurfaceDirectories(surface)) {
+      const absolute = path.join(REPO_ROOT, base);
+      if (!existsSync(absolute)) continue;
+      for (const entry of readdirSync(absolute, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith(".ts") || TEST_SUFFIX.test(entry.name))
+          continue;
+        const repoPath = `${base}/${entry.name}`;
+        files.push(
+          parsed.get(repoPath) ??
+            parseFile({
+              path: repoPath,
+              source: readFileSync(path.join(absolute, entry.name), "utf8"),
+            }),
+        );
+      }
+    }
+  }
+
+  return files.sort((left, right) => compare(left.path, right.path));
+}
+
+/** A relative specifier inside another workspace package's `src/` bypasses its public surface. */
+function crossPackageSourceImports(
+  refs: readonly ModuleRef[],
+  packages: readonly string[],
+): CrossPackageSourceImport[] {
+  const violations: CrossPackageSourceImport[] = [];
+
+  for (const reference of refs) {
+    if (!reference.specifier.startsWith(".")) continue;
+    const importerPackage = packageOf(reference.file);
+    const target = path.posix.normalize(
+      path.posix.join(path.posix.dirname(reference.file), reference.specifier),
+    );
+    const owner = packages.find(
+      (candidate) =>
+        candidate !== importerPackage &&
+        (target === `${candidate}/src` || target.startsWith(`${candidate}/src/`)),
+    );
+    if (owner !== undefined) {
+      violations.push({
+        file: reference.file,
+        specifier: reference.specifier,
+        target,
+        owner,
+      });
+    }
+  }
+
+  return violations.sort(
+    (left, right) => compare(left.file, right.file) || compare(left.specifier, right.specifier),
+  );
+}
+
+const PACKAGES = workspacePackageRoots();
+const WORKSPACE = collectWorkspaceSources(PACKAGES);
+const packageFiles = parseSources(WORKSPACE.ts);
+const sfcImporters = WORKSPACE.sfc.flatMap(sfcRefs);
 const productionTreeRoots = treeSourceRoots().map(toRepoPath);
-const svelteImporters = collectSvelteSources();
+
+/**
+ * The production set is the package parse filtered to tree `src` roots and
+ * non-test files. Guard 7 asserts every tree `src` root is a package `src`, so
+ * the filter cannot silently drop a production file from guards 1-6.
+ */
+function isProductionPath(file: string): boolean {
+  return !TEST_SUFFIX.test(file) && productionTreeRoots.some((root) => file.startsWith(`${root}/`));
+}
+
+const productionFiles = packageFiles.filter((file) => isProductionPath(file.path));
+const productionPaths = new Set(productionFiles.map((file) => file.path));
+const packageRefs = packageFiles.flatMap(moduleRefs);
+const productionRefs = packageRefs.filter((ref) => productionPaths.has(ref.file));
+const doorEdges = doorConsumerEdges([...productionRefs, ...sfcImporters], productionPaths);
 
 /**
  * Declared composition roots. `factory/arch/launch.mjs` is outside the analyzed
@@ -446,37 +738,98 @@ const RE_EXPORT_ALLOWLIST: readonly { door: string; specifier: string; reason: s
 describe("1. door consumers", () => {
   it("every door has a production consumer outside its folder except declared entrypoints and the measured allowlist", () => {
     const measured = doorsWithoutConsumers(
-      productionFiles,
-      svelteImporters,
+      doorEdges,
+      productionPaths,
       DECLARED_ENTRYPOINTS.map((entry) => entry.path),
     );
     expect(measured).toEqual(DOOR_CONSUMER_ALLOWLIST.map((entry) => entry.path));
-    const doors = new Set(collectDoors(productionFiles).map((door) => door.path));
+
+    const doors = new Set(collectDoors([...productionPaths]).map((door) => door.path));
     for (const entry of DECLARED_ENTRYPOINTS) {
       expect(doors.has(entry.path)).toBe(true);
       expect(entry.reason.trim().length).toBeGreaterThan(0);
     }
     for (const entry of DOOR_CONSUMER_ALLOWLIST) {
+      expect(doors.has(entry.path)).toBe(true);
       expect(entry.reason.trim().length).toBeGreaterThan(0);
     }
+
+    // The dynamic-import and import-type walks are exercised on the real repo,
+    // not only in fixtures.
+    expect(doorEdges.some((edge) => edge.form === "dynamic")).toBe(true);
+    expect(doorEdges.some((edge) => edge.form === "type-reference")).toBe(true);
+
+    // A blanket "coverage" folder skip used to hide this real analyzed door.
+    expect(doors.has("factory/arch/src/arch/coverage/coverage.ts")).toBe(true);
+    expect(
+      doorEdges.some((edge) => edge.door === "factory/arch/src/arch/coverage/coverage.ts"),
+    ).toBe(true);
+
+    // The SFC script-block walk sees the dashboard's real importer.
+    expect(WORKSPACE.sfc.map((file) => file.path)).toContain("packages/dashboard/src/App.svelte");
+    expect(sfcImporters.length).toBeGreaterThan(0);
   });
 
   it("fails a fixture door with no consumer and passes outside and Svelte consumers", () => {
     const unimported = parseSources([
       { path: "pkg/src/thing/thing.ts", source: "export const thing = 1;" },
+      { path: "pkg/src/thing/helper.ts", source: 'import { thing } from "./thing.js";' },
       { path: "pkg/src/other/use.ts", source: "export const other = 1;" },
     ]);
-    expect(doorsWithoutConsumers(unimported)).toEqual(["pkg/src/thing/thing.ts"]);
+    const unimportedKnown = new Set(unimported.map((file) => file.path));
+    expect(
+      doorsWithoutConsumers(
+        doorConsumerEdges(unimported.flatMap(moduleRefs), unimportedKnown),
+        unimportedKnown,
+      ),
+    ).toEqual(["pkg/src/thing/thing.ts"]);
 
     const imported = parseSources([
-      { path: "pkg/src/thing/thing.ts", source: "export const thing = 1;" },
-      { path: "pkg/src/other/use.ts", source: 'import { thing } from "../thing/thing.js";' },
       { path: "pkg/src/events/events.ts", source: "export const event = 1;" },
     ]);
     const svelte = [
-      { path: "pkg/src/App.svelte", source: '<script>import "./events/events";</script>' },
+      {
+        path: "pkg/src/App.svelte",
+        source: '<script lang="ts">\nimport "./events/events";\n</script>',
+      },
     ];
-    expect(doorsWithoutConsumers(imported, svelte)).toEqual([]);
+    const known = new Set(imported.map((file) => file.path));
+    expect(
+      doorsWithoutConsumers(
+        doorConsumerEdges([...imported.flatMap(moduleRefs), ...svelte.flatMap(sfcRefs)], known),
+        known,
+      ),
+    ).toEqual([]);
+  });
+
+  it("counts literal dynamic imports and import(...) types as consumers, with their edge kind", () => {
+    const files = parseSources([
+      { path: "pkg/src/door/door.ts", source: "export type Door = { readonly id: string };" },
+      {
+        path: "pkg/src/use-dynamic.ts",
+        source: 'export const load = () => import("./door/door.js");',
+      },
+      { path: "pkg/src/use-type.ts", source: 'export type Lazy = import("./door/door.js").Door;' },
+    ]);
+    const known = new Set(files.map((file) => file.path));
+    const edges = doorConsumerEdges(files.flatMap(moduleRefs), known);
+
+    expect(edges.map(({ door, importer, kind, form }) => ({ door, importer, kind, form }))).toEqual(
+      [
+        {
+          door: "pkg/src/door/door.ts",
+          importer: "pkg/src/use-dynamic.ts",
+          kind: "value",
+          form: "dynamic",
+        },
+        {
+          door: "pkg/src/door/door.ts",
+          importer: "pkg/src/use-type.ts",
+          kind: "type",
+          form: "type-reference",
+        },
+      ],
+    );
   });
 });
 
@@ -491,51 +844,81 @@ describe("2. door re-export ownership", () => {
     }
   });
 
-  it("fails a fixture door re-exporting sideways, another owner, or above the tree root", () => {
+  it("fails a fixture door re-exporting sideways, another package, or above the tree root", () => {
     const files = parseSources([
-      { path: "pkg/src/x/x.ts", source: 'export type {\n  S,\n} from "../c/s.js";' },
+      { path: "pkg/src/x/x.ts", source: 'export type { S } from "../c/s.js";' },
       { path: "pkg/src/c/s.ts", source: "export type S = { readonly id: string };" },
-      { path: "pkg/src/y/y.ts", source: 'export type { O } from "../o/o.js";' },
-      { path: "pkg/src/o/o.ts", source: "export type O = { readonly id: string };" },
+      { path: "pkg/src/y/y.ts", source: 'export type { O } from "../../../other/src/o/o.js";' },
+      { path: "other/src/o/o.ts", source: "export type O = { readonly id: string };" },
       { path: "pkg/src/z/z.ts", source: 'export { root } from "../../root.js";' },
       { path: "pkg/root.ts", source: "export const root = 1;" },
     ]);
-    expect(outsideReExports(files, ["pkg/src"]).map((violation) => violation.specifier)).toEqual([
-      "../c/s.js",
-      "../o/o.js",
-      "../../root.js",
+    const violations = outsideReExports(files, ["pkg/src"]);
+
+    expect(violations.map(({ door, specifier }) => ({ door, specifier }))).toEqual([
+      { door: "pkg/src/x/x.ts", specifier: "../c/s.js" },
+      { door: "pkg/src/y/y.ts", specifier: "../../../other/src/o/o.js" },
+      { door: "pkg/src/z/z.ts", specifier: "../../root.js" },
     ]);
+    // The failure names the allowed set, so the rule is visible without the allowlist.
+    expect(violations[0]?.allowed).toBe(
+      "own folder pkg/src/x/ plus direct files in ancestors up to pkg/src",
+    );
   });
 
-  it("passes fixture doors re-exporting inside their folder or an ancestor's direct file", () => {
+  it("passes fixture doors re-exporting inside their folder, a child folder, or an ancestor's direct file", () => {
     const sameFolder = parseSources([
       { path: "pkg/src/thing/thing.ts", source: 'export type { Part } from "./part.js";' },
       { path: "pkg/src/thing/part.ts", source: "export type Part = { readonly id: string };" },
     ]);
     expect(outsideReExports(sameFolder)).toEqual([]);
 
+    const child = parseSources([
+      { path: "pkg/src/thing/thing.ts", source: 'export type { Child } from "./child/child.js";' },
+      {
+        path: "pkg/src/thing/child/child.ts",
+        source: "export type Child = { readonly id: string };",
+      },
+    ]);
+    expect(outsideReExports(child)).toEqual([]);
+
     const ancestor = parseSources([
       { path: "pkg/src/thing/thing.ts", source: 'export { id } from "../identifier.js";' },
       { path: "pkg/src/identifier.ts", source: "export const id = 1;" },
     ]);
     expect(outsideReExports(ancestor, ["pkg/src"])).toEqual([]);
+
+    // The real tolerated case: a door may surface a direct file one folder up,
+    // not only one placed at the tree `src` root.
+    const runStore = parseSources([
+      {
+        path: "pkg/src/run-store/artifacts/artifacts.ts",
+        source: 'export { isReservedRunsRootEntry } from "../run-identifier.js";',
+      },
+      {
+        path: "pkg/src/run-store/run-identifier.ts",
+        source: "export const isReservedRunsRootEntry = 1;",
+      },
+    ]);
+    expect(outsideReExports(runStore, ["pkg/src"])).toEqual([]);
   });
 });
 
 describe("3. no star exports", () => {
-  it("no analyzed production file uses export *, proved by a fixture", () => {
+  it("no analyzed production file uses export *, export type *, or export * as ns", () => {
     expect(starExports(productionFiles)).toEqual([]);
     const files = parseSources([
       { path: "pkg/src/a.ts", source: 'export * from "./b.js";' },
       { path: "pkg/src/c.ts", source: 'export type * from "./b.js";' },
-      { path: "pkg/src/d.ts", source: 'export type { B } from "./b.js";' },
+      { path: "pkg/src/d.ts", source: 'export * as ns from "./b.js";' },
+      { path: "pkg/src/e.ts", source: 'export type { B } from "./b.js";' },
     ]);
-    expect(starExports(files)).toEqual(["pkg/src/a.ts", "pkg/src/c.ts"]);
+    expect(starExports(files)).toEqual(["pkg/src/a.ts", "pkg/src/c.ts", "pkg/src/d.ts"]);
   });
 });
 
 describe("4. duplicate exported definitions", () => {
-  it("no exported type, interface, or class name is defined twice in one package", () => {
+  it("no exported type, interface, class, enum, or namespace name is defined twice in one package", () => {
     expect(duplicateDefinitions(productionFiles)).toEqual([]);
     const files = parseSources([
       { path: "pkg/src/a.ts", source: "export type Same = { readonly a: string };" },
@@ -547,6 +930,18 @@ describe("4. duplicate exported definitions", () => {
       { package: "pkg/src", name: "Same", files: ["pkg/src/a.ts", "pkg/src/b.ts"] },
     ]);
 
+    const widened = parseSources([
+      { path: "pkg/src/a.ts", source: "export enum Mode { A }" },
+      { path: "pkg/src/b.ts", source: "export const enum Mode { B }" },
+      { path: "pkg/src/c.ts", source: "export namespace Space { export const x = 1; }" },
+      { path: "pkg/src/d.ts", source: "export namespace Space { export const y = 2; }" },
+      { path: "pkg/src/e.ts", source: 'export { Mode } from "./a.js";' },
+    ]);
+    expect(duplicateDefinitions(widened)).toEqual([
+      { package: "pkg/src", name: "Mode", files: ["pkg/src/a.ts", "pkg/src/b.ts"] },
+      { package: "pkg/src", name: "Space", files: ["pkg/src/c.ts", "pkg/src/d.ts"] },
+    ]);
+
     const crossPackage = parseSources([
       { path: "packages/a/src/a.ts", source: "export type Same = { readonly a: string };" },
       { path: "packages/b/src/b.ts", source: "export type Same = { readonly b: string };" },
@@ -556,112 +951,75 @@ describe("4. duplicate exported definitions", () => {
 });
 
 describe("5. production imports of test files", () => {
-  it("no production file imports a *.test.ts module, proved by a fixture", () => {
-    expect(testFileImports(productionFiles)).toEqual([]);
+  it("no production file imports a test/spec module, proved by a fixture", () => {
+    expect(testFileImports(productionRefs)).toEqual([]);
     const files = parseSources([
       { path: "pkg/src/a.ts", source: 'import { helper } from "./a.test.js";' },
       { path: "pkg/src/b.ts", source: 'export { helper } from "./b.test.ts";' },
-      { path: "pkg/src/c.ts", source: 'import { value } from "./c.js";' },
+      { path: "pkg/src/c.ts", source: 'export { helper } from "./c.spec.jsx";' },
+      { path: "pkg/src/d.ts", source: 'import { helper } from "./d.spec.mts";' },
+      { path: "pkg/src/e.ts", source: 'import { value } from "./test-support/test-support.js";' },
+      { path: "pkg/src/f.ts", source: 'import { value } from "./latest.js";' },
     ]);
-    expect(testFileImports(files).map((violation) => violation.specifier)).toEqual([
-      "./a.test.js",
-      "./b.test.ts",
-    ]);
+    expect(
+      testFileImports(files.flatMap(moduleRefs)).map((violation) => violation.specifier),
+    ).toEqual(["./a.test.js", "./b.test.ts", "./c.spec.jsx", "./d.spec.mts"]);
   });
 });
 
 describe("6. api surface statements", () => {
-  it("every api/*.ts file is export-only, proved by local-declaration fixtures", () => {
-    expect(apiShapeViolations(productionFiles)).toEqual([]);
-    const files = parseSources([
-      { path: "packages/core/src/api/good.ts", source: 'export type { A } from "../a/a.js";' },
-      { path: "packages/core/src/api/constant.ts", source: "export const A = 1;" },
-      { path: "packages/cli/src/api/side-effect.ts", source: 'import "../setup.js";' },
+  it("every tree's declared api folder is export-only, discovered from the registry", () => {
+    const apiFiles = collectApiFiles();
+    const measured = apiSurfaceEntries(apiFiles, PUBLIC_SURFACES);
+
+    expect(measured.map(({ tree, file }) => `${tree}:${file}`)).toEqual([
+      "cli:packages/cli/src/api/command-contract.ts",
+      "cli:packages/cli/src/api/config.ts",
+      "cli:packages/cli/src/api/discovery.ts",
+      "cli:packages/cli/src/api/input.ts",
+      "cli:packages/cli/src/api/invocation.ts",
+      "cli:packages/cli/src/api/reference.ts",
+      "cli:packages/cli/src/api/resolution.ts",
+      "cli:packages/cli/src/api/tool-json.ts",
+      "core:packages/core/src/api/authoring.ts",
+      "core:packages/core/src/api/contracts.ts",
+      "core:packages/core/src/api/deprecations.ts",
+      "core:packages/core/src/api/evidence.ts",
+      "core:packages/core/src/api/execution.ts",
+      "core:packages/core/src/api/json.ts",
+      "core:packages/core/src/api/providers.ts",
+      "core:packages/core/src/api/runs.ts",
     ]);
-    expect(apiShapeViolations(files).map((violation) => violation.file)).toEqual([
-      "packages/cli/src/api/side-effect.ts",
-      "packages/core/src/api/constant.ts",
+
+    const perTree = new Map<string, number>();
+    for (const entry of measured) perTree.set(entry.tree, (perTree.get(entry.tree) ?? 0) + 1);
+    expect([...perTree.entries()]).toEqual([
+      ["cli", 8],
+      ["core", 8],
+    ]);
+    expect(apiShapeViolations(apiFiles, PUBLIC_SURFACES)).toEqual([]);
+  });
+
+  it("fails a fixture api file with a local declaration or a side-effect import", () => {
+    const surfaces: readonly PublicSurface[] = [{ tree: "a", root: "packages/a", folder: "api" }];
+    const files = parseSources([
+      { path: "packages/a/src/api/good.ts", source: 'export type { A } from "../a/a.js";' },
+      { path: "packages/a/src/api/constant.ts", source: "export const A = 1;" },
+      { path: "packages/a/api/side-effect.ts", source: 'import "../setup.js";' },
+      { path: "packages/a/src/not-api/ok.ts", source: "export const ok = 1;" },
+    ]);
+
+    expect(apiSurfaceEntries(files, surfaces).map((entry) => entry.file)).toEqual([
+      "packages/a/api/side-effect.ts",
+      "packages/a/src/api/constant.ts",
+      "packages/a/src/api/good.ts",
+    ]);
+    expect(apiShapeViolations(files, surfaces).map((violation) => violation.file)).toEqual([
+      "packages/a/api/side-effect.ts",
+      "packages/a/src/api/constant.ts",
     ]);
   });
 });
-
-const WORKSPACE_GLOBS = ["packages/*", "factory/*"] as const;
-
-/** Every workspace package root (`<owner>/<name>`), from the declared workspace globs. */
-function workspacePackageRoots(): readonly string[] {
-  const roots: string[] = [];
-  for (const glob of WORKSPACE_GLOBS) {
-    const owner = glob.replace("/*", "");
-    for (const entry of readdirSync(path.join(REPO_ROOT, owner), { withFileTypes: true })) {
-      if (!entry.isDirectory() || IGNORED_FOLDERS.has(entry.name)) continue;
-      if (existsSync(path.join(REPO_ROOT, owner, entry.name, "package.json"))) {
-        roots.push(`${owner}/${entry.name}`);
-      }
-    }
-  }
-  return roots.sort(compare);
-}
-
-/** Every TS file a package owns, tests included: the cross-package seam covers both. */
-function collectPackageSources(packages: readonly string[]): readonly ParsedFile[] {
-  const sources: SourceText[] = [];
-  for (const pkg of packages) {
-    for (const absolute of walk(path.join(REPO_ROOT, pkg), (name) =>
-      (SOURCE_EXTENSIONS as readonly string[]).includes(path.extname(name)),
-    )) {
-      sources.push({ path: toRepoPath(absolute), source: readFileSync(absolute, "utf8") });
-    }
-  }
-  return parseSources(sources.sort((left, right) => compare(left.path, right.path)));
-}
-
-/** `import("...")` specifiers too: a dynamic reach into a package's `src` is the same edge. */
-function importSpecifiers(ast: ts.SourceFile): string[] {
-  const specifiers = staticSpecifiers(ast);
-  const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      const argument = node.arguments[0];
-      if (
-        node.arguments.length === 1 &&
-        argument !== undefined &&
-        ts.isStringLiteralLike(argument)
-      ) {
-        specifiers.push(argument.text);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(ast);
-  return specifiers;
-}
-
-type CrossPackageSourceImport = { file: string; specifier: string; target: string; owner: string };
-
-/** A relative specifier inside another workspace package's `src/` bypasses its public surface. */
-function crossPackageSourceImports(
-  files: readonly ParsedFile[],
-  packages: readonly string[],
-): CrossPackageSourceImport[] {
-  const violations: CrossPackageSourceImport[] = [];
-  for (const file of files) {
-    const importerPackage = packageOf(file.path);
-    for (const specifier of importSpecifiers(file.ast)) {
-      if (!specifier.startsWith(".")) continue;
-      const target = path.posix.normalize(
-        path.posix.join(path.posix.dirname(file.path), specifier),
-      );
-      const owner = packages.find(
-        (candidate) =>
-          candidate !== importerPackage &&
-          (target === `${candidate}/src` || target.startsWith(`${candidate}/src/`)),
-      );
-      if (owner !== undefined) violations.push({ file: file.path, specifier, target, owner });
-    }
-  }
-  return violations.sort(
-    (left, right) => compare(left.file, right.file) || compare(left.specifier, right.specifier),
-  );
-}
 
 describe("7. cross-package source imports", () => {
   it("no package file imports another workspace package's src/ tree, proved by fixtures", () => {
@@ -678,14 +1036,36 @@ describe("7. cross-package source imports", () => {
       },
     ]);
     expect(
-      crossPackageSourceImports(reachIn, packages).map(({ file, specifier }) => ({
-        file,
-        specifier,
-      })),
+      crossPackageSourceImports(reachIn.flatMap(moduleRefs), packages).map(
+        ({ file, specifier }) => ({ file, specifier }),
+      ),
     ).toEqual([
       { file: "packages/a/src/use.ts", specifier: "../../b/src/thing/thing.js" },
       { file: "packages/a/test/a.test.ts", specifier: "../../b/src/thing/thing.js" },
     ]);
+
+    // The production half of the seam, on its own: a reach-in in `src/` is
+    // caught even when no test file is involved.
+    const productionOnly = parseSources([
+      {
+        path: "packages/a/src/use.ts",
+        source: 'import { thing } from "../../b/src/thing/thing.js";',
+      },
+    ]);
+    expect(crossPackageSourceImports(productionOnly.flatMap(moduleRefs), packages)).toHaveLength(1);
+
+    const sfc = [
+      {
+        path: "packages/a/src/App.svelte",
+        source: '<script>\nimport "../../b/src/thing/thing.js";\n</script>',
+      },
+    ];
+    expect(
+      crossPackageSourceImports(sfc.flatMap(sfcRefs), packages).map(({ file, target }) => ({
+        file,
+        target,
+      })),
+    ).toEqual([{ file: "packages/a/src/App.svelte", target: "packages/b/src/thing/thing.js" }]);
 
     const legit = parseSources([
       { path: "packages/a/src/use.ts", source: 'import { thing } from "../src/thing/thing.js";' },
@@ -695,17 +1075,26 @@ describe("7. cross-package source imports", () => {
         source: 'import type { B } from "../../b/dist/index.js";',
       },
     ]);
-    expect(crossPackageSourceImports(legit, packages)).toEqual([]);
+    expect(crossPackageSourceImports(legit.flatMap(moduleRefs), packages)).toEqual([]);
   });
 
   it("the real repo has no cross-package src import in production or test files", () => {
-    const packages = workspacePackageRoots();
-    expect(packages).toContain("packages/mcp");
-    expect(packages).toContain("factory/arch");
     // The scan covers exactly the declared workspace globs; a new glob must
     // widen this guard rather than silently escape it.
     const workspace = readFileSync(path.join(REPO_ROOT, "pnpm-workspace.yaml"), "utf8");
     for (const glob of WORKSPACE_GLOBS) expect(workspace).toContain(`"${glob}"`);
-    expect(crossPackageSourceImports(collectPackageSources(packages), packages)).toEqual([]);
+    expect(PACKAGES).toContain("packages/mcp");
+    expect(PACKAGES).toContain("factory/arch");
+
+    // The production set is a filter of this same package parse, so every tree
+    // `src` root must be a package's `src`; otherwise guards 1-6 would silently
+    // lose production files.
+    expect([...productionTreeRoots].sort(compare)).toEqual(
+      PACKAGES.map((pkg) => `${pkg}/src`).sort(compare),
+    );
+    expect(packageFiles.some((file) => TEST_SUFFIX.test(file.path))).toBe(true);
+    expect(productionFiles.length).toBeGreaterThan(0);
+
+    expect(crossPackageSourceImports([...packageRefs, ...sfcImporters], PACKAGES)).toEqual([]);
   });
 });

@@ -290,9 +290,12 @@ describe("real registry", () => {
     // rules door and the report type — plus the test's three). PF4 wires the
     // manifest validator into CLI startup: 293 -> 294 (the validation door
     // edge) and adds the repo-shape guard test and its two edges (arch door
-    // and repo): 107/73/34 -> 108/73/35 and 294 -> 296. Strict stays 0.
+    // and repo): 107/73/34 -> 108/73/35 and 294 -> 296. PF8 widens the guards
+    // to take module specifiers from the canonical engine collector, so the
+    // same guard test gains one edge (repo -> engine door): 296 -> 297. No
+    // analyzed file is added; strict stays 0.
     expect(factory.files).toEqual({ total: 108, production: 73, tests: 35 });
-    expect(factory.edges.total).toBe(296);
+    expect(factory.edges.total).toBe(297);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -630,9 +633,10 @@ describe("real registry", () => {
     // commit 1 deletes `implement-story` (1032 -> 1030 files, 3026 -> 3018
     // edges); the moved contract test keeps the test count. Commit 2 deletes
     // `explore-story` (1030 -> 1027 files, 3018 -> 3006 edges) and its prompt
-    // test (300 -> 299 tests).
+    // test (300 -> 299 tests). PF8 adds one test edge from the widened
+    // repo-shape guard to the engine door (3006 -> 3007); no file moves.
     expect(report.scorecard.files.total).toBe(1027);
-    expect(report.scorecard.edges.total).toBe(3006);
+    expect(report.scorecard.edges.total).toBe(3007);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

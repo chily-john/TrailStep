@@ -6,9 +6,11 @@
  */
 
 export {
+  computeDispatcherCycles,
   computeGroupSccs,
   computeOwnerSccs,
   computeOwnerSccsByGroup,
+  type DispatcherCycles,
   type GroupSccResult,
   g1Cycles,
   g1GroupCycles,

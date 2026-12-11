@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findRepoRoot } from "../repo/repo.js";
-import { manifest, type RankGroup } from "./manifest.js";
+import { type ArchRegistry, manifest, type RankGroup } from "./manifest.js";
 import {
   CORE_TREE,
   FACTORY_ARCH_TREE,
@@ -15,6 +15,13 @@ import {
 import { manifestProblems } from "./validation/validation.js";
 
 const REPO_ROOT = findRepoRoot();
+
+function withTreeNodeDispatchers(id: string, dispatchers: readonly string[]): ArchRegistry {
+  return {
+    ...manifest,
+    trees: manifest.trees.map((tree) => (tree.id === id ? { ...tree, dispatchers } : tree)),
+  };
+}
 
 describe("tree registry", () => {
   it("merges the shared policy with the tree's own body", () => {
@@ -35,6 +42,7 @@ describe("tree registry", () => {
     expect(policy.typeOnlyFamilies).toBe(FACTORY_ARCH_TREE.typeOnlyFamilies);
     expect(policy.contractFamilyRoots).toBe(FACTORY_ARCH_TREE.contractFamilyRoots);
     expect(policy.conventions).toBe(FACTORY_ARCH_TREE.conventions);
+    expect(policy.dispatchers).toEqual([]);
     expect(policy.docUri).toBe(manifest.docUri);
 
     // No registry surface leaks into the object a rule receives.
@@ -57,7 +65,39 @@ describe("tree registry", () => {
     expect(policy.typeOnlyFamilies).toBe(manifest.typeOnlyFamilies);
     expect(policy.contractFamilyRoots).toBe(manifest.contractFamilyRoots);
     expect(policy.conventions).toBe(manifest.conventions);
+    expect(policy.dispatchers).toEqual(manifest.dispatchers);
     expect(policy.docUri).toBe(manifest.docUri);
+  });
+
+  it("gives every generated package tree an explicit empty dispatcher list", () => {
+    const generated = manifest.trees.filter(
+      (tree) => !["core", "factory-arch", "cli"].includes(tree.id),
+    );
+    expect(generated.length).toBeGreaterThan(0);
+    for (const tree of generated) {
+      expect((tree as { readonly dispatchers?: readonly string[] }).dispatchers, tree.id).toEqual(
+        [],
+      );
+    }
+  });
+
+  it("accepts a dispatcher folder inside its own tree", () => {
+    const valid = withTreeNodeDispatchers("factory-arch", ["factory/arch/src"]);
+    expect(manifestProblems(valid, REPO_ROOT)).toEqual([]);
+  });
+
+  it("rejects malformed, outside-tree, missing and duplicate dispatchers", () => {
+    const codes = (dispatchers: readonly string[]): readonly string[] =>
+      manifestProblems(withTreeNodeDispatchers("factory-arch", dispatchers), REPO_ROOT).map(
+        (problem) => problem.code,
+      );
+
+    expect(codes([""])).toContain("dispatcher-invalid");
+    expect(codes(["/factory/arch/src"])).toContain("dispatcher-invalid");
+    expect(codes(["factory/arch/src/../core"])).toContain("dispatcher-invalid");
+    expect(codes(["packages/core/src"])).toContain("dispatcher-root-missing");
+    expect(codes(["factory/arch/src/does-not-exist"])).toContain("dispatcher-root-missing");
+    expect(codes(["factory/arch/src", "factory/arch/src"])).toContain("dispatcher-duplicate");
   });
 
   it("honours a tree-level docUri override without touching shared policy", () => {

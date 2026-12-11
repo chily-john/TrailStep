@@ -227,6 +227,13 @@ export interface ArchManifest {
   readonly ranks: readonly RankLayer[];
   readonly unrankedGroups: readonly UnrankedGroup[];
   /**
+   * Declared dispatcher folders, merged per tree by `treeManifest()`. A cycle
+   * is accepted only when removing one declared dispatcher's incident edges
+   * leaves no cycle among the original members; the metric records every
+   * accepted construct (and every stale declaration with `spokes: 0`).
+   */
+  readonly dispatchers: readonly string[];
+  /**
    * MATERIALIZED type-only families: the owner folder exists and its
    * `<folder>.types.ts` front door already exists (validated). V-6 accepts the
    * door and G8 treats it as the only legal import target.
@@ -334,6 +341,9 @@ export const manifest = deepFreeze({
   // registry and the compatibility surface cannot drift.
   ranks: CORE_TREE.ranks,
   unrankedGroups: CORE_TREE.unrankedGroups,
+  // The core tree declares no dispatchers; `treeManifest()` defaults the
+  // per-tree field, so this top-level value is the same explicit empty list.
+  dispatchers: [],
   typeOnlyFamilies: CORE_TREE.typeOnlyFamilies,
   contractFamilyRoots: CORE_TREE.contractFamilyRoots,
   conventions: CORE_TREE.conventions,

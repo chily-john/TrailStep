@@ -4,8 +4,10 @@ import type { Diagnostic } from "../kernel/kernel.js";
 import { buildRuleIndex, diagnosticJson, type FolderClass } from "../kernel/kernel.js";
 import {
   type CrossGroupMetric,
+  computeDispatcherCycles,
   computeGroupSccs,
   computeOwnerSccs,
+  type DispatcherCycles,
   g3CrossGroupMetric,
   groupSccMetric,
   ownerSccMetric,
@@ -15,6 +17,11 @@ import {
   measureFolderWidths,
   ncaCandidateCount,
 } from "../rule-structure/rule-structure.js";
+
+export type { DispatcherCycles };
+// The scorecard owns the metric, so the rule helper is re-exported here for the
+// pipeline door without a second module statement to `rule-graph/`.
+export { computeDispatcherCycles };
 
 export interface RuleCount {
   readonly severity: string;
@@ -55,6 +62,11 @@ export interface FolderWidthMetric {
 }
 
 export interface ScorecardMetrics {
+  /**
+   * The dispatcher-mediated cycles G1 accepted, plus every stale declaration
+   * (`spokes: 0`). The SCC counts below stay the raw measurement.
+   */
+  readonly dispatcherCycles: readonly DispatcherCycles[];
   readonly scc: {
     readonly value: { readonly count: number; readonly groups: number };
     readonly all: { readonly count: number; readonly groups: number };
@@ -85,6 +97,8 @@ export interface TreeScorecardInfo {
 
 /** One tree's complete measurement; the aggregate is built from these. */
 export interface TreeScorecard extends TreeScorecardInfo {
+  /** The tree's declared dispatcher folders (repo-relative); empty when none. */
+  readonly dispatchers: readonly string[];
   readonly files: { readonly total: number; readonly production: number; readonly tests: number };
   readonly edges: {
     readonly total: number;
@@ -221,6 +235,7 @@ export function buildTreeScorecard(
     layer: tree.layer,
     gate: tree.gate,
     root: tree.root,
+    dispatchers: manifest.dispatchers,
     files: { total: graph.files.length, production, tests },
     edges: {
       total: graph.stats.edges,
@@ -234,6 +249,7 @@ export function buildTreeScorecard(
     resolutionErrors: graph.stats.resolutionErrors,
     rules: ruleCounts(manifest, diagnostics, { includeRepoLevel: false }),
     metrics: {
+      dispatcherCycles: computeDispatcherCycles(graph, manifest),
       scc: { ...scc, owners },
       nca: { candidates: ncaCandidateCount(graph, manifest), violations: g4Violations },
       folderWidth: widthMetric(index, manifest),
@@ -272,6 +288,7 @@ function aggregateMetrics(trees: readonly TreeScorecard[]): ScorecardMetrics {
   const width = (key: "owner" | "bandRoot"): WidthClassMetric =>
     sumWidthClass(trees.map((tree) => tree.metrics.folderWidth[key]));
   return {
+    dispatcherCycles: trees.flatMap((tree) => tree.metrics.dispatcherCycles),
     scc: {
       value: {
         count: trees.reduce((total, tree) => total + tree.metrics.scc.value.count, 0),

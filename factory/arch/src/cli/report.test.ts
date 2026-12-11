@@ -206,6 +206,28 @@ describe("real registry", () => {
       "block",
     ]);
 
+    // Every committed tree declares no dispatcher yet; the pin makes adding
+    // one a reviewed literal change, and the metric stays visibly empty.
+    expect(report.trees.map((tree) => tree.scorecard.dispatchers)).toEqual([
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+    ]);
+    for (const tree of report.scorecard.trees) {
+      expect(tree.metrics.dispatcherCycles, tree.id).toEqual([]);
+    }
+    expect(report.scorecard.metrics.dispatcherCycles).toEqual([]);
+
     const core = report.trees[0]?.scorecard;
     const factory = report.trees[1]?.scorecard;
     expect(core).toBeDefined();

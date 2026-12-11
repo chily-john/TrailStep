@@ -300,6 +300,55 @@ export function treeBodyProblems(
 }
 
 /**
+ * A tree's dispatcher declarations: each must be a repo-relative folder path
+ * inside that tree, unique, and resolve on disk. A dispatcher outside the tree
+ * root is listed under the wrong tree (or escapes it), so the message says so.
+ */
+function treeDispatcherProblems(
+  dispatchers: readonly string[],
+  treeId: string,
+  treeRoot: string,
+  root: string,
+): ManifestProblem[] {
+  const problems: ManifestProblem[] = [];
+  const add = (code: string, message: string): void => {
+    problems.push({ code, message: `tree "${treeId}" ${message}` });
+  };
+  const seen = new Set<string>();
+
+  for (const dispatcher of dispatchers) {
+    const insideTree = dispatcher === treeRoot || dispatcher.startsWith(`${treeRoot}/`);
+    if (
+      dispatcher.trim() === "" ||
+      dispatcher.startsWith("/") ||
+      dispatcher.includes("\\") ||
+      dispatcher.split("/").includes("..")
+    ) {
+      add(
+        "dispatcher-invalid",
+        `dispatcher "${dispatcher}" must be a non-empty repo-relative '/'-separated path`,
+      );
+    } else if (!insideTree) {
+      add(
+        "dispatcher-root-missing",
+        `dispatcher "${dispatcher}" is not inside tree root "${treeRoot}"; a tree may only declare dispatchers it contains`,
+      );
+    } else if (!isDirectory(join(root, dispatcher))) {
+      add(
+        "dispatcher-root-missing",
+        `dispatcher "${dispatcher}" does not resolve to a folder under ${root}`,
+      );
+    }
+    if (seen.has(dispatcher)) {
+      add("dispatcher-duplicate", `dispatcher "${dispatcher}" is declared more than once`);
+    }
+    seen.add(dispatcher);
+  }
+
+  return problems;
+}
+
+/**
  * The registry invariants: tree identity/roots/toolchains/globs, the core
  * compatibility check, root disjointness, coverage exemptions and the recorded
  * out-of-scope surfaces. Returns problems in a deterministic order.
@@ -397,6 +446,14 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
     }
     if (tree.docUri !== undefined && tree.docUri.trim() === "") {
       add("tree-doc-uri-empty", `tree "${tree.id}" docUri must be a non-empty URI`);
+    }
+    for (const problem of treeDispatcherProblems(
+      tree.dispatchers ?? [],
+      tree.id,
+      tree.root,
+      root,
+    )) {
+      add(problem.code, problem.message);
     }
     // A non-core tree owns its body; validate it with the core checks. The core
     // tree's body IS the top-level body, validated once above, so validating it

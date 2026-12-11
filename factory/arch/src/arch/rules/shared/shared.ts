@@ -12,5 +12,6 @@ export {
   fixtureRuleContext,
   RULE_FIXTURES,
   runRuleOnFixture,
+  withFixtureGraph,
   withFixtureIndex,
 } from "./rule-fixtures.js";

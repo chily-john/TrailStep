@@ -20,6 +20,13 @@ export interface SccResult {
 /** Historical name kept for the group SCC view. */
 export type GroupSccResult = SccResult;
 
+/** One cycle G1 accepted because a declared dispatcher provably mediates it. */
+export interface DispatcherCycles {
+  readonly dispatcher: string;
+  /** How many folders the accepted cycle spans; 0 means the declaration is stale. */
+  readonly spokes: number;
+}
+
 type CycleView = "value" | "all";
 
 /** Production edges for one view: tests excluded, type-only optional. */
@@ -88,6 +95,26 @@ function componentsByFirstMember(components: readonly (readonly string[])[]): st
   return components
     .map((component) => [...component])
     .sort((left, right) => (left[0] ?? "").localeCompare(right[0] ?? ""));
+}
+
+/**
+ * G1's dispatcher allowance: given a cyclic component and the edges among its
+ * members, remove every edge incident to a declared dispatcher and report the
+ * components that still cycle. Empty means the cycle was dispatcher-mediated.
+ */
+function residualCycles(
+  members: readonly string[],
+  edges: readonly (readonly [string, string])[],
+  dispatchers: ReadonlySet<string>,
+): string[][] {
+  const memberSet = new Set(members);
+  const filtered = edges.filter(
+    ([from, to]) =>
+      memberSet.has(from) && memberSet.has(to) && !dispatchers.has(from) && !dispatchers.has(to),
+  );
+  return componentsByFirstMember(
+    stronglyConnectedComponents(members, filtered).filter((component) => component.length > 1),
+  );
 }
 
 /** Every owner folder: the immediate dirname of a production source file. */
@@ -178,39 +205,172 @@ export function ownerSccMetric(result: SccResult): {
   };
 }
 
-/** One diagnostic per group SCC, naming its complete membership. */
-export function g1GroupCycles(graph: ArchGraph, manifest: ArchManifest): Diagnostic[] {
-  const rootByGroup = new Map(graph.groups.map((group) => [group.name, group.root]));
-  return computeGroupSccs(graph, manifest).all.map((members) =>
-    createDiagnostic(manifest, "G1", {
-      file: rootByGroup.get(members[0] ?? "") ?? members[0] ?? "",
-      target: members.join(", "),
-      targetKind: "group",
-      message: `folder cycle across ${members.length} groups: ${members.join(", ")}.`,
-    }),
-  );
+/** One G1 view's verdict plus the dispatchers its cyclic components involved. */
+interface G1ViewEvaluation {
+  readonly diagnostics: Diagnostic[];
+  readonly accepted: DispatcherCycles[];
+  readonly involved: readonly string[];
+}
+
+function groupCycleDiagnostic(
+  manifest: ArchManifest,
+  rootByGroup: ReadonlyMap<string, string>,
+  members: readonly string[],
+): Diagnostic {
+  return createDiagnostic(manifest, "G1", {
+    file: rootByGroup.get(members[0] ?? "") ?? members[0] ?? "",
+    target: members.join(", "),
+    targetKind: "group",
+    message: `folder cycle across ${members.length} groups: ${members.join(", ")}.`,
+  });
 }
 
 /**
- * One diagnostic per owner-folder SCC in each group's owner graph. The group
- * name is part of the message so a same-named owner in another group can never
- * be confused with this component.
+ * The group view's two-pass verdict. A declared dispatcher belongs to the
+ * group whose root contains it, so its incident group edges are the ones the
+ * allowance removes. With no applicable dispatcher this is exactly the old
+ * one-diagnostic-per-SCC behaviour.
  */
-export function g1OwnerCycles(graph: ArchGraph, manifest: ArchManifest): Diagnostic[] {
+function evaluateGroupCycles(graph: ArchGraph, manifest: ArchManifest): G1ViewEvaluation {
+  const rootByGroup = new Map(graph.groups.map((group) => [group.name, group.root]));
+  const edges = groupEdges(graph, manifest, "all");
+  const dispatchers = manifest.dispatchers;
   const diagnostics: Diagnostic[] = [];
-  for (const entry of computeOwnerSccsByGroup(graph, manifest)) {
-    for (const members of entry.all) {
-      diagnostics.push(
-        createDiagnostic(manifest, "G1", {
-          file: members[0] ?? "",
-          target: members.join(", "),
-          targetKind: "owner",
-          message: `owner-folder cycle in group ${entry.group} across ${members.length} owner folders: ${members.join(", ")}.`,
-        }),
-      );
+  const accepted: DispatcherCycles[] = [];
+  const involved: string[] = [];
+
+  for (const members of computeGroupSccs(graph, manifest).all) {
+    const applicable = dispatchers.filter((dispatcher) =>
+      members.some((name) => {
+        const root = rootByGroup.get(name);
+        return root !== undefined && (dispatcher === root || isInside(root, dispatcher));
+      }),
+    );
+    if (applicable.length === 0) {
+      diagnostics.push(groupCycleDiagnostic(manifest, rootByGroup, members));
+      continue;
+    }
+    involved.push(...applicable);
+
+    // Group edges are keyed by group name, so the allowance removes the edges
+    // of every member group that contains a declared dispatcher.
+    const mediatedGroups = new Set(
+      members.filter((name) => {
+        const root = rootByGroup.get(name);
+        return (
+          root !== undefined &&
+          applicable.some((dispatcher) => dispatcher === root || isInside(root, dispatcher))
+        );
+      }),
+    );
+    const residual = residualCycles(members, edges, mediatedGroups);
+    if (residual.length === 0) {
+      for (const dispatcher of applicable) {
+        accepted.push({ dispatcher, spokes: members.length });
+      }
+      continue;
+    }
+    for (const component of residual) {
+      diagnostics.push(groupCycleDiagnostic(manifest, rootByGroup, component));
     }
   }
-  return diagnostics;
+
+  return { diagnostics, accepted, involved };
+}
+
+/** One diagnostic per surviving group SCC, naming its complete membership. */
+export function g1GroupCycles(graph: ArchGraph, manifest: ArchManifest): Diagnostic[] {
+  return evaluateGroupCycles(graph, manifest).diagnostics;
+}
+
+function ownerCycleDiagnostic(
+  manifest: ArchManifest,
+  group: string,
+  members: readonly string[],
+): Diagnostic {
+  return createDiagnostic(manifest, "G1", {
+    file: members[0] ?? "",
+    target: members.join(", "),
+    targetKind: "owner",
+    message: `owner-folder cycle in group ${group} across ${members.length} owner folders: ${members.join(", ")}.`,
+  });
+}
+
+/**
+ * The owner view's two-pass verdict. A declared dispatcher applies when it is
+ * one of the component's members or an ancestor of one; the allowance removes
+ * the incident edges of every member the dispatcher covers. With no applicable
+ * dispatcher this emits the same diagnostics as before.
+ */
+function evaluateOwnerCycles(graph: ArchGraph, manifest: ArchManifest): G1ViewEvaluation {
+  const edges = ownerEdges(graph, manifest, "all");
+  const dispatchers = manifest.dispatchers;
+  const diagnostics: Diagnostic[] = [];
+  const accepted: DispatcherCycles[] = [];
+  const involved: string[] = [];
+
+  for (const entry of computeOwnerSccsByGroup(graph, manifest)) {
+    for (const members of entry.all) {
+      const applicable = dispatchers.filter((dispatcher) =>
+        members.some((member) => member === dispatcher || isInside(dispatcher, member)),
+      );
+      if (applicable.length === 0) {
+        diagnostics.push(ownerCycleDiagnostic(manifest, entry.group, members));
+        continue;
+      }
+      involved.push(...applicable);
+
+      const mediatedMembers = new Set(
+        members.filter((member) =>
+          applicable.some((dispatcher) => member === dispatcher || isInside(dispatcher, member)),
+        ),
+      );
+      const residual = residualCycles(members, edges, mediatedMembers);
+      if (residual.length === 0) {
+        for (const dispatcher of applicable) {
+          accepted.push({ dispatcher, spokes: members.length });
+        }
+        continue;
+      }
+      for (const component of residual) {
+        diagnostics.push(ownerCycleDiagnostic(manifest, entry.group, component));
+      }
+    }
+  }
+
+  return { diagnostics, accepted, involved };
+}
+
+/**
+ * One diagnostic per surviving owner-folder SCC in each group's owner graph.
+ * The group name is part of the message so a same-named owner in another group
+ * can never be confused with this component.
+ */
+export function g1OwnerCycles(graph: ArchGraph, manifest: ArchManifest): Diagnostic[] {
+  return evaluateOwnerCycles(graph, manifest).diagnostics;
+}
+
+/**
+ * Every construct a declared dispatcher accepted. The scorecard carries this
+ * beside the raw SCC counts (`computeGroupSccs`/`computeOwnerSccs` stay the
+ * measurement); a declaration that sat in no cycle stays visible with
+ * `spokes: 0` rather than disappearing.
+ */
+export function computeDispatcherCycles(
+  graph: ArchGraph,
+  manifest: ArchManifest,
+): DispatcherCycles[] {
+  const evaluations = [evaluateGroupCycles(graph, manifest), evaluateOwnerCycles(graph, manifest)];
+  const accepted = evaluations.flatMap((evaluation) => evaluation.accepted);
+  const involved = new Set(evaluations.flatMap((evaluation) => evaluation.involved));
+  for (const dispatcher of manifest.dispatchers) {
+    if (!involved.has(dispatcher)) {
+      accepted.push({ dispatcher, spokes: 0 });
+    }
+  }
+  return accepted.sort(
+    (left, right) => left.dispatcher.localeCompare(right.dispatcher) || left.spokes - right.spokes,
+  );
 }
 
 /**

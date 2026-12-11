@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { buildFixtureGraph, buildGraph } from "../../engine/engine.js";
+import { type ArchGraph, buildFixtureGraph, buildGraph } from "../../engine/engine.js";
 import { type ArchManifest, manifest } from "../../manifest.js";
 import {
   buildRuleIndex,
@@ -360,6 +360,19 @@ export function fixtureRuleContext(fixture: FixtureCase): RuleContext {
  * the separately reported test-child count directly; rules keep using
  * `runRuleOnFixture`.
  */
+export function withFixtureGraph<T>(
+  fixture: FixtureCase,
+  read: (graph: ArchGraph) => T,
+  manifestOverride: ArchManifest = FIXTURE_MANIFEST,
+): T {
+  const materialized = buildFixtureGraph({ files: fixture.files }, manifestOverride);
+  try {
+    return read(materialized.graph);
+  } finally {
+    materialized.cleanup();
+  }
+}
+
 export function withFixtureIndex<T>(fixture: FixtureCase, read: (index: RuleIndex) => T): T {
   const materialized = buildFixtureGraph({ files: fixture.files }, FIXTURE_MANIFEST);
   try {
@@ -380,19 +393,20 @@ export function runRuleOnFixture(
   rule: StrictRuleId,
   fixture: FixtureCase,
   context: RuleContext = fixtureRuleContext(fixture),
+  manifestOverride: ArchManifest = FIXTURE_MANIFEST,
 ): Diagnostic[] {
-  const materialized = buildFixtureGraph({ files: fixture.files }, FIXTURE_MANIFEST);
+  const materialized = buildFixtureGraph({ files: fixture.files }, manifestOverride);
   try {
     const graph =
       fixture.includeTests === true
         ? buildGraph({
             projectRoot: materialized.projectRoot,
             tsconfig: join(materialized.projectRoot, "tsconfig.json"),
-            manifest: FIXTURE_MANIFEST,
+            manifest: manifestOverride,
             includeTests: true,
           })
         : materialized.graph;
-    return STRICT_RULE_IMPLEMENTATIONS[rule](graph, FIXTURE_MANIFEST, context);
+    return STRICT_RULE_IMPLEMENTATIONS[rule](graph, manifestOverride, context);
   } finally {
     materialized.cleanup();
   }

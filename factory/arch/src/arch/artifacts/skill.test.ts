@@ -111,6 +111,20 @@ describe("generated architecture skill", () => {
     expect(text.endsWith("\n")).toBe(true);
   });
 
+  it("lists a tree's declared dispatchers next to its gate", () => {
+    const dispatcher = "packages/create-flows/src/feature-implementation/steps/story/story-router";
+    const withDispatcher: ArchRegistry = {
+      ...manifest,
+      trees: manifest.trees.map((tree) =>
+        tree.id === "create-flows" ? { ...tree, dispatchers: [dispatcher] } : tree,
+      ),
+    };
+
+    expect(renderSkill(withDispatcher)).toContain(
+      `- \`create-flows\` — \`packages/create-flows\`, layer: \`products\`, gate: report, dispatchers: \`${dispatcher}\`.`,
+    );
+  });
+
   it("carries no normative-doc prose, only the pointer to it", () => {
     // The artifact may cite the normative doc's URI, never restate its prose.
     // These are distinctive sentences from

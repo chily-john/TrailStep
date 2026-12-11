@@ -28,4 +28,10 @@ export type {
   TreeScorecard,
   TreeScorecardInfo,
 } from "./scorecard.js";
-export { buildScorecard, buildTreeScorecard, scorecardJson } from "./scorecard.js";
+export {
+  buildScorecard,
+  buildTreeScorecard,
+  computeDispatcherCycles,
+  type DispatcherCycles,
+  scorecardJson,
+} from "./scorecard.js";

@@ -26,12 +26,8 @@ import type { ArchConventions, ArchManifest, RankLayer, UnrankedGroup } from "./
 export type TreeGate = "report" | "block";
 
 /**
- * The project's package layers, ordered low → high. This is configuration, not
- * vocabulary: a project may declare one layer or twenty, and the rule layer
- * only ever reads the order (`index(layer)`), never a count or a known id.
- *
- * TrailStep's current ladder is data for this project; a future engine/library
- * re-org can reshape it by editing this list and each tree's `layer`.
+ * The project's package layers, ordered low → high; the rule layer reads only
+ * the order, never a count or a known id. TrailStep's ladder is data here.
  */
 export const TREE_LAYERS = ["runtime", "surfaces", "transport", "products", "tooling"] as const;
 
@@ -80,6 +76,8 @@ export interface ArchTree {
   readonly gate: TreeGate;
   readonly ranks: readonly RankLayer[];
   readonly unrankedGroups: readonly UnrankedGroup[];
+  /** Owner folders that legitimately dispatch a loop (G1); see `rule-g1.ts`. */
+  readonly dispatchers?: readonly string[];
   readonly typeOnlyFamilies: readonly string[];
   readonly contractFamilyRoots: readonly string[];
   readonly conventions: ArchConventions;
@@ -460,11 +458,7 @@ const REPORT_PACKAGE_TREES = [
   { id: "trailtest", layer: "surfaces", gate: "block" },
 ] as const satisfies readonly ReportTreeSpec[];
 
-/**
- * Builds one package tree from the package id. The group name is the group
- * root's final segment (`src`), as the manifest validator requires; the tree
- * root is the package, so `tsconfig` and the analyzed set stay per-package.
- */
+/** Builds one package tree; every generated tree starts with no dispatchers. */
 function reportTree(spec: ReportTreeSpec): ArchTree {
   const root = `packages/${spec.id}`;
   const tree: ArchTree = {
@@ -474,6 +468,7 @@ function reportTree(spec: ReportTreeSpec): ArchTree {
     tsconfig: `${root}/tsconfig.json`,
     gate: spec.gate ?? "report",
     ranks: [],
+    dispatchers: [],
     unrankedGroups: [
       {
         name: "src",
@@ -489,12 +484,7 @@ function reportTree(spec: ReportTreeSpec): ArchTree {
   return spec.include === undefined ? tree : { ...tree, include: spec.include };
 }
 
-/**
- * The registry's tree order: core first, then the checker's own tree, then the
- * S3 report-only package trees. Order is the scorecard/SARIF/skill order, so
- * it stays stable. `cli` takes the slot its generated entry had in S3 — after
- * `authoring` — so C5 changes no tree's position.
- */
+/** Registry order: core, the checker, `authoring`, `cli`, then the rest; stable. */
 export const TREES = [
   CORE_TREE,
   FACTORY_ARCH_TREE,
@@ -654,13 +644,9 @@ export function treeExcludeProblem(treeId: string, entry: TreeExclude): TreePoli
 function eclipsesTreeRoot(glob: string, treeRoot: string): boolean {
   const root = treeRoot.replace(/\/+$/, "");
   const entryPath = glob.replace(/\/+$/, "");
-  if (root === "" || entryPath === "" || entryPath === root) {
-    return true;
-  }
+  if (root === "" || entryPath === "" || entryPath === root) return true;
   const firstWildcard = entryPath.search(/[*?]/);
-  if (firstWildcard === -1) {
-    return false;
-  }
+  if (firstWildcard === -1) return false;
   const literal = entryPath.slice(0, firstWildcard);
   // Only a wildcard-only remainder can reach every path in the tree; a
   // remainder with literal text names specific files.
@@ -737,6 +723,7 @@ export function treeManifest(manifest: ArchManifest, tree: ArchTree): ArchManife
   return {
     ranks: tree.ranks,
     unrankedGroups: tree.unrankedGroups,
+    dispatchers: tree.dispatchers ?? [],
     typeOnlyFamilies: tree.typeOnlyFamilies,
     contractFamilyRoots: tree.contractFamilyRoots,
     docUri: tree.docUri ?? manifest.docUri,

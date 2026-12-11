@@ -1,18 +1,25 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { manifest, type RuleId } from "../manifest.js";
+import { type ArchManifest, manifest, type RuleId } from "../manifest.js";
 import {
   colocatedTestChildren,
   diagnosticJson,
   logicalChildren,
   renderDiagnostic,
 } from "./kernel/kernel.js";
-import { REPO_LEVEL_RULE_IDS, STRICT_RULE_IMPLEMENTATIONS } from "./pipeline/pipeline.js";
+import {
+  computeDispatcherCycles,
+  type DispatcherCycles,
+  REPO_LEVEL_RULE_IDS,
+  STRICT_RULE_IMPLEMENTATIONS,
+} from "./pipeline/pipeline.js";
 import { measureFolderWidths } from "./rule-structure/rule-structure.js";
 import {
+  FIXTURE_MANIFEST,
   type FixtureCase,
   RULE_FIXTURES,
   runRuleOnFixture,
+  withFixtureGraph,
   withFixtureIndex,
 } from "./shared/shared.js";
 
@@ -485,6 +492,87 @@ describe("G1 owner-folder cycles inside one group", () => {
 
     expect(runRuleOnFixture("G1", { files })).not.toHaveLength(0);
     expect(runRuleOnFixture("G1", { files: mutated })).toEqual([]);
+  });
+});
+
+describe("G1 dispatcher-mediated cycles", () => {
+  const HUB = "src/runtime/hub";
+  const ALPHA = "src/runtime/alpha";
+  const BETA = "src/runtime/beta";
+
+  function dispatcherManifest(dispatchers: readonly string[]): ArchManifest {
+    return { ...FIXTURE_MANIFEST, dispatchers };
+  }
+
+  function dispatcherMetric(
+    files: Readonly<Record<string, string>>,
+    dispatchers: readonly string[],
+  ): DispatcherCycles[] {
+    const policy = dispatcherManifest(dispatchers);
+    return withFixtureGraph({ files }, (graph) => computeDispatcherCycles(graph, policy), policy);
+  }
+
+  function twoFolderCycle(): Record<string, string> {
+    return {
+      "src/runtime/hub/hub.ts":
+        'import { leaf } from "../leaf/leaf.js";\nexport const hub = leaf;\n',
+      "src/runtime/leaf/leaf.ts":
+        'import { hub } from "../hub/hub.js";\nexport const leaf = hub;\n',
+    };
+  }
+
+  it("accepts a two-node cycle entirely mediated by a declared dispatcher", () => {
+    const files = twoFolderCycle();
+    const policy = dispatcherManifest([HUB]);
+
+    expect(runRuleOnFixture("G1", { files }, undefined, policy)).toEqual([]);
+    expect(dispatcherMetric(files, [HUB])).toEqual([{ dispatcher: HUB, spokes: 2 }]);
+  });
+
+  it("reports the residual cycle when an edge bypasses the dispatcher", () => {
+    const files = {
+      "src/runtime/hub/hub.ts":
+        'import { alpha } from "../alpha/alpha.js";\nexport const hub = alpha;\n',
+      "src/runtime/alpha/alpha.ts":
+        'import { hub } from "../hub/hub.js";\n' +
+        'import { beta } from "../beta/beta.js";\nexport const alpha = hub + beta;\n',
+      "src/runtime/beta/beta.ts":
+        'import { alpha } from "../alpha/alpha.js";\nexport const beta = alpha;\n',
+    };
+    const policy = dispatcherManifest([HUB]);
+    const diagnostics = runRuleOnFixture("G1", { files }, undefined, policy);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({
+      file: ALPHA,
+      target: `${ALPHA}, ${BETA}`,
+      targetKind: "owner",
+    });
+    // The dispatcher sat in a cycle but did not clear it: not a stale row.
+    expect(dispatcherMetric(files, [HUB])).toEqual([]);
+  });
+
+  it("leaves an undeclared two-node cycle exactly as before", () => {
+    const diagnostics = runRuleOnFixture("G1", { files: twoFolderCycle() });
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({
+      file: HUB,
+      target: `${HUB}, src/runtime/leaf`,
+      targetKind: "owner",
+    });
+    expect(dispatcherMetric(twoFolderCycle(), [])).toEqual([]);
+  });
+
+  it("records a stale declaration with spokes 0 and emits nothing", () => {
+    const files = {
+      "src/runtime/hub/hub.ts":
+        'import { leaf } from "../leaf/leaf.js";\nexport const hub = leaf;\n',
+      "src/runtime/leaf/leaf.ts": "export const leaf = 1;\n",
+    };
+
+    expect(runRuleOnFixture("G1", { files }, undefined, dispatcherManifest([HUB]))).toEqual([]);
+    expect(dispatcherMetric(files, [HUB])).toEqual([{ dispatcher: HUB, spokes: 0 }]);
   });
 });
 

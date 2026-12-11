@@ -143,10 +143,14 @@ export function renderSkill(
     "",
     `Layers, low → high (project order): ${manifest.treeLayers.map((layer) => `\`${layer}\``).join(", ")}.`,
     "",
-    ...manifest.trees.map(
-      (tree) =>
-        `- \`${tree.id}\` — \`${tree.root}\`, layer: \`${tree.layer}\`, gate: ${tree.gate}.`,
-    ),
+    ...manifest.trees.map((tree) => {
+      const dispatchers = tree.dispatchers ?? [];
+      const allowance =
+        dispatchers.length === 0
+          ? ""
+          : `, dispatchers: ${dispatchers.map((dispatcher) => `\`${dispatcher}\``).join(", ")}`;
+      return `- \`${tree.id}\` — \`${tree.root}\`, layer: \`${tree.layer}\`, gate: ${tree.gate}${allowance}.`;
+    }),
     "",
     "`--report` and `--check` analyze every tree; `--changed` analyzes only the trees its touched",
     "files belong to. A tree's `gate` decides the verdict: `block` strict findings fail the",

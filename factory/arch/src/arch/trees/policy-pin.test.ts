@@ -520,7 +520,7 @@ const PINNED_TREES = [
     // PF9 S2: the SFCs are a declared component surface, not a
     // sourceOutOfScope record. The adapter is the resolution mechanism.
     adapters: [{ id: "svelte", extension: ".svelte", role: "component", parser: "script-block" }],
-    gate: "report",
+    gate: "block",
     ranks: [],
     unrankedGroups: [
       { name: "src", root: "packages/dashboard/src", targetGroup: "src", allowedImportRanks: [] },

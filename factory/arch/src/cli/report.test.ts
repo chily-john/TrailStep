@@ -268,7 +268,7 @@ describe("real registry", () => {
       // in a scratch mirror. The gate, not the rule table, decides.
       "block",
       "report",
-      "report",
+      "block",
       // S4 promotes mcp after its front-door fix.
       "block",
       // The three provider adapters had strict 0 with no recorded blocker.
@@ -392,19 +392,20 @@ describe("real registry", () => {
     //
     // Per-tree migration 2 (dashboard) adds the events/ and server/ front doors
     // and reroutes the reach-ins through them: files 17 -> 19 (two doors) and
-    // edges 15 -> 20 (each door's re-export edges) while strict 4 -> 0. The tree
-    // deliberately stays `report`: its only remaining diagnostic is the recorded
-    // SFC import (`src/main.ts` -> `./App.svelte`), which TypeScript cannot
-    // resolve, so a block gate would fail `--changed` on any legitimate edit to
-    // `src/main.ts` until the Svelte language-adapter slice lands. Strict 0 is
-    // necessary, not sufficient for promotion.
+    // edges 15 -> 20 (each door's re-export edges) while strict 4 -> 0. PF12
+    // promotes dashboard: PF9 S2 made the `.svelte` SFC a declared component
+    // node, so `src/main.ts` -> `./App.svelte` is a recorded component import
+    // and the tree reports 0 resolution errors. The language-adapter slice the
+    // old `report` hold waited on has landed, so the tree joins the blocking
+    // gate at strict 0.
     //
     // Per-tree migration 3 (sub-agents) adds the delegate/ and
     // delegate-parallel/ front doors and reroutes the six reach-ins through
     // them: files 12 -> 14 (two doors) and edges 20 -> 24 (each door's re-export
     // edges) while strict 9 -> 0, so the tree joins the blocking gate. Its
     // report has 0 resolution errors, so no recorded non-TS edge keeps it in
-    // report the way dashboard's SFC import does.
+    // report; dashboard's SFC import held it back only until its adapter
+    // landed, and PF12 promoted it on the same evidence.
     // cli package-shape migration C1: `internals/` becomes the `internal/`
     // capability-band tree and the command framework splits into a rank-0
     // `command-contract/` and the composition-only `commands/registry/`, so the

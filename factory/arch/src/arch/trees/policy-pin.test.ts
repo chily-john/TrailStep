@@ -10,39 +10,393 @@
  *
  * The expected values below are literals, never derived from the object under
  * test: reading the registry back into its own expectation would pin nothing.
- * The existing pins stay (`report.test.ts` pins ids, layers, gates, edges and
- * the analyzed set; `manifest.test.ts` pins the rule table and the conventions)
+ * The body table covers the whole tree — rank ladders, unranked budgets,
+ * declared adapters/extensions and doc overrides — and the field-coverage
+ * assertion makes a future `ArchTree` field fail until it is pinned here. The
+ * existing pins stay (`report.test.ts` pins ids, layers, gates, edges and the
+ * analyzed set; `manifest.test.ts` pins the rule table and the conventions)
  * — this file owns the per-tree *bodies* and the shared silencing surfaces, so
  * do not delete an old assertion to avoid the duplication.
  */
 
 import { describe, expect, it } from "vitest";
 import { type ArchConventions, manifest, type RuleId, type RuleSeverity } from "../manifest.js";
-import type { ArchTree, LanguageAdapter, TreeExclude, TreeGate } from "./trees.js";
+import {
+  type ArchTree,
+  type LanguageAdapter,
+  type RankLayer,
+  type TreeExclude,
+  type TreeGate,
+  treeSourceExtensions,
+  type UnrankedGroup,
+} from "./trees.js";
 
-/** One tree's body as the registry declares it, with absent lists made explicit. */
+/** One tree's whole body as the registry declares it, absent optionals made explicit. */
 interface PinnedTreeBody {
   readonly id: string;
   readonly layer: string;
   readonly root: string;
   readonly tsconfig: string | undefined;
-  readonly gate: TreeGate;
   readonly include: readonly string[];
   readonly exclude: readonly TreeExclude[];
+  /** The *declared* value; `null` means the default set applies. */
+  readonly sourceExtensions: readonly string[] | null;
   readonly adapters: readonly LanguageAdapter[];
+  readonly gate: TreeGate;
+  readonly ranks: readonly RankLayer[];
+  readonly unrankedGroups: readonly UnrankedGroup[];
   readonly dispatchers: readonly string[];
   readonly typeOnlyFamilies: readonly string[];
   readonly contractFamilyRoots: readonly string[];
+  readonly conventions: ArchConventions;
+  /** The tree's own override; `null` means the shared manifest default applies. */
+  readonly docUri: string | null;
 }
+
+/**
+ * The field names the pin must cover, written out rather than read from the
+ * object under test. `observedTreeFields` compares this literal to the union of
+ * the trees' own fields, so a new populated `ArchTree` field fails the pin
+ * until the body table above and this list name it.
+ */
+const PINNED_TREE_FIELDS = [
+  "id",
+  "layer",
+  "root",
+  "tsconfig",
+  "include",
+  "exclude",
+  "sourceExtensions",
+  "adapters",
+  "gate",
+  "ranks",
+  "unrankedGroups",
+  "dispatchers",
+  "typeOnlyFamilies",
+  "contractFamilyRoots",
+  "conventions",
+  "docUri",
+] as const;
+
+/** The default source-extension set, written out so a default change fails the pin. */
+const PINNED_DEFAULT_SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"] as const;
+
+/** The vocabulary the rule layer reads; every field is policy, not a rule detail. */
+const PINNED_CONVENTIONS = {
+  internalFolder: "internal",
+  publicSurfaceFolder: "api",
+  crossCuttingTestFolder: "test",
+  testSuffix: ".test.ts",
+  typeOnlySuffix: ".types.ts",
+  schemaSuffix: ".schema.ts",
+  fixtureFolderNames: ["fixtures", "__fixtures__"],
+  bannedFolderNames: ["utils", "helpers", "common", "misc", "lib"],
+  reservedFilenames: ["types.ts", "helpers.ts", "constants.ts", "utils.ts", "index.ts"],
+  repeatedPrefixThreshold: 3,
+  ncaCandidateDepth: 2,
+  packageRootBucket: "(root)",
+} as const satisfies ArchConventions;
+
+/**
+ * Core's four-rank ladder, copied from `core-trees.ts` rather than read back
+ * from the object under test. Rank 2 and rank 3 carry the §8.1 closed bands.
+ */
+const PINNED_CORE_RANKS = [
+  {
+    rank: 0,
+    docGroups: ["json", "contracts"],
+    forbiddenPeers: [],
+    groups: [
+      { name: "json", root: "packages/core/src/json", targetGroup: "json" },
+      { name: "contracts", root: "packages/core/src/contracts", targetGroup: "contracts" },
+    ],
+  },
+  {
+    rank: 1,
+    docGroups: ["authoring"],
+    forbiddenPeers: [],
+    groups: [
+      {
+        name: "authoring",
+        root: "packages/core/src/internal/authoring",
+        targetGroup: "authoring",
+      },
+    ],
+  },
+  {
+    rank: 2,
+    docGroups: ["providers", "run-store"],
+    forbiddenPeers: [{ from: "providers", to: "run-store" }],
+    groups: [
+      {
+        name: "manifests",
+        root: "packages/core/src/internal/providers/manifests",
+        targetGroup: "providers",
+      },
+      {
+        name: "targeting",
+        root: "packages/core/src/internal/providers/targeting",
+        targetGroup: "providers",
+      },
+      {
+        name: "cli-runtime",
+        root: "packages/core/src/internal/providers/cli-runtime",
+        targetGroup: "providers",
+      },
+      {
+        name: "mcp-config",
+        root: "packages/core/src/internal/providers/mcp-config",
+        targetGroup: "providers",
+      },
+      {
+        name: "run-store",
+        root: "packages/core/src/internal/run-store",
+        targetGroup: "run-store",
+      },
+    ],
+  },
+  {
+    rank: 3,
+    docGroups: ["execution", "evidence"],
+    forbiddenPeers: [{ from: "execution", to: "evidence" }],
+    groups: [
+      {
+        name: "execution",
+        root: "packages/core/src/internal/execution",
+        targetGroup: "execution",
+      },
+      {
+        name: "evidence",
+        root: "packages/core/src/internal/evidence",
+        targetGroup: "evidence",
+      },
+    ],
+  },
+] as const satisfies readonly RankLayer[];
+
+/** `deprecations` is §8.1's one unranked leaf. */
+const PINNED_CORE_UNRANKED_GROUPS = [
+  {
+    name: "deprecations",
+    root: "packages/core/src/deprecations",
+    targetGroup: "deprecations",
+    allowedImportRanks: [0],
+  },
+] as const satisfies readonly UnrankedGroup[];
+
+/** The cli tree's eight-rank ladder, copied from `cli-tree.ts`. */
+const PINNED_CLI_RANKS = [
+  {
+    rank: 0,
+    docGroups: ["contract"],
+    forbiddenPeers: [],
+    groups: [
+      {
+        name: "command-contract",
+        root: "packages/cli/src/internal/command-contract",
+        targetGroup: "contract",
+      },
+      {
+        name: "workflow-vocabulary",
+        root: "packages/cli/src/internal/workflow-vocabulary",
+        targetGroup: "contract",
+      },
+    ],
+  },
+  {
+    rank: 1,
+    docGroups: ["project"],
+    forbiddenPeers: [],
+    groups: [
+      { name: "project", root: "packages/cli/src/internal/project", targetGroup: "project" },
+    ],
+  },
+  {
+    rank: 2,
+    docGroups: ["packages"],
+    forbiddenPeers: [],
+    groups: [
+      { name: "packages", root: "packages/cli/src/internal/packages", targetGroup: "packages" },
+    ],
+  },
+  {
+    rank: 3,
+    docGroups: ["workflows"],
+    forbiddenPeers: [],
+    groups: [
+      {
+        name: "workflows",
+        root: "packages/cli/src/internal/workflows",
+        targetGroup: "workflows",
+      },
+    ],
+  },
+  {
+    rank: 4,
+    docGroups: ["agents"],
+    forbiddenPeers: [],
+    groups: [{ name: "agents", root: "packages/cli/src/internal/agents", targetGroup: "agents" }],
+  },
+  {
+    rank: 5,
+    docGroups: ["notices"],
+    forbiddenPeers: [],
+    groups: [
+      { name: "notices", root: "packages/cli/src/internal/notices", targetGroup: "notices" },
+    ],
+  },
+  {
+    rank: 6,
+    docGroups: ["commands"],
+    forbiddenPeers: [],
+    groups: [
+      {
+        name: "run-lifecycle",
+        root: "packages/cli/src/internal/commands/run-lifecycle",
+        targetGroup: "commands",
+      },
+      {
+        name: "run-control",
+        root: "packages/cli/src/internal/commands/run-control",
+        targetGroup: "commands",
+      },
+      {
+        name: "workflow-library",
+        root: "packages/cli/src/internal/commands/workflow-library",
+        targetGroup: "commands",
+      },
+      {
+        name: "project-maintenance",
+        root: "packages/cli/src/internal/commands/project-maintenance",
+        targetGroup: "commands",
+      },
+      {
+        name: "integrations",
+        root: "packages/cli/src/internal/commands/integrations",
+        targetGroup: "commands",
+      },
+    ],
+  },
+  {
+    rank: 7,
+    docGroups: ["registry"],
+    forbiddenPeers: [],
+    groups: [
+      {
+        name: "registry",
+        root: "packages/cli/src/internal/commands/registry",
+        targetGroup: "registry",
+      },
+    ],
+  },
+] as const satisfies readonly RankLayer[];
+
+/** The cli tree's three unranked leaves, each with its full import budget. */
+const PINNED_CLI_UNRANKED_GROUPS = [
+  {
+    name: "input",
+    root: "packages/cli/src/internal/commands/input",
+    targetGroup: "command-contract",
+    allowedImportRanks: [],
+  },
+  {
+    name: "observe",
+    root: "packages/cli/src/internal/commands/observe",
+    targetGroup: "command-contract",
+    allowedImportRanks: [0],
+  },
+  {
+    name: "test-support",
+    root: "packages/cli/src/test-support",
+    targetGroup: "command-contract",
+    allowedImportRanks: [],
+  },
+] as const satisfies readonly UnrankedGroup[];
+
+/** create-flows' five-rank ladder, copied from `create-flows-tree.ts`. */
+const PINNED_CREATE_FLOWS_RANKS = [
+  {
+    rank: 0,
+    docGroups: ["shared"],
+    forbiddenPeers: [],
+    groups: [{ name: "shared", root: "packages/create-flows/src/shared", targetGroup: "shared" }],
+  },
+  {
+    rank: 1,
+    docGroups: ["story-loop"],
+    forbiddenPeers: [],
+    groups: [
+      {
+        name: "story",
+        root: "packages/create-flows/src/feature-implementation/steps/story",
+        targetGroup: "story-loop",
+      },
+      {
+        name: "review",
+        root: "packages/create-flows/src/feature-implementation/steps/review",
+        targetGroup: "story-loop",
+      },
+    ],
+  },
+  {
+    rank: 2,
+    docGroups: ["strategy"],
+    forbiddenPeers: [],
+    groups: [
+      {
+        name: "strategy",
+        root: "packages/create-flows/src/feature-implementation/steps/strategy",
+        targetGroup: "strategy",
+      },
+    ],
+  },
+  {
+    rank: 3,
+    docGroups: ["bootstrap"],
+    forbiddenPeers: [],
+    groups: [
+      {
+        name: "bootstrap",
+        root: "packages/create-flows/src/feature-implementation/steps/bootstrap",
+        targetGroup: "bootstrap",
+      },
+    ],
+  },
+  {
+    rank: 4,
+    docGroups: ["systems"],
+    forbiddenPeers: [],
+    groups: [
+      {
+        name: "architecture-charter",
+        root: "packages/create-flows/src/architecture-charter",
+        targetGroup: "systems",
+      },
+      {
+        name: "grill-it-away",
+        root: "packages/create-flows/src/grill-it-away",
+        targetGroup: "systems",
+      },
+      {
+        name: "take-it-away",
+        root: "packages/create-flows/src/take-it-away",
+        targetGroup: "systems",
+      },
+    ],
+  },
+] as const satisfies readonly RankLayer[];
 
 /**
  * All thirteen tree bodies, in registry order (the scorecard, SARIF and the
  * generated skill all emit in it). `include` widens the analyzed set beyond
  * tsconfig; `exclude` and `dispatchers` are the only other ways a tree can
  * change what is measured or what a cycle is allowed to be. `adapters` is the
- * declared non-TypeScript import surface; it is data the rules never see.
- * Every absent list is written as `[]` because "absent" and "empty" are the
- * same policy.
+ * declared non-TypeScript import surface; it is data the rules never see. The
+ * full rank ladder and unranked budgets are here because a non-core rank change
+ * was the PF2 advisory's second silencing surface, and `sourceExtensions`/
+ * `docUri` stay the *declared* value (`null` when absent) so a default change is
+ * not hidden inside an effective-value clone. Every absent list is written as
+ * `[]` because "absent" and "empty" are the same policy.
  */
 const PINNED_TREES = [
   {
@@ -50,10 +404,13 @@ const PINNED_TREES = [
     layer: "runtime",
     root: "packages/core",
     tsconfig: "packages/core/tsconfig.json",
-    gate: "block",
-    adapters: [],
     include: ["test/**/*.ts"],
     exclude: [],
+    sourceExtensions: null,
+    adapters: [],
+    gate: "block",
+    ranks: PINNED_CORE_RANKS,
+    unrankedGroups: PINNED_CORE_UNRANKED_GROUPS,
     dispatchers: [],
     typeOnlyFamilies: [
       "packages/core/src/contracts/agents",
@@ -63,167 +420,269 @@ const PINNED_TREES = [
       "packages/core/src/contracts/shapes",
     ],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
   {
     id: "factory-arch",
     layer: "tooling",
     root: "factory/arch",
     tsconfig: "factory/arch/tsconfig.json",
-    gate: "block",
-    adapters: [],
     include: ["src/**/*.ts"],
     exclude: [],
+    sourceExtensions: null,
+    adapters: [],
+    gate: "block",
+    ranks: [],
+    unrankedGroups: [
+      { name: "src", root: "factory/arch/src", targetGroup: "src", allowedImportRanks: [] },
+    ],
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
   {
     id: "authoring",
     layer: "surfaces",
     root: "packages/authoring",
     tsconfig: "packages/authoring/tsconfig.json",
-    gate: "block",
-    adapters: [],
     include: [],
     exclude: [],
+    sourceExtensions: null,
+    adapters: [],
+    gate: "block",
+    ranks: [],
+    unrankedGroups: [
+      { name: "src", root: "packages/authoring/src", targetGroup: "src", allowedImportRanks: [] },
+    ],
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
   {
     id: "cli",
     layer: "products",
     root: "packages/cli",
     tsconfig: "packages/cli/tsconfig.json",
-    gate: "block",
-    adapters: [],
     include: ["test/**/*.ts"],
     exclude: [],
+    sourceExtensions: null,
+    adapters: [],
+    gate: "block",
+    ranks: PINNED_CLI_RANKS,
+    unrankedGroups: PINNED_CLI_UNRANKED_GROUPS,
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
   {
     id: "create-flows",
     layer: "products",
     root: "packages/create-flows",
     tsconfig: "packages/create-flows/tsconfig.json",
-    gate: "report",
-    adapters: [{ id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" }],
     include: [],
     exclude: [],
+    sourceExtensions: null,
+    adapters: [{ id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" }],
+    gate: "report",
+    ranks: PINNED_CREATE_FLOWS_RANKS,
+    unrankedGroups: [],
     dispatchers: [
       "packages/create-flows/src/feature-implementation/steps/story/story-router",
       "packages/create-flows/src/feature-implementation/steps/strategy/planning-checkpoint",
     ],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
   {
     id: "dashboard",
     layer: "products",
     root: "packages/dashboard",
     tsconfig: "packages/dashboard/tsconfig.json",
-    gate: "report",
+    include: [],
+    exclude: [],
+    sourceExtensions: null,
     // PF9 S2: the SFCs are a declared component surface, not a
     // sourceOutOfScope record. The adapter is the resolution mechanism.
     adapters: [{ id: "svelte", extension: ".svelte", role: "component", parser: "script-block" }],
-    include: [],
-    exclude: [],
+    gate: "report",
+    ranks: [],
+    unrankedGroups: [
+      { name: "src", root: "packages/dashboard/src", targetGroup: "src", allowedImportRanks: [] },
+    ],
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
   {
     id: "mcp",
     layer: "transport",
     root: "packages/mcp",
     tsconfig: "packages/mcp/tsconfig.json",
-    gate: "block",
-    adapters: [],
     include: ["test/**/*.ts"],
     exclude: [],
+    sourceExtensions: null,
+    adapters: [],
+    gate: "block",
+    ranks: [],
+    unrankedGroups: [
+      { name: "src", root: "packages/mcp/src", targetGroup: "src", allowedImportRanks: [] },
+    ],
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
   {
     id: "provider-claude",
     layer: "surfaces",
     root: "packages/provider-claude",
     tsconfig: "packages/provider-claude/tsconfig.json",
-    gate: "block",
-    adapters: [],
     include: [],
     exclude: [],
+    sourceExtensions: null,
+    adapters: [],
+    gate: "block",
+    ranks: [],
+    unrankedGroups: [
+      {
+        name: "src",
+        root: "packages/provider-claude/src",
+        targetGroup: "src",
+        allowedImportRanks: [],
+      },
+    ],
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
   {
     id: "provider-codex",
     layer: "surfaces",
     root: "packages/provider-codex",
     tsconfig: "packages/provider-codex/tsconfig.json",
-    gate: "block",
-    adapters: [],
     include: [],
     exclude: [],
+    sourceExtensions: null,
+    adapters: [],
+    gate: "block",
+    ranks: [],
+    unrankedGroups: [
+      {
+        name: "src",
+        root: "packages/provider-codex/src",
+        targetGroup: "src",
+        allowedImportRanks: [],
+      },
+    ],
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
   {
     id: "provider-gemini",
     layer: "surfaces",
     root: "packages/provider-gemini",
     tsconfig: "packages/provider-gemini/tsconfig.json",
-    gate: "block",
-    adapters: [],
     include: [],
     exclude: [],
+    sourceExtensions: null,
+    adapters: [],
+    gate: "block",
+    ranks: [],
+    unrankedGroups: [
+      {
+        name: "src",
+        root: "packages/provider-gemini/src",
+        targetGroup: "src",
+        allowedImportRanks: [],
+      },
+    ],
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
   {
     id: "provider-pi",
     layer: "surfaces",
     root: "packages/provider-pi",
     tsconfig: "packages/provider-pi/tsconfig.json",
-    gate: "block",
-    adapters: [],
     include: [],
     exclude: [],
+    sourceExtensions: null,
+    adapters: [],
+    gate: "block",
+    ranks: [],
+    unrankedGroups: [
+      {
+        name: "src",
+        root: "packages/provider-pi/src",
+        targetGroup: "src",
+        allowedImportRanks: [],
+      },
+    ],
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
   {
     id: "sub-agents",
     layer: "products",
     root: "packages/sub-agents",
     tsconfig: "packages/sub-agents/tsconfig.json",
-    gate: "block",
-    adapters: [],
     include: [],
     exclude: [],
+    sourceExtensions: null,
+    adapters: [],
+    gate: "block",
+    ranks: [],
+    unrankedGroups: [
+      { name: "src", root: "packages/sub-agents/src", targetGroup: "src", allowedImportRanks: [] },
+    ],
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
   {
     id: "trailtest",
     layer: "surfaces",
     root: "packages/trailtest",
     tsconfig: "packages/trailtest/tsconfig.json",
-    gate: "block",
-    adapters: [],
     include: [],
     exclude: [],
+    sourceExtensions: null,
+    adapters: [],
+    gate: "block",
+    ranks: [],
+    unrankedGroups: [
+      { name: "src", root: "packages/trailtest/src", targetGroup: "src", allowedImportRanks: [] },
+    ],
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
   },
 ] as const satisfies readonly PinnedTreeBody[];
 
@@ -234,14 +693,47 @@ function effectiveBody(tree: ArchTree): PinnedTreeBody {
     layer: tree.layer,
     root: tree.root,
     tsconfig: tree.tsconfig,
-    gate: tree.gate,
     include: tree.include ?? [],
     exclude: tree.exclude ?? [],
+    sourceExtensions: tree.sourceExtensions ?? null,
     adapters: tree.adapters ?? [],
+    gate: tree.gate,
+    ranks: tree.ranks,
+    unrankedGroups: tree.unrankedGroups,
     dispatchers: tree.dispatchers ?? [],
     typeOnlyFamilies: tree.typeOnlyFamilies,
     contractFamilyRoots: tree.contractFamilyRoots,
+    conventions: tree.conventions,
+    docUri: tree.docUri ?? null,
   };
+}
+
+/**
+ * The union of every tree's own field names, with the optional lists the pin
+ * materializes made explicit (`exclude` is declared by no tree today). The
+ * spread is deliberate: a future `ArchTree` field that a tree populates flows
+ * into this union and fails the key-coverage assertion until the pin names it.
+ * A field `undefined` on every tree is not policy and drops out.
+ */
+function observedTreeFields(trees: readonly ArchTree[]): string[] {
+  const names = new Set<string>();
+  for (const tree of trees) {
+    const normalized: Record<string, unknown> = {
+      ...tree,
+      include: tree.include ?? [],
+      exclude: tree.exclude ?? [],
+      adapters: tree.adapters ?? [],
+      dispatchers: tree.dispatchers ?? [],
+      sourceExtensions: tree.sourceExtensions ?? null,
+      docUri: tree.docUri ?? null,
+    };
+    for (const [name, value] of Object.entries(normalized)) {
+      if (value !== undefined) {
+        names.add(name);
+      }
+    }
+  }
+  return [...names].sort();
 }
 
 /**
@@ -340,31 +832,38 @@ const PINNED_DEMOTION_PROTOCOL = {
   requiresScorecardTelemetry: true,
 } as const;
 
-/** The vocabulary the rule layer reads; every field is policy, not a rule detail. */
-const PINNED_CONVENTIONS = {
-  internalFolder: "internal",
-  publicSurfaceFolder: "api",
-  crossCuttingTestFolder: "test",
-  testSuffix: ".test.ts",
-  typeOnlySuffix: ".types.ts",
-  schemaSuffix: ".schema.ts",
-  fixtureFolderNames: ["fixtures", "__fixtures__"],
-  bannedFolderNames: ["utils", "helpers", "common", "misc", "lib"],
-  reservedFilenames: ["types.ts", "helpers.ts", "constants.ts", "utils.ts", "index.ts"],
-  repeatedPrefixThreshold: 3,
-  ncaCandidateDepth: 2,
-  packageRootBucket: "(root)",
-} as const satisfies ArchConventions;
-
 describe("policy content pin", () => {
   it("pins every tree body in registry order", () => {
     const measured = manifest.trees.map(effectiveBody);
     expect(measured.map((tree) => tree.id)).toEqual(PINNED_TREES.map((tree) => tree.id));
     for (const [index, pinned] of PINNED_TREES.entries()) {
-      // The message names the tree, so a gate/include edit fails as
-      // `tree "dashboard"` rather than as an anonymous array diff.
+      // The message names the tree; `toEqual`'s diff names the field path, so
+      // a gate, rank, extension or doc override edit fails visibly.
       expect(measured[index], `tree "${pinned.id}" body`).toEqual(pinned);
     }
+  });
+
+  it("pins the whole tree-body field set", () => {
+    // The literal list is the pin; the union is the observation. A future
+    // `ArchTree` field that any tree populates appears in the union and fails
+    // here until the body table and PINNED_TREE_FIELDS name it.
+    expect(observedTreeFields(manifest.trees)).toEqual([...PINNED_TREE_FIELDS].sort());
+  });
+
+  it("applies only the pinned effective source extensions", () => {
+    // The body pin keeps `sourceExtensions` as the *declared* value (`null`
+    // today), so a future default change is visible here: the production
+    // helper falls back to the real default, while the expected side falls
+    // back to the literal set.
+    const measured = manifest.trees.map((tree) => ({
+      id: tree.id,
+      sourceExtensions: treeSourceExtensions(tree),
+    }));
+    const expected = PINNED_TREES.map((tree) => ({
+      id: tree.id,
+      sourceExtensions: tree.sourceExtensions ?? PINNED_DEFAULT_SOURCE_EXTENSIONS,
+    }));
+    expect(measured).toEqual(expected);
   });
 
   it("pins the coverage exemptions", () => {

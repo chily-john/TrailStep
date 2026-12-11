@@ -4,9 +4,11 @@ import { manifest } from "../manifest.js";
 import {
   BIOME_OWNED_RULE_IDS,
   isRepoLevelRuleId,
+  isReportRuleId,
   isStrictRuleId,
   METRIC_RULE_IDS,
   REPO_LEVEL_RULE_IDS,
+  REPORT_RULE_IMPLEMENTATIONS,
   REVIEW_RULE_IDS,
   STRICT_RULE_IMPLEMENTATIONS,
 } from "./pipeline/pipeline.js";
@@ -17,6 +19,8 @@ import { FIXTURE_MANIFEST, RULE_FIXTURES, runRuleOnFixture } from "./shared/shar
 /**
  * The coverage map is explicit: every manifest rule must be one of
  *   - strict: a per-tree implementation and a pass/fail graph fixture pair;
+ *   - report with an implementation: a per-tree rule that never blocks, with a
+ *     pass/fail graph fixture pair (V-6b);
  *   - repo-level strict: G9, one implementation over the package boundary and
  *     its own pass/fail package fixture;
  *   - metric: a graph metric with its own metric test (G3);
@@ -28,6 +32,7 @@ describe("rule coverage map", () => {
   it("classifies every manifest rule exactly once", () => {
     const classified = new Set<string>([
       ...Object.keys(STRICT_RULE_IMPLEMENTATIONS),
+      ...Object.keys(REPORT_RULE_IMPLEMENTATIONS),
       ...METRIC_RULE_IDS,
       ...BIOME_OWNED_RULE_IDS,
       ...REVIEW_RULE_IDS,
@@ -51,6 +56,26 @@ describe("rule coverage map", () => {
       expect(runRuleOnFixture(ruleId, fixture.fail).length, `${ruleId} must-fail`).toBeGreaterThan(
         0,
       );
+    }
+  });
+
+  it("gives every report rule with an implementation both fixtures", () => {
+    const reportRules = manifest.ruleOrder.filter((ruleId) => isReportRuleId(ruleId));
+    expect(reportRules.length).toBeGreaterThan(0);
+    for (const ruleId of reportRules) {
+      expect(manifest.rules[ruleId].severity, `${ruleId} severity`).toBe("report");
+      const fixture = RULE_FIXTURES[ruleId];
+      expect(fixture, `${ruleId} fixture pair`).toBeDefined();
+      expect(runRuleOnFixture(ruleId, fixture.pass), `${ruleId} must-pass`).toEqual([]);
+      const diagnostics = runRuleOnFixture(ruleId, fixture.fail);
+      expect(diagnostics.length, `${ruleId} must-fail`).toBeGreaterThan(0);
+      for (const diagnostic of diagnostics) {
+        expect(diagnostic.rule).toBe(ruleId);
+        expect(diagnostic.severity).toBe("report");
+        expect(diagnostic.set).toBe("report");
+        expect(diagnostic.fix).toBe(manifest.rules[ruleId].fix);
+        expect(diagnostic.docAnchor).toBe(manifest.rules[ruleId].anchor);
+      }
     }
   });
 

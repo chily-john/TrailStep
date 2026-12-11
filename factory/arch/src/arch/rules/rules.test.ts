@@ -19,6 +19,7 @@ import {
   type FixtureCase,
   RULE_FIXTURES,
   runRuleOnFixture,
+  V6B_DOOR_FIXTURES,
   withFixtureGraph,
   withFixtureIndex,
 } from "./shared/shared.js";
@@ -820,6 +821,96 @@ describe("P2-4 contract-family front doors", () => {
     expect(diagnostics).toHaveLength(1);
     expect(diagnostics[0]?.target).toBe("src/contracts/pending-family/pending-private.ts");
     expect(diagnostics[0]?.message).toContain("pending-family.types.ts");
+  });
+});
+
+describe("V-6b door ownership", () => {
+  it("accepts a door that declares its own symbol", () => {
+    expect(runRuleOnFixture("V-6b", V6B_DOOR_FIXTURES.owned)).toEqual([]);
+  });
+
+  it("accepts a door that re-exports a declaration under its own folder", () => {
+    expect(runRuleOnFixture("V-6b", V6B_DOOR_FIXTURES.siblingReexport)).toEqual([]);
+  });
+
+  it("rejects a single-name barrel over another folder, at the export's file:line", () => {
+    const fixture = withFile(
+      V6B_DOOR_FIXTURES.singleNameBarrel,
+      "src/contracts/owner/owner.ts",
+      '// placeholder door\nexport { shape } from "../../json/shape.js";\n',
+    );
+    const diagnostics = runRuleOnFixture("V-6b", fixture);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({
+      rule: "V-6b",
+      severity: "report",
+      set: "report",
+      file: "src/contracts/owner/owner.ts",
+      line: 2,
+      column: 1,
+      target: "src/contracts/owner",
+    });
+    expect(diagnostics[0]?.message.startsWith("door-reexports-only:")).toBe(true);
+  });
+
+  it("rejects an `export *` barrel over another folder", () => {
+    const diagnostics = runRuleOnFixture("V-6b", V6B_DOOR_FIXTURES.starBarrel);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message.startsWith("door-reexports-only:")).toBe(true);
+  });
+
+  it("rejects a type-only barrel over another folder", () => {
+    const diagnostics = runRuleOnFixture("V-6b", V6B_DOOR_FIXTURES.typeBarrel);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message.startsWith("door-reexports-only:")).toBe(true);
+  });
+
+  it("rejects an empty door as a placeholder", () => {
+    const diagnostics = runRuleOnFixture("V-6b", V6B_DOOR_FIXTURES.emptyDoor);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message.startsWith("door-exports-nothing:")).toBe(true);
+  });
+
+  it("leaves a missing door to V-6 instead of reporting it twice", () => {
+    expect(runRuleOnFixture("V-6b", RULE_FIXTURES["V-6"].fail)).toEqual([]);
+  });
+
+  it("exempts any door under the api/ re-export seam", () => {
+    const diagnostics = runRuleOnFixture("V-6b", {
+      files: {
+        "src/json/shape.ts": "export const shape = 1;\n",
+        "src/contracts/api/nested/nested.ts": 'export { shape } from "../../../json/shape.js";\n',
+      },
+    });
+
+    expect(diagnostics).toEqual([]);
+  });
+
+  it("exempts a declared type-only family door", () => {
+    const diagnostics = runRuleOnFixture("V-6b", {
+      files: {
+        "src/json/shape.ts": "export const shape = 1;\n",
+        "src/contracts/typed-family/typed-family.types.ts":
+          'export { shape } from "../../json/shape.js";\n',
+      },
+    });
+
+    expect(diagnostics).toEqual([]);
+  });
+
+  it("exempts the package root's src/index.ts", () => {
+    const diagnostics = runRuleOnFixture("V-6b", {
+      files: {
+        "src/json/shape.ts": "export const shape = 1;\n",
+        "src/index.ts": 'export { shape } from "./json/shape.js";\n',
+      },
+    });
+
+    expect(diagnostics).toEqual([]);
   });
 });
 

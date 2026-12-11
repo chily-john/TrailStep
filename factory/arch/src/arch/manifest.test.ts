@@ -28,8 +28,8 @@ const STRICT_RULES = [
   "T-2",
 ] as const satisfies readonly RuleId[];
 
-/** G3 is the only always-report rule; G6 is present for its Biome-owner pointer. */
-const REPORT_RULES = ["G3", "G6"] as const satisfies readonly RuleId[];
+/** G3 is the only metric-only rule; G6 is a Biome pointer; V-6b is report-only. */
+const REPORT_RULES = ["G3", "G6", "V-6b"] as const satisfies readonly RuleId[];
 
 /** Judgment rules stay review-only until their false-positive rate is measured. */
 const REVIEW_RULES = ["M-2", "M-7", "S-3"] as const satisfies readonly RuleId[];

@@ -7,7 +7,12 @@ import {
   type RuleContext,
   type RuleIndex,
 } from "../kernel/kernel.js";
-import { STRICT_RULE_IMPLEMENTATIONS, type StrictRuleId } from "../pipeline/pipeline.js";
+import {
+  isStrictRuleId,
+  type PerTreeRuleId,
+  REPORT_RULE_IMPLEMENTATIONS,
+  STRICT_RULE_IMPLEMENTATIONS,
+} from "../pipeline/pipeline.js";
 
 /**
  * A fixture-only manifest. The group names stay the real ones (so the typed
@@ -97,7 +102,51 @@ const OWNER_PRIVATE = "src/contracts/owner/private.ts";
 const TYPED_FRONT_DOOR = "src/contracts/typed-family/typed-family.types.ts";
 const PENDING_FRONT_DOOR = "src/contracts/pending-family/pending-family.types.ts";
 
-export const RULE_FIXTURES: Readonly<Record<StrictRuleId, RuleFixture>> = {
+/**
+ * V-6b's door shapes. `owned` declares its symbol; `siblingReexport` surfaces a
+ * declaration from a file under the same folder (owned); the two barrels only
+ * re-export from outside the folder; `emptyDoor` exports nothing. The report
+ * rule's pass/fail pair uses `owned` and `singleNameBarrel`; `starBarrel` is the
+ * second bad case the rule's own test asserts.
+ */
+export const V6B_DOOR_FIXTURES = {
+  owned: {
+    files: {
+      [OWNER_FRONT_DOOR]: "export const owner = 1;\n",
+    },
+  },
+  siblingReexport: {
+    files: {
+      [OWNER_FRONT_DOOR]: 'export { impl } from "./impl.js";\n',
+      "src/contracts/owner/impl.ts": "export const impl = 1;\n",
+    },
+  },
+  singleNameBarrel: {
+    files: {
+      [OWNER_FRONT_DOOR]: 'export { shape } from "../../json/shape.js";\n',
+      "src/json/shape.ts": "export const shape = 1;\n",
+    },
+  },
+  starBarrel: {
+    files: {
+      [OWNER_FRONT_DOOR]: 'export * from "../../json/shape.js";\n',
+      "src/json/shape.ts": "export const shape = 1;\n",
+    },
+  },
+  typeBarrel: {
+    files: {
+      [OWNER_FRONT_DOOR]: 'export type { Shape } from "../../json/shape.js";\n',
+      "src/json/shape.ts": "export type Shape = number;\n",
+    },
+  },
+  emptyDoor: {
+    files: {
+      [OWNER_FRONT_DOOR]: "",
+    },
+  },
+} as const satisfies Readonly<Record<string, FixtureCase>>;
+
+export const RULE_FIXTURES: Readonly<Record<PerTreeRuleId, RuleFixture>> = {
   G1: {
     pass: {
       files: {
@@ -281,6 +330,10 @@ export const RULE_FIXTURES: Readonly<Record<StrictRuleId, RuleFixture>> = {
       },
     },
   },
+  "V-6b": {
+    pass: V6B_DOOR_FIXTURES.owned,
+    fail: V6B_DOOR_FIXTURES.singleNameBarrel,
+  },
   "N-1": {
     pass: {
       files: {
@@ -388,9 +441,9 @@ export function withFixtureIndex<T>(fixture: FixtureCase, read: (index: RuleInde
   }
 }
 
-/** Runs one rule against one fixture and returns only that rule's diagnostics. */
+/** Runs one per-tree rule (strict or report) against one fixture and returns only that rule's diagnostics. */
 export function runRuleOnFixture(
-  rule: StrictRuleId,
+  rule: PerTreeRuleId,
   fixture: FixtureCase,
   context: RuleContext = fixtureRuleContext(fixture),
   manifestOverride: ArchManifest = FIXTURE_MANIFEST,
@@ -406,7 +459,10 @@ export function runRuleOnFixture(
             includeTests: true,
           })
         : materialized.graph;
-    return STRICT_RULE_IMPLEMENTATIONS[rule](graph, manifestOverride, context);
+    const implementation = isStrictRuleId(rule)
+      ? STRICT_RULE_IMPLEMENTATIONS[rule]
+      : REPORT_RULE_IMPLEMENTATIONS[rule];
+    return implementation(graph, manifestOverride, context);
   } finally {
     materialized.cleanup();
   }

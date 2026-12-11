@@ -12,6 +12,7 @@ import {
   s6InternalImportsSurface,
   s9MissingLevel,
   v4RepeatedPrefixes,
+  v6bDoorOwnsExports,
   v6FrontDoorPresence,
 } from "../rule-declaration/rule-declaration.js";
 import { g1Cycles, g2UpwardImports } from "../rule-graph/rule-graph.js";
@@ -66,11 +67,42 @@ export const STRICT_RULE_IMPLEMENTATIONS: Readonly<Record<StrictRuleId, RuleFunc
 export const METRIC_RULE_IDS = ["G3"] as const;
 export const BIOME_OWNED_RULE_IDS = ["G6"] as const;
 
+/** Report rules with a real implementation: visible in the scorecard, never blocking. */
+export type ReportRuleId = "V-6b";
+
+/**
+ * The per-tree report set. The coverage test asserts every report rule with an
+ * implementation has a pass/fail fixture pair; a report rule without an entry
+ * here is either a metric (G3) or Biome-owned (G6).
+ */
+export const REPORT_RULE_IMPLEMENTATIONS: Readonly<Record<ReportRuleId, RuleFunction>> = {
+  "V-6b": v6bDoorOwnsExports,
+};
+
+/** Every per-tree rule the pipeline can run, strict or report. */
+export type PerTreeRuleId = StrictRuleId | ReportRuleId;
+
 /** Judgment rules stay review-only until their false-positive rate is measured. */
 export const REVIEW_RULE_IDS = ["M-2", "M-7", "S-3"] as const;
 
 export function isStrictRuleId(rule: RuleId): rule is StrictRuleId {
   return Object.hasOwn(STRICT_RULE_IMPLEMENTATIONS, rule);
+}
+
+/** True for a report rule the pipeline implements (not a metric or Biome-owned). */
+export function isReportRuleId(rule: RuleId): rule is ReportRuleId {
+  return Object.hasOwn(REPORT_RULE_IMPLEMENTATIONS, rule);
+}
+
+/** The implementation for one per-tree rule, or undefined for a non-per-tree rule. */
+function perTreeImplementation(rule: RuleId): RuleFunction | undefined {
+  if (isStrictRuleId(rule)) {
+    return STRICT_RULE_IMPLEMENTATIONS[rule];
+  }
+  if (isReportRuleId(rule)) {
+    return REPORT_RULE_IMPLEMENTATIONS[rule];
+  }
+  return undefined;
 }
 
 /** True for a strict rule whose implementation is repo-level, not per-tree. */
@@ -93,7 +125,7 @@ export function diskRuleContext(graph: ArchGraph): RuleContext {
   };
 }
 
-/** Runs the strict set in manifest order, then applies exemptions and sorting. */
+/** Runs every implemented per-tree rule in manifest order, then exemptions and sorting. */
 export function runRules(
   graph: ArchGraph,
   manifest: ArchManifest,
@@ -102,10 +134,10 @@ export function runRules(
   const diagnostics: Diagnostic[] = [];
 
   for (const ruleId of manifest.ruleOrder) {
-    if (!isStrictRuleId(ruleId)) {
+    const implementation = perTreeImplementation(ruleId);
+    if (implementation === undefined) {
       continue;
     }
-    const implementation = STRICT_RULE_IMPLEMENTATIONS[ruleId];
     for (const diagnostic of implementation(graph, manifest, context)) {
       diagnostics.push(diagnostic);
     }

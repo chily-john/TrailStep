@@ -74,6 +74,7 @@ export type RuleId =
   | "S-9"
   | "V-4"
   | "V-6"
+  | "V-6b"
   | "N-1"
   | "M-2"
   | "M-6"
@@ -221,8 +222,9 @@ export interface ArchRegistry extends ArchManifest {
  *
  * Severity sets (rev 4 decision 1, S4 adds G9): strict = G1, G2, G4, G5, G8,
  * G9 (repo-level, once per invocation), S-5, S-6, S-9, V-4, V-6, N-1, M-6,
- * T-1, T-2; report = G3, G6; review = M-2, M-7, S-3. G7 is absent (knip owns
- * it).
+ * T-1, T-2; report = G3, G6, V-6b; review = M-2, M-7, S-3. G7 is absent
+ * (knip owns it). V-6b lands report-only per the placement-doctrine amendment
+ * §3.2 and stays out of the strict set until its backlog is fixed.
  */
 export const manifest = deepFreeze({
   // D8: package layers are project data (low → high). Each tree names one by
@@ -263,6 +265,7 @@ export const manifest = deepFreeze({
     "S-9",
     "V-4",
     "V-6",
+    "V-6b",
     "N-1",
     "M-2",
     "M-6",
@@ -348,6 +351,13 @@ export const manifest = deepFreeze({
       severity: "strict",
       anchor: "Every module-like folder has one obvious front door",
       fix: "Add `<folder>/<folder>.ts` (or a declared `<folder>.types.ts`) as the folder's front door.",
+    },
+    "V-6b": {
+      severity: "report",
+      anchor: "§3.2 V-6b — a door owns its exports (placement-doctrine-amendment.md)",
+      fix: "Declare the folder's public surface in its door, or delete the placeholder door: a door that only re-exports from outside its folder owns nothing.",
+      notes:
+        "Report-only until the backlog is fixed. Declared exceptions: any door under `api/` (the S-3 seam is supposed to be pure re-exports), a package's `src/index.ts`, and a declared `<folder>.types.ts` family. A door that re-exports from a file under its own folder does own those symbols, so a barrel over its own internals is not a violation.",
     },
     "N-1": {
       severity: "strict",

@@ -31,6 +31,7 @@ import {
   evaluatePackageRule,
   findingJson,
   isRepoLevelRuleId,
+  isReportRuleId,
   isStrictRuleId,
   PACKAGE_RULE_FIXTURES,
   packageFixtureFiles,
@@ -100,7 +101,7 @@ function explainExample(rule: RuleId): ExplainExample | null {
       diagnostics: evaluatePackageRule(manifest, fixture.fail),
     };
   }
-  if (!isStrictRuleId(rule)) {
+  if (!isStrictRuleId(rule) && !isReportRuleId(rule)) {
     return null;
   }
   const fixture = RULE_FIXTURES[rule];

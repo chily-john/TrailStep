@@ -75,7 +75,7 @@ command; `report` findings are printed and never fail. Gate never changes a rule
 - `T-1` — Move the test beside its unit as `foo.test.ts`, or move a cross-cutting test to `packages/<pkg>/test/` per T-2.
 - `T-2` — Move CLI/MCP/end-to-end tests to `packages/<pkg>/test/`; there is no third location.
 
-Report-only (visible, never blocking): `G3`, `G6`.
+Report-only (visible, never blocking): `G3`, `G6`, `V-6b`.
 Review set (no checker): `S-3`, `M-2`, `M-7`.
 Budgets: folder width owner gate 8 / band root gate 12 logical children (colocated tests never count);
 file lines 600 (style/noExcessiveLinesPerFile, biome-owned).

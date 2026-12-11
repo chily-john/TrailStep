@@ -12,6 +12,7 @@ export {
   fixtureRuleContext,
   RULE_FIXTURES,
   runRuleOnFixture,
+  V6B_DOOR_FIXTURES,
   withFixtureGraph,
   withFixtureIndex,
 } from "./rule-fixtures.js";

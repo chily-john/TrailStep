@@ -13,6 +13,7 @@ import {
   bandRootsOf,
   type Diagnostic,
   isRepoLevelRuleId,
+  isReportRuleId,
   isStrictRuleId,
   renderDiagnostic,
 } from "../arch/rules/rules.js";
@@ -94,6 +95,14 @@ function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
         `Public surface folder (not an owner folder): ${manifest.conventions.publicSurfaceFolder}`,
       ];
     }
+    case "V-6b": {
+      return [
+        "Owned export: a symbol whose declaration lives in the door or in a file under the door's own folder",
+        `Value front door: <owner>/<owner>.ts`,
+        `Exempt doors: any door under ${manifest.conventions.publicSurfaceFolder}/ (the S-3 re-export seam), the package's src/index.ts, and declared <owner>${manifest.conventions.typeOnlySuffix} families`,
+        "Report-only: the rule names the backlog; it never blocks a gate",
+      ];
+    }
     case "S-5":
       return [`Banned folder names: ${manifest.conventions.bannedFolderNames.join(", ")}`];
     case "S-6":
@@ -165,7 +174,10 @@ export function renderExplain(
   lines.push("Legal targets:", ...legalTargets(manifest, ruleId).map((line) => `  ${line}`));
   lines.push("Example:");
 
-  if (!(isStrictRuleId(ruleId) || isRepoLevelRuleId(ruleId)) || example === null) {
+  if (
+    !(isStrictRuleId(ruleId) || isReportRuleId(ruleId) || isRepoLevelRuleId(ruleId)) ||
+    example === null
+  ) {
     lines.push(
       "  none — this rule has no checker implementation (report metric, Biome-owned, or review-only).",
     );

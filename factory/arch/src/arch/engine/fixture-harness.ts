@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ArchGraph, EngineManifest } from "./graph/graph.js";
+import type { ArchGraph, EngineLanguageAdapter, EngineManifest } from "./graph/graph.js";
 import { buildGraph } from "./graph/graph.js";
 import { isInside } from "./toolchain/toolchain.js";
 
@@ -10,6 +10,10 @@ export interface FixtureTree {
   readonly files: Readonly<Record<string, string>>;
   /** Overrides the default minimal NodeNext tsconfig (a JSON object). */
   readonly tsconfig?: Readonly<Record<string, unknown>>;
+  /** Tree-declared adapters; absent keeps the fixture TS-only. */
+  readonly adapters?: readonly EngineLanguageAdapter[];
+  /** Project-root-relative tree root for adapter containment; defaults to the fixture root. */
+  readonly treeRoot?: string;
 }
 
 /** A materialized fixture, its graph, and the cleanup that removes the temp tree. */
@@ -64,7 +68,13 @@ export function buildFixtureGraph(tree: FixtureTree, manifest: EngineManifest): 
 
     return {
       projectRoot,
-      graph: buildGraph({ projectRoot, tsconfig: tsconfigPath, manifest }),
+      graph: buildGraph({
+        projectRoot,
+        tsconfig: tsconfigPath,
+        manifest,
+        adapters: tree.adapters,
+        treeRoot: tree.treeRoot,
+      }),
       cleanup,
     };
   } catch (error) {

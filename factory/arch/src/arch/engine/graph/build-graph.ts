@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import {
@@ -10,13 +11,20 @@ import { collectSpecifiers } from "./collect-specifiers.js";
 import type {
   ArchGraph,
   BuildGraphOptions,
+  GraphComponent,
   GraphEdge,
   GraphFile,
   GraphGroup,
+  ParseError,
+  RecordedImport,
   ResolutionError,
 } from "./graph-types.js";
 import { buildGroupIndex, groupForFile } from "./groups.js";
-import { createResolutionCache, resolveSpecifier } from "./resolve-specifiers.js";
+import {
+  type AdapterResolutionContext,
+  createResolutionCache,
+  resolveSpecifier,
+} from "./resolve-specifiers.js";
 
 function compareEdges(left: GraphEdge, right: GraphEdge): number {
   return (
@@ -36,6 +44,36 @@ function compareResolutionErrors(left: ResolutionError, right: ResolutionError):
     left.column - right.column ||
     compareStrings(left.specifier, right.specifier)
   );
+}
+
+function compareRecordedImports(left: RecordedImport, right: RecordedImport): number {
+  return (
+    compareStrings(left.from, right.from) ||
+    left.line - right.line ||
+    left.column - right.column ||
+    compareStrings(left.specifier, right.specifier) ||
+    compareStrings(left.adapterId, right.adapterId) ||
+    compareStrings(left.role, right.role) ||
+    compareStrings(left.target, right.target)
+  );
+}
+
+/** One build's adapter context, or `undefined` when the tree declares none. */
+function adapterContextFor(
+  options: BuildGraphOptions,
+  projectRoot: string,
+): AdapterResolutionContext | undefined {
+  if (options.adapters === undefined || options.adapters.length === 0) {
+    return undefined;
+  }
+  const treeRoot = path.resolve(projectRoot, options.treeRoot ?? "");
+  return {
+    adapters: options.adapters,
+    projectRoot,
+    realProjectRoot: realpathSync(projectRoot),
+    treeRoot,
+    realTreeRoot: realpathSync(treeRoot),
+  };
 }
 
 /**
@@ -61,6 +99,7 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
   const fileSet = new Set(sourceFiles);
   const groupIndex = buildGroupIndex(options.manifest, projectRoot);
   const cache = createResolutionCache(projectRoot, loaded.options);
+  const adapterContext = adapterContextFor(options, projectRoot);
 
   // Resolve every file's group once; edge lookups then stay cheap and do not
   // re-walk the group table for each of the ~900 specifiers.
@@ -70,8 +109,12 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
   }
 
   const files: GraphFile[] = [];
+  const components: GraphComponent[] = [];
   const edges: GraphEdge[] = [];
+  const componentEdges: GraphEdge[] = [];
+  const recordedImports: RecordedImport[] = [];
   const resolutionErrors: ResolutionError[] = [];
+  const parseErrors: ParseError[] = [];
 
   for (const absoluteFile of sourceFiles) {
     const sourceText = ts.sys.readFile(absoluteFile);
@@ -91,10 +134,32 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
     });
 
     for (const specifier of collectSpecifiers(absoluteFile, sourceText)) {
-      const outcome = resolveSpecifier(specifier.specifier, absoluteFile, loaded.options, cache);
+      const outcome = resolveSpecifier(
+        specifier.specifier,
+        absoluteFile,
+        loaded.options,
+        cache,
+        adapterContext,
+      );
       const target = outcome.resolvedPath;
 
-      if (target !== null && fileSet.has(target)) {
+      if (
+        outcome.kind === "recorded" &&
+        target !== null &&
+        outcome.adapterId !== null &&
+        outcome.role !== null
+      ) {
+        recordedImports.push({
+          from: filePath,
+          specifier: specifier.specifier,
+          target: relativePosixPath(projectRoot, target),
+          adapterId: outcome.adapterId,
+          role: outcome.role,
+          kind: specifier.kind,
+          line: specifier.line,
+          column: specifier.column,
+        });
+      } else if (outcome.kind === "file" && target !== null && fileSet.has(target)) {
         const targetGroup = groupByFile.get(target) ?? null;
         edges.push({
           from: filePath,
@@ -106,7 +171,7 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
           fromGroup: group?.name ?? null,
           toGroup: targetGroup?.name ?? null,
         });
-      } else if (target === null && !outcome.external) {
+      } else if (outcome.kind === "missing") {
         resolutionErrors.push({
           from: filePath,
           specifier: specifier.specifier,
@@ -120,19 +185,25 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
   }
 
   edges.sort(compareEdges);
+  recordedImports.sort(compareRecordedImports);
   resolutionErrors.sort(compareResolutionErrors);
 
   return {
     projectRoot,
     files,
+    components,
     edges,
+    componentEdges,
     groups: groupIndex.groups,
+    recordedImports,
     resolutionErrors,
+    parseErrors,
     stats: {
       files: files.length,
       edges: edges.length,
       valueEdges: edges.filter((edge) => edge.kind === "value").length,
       typeEdges: edges.filter((edge) => edge.kind === "type").length,
+      recordedImports: recordedImports.length,
       resolutionErrors: resolutionErrors.length,
     },
   };

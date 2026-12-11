@@ -15,8 +15,10 @@ import { REPORT_PACKAGE_TREES, reportTree } from "./report-trees.js";
 import {
   type ArchTree,
   COVERAGE_DEFERRAL_SLICES,
+  type ComponentParserId,
   type CoverageExemption,
   DEFAULT_SOURCE_EXTENSIONS,
+  type LanguageAdapter,
   type SourceOutOfScope,
   type TreeExclude,
   type TreePolicyProblem,
@@ -92,6 +94,119 @@ export function treeTsconfigPath(repoRoot: string, tree: ArchTree): string {
 /** The tree's source extensions, with the TypeScript default applied. */
 export function treeSourceExtensions(tree: ArchTree): readonly string[] {
   return tree.sourceExtensions ?? DEFAULT_SOURCE_EXTENSIONS;
+}
+
+/** The tree's declared adapters; absent means TS-only resolution. */
+export function treeAdapters(tree: ArchTree): readonly LanguageAdapter[] {
+  return tree.adapters ?? [];
+}
+
+const ADAPTER_ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const KNOWN_COMPONENT_PARSERS: readonly ComponentParserId[] = ["script-block"];
+
+/**
+ * A tree's adapter declarations, or an empty list when valid data. Shared by
+ * `registryProblems` so every tree (core included) gets the same fail-closed
+ * checks. An adapter is declaration data: a bad one never resolves an import.
+ */
+export function treeAdapterProblems(tree: ArchTree): readonly TreePolicyProblem[] {
+  const problems: TreePolicyProblem[] = [];
+  const add = (code: string, message: string): void => {
+    problems.push({ code, message });
+  };
+  const sourceExtensions = treeSourceExtensions(tree);
+  const seenIds = new Set<string>();
+  const seenPairs = new Set<string>();
+
+  for (const adapter of treeAdapters(tree)) {
+    const prefix = `tree "${tree.id}" adapter "${adapter.id}"`;
+    if (!ADAPTER_ID_PATTERN.test(adapter.id)) {
+      add("tree-adapter-id-invalid", `${prefix} id must be non-empty kebab-case`);
+    }
+    if (seenIds.has(adapter.id)) {
+      add("tree-adapter-id-duplicate", `${prefix} id is declared more than once`);
+    }
+    seenIds.add(adapter.id);
+
+    if (
+      !adapter.extension.startsWith(".") ||
+      adapter.extension.length < 2 ||
+      adapter.extension !== adapter.extension.toLowerCase() ||
+      /[/?*\\\s]/.test(adapter.extension)
+    ) {
+      add(
+        "tree-adapter-extension-invalid",
+        `${prefix} extension "${adapter.extension}" must be a lowercase dot-prefixed extension with no path or query characters`,
+      );
+    }
+    if (sourceExtensions.includes(adapter.extension)) {
+      add(
+        "tree-adapter-extension-overlap",
+        `${prefix} extension "${adapter.extension}" is already a declared TypeScript source extension`,
+      );
+    }
+
+    const query = adapter.query;
+    if (query !== undefined && (query === "" || !query.startsWith("?") || query.includes("/"))) {
+      add(
+        "tree-adapter-query-invalid",
+        `${prefix} query "${query}" must be absent or start with "?" and contain no "/"`,
+      );
+    }
+
+    const role: string = adapter.role;
+    if (role !== "asset" && role !== "component") {
+      add("tree-adapter-role-invalid", `${prefix} role "${role}" must be asset or component`);
+    }
+    if (adapter.role === "component") {
+      if (adapter.parser === undefined) {
+        add("tree-adapter-parser-missing", `${prefix} component adapters must declare a parser`);
+      } else if (!KNOWN_COMPONENT_PARSERS.includes(adapter.parser)) {
+        add(
+          "tree-adapter-parser-unknown",
+          `${prefix} parser "${adapter.parser}" is not a known component parser (${KNOWN_COMPONENT_PARSERS.join(", ")})`,
+        );
+      }
+    } else if (adapter.parser !== undefined) {
+      add("tree-adapter-parser-forbidden", `${prefix} asset adapters must not declare a parser`);
+    }
+
+    const pair = `${adapter.extension}\u0000${query ?? ""}`;
+    if (seenPairs.has(pair)) {
+      add(
+        "tree-adapter-overlap",
+        `${prefix} repeats the (extension, query) pair "${adapter.extension}${query ?? ""}" already declared by another adapter`,
+      );
+    }
+    seenPairs.add(pair);
+
+    const include = adapter.include;
+    if (include !== undefined) {
+      if (include.length === 0) {
+        add(
+          "tree-adapter-glob-empty",
+          `${prefix} include must list at least one tree-relative glob when declared`,
+        );
+      }
+      for (const glob of include) {
+        if (glob.trim() === "") {
+          add("tree-adapter-glob-empty", `${prefix} include contains an empty glob`);
+        } else if (glob.startsWith("/") || glob.includes("..") || glob.includes("\\")) {
+          add(
+            "tree-adapter-glob-invalid",
+            `${prefix} include glob "${glob}" must be tree-relative and stay inside the tree`,
+          );
+        } else if (glob.replace(/[*?/]/g, "") === "") {
+          add(
+            "tree-adapter-glob-vacuous",
+            `${prefix} include glob "${glob}" matches every path in the tree; an include must narrow the adapter, not restate the whole tree`,
+          );
+        }
+      }
+    }
+  }
+
+  return problems;
 }
 
 /**

@@ -18,7 +18,7 @@
 
 import { describe, expect, it } from "vitest";
 import { type ArchConventions, manifest, type RuleId, type RuleSeverity } from "../manifest.js";
-import type { ArchTree, TreeExclude, TreeGate } from "./trees.js";
+import type { ArchTree, LanguageAdapter, TreeExclude, TreeGate } from "./trees.js";
 
 /** One tree's body as the registry declares it, with absent lists made explicit. */
 interface PinnedTreeBody {
@@ -29,6 +29,7 @@ interface PinnedTreeBody {
   readonly gate: TreeGate;
   readonly include: readonly string[];
   readonly exclude: readonly TreeExclude[];
+  readonly adapters: readonly LanguageAdapter[];
   readonly dispatchers: readonly string[];
   readonly typeOnlyFamilies: readonly string[];
   readonly contractFamilyRoots: readonly string[];
@@ -38,8 +39,10 @@ interface PinnedTreeBody {
  * All thirteen tree bodies, in registry order (the scorecard, SARIF and the
  * generated skill all emit in it). `include` widens the analyzed set beyond
  * tsconfig; `exclude` and `dispatchers` are the only other ways a tree can
- * change what is measured or what a cycle is allowed to be. Every absent list
- * is written as `[]` because "absent" and "empty" are the same policy.
+ * change what is measured or what a cycle is allowed to be. `adapters` is the
+ * declared non-TypeScript import surface; it is data the rules never see.
+ * Every absent list is written as `[]` because "absent" and "empty" are the
+ * same policy.
  */
 const PINNED_TREES = [
   {
@@ -48,6 +51,7 @@ const PINNED_TREES = [
     root: "packages/core",
     tsconfig: "packages/core/tsconfig.json",
     gate: "block",
+    adapters: [],
     include: ["test/**/*.ts"],
     exclude: [],
     dispatchers: [],
@@ -66,6 +70,7 @@ const PINNED_TREES = [
     root: "factory/arch",
     tsconfig: "factory/arch/tsconfig.json",
     gate: "block",
+    adapters: [],
     include: ["src/**/*.ts"],
     exclude: [],
     dispatchers: [],
@@ -78,6 +83,7 @@ const PINNED_TREES = [
     root: "packages/authoring",
     tsconfig: "packages/authoring/tsconfig.json",
     gate: "block",
+    adapters: [],
     include: [],
     exclude: [],
     dispatchers: [],
@@ -90,6 +96,7 @@ const PINNED_TREES = [
     root: "packages/cli",
     tsconfig: "packages/cli/tsconfig.json",
     gate: "block",
+    adapters: [],
     include: ["test/**/*.ts"],
     exclude: [],
     dispatchers: [],
@@ -102,6 +109,7 @@ const PINNED_TREES = [
     root: "packages/create-flows",
     tsconfig: "packages/create-flows/tsconfig.json",
     gate: "report",
+    adapters: [{ id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" }],
     include: [],
     exclude: [],
     dispatchers: [
@@ -117,6 +125,7 @@ const PINNED_TREES = [
     root: "packages/dashboard",
     tsconfig: "packages/dashboard/tsconfig.json",
     gate: "report",
+    adapters: [],
     include: [],
     exclude: [],
     dispatchers: [],
@@ -129,6 +138,7 @@ const PINNED_TREES = [
     root: "packages/mcp",
     tsconfig: "packages/mcp/tsconfig.json",
     gate: "block",
+    adapters: [],
     include: ["test/**/*.ts"],
     exclude: [],
     dispatchers: [],
@@ -141,6 +151,7 @@ const PINNED_TREES = [
     root: "packages/provider-claude",
     tsconfig: "packages/provider-claude/tsconfig.json",
     gate: "block",
+    adapters: [],
     include: [],
     exclude: [],
     dispatchers: [],
@@ -153,6 +164,7 @@ const PINNED_TREES = [
     root: "packages/provider-codex",
     tsconfig: "packages/provider-codex/tsconfig.json",
     gate: "block",
+    adapters: [],
     include: [],
     exclude: [],
     dispatchers: [],
@@ -165,6 +177,7 @@ const PINNED_TREES = [
     root: "packages/provider-gemini",
     tsconfig: "packages/provider-gemini/tsconfig.json",
     gate: "block",
+    adapters: [],
     include: [],
     exclude: [],
     dispatchers: [],
@@ -177,6 +190,7 @@ const PINNED_TREES = [
     root: "packages/provider-pi",
     tsconfig: "packages/provider-pi/tsconfig.json",
     gate: "block",
+    adapters: [],
     include: [],
     exclude: [],
     dispatchers: [],
@@ -189,6 +203,7 @@ const PINNED_TREES = [
     root: "packages/sub-agents",
     tsconfig: "packages/sub-agents/tsconfig.json",
     gate: "block",
+    adapters: [],
     include: [],
     exclude: [],
     dispatchers: [],
@@ -201,6 +216,7 @@ const PINNED_TREES = [
     root: "packages/trailtest",
     tsconfig: "packages/trailtest/tsconfig.json",
     gate: "block",
+    adapters: [],
     include: [],
     exclude: [],
     dispatchers: [],
@@ -219,6 +235,7 @@ function effectiveBody(tree: ArchTree): PinnedTreeBody {
     gate: tree.gate,
     include: tree.include ?? [],
     exclude: tree.exclude ?? [],
+    adapters: tree.adapters ?? [],
     dispatchers: tree.dispatchers ?? [],
     typeOnlyFamilies: tree.typeOnlyFamilies,
     contractFamilyRoots: tree.contractFamilyRoots,

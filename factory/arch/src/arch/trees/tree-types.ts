@@ -32,6 +32,37 @@
 export type TreeGate = "report" | "block";
 
 /**
+ * What an adapter-resolved target is: leaf data (`asset`) or a parsed code
+ * carrier (`component`). S1 ships assets; the component role is declared here
+ * so S2 can add its parser without changing this vocabulary.
+ */
+export type AdapterRole = "asset" | "component";
+
+/** The component parser kinds this checker knows. A new syntax family is code. */
+export type ComponentParserId = "script-block";
+
+/**
+ * A tree-declared non-TypeScript import rule. Matching is exact on
+ * `(extension, query)`; the engine resolves the path and never falls back to
+ * TypeScript after a match. `include` is tree-root-relative and defaults to
+ * the whole tree. Declared per tree, never copied by `treeManifest()`, so a
+ * rule cannot branch on it.
+ */
+export interface LanguageAdapter {
+  /** Stable kebab-case id, unique per tree; a resolution error names it. */
+  readonly id: string;
+  /** Lowercase extension with the dot (`.md`); never a TS source extension. */
+  readonly extension: string;
+  /** Query including the leading `?` (`?raw`); absent means no query. */
+  readonly query?: string;
+  readonly role: AdapterRole;
+  /** Required for `component`, forbidden for `asset`. */
+  readonly parser?: ComponentParserId;
+  /** Tree-root-relative globs; absent or non-empty means the whole tree. */
+  readonly include?: readonly string[];
+}
+
+/**
  * The project's package layers, ordered low → high; the rule layer reads only
  * the order, never a count or a known id. TrailStep's ladder is data here.
  */
@@ -198,6 +229,11 @@ export interface ArchTree {
   readonly exclude?: readonly TreeExclude[];
   /** File extensions that make a file source for coverage; defaults to the TS set. */
   readonly sourceExtensions?: readonly string[];
+  /**
+   * Declared non-TypeScript import adapters. Data only: `treeManifest()` does
+   * not copy it, so no rule sees it. Absent means TS-only resolution.
+   */
+  readonly adapters?: readonly LanguageAdapter[];
   readonly gate: TreeGate;
   readonly ranks: readonly RankLayer[];
   readonly unrankedGroups: readonly UnrankedGroup[];

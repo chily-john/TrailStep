@@ -99,12 +99,24 @@ export interface TreeScorecardInfo {
 export interface TreeScorecard extends TreeScorecardInfo {
   /** The tree's declared dispatcher folders (repo-relative); empty when none. */
   readonly dispatchers: readonly string[];
-  readonly files: { readonly total: number; readonly production: number; readonly tests: number };
+  readonly files: {
+    readonly total: number;
+    readonly production: number;
+    readonly tests: number;
+    readonly components: number;
+  };
   readonly edges: {
     readonly total: number;
     readonly production: { readonly total: number; readonly value: number; readonly type: number };
     readonly test: number;
+    readonly component: { readonly total: number; readonly value: number; readonly type: number };
   };
+  readonly recordedImports: {
+    readonly total: number;
+    readonly asset: number;
+    readonly component: number;
+  };
+  readonly parseErrors: number;
   readonly resolutionErrors: number;
   readonly rules: TreeRuleCounts;
   readonly metrics: ScorecardMetrics;
@@ -115,20 +127,34 @@ export interface TreeScorecard extends TreeScorecardInfo {
 }
 
 /**
- * The serialization-safe report (schema v2, D6): the top level is the
+ * The serialization-safe report (schema v3, PF9): the top level is the
  * aggregate over every analyzed tree and `trees[]` carries each tree's own
- * counts and diagnostics. The arrays and rule keys are sorted, so the JSON is
- * byte-stable across runs and machines.
+ * counts and diagnostics. The v3 bump makes the widened totals explicit:
+ * `files.total = production + tests + components` and the edge equivalent. The
+ * arrays and rule keys are sorted, so the JSON is byte-stable across runs and
+ * machines.
  */
 export interface Scorecard {
-  readonly schemaVersion: 2;
+  readonly schemaVersion: 3;
   readonly trees: readonly TreeScorecard[];
-  readonly files: { readonly total: number; readonly production: number; readonly tests: number };
+  readonly files: {
+    readonly total: number;
+    readonly production: number;
+    readonly tests: number;
+    readonly components: number;
+  };
   readonly edges: {
     readonly total: number;
     readonly production: { readonly total: number; readonly value: number; readonly type: number };
     readonly test: number;
+    readonly component: { readonly total: number; readonly value: number; readonly type: number };
   };
+  readonly recordedImports: {
+    readonly total: number;
+    readonly asset: number;
+    readonly component: number;
+  };
+  readonly parseErrors: number;
   readonly resolutionErrors: number;
   readonly rules: Readonly<Record<RuleId, RuleCount>>;
   readonly strictViolations: number;
@@ -225,10 +251,14 @@ export function buildTreeScorecard(
   const index = buildRuleIndex(graph, manifest);
   const production = index.productionFiles.length;
   const tests = index.testFiles.length;
+  const components = graph.components.length;
   const scc = groupSccMetric(computeGroupSccs(graph, manifest));
   const owners = ownerSccMetric(computeOwnerSccs(graph, manifest));
   const g4Violations = diagnostics.filter((diagnostic) => diagnostic.rule === "G4").length;
   const productionEdges = index.productionEdges;
+  const testEdges = graph.stats.edges - productionEdges.length;
+  const componentEdges = graph.componentEdges;
+  const recorded = graph.recordedImports;
 
   return {
     id: tree.id,
@@ -236,16 +266,32 @@ export function buildTreeScorecard(
     gate: tree.gate,
     root: tree.root,
     dispatchers: manifest.dispatchers,
-    files: { total: graph.files.length, production, tests },
+    files: {
+      total: production + tests + components,
+      production,
+      tests,
+      components,
+    },
     edges: {
-      total: graph.stats.edges,
+      total: productionEdges.length + testEdges + componentEdges.length,
       production: {
         total: productionEdges.length,
         value: productionEdges.filter((edge) => edge.kind === "value").length,
         type: productionEdges.filter((edge) => edge.kind === "type").length,
       },
-      test: graph.stats.edges - productionEdges.length,
+      test: testEdges,
+      component: {
+        total: componentEdges.length,
+        value: componentEdges.filter((edge) => edge.kind === "value").length,
+        type: componentEdges.filter((edge) => edge.kind === "type").length,
+      },
     },
+    recordedImports: {
+      total: recorded.length,
+      asset: recorded.filter((entry) => entry.role === "asset").length,
+      component: recorded.filter((entry) => entry.role === "component").length,
+    },
+    parseErrors: graph.parseErrors.length,
     resolutionErrors: graph.stats.resolutionErrors,
     rules: ruleCounts(manifest, diagnostics, { includeRepoLevel: false }),
     metrics: {
@@ -336,7 +382,7 @@ function aggregateMetrics(trees: readonly TreeScorecard[]): ScorecardMetrics {
 }
 
 /**
- * Aggregates independent tree measurements (schema v2). Each tree has its own
+ * Aggregates independent tree measurements (schema v3). Each tree has its own
  * graph, so SCC counts, edge counts and violation counts simply add; widths
  * merge by taking the widest folder and the union of over-gate folders.
  * `trees` keeps registry order, so the JSON is byte-stable.
@@ -366,12 +412,13 @@ export function buildScorecard(
   }
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     trees,
     files: {
       total: trees.reduce((total, tree) => total + tree.files.total, 0),
       production: trees.reduce((total, tree) => total + tree.files.production, 0),
       tests: trees.reduce((total, tree) => total + tree.files.tests, 0),
+      components: trees.reduce((total, tree) => total + tree.files.components, 0),
     },
     edges: {
       total: trees.reduce((total, tree) => total + tree.edges.total, 0),
@@ -381,7 +428,18 @@ export function buildScorecard(
         type: trees.reduce((total, tree) => total + tree.edges.production.type, 0),
       },
       test: trees.reduce((total, tree) => total + tree.edges.test, 0),
+      component: {
+        total: trees.reduce((total, tree) => total + tree.edges.component.total, 0),
+        value: trees.reduce((total, tree) => total + tree.edges.component.value, 0),
+        type: trees.reduce((total, tree) => total + tree.edges.component.type, 0),
+      },
     },
+    recordedImports: {
+      total: trees.reduce((total, tree) => total + tree.recordedImports.total, 0),
+      asset: trees.reduce((total, tree) => total + tree.recordedImports.asset, 0),
+      component: trees.reduce((total, tree) => total + tree.recordedImports.component, 0),
+    },
+    parseErrors: trees.reduce((total, tree) => total + tree.parseErrors, 0),
     resolutionErrors: trees.reduce((total, tree) => total + tree.resolutionErrors, 0),
     rules,
     strictViolations:

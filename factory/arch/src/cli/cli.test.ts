@@ -292,13 +292,18 @@ function realG9Report(
           targetGroup: null,
         })),
         edges: [],
+        components: [],
+        componentEdges: [],
         groups: [],
+        recordedImports: [],
         resolutionErrors: [],
+        parseErrors: [],
         stats: {
           files: files.length,
           edges: 0,
           valueEdges: 0,
           typeEdges: 0,
+          recordedImports: 0,
           resolutionErrors: 0,
         },
       };
@@ -517,7 +522,7 @@ describe("architecture CLI", () => {
     expect(test.stdout()).toContain(
       "Verdict: no strict violations in blocking tree(s) (fixture) — clean.",
     );
-    expect(readFileSync(out, "utf8")).toContain('"schemaVersion": 2');
+    expect(readFileSync(out, "utf8")).toContain('"schemaVersion": 3');
     // Tree-aware check: the artifact is honest from its own fields. Core's gate
     // is `block`, and no transitional marker exists.
     const written = JSON.parse(readFileSync(out, "utf8")) as {
@@ -541,7 +546,7 @@ describe("architecture CLI", () => {
     expect(test.stdout()).toContain(
       "Verdict: 1 strict violation(s) in blocking tree(s) (fixture) — blocking.",
     );
-    expect(readFileSync(out, "utf8")).toContain('"schemaVersion": 2');
+    expect(readFileSync(out, "utf8")).toContain('"schemaVersion": 3');
   });
 
   it("check --json emits a valid scorecard-plus-diagnostics object", () => {
@@ -553,7 +558,7 @@ describe("architecture CLI", () => {
       scorecard: { schemaVersion: number; verdictMode?: string };
       diagnostics: { rule: string; file: string; set: string; treeId: string }[];
     };
-    expect(parsed.scorecard.schemaVersion).toBe(2);
+    expect(parsed.scorecard.schemaVersion).toBe(3);
     expect(Object.hasOwn(parsed.scorecard, "verdictMode")).toBe(false);
     expect(parsed.diagnostics).toHaveLength(1);
     expect(parsed.diagnostics[0]).toMatchObject({
@@ -923,7 +928,7 @@ describe("architecture CLI", () => {
       schemaVersion: number;
       rules: Record<string, unknown>;
     };
-    expect(parsed.schemaVersion).toBe(2);
+    expect(parsed.schemaVersion).toBe(3);
     expect(Object.hasOwn(parsed.rules, "G8")).toBe(true);
     // The check-mode marker never leaks into report mode's artifact.
     expect(Object.hasOwn(parsed, "verdictMode")).toBe(false);

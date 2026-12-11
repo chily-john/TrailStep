@@ -66,6 +66,8 @@ function graphFixture(options: {
       fromGroup: edge.fromGroup,
       toGroup: edge.toGroup,
     })),
+    components: [],
+    componentEdges: [],
     groups: (options.groups ?? []).map((group) => ({
       name: group.name,
       root: group.root,
@@ -73,12 +75,15 @@ function graphFixture(options: {
       layerIndex: null,
       targetGroup: group.name,
     })),
+    recordedImports: [],
     resolutionErrors: [],
+    parseErrors: [],
     stats: {
       files: options.files.length,
       edges: edges.length,
       valueEdges: edges.length,
       typeEdges: 0,
+      recordedImports: 0,
       resolutionErrors: 0,
     },
   };

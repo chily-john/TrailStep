@@ -16,11 +16,16 @@ export type {
   BuildGraphOptions,
   CollectedSpecifier,
   EdgeKind,
+  EngineAdapterRole,
+  EngineLanguageAdapter,
   EngineManifest,
+  GraphComponent,
   GraphEdge,
   GraphFile,
   GraphGroup,
   GraphStats,
+  ParseError,
+  RecordedImport,
   ResolutionError,
 } from "./graph/graph.js";
 export { buildGraph, collectSpecifiers } from "./graph/graph.js";

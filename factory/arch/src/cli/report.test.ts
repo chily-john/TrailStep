@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { CORE_TREE, manifest } from "../arch/arch.js";
-import { buildFixtureGraph } from "../arch/engine/engine.js";
+import { buildFixtureGraph, type EngineLanguageAdapter } from "../arch/engine/engine.js";
 import {
   buildScorecard,
   buildTreeScorecard,
@@ -40,8 +40,9 @@ afterEach(() => {
 function fixtureReport(
   files: Readonly<Record<string, string>>,
   id: string,
+  adapters?: readonly EngineLanguageAdapter[],
 ): ArchReport["trees"][number] {
-  const fixture = buildFixtureGraph({ files }, FIXTURE_MANIFEST);
+  const fixture = buildFixtureGraph({ files, adapters }, FIXTURE_MANIFEST);
   cleanup.push(fixture.cleanup);
   const diagnostics = runRules(fixture.graph, FIXTURE_MANIFEST);
   const info = { id, layer: "fixture", gate: "report" as const, root: "." };
@@ -53,8 +54,11 @@ function fixtureReport(
   };
 }
 
-function reportFor(files: Readonly<Record<string, string>>): ArchReport {
-  const tree = fixtureReport(files, "clean");
+function reportFor(
+  files: Readonly<Record<string, string>>,
+  adapters?: readonly EngineLanguageAdapter[],
+): ArchReport {
+  const tree = fixtureReport(files, "clean", adapters);
   return {
     trees: [tree],
     packages: { diagnostics: [] },
@@ -71,8 +75,10 @@ describe("report mode", () => {
     expect(text).toContain("Mode: report (never blocks; exit 0)");
     expect(text).toContain("Aggregate");
     expect(text).toContain("Tree clean (layer: fixture, gate: report) — .");
-    expect(text).toContain("Files: 6 (6 production, 0 test)");
+    expect(text).toContain("Files: 6 (6 production, 0 test, 0 component)");
+    expect(text).toContain("Recorded non-TS imports: 0 (0 asset, 0 component)");
     expect(text).toContain("Resolution errors: 0");
+    expect(text).toContain("Parse errors: 0");
     expect(text).toContain("  G8   strict    0 violations /   0 files");
     expect(text).toContain("Total strict violations: 0");
     expect(text).toContain("Scorecard: .trailstep/arch/architecture-scorecard.json");
@@ -118,7 +124,19 @@ describe("report mode", () => {
     expect(text).toContain("SCC: owner folders value");
   });
 
-  it("writes the schema-v2 scorecard JSON to the requested path", () => {
+  it("produces byte-identical rule diagnostics with an unrelated asset declaration", () => {
+    const withoutAdapter = reportFor(CLEAN_TREE);
+    const withAdapter = reportFor(CLEAN_TREE, [
+      { id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" },
+    ]);
+
+    expect(withAdapter.trees[0]?.graph.recordedImports).toEqual([]);
+    expect(JSON.stringify(withAdapter.trees[0]?.diagnostics)).toBe(
+      JSON.stringify(withoutAdapter.trees[0]?.diagnostics),
+    );
+  });
+
+  it("writes the schema-v3 scorecard JSON to the requested path", () => {
     const directory = mkdtempSync(path.join(tmpdir(), "arch-report-"));
     cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
     const report = reportFor(CLEAN_TREE);
@@ -131,7 +149,7 @@ describe("report mode", () => {
       trees: { id: string; gate: string; diagnostics: unknown[] }[];
       files: { total: number };
     };
-    expect(written.schemaVersion).toBe(2);
+    expect(written.schemaVersion).toBe(3);
     expect(written.trees).toHaveLength(1);
     expect(written.trees[0]).toMatchObject({ id: "clean", gate: "report" });
     expect(written.trees[0]?.diagnostics).toEqual([]);
@@ -266,7 +284,7 @@ describe("real registry", () => {
     // files enter via include) and 1389 -> 1427 edges (their 38 test edges).
     // Production stays 271/1142 and core stays clean. Re-anchor deliberately
     // when a later slice changes the tree; do not widen silently.
-    expect(core.files).toEqual({ total: 380, production: 271, tests: 109 });
+    expect(core.files).toEqual({ total: 380, production: 271, tests: 109, components: 0 });
     expect(core.edges.total).toBe(1427);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
@@ -294,7 +312,7 @@ describe("real registry", () => {
     // to take module specifiers from the canonical engine collector, so the
     // same guard test gains one edge (repo -> engine door): 296 -> 297. No
     // analyzed file is added; strict stays 0.
-    expect(factory.files).toEqual({ total: 108, production: 73, tests: 35 });
+    expect(factory.files).toEqual({ total: 108, production: 73, tests: 35, components: 0 });
     expect(factory.edges.total).toBe(297);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
@@ -589,27 +607,128 @@ describe("real registry", () => {
     const analyzedSet = report.trees.map((tree) => ({
       id: tree.tree.id,
       files: tree.scorecard.files,
+      recordedImports: tree.scorecard.recordedImports,
+      parseErrors: tree.scorecard.parseErrors,
       resolutionErrors: tree.scorecard.resolutionErrors,
     }));
     expect(analyzedSet).toEqual([
-      { id: "core", files: { total: 380, production: 271, tests: 109 }, resolutionErrors: 0 },
-      { id: "factory-arch", files: { total: 108, production: 73, tests: 35 }, resolutionErrors: 0 },
-      { id: "authoring", files: { total: 7, production: 2, tests: 5 }, resolutionErrors: 0 },
-      { id: "cli", files: { total: 290, production: 209, tests: 81 }, resolutionErrors: 0 },
+      {
+        id: "core",
+        files: { total: 380, production: 271, tests: 109, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
+      },
+      {
+        id: "factory-arch",
+        files: { total: 108, production: 73, tests: 35, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
+      },
+      {
+        id: "authoring",
+        files: { total: 7, production: 2, tests: 5, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
+      },
+      {
+        id: "cli",
+        files: { total: 290, production: 209, tests: 81, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
+      },
       {
         id: "create-flows",
-        files: { total: 167, production: 126, tests: 41 },
-        resolutionErrors: 10,
+        files: { total: 167, production: 126, tests: 41, components: 0 },
+        recordedImports: { total: 10, asset: 10, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
       },
-      { id: "dashboard", files: { total: 19, production: 11, tests: 8 }, resolutionErrors: 1 },
-      { id: "mcp", files: { total: 19, production: 11, tests: 8 }, resolutionErrors: 0 },
-      { id: "provider-claude", files: { total: 2, production: 1, tests: 1 }, resolutionErrors: 0 },
-      { id: "provider-codex", files: { total: 2, production: 1, tests: 1 }, resolutionErrors: 0 },
-      { id: "provider-gemini", files: { total: 2, production: 1, tests: 1 }, resolutionErrors: 0 },
-      { id: "provider-pi", files: { total: 10, production: 8, tests: 2 }, resolutionErrors: 0 },
-      { id: "sub-agents", files: { total: 14, production: 9, tests: 5 }, resolutionErrors: 0 },
-      { id: "trailtest", files: { total: 7, production: 5, tests: 2 }, resolutionErrors: 0 },
+      {
+        id: "dashboard",
+        files: { total: 19, production: 11, tests: 8, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 1,
+      },
+      {
+        id: "mcp",
+        files: { total: 19, production: 11, tests: 8, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
+      },
+      {
+        id: "provider-claude",
+        files: { total: 2, production: 1, tests: 1, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
+      },
+      {
+        id: "provider-codex",
+        files: { total: 2, production: 1, tests: 1, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
+      },
+      {
+        id: "provider-gemini",
+        files: { total: 2, production: 1, tests: 1, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
+      },
+      {
+        id: "provider-pi",
+        files: { total: 10, production: 8, tests: 2, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
+      },
+      {
+        id: "sub-agents",
+        files: { total: 14, production: 9, tests: 5, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
+      },
+      {
+        id: "trailtest",
+        files: { total: 7, production: 5, tests: 2, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
+      },
     ]);
+
+    const createFlows = report.trees.find((tree) => tree.tree.id === "create-flows");
+    expect(createFlows).toBeDefined();
+    const recordedImports = createFlows?.graph.recordedImports ?? [];
+    expect(recordedImports).toHaveLength(10);
+    expect(
+      recordedImports.every(
+        (entry) => entry.adapterId === "markdown-raw" && entry.role === "asset",
+      ),
+    ).toBe(true);
+    expect(recordedImports.every((entry) => entry.target.endsWith(".md"))).toBe(true);
+    const recordedOrder = recordedImports.map(
+      (entry) => `${entry.from}:${entry.line}:${entry.specifier}`,
+    );
+    expect(recordedOrder).toContain(
+      "packages/create-flows/src/feature-implementation/steps/strategy/create-or-improve-implementation-strategy/prompt.ts:9:../../../prompts/feature-methodology.md?raw",
+    );
+    const repeated =
+      createFlows === undefined
+        ? undefined
+        : runArchReport({ repoRoot: REPO_ROOT, trees: [createFlows.tree] }).trees[0];
+    expect(JSON.stringify(repeated?.graph.recordedImports)).toBe(JSON.stringify(recordedImports));
+    expect(report.scorecard.recordedImports).toEqual({ total: 10, asset: 10, component: 0 });
+    expect(report.scorecard.parseErrors).toBe(0);
+    expect(report.scorecard.resolutionErrors).toBe(1);
 
     const sum = (pick: (tree: (typeof report.trees)[number]) => number): number =>
       report.trees.reduce((total, tree) => total + pick(tree), 0);

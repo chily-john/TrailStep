@@ -13,6 +13,22 @@
 /** Whether an edge is needed at runtime or only by the type checker (G-2a). */
 export type EdgeKind = "value" | "type";
 
+/** What an adapter-resolved target is. S1 ships assets; S2 fills components. */
+export type EngineAdapterRole = "asset" | "component";
+
+/**
+ * The adapter fields the engine needs. The registry's `LanguageAdapter`
+ * satisfies this structurally; the engine never imports the policy layer. A
+ * match is exact on `(extension, query)` and never falls back to TypeScript.
+ */
+export interface EngineLanguageAdapter {
+  readonly id: string;
+  readonly extension: string;
+  readonly query?: string;
+  readonly role: EngineAdapterRole;
+  readonly include?: readonly string[];
+}
+
 /**
  * The manifest fields the engine needs. The concrete `ArchManifest` satisfies
  * this structurally, and a fixture supplies a minimal object with the same
@@ -80,6 +96,42 @@ export interface GraphEdge {
 }
 
 /**
+ * A parsed component node. S1 keeps this collection empty; S2 fills it. It is
+ * deliberately outside `files`, so every source-only rule reader stays blind.
+ */
+export interface GraphComponent {
+  readonly path: string;
+  readonly group: string | null;
+  readonly rank: number | null;
+  readonly layerIndex: number | null;
+  readonly targetGroup: string | null;
+  readonly adapterId: string;
+}
+
+/**
+ * An adapter-resolved specifier. `target` is project-root-relative and always
+ * outside the analyzed source set for an asset; the import has no edge.
+ */
+export interface RecordedImport {
+  readonly from: string;
+  readonly specifier: string;
+  readonly target: string;
+  readonly adapterId: string;
+  readonly role: EngineAdapterRole;
+  readonly kind: EdgeKind;
+  readonly line: number;
+  readonly column: number;
+}
+
+/** A component parse diagnostic. S1 keeps this collection empty; S2 fills it. */
+export interface ParseError {
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  readonly message: string;
+}
+
+/**
  * A specifier that could not be resolved. Node builtins and modules outside the
  * analyzed set are not errors; a missing relative path or an undeclared package
  * is, and it is surfaced here rather than silently dropped.
@@ -98,6 +150,7 @@ export interface GraphStats {
   readonly edges: number;
   readonly valueEdges: number;
   readonly typeEdges: number;
+  readonly recordedImports: number;
   readonly resolutionErrors: number;
 }
 /** The complete graph the rule layer consumes. */
@@ -105,9 +158,19 @@ export interface ArchGraph {
   /** Absolute project root; every `path` above is relative to it. */
   readonly projectRoot: string;
   readonly files: readonly GraphFile[];
+  /**
+   * Component nodes and their edges are separate collections so no source rule
+   * ever reads them. S1 leaves both empty; S2 fills them. `files`/`edges` stay
+   * TypeScript-source-only.
+   */
+  readonly components: readonly GraphComponent[];
   readonly edges: readonly GraphEdge[];
+  readonly componentEdges: readonly GraphEdge[];
   readonly groups: readonly GraphGroup[];
+  /** Adapter-resolved imports; assets have no node and no edge. */
+  readonly recordedImports: readonly RecordedImport[];
   readonly resolutionErrors: readonly ResolutionError[];
+  readonly parseErrors: readonly ParseError[];
   readonly stats: GraphStats;
 }
 
@@ -130,4 +193,14 @@ export interface BuildGraphOptions {
   readonly exclude?: readonly string[];
   /** File extensions the `include` globs may match; defaults to TypeScript's. */
   readonly sourceExtensions?: readonly string[];
+  /**
+   * Tree-declared non-TypeScript adapters. Absent means TS-only resolution, so
+   * every existing caller resolves exactly as before.
+   */
+  readonly adapters?: readonly EngineLanguageAdapter[];
+  /**
+   * Project-root-relative tree root used for adapter containment. Defaults to
+   * the project root; `runArchReport` passes the tree's `root`.
+   */
+  readonly treeRoot?: string;
 }

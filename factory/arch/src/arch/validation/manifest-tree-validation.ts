@@ -13,6 +13,7 @@ import { type ArchManifest, type ArchRegistry, treeManifest } from "../manifest.
 import {
   coverageExemptionProblem,
   sourceOutOfScopeProblem,
+  treeAdapterProblems,
   treeExcludeProblem,
   treeLayerProblems,
 } from "../trees/trees.js";
@@ -425,6 +426,12 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
           `tree "${tree.id}" source extension "${extension}" must start with a dot`,
         );
       }
+    }
+    // Adapter declarations are checked for every tree, core included: an
+    // adapter is a resolution capability, so a malformed one must fail closed
+    // before any import can silently resolve through it.
+    for (const problem of treeAdapterProblems(tree)) {
+      add(problem.code, problem.message);
     }
     for (const glob of tree.include ?? []) {
       if (glob.trim() === "") {

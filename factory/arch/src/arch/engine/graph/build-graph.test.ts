@@ -1,3 +1,4 @@
+import { symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildFixtureGraph } from "../fixture-harness.js";
@@ -61,6 +62,7 @@ describe("graph building", () => {
         edges: 3,
         valueEdges: 2,
         typeEdges: 1,
+        recordedImports: 0,
         resolutionErrors: 0,
       });
       expect(graph.files.map((file) => [file.path, file.group])).toEqual([
@@ -310,6 +312,283 @@ describe("graph building", () => {
       expect(rebuilt.edges).toEqual(fixture.graph.edges);
     } finally {
       fixture.cleanup();
+    }
+  });
+
+  it("records a .md?raw import as an asset without an edge or resolution error", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/assets/doc.md": "# doc\n",
+          "src/source/source.ts":
+            '// header\nimport doc from "../assets/doc.md?raw";\nexport const source = doc;\n',
+        },
+        adapters: [{ id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" }],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      const graph = fixture.graph;
+      expect(graph.recordedImports).toEqual([
+        {
+          from: "src/source/source.ts",
+          specifier: "../assets/doc.md?raw",
+          target: "src/assets/doc.md",
+          adapterId: "markdown-raw",
+          role: "asset",
+          kind: "value",
+          line: 2,
+          column: 1,
+        },
+      ]);
+      expect(graph.stats.recordedImports).toBe(1);
+      expect(graph.stats.edges).toBe(0);
+      expect(graph.stats.resolutionErrors).toBe(0);
+      expect(graph.edges).toEqual([]);
+      expect(graph.components).toEqual([]);
+      expect(graph.componentEdges).toEqual([]);
+      expect(graph.parseErrors).toEqual([]);
+      expect(graph.resolutionErrors).toEqual([]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("still errors on a missing adapter target and names the adapter", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/source/source.ts":
+            'import doc from "../assets/missing.md?raw";\nexport const source = doc;\n',
+        },
+        adapters: [{ id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" }],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      expect(fixture.graph.recordedImports).toEqual([]);
+      expect(fixture.graph.stats.resolutionErrors).toBe(1);
+      expect(fixture.graph.resolutionErrors[0]).toMatchObject({
+        from: "src/source/source.ts",
+        specifier: "../assets/missing.md?raw",
+        kind: "value",
+        line: 1,
+        column: 1,
+      });
+      expect(fixture.graph.resolutionErrors[0]?.reason).toContain("markdown-raw");
+      expect(fixture.graph.resolutionErrors[0]?.reason).toContain("src/assets/missing.md");
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("never matches a .md import without ?raw or with ?url, and respects an undeclared query", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/assets/doc.md": "# doc\n",
+          "src/source/source.ts":
+            'import plain from "../assets/doc.md";\n' +
+            'import url from "../assets/doc.md?url";\n' +
+            "export const source = [plain, url];\n",
+        },
+        adapters: [{ id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" }],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      expect(fixture.graph.recordedImports).toEqual([]);
+      expect(fixture.graph.stats.resolutionErrors).toBe(2);
+      for (const error of fixture.graph.resolutionErrors) {
+        expect(error.reason).not.toContain("markdown-raw");
+        expect(error.reason).toContain("did not resolve");
+      }
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("leaves an undeclared ?raw import to TypeScript resolution", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/assets/doc.md": "# doc\n",
+          "src/source/source.ts":
+            'import doc from "../assets/doc.md?raw";\nexport const source = doc;\n',
+        },
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      expect(fixture.graph.recordedImports).toEqual([]);
+      expect(fixture.graph.stats.resolutionErrors).toBe(1);
+      expect(fixture.graph.resolutionErrors[0]?.reason).toContain("did not resolve");
+      expect(fixture.graph.resolutionErrors[0]?.reason).not.toContain("markdown-raw");
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("rejects a matched target outside the adapter's include globs", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/assets/inside.md": "# inside\n",
+          "src/other/outside.md": "# outside\n",
+          "src/source/source.ts":
+            'import inside from "../assets/inside.md?raw";\n' +
+            'import outside from "../other/outside.md?raw";\n' +
+            "export const source = [inside, outside];\n",
+        },
+        adapters: [
+          {
+            id: "markdown-raw",
+            extension: ".md",
+            query: "?raw",
+            role: "asset",
+            include: ["src/assets/**"],
+          },
+        ],
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      expect(fixture.graph.recordedImports).toHaveLength(1);
+      expect(fixture.graph.recordedImports[0]?.target).toBe("src/assets/inside.md");
+      expect(fixture.graph.stats.resolutionErrors).toBe(1);
+      expect(fixture.graph.resolutionErrors[0]?.reason).toContain("markdown-raw");
+      expect(fixture.graph.resolutionErrors[0]?.reason).toContain("include globs");
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("rejects a matched target outside the tree root", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "docs/doc.md": "# doc\n",
+          "src/source/source.ts":
+            'import doc from "../../docs/doc.md?raw";\nexport const source = doc;\n',
+        },
+        adapters: [{ id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" }],
+        treeRoot: "src",
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      expect(fixture.graph.recordedImports).toEqual([]);
+      expect(fixture.graph.stats.resolutionErrors).toBe(1);
+      expect(fixture.graph.resolutionErrors[0]?.reason).toContain("outside tree root");
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("rejects a symlink that escapes the tree root", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "outside/leak.md": "# leak\n",
+          "src/source/source.ts": 'import doc from "./leak.md?raw";\nexport const source = doc;\n',
+        },
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      symlinkSync(
+        join(fixture.projectRoot, "outside/leak.md"),
+        join(fixture.projectRoot, "src/source/leak.md"),
+      );
+      const graph = buildGraph({
+        projectRoot: fixture.projectRoot,
+        tsconfig: join(fixture.projectRoot, "tsconfig.json"),
+        manifest: TWO_GROUP_MANIFEST,
+        adapters: [{ id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" }],
+        treeRoot: "src",
+      });
+
+      expect(graph.recordedImports).toEqual([]);
+      expect(graph.stats.resolutionErrors).toBe(1);
+      expect(graph.resolutionErrors[0]?.reason).toContain("symlink");
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("resolves with and without an ambient .d.ts declaration", () => {
+    const baseFiles = {
+      "src/assets/doc.md": "# doc\n",
+      "src/source/source.ts":
+        'import doc from "../assets/doc.md?raw";\nexport const source = doc;\n',
+    } as const;
+    const adapters = [
+      { id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" },
+    ] as const;
+    const withDeclaration = buildFixtureGraph(
+      {
+        files: {
+          ...baseFiles,
+          "src/markdown.d.ts":
+            'declare module "*.md?raw" {\n  const content: string;\n  export default content;\n}\n',
+        },
+        adapters,
+      },
+      TWO_GROUP_MANIFEST,
+    );
+    const withoutDeclaration = buildFixtureGraph(
+      { files: baseFiles, adapters },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      expect(withDeclaration.graph.recordedImports).toHaveLength(1);
+      expect(withoutDeclaration.graph.recordedImports).toHaveLength(1);
+      expect(withoutDeclaration.graph.recordedImports).toEqual(
+        withDeclaration.graph.recordedImports,
+      );
+    } finally {
+      withDeclaration.cleanup();
+      withoutDeclaration.cleanup();
+    }
+  });
+
+  it("sorts recorded imports deterministically across builds", () => {
+    const build = () =>
+      buildFixtureGraph(
+        {
+          files: {
+            "src/assets/a.md": "# a\n",
+            "src/assets/b.md": "# b\n",
+            "src/a/source.ts": 'import a from "../assets/a.md?raw";\nexport const aValue = a;\n',
+            "src/b/source.ts": 'import b from "../assets/b.md?raw";\nexport const bValue = b;\n',
+          },
+          adapters: [{ id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" }],
+        },
+        TWO_GROUP_MANIFEST,
+      );
+    const first = build();
+    const second = build();
+
+    try {
+      expect(second.graph.recordedImports).toEqual(first.graph.recordedImports);
+      expect(first.graph.recordedImports.map((entry) => entry.from)).toEqual([
+        "src/a/source.ts",
+        "src/b/source.ts",
+      ]);
+      expect(JSON.stringify(second.graph.recordedImports)).toBe(
+        JSON.stringify(first.graph.recordedImports),
+      );
+    } finally {
+      first.cleanup();
+      second.cleanup();
     }
   });
 });

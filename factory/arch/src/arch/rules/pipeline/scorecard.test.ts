@@ -114,7 +114,11 @@ describe("golden scorecard over packages/core/src", () => {
     const firstAggregate = buildScorecard(manifest, [first]);
 
     expect(first.files.production).toBe(271);
+    expect(first.files.components).toBe(0);
     expect(first.edges.production).toEqual({ total: 1142, value: 650, type: 492 });
+    expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
+    expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
+    expect(first.parseErrors).toBe(0);
     expect(first.metrics.scc.value).toEqual({ count: 0, groups: 0 });
     expect(first.metrics.scc.all).toEqual({ count: 0, groups: 0 });
     expect(first.metrics.scc.owners.value).toEqual({ count: 0, folders: 0 });
@@ -143,9 +147,9 @@ describe("golden scorecard over packages/core/src", () => {
         first.metrics.folderWidth.bandRoot.testChildren,
     ).toBe(first.files.tests);
 
-    // Schema v2: the top level aggregates the tree entries; with one tree the
+    // Schema v3: the top level aggregates the tree entries; with one tree the
     // aggregate must equal that tree's measurements exactly.
-    expect(firstAggregate.schemaVersion).toBe(2);
+    expect(firstAggregate.schemaVersion).toBe(3);
     expect(firstAggregate.trees).toHaveLength(1);
     expect(firstAggregate.trees[0]).toBe(first);
     expect(firstAggregate.files).toEqual(first.files);
@@ -218,7 +222,7 @@ describe("golden scorecard over packages/core/src", () => {
   }, 30_000);
 });
 
-describe("schema-v2 aggregate", () => {
+describe("schema-v3 aggregate", () => {
   it("sums independent trees, merges widths, and serializes deterministically", () => {
     const build = () => {
       const trees = [
@@ -250,7 +254,7 @@ describe("schema-v2 aggregate", () => {
       return;
     }
 
-    expect(first.schemaVersion).toBe(2);
+    expect(first.schemaVersion).toBe(3);
     expect(first.trees.map((tree) => tree.id)).toEqual(["clean", "red"]);
     expect(first.files.total).toBe(clean.files.total + red.files.total);
     expect(first.edges.total).toBe(clean.edges.total + red.edges.total);

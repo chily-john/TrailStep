@@ -31,16 +31,19 @@ export type {
 } from "./manifest.js";
 export { manifest, treeManifest } from "./manifest.js";
 export {
+  type AdapterRole,
   type ArchTree,
   CORE_TREE,
   CORE_TREE_ID,
   COVERAGE_DEFERRAL_SLICES,
+  type ComponentParserId,
   type CoverageDeferralSlice,
   type CoverageExemption,
   coverageExemptionProblem,
   DEFAULT_SOURCE_EXTENSIONS,
   FACTORY_ARCH_TREE,
   globToRegExp,
+  type LanguageAdapter,
   matchesAnyGlob,
   type SourceOutOfScope,
   sourceOutOfScopeProblem,
@@ -49,6 +52,8 @@ export {
   type TreeExclude,
   type TreeGate,
   type TreePolicyProblem,
+  treeAdapterProblems,
+  treeAdapters,
   treeExcludeGlobs,
   treeExcludeProblem,
   treeIncludeGlobs,

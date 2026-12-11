@@ -1,6 +1,6 @@
 /**
  * Full-tree orchestration for report and check modes: build one rule graph per
- * tree, run the strict set, build the schema-v2 scorecard, write the artifact,
+ * tree, run the strict set, build the schema-v3 scorecard, write the artifact,
  * and render the human summary. Check mode adds the verdict and full diagnostic
  * list in `cli.ts`; the measurements are shared.
  *
@@ -14,6 +14,7 @@ import {
   type ArchRegistry,
   type ArchTree,
   manifest,
+  treeAdapters,
   treeExcludeGlobs,
   treeIncludeGlobs,
   treeManifest,
@@ -88,6 +89,8 @@ export function runArchReport(paths: ArchReportPaths): ArchReport {
       include: treeIncludeGlobs(tree),
       exclude: treeExcludeGlobs(tree),
       sourceExtensions: treeSourceExtensions(tree),
+      adapters: treeAdapters(tree),
+      treeRoot: tree.root,
     });
     const diagnostics = runRules(graph, treePolicy);
     return {
@@ -132,13 +135,17 @@ function ruleLine(
 function metricsLines(scorecard: {
   readonly files: Scorecard["files"];
   readonly edges: Scorecard["edges"];
+  readonly recordedImports: Scorecard["recordedImports"];
+  readonly parseErrors: number;
   readonly resolutionErrors: number;
   readonly metrics: Scorecard["metrics"];
 }): string[] {
   return [
-    `Files: ${scorecard.files.total} (${scorecard.files.production} production, ${scorecard.files.tests} test)`,
-    `Edges: ${scorecard.edges.total} (${scorecard.edges.production.value} value / ${scorecard.edges.production.type} type; production ${scorecard.edges.production.total}, test ${scorecard.edges.test})`,
+    `Files: ${scorecard.files.total} (${scorecard.files.production} production, ${scorecard.files.tests} test, ${scorecard.files.components} component)`,
+    `Edges: ${scorecard.edges.total} (${scorecard.edges.production.value} value / ${scorecard.edges.production.type} type; production ${scorecard.edges.production.total}, test ${scorecard.edges.test}, component ${scorecard.edges.component.total})`,
+    `Recorded non-TS imports: ${scorecard.recordedImports.total} (${scorecard.recordedImports.asset} asset, ${scorecard.recordedImports.component} component)`,
     `Resolution errors: ${scorecard.resolutionErrors}`,
+    `Parse errors: ${scorecard.parseErrors}`,
     `SCC: groups value ${scorecard.metrics.scc.value.count} component(s) / ${scorecard.metrics.scc.value.groups} groups; all ${scorecard.metrics.scc.all.count} / ${scorecard.metrics.scc.all.groups}`,
     `SCC: owner folders value ${scorecard.metrics.scc.owners.value.count} component(s) / ${scorecard.metrics.scc.owners.value.folders} folders; all ${scorecard.metrics.scc.owners.all.count} / ${scorecard.metrics.scc.owners.all.folders}`,
     `NCA: ${scorecard.metrics.nca.candidates} candidates, ${scorecard.metrics.nca.violations} violations`,

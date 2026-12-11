@@ -4,8 +4,11 @@ import { type ArchRegistry, manifest, type RankGroup, treeManifest } from "../ma
 import { manifestProblems } from "../validation/validation.js";
 import {
   CORE_TREE,
+  CREATE_FLOWS_TREE,
   FACTORY_ARCH_TREE,
+  type LanguageAdapter,
   TREE_LAYERS,
+  treeAdapters,
   treeExcludeGlobs,
   treeIncludeGlobs,
   treeLayerProblems,
@@ -21,6 +24,20 @@ function withTreeNodeDispatchers(id: string, dispatchers: readonly string[]): Ar
     trees: manifest.trees.map((tree) => (tree.id === id ? { ...tree, dispatchers } : tree)),
   };
 }
+
+function withTreeNodeAdapters(id: string, adapters: readonly LanguageAdapter[]): ArchRegistry {
+  return {
+    ...manifest,
+    trees: manifest.trees.map((tree) => (tree.id === id ? { ...tree, adapters } : tree)),
+  };
+}
+
+const MARKDOWN_RAW: LanguageAdapter = {
+  id: "markdown-raw",
+  extension: ".md",
+  query: "?raw",
+  role: "asset",
+};
 
 describe("tree registry", () => {
   it("merges the shared policy with the tree's own body", () => {
@@ -50,6 +67,9 @@ describe("tree registry", () => {
     expect(Object.hasOwn(policy, "sourceOutOfScope")).toBe(false);
     expect(Object.hasOwn(policy, "gate")).toBe(false);
     expect(Object.hasOwn(policy, "include")).toBe(false);
+    // Adapters are resolution data, not rule input: `treeManifest()` must not
+    // copy them, or a rule could branch on a declared non-TS surface.
+    expect(Object.hasOwn(policy, "adapters")).toBe(false);
     // Tree layers are repo configuration: a per-tree rule must not read them.
     expect(Object.hasOwn(policy, "treeLayers")).toBe(false);
   });
@@ -106,6 +126,70 @@ describe("tree registry", () => {
     expect(codes(["packages/core/src"])).toContain("dispatcher-root-missing");
     expect(codes(["factory/arch/src/does-not-exist"])).toContain("dispatcher-root-missing");
     expect(codes(["factory/arch/src", "factory/arch/src"])).toContain("dispatcher-duplicate");
+  });
+
+  it("declares the create-flows markdown asset adapter", () => {
+    expect(CREATE_FLOWS_TREE.adapters).toEqual([
+      { id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" },
+    ]);
+    expect(treeAdapters(CREATE_FLOWS_TREE)).toEqual([MARKDOWN_RAW]);
+    expect(treeAdapters(CORE_TREE)).toEqual([]);
+  });
+
+  it("fails closed on malformed adapter declarations", () => {
+    const codes = (adapters: readonly LanguageAdapter[]): readonly string[] =>
+      manifestProblems(withTreeNodeAdapters("factory-arch", adapters), REPO_ROOT).map(
+        (problem) => problem.code,
+      );
+
+    expect(codes([MARKDOWN_RAW])).toEqual([]);
+    expect(codes([{ ...MARKDOWN_RAW, id: "Markdown_Raw" }])).toContain("tree-adapter-id-invalid");
+    expect(codes([MARKDOWN_RAW, { ...MARKDOWN_RAW, query: "?url" }])).toContain(
+      "tree-adapter-id-duplicate",
+    );
+    expect(codes([{ ...MARKDOWN_RAW, extension: "md" }])).toContain(
+      "tree-adapter-extension-invalid",
+    );
+    expect(codes([{ ...MARKDOWN_RAW, extension: ".MD" }])).toContain(
+      "tree-adapter-extension-invalid",
+    );
+    expect(codes([{ ...MARKDOWN_RAW, extension: ".ts" }])).toContain(
+      "tree-adapter-extension-overlap",
+    );
+    expect(codes([{ ...MARKDOWN_RAW, query: "raw" }])).toContain("tree-adapter-query-invalid");
+    expect(codes([{ ...MARKDOWN_RAW, query: "?a/b" }])).toContain("tree-adapter-query-invalid");
+    expect(
+      codes([
+        MARKDOWN_RAW,
+        { id: "markdown-raw-copy", extension: ".md", query: "?raw", role: "asset" },
+      ]),
+    ).toContain("tree-adapter-overlap");
+    expect(codes([{ ...MARKDOWN_RAW, role: "bogus" } as unknown as LanguageAdapter])).toContain(
+      "tree-adapter-role-invalid",
+    );
+    expect(codes([{ id: "svelte", extension: ".svelte", role: "component" }])).toContain(
+      "tree-adapter-parser-missing",
+    );
+    expect(
+      codes([
+        {
+          id: "svelte",
+          extension: ".svelte",
+          role: "component",
+          parser: "unknown" as never,
+        },
+      ]),
+    ).toContain("tree-adapter-parser-unknown");
+    expect(codes([{ ...MARKDOWN_RAW, parser: "script-block" }])).toContain(
+      "tree-adapter-parser-forbidden",
+    );
+    expect(codes([{ ...MARKDOWN_RAW, include: [] }])).toContain("tree-adapter-glob-empty");
+    expect(codes([{ ...MARKDOWN_RAW, include: [""] }])).toContain("tree-adapter-glob-empty");
+    expect(codes([{ ...MARKDOWN_RAW, include: ["../escape/**"] }])).toContain(
+      "tree-adapter-glob-invalid",
+    );
+    expect(codes([{ ...MARKDOWN_RAW, include: ["**"] }])).toContain("tree-adapter-glob-vacuous");
+    expect(codes([{ ...MARKDOWN_RAW, include: ["src/**"] }])).toEqual([]);
   });
 
   it("honours a tree-level docUri override without touching shared policy", () => {

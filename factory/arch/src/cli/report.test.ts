@@ -280,9 +280,10 @@ describe("real registry", () => {
     // check-mode diagnostic renderer to stay under the file-length cap — the
     // rules door and the report type — plus the test's three). PF4 wires the
     // manifest validator into CLI startup: 293 -> 294 (the validation door
-    // edge). Strict stays 0.
-    expect(factory.files).toEqual({ total: 107, production: 73, tests: 34 });
-    expect(factory.edges.total).toBe(294);
+    // edge) and adds the repo-shape guard test and its two edges (arch door
+    // and repo): 107/73/34 -> 108/73/35 and 294 -> 296. Strict stays 0.
+    expect(factory.files).toEqual({ total: 108, production: 73, tests: 35 });
+    expect(factory.edges.total).toBe(296);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -567,7 +568,7 @@ describe("real registry", () => {
     }));
     expect(analyzedSet).toEqual([
       { id: "core", files: { total: 380, production: 271, tests: 109 }, resolutionErrors: 0 },
-      { id: "factory-arch", files: { total: 107, production: 73, tests: 34 }, resolutionErrors: 0 },
+      { id: "factory-arch", files: { total: 108, production: 73, tests: 35 }, resolutionErrors: 0 },
       { id: "authoring", files: { total: 7, production: 2, tests: 5 }, resolutionErrors: 0 },
       { id: "cli", files: { total: 290, production: 209, tests: 81 }, resolutionErrors: 0 },
       {
@@ -600,9 +601,10 @@ describe("real registry", () => {
     // renderer's move into `verdicts.ts` (1027 -> 1029 files, 3000 -> 3009
     // edges): production 72 -> 73 and tests 33 -> 34 in `factory-arch`, no
     // other tree moves, strict stays 0 in every tree. PF4 adds the CLI's
-    // validation-door edge (3009 -> 3010) without moving a file or a test.
-    expect(report.scorecard.files.total).toBe(1029);
-    expect(report.scorecard.edges.total).toBe(3010);
+    // validation-door edge (3009 -> 3010) and the repo-shape guard test with
+    // its two edges (1029 -> 1030 files, 3010 -> 3012 edges).
+    expect(report.scorecard.files.total).toBe(1030);
+    expect(report.scorecard.edges.total).toBe(3012);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. A6 re-anchors
     // create-flows 7 -> 3 (one strategy-loop G1 and the two dead-step V-6s).

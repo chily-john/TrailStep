@@ -584,3 +584,128 @@ describe("6. api surface statements", () => {
     ]);
   });
 });
+
+const WORKSPACE_GLOBS = ["packages/*", "factory/*"] as const;
+
+/** Every workspace package root (`<owner>/<name>`), from the declared workspace globs. */
+function workspacePackageRoots(): readonly string[] {
+  const roots: string[] = [];
+  for (const glob of WORKSPACE_GLOBS) {
+    const owner = glob.replace("/*", "");
+    for (const entry of readdirSync(path.join(REPO_ROOT, owner), { withFileTypes: true })) {
+      if (!entry.isDirectory() || IGNORED_FOLDERS.has(entry.name)) continue;
+      if (existsSync(path.join(REPO_ROOT, owner, entry.name, "package.json"))) {
+        roots.push(`${owner}/${entry.name}`);
+      }
+    }
+  }
+  return roots.sort(compare);
+}
+
+/** Every TS file a package owns, tests included: the cross-package seam covers both. */
+function collectPackageSources(packages: readonly string[]): readonly ParsedFile[] {
+  const sources: SourceText[] = [];
+  for (const pkg of packages) {
+    for (const absolute of walk(path.join(REPO_ROOT, pkg), (name) =>
+      (SOURCE_EXTENSIONS as readonly string[]).includes(path.extname(name)),
+    )) {
+      sources.push({ path: toRepoPath(absolute), source: readFileSync(absolute, "utf8") });
+    }
+  }
+  return parseSources(sources.sort((left, right) => compare(left.path, right.path)));
+}
+
+/** `import("...")` specifiers too: a dynamic reach into a package's `src` is the same edge. */
+function importSpecifiers(ast: ts.SourceFile): string[] {
+  const specifiers = staticSpecifiers(ast);
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const argument = node.arguments[0];
+      if (
+        node.arguments.length === 1 &&
+        argument !== undefined &&
+        ts.isStringLiteralLike(argument)
+      ) {
+        specifiers.push(argument.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ast);
+  return specifiers;
+}
+
+type CrossPackageSourceImport = { file: string; specifier: string; target: string; owner: string };
+
+/** A relative specifier inside another workspace package's `src/` bypasses its public surface. */
+function crossPackageSourceImports(
+  files: readonly ParsedFile[],
+  packages: readonly string[],
+): CrossPackageSourceImport[] {
+  const violations: CrossPackageSourceImport[] = [];
+  for (const file of files) {
+    const importerPackage = packageOf(file.path);
+    for (const specifier of importSpecifiers(file.ast)) {
+      if (!specifier.startsWith(".")) continue;
+      const target = path.posix.normalize(
+        path.posix.join(path.posix.dirname(file.path), specifier),
+      );
+      const owner = packages.find(
+        (candidate) =>
+          candidate !== importerPackage &&
+          (target === `${candidate}/src` || target.startsWith(`${candidate}/src/`)),
+      );
+      if (owner !== undefined) violations.push({ file: file.path, specifier, target, owner });
+    }
+  }
+  return violations.sort(
+    (left, right) => compare(left.file, right.file) || compare(left.specifier, right.specifier),
+  );
+}
+
+describe("7. cross-package source imports", () => {
+  it("no package file imports another workspace package's src/ tree, proved by fixtures", () => {
+    const packages = ["packages/a", "packages/b"];
+
+    const reachIn = parseSources([
+      {
+        path: "packages/a/test/a.test.ts",
+        source: 'import { thing } from "../../b/src/thing/thing.js";',
+      },
+      {
+        path: "packages/a/src/use.ts",
+        source: 'const lazy = () => import("../../b/src/thing/thing.js");',
+      },
+    ]);
+    expect(
+      crossPackageSourceImports(reachIn, packages).map(({ file, specifier }) => ({
+        file,
+        specifier,
+      })),
+    ).toEqual([
+      { file: "packages/a/src/use.ts", specifier: "../../b/src/thing/thing.js" },
+      { file: "packages/a/test/a.test.ts", specifier: "../../b/src/thing/thing.js" },
+    ]);
+
+    const legit = parseSources([
+      { path: "packages/a/src/use.ts", source: 'import { thing } from "../src/thing/thing.js";' },
+      { path: "packages/a/test/a.test.ts", source: 'import { b } from "@scope/b";' },
+      {
+        path: "packages/a/test/decls.test.ts",
+        source: 'import type { B } from "../../b/dist/index.js";',
+      },
+    ]);
+    expect(crossPackageSourceImports(legit, packages)).toEqual([]);
+  });
+
+  it("the real repo has no cross-package src import in production or test files", () => {
+    const packages = workspacePackageRoots();
+    expect(packages).toContain("packages/mcp");
+    expect(packages).toContain("factory/arch");
+    // The scan covers exactly the declared workspace globs; a new glob must
+    // widen this guard rather than silently escape it.
+    const workspace = readFileSync(path.join(REPO_ROOT, "pnpm-workspace.yaml"), "utf8");
+    for (const glob of WORKSPACE_GLOBS) expect(workspace).toContain(`"${glob}"`);
+    expect(crossPackageSourceImports(collectPackageSources(packages), packages)).toEqual([]);
+  });
+});

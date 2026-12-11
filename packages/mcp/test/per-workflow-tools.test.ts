@@ -4,7 +4,6 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { generateMcpToolJson } from "../../cli/src/internal/agents/mcp/tool-json/tool-json.js";
 import { createServer } from "../src/server.js";
 
 // Per-workflow MCP tools + list-mode config fallback contract:
@@ -162,18 +161,27 @@ describe("per-workflow MCP tools", () => {
     });
   });
 
-  it("e2e: generateMcpToolJson output is listed as a per-workflow tool with params", async () => {
+  it("a generated tool JSON is listed as a per-workflow tool with params", async () => {
     const projectDir = createTmpProject();
-    await generateMcpToolJson(
-      {
-        id: "ship-it",
-        description: "Ship a finished change set.",
-        workflowRef: "flows/ship-it",
-        sourceContent: "defineWorkflow({ id: 'ship-it' })",
-        inputShape: { target: "string", dryRun: "boolean" },
+    // Byte-for-byte shape of a `generateMcpToolJson` result (see
+    // packages/cli/src/internal/agents/mcp/tool-json/tool-generation.ts); the
+    // generator's own tests own that behavior. This test owns the server
+    // contract: a generated `.trailstep/mcp/trst_<id>.json` is published as a
+    // tool whose params come from the JSON `inputSchema`.
+    writeToolJson(projectDir, "trst_ship-it.json", {
+      schemaVersion: "1.0.0",
+      name: "trst_ship-it",
+      workflowRef: "flows/ship-it",
+      description: "Ship a finished change set.",
+      inputSchema: {
+        type: "object",
+        properties: { target: { type: "string" }, dryRun: { type: "boolean" } },
+        required: ["target", "dryRun"],
+        additionalProperties: false,
       },
-      { projectDir },
-    );
+      source: { scope: "local", hash: "a".repeat(64) },
+      generatedBy: "trailstep",
+    });
     writeProjectConfig(projectDir, "config.json", {
       workflows: { flows: { "ship-it": "./flows/ship-it.mjs" } },
     });
@@ -188,13 +196,15 @@ describe("per-workflow MCP tools", () => {
       type: string;
       properties: Record<string, unknown>;
       required?: string[];
+      additionalProperties?: boolean;
     };
     expect(schema.type).toBe("object");
     expect(schema.properties).toEqual({
       target: { type: "string" },
       dryRun: { type: "boolean" },
     });
-    expect([...(schema.required ?? [])].sort()).toEqual(["dryRun", "target"]);
+    expect(schema.required).toEqual(["target", "dryRun"]);
+    expect(schema.additionalProperties).toBe(false);
   });
 
   it("defaults to per-workflow tools (no trst_list) when config is absent", async () => {

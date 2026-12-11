@@ -31,7 +31,8 @@
     "test": "vitest run",
     "test:fast": "vitest run --exclude test/run-workflow-tool.test.ts",
     "test:e2e": "vitest run test/run-workflow-tool.test.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json"
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "pretypecheck": "node -e \"const fs=require('node:fs');const need=['../core/dist/index.d.ts','../trailtest/dist/index.d.ts'].filter((f)=>!fs.existsSync(f));if(need.length){console.error('mcp typecheck: no dist for '+need.join(', ')+' - building workspace dependencies');process.exit(1)}\" || pnpm --filter \"@trailstep/mcp^...\" build"
   },
   "publishConfig": {
     "access": "public"

@@ -1,4 +1,4 @@
-import type { ArchitectureInventory } from "../../shared/step-io.types.js";
+import type { ArchitectureInventory } from "../../shared/shared.js";
 
 /**
  * A small, deterministic inventory used by the coverage tests. It deliberately

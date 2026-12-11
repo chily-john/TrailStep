@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import { type ContinuationResult, done, fail, projectDirectory, step } from "@trailstep/authoring";
 
-import type { ArchitectureCharterOutput } from "../../shared/schemas.js";
+import type { ArchitectureCharterOutput } from "../../shared/shared.js";
 import { ArchitecturePublicationConflictError, publishArchitectureArtifacts } from "./publish.js";
 
 export interface PublishAcceptedArtifactsInput extends Record<string, unknown> {

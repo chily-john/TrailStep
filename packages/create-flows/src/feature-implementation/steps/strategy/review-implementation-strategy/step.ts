@@ -1,11 +1,14 @@
 import { fail, type StepFactory, step } from "@trailstep/authoring";
 import { architectureRefsForStep } from "../../../../shared/architecture-context/architecture-context.js";
-import { MAX_IMPLEMENTATION_DOC_REVIEW_ATTEMPTS } from "../../../../shared/review-limits.js";
-import type { ReviewResult } from "../../../shared/story/review-schema.js";
-import { reviewOutput, reviewPasses } from "../../../shared/story/review-schema.js";
-import { requireArchitectureContext } from "../../../shared/story/story-state.js";
-import { createOrImproveImplementationStrategyStep } from "../create-or-improve-implementation-strategy/step.js";
-import { sliceImplementationStoriesStep } from "../slice-implementation-stories/step.js";
+import { MAX_IMPLEMENTATION_DOC_REVIEW_ATTEMPTS } from "../../../../shared/shared.js";
+import type { ReviewResult } from "../../../shared/story/story.js";
+import {
+  requireArchitectureContext,
+  reviewOutput,
+  reviewPasses,
+} from "../../../shared/story/story.js";
+import { createOrImproveImplementationStrategyStep } from "../create-or-improve-implementation-strategy/create-or-improve-implementation-strategy.js";
+import { sliceImplementationStoriesStep } from "../slice-implementation-stories/slice-implementation-stories.js";
 import {
   type ReviewImplementationStrategyInput,
   reviewImplementationStrategyPrompt,

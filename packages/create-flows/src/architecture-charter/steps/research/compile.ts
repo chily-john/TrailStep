@@ -4,11 +4,11 @@ import type {
   ArchitectureDiscoveryDecision,
   ArchitectureReconResult,
   ArchitectureResearchContradiction,
+  ArchitectureResearchFailure,
   ArchitectureResearchResult,
   CoverageCell,
   DraftOpenQuestion,
-} from "../../shared/schemas.js";
-import type { ArchitectureResearchFailure } from "../../shared/step-io.types.js";
+} from "../../shared/shared.js";
 
 export interface CompileResearchOptions extends Record<string, unknown> {
   readonly recon: ArchitectureReconResult;

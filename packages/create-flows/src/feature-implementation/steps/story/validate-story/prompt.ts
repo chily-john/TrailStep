@@ -3,7 +3,7 @@ import type {
   ExploreStoryOutput,
   ImplementGreenOutput,
   WriteRedTestsOutput,
-} from "../../../shared/step-io.types.js";
+} from "../../../shared/shared.js";
 
 export interface ValidateStoryInput extends Record<string, unknown> {
   readonly currentStory: Document;

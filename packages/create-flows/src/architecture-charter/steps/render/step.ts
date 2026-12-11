@@ -1,16 +1,15 @@
 import { type ContinuationResult, document, type StepFactory, step } from "@trailstep/authoring";
-
-import { renderProposal } from "../../shared/render.js";
-import {
-  type DecisionArtifact,
-  type ProposalArtifacts,
-  persistProposalArtifacts,
-} from "../../shared/state.js";
 import type {
   DiscoveryStepInput,
   RenderProposalInput,
   ReviewStepInput,
-} from "../../shared/step-io.types.js";
+} from "../../shared/shared.js";
+import {
+  type DecisionArtifact,
+  type ProposalArtifacts,
+  persistProposalArtifacts,
+  renderProposal,
+} from "../../shared/shared.js";
 import { routeAfterRender } from "./route.js";
 
 export interface RenderProposalOptions extends Record<string, unknown> {

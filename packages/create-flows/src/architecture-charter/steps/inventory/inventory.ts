@@ -7,7 +7,7 @@
  * may import a step folder. Behaviour stays with the inventory owner, here.
  */
 
-import type { ArchitectureInventory } from "../../shared/step-io.types.js";
+import type { ArchitectureInventory } from "../../shared/shared.js";
 
 export interface InventoryValidation {
   readonly valid: boolean;
@@ -78,3 +78,13 @@ export function knownManifestGroups(inventory: ArchitectureInventory): ReadonlyS
   }
   return groups;
 }
+
+export {
+  findRuleRestatements,
+  findUncitedCoveredCells,
+  findUnlistedCoverage,
+  findUnscopedGateClaims,
+  hasZeroCoveredCells,
+  validateCoverageReferences,
+} from "./references.js";
+export { createInventoryStep } from "./step.js";

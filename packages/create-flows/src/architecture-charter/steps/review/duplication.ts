@@ -9,7 +9,7 @@
  * compared at all; only the prose fields that carry normative claims are.
  */
 
-import type { ArchitectureProposal, ArchitectureReviewFinding } from "../../shared/schemas.js";
+import type { ArchitectureProposal, ArchitectureReviewFinding } from "../../shared/shared.js";
 
 /** Shortest normalized field worth comparing; below this a shared phrase is not a claim. */
 const MIN_DUPLICATION_WORDS = 25;

@@ -1,13 +1,12 @@
-import { coverageKey } from "../../shared/coverage.js";
-import { unresolvedBlockingQuestions } from "../../shared/proposal.js";
 import type {
   ArchitectureInferenceConfirmation,
+  ArchitectureInventory,
   ArchitectureProposal,
   ArchitectureReviewFinding,
   ArchitectureReviewResult,
   CoverageCell,
-} from "../../shared/schemas.js";
-import type { ArchitectureInventory } from "../../shared/step-io.types.js";
+} from "../../shared/shared.js";
+import { coverageKey, unresolvedBlockingQuestions } from "../../shared/shared.js";
 import {
   findRuleRestatements,
   findUncitedCoveredCells,
@@ -15,7 +14,7 @@ import {
   findUnscopedGateClaims,
   hasZeroCoveredCells,
   validateCoverageReferences,
-} from "../inventory/references.js";
+} from "../inventory/inventory.js";
 import { synthesizeDuplicationFindings } from "./duplication.js";
 
 export const MAX_DRAFTS_PER_REVIEW_CYCLE = 3;

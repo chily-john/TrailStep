@@ -10,14 +10,12 @@ import {
   type StepFactory,
   step,
 } from "@trailstep/authoring";
-
-import { buildInitialCoverage } from "../../shared/coverage.js";
-import { renderCoverageMatrix } from "../../shared/render.js";
 import type {
   DiscoveryStepInput,
   InventoryStepInput,
   ReconStepInput,
-} from "../../shared/step-io.types.js";
+} from "../../shared/shared.js";
+import { buildInitialCoverage, renderCoverageMatrix } from "../../shared/shared.js";
 import { loadInventory } from "./source.js";
 
 export interface InventoryStepOptions extends Record<string, unknown> {

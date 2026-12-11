@@ -5,8 +5,8 @@ import {
   architectureSection,
   type ResolvedArchitectureContext,
 } from "../../../../shared/architecture-context/architecture-context.js";
-import type { ExploreStoryOutput, WriteRedTestsOutput } from "../../../shared/step-io.types.js";
-import { storyViewForTestWriter } from "../../../shared/story/story-view.js";
+import type { ExploreStoryOutput, WriteRedTestsOutput } from "../../../shared/shared.js";
+import { storyViewForTestWriter } from "../../../shared/story/story.js";
 
 const RED_TEST_ARCHITECTURE_REFS = architectureRefsForStep("write-red-tests");
 

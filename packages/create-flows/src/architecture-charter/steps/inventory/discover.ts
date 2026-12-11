@@ -18,7 +18,7 @@ import type {
   ArchitectureInventory,
   InventoryPackage,
   InventoryUnavailableRoot,
-} from "../../shared/step-io.types.js";
+} from "../../shared/shared.js";
 
 const SCORECARD_PATH = ".trailstep/arch/architecture-scorecard.json";
 const KNIP_PATHS = ["knip.jsonc", "knip.json", "knip.ts", "knip.js"] as const;

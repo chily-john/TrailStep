@@ -6,14 +6,15 @@ import {
   state,
   step,
 } from "@trailstep/authoring";
-
-import { mergeCoverage } from "../../shared/coverage.js";
+import type {
+  ArchitectureResearchFailure,
+  CompileResearchInput,
+  DiscoveryStepInput,
+  DraftStepInput,
+  ResearchBranchInput,
+} from "../../shared/shared.js";
 import {
-  renderCoverageMatrix,
-  renderDiscoveryReport,
-  renderTranscript,
-} from "../../shared/render.js";
-import {
+  ARCHITECTURE_CHARTER_STATE_KEYS,
   type ArchitectureCandidateQuestion,
   type ArchitectureCompiledResearch,
   type ArchitectureDiscoveryDecision,
@@ -22,19 +23,13 @@ import {
   architectureResearchResult,
   type CoverageCell,
   type DiscoveryResult,
-} from "../../shared/schemas.js";
-import {
-  ARCHITECTURE_CHARTER_STATE_KEYS,
+  mergeCoverage,
   recordDiscoveryEvidence,
   recordInitialReviewCycle,
-} from "../../shared/state.js";
-import type {
-  ArchitectureResearchFailure,
-  CompileResearchInput,
-  DiscoveryStepInput,
-  DraftStepInput,
-  ResearchBranchInput,
-} from "../../shared/step-io.types.js";
+  renderCoverageMatrix,
+  renderDiscoveryReport,
+  renderTranscript,
+} from "../../shared/shared.js";
 import type { ResearchSettlement } from "./compile.js";
 import { candidateToOpenQuestion, compileResearch } from "./compile.js";
 import { researchPrompt } from "./prompt.js";

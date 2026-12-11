@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { runWorkflow, TRAILSTEP_GITIGNORE_BODY } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
-import { grillItAway } from "./workflow.js";
+import { grillItAway } from "./grill-it-away.js";
 
 const execFileAsync = promisify(execFile);
 

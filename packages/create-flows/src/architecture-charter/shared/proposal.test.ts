@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { baseProposal } from "./fixtures.js";
+import { baseProposal } from "../fixtures.js";
 import {
   advanceIdLedger,
   emptyIdLedger,

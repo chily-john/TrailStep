@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { ArchitectureInventory, InventorySource } from "../../shared/step-io.types.js";
+import type { ArchitectureInventory, InventorySource } from "../../shared/shared.js";
 import { buildFallbackInventory } from "./discover.js";
 import { validateInventory } from "./inventory.js";
 

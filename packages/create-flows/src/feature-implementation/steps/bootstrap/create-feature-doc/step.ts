@@ -1,7 +1,7 @@
 import { Document, fail, state, step } from "@trailstep/authoring";
 import { architectureRefsForStep } from "../../../../shared/architecture-context/architecture-context.js";
-import { requireArchitectureContext } from "../../../shared/story/story-state.js";
-import { createOrImproveImplementationStrategyStep } from "../../strategy/create-or-improve-implementation-strategy/step.js";
+import { requireArchitectureContext } from "../../../shared/story/story.js";
+import { createOrImproveImplementationStrategyStep } from "../../strategy/create-or-improve-implementation-strategy/create-or-improve-implementation-strategy.js";
 import { createFeatureDocPrompt } from "./prompt.js";
 
 export const createFeatureDocStep = step({ id: "create-feature-doc" })

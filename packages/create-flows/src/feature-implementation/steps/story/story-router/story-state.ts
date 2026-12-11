@@ -1,12 +1,12 @@
 import type { Document, Failure } from "@trailstep/authoring";
 import { state } from "@trailstep/authoring";
 
-import { extractStoryTitle } from "../../../../shared/output-schema.js";
+import { extractStoryTitle } from "../../../../shared/shared.js";
 import {
   resetStoryLocalStateForNextStory,
   STORY_STATE_KEYS,
   type StoryPhaseContexts,
-} from "../../../shared/story/story-state.js";
+} from "../../../shared/story/story.js";
 import { storiesMatch } from "./state.js";
 
 /**

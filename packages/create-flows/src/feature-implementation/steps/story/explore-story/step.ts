@@ -1,13 +1,13 @@
 import { fail, state, step } from "@trailstep/authoring";
 import { architectureRefsForStep } from "../../../../shared/architecture-context/architecture-context.js";
-import type { ExploreStoryOutput } from "../../../shared/step-io.types.js";
+import type { ExploreStoryOutput } from "../../../shared/shared.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
   requireArchitectureContext,
   STORY_STATE_KEYS,
-} from "../../../shared/story/story-state.js";
-import { writeRedTestsStep } from "../write-red-tests/step.js";
+} from "../../../shared/story/story.js";
+import { writeRedTestsStep } from "../write-red-tests/write-red-tests.js";
 import { type ExploreStoryInput, exploreStoryOutput, exploreStoryPrompt } from "./prompt.js";
 
 export const exploreStoryStep = step({ id: "explore-story" })
@@ -21,7 +21,7 @@ export const exploreStoryStep = step({ id: "explore-story" })
         STORY_STATE_KEYS.blockedReason,
         promptOutput.blockedReason ?? "Story exploration reported a blocked state.",
       );
-      const { storyRouterStep } = await import("../story-router/step.js");
+      const { storyRouterStep } = await import("../story-router/story-router.js");
       return storyRouterStep({
         reason: {
           type: "blocked",

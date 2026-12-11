@@ -5,9 +5,9 @@ import {
   FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS,
   loadArchitectureContext,
 } from "../../../../shared/architecture-context/architecture-context.js";
-import type { TakeItAwayInput } from "../../../../shared/input-schema.js";
-import { requireArchitectureContext, STORY_STATE_KEYS } from "../../../shared/story/story-state.js";
-import { createFeatureDocStep } from "../create-feature-doc/step.js";
+import type { TakeItAwayInput } from "../../../../shared/shared.js";
+import { requireArchitectureContext, STORY_STATE_KEYS } from "../../../shared/story/story.js";
+import { createFeatureDocStep } from "../create-feature-doc/create-feature-doc.js";
 
 export const LOAD_ARCHITECTURE_CONTEXT_STEP_ID = "load-architecture-context";
 

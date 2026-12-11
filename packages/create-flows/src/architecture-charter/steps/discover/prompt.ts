@@ -1,6 +1,6 @@
 import { list, promptSections, section } from "@trailstep/authoring";
 
-import type { DiscoveryStepInput } from "../../shared/step-io.types.js";
+import type { DiscoveryStepInput } from "../../shared/shared.js";
 
 export function discoveryPrompt({ input }: { readonly input: DiscoveryStepInput }): string {
   const followUp = input.followUpNumber > 0;

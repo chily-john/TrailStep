@@ -16,7 +16,7 @@ import {
   MAX_STORY_VALIDATION_ATTEMPTS,
   STORY_DOCTOR_VALIDATION_FAILURE_THRESHOLD,
 } from "../shared/review-limits.js";
-import { takeItAway } from "./workflow.js";
+import { takeItAway } from "./take-it-away.js";
 
 const execFileAsync = promisify(execFile);
 

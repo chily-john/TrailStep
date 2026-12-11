@@ -1,11 +1,11 @@
-import { coverageKey, summarizeCoverage } from "../../shared/coverage.js";
 import type {
   ArchitectureProposal,
   ArchitectureReviewResult,
+  CheckpointExhaustion,
   CoverageCell,
-} from "../../shared/schemas.js";
-import type { ProposalArtifacts } from "../../shared/state.js";
-import type { CheckpointExhaustion } from "../../shared/step-io.types.js";
+  ProposalArtifacts,
+} from "../../shared/shared.js";
+import { coverageKey, summarizeCoverage } from "../../shared/shared.js";
 
 export interface CheckpointPresentationInput extends Record<string, unknown> {
   readonly proposal: ArchitectureProposal;

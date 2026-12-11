@@ -1,15 +1,15 @@
 import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { fail, state } from "@trailstep/authoring";
 
-import { MAX_STORY_VALIDATION_ATTEMPTS } from "../../../../shared/review-limits.js";
+import { MAX_STORY_VALIDATION_ATTEMPTS } from "../../../../shared/shared.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
   STORY_STATE_KEYS,
   type StoryRouterState,
-} from "../../../shared/story/story-state.js";
-import { implementGreenStep } from "../implement-green/step.js";
-import { storyDoctorStep } from "../story-doctor/step.js";
+} from "../../../shared/story/story.js";
+import { implementGreenStep } from "../implement-green/implement-green.js";
+import { storyDoctorStep } from "../story-doctor/story-doctor.js";
 import type { RetryRouteSourceReason } from "./router.types.js";
 import {
   formatBlockedRouteFailure,

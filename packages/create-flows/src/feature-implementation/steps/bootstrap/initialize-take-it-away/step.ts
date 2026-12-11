@@ -3,9 +3,9 @@ import { state, step } from "@trailstep/authoring";
 import {
   normalizeTakeItAwayWorkflowOptions,
   type TakeItAwayInput,
-} from "../../../../shared/input-schema.js";
-import { STORY_STATE_KEYS } from "../../../shared/story/story-state.js";
-import { loadArchitectureContextStep } from "../load-architecture-context/step.js";
+} from "../../../../shared/shared.js";
+import { STORY_STATE_KEYS } from "../../../shared/story/story.js";
+import { loadArchitectureContextStep } from "../load-architecture-context/load-architecture-context.js";
 
 export const initializeTakeItAwayStep = step({ id: "initialize-take-it-away" }).do(
   async (input: TakeItAwayInput): Promise<ContinuationResult> => {

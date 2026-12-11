@@ -4,8 +4,8 @@ import {
   architectureSection,
   type ResolvedArchitectureContext,
 } from "../../../../shared/architecture-context/architecture-context.js";
-import type { ExploreStoryOutput } from "../../../shared/step-io.types.js";
-import { storyViewForExplorer } from "../../../shared/story/story-view.js";
+import type { ExploreStoryOutput } from "../../../shared/shared.js";
+import { storyViewForExplorer } from "../../../shared/story/story.js";
 
 const EXPLORE_ARCHITECTURE_REFS = architectureRefsForStep("explore-story");
 

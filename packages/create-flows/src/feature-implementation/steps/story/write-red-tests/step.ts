@@ -1,11 +1,11 @@
 import { state, step } from "@trailstep/authoring";
-import type { WriteRedTestsOutput } from "../../../shared/step-io.types.js";
+import type { WriteRedTestsOutput } from "../../../shared/shared.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
   STORY_STATE_KEYS,
-} from "../../../shared/story/story-state.js";
-import { implementGreenStep } from "../implement-green/step.js";
+} from "../../../shared/story/story.js";
+import { implementGreenStep } from "../implement-green/implement-green.js";
 import { type WriteRedTestsInput, writeRedTestsOutput, writeRedTestsPrompt } from "./prompt.js";
 
 export const writeRedTestsStep = step({ id: "write-red-tests" })
@@ -19,7 +19,7 @@ export const writeRedTestsStep = step({ id: "write-red-tests" })
         STORY_STATE_KEYS.blockedReason,
         promptOutput.blockedReason ?? "Red-test phase reported a blocked state.",
       );
-      const { storyRouterStep } = await import("../story-router/step.js");
+      const { storyRouterStep } = await import("../story-router/story-router.js");
       return storyRouterStep({
         reason: {
           type: "blocked",

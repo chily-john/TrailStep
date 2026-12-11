@@ -6,27 +6,23 @@ import {
   state,
   step,
 } from "@trailstep/authoring";
-
-import { mergeCoverage } from "../../shared/coverage.js";
-import { emptyIdLedger, sortedUnique } from "../../shared/proposal.js";
+import type { DiscoveryStepInput, DraftStepInput } from "../../shared/shared.js";
 import {
-  renderCoverageMatrix,
-  renderDiscoveryReport,
-  renderTranscript,
-} from "../../shared/render.js";
-import {
+  ARCHITECTURE_CHARTER_STATE_KEYS,
   type ArchitectureObservation,
   type DiscoveryResult,
   discoveryResult,
-} from "../../shared/schemas.js";
-import {
-  ARCHITECTURE_CHARTER_STATE_KEYS,
+  emptyIdLedger,
   incrementDiscoveryFollowUps,
+  mergeCoverage,
   recordDiscoveryEvidence,
   recordFollowUpReviewCycle,
   recordInitialReviewCycle,
-} from "../../shared/state.js";
-import type { DiscoveryStepInput, DraftStepInput } from "../../shared/step-io.types.js";
+  renderCoverageMatrix,
+  renderDiscoveryReport,
+  renderTranscript,
+  sortedUnique,
+} from "../../shared/shared.js";
 import { discoveryPrompt } from "./prompt.js";
 
 export interface DiscoveryStepOptions extends Record<string, unknown> {

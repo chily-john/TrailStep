@@ -1,14 +1,14 @@
 import { fail, state, step } from "@trailstep/authoring";
 import { architectureRefsForStep } from "../../../../shared/architecture-context/architecture-context.js";
-import type { ValidateStoryOutput } from "../../../shared/step-io.types.js";
+import type { ValidateStoryOutput } from "../../../shared/shared.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
   loadStoryReviewGitContext,
   requireArchitectureContext,
   STORY_STATE_KEYS,
-} from "../../../shared/story/story-state.js";
-import { reviewStoryImplementationStep } from "../../review/review-story-implementation/step.js";
+} from "../../../shared/story/story.js";
+import { reviewStoryImplementationStep } from "../../review/review-story-implementation/review-story-implementation.js";
 import type { ValidateStoryInput } from "./prompt.js";
 import { runFocusedStoryValidation } from "./validation-runner.js";
 
@@ -35,7 +35,7 @@ export const validateStoryStep = step({ id: "validate-story" }).do(
         STORY_STATE_KEYS.blockedReason,
         promptOutput.blockedReason ?? "Story validation reported a blocked state.",
       );
-      const { storyRouterStep } = await import("../story-router/step.js");
+      const { storyRouterStep } = await import("../story-router/story-router.js");
       return storyRouterStep({
         reason: {
           type: "blocked",
@@ -50,7 +50,7 @@ export const validateStoryStep = step({ id: "validate-story" }).do(
     }
 
     if (!promptOutput.validationPassed) {
-      const { storyRouterStep } = await import("../story-router/step.js");
+      const { storyRouterStep } = await import("../story-router/story-router.js");
       return storyRouterStep({ reason: "failed-validation", currentStory: input.currentStory });
     }
 

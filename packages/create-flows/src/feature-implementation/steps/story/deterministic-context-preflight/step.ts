@@ -3,14 +3,14 @@ import { isAbsolute, join, relative } from "node:path";
 import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { fail, state, step } from "@trailstep/authoring";
 import { architectureRefsForStep } from "../../../../shared/architecture-context/architecture-context.js";
-import type { ExploreStoryOutput } from "../../../shared/step-io.types.js";
+import type { ExploreStoryOutput } from "../../../shared/shared.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
   requireArchitectureContext,
   STORY_STATE_KEYS,
-} from "../../../shared/story/story-state.js";
-import { writeRedTestsStep } from "../write-red-tests/step.js";
+} from "../../../shared/story/story.js";
+import { writeRedTestsStep } from "../write-red-tests/write-red-tests.js";
 
 const DEFAULT_VALIDATION_COMMANDS = ["pnpm test", "pnpm typecheck", "pnpm lint"] as const;
 

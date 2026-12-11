@@ -1,6 +1,6 @@
 import { state, step } from "@trailstep/authoring";
-import { incrementStoryPhaseAttempt, STORY_STATE_KEYS } from "../../../shared/story/story-state.js";
-import { validateStoryStep } from "../validate-story/step.js";
+import { incrementStoryPhaseAttempt, STORY_STATE_KEYS } from "../../../shared/story/story.js";
+import { validateStoryStep } from "../validate-story/validate-story.js";
 import {
   type StoryDoctorInput,
   type StoryDoctorOutput,
@@ -19,7 +19,7 @@ export const storyDoctorStep = step({ id: "story-doctor" })
         STORY_STATE_KEYS.blockedReason,
         promptOutput.blockedReason ?? "Story doctor reported a blocked state.",
       );
-      const { storyRouterStep } = await import("../story-router/step.js");
+      const { storyRouterStep } = await import("../story-router/story-router.js");
       return storyRouterStep({
         reason: {
           type: "blocked",

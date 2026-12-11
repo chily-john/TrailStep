@@ -1,7 +1,7 @@
 import { Document } from "@trailstep/authoring";
 import { describe, expect, it } from "vitest";
+import { baseDecision, baseProposal } from "../../fixtures.js";
 import { buildInitialCoverage } from "../../shared/coverage.js";
-import { baseDecision, baseProposal } from "../../shared/fixtures.js";
 import type { ArchitectureProposal, ArchitectureReviewResult } from "../../shared/schemas.js";
 import type { ReviewStepInput } from "../../shared/step-io.types.js";
 import { fixtureInventory } from "../inventory/fixtures.js";

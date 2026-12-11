@@ -9,7 +9,7 @@ import {
 import methodologyFragment from "../../../prompts/feature-methodology.md?raw";
 import implementationStrategyFormatFragment from "../../../prompts/implementation-strategy-format.md?raw";
 import projectArchitectureGuidanceFragment from "../../../prompts/project-architecture-guidance.md?raw";
-import type { ReviewResult } from "../../../shared/story/review-schema.js";
+import type { ReviewResult } from "../../../shared/story/story.js";
 
 const fragments = {
   methodology: methodologyFragment.trimEnd(),

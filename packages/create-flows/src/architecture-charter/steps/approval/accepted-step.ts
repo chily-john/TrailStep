@@ -1,11 +1,4 @@
 import { type ContinuationResult, document, type StepFactory, step } from "@trailstep/authoring";
-
-import {
-  renderAdvisories,
-  renderCoverageMatrix,
-  renderProposal,
-  renderUnchecked,
-} from "../../shared/render.js";
 import type {
   ArchitectureCharterDecisionOutput,
   ArchitectureCharterLimitsOutput,
@@ -13,14 +6,18 @@ import type {
   ArchitectureProposal,
   ArchitectureReviewResult,
   CoverageCell,
-} from "../../shared/schemas.js";
+} from "../../shared/shared.js";
 import {
   type DecisionArtifact,
   loadDiscoveryFollowUps,
   loadHumanRevisions,
   loadLatestDiscoveryArtifacts,
   loadReviewCycles,
-} from "../../shared/state.js";
+  renderAdvisories,
+  renderCoverageMatrix,
+  renderProposal,
+  renderUnchecked,
+} from "../../shared/shared.js";
 import type { PublishAcceptedArtifactsInput } from "./published-step.js";
 
 export interface AcceptedArtifactsInput extends Record<string, unknown> {

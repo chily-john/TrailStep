@@ -1,10 +1,4 @@
 import { type ContinuationResult, defineWorkflow } from "@trailstep/authoring";
-import {
-  type ArchitectureCharterInput,
-  type ArchitectureCharterOutput,
-  architectureCharterInput,
-  architectureCharterOutput,
-} from "./shared/schemas.js";
 import type {
   CheckpointStepInput,
   CompileResearchInput,
@@ -13,25 +7,27 @@ import type {
   ReconStepInput,
   RenderProposalInput,
   ReviewStepInput,
-} from "./shared/step-io.types.js";
+} from "./shared/shared.js";
+import {
+  type ArchitectureCharterInput,
+  type ArchitectureCharterOutput,
+  architectureCharterInput,
+  architectureCharterOutput,
+} from "./shared/shared.js";
 import {
   type AcceptedArtifactsInput,
   createAcceptedArtifactsStep,
-} from "./steps/approval/accepted-step.js";
-import {
+  createCheckpointStep,
   type PublishAcceptedArtifactsInput,
   publishAcceptedArtifactsStep,
-} from "./steps/approval/published-step.js";
-import { createCheckpointStep } from "./steps/approval/step.js";
-import { createDiscoveryStep } from "./steps/discover/step.js";
-import { createDraftStep } from "./steps/draft/step.js";
-import { createInventoryStep } from "./steps/inventory/step.js";
-import { createReconStep } from "./steps/recon/step.js";
-import { createRenderProposalStep } from "./steps/render/step.js";
-import { createCompileResearchStep } from "./steps/research/step.js";
-import { createReviewStep } from "./steps/review/step.js";
-
-export type { ArchitectureCharterInput } from "./shared/schemas.js";
+} from "./steps/approval/approval.js";
+import { createDiscoveryStep } from "./steps/discover/discover.js";
+import { createDraftStep } from "./steps/draft/draft.js";
+import { createInventoryStep } from "./steps/inventory/inventory.js";
+import { createReconStep } from "./steps/recon/recon.js";
+import { createRenderProposalStep } from "./steps/render/render.js";
+import { createCompileResearchStep } from "./steps/research/research.js";
+import { createReviewStep } from "./steps/review/review.js";
 
 const architectureCharterAgents = {
   architect: {

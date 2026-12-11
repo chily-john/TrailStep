@@ -1,5 +1,5 @@
 import { Document, type StepFactory, state, step } from "@trailstep/authoring";
-import { splitImplementationStoriesStep } from "../split-implementation-stories/step.js";
+import { splitImplementationStoriesStep } from "../split-implementation-stories/split-implementation-stories.js";
 import {
   type SliceImplementationStoriesInput,
   sliceImplementationStoriesPrompt,

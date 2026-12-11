@@ -3,8 +3,8 @@ import type {
   ExploreStoryOutput,
   ImplementGreenOutput,
   WriteRedTestsOutput,
-} from "../../../shared/step-io.types.js";
-import { storyViewForImplementer } from "../../../shared/story/story-view.js";
+} from "../../../shared/shared.js";
+import { storyViewForImplementer } from "../../../shared/story/story.js";
 
 export interface StoryDoctorValidationCommand extends Record<string, unknown> {
   readonly command: string;

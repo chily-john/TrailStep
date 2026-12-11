@@ -2,16 +2,13 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { done, state, step } from "@trailstep/authoring";
+import type { TakeItAwayOutput, TakeItAwayPullRequestOutput } from "../../../../shared/shared.js";
 import {
   defaultTakeItAwayWorkflowOptions,
   type TakeItAwayWorkflowOptions,
-} from "../../../../shared/input-schema.js";
-import type {
-  TakeItAwayOutput,
-  TakeItAwayPullRequestOutput,
-} from "../../../../shared/output-schema.js";
-import { runGit } from "../../../shared/git.js";
-import { STORY_STATE_KEYS } from "../../../shared/story/story-state.js";
+} from "../../../../shared/shared.js";
+import { runGit } from "../../../shared/shared.js";
+import { STORY_STATE_KEYS } from "../../../shared/story/story.js";
 
 const execFileAsync = promisify(execFile);
 

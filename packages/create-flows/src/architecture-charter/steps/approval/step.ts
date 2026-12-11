@@ -1,6 +1,6 @@
 import { type ContinuationResult, fail, type StepFactory, step } from "@trailstep/authoring";
-import { nextCheckpointWaitId, recordHumanRevision } from "../../shared/state.js";
-import type { CheckpointStepInput, DraftStepInput } from "../../shared/step-io.types.js";
+import type { CheckpointStepInput, DraftStepInput } from "../../shared/shared.js";
+import { nextCheckpointWaitId, recordHumanRevision } from "../../shared/shared.js";
 import type { AcceptedArtifactsInput } from "./accepted-step.js";
 import { checkpointWaitOutput, findCheckpointAnswer, parseCheckpointAnswer } from "./answer.js";
 import { buildCheckpointMessage } from "./message.js";

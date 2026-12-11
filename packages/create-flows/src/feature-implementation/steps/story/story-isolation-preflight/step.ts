@@ -1,14 +1,14 @@
 import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { fail, state, step } from "@trailstep/authoring";
-import { runGit } from "../../../shared/git.js";
+import { runGit } from "../../../shared/shared.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
   STORY_STATE_KEYS,
   type StoryPreflightStatus,
   type StoryRouterState,
-} from "../../../shared/story/story-state.js";
-import { deterministicContextPreflightStep } from "../deterministic-context-preflight/step.js";
+} from "../../../shared/story/story.js";
+import { deterministicContextPreflightStep } from "../deterministic-context-preflight/deterministic-context-preflight.js";
 
 export interface StoryIsolationPreflightInput extends Record<string, unknown> {
   readonly currentStory: Document;

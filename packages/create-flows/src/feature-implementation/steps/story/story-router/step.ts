@@ -1,8 +1,8 @@
 import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { fail, state, step } from "@trailstep/authoring";
 
-import { incrementStoryPhaseAttempt, STORY_STATE_KEYS } from "../../../shared/story/story-state.js";
-import { storyIsolationPreflightStep } from "../story-isolation-preflight/step.js";
+import { incrementStoryPhaseAttempt, STORY_STATE_KEYS } from "../../../shared/story/story.js";
+import { storyIsolationPreflightStep } from "../story-isolation-preflight/story-isolation-preflight.js";
 import { replayBlockedStoryRoute, replayPersistedRetryRoute } from "./replay.js";
 import type { StoryRouterInput } from "./router.types.js";
 import { routeBlockedStory, routeFailedReview, routeFailedValidation } from "./routing.js";

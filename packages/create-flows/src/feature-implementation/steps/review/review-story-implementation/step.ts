@@ -1,8 +1,7 @@
 import { state, step } from "@trailstep/authoring";
-import type { ReviewResult } from "../../../shared/story/review-schema.js";
-import { reviewOutput, reviewPasses } from "../../../shared/story/review-schema.js";
-import { STORY_STATE_KEYS } from "../../../shared/story/story-state.js";
-import { commitReviewedStoryStep } from "../commit-reviewed-story/step.js";
+import type { ReviewResult } from "../../../shared/story/story.js";
+import { reviewOutput, reviewPasses, STORY_STATE_KEYS } from "../../../shared/story/story.js";
+import { commitReviewedStoryStep } from "../commit-reviewed-story/commit-reviewed-story.js";
 import { type ReviewStoryImplementationInput, reviewStoryImplementationPrompt } from "./prompt.js";
 
 export const reviewStoryImplementationStep = step({ id: "review-story-implementation" })
@@ -13,7 +12,7 @@ export const reviewStoryImplementationStep = step({ id: "review-story-implementa
   .do(async (review, input) => {
     await state.set(STORY_STATE_KEYS.latestReviewResult, review);
     if (!reviewPasses(review)) {
-      const { storyRouterStep } = await import("../../story/story-router/step.js");
+      const { storyRouterStep } = await import("../../story/story-router/story-router.js");
       return storyRouterStep({ reason: "failed-review", currentStory: input.currentStory });
     }
 

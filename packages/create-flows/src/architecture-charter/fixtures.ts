@@ -3,7 +3,7 @@ import type {
   ArchitectureFutureExpansion,
   ArchitectureProposal,
   ArchitectureRevisionResult,
-} from "./schemas.js";
+} from "./shared/shared.js";
 
 export function baseDecision(): ArchitectureDecisionProposal {
   return {

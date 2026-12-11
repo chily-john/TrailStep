@@ -1,9 +1,9 @@
 import type { Document } from "@trailstep/authoring";
 import { state } from "@trailstep/authoring";
 
-import type { ValidateStoryOutput } from "../../../shared/step-io.types.js";
-import type { ReviewResult } from "../../../shared/story/review-schema.js";
-import { STORY_STATE_KEYS, type StoryRouterState } from "../../../shared/story/story-state.js";
+import type { ValidateStoryOutput } from "../../../shared/shared.js";
+import type { ReviewResult } from "../../../shared/story/story.js";
+import { STORY_STATE_KEYS, type StoryRouterState } from "../../../shared/story/story.js";
 import type { RouterRetryCounts } from "./router.types.js";
 import {
   normalizeRetryCount,

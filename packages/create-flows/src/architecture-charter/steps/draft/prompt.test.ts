@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { baseRevisionResult } from "../../shared/fixtures.js";
+import { baseRevisionResult } from "../../fixtures.js";
 import type { DraftStepInput } from "../../shared/step-io.types.js";
 import { draftPrompt } from "./prompt.js";
 

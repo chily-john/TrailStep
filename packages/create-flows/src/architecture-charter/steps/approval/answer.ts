@@ -1,6 +1,6 @@
 import { jsonSchema } from "@trailstep/authoring";
 
-import type { ArchitectureCheckpointAnswer } from "../../shared/schemas.js";
+import type { ArchitectureCheckpointAnswer } from "../../shared/shared.js";
 
 export const CHECKPOINT_WAIT_PREFIX = "architecture-checkpoint";
 

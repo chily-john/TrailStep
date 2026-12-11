@@ -1,3 +1,3 @@
-export { architectureCharter } from "./architecture-charter/workflow.js";
-export { grillItAway } from "./grill-it-away/workflow.js";
-export { takeItAway } from "./take-it-away/workflow.js";
+export { architectureCharter } from "./architecture-charter/architecture-charter.js";
+export { grillItAway } from "./grill-it-away/grill-it-away.js";
+export { takeItAway } from "./take-it-away/take-it-away.js";

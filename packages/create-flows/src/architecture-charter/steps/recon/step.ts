@@ -5,13 +5,13 @@ import {
   type StepFactory,
   step,
 } from "@trailstep/authoring";
+import type { CompileResearchInput, ReconStepInput } from "../../shared/shared.js";
 import {
   type ArchitectureCandidateQuestion,
   type ArchitectureReconResult,
   architectureReconResult,
-} from "../../shared/schemas.js";
-import type { CompileResearchInput, ReconStepInput } from "../../shared/step-io.types.js";
-import { createResearchStep, readResearchResults, researchBranchId } from "../research/step.js";
+} from "../../shared/shared.js";
+import { createResearchStep, readResearchResults, researchBranchId } from "../research/research.js";
 import { reconPrompt } from "./prompt.js";
 
 export interface ReconStepOptions extends Record<string, unknown> {

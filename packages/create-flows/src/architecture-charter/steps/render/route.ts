@@ -1,9 +1,10 @@
 import { type ContinuationResult, fail } from "@trailstep/authoring";
-
-import { unresolvedBlockingQuestions } from "../../shared/proposal.js";
-import type { ArchitectureRevisionResult } from "../../shared/schemas.js";
-import { loadLatestDiscovery } from "../../shared/state.js";
-import type { DiscoveryStepInput, DraftStepInput } from "../../shared/step-io.types.js";
+import type {
+  ArchitectureRevisionResult,
+  DiscoveryStepInput,
+  DraftStepInput,
+} from "../../shared/shared.js";
+import { loadLatestDiscovery, unresolvedBlockingQuestions } from "../../shared/shared.js";
 
 export const MAX_DISCOVERY_FOLLOW_UPS = 2;
 

@@ -5,8 +5,8 @@ import {
   architectureSection,
   type ResolvedArchitectureContext,
 } from "../../../../shared/architecture-context/architecture-context.js";
-import type { StoryReviewGitContext } from "../../../shared/story/story-state.js";
-import { storyViewForReviewer } from "../../../shared/story/story-view.js";
+import type { StoryReviewGitContext } from "../../../shared/story/story.js";
+import { storyViewForReviewer } from "../../../shared/story/story.js";
 
 const STORY_REVIEW_ARCHITECTURE_REFS = architectureRefsForStep("review-story-implementation");
 

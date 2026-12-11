@@ -1,6 +1,6 @@
 import { jsonSchema } from "@trailstep/authoring";
 
-import { REVIEW_PASS_THRESHOLD } from "../../../shared/review-limits.js";
+import { REVIEW_PASS_THRESHOLD } from "../../../shared/shared.js";
 
 export interface MethodologyRatings extends Record<string, unknown> {
   readonly tdd: number;

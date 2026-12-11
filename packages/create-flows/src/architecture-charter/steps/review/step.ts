@@ -1,13 +1,15 @@
 import { type ContinuationResult, type StepFactory, step } from "@trailstep/authoring";
-
-import { type ArchitectureReviewResult, architectureReviewResult } from "../../shared/schemas.js";
-import { persistReviewResult } from "../../shared/state.js";
 import type {
   CheckpointExhaustion,
   CheckpointStepInput,
   DraftStepInput,
   ReviewStepInput,
-} from "../../shared/step-io.types.js";
+} from "../../shared/shared.js";
+import {
+  type ArchitectureReviewResult,
+  architectureReviewResult,
+  persistReviewResult,
+} from "../../shared/shared.js";
 import { reviewPrompt } from "./prompt.js";
 import {
   MAX_DRAFTS_PER_REVIEW_CYCLE,

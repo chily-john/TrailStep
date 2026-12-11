@@ -7,10 +7,10 @@
 
 import type {
   ArchitectureDecisionProposal,
+  ArchitectureInventory,
   ArchitectureProposal,
   CoverageCell,
-} from "../../shared/schemas.js";
-import type { ArchitectureInventory } from "../../shared/step-io.types.js";
+} from "../../shared/shared.js";
 import { canonicalRuleId, knownManifestGroups, knownRuleIds } from "./inventory.js";
 
 export interface CoverageReferenceValidation {

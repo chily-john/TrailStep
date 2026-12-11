@@ -5,18 +5,18 @@ import {
   MAX_STORY_REVIEW_ATTEMPTS,
   MAX_STORY_VALIDATION_ATTEMPTS,
   STORY_DOCTOR_VALIDATION_FAILURE_THRESHOLD,
-} from "../../../../shared/review-limits.js";
-import type { ValidateStoryOutput } from "../../../shared/step-io.types.js";
-import type { ReviewResult } from "../../../shared/story/review-schema.js";
-import { reviewPasses } from "../../../shared/story/review-schema.js";
+} from "../../../../shared/shared.js";
+import type { ValidateStoryOutput } from "../../../shared/shared.js";
+import type { ReviewResult } from "../../../shared/story/story.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
+  reviewPasses,
   STORY_STATE_KEYS,
   type StoryRouterState,
-} from "../../../shared/story/story-state.js";
-import { implementGreenStep } from "../implement-green/step.js";
-import { storyDoctorStep } from "../story-doctor/step.js";
+} from "../../../shared/story/story.js";
+import { implementGreenStep } from "../implement-green/implement-green.js";
+import { storyDoctorStep } from "../story-doctor/story-doctor.js";
 import { loadRouterRetryCounts, persistRetryRouterState } from "./retry-state.js";
 import type { BlockedStoryRoute } from "./router.types.js";
 import { formatBlockedRouteFailure } from "./state.js";

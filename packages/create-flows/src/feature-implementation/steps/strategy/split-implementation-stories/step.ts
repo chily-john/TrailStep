@@ -4,18 +4,18 @@ import {
   STORY_BOUNDARY,
   STORY_CONTEXT_END,
   STORY_CONTEXT_START,
-} from "../../../../shared/story-format.js";
+} from "../../../../shared/shared.js";
 import {
   resetStoryLocalState,
   STORY_STATE_KEYS,
   type StoryPhaseContexts,
   type StoryRoutedContextPhase,
-} from "../../../shared/story/story-state.js";
-import { storyRouterStep } from "../../story/story-router/step.js";
+} from "../../../shared/story/story.js";
+import { storyRouterStep } from "../../story/story-router/story-router.js";
 import {
   planningCheckpointStep,
   shouldPauseForPlanningCheckpoint,
-} from "../planning-checkpoint/step.js";
+} from "../planning-checkpoint/planning-checkpoint.js";
 import {
   type ParsedStoryContextBlock,
   parseStoryContextBlocks,

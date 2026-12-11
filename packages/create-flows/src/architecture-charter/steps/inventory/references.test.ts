@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { baseProposal } from "../../fixtures.js";
 import { buildInitialCoverage, mergeCoverage } from "../../shared/coverage.js";
-import { baseProposal } from "../../shared/fixtures.js";
 import type { ArchitectureProposal } from "../../shared/schemas.js";
 import { fixtureInventory } from "./fixtures.js";
 import {

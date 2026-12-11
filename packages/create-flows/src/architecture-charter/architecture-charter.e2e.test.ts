@@ -7,13 +7,14 @@ import { promisify } from "node:util";
 
 import { runWorkflow, TRAILSTEP_GITIGNORE_BODY } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
-import { buildInitialCoverage } from "./shared/coverage.js";
+import { architectureCharter } from "./architecture-charter.js";
 import {
   baseDecision,
   baseFutureExpansion,
   baseProposal,
   baseProposalWithFutureExpansion,
-} from "./shared/fixtures.js";
+} from "./fixtures.js";
+import { buildInitialCoverage } from "./shared/coverage.js";
 import type {
   ArchitectureCharterOutput,
   ArchitectureCharterPublishedOutput,
@@ -25,7 +26,6 @@ import type {
 } from "./shared/schemas.js";
 import type { ArchitectureInventory } from "./shared/step-io.types.js";
 import { PUBLISHED_ARCHITECTURE_MARKER } from "./steps/approval/publish.js";
-import { architectureCharter } from "./workflow.js";
 
 const execFileAsync = promisify(execFile);
 

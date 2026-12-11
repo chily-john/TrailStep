@@ -3,7 +3,7 @@ import type { Document } from "@trailstep/authoring";
 import type {
   BlockedStoryPhase,
   BlockedStoryRouteSourceReason,
-} from "../../../shared/story/story-state.js";
+} from "../../../shared/story/story.js";
 
 export interface StoryRouterInput extends Record<string, unknown> {
   readonly reason:

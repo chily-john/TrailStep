@@ -1,6 +1,6 @@
 import { list, promptSections, section } from "@trailstep/authoring";
 
-import type { ReconStepInput } from "../../shared/step-io.types.js";
+import type { ReconStepInput } from "../../shared/shared.js";
 
 export function reconPrompt({ input }: { readonly input: ReconStepInput }): string {
   const anchors = input.inventory.docAnchors;

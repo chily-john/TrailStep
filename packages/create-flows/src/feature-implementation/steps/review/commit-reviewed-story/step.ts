@@ -2,18 +2,19 @@ import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { fail, state, step } from "@trailstep/authoring";
 import {
   defaultTakeItAwayWorkflowOptions,
+  extractStoryTitle,
+  type TakeItAwayOutput,
   type TakeItAwayWorkflowOptions,
-} from "../../../../shared/input-schema.js";
-import { extractStoryTitle, type TakeItAwayOutput } from "../../../../shared/output-schema.js";
-import { runGit } from "../../../shared/git.js";
+} from "../../../../shared/shared.js";
+import { runGit } from "../../../shared/shared.js";
 import {
   type ActiveStoryStartCommit,
   resetActiveStoryStartCommit,
   resetStoryLocalStateForNextStory,
   STORY_STATE_KEYS,
   type StoryPhaseContexts,
-} from "../../../shared/story/story-state.js";
-import { openPullRequestStep } from "../open-pull-request/step.js";
+} from "../../../shared/story/story.js";
+import { openPullRequestStep } from "../open-pull-request/open-pull-request.js";
 
 export interface CommitReviewedStoryInput extends Record<string, unknown> {
   readonly currentStory: Document;
@@ -241,7 +242,7 @@ async function completeReviewedStory(activeStory: Document): Promise<Continuatio
   );
   await state.set(STORY_STATE_KEYS.activeStory, nextStory);
   await state.set(STORY_STATE_KEYS.activeStoryContext, nextStoryContext);
-  const { storyRouterStep } = await import("../../story/story-router/step.js");
+  const { storyRouterStep } = await import("../../story/story-router/story-router.js");
   return storyRouterStep({ reason: "story-completed", currentStory: nextStory });
 }
 

@@ -1,7 +1,7 @@
 import { Document, fail, type StepFactory, state, step } from "@trailstep/authoring";
 import { architectureRefsForStep } from "../../../../shared/architecture-context/architecture-context.js";
-import { requireArchitectureContext } from "../../../shared/story/story-state.js";
-import { reviewImplementationStrategyStep } from "../review-implementation-strategy/step.js";
+import { requireArchitectureContext } from "../../../shared/story/story.js";
+import { reviewImplementationStrategyStep } from "../review-implementation-strategy/review-implementation-strategy.js";
 import {
   type CreateOrImproveImplementationStrategyInput,
   createOrImproveImplementationStrategyPrompt,

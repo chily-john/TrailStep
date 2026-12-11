@@ -1,7 +1,6 @@
 import { defineWorkflow, shape } from "@trailstep/authoring";
-import { featureImplementationAgents } from "../shared/agent-roles.js";
-import { takeItAwayOutput } from "../shared/output-schema.js";
-import { grillStep } from "./grill/step.js";
+import { featureImplementationAgents, takeItAwayOutput } from "../shared/shared.js";
+import { grillStep } from "./grill/grill.js";
 
 export const grillItAway = defineWorkflow({
   id: "grill-it-away",

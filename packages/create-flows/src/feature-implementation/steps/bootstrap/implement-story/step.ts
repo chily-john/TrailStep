@@ -3,8 +3,8 @@ import { architectureRefsForStep } from "../../../../shared/architecture-context
 import {
   loadStoryReviewGitContext,
   requireArchitectureContext,
-} from "../../../shared/story/story-state.js";
-import { reviewStoryImplementationStep } from "../../review/review-story-implementation/step.js";
+} from "../../../shared/story/story.js";
+import { reviewStoryImplementationStep } from "../../review/review-story-implementation/review-story-implementation.js";
 import {
   type ImplementStoryInput,
   type ImplementStoryOutput,

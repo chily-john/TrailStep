@@ -449,6 +449,27 @@ describe("real registry", () => {
     // because a band folder holds no direct production files and no importer
     // changed count.
     // Re-anchor deliberately; do not widen silently.
+    // create-flows A5 (front doors and reroutes): 31 folder doors (30 new plus
+    // the extended `architecture-charter/steps/inventory` door) and the three
+    // workflow front doors renamed from `workflow.ts` to `<system>.ts`, with
+    // every production reach-in rerouted through its owner's door. Files
+    // 140 -> 170 is the 30 new doors. Edges 409 -> 430: the doors add their
+    // re-export statements (split by type/value), while the import organiser
+    // coalesces an importer's old sibling specifiers into one statement once
+    // they all resolve to the same door. Strict 244 -> 7 came in two steps: the
+    // door reroutes took it to 8, then `shared/fixtures.ts` moved to
+    // `architecture-charter/fixtures.ts` (recorded test data is not rank-0
+    // vocabulary, so moving it out of the vocabulary folder was the remedy
+    // rather than a manifest or width change) and `architecture-charter/shared`
+    // fell back from 9 to its 8 logical children, clearing that G5. The move
+    // exposed a G8 reach-in from the new location into `shared/schemas.ts`; that
+    // type now comes through the `shared.ts` door, which re-exports it. The
+    // residue is reported, not widened: G1 2 (the declared-dispatcher owner-folder
+    // cycles, unchanged), G4 3 (the `feature-implementation` container and its
+    // `steps/{review,story}` bands, where a parent barrel is not the remedy), and
+    // V-6 2 (`explore-story` and `implement-story` are dead step factories with
+    // no consumer, so a padding door is refused pending a wire-or-delete
+    // decision). Re-anchor deliberately; do not widen silently.
     const packageCounts = report.trees.slice(2).map((tree) => ({
       id: tree.tree.id,
       files: tree.scorecard.files.total,
@@ -458,7 +479,7 @@ describe("real registry", () => {
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
       { id: "cli", files: 290, edges: 748, strict: 0 },
-      { id: "create-flows", files: 140, edges: 409, strict: 244 },
+      { id: "create-flows", files: 170, edges: 430, strict: 7 },
       { id: "dashboard", files: 19, edges: 20, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
@@ -474,12 +495,12 @@ describe("real registry", () => {
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
     expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
     expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
-    expect(report.scorecard.files.total).toBe(990);
-    expect(report.scorecard.edges.total).toBe(2959);
+    expect(report.scorecard.files.total).toBe(1020);
+    expect(report.scorecard.edges.total).toBe(2980);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(244);
+    expect(report.scorecard.strictViolations).toBe(7);
   }, 30_000);
 });

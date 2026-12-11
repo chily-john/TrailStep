@@ -1,12 +1,14 @@
 import { type ContinuationResult, fail, type StepFactory, step } from "@trailstep/authoring";
-import { advanceIdLedger, sortedUnique, validateRevisionRouting } from "../../shared/proposal.js";
+import type { DraftStepInput, RenderProposalInput } from "../../shared/shared.js";
 import {
   type ArchitectureRevisionResult,
+  advanceIdLedger,
   architectureRevisionResult,
-} from "../../shared/schemas.js";
-import { persistDraftRevision } from "../../shared/state.js";
-import type { DraftStepInput, RenderProposalInput } from "../../shared/step-io.types.js";
-import { validateCoverageReferences } from "../inventory/references.js";
+  persistDraftRevision,
+  sortedUnique,
+  validateRevisionRouting,
+} from "../../shared/shared.js";
+import { validateCoverageReferences } from "../inventory/inventory.js";
 import { draftPrompt } from "./prompt.js";
 
 export interface DraftStepOptions extends Record<string, unknown> {

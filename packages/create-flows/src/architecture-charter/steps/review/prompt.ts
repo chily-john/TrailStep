@@ -1,6 +1,5 @@
 import { list, promptSections, section } from "@trailstep/authoring";
-import type { ProposalArtifacts } from "../../shared/state.js";
-import type { ReviewStepInput } from "../../shared/step-io.types.js";
+import type { ProposalArtifacts, ReviewStepInput } from "../../shared/shared.js";
 
 export function reviewPrompt({ input }: { readonly input: ReviewStepInput }): string {
   return promptSections(

@@ -1,6 +1,6 @@
 import { list, promptSections, section } from "@trailstep/authoring";
 
-import type { DraftStepInput } from "../../shared/step-io.types.js";
+import type { DraftStepInput } from "../../shared/shared.js";
 
 export function draftPrompt({ input }: { readonly input: DraftStepInput }): string {
   return promptSections(

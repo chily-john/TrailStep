@@ -1,7 +1,7 @@
 import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { fail, state } from "@trailstep/authoring";
 
-import { MAX_STORY_VALIDATION_ATTEMPTS } from "../../shared/constants.js";
+import { MAX_STORY_VALIDATION_ATTEMPTS } from "../../shared/review-limits.js";
 import { implementGreenStep } from "../implement-green/step.js";
 import {
   incrementStoryPhaseAttempt,
@@ -10,6 +10,7 @@ import {
   type StoryRouterState,
 } from "../shared/story/story-state.js";
 import { storyDoctorStep } from "../story-doctor/step.js";
+import type { RetryRouteSourceReason } from "./router.types.js";
 import {
   formatBlockedRouteFailure,
   formatExhaustedRetryRouteFailure,
@@ -21,8 +22,7 @@ import {
   retryStateMismatch,
   routerStateEvidenceMatchesLatest,
   storiesMatch,
-} from "./router-state.js";
-import type { RetryRouteSourceReason } from "./router-types.js";
+} from "./state.js";
 
 export async function replayBlockedStoryRoute(): Promise<ContinuationResult | null> {
   const routerState = await state.get<StoryRouterState | null>(

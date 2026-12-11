@@ -4,12 +4,12 @@ import { state } from "@trailstep/authoring";
 import type { ReviewResult } from "../shared/story/review-schema.js";
 import { STORY_STATE_KEYS, type StoryRouterState } from "../shared/story/story-state.js";
 import type { ValidateStoryOutput } from "../validate-story/prompt.js";
+import type { RouterRetryCounts } from "./router.types.js";
 import {
   normalizeRetryCount,
   phaseAttemptFallback,
   routerStateEvidenceMatchesLatest,
-} from "./router-state.js";
-import type { RouterRetryCounts } from "./router-types.js";
+} from "./state.js";
 
 export async function persistRetryRouterState(input: {
   readonly activeStory: Document;

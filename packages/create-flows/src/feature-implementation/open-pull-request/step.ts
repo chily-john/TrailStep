@@ -7,7 +7,7 @@ import {
   type TakeItAwayWorkflowOptions,
 } from "../../shared/input-schema.js";
 import type { TakeItAwayOutput, TakeItAwayPullRequestOutput } from "../../shared/output-schema.js";
-import { runGit } from "../commit-reviewed-story/run-git.js";
+import { runGit } from "../shared/git.js";
 import { STORY_STATE_KEYS } from "../shared/story/story-state.js";
 
 const execFileAsync = promisify(execFile);

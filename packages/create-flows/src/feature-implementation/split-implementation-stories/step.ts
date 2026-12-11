@@ -1,6 +1,10 @@
 import type { ContinuationResult } from "@trailstep/authoring";
 import { type Document, document, fail, state, step } from "@trailstep/authoring";
-import { STORY_BOUNDARY, STORY_CONTEXT_END, STORY_CONTEXT_START } from "../../shared/constants.js";
+import {
+  STORY_BOUNDARY,
+  STORY_CONTEXT_END,
+  STORY_CONTEXT_START,
+} from "../../shared/story-format.js";
 import {
   planningCheckpointStep,
   shouldPauseForPlanningCheckpoint,

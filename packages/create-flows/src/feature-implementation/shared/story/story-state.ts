@@ -6,7 +6,7 @@ import {
   architectureContextStateMissingFailure,
   type ResolvedArchitectureContext,
 } from "../../../shared/architecture-context/architecture-context.js";
-import { runGit } from "../../commit-reviewed-story/run-git.js";
+import { runGit } from "../git.js";
 
 export const STORY_STATE_KEYS = {
   activePhase: "activePhase",

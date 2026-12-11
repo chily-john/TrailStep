@@ -1,6 +1,6 @@
 import { fail, type StepFactory, step } from "@trailstep/authoring";
 import { architectureRefsForStep } from "../../shared/architecture-context/architecture-context.js";
-import { MAX_IMPLEMENTATION_DOC_REVIEW_ATTEMPTS } from "../../shared/constants.js";
+import { MAX_IMPLEMENTATION_DOC_REVIEW_ATTEMPTS } from "../../shared/review-limits.js";
 import { createOrImproveImplementationStrategyStep } from "../create-or-improve-implementation-strategy/step.js";
 import type { ReviewResult } from "../shared/story/review-schema.js";
 import { reviewOutput, reviewPasses } from "../shared/story/review-schema.js";

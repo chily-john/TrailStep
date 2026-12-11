@@ -389,6 +389,26 @@ describe("real registry", () => {
     // against G8 194 -> 195: the two new `shared/` modules have no `shared.ts`
     // door yet, which is A3's bill and is expected to rise, not drift.
     // Re-anchor deliberately; do not widen silently.
+    // create-flows A2 (the misplaced helper, the catch-all constants, the
+    // repeated prefix): three mechanical path moves. `commit-reviewed-story/
+    // run-git.ts` becomes `feature-implementation/shared/git.ts`; the four
+    // sibling importers now point at their common ancestor, which also clears
+    // S-9 because `shared/` holds a file instead of only `story/`. The
+    // catch-all `src/shared/constants.ts` splits by question into
+    // `story-format.ts` and `review-limits.ts` (N-1), and the six
+    // `story-router/router-*.ts` drop the prefix the folder already states
+    // (V-4; the type module keeps the family suffix as `router.types.ts`).
+    // Files 138 -> 139 is the constants split's net +1; edges stay 408 because
+    // each importer's single statement reroutes to the new owner. Strict
+    // 250 -> 248 is V-4 1 -> 0, S-9 1 -> 0, N-1 1 -> 0, G4 14 -> 13
+    // (`commit-reviewed-story` stops being a four-sibling helper), V-6 34 -> 35
+    // (`feature-implementation/shared` now holds a file, so it needs a door of
+    // its own until A3; `shared/story` keeps its own door bill) and
+    // T-1 0 -> 1 (`architecture-charter/shared/replay.test.ts` now resolves by
+    // basename to the renamed `story-router/replay.ts`; a gate collision for A3
+    // to rule on, not a colocated-test defect introduced here). G1 stays 2: the
+    // two feature-implementation retry-loop cycles are deliberately A3's.
+    // Re-anchor deliberately; do not widen silently.
     const packageCounts = report.trees.slice(2).map((tree) => ({
       id: tree.tree.id,
       files: tree.scorecard.files.total,
@@ -398,7 +418,7 @@ describe("real registry", () => {
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
       { id: "cli", files: 290, edges: 748, strict: 0 },
-      { id: "create-flows", files: 138, edges: 408, strict: 250 },
+      { id: "create-flows", files: 139, edges: 408, strict: 248 },
       { id: "dashboard", files: 19, edges: 20, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
@@ -414,12 +434,12 @@ describe("real registry", () => {
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
     expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
     expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
-    expect(report.scorecard.files.total).toBe(988);
+    expect(report.scorecard.files.total).toBe(989);
     expect(report.scorecard.edges.total).toBe(2958);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(250);
+    expect(report.scorecard.strictViolations).toBe(248);
   }, 30_000);
 });

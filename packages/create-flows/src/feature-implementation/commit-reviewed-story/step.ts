@@ -6,6 +6,7 @@ import {
 } from "../../shared/input-schema.js";
 import { extractStoryTitle, type TakeItAwayOutput } from "../../shared/output-schema.js";
 import { openPullRequestStep } from "../open-pull-request/step.js";
+import { runGit } from "../shared/git.js";
 import {
   type ActiveStoryStartCommit,
   resetActiveStoryStartCommit,
@@ -13,7 +14,6 @@ import {
   STORY_STATE_KEYS,
   type StoryPhaseContexts,
 } from "../shared/story/story-state.js";
-import { runGit } from "./run-git.js";
 
 export interface CommitReviewedStoryInput extends Record<string, unknown> {
   readonly currentStory: Document;

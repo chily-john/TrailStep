@@ -1,5 +1,17 @@
 # @trailstep/provider-pi
 
+## 0.3.3
+
+### Patch Changes
+
+- Updated dependencies [6ffb5ce]
+- Updated dependencies [ee0e38a]
+- Updated dependencies [57ae516]
+- Updated dependencies [41d265a]
+- Updated dependencies [41d265a]
+- Updated dependencies [41d265a]
+  - @trailstep/core@0.11.0
+
 ## 0.3.2
 
 ### Patch Changes

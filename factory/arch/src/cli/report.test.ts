@@ -272,8 +272,11 @@ describe("real registry", () => {
     // file and one test edge. D2 splits `arch/trees.ts` into the `arch/trees/`
     // band (door plus six owner files), so the tree gains six production files
     // and the band's internal edges; the count is the split, not new behavior.
-    expect(factory.files).toEqual({ total: 104, production: 72, tests: 32 });
-    expect(factory.edges.total).toBe(282);
+    // PF2 adds the policy content pin as one colocated test file and its two
+    // test edges (to `manifest.ts` and the `trees.ts` door): 104/72/32 ->
+    // 105/72/33 and 282 -> 284.
+    expect(factory.files).toEqual({ total: 105, production: 72, tests: 33 });
+    expect(factory.edges.total).toBe(284);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -543,6 +546,39 @@ describe("real registry", () => {
       { id: "trailtest", files: 7, edges: 8, strict: 0 },
     ]);
 
+    // The analyzed set per tree, literal and measured at this commit. Each
+    // column catches a different widening: `total` catches `include`,
+    // `sourceOutOfScope` and `exclude` narrowing plus whole-file moves; the
+    // `production`/`tests` split catches a reclassification (counting a test as
+    // production would hide T-1/T-2 evidence); `resolutionErrors` catches a
+    // resolver change that stops seeing an edge, which silently removes the
+    // rules' evidence for that import. Re-anchor deliberately, never by
+    // shrinking a tree.
+    const analyzedSet = report.trees.map((tree) => ({
+      id: tree.tree.id,
+      files: tree.scorecard.files,
+      resolutionErrors: tree.scorecard.resolutionErrors,
+    }));
+    expect(analyzedSet).toEqual([
+      { id: "core", files: { total: 380, production: 271, tests: 109 }, resolutionErrors: 0 },
+      { id: "factory-arch", files: { total: 105, production: 72, tests: 33 }, resolutionErrors: 0 },
+      { id: "authoring", files: { total: 7, production: 2, tests: 5 }, resolutionErrors: 0 },
+      { id: "cli", files: { total: 290, production: 209, tests: 81 }, resolutionErrors: 0 },
+      {
+        id: "create-flows",
+        files: { total: 170, production: 129, tests: 41 },
+        resolutionErrors: 10,
+      },
+      { id: "dashboard", files: { total: 19, production: 11, tests: 8 }, resolutionErrors: 1 },
+      { id: "mcp", files: { total: 19, production: 11, tests: 8 }, resolutionErrors: 0 },
+      { id: "provider-claude", files: { total: 2, production: 1, tests: 1 }, resolutionErrors: 0 },
+      { id: "provider-codex", files: { total: 2, production: 1, tests: 1 }, resolutionErrors: 0 },
+      { id: "provider-gemini", files: { total: 2, production: 1, tests: 1 }, resolutionErrors: 0 },
+      { id: "provider-pi", files: { total: 10, production: 8, tests: 2 }, resolutionErrors: 0 },
+      { id: "sub-agents", files: { total: 14, production: 9, tests: 5 }, resolutionErrors: 0 },
+      { id: "trailtest", files: { total: 7, production: 5, tests: 2 }, resolutionErrors: 0 },
+    ]);
+
     const sum = (pick: (tree: (typeof report.trees)[number]) => number): number =>
       report.trees.reduce((total, tree) => total + pick(tree), 0);
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
@@ -551,9 +587,11 @@ describe("real registry", () => {
     // D2 re-anchors the aggregate too: the tree-registry split adds six
     // production files and their band edges inside `factory-arch`, while every
     // per-tree count above stays put. A split that adds no analyzer-visible
-    // file would not meet the one-level band remedy.
-    expect(report.scorecard.files.total).toBe(1026);
-    expect(report.scorecard.edges.total).toBe(2998);
+    // file would not meet the one-level band remedy. PF2 adds one test file
+    // and two test edges inside `factory-arch` (1026 -> 1027 files, 2998 ->
+    // 3000 edges); no production number moves.
+    expect(report.scorecard.files.total).toBe(1027);
+    expect(report.scorecard.edges.total).toBe(3000);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. A6 re-anchors
     // create-flows 7 -> 3 (one strategy-loop G1 and the two dead-step V-6s).

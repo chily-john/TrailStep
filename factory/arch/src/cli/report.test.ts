@@ -183,7 +183,11 @@ describe("real registry", () => {
       "block",
       // Per-tree promotion: authoring had strict 0 with no recorded blocker.
       "block",
-      "report",
+      // cli package-shape migration C7 promotes cli: strict 0 across all 19
+      // rules, 0 resolution errors, and the seeded M-6 probe fails both
+      // `--check` and `--changed` under block while staying exit 0 under report
+      // in a scratch mirror. The gate, not the rule table, decides.
+      "block",
       "report",
       "report",
       // S4 promotes mcp after its front-door fix.

@@ -398,7 +398,7 @@ export const FACTORY_ARCH_TREE = {
  * The cli tree: the package-shape migration's last tree. It keeps the neutral
  * conventions and gains the folder ranks C5 derived and C6 re-layered, so G2
  * enforces direction inside the package instead of staying silent on a single
- * unranked group.
+ * unranked group. C7 promotes it to `block` at measured strict 0.
  */
 export const CLI_TREE = {
   id: "cli",
@@ -412,7 +412,8 @@ export const CLI_TREE = {
   // mcp). This is the one `include` change in the slice and it WIDENS coverage —
   // the invariant list forbids narrowing or dodging, never adding a file.
   include: ["test/**/*.ts"],
-  gate: "report",
+  // C7: strict 0 on all 19 rules, 0 resolution errors, ranked; M-6 seed proof.
+  gate: "block",
   ranks: CLI_RANKS,
   unrankedGroups: CLI_UNRANKED_GROUPS,
   typeOnlyFamilies: [],

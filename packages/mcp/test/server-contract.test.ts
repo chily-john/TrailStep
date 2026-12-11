@@ -91,7 +91,9 @@ async function connectedTracedClient(
   };
 }
 
-function isProgressNotification(message: JSONRPCMessage): message is ProgressNotification {
+function isProgressNotification(
+  message: JSONRPCMessage,
+): message is JSONRPCMessage & ProgressNotification {
   return "method" in message && message.method === "notifications/progress";
 }
 
@@ -171,9 +173,28 @@ async function waitFor<T>(read: () => T | undefined, timeoutMs = 3000): Promise<
   throw new Error("timed out waiting for test condition");
 }
 
-function firstText(result: { content: readonly { type: string; text?: string }[] }): string {
-  const first = result.content[0];
-  return first?.text ?? "";
+function firstText(result: Awaited<ReturnType<Client["callTool"]>>): string {
+  if (!("content" in result) || !Array.isArray(result.content)) {
+    return "";
+  }
+  const first: unknown = result.content[0];
+  return isTextBlock(first) ? first.text : "";
+}
+
+function isTextBlock(value: unknown): value is { type: "text"; text: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    value.type === "text" &&
+    "text" in value &&
+    typeof value.text === "string"
+  );
+}
+
+function firstResourceText(result: Awaited<ReturnType<Client["readResource"]>>): string {
+  const first = result.contents[0];
+  return first !== undefined && "text" in first ? first.text : "";
 }
 
 afterAll(async () => {
@@ -191,7 +212,7 @@ describe("MCP server contract", () => {
 
     for (const tool of listed.tools) {
       expect(tool.inputSchema.type).toBe("object");
-      expect(tool.description.length).toBeGreaterThan(0);
+      expect(tool.description?.length ?? 0).toBeGreaterThan(0);
     }
     const required = Object.fromEntries(
       listed.tools.map((tool) => [tool.name, tool.inputSchema.required ?? []]),
@@ -725,9 +746,7 @@ describe("MCP server contract", () => {
     try {
       await server.connect(serverTransport);
       const progressMessages = (): ProgressNotification[] =>
-        received.filter((message): message is ProgressNotification =>
-          isProgressNotification(message),
-        );
+        received.filter(isProgressNotification);
 
       await clientTransport.send({
         jsonrpc: "2.0",
@@ -780,14 +799,14 @@ describe("MCP server contract", () => {
     const projectDir = tmpProject("mcp-contract-");
     const client = await connectedClient(projectDir);
     const resource = await client.readResource({ uri: PROJECT_RESOURCE_URI });
-    const text = resource.contents[0]?.text ?? "";
+    const text = firstResourceText(resource);
     expect(JSON.parse(text)).toEqual({ projectDir });
   });
 
   it("trailstep://instructions resource serves the generic + static snippet", async () => {
     const client = await connectedClient(tmpProject("mcp-contract-"));
     const resource = await client.readResource({ uri: INSTRUCTIONS_RESOURCE_URI });
-    const text = resource.contents[0]?.text ?? "";
+    const text = firstResourceText(resource);
     expect(text).toContain("generic");
     expect(text).toContain('"watch": "trst_watch"');
     expect(text).toContain('"answer": "trst_answer"');
@@ -802,7 +821,7 @@ describe("MCP server contract", () => {
 
     const client = await connectedClient(projectDir);
     const resource = await client.readResource({ uri: INSTRUCTIONS_RESOURCE_URI });
-    expect(resource.contents[0]?.text).toContain("Project instructions marker");
+    expect(firstResourceText(resource)).toContain("Project instructions marker");
   });
 
   it("lists both project and instructions resources", async () => {

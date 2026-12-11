@@ -53,9 +53,23 @@ async function connectedClient(projectDir: string): Promise<Client> {
   return client;
 }
 
-function firstText(result: { content: readonly { type: string; text?: string }[] }): string {
-  const first = result.content[0];
-  return first?.text ?? "";
+function firstText(result: Awaited<ReturnType<Client["callTool"]>>): string {
+  if (!("content" in result) || !Array.isArray(result.content)) {
+    return "";
+  }
+  const first: unknown = result.content[0];
+  return isTextBlock(first) ? first.text : "";
+}
+
+function isTextBlock(value: unknown): value is { type: "text"; text: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    value.type === "text" &&
+    "text" in value &&
+    typeof value.text === "string"
+  );
 }
 
 function writeToolJson(projectDir: string, fileName: string, payload: unknown): void {

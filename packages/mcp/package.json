@@ -31,7 +31,7 @@
     "test": "vitest run",
     "test:fast": "vitest run --exclude test/run-workflow-tool.test.ts",
     "test:e2e": "vitest run test/run-workflow-tool.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json"
   },
   "publishConfig": {
     "access": "public"

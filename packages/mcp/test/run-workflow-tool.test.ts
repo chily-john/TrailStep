@@ -7,7 +7,33 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpProject } from "@trailstep/trailtest";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { runWorkflowTool } from "../src/tools/run_workflow.js";
+import {
+  type RunWorkflowFailedResult,
+  type RunWorkflowStartedResult,
+  type RunWorkflowToolResult,
+  runWorkflowTool,
+} from "../src/tools/run_workflow.js";
+
+function expectStarted(result: RunWorkflowToolResult): RunWorkflowStartedResult {
+  if (result.status !== "started") {
+    throw new Error(`expected started, got failed: ${result.error.message}`);
+  }
+  return result;
+}
+
+function expectFailed(result: RunWorkflowToolResult): RunWorkflowFailedResult {
+  if (result.status !== "failed") {
+    throw new Error("expected failed, got started");
+  }
+  return result;
+}
+
+function requireRunDir(result: RunWorkflowFailedResult): string {
+  if (result.runDir === undefined) {
+    throw new Error("expected a predicted runDir on this failure path");
+  }
+  return result.runDir;
+}
 
 // Thin-adapter test: bounded return (the tool waits only until the run's
 // directory materializes — default 2 s budget) with real runId/runDir, while
@@ -70,17 +96,19 @@ describe("run_workflow tool (thin adapter)", () => {
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource(), "utf8");
 
     const startedAt = Date.now();
-    const result = await runWorkflowTool({
-      workflowRef: "./workflows/review.mjs",
-      input: { ok: true },
-      cwd,
-      cliEntry,
-      // Generous materialization budget so slow CI measures the fast path, not
-      // the timeout; the default stays 2000 ms for the MCP surface.
-      verifyStartTimeoutMs: 15_000,
-      now: () => new Date("2026-01-02T03:04:05.678Z"),
-      randomSuffix: () => "aabbccdd",
-    });
+    const result = expectStarted(
+      await runWorkflowTool({
+        workflowRef: "./workflows/review.mjs",
+        input: { ok: true },
+        cwd,
+        cliEntry,
+        // Generous materialization budget so slow CI measures the fast path, not
+        // the timeout; the default stays 2000 ms for the MCP surface.
+        verifyStartTimeoutMs: 15_000,
+        now: () => new Date("2026-01-02T03:04:05.678Z"),
+        randomSuffix: () => "aabbccdd",
+      }),
+    );
     const elapsedMs = Date.now() - startedAt;
 
     // Bounded: returns once the run dir exists (node boot + CLI startup),
@@ -147,32 +175,38 @@ describe("run_workflow start verification (never reports a run that never exists
   it("returns failed with a clear error when the configured CLI entry does not exist", async () => {
     const root = tmpProject("trailstep-mcp-run-bad-entry-");
 
-    const result = await runWorkflowTool({
-      workflowRef: "flows/demo",
-      cwd: root,
-      cliEntry: join(root, "missing-cli", "index.js"),
-    });
+    const result = expectFailed(
+      await runWorkflowTool({
+        workflowRef: "flows/demo",
+        cwd: root,
+        cliEntry: join(root, "missing-cli", "index.js"),
+      }),
+    );
 
     expect(result.status).toBe("failed");
-    expect(result.error).toContain("CLI entry not found");
-    expect(result.error).toContain("TRAILSTEP_CLI_ENTRY");
-    expect(existsSync(result.runDir)).toBe(false);
+    expect(result.error.code).toBe("cli_entry_not_found");
+    expect(result.error.message).toContain("CLI entry not found");
+    expect(result.error.message).toContain("TRAILSTEP_CLI_ENTRY");
+    expect(existsSync(requireRunDir(result))).toBe(false);
   });
 
-  it("refuses the win32 PATH fallback instead of letting cmd.exe mangle --input JSON", async () => {
+  it("refuses the win32 PATH fallback instead of letting cmd.exe mangle the arguments", async () => {
     const root = tmpProject("trailstep-mcp-run-win32-");
 
-    const result = await runWorkflowTool({
-      workflowRef: "flows/demo",
-      cwd: root,
-      env: { TRAILSTEP_CLI_ENTRY: "" },
-      platform: "win32",
-    });
+    const result = expectFailed(
+      await runWorkflowTool({
+        workflowRef: "flows/demo",
+        cwd: root,
+        env: { TRAILSTEP_CLI_ENTRY: "" },
+        platform: "win32",
+      }),
+    );
 
     expect(result.status).toBe("failed");
-    expect(result.error).toContain("win32 PATH fallback");
-    expect(result.error).toContain("TRAILSTEP_CLI_ENTRY");
-    expect(existsSync(result.runDir)).toBe(false);
+    expect(result.error.code).toBe("win32_path_fallback_refused");
+    expect(result.error.message).toContain("win32 PATH fallback");
+    expect(result.error.message).toContain("TRAILSTEP_CLI_ENTRY");
+    expect(existsSync(requireRunDir(result))).toBe(false);
   });
 
   it("reports failed when the background CLI exits before the run materializes", async () => {
@@ -181,15 +215,18 @@ describe("run_workflow start verification (never reports a run that never exists
     await writeFile(brokenCli, "process.exit(3);\n", "utf8");
 
     const startedAt = Date.now();
-    const result = await runWorkflowTool({
-      workflowRef: "flows/demo",
-      cwd: root,
-      cliEntry: brokenCli,
-      verifyStartTimeoutMs: 15_000,
-    });
+    const result = expectFailed(
+      await runWorkflowTool({
+        workflowRef: "flows/demo",
+        cwd: root,
+        cliEntry: brokenCli,
+        verifyStartTimeoutMs: 15_000,
+      }),
+    );
 
     expect(result.status).toBe("failed");
-    expect(result.error).toMatch(/exited with code 3/u);
+    expect(result.error.code).toBe("cli_exited_early");
+    expect(result.error.message).toMatch(/exited with code 3/u);
     // The broken CLI exits immediately, so this must not wait out the
     // verification budget. Kept well under it, and loose enough to survive a
     // loaded machine.
@@ -201,15 +238,18 @@ describe("run_workflow start verification (never reports a run that never exists
     const cliEntryPath = join(root, "cli-entry.js");
     await writeFile(cliEntryPath, "// never runs: the spawn itself fails\n", "utf8");
 
-    const result = await runWorkflowTool({
-      workflowRef: "flows/demo",
-      cwd: join(root, "does-not-exist"),
-      cliEntry: cliEntryPath,
-      verifyStartTimeoutMs: 10_000,
-    });
+    const result = expectFailed(
+      await runWorkflowTool({
+        workflowRef: "flows/demo",
+        cwd: join(root, "does-not-exist"),
+        cliEntry: cliEntryPath,
+        verifyStartTimeoutMs: 10_000,
+      }),
+    );
 
     expect(result.status).toBe("failed");
-    expect(result.error).toMatch(/failed to spawn/u);
+    expect(result.error.code).toBe("ENOENT");
+    expect(result.error.message).toMatch(/failed to spawn/u);
   });
 
   it("returns the real suffixed run directory when the generated name is already taken", async () => {
@@ -236,15 +276,17 @@ describe("run_workflow start verification (never reports a run that never exists
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource(), "utf8");
 
-    const result = await runWorkflowTool({
-      workflowRef: "./workflows/review.mjs",
-      input: { ok: true },
-      cwd,
-      cliEntry,
-      verifyStartTimeoutMs: 20_000,
-      now: () => new Date("2026-01-02T03:04:05.678Z"),
-      randomSuffix: () => "aabbccdd",
-    });
+    const result = expectStarted(
+      await runWorkflowTool({
+        workflowRef: "./workflows/review.mjs",
+        input: { ok: true },
+        cwd,
+        cliEntry,
+        verifyStartTimeoutMs: 20_000,
+        now: () => new Date("2026-01-02T03:04:05.678Z"),
+        randomSuffix: () => "aabbccdd",
+      }),
+    );
 
     // core's createRunDirectory appends -2 on a name collision; reporting the
     // stale directory would mean reporting a run id the CLI never used.
@@ -263,16 +305,19 @@ describe("run_workflow start verification (never reports a run that never exists
     await writeFile(slowCli, "setTimeout(() => {}, 1500);\n", "utf8");
 
     const startedAt = Date.now();
-    const result = await runWorkflowTool({
-      workflowRef: "flows/demo",
-      cwd: root,
-      cliEntry: slowCli,
-      verifyStartTimeoutMs: 300,
-    });
+    const result = expectFailed(
+      await runWorkflowTool({
+        workflowRef: "flows/demo",
+        cwd: root,
+        cliEntry: slowCli,
+        verifyStartTimeoutMs: 300,
+      }),
+    );
     const elapsed = Date.now() - startedAt;
 
     expect(result.status).toBe("failed");
-    expect(result.error).toContain("did not appear");
+    expect(result.error.code).toBe("run_not_materialized");
+    expect(result.error.message).toContain("did not appear");
     // Bounded: waited out the budget, then gave up — no unbounded hang.
     expect(elapsed).toBeGreaterThanOrEqual(250);
     expect(elapsed).toBeLessThan(3000);

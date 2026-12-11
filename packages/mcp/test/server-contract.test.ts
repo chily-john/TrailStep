@@ -352,7 +352,9 @@ describe("MCP server contract", () => {
         workflow?: unknown;
       };
       expect(payload.status).toBe("failed");
-      expect(typeof payload.error).toBe("string");
+      const error = payload.error as { code?: unknown; message?: unknown };
+      expect(error.code).toBe("cli_entry_not_found");
+      expect(error.message).toEqual(expect.stringContaining("CLI entry not found"));
       expect(payload.workflow).toBe("flows/demo");
     } finally {
       if (savedCliEntry === undefined) {

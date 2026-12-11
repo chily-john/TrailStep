@@ -13,6 +13,9 @@ export {
   resolvePerWorkflowToolsEnabled,
 } from "./per_workflow.js";
 export {
+  type RunWorkflowFailedResult,
+  type RunWorkflowStartedResult,
+  type RunWorkflowToolError,
   type RunWorkflowToolOptions,
   type RunWorkflowToolResult,
   runWorkflowTool,

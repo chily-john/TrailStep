@@ -293,14 +293,22 @@ describe("per-workflow MCP tools", () => {
     const argvLogPath = path.join(projectDir, "spawned-argv.jsonl");
     fs.writeFileSync(
       stubPath,
-      'import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";\n' +
+      'import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";\n' +
         'import { join, resolve } from "node:path";\n' +
-        'appendFileSync(process.env.MCP_TEST_ARGV_LOG, JSON.stringify(process.argv.slice(2)) + "\\n");\n' +
+        "const argv = process.argv.slice(2);\n" +
+        'const inputFileIndex = argv.indexOf("--input-file");\n' +
+        "const inputPath = inputFileIndex === -1 ? undefined : argv[inputFileIndex + 1];\n" +
+        'const inputText = inputPath === undefined ? undefined : readFileSync(inputPath, "utf8");\n' +
+        "appendFileSync(process.env.MCP_TEST_ARGV_LOG, JSON.stringify({\n" +
+        "  argv,\n" +
+        "  inputText,\n" +
+        "  mode: inputPath === undefined ? undefined : statSync(inputPath).mode & 0o777,\n" +
+        '}) + "\\n");\n' +
         "const configuredRoot = process.env.TRAILSTEP_RUNS_ROOT;\n" +
         "const runsRoot = configuredRoot\n" +
         "  ? resolve(process.cwd(), configuredRoot)\n" +
         '  : join(process.cwd(), ".trailstep", "runs");\n' +
-        "const runName = process.argv[3];\n" +
+        "const runName = argv[1];\n" +
         "const runDir = join(runsRoot, runName);\n" +
         "mkdirSync(runDir, { recursive: true });\n" +
         "writeFileSync(\n" +
@@ -344,13 +352,18 @@ describe("per-workflow MCP tools", () => {
 
       const appeared = await waitFor(() => fs.existsSync(argvLogPath), 10000);
       expect(appeared).toBe(true);
-      const spawnedArgv = JSON.parse(
-        fs.readFileSync(argvLogPath, "utf8").trim().split("\n")[0] ?? "[]",
-      ) as string[];
+      const spawned = JSON.parse(
+        fs.readFileSync(argvLogPath, "utf8").trim().split("\n")[0] ?? "{}",
+      ) as { argv: string[]; inputText?: string; mode?: number };
       // Preset workflowRef cannot be redirected by call arguments.
-      expect(spawnedArgv[0]).toBe("flows/demo");
-      expect(spawnedArgv[2]).toBe("--input");
-      expect(JSON.parse(spawnedArgv[3] ?? "{}")).toEqual({ target: "prod" });
+      expect(spawned.argv[0]).toBe("flows/demo");
+      // The payload is delivered by file, never as an argv entry.
+      expect(spawned.argv[2]).toBe("--input-file");
+      expect(spawned.inputText).toBe(JSON.stringify({ target: "prod" }));
+      expect(spawned.argv).not.toContain(JSON.stringify({ target: "prod" }));
+      if (process.platform !== "win32") {
+        expect(spawned.mode).toBe(0o600);
+      }
     } finally {
       if (savedCliEntry === undefined) {
         delete process.env.TRAILSTEP_CLI_ENTRY;

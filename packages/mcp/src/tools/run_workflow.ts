@@ -2,21 +2,36 @@
  * Thin `run_workflow` tool adapter.
  *
  * Validates workflowRef + input, generates a real run name (same scheme as the
- * CLI's `generate-run-name.ts`), spawns
- * `trailstep <workflowRef> <runName> --input <json>` as a detached background
- * process (the blocking runtime in
- * `@trailstep/core` run-workflow/initialize-run is intentionally NOT awaited),
- * then verifies within a bounded budget (default 2 s, `verifyStartTimeoutMs`)
+ * CLI's `generate-run-name.ts`), stages the input JSON to a private temporary
+ * file, and spawns
+ * `trailstep <workflowRef> <runName> --input-file <path>` as a detached
+ * background process (the blocking runtime in
+ * `@trailstep/core` run-workflow/initialize-run is intentionally NOT awaited).
+ *
+ * The input never enters argv. A single argv entry is capped by the platform
+ * (MAX_ARG_STRLEN: 131 072 bytes on Linux), so the old inline `--input` form
+ * made Node throw `spawn E2BIG` synchronously for large payloads. The staged
+ * file lives in a 0700 temporary directory outside the run directory (file
+ * mode 0600), is passed as an absolute path, and is removed once the run
+ * materializes, the child exits, or verification gives up. There is no
+ * practical input-size ceiling beyond memory and disk.
+ *
+ * It then verifies within a bounded budget (default 2 s, `verifyStartTimeoutMs`)
  * that the background run's directory actually materialized. It returns
  * `{ runId, runDir, status: "started" }` only once the run really exists;
- * otherwise it returns `status: "failed"` with an `error` — never a false
- * "started" for a run that never exists (missing CLI entry, spawn failure, or
- * a background CLI that exits before creating the run).
+ * otherwise it returns `{ status: "failed", error: { code, message } }` —
+ * never a false "started" for a run that never exists (missing CLI entry,
+ * spawn failure, or a background CLI that exits before creating the run).
+ * A synchronous spawn throw (`E2BIG`, `ERR_INVALID_ARG_VALUE`, ...) is caught
+ * and converted to the same structured result, so nothing in this tool rejects
+ * with a raw spawn error. A failed result normally carries the predicted
+ * `runId`/`runDir`; a synchronous spawn throw reports neither, because no run
+ * was ever started.
  *
- * The win32 PATH fallback is refused: cmd.exe would mangle the `--input` JSON,
- * so Windows callers without an explicit `cliEntry` must set
- * `TRAILSTEP_CLI_ENTRY`. With a resolved CLI entry the args are passed without
- * a shell, so the JSON reaches the CLI verbatim on every platform.
+ * The win32 PATH fallback is refused: it resolves through a `.cmd` shim and a
+ * shell, whose argument quoting is not trustworthy. Windows callers without an
+ * explicit `cliEntry` must set `TRAILSTEP_CLI_ENTRY`. With a resolved CLI entry
+ * the args are passed without a shell.
  *
  * The generated run name is passed to the CLI as the positional run name, so
  * the spawned run lands under `<runsRoot>`; core's `createRunDirectory` appends
@@ -25,7 +40,8 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -59,14 +75,33 @@ export interface RunWorkflowToolOptions {
   readonly verifyStartTimeoutMs?: number;
 }
 
-export interface RunWorkflowToolResult {
+export interface RunWorkflowToolError {
+  /** Machine-readable failure code: the Node spawn code (e.g. `E2BIG`) when one exists. */
+  readonly code: string;
+  /** Human-readable failure message. */
+  readonly message: string;
+}
+
+export interface RunWorkflowStartedResult {
   readonly runId: string;
   readonly runDir: string;
   /** "started" only once the background run's directory actually exists. */
-  readonly status: "started" | "failed";
-  /** Why the run never materialized; present when status is "failed". */
-  readonly error?: string;
+  readonly status: "started";
 }
+
+export interface RunWorkflowFailedResult {
+  readonly status: "failed";
+  /** Why the run never materialized. */
+  readonly error: RunWorkflowToolError;
+  /**
+   * Predicted run identity. Absent for a synchronous spawn throw, where no run
+   * was ever started; the other failure paths keep the predicted identity.
+   */
+  readonly runId?: string;
+  readonly runDir?: string;
+}
+
+export type RunWorkflowToolResult = RunWorkflowStartedResult | RunWorkflowFailedResult;
 
 const defaultVerifyStartTimeoutMs = 2_000;
 const verifyStartPollIntervalMs = 25;
@@ -96,21 +131,21 @@ export async function runWorkflowTool(
   const runsRoot = resolveRunsRoot({ cwd, env });
   const runDir = join(runsRoot, runName);
 
-  // `trailstep <workflow-ref> [workflowRunName] [--input '<json>']` — the run
-  // command is the bare workflow-ref form; there is no `run` subcommand token.
-  const runArgs = [workflowRef, runName, "--input", JSON.stringify(input)];
   const cliEntry = resolveCliEntryForTool(options.cliEntry, env);
   const platform = options.platform ?? process.platform;
 
-  // Precheck 1: never let cmd.exe near the --input JSON. The win32 PATH
-  // fallback used `shell: true`, which mangles quoted/braced arguments; refuse
-  // it with an actionable error instead of spawning a doomed run.
+  // Precheck 1: the win32 PATH fallback needs a shell around the `.cmd` shim,
+  // whose argument quoting is not trustworthy; refuse it with an actionable
+  // error instead of spawning a doomed run.
   if (cliEntry === undefined && platform === "win32") {
     return {
       runId: runName,
       runDir,
       status: "failed",
-      error: `run_workflow: refusing the win32 PATH fallback because cmd.exe would mangle the --input JSON. Set ${TRAILSTEP_CLI_ENTRY_ENV} to the built @trailstep/cli entry path.`,
+      error: {
+        code: "win32_path_fallback_refused",
+        message: `run_workflow: refusing the win32 PATH fallback because cmd.exe would mangle the arguments. Set ${TRAILSTEP_CLI_ENTRY_ENV} to the built @trailstep/cli entry path.`,
+      },
     };
   }
 
@@ -121,56 +156,148 @@ export async function runWorkflowTool(
       runId: runName,
       runDir,
       status: "failed",
-      error: `run_workflow: CLI entry not found: ${cliEntry}. Set ${TRAILSTEP_CLI_ENTRY_ENV} to a built @trailstep/cli entry path.`,
+      error: {
+        code: "cli_entry_not_found",
+        message: `run_workflow: CLI entry not found: ${cliEntry}. Set ${TRAILSTEP_CLI_ENTRY_ENV} to a built @trailstep/cli entry path.`,
+      },
     };
   }
 
-  // `trailstep <workflow-ref> [workflowRunName] [--input '<json>']` — the run
-  // command is the bare workflow-ref form; there is no `run` subcommand token.
+  // Stage the input outside the run directory and pass an absolute path via
+  // --input-file: the payload never enters argv, so the platform's per-argument
+  // ceiling (MAX_ARG_STRLEN) no longer limits workflow inputs.
+  let stagedInput: StagedInputFile;
+  try {
+    stagedInput = await stageInputFile(JSON.stringify(input));
+  } catch (error) {
+    return {
+      status: "failed",
+      error: {
+        code: "input_file_failed",
+        message: `run_workflow: unable to stage the workflow input file: ${errorMessage(error)}`,
+      },
+    };
+  }
+
+  // `trailstep <workflow-ref> [workflowRunName] [--input-file <path>]` — the
+  // run command is the bare workflow-ref form; there is no `run` subcommand
+  // token.
+  const runArgs = [workflowRef, runName, "--input-file", stagedInput.path];
   const usePathFallback = cliEntry === undefined;
   const command = usePathFallback ? "trailstep" : process.execPath;
   const args = usePathFallback ? runArgs : [cliEntry, ...runArgs];
 
-  // Detached background spawn: never await workflow completion here. No shell
-  // is ever used (the win32 PATH fallback was refused above), so args arrive at
-  // the CLI unmangled.
-  const child = spawn(command, args, {
-    cwd,
-    env,
-    detached: true,
-    stdio: "ignore",
-    windowsHide: true,
-    shell: false,
-  });
-  child.unref();
+  try {
+    // Detached background spawn: never await workflow completion here. No shell
+    // is ever used (the win32 PATH fallback was refused above), so args arrive
+    // at the CLI unmangled.
+    let child: ChildProcess;
+    try {
+      child = spawn(command, args, {
+        cwd,
+        env,
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+        shell: false,
+      });
+    } catch (error) {
+      // A synchronous spawn throw (E2BIG, ERR_INVALID_ARG_VALUE, ...) happens
+      // before any child or error listener exists. Return the documented
+      // structured failure instead of rejecting with the raw error, and do not
+      // invent a runId/runDir for a run nothing ever started.
+      return spawnFailureResult(error);
+    }
+    child.unref();
 
-  // Do not report "started" for a run that never exists: verify (bounded) that
-  // the background run created its run directory, and surface spawn errors or
-  // an early CLI exit instead.
-  const verification = await verifyRunMaterialization(
-    child,
-    runsRoot,
-    runName,
-    runDir,
-    options.verifyStartTimeoutMs ?? defaultVerifyStartTimeoutMs,
-  );
-  if (!verification.ok) {
-    return { runId: runName, runDir, status: "failed", error: verification.error };
+    // Do not report "started" for a run that never exists: verify (bounded)
+    // that the background run created its run directory, and surface spawn
+    // errors or an early CLI exit instead.
+    const verification = await verifyRunMaterialization(
+      child,
+      runsRoot,
+      runName,
+      runDir,
+      options.verifyStartTimeoutMs ?? defaultVerifyStartTimeoutMs,
+    );
+    if (!verification.ok) {
+      return { runId: runName, runDir, status: "failed", error: verification.error };
+    }
+
+    // Report the directory the background CLI actually created: a run-name
+    // collision gives the run `<runName>-2`, and the stale `<runName>`
+    // directory belongs to an earlier run.
+    return {
+      runId: basename(verification.runDir),
+      runDir: verification.runDir,
+      status: "started",
+    };
+  } finally {
+    // The CLI reads the input file before it creates the run directory, so the
+    // file is disposable as soon as verification returns — on every outcome,
+    // including spawn and materialization failures.
+    await stagedInput.cleanup();
   }
+}
 
-  // Report the directory the background CLI actually created: a run-name
-  // collision gives the run `<runName>-2`, and the stale `<runName>` directory
-  // belongs to an earlier run.
+interface StagedInputFile {
+  /** Absolute path to the staged JSON file. */
+  readonly path: string;
+  /** Best-effort removal of the file and its private temporary directory. */
+  cleanup(): Promise<void>;
+}
+
+/**
+ * Write the serialized workflow input to a private temporary file outside the
+ * run directory. `mkdtemp` creates the directory with mode 0700; the file is
+ * written with mode 0600. The returned absolute path is what the CLI receives
+ * via `--input-file`, so no caller-controlled working directory affects it.
+ */
+async function stageInputFile(json: string): Promise<StagedInputFile> {
+  const directory = await mkdtemp(join(tmpdir(), "trailstep-mcp-input-"));
+  const inputPath = join(directory, "input.json");
+  try {
+    await writeFile(inputPath, json, { encoding: "utf8", mode: 0o600 });
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+    throw error;
+  }
   return {
-    runId: basename(verification.runDir),
-    runDir: verification.runDir,
-    status: "started",
+    path: inputPath,
+    cleanup: async () => {
+      // Best-effort: a failed cleanup must not turn a started run into a
+      // rejected call.
+      await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+    },
   };
+}
+
+/** The documented structured failure for a spawn that threw synchronously. */
+function spawnFailureResult(error: unknown): RunWorkflowFailedResult {
+  return {
+    status: "failed",
+    error: {
+      code: nodeErrorCode(error) ?? "spawn_failed",
+      message: `run_workflow: failed to spawn the background run: ${errorMessage(error)}`,
+    },
+  };
+}
+
+function nodeErrorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return undefined;
+  }
+  const code = (error as { readonly code?: unknown }).code;
+  return typeof code === "string" && code !== "" ? code : undefined;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 type StartVerification =
   | { readonly ok: true; readonly runDir: string }
-  | { readonly ok: false; readonly error: string };
+  | { readonly ok: false; readonly error: RunWorkflowToolError };
 
 /**
  * Bounded post-spawn check that the run actually materializes. Reports OK only
@@ -187,11 +314,11 @@ async function verifyRunMaterialization(
   predictedRunDir: string,
   budgetMs: number,
 ): Promise<StartVerification> {
-  let spawnError: Error | undefined;
+  let spawnError: NodeJS.ErrnoException | undefined;
   let exitInfo:
     | { readonly code: number | null; readonly signal: NodeJS.Signals | null }
     | undefined;
-  child.on("error", (error: Error) => {
+  child.on("error", (error: NodeJS.ErrnoException) => {
     spawnError = error;
   });
   child.on("exit", (code, signal) => {
@@ -202,7 +329,10 @@ async function verifyRunMaterialization(
     if (spawnError !== undefined) {
       return {
         ok: false,
-        error: `run_workflow: failed to spawn the background run: ${spawnError.message}`,
+        error: {
+          code: nodeErrorCode(spawnError) ?? "spawn_failed",
+          message: `run_workflow: failed to spawn the background run: ${spawnError.message}`,
+        },
       };
     }
     if (exitInfo !== undefined) {
@@ -215,7 +345,10 @@ async function verifyRunMaterialization(
       }
       return {
         ok: false,
-        error: `run_workflow: background CLI exited with ${how} before ${predictedRunDir} appeared; not reporting status "started".`,
+        error: {
+          code: "cli_exited_early",
+          message: `run_workflow: background CLI exited with ${how} before ${predictedRunDir} appeared; not reporting status "started".`,
+        },
       };
     }
     return undefined;
@@ -244,7 +377,10 @@ async function verifyRunMaterialization(
   }
   return {
     ok: false,
-    error: `run_workflow: ${predictedRunDir} did not appear within ${budgetMs}ms; not reporting status "started" for a run that never materialized.`,
+    error: {
+      code: "run_not_materialized",
+      message: `run_workflow: ${predictedRunDir} did not appear within ${budgetMs}ms; not reporting status "started" for a run that never materialized.`,
+    },
   };
 }
 

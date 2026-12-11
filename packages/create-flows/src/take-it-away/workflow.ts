@@ -1,5 +1,5 @@
 import { defineWorkflow } from "@trailstep/authoring";
-import { initializeTakeItAwayStep } from "../feature-implementation/initialize-take-it-away/step.js";
+import { initializeTakeItAwayStep } from "../feature-implementation/steps/bootstrap/initialize-take-it-away/step.js";
 import { featureImplementationAgents } from "../shared/agent-roles.js";
 import { takeItAwayInput } from "../shared/input-schema.js";
 import { takeItAwayOutput } from "../shared/output-schema.js";

@@ -8,9 +8,9 @@ import { done, type Event, step, type Workflow } from "@trailstep/authoring";
 import { runWorkflow, TRAILSTEP_GITIGNORE_BODY } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
-import { createFeatureDocStep } from "../feature-implementation/create-feature-doc/step.js";
-import { runStoryIsolationPreflight } from "../feature-implementation/story-isolation-preflight/step.js";
-import { storyRouterStep } from "../feature-implementation/story-router/step.js";
+import { createFeatureDocStep } from "../feature-implementation/steps/bootstrap/create-feature-doc/step.js";
+import { runStoryIsolationPreflight } from "../feature-implementation/steps/story/story-isolation-preflight/step.js";
+import { storyRouterStep } from "../feature-implementation/steps/story/story-router/step.js";
 import {
   MAX_STORY_REVIEW_ATTEMPTS,
   MAX_STORY_VALIDATION_ATTEMPTS,

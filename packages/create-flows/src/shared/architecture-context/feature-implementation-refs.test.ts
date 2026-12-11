@@ -2,16 +2,16 @@ import { readFile } from "node:fs/promises";
 
 import { describe, expect, it } from "vitest";
 
-import { createFeatureDocPrompt } from "../../feature-implementation/create-feature-doc/prompt.js";
-import { createOrImproveImplementationStrategyPrompt } from "../../feature-implementation/create-or-improve-implementation-strategy/prompt.js";
-import { exploreStoryPrompt } from "../../feature-implementation/explore-story/prompt.js";
-import { implementGreenPrompt } from "../../feature-implementation/implement-green/prompt.js";
-import { implementStoryPrompt } from "../../feature-implementation/implement-story/prompt.js";
-import { reviewImplementationStrategyPrompt } from "../../feature-implementation/review-implementation-strategy/prompt.js";
-import { reviewStoryImplementationPrompt } from "../../feature-implementation/review-story-implementation/prompt.js";
-import { sliceImplementationStoriesPrompt } from "../../feature-implementation/slice-implementation-stories/prompt.js";
-import { storyDoctorPrompt } from "../../feature-implementation/story-doctor/prompt.js";
-import { writeRedTestsPrompt } from "../../feature-implementation/write-red-tests/prompt.js";
+import { createFeatureDocPrompt } from "../../feature-implementation/steps/bootstrap/create-feature-doc/prompt.js";
+import { implementStoryPrompt } from "../../feature-implementation/steps/bootstrap/implement-story/prompt.js";
+import { reviewStoryImplementationPrompt } from "../../feature-implementation/steps/review/review-story-implementation/prompt.js";
+import { exploreStoryPrompt } from "../../feature-implementation/steps/story/explore-story/prompt.js";
+import { implementGreenPrompt } from "../../feature-implementation/steps/story/implement-green/prompt.js";
+import { storyDoctorPrompt } from "../../feature-implementation/steps/story/story-doctor/prompt.js";
+import { writeRedTestsPrompt } from "../../feature-implementation/steps/story/write-red-tests/prompt.js";
+import { createOrImproveImplementationStrategyPrompt } from "../../feature-implementation/steps/strategy/create-or-improve-implementation-strategy/prompt.js";
+import { reviewImplementationStrategyPrompt } from "../../feature-implementation/steps/strategy/review-implementation-strategy/prompt.js";
+import { sliceImplementationStoriesPrompt } from "../../feature-implementation/steps/strategy/slice-implementation-stories/prompt.js";
 import type { ArchitectureRef, ResolvedArchitectureContext } from "./architecture-context.types.js";
 import { declaresArchitectureRules } from "./architecture-rules.js";
 import {

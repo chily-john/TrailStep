@@ -429,6 +429,26 @@ describe("real registry", () => {
     // are the next slice's declared-dispatcher allowance, not this slice's edge
     // to remove. V-6 35 and G5 2 are untouched.
     // Re-anchor deliberately; do not widen silently.
+    // create-flows A4 (both systems banded to the width gate): structure only —
+    // folders move one level deeper and every relative specifier is recomputed,
+    // but no file gains or loses a statement. `architecture-charter/` becomes
+    // `workflow.ts + steps/{approval,discover,draft,inventory,recon,render,
+    // research,review} + shared/` (10 -> 3 logical children) and
+    // `feature-implementation/` becomes `steps/{bootstrap,strategy,story,
+    // review} + prompts/ + shared/` (21 -> 2 counted children, 3 on disk: the
+    // `prompts/` folder holds only Markdown, so it is not a graph node). Files
+    // stay 140 and edges stay 409 — a move is not a module. Strict 247 -> 244 is
+    // G5 2 -> 0 (both systems now fit the 8-child owner gate; the widest
+    // remaining create-flows folder is `architecture-charter/shared` at 8) and
+    // G4 12 -> 11: `research` clears because its two importers were `recon` and
+    // the composition root, which are no longer direct children of the same
+    // parent once `steps/` is that parent, while the new band folders
+    // `steps/review` and `steps/story` collect sibling reach-ins of their own.
+    // G1 stays 2 (the same two owner-folder cycles, new paths) until the
+    // declared-dispatcher allowance lands; G8 196 and V-6 35 are unchanged
+    // because a band folder holds no direct production files and no importer
+    // changed count.
+    // Re-anchor deliberately; do not widen silently.
     const packageCounts = report.trees.slice(2).map((tree) => ({
       id: tree.tree.id,
       files: tree.scorecard.files.total,
@@ -438,7 +458,7 @@ describe("real registry", () => {
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
       { id: "cli", files: 290, edges: 748, strict: 0 },
-      { id: "create-flows", files: 140, edges: 409, strict: 247 },
+      { id: "create-flows", files: 140, edges: 409, strict: 244 },
       { id: "dashboard", files: 19, edges: 20, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
@@ -460,6 +480,6 @@ describe("real registry", () => {
     // is the sum of every tree's strict count plus G9's zero.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(247);
+    expect(report.scorecard.strictViolations).toBe(244);
   }, 30_000);
 });

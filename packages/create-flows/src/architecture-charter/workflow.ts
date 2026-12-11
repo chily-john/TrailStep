@@ -1,21 +1,4 @@
 import { type ContinuationResult, defineWorkflow } from "@trailstep/authoring";
-
-import {
-  type AcceptedArtifactsInput,
-  createAcceptedArtifactsStep,
-} from "./approval/accepted-step.js";
-import {
-  type PublishAcceptedArtifactsInput,
-  publishAcceptedArtifactsStep,
-} from "./approval/published-step.js";
-import { createCheckpointStep } from "./approval/step.js";
-import { createDiscoveryStep } from "./discover/step.js";
-import { createDraftStep } from "./draft/step.js";
-import { createInventoryStep } from "./inventory/step.js";
-import { createReconStep } from "./recon/step.js";
-import { createRenderProposalStep } from "./render/step.js";
-import { createCompileResearchStep } from "./research/step.js";
-import { createReviewStep } from "./review/step.js";
 import {
   type ArchitectureCharterInput,
   type ArchitectureCharterOutput,
@@ -31,6 +14,22 @@ import type {
   RenderProposalInput,
   ReviewStepInput,
 } from "./shared/step-io.types.js";
+import {
+  type AcceptedArtifactsInput,
+  createAcceptedArtifactsStep,
+} from "./steps/approval/accepted-step.js";
+import {
+  type PublishAcceptedArtifactsInput,
+  publishAcceptedArtifactsStep,
+} from "./steps/approval/published-step.js";
+import { createCheckpointStep } from "./steps/approval/step.js";
+import { createDiscoveryStep } from "./steps/discover/step.js";
+import { createDraftStep } from "./steps/draft/step.js";
+import { createInventoryStep } from "./steps/inventory/step.js";
+import { createReconStep } from "./steps/recon/step.js";
+import { createRenderProposalStep } from "./steps/render/step.js";
+import { createCompileResearchStep } from "./steps/research/step.js";
+import { createReviewStep } from "./steps/review/step.js";
 
 export type { ArchitectureCharterInput } from "./shared/schemas.js";
 

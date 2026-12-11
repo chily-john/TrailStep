@@ -4,8 +4,6 @@ import { dirname, join } from "node:path";
 
 import { runWorkflow } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
-
-import { fixtureInventory } from "./inventory/fixtures.js";
 import { buildInitialCoverage } from "./shared/coverage.js";
 import {
   baseFutureExpansion,
@@ -21,6 +19,7 @@ import type {
   DraftOpenQuestion,
 } from "./shared/schemas.js";
 import type { ArchitectureInventory } from "./shared/step-io.types.js";
+import { fixtureInventory } from "./steps/inventory/fixtures.js";
 import { architectureCharter } from "./workflow.js";
 
 const trailstepConfig = {

@@ -278,9 +278,11 @@ describe("real registry", () => {
     // test: 105/72/33 -> 107/73/34 and 284 -> 293 (four production edges from
     // the new module and its dispatch, two from `verdicts.ts` taking the
     // check-mode diagnostic renderer to stay under the file-length cap — the
-    // rules door and the report type — plus the test's three). Strict stays 0.
+    // rules door and the report type — plus the test's three). PF4 wires the
+    // manifest validator into CLI startup: 293 -> 294 (the validation door
+    // edge). Strict stays 0.
     expect(factory.files).toEqual({ total: 107, production: 73, tests: 34 });
-    expect(factory.edges.total).toBe(293);
+    expect(factory.edges.total).toBe(294);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -597,9 +599,10 @@ describe("real registry", () => {
     // its table test, the `cli.ts` dispatch edge and the check-diagnostic
     // renderer's move into `verdicts.ts` (1027 -> 1029 files, 3000 -> 3009
     // edges): production 72 -> 73 and tests 33 -> 34 in `factory-arch`, no
-    // other tree moves, strict stays 0 in every tree.
+    // other tree moves, strict stays 0 in every tree. PF4 adds the CLI's
+    // validation-door edge (3009 -> 3010) without moving a file or a test.
     expect(report.scorecard.files.total).toBe(1029);
-    expect(report.scorecard.edges.total).toBe(3009);
+    expect(report.scorecard.edges.total).toBe(3010);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. A6 re-anchors
     // create-flows 7 -> 3 (one strategy-loop G1 and the two dead-step V-6s).

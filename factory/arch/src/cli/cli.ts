@@ -36,6 +36,7 @@ import {
   scopePackageDiagnostics,
   scorecardJson,
 } from "../arch/rules/rules.js";
+import { assertManifestValid } from "../arch/validation/validation.js";
 import { findRepoRoot } from "../repo/repo.js";
 import { type CliOptions, CliUsageError, helpText, parseCliArgs } from "./args.js";
 import {
@@ -75,6 +76,8 @@ export interface CliDeps {
   readonly git?: GitRunner;
   /** Injectable only for tests; production builds the real tree graphs. */
   readonly report?: (paths: ArchReportPaths) => ArchReport;
+  /** Injectable only for tests; production fails closed on the committed manifest. */
+  readonly validateManifest?: (registry: ArchRegistry, root: string) => void;
   /** Injectable only for tests; production runs the fail-closed coverage guard. */
   readonly coverage?: (registry: ArchRegistry, root: string) => readonly CoverageProblem[];
   /** Injectable only for tests; production uses the committed registry. */
@@ -505,6 +508,10 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
 
   try {
     const registry = deps.registry ?? manifest;
+    // Fail-closed in every mode, before any consumer reads the registry: a
+    // manifest that does not describe this repository is an operational error
+    // (exit 2), never a smaller green scorecard.
+    (deps.validateManifest ?? assertManifestValid)(registry, deps.repoRoot);
     // Fail-closed in every mode: an unlisted package or an uncovered source
     // file is an operational error (exit 2), never a smaller green scorecard.
     const coverage = (deps.coverage ?? coverageProblems)(registry, deps.repoRoot);
@@ -563,6 +570,7 @@ function defaultDeps(): CliDeps {
     },
     git: undefined,
     report: undefined,
+    validateManifest: undefined,
     coverage: undefined,
     registry: undefined,
   };

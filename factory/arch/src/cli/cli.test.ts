@@ -111,7 +111,11 @@ function firstTree(report: ArchReport): ArchReport["trees"][number] {
 interface Harness {
   readonly report: ArchReport;
   readonly repoRoot: string;
-  readonly deps: (options: { git?: GitRunner; repoRoot?: string }) => CliDeps;
+  readonly deps: (options: {
+    git?: GitRunner;
+    repoRoot?: string;
+    validateManifest?: CliDeps["validateManifest"];
+  }) => CliDeps;
   readonly stdout: () => string;
   readonly stderr: () => string;
 }
@@ -190,6 +194,7 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
       git: options.git,
       report: () => report,
       registry,
+      validateManifest: options.validateManifest ?? (() => {}),
       // The fixture root is not a workspace; coverage is unit-tested separately
       // against purpose-built temp trees.
       coverage: () => [],
@@ -454,6 +459,37 @@ describe("architecture CLI", () => {
     expect(test.stderr()).toBe("");
   });
 
+  it("validates the manifest once against the repo root before any mode runs", () => {
+    const test = harness(BASE_TREE);
+    const calls: { registry: ArchRegistry; root: string }[] = [];
+    const deps: CliDeps = {
+      ...test.deps({}),
+      validateManifest: (registry, root) => calls.push({ registry, root }),
+    };
+
+    expect(runCli(["--check", "--out", `${test.repoRoot}/validated.json`], deps)).toBe(0);
+    expect(calls).toEqual([{ registry: deps.registry, root: test.repoRoot }]);
+  });
+
+  it("fails closed with exit 2 when manifest validation rejects", () => {
+    const test = harness(BASE_TREE);
+    let reported = false;
+    const deps: CliDeps = {
+      ...test.deps({}),
+      validateManifest: () => {
+        throw new Error("Architecture manifest is invalid (1 problem) against /repo:");
+      },
+      report: () => {
+        reported = true;
+        return test.report;
+      },
+    };
+
+    expect(runCli(["--check"], deps)).toBe(2);
+    expect(test.stderr()).toContain("Architecture manifest is invalid (1 problem)");
+    expect(reported).toBe(false);
+  });
+
   it("passes every tree to report and check, and only touched trees to changed", () => {
     const test = harness(BASE_TREE);
     const seen: string[][] = [];
@@ -618,6 +654,7 @@ describe("architecture CLI", () => {
       },
       repoRoot: workspace.root,
       registry: workspace.registry,
+      validateManifest: () => {},
       coverage: () => [],
       report: realG9Report(workspace.filesByTree),
     };
@@ -699,6 +736,7 @@ describe("architecture CLI", () => {
       },
       repoRoot: workspace.root,
       registry: workspace.registry,
+      validateManifest: () => {},
       coverage: () => [],
       report: realG9Report(workspace.filesByTree),
     };

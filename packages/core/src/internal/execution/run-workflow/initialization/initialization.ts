@@ -19,6 +19,11 @@ import { resolveAndValidateRunCwds } from "./cwd.js";
 import { initializeRun } from "./initialize-run.js";
 import { parseTrailStepConfigInput, type TrailStepConfigInput } from "./trailstep-config-input.js";
 
+// The canonical definition lives in `trailstep-config-input.ts`. The door
+// re-exports it so the parent's types module can name the alias through this
+// door instead of reaching into the child (G8).
+export type { TrailStepConfigInput };
+
 export interface RunInitializationOptions<TInput extends PlainObject, TOutput extends PlainObject> {
   readonly workflow: Workflow<TInput, TOutput>;
   readonly projectCwd?: string;

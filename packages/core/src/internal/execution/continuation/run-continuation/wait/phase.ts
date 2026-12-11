@@ -11,11 +11,7 @@ import { stepExecutionFailure } from "../../../failures/failures.js";
 import { readTextIfExists } from "./artifacts.js";
 import { handleCheckWaitPhase } from "./check-phase.js";
 import { resolveWaitDefinition, validateWaitDefinition } from "./validation.js";
-import type { ResumedWaitDetails, WaitingWait } from "./wait.types.js";
-
-export type HandleWaitResult =
-  | { readonly status: "satisfied"; readonly waitId: string; readonly output: PlainObject }
-  | { readonly status: "waiting"; readonly wait: WaitingWait };
+import type { HandleWaitResult, ResumedWaitDetails } from "./wait.types.js";
 
 export async function handleWaitPhase(options: {
   readonly phase: WaitPhase;

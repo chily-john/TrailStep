@@ -4,9 +4,14 @@ import type {
   PackageCommandRunner,
   SkillsCliProcessRunner,
   SkillsCliResolver,
+  TrailStepCliIo,
   TrailStepCliPrompts,
   TrailStepDeprecationEntry,
 } from "../internal/command-contract/command-contract.js";
+
+// Canonical definition is `command-contract.ts` (rank 0); this module keeps the
+// historical export path for `invocation.ts`, `api/invocation.ts` and `index.ts`.
+export type { TrailStepCliIo };
 
 /**
  * The ambient process shape this package reads, declared locally so the file
@@ -21,11 +26,6 @@ export type AmbientProcess =
       env?: Record<string, string | undefined>;
     }
   | undefined;
-
-export interface TrailStepCliIo {
-  writeLine: (line: string) => void;
-  writeError: (line: string) => void;
-}
 
 export interface TrailStepMainOptions {
   argv?: readonly string[];

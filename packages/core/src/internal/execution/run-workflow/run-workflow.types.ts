@@ -1,4 +1,3 @@
-import type { TrailStepConfig } from "../../../contracts/agents/agents.types.js";
 import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type {
@@ -9,11 +8,11 @@ import type { PlainObject } from "../../../json/json.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
 import type { ProviderWorkingRunner } from "../../providers/cli-runtime/catalog/catalog.js";
 import type { CancellationMarker } from "../cancellation/cancellation.js";
+import type { TrailStepConfigInput } from "./initialization/initialization.js";
 import type { RunWorkflowTrackRetryOptions } from "./scheduler/scheduler.js";
 
 export type { RunWorkflowTrackRetryOptions } from "./scheduler/scheduler.js";
-
-export type TrailStepConfigInput = TrailStepConfig | Readonly<Record<string, unknown>>;
+export type { TrailStepConfigInput };
 
 export interface WaitResultDetails {
   readonly stepId: string;

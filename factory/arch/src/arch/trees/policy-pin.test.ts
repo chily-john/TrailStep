@@ -81,6 +81,13 @@ const PINNED_TREE_FIELDS = [
 /** The default source-extension set, written out so a default change fails the pin. */
 const PINNED_DEFAULT_SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"] as const;
 
+/**
+ * The shared doc URI, written out so a default change fails the pin. The body
+ * table pins each tree's override (all `null` today); this is the value a tree
+ * without one actually emits.
+ */
+const PINNED_DOC_URI = "viking://resources/trailstep/docs/architecture/codebase-architecture.md";
+
 /** The vocabulary the rule layer reads; every field is policy, not a rule detail. */
 const PINNED_CONVENTIONS = {
   internalFolder: "internal",
@@ -686,24 +693,22 @@ const PINNED_TREES = [
   },
 ] as const satisfies readonly PinnedTreeBody[];
 
-/** The effective body `treeManifest()` sees: an absent optional list is empty. */
+/** The effective body `treeManifest()` sees: absent optionals materialized. */
 function effectiveBody(tree: ArchTree): PinnedTreeBody {
+  // The spread is deliberate. Every own field — including one a later slice
+  // adds to `ArchTree` — reaches the comparison, so naming a new field in
+  // `PINNED_TREE_FIELDS` without pinning its value fails the body assertion
+  // instead of being dropped by a field-by-field clone.
   return {
-    id: tree.id,
-    layer: tree.layer,
-    root: tree.root,
+    ...tree,
+    // `tsconfig` stays a declared-optional field in `ArchTree`, but the pin's
+    // body type materializes it so the key is always compared.
     tsconfig: tree.tsconfig,
     include: tree.include ?? [],
     exclude: tree.exclude ?? [],
     sourceExtensions: tree.sourceExtensions ?? null,
     adapters: tree.adapters ?? [],
-    gate: tree.gate,
-    ranks: tree.ranks,
-    unrankedGroups: tree.unrankedGroups,
     dispatchers: tree.dispatchers ?? [],
-    typeOnlyFamilies: tree.typeOnlyFamilies,
-    contractFamilyRoots: tree.contractFamilyRoots,
-    conventions: tree.conventions,
     docUri: tree.docUri ?? null,
   };
 }
@@ -843,11 +848,38 @@ describe("policy content pin", () => {
     }
   });
 
+  it("pins the shared doc URI", () => {
+    expect(manifest.docUri).toBe(PINNED_DOC_URI);
+  });
+
   it("pins the whole tree-body field set", () => {
     // The literal list is the pin; the union is the observation. A future
     // `ArchTree` field that any tree populates appears in the union and fails
     // here until the body table and PINNED_TREE_FIELDS name it.
     expect(observedTreeFields(manifest.trees)).toEqual([...PINNED_TREE_FIELDS].sort());
+  });
+
+  it("fails a populated field the pin does not cover by name or value (PF10-A1)", () => {
+    // Simulates the field a later slice adds to `ArchTree` and populates. The
+    // same edit that adds the field would add its name to `PINNED_TREE_FIELDS`;
+    // that name coverage alone must not be enough.
+    const futureField = "futurePolicy";
+    const syntheticTree = {
+      ...PINNED_TREES[0],
+      [futureField]: "unreviewed",
+    } as unknown as ArchTree;
+
+    // (b) The populated name is observed, so leaving it out of the list fails
+    // the field-coverage assertion.
+    const observed = observedTreeFields([syntheticTree]);
+    expect(observed).toContain(futureField);
+    expect(observed).not.toEqual([...PINNED_TREE_FIELDS].sort());
+
+    // (a) Naming it is not enough: the body comparison carries every populated
+    // value, so the unpinned value fails. A field-by-field clone dropped the
+    // extra field and left this green, which was the PF10-A1 gap.
+    expect(observed).toEqual([...PINNED_TREE_FIELDS, futureField].sort());
+    expect(effectiveBody(syntheticTree)).not.toEqual(PINNED_TREES[0]);
   });
 
   it("applies only the pinned effective source extensions", () => {

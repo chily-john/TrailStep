@@ -104,7 +104,10 @@ const PINNED_TREES = [
     gate: "report",
     include: [],
     exclude: [],
-    dispatchers: ["packages/create-flows/src/feature-implementation/steps/story/story-router"],
+    dispatchers: [
+      "packages/create-flows/src/feature-implementation/steps/story/story-router",
+      "packages/create-flows/src/feature-implementation/steps/strategy/planning-checkpoint",
+    ],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
   },

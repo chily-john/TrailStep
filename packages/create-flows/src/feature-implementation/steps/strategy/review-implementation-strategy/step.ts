@@ -7,7 +7,7 @@ import {
   reviewOutput,
   reviewPasses,
 } from "../../../shared/story/story.js";
-import { createOrImproveImplementationStrategyStep } from "../create-or-improve-implementation-strategy/create-or-improve-implementation-strategy.js";
+import { routeFailedReviewStep } from "../planning-checkpoint/planning-checkpoint.js";
 import { sliceImplementationStoriesStep } from "../slice-implementation-stories/slice-implementation-stories.js";
 import {
   type ReviewImplementationStrategyInput,
@@ -48,20 +48,15 @@ export const reviewImplementationStrategyStep: StepFactory<
       });
     }
 
-    // The retry re-enters this review, so verify the reviewer's own refs here
-    // instead of re-forwarding a context that was only checked for the planner.
-    const architecture = await requireArchitectureContext(
-      "review-implementation-strategy",
-      architectureRefsForStep("review-implementation-strategy"),
-    );
-    if (!architecture.ok) {
-      return fail(architecture.failure);
-    }
-
-    return createOrImproveImplementationStrategyStep({
+    // The failed-review retry is a dispatcher step in the planning-checkpoint
+    // folder: with the checkpoint enabled it parks on the strategy review
+    // checkpoint, and with it disabled it re-enters the planner exactly as the
+    // old inline retry did. The review cap check above stays here because it
+    // fails before any routing decision.
+    return routeFailedReviewStep({
       featureDoc: input.featureDoc,
-      previousReview: review,
-      attempt: input.attempt + 1,
-      architectureContext: architecture.context,
+      implementationStrategy: input.implementationStrategy,
+      review,
+      attempt: input.attempt,
     });
   });

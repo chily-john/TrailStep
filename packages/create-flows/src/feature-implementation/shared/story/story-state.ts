@@ -20,6 +20,7 @@ export const STORY_STATE_KEYS = {
   latestImplementationSummary: "latestImplementationSummary",
   latestPreflightStatus: "latestPreflightStatus",
   planningCheckpointCount: "planningCheckpointCount",
+  strategyReviewCheckpointCount: "strategyReviewCheckpointCount",
   skipNextPlanningCheckpoint: "skipNextPlanningCheckpoint",
   latestRedTestSummary: "latestRedTestSummary",
   latestReviewResult: "latestReviewResult",

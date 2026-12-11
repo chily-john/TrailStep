@@ -77,9 +77,11 @@ describe("tree registry", () => {
       const declared = (tree as { readonly dispatchers?: readonly string[] }).dispatchers;
       expect(declared, tree.id).toBeDefined();
       if (tree.id === "create-flows") {
-        // A6 declares the story dispatcher; report.test.ts pins it by content.
+        // A6 declares the story dispatcher and PF5 the planning-checkpoint
+        // dispatcher; report.test.ts pins both by content.
         expect(declared).toEqual([
           "packages/create-flows/src/feature-implementation/steps/story/story-router",
+          "packages/create-flows/src/feature-implementation/steps/strategy/planning-checkpoint",
         ]);
         continue;
       }

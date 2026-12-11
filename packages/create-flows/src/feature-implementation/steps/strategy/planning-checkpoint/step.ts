@@ -97,9 +97,19 @@ export const planningCheckpointStep: StepFactory<PlanningCheckpointInput, Planni
       return storyRouterStep({ reason: "start-story", currentStory: activeStory });
     });
 
-export async function shouldPauseForPlanningCheckpoint(): Promise<boolean> {
+/**
+ * Whether this run enabled the planning checkpoint at all. This reads the
+ * workflow option without consuming `skipNextPlanningCheckpoint`: that flag is
+ * the planning checkpoint's one-shot "a human just revised" suppression, and a
+ * different consumer draining it would silently re-arm this checkpoint.
+ */
+export async function isPlanningCheckpointEnabled(): Promise<boolean> {
   const options = await state.get<TakeItAwayWorkflowOptions>(STORY_STATE_KEYS.workflowOptions);
-  if (!(options?.planningCheckpoint.enabled ?? false)) {
+  return options?.planningCheckpoint.enabled ?? false;
+}
+
+export async function shouldPauseForPlanningCheckpoint(): Promise<boolean> {
+  if (!(await isPlanningCheckpointEnabled())) {
     return false;
   }
 
@@ -142,7 +152,7 @@ function isPlanningCheckpointAnswer(value: unknown): value is PlanningCheckpoint
   return action === "approve" || action === "revise" || action === "abort";
 }
 
-function humanRevisionReview(notes: string | undefined): ReviewResult {
+export function humanRevisionReview(notes: string | undefined): ReviewResult {
   const trimmedNotes = notes?.trim();
   return {
     score: 1,

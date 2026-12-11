@@ -34,7 +34,7 @@ Layers, low → high (project order): `runtime`, `surfaces`, `transport`, `produ
 - `factory-arch` — `factory/arch`, layer: `tooling`, gate: block.
 - `authoring` — `packages/authoring`, layer: `surfaces`, gate: block.
 - `cli` — `packages/cli`, layer: `products`, gate: block.
-- `create-flows` — `packages/create-flows`, layer: `products`, gate: report, dispatchers: `packages/create-flows/src/feature-implementation/steps/story/story-router`.
+- `create-flows` — `packages/create-flows`, layer: `products`, gate: report, dispatchers: `packages/create-flows/src/feature-implementation/steps/story/story-router`, `packages/create-flows/src/feature-implementation/steps/strategy/planning-checkpoint`.
 - `dashboard` — `packages/dashboard`, layer: `products`, gate: report.
 - `mcp` — `packages/mcp`, layer: `transport`, gate: block.
 - `provider-claude` — `packages/provider-claude`, layer: `surfaces`, gate: block.

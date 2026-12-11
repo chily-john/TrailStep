@@ -207,20 +207,27 @@ describe("real registry", () => {
     ]);
 
     // create-flows A6 declares the first dispatcher: the story router, whose
-    // eight returning steps are the one measured hub. The declaration is a
-    // reviewed literal, like the gate array. Because A6 ranks `story` and
-    // `review` as separate groups in one layer, G1's two views each accept the
-    // same 9-folder cycle once: the group view reports its 2 groups and the
-    // per-group owner view reports the 7 folders under `story`. Together the
-    // spokes are the slice's 9; a 0 anywhere would mean a stale declaration.
+    // eight returning steps are the one measured hub. PF5 adds the second:
+    // `planning-checkpoint`, which now mediates the five-folder strategy loop
+    // (the failed-review retry re-enters the planner through it). The
+    // declarations are reviewed literals, like the gate array. Because A6
+    // ranks `story` and `review` as separate groups in one layer, G1's two
+    // views each accept the same 9-folder cycle once: the group view reports
+    // its 2 groups and the per-group owner view reports the 7 folders under
+    // `story`. Together the spokes are the slice's 9; a 0 anywhere would mean
+    // a stale declaration. The strategy loop gets one owner-view entry: the 5
+    // folders of the `strategy` group, and no group-view entry because the
+    // whole loop sits inside that one group.
     const storyDispatcher =
       "packages/create-flows/src/feature-implementation/steps/story/story-router";
+    const planningCheckpointDispatcher =
+      "packages/create-flows/src/feature-implementation/steps/strategy/planning-checkpoint";
     expect(report.trees.map((tree) => tree.scorecard.dispatchers)).toEqual([
       [],
       [],
       [],
       [],
-      [storyDispatcher],
+      [storyDispatcher, planningCheckpointDispatcher],
       [],
       [],
       [],
@@ -236,6 +243,7 @@ describe("real registry", () => {
           ? [
               { dispatcher: storyDispatcher, spokes: 2 },
               { dispatcher: storyDispatcher, spokes: 7 },
+              { dispatcher: planningCheckpointDispatcher, spokes: 5 },
             ]
           : [];
       expect(tree.metrics.dispatcherCycles, tree.id).toEqual(expected);
@@ -243,6 +251,7 @@ describe("real registry", () => {
     expect(report.scorecard.metrics.dispatcherCycles).toEqual([
       { dispatcher: storyDispatcher, spokes: 2 },
       { dispatcher: storyDispatcher, spokes: 7 },
+      { dispatcher: planningCheckpointDispatcher, spokes: 5 },
     ]);
 
     const core = report.trees[0]?.scorecard;
@@ -539,10 +548,15 @@ describe("real registry", () => {
       edges: tree.scorecard.edges.total,
       strict: tree.scorecard.strictViolations,
     }));
+    // create-flows PF5 adds `planning-checkpoint/route-failed-review.ts` and
+    // its behaviour test (files 170 -> 172, edges 430 -> 444: seven production
+    // import statements and seven test ones), reroutes the review step's retry
+    // through the checkpoint door, and declares the second dispatcher. G1 1 ->
+    // 0 leaves strict 3 -> 2 (the two dead-step V-6s).
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
       { id: "cli", files: 290, edges: 748, strict: 0 },
-      { id: "create-flows", files: 170, edges: 430, strict: 3 },
+      { id: "create-flows", files: 172, edges: 444, strict: 2 },
       { id: "dashboard", files: 19, edges: 20, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
@@ -573,7 +587,7 @@ describe("real registry", () => {
       { id: "cli", files: { total: 290, production: 209, tests: 81 }, resolutionErrors: 0 },
       {
         id: "create-flows",
-        files: { total: 170, production: 129, tests: 41 },
+        files: { total: 172, production: 130, tests: 42 },
         resolutionErrors: 10,
       },
       { id: "dashboard", files: { total: 19, production: 11, tests: 8 }, resolutionErrors: 1 },
@@ -603,13 +617,16 @@ describe("real registry", () => {
     // other tree moves, strict stays 0 in every tree. PF4 adds the CLI's
     // validation-door edge (3009 -> 3010) and the repo-shape guard test with
     // its two edges (1029 -> 1030 files, 3010 -> 3012 edges).
-    expect(report.scorecard.files.total).toBe(1030);
-    expect(report.scorecard.edges.total).toBe(3012);
+    // PF5 adds the route-failed-review step and its test to `create-flows`
+    // (1030 -> 1032 files, 3012 -> 3026 edges); no other tree moves.
+    expect(report.scorecard.files.total).toBe(1032);
+    expect(report.scorecard.edges.total).toBe(3026);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
-    // is the sum of every tree's strict count plus G9's zero. A6 re-anchors
-    // create-flows 7 -> 3 (one strategy-loop G1 and the two dead-step V-6s).
+    // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
+    // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second
+    // declared dispatcher, with the two dead-step V-6s untouched.
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(3);
+    expect(report.scorecard.strictViolations).toBe(2);
   }, 30_000);
 });

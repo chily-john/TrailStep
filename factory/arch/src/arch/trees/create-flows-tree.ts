@@ -71,7 +71,14 @@ export const CREATE_FLOWS_TREE = {
   tsconfig: "packages/create-flows/tsconfig.json",
   gate: "report",
   ranks: CREATE_FLOWS_RANKS,
-  dispatchers: ["packages/create-flows/src/feature-implementation/steps/story/story-router"],
+  dispatchers: [
+    "packages/create-flows/src/feature-implementation/steps/story/story-router",
+    // PF5 rerouted the failed strategy-review retry through
+    // `planning-checkpoint/route-failed-review.ts`, so the five-folder
+    // `strategy` loop is mediated by this second dispatcher instead of
+    // bypassing the checkpoint via a direct review → planner edge.
+    "packages/create-flows/src/feature-implementation/steps/strategy/planning-checkpoint",
+  ],
   unrankedGroups: [],
   typeOnlyFamilies: [],
   contractFamilyRoots: [],

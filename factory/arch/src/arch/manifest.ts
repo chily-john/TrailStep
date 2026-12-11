@@ -25,6 +25,7 @@
  * and never from a hardcoded folder list.
  */
 
+import type { ArchConventions, RankLayer, UnrankedGroup } from "./trees/trees.js";
 import {
   type ArchTree,
   CORE_TREE,
@@ -32,7 +33,23 @@ import {
   type SourceOutOfScope,
   TREE_LAYERS,
   TREES,
-} from "./trees.js";
+} from "./trees/trees.js";
+
+// The rank and convention vocabulary lives with the tree bodies that use it:
+// a tree module importing this file back would close an owner-folder cycle, so
+// the dependency runs manifest → trees (through the front door) only. The names
+// stay exported here because `manifest.js` is this vocabulary's established
+// public surface.
+export type {
+  ArchConventions,
+  CurrentGroupName,
+  ForbiddenPeerPair,
+  RankGroup,
+  RankLayer,
+  RankLevel,
+  TargetGroupName,
+  UnrankedGroup,
+} from "./trees/trees.js";
 
 /** How a rule is enforced. `review` rules have no checker implementation. */
 export type RuleSeverity = "strict" | "report" | "review";
@@ -65,33 +82,12 @@ export type RuleId =
   | "T-2";
 
 /**
- * One folder-rank number. Deliberately NOT a closed union: a project's folder
- * ladder grows by declaring another rank. Validation (not the type) enforces a
- * non-negative integer, strictly ascending in the declared order. Tree layers
- * are a separate named scale and never share this type.
- */
-export type RankLevel = number;
-
-/**
  * Strict rules that run ONCE over the whole package boundary (G9), never as a
  * per-tree `RuleFunction`. The classification lives beside `RuleId` so the
  * package rule, the pipeline, and the generated artifacts agree by type.
  */
 export type RepoLevelRuleId = "G9";
 export const REPO_LEVEL_RULE_IDS = ["G9"] as const satisfies readonly RepoLevelRuleId[];
-
-/**
- * The group-name vocabulary. It is a validated string rather than a closed
- * union so a new tree (a package outside `packages/core`) can declare its own
- * groups without a cast. `manifestProblems` is the validator: names must be
- * non-empty kebab-case, each group's root must end in its name, and every
- * `targetGroup` must be declared by that tree's `docGroups` or an unranked
- * group. The type deliberately stays open; the runtime stays closed.
- */
-export type CurrentGroupName = string;
-
-/** The normative group names declared by amended §8.1; same validated vocabulary. */
-export type TargetGroupName = string;
 
 /** One rule's severity, doc anchor, and one-line fix recipe. */
 export interface RuleSpec {
@@ -106,109 +102,11 @@ export interface RuleSpec {
   readonly notes?: string;
 }
 
-/** A group folder and the §8.1 group it becomes after W6. */
-export interface RankGroup {
-  readonly name: CurrentGroupName;
-  /** Repo-relative path, always `/`-separated (manifest rule). */
-  readonly root: string;
-  readonly targetGroup: TargetGroupName;
-}
-
-/**
- * Two §8.1 groups in the same rank that may not import each other, in EITHER
- * direction. The pair is unordered: `{ from: "execution", to: "evidence" }`
- * forbids `execution → evidence` and `evidence → execution` alike.
- *
- * This is manifest data, not a G2 special case: §8.1 gives rank 2
- * (`providers`, `run-store`) "May import 0–1" and rank 3 (`execution`,
- * `evidence`) "May import 0–2", and calls out `execution ↮ evidence` —
- * "never, in either direction" / "the write path never imports the read path".
- * Rank 0 is deliberately NOT a forbidden pair: `contracts → json` is legal and
- * `json → contracts` is forbidden by the layer order alone.
- */
-export interface ForbiddenPeerPair {
-  readonly from: TargetGroupName;
-  readonly to: TargetGroupName;
-}
-
-export interface RankLayer {
-  /**
-   * The folder ladder's rank (non-negative, ascending). G2's layer index comes
-   * from the flattened `docGroups`, not from this number, so the two scales stay
-   * independent.
-   */
-  readonly rank: RankLevel;
-  /**
-   * The §8.1 groups occupying this rank (the W6 target names), in layer order.
-   * Concatenated across ranks this is the G2 layer list (parent §13.2): every
-   * import must point to a group that appears earlier in it. Rank 0 is
-   * `json, contracts`, so the one-way edge needs no peer-import exception.
-   */
-  readonly docGroups: readonly TargetGroupName[];
-  /**
-   * Same-rank target groups closed to each other in both directions (§8.1).
-   * Every entry must name two distinct `docGroups` of this rank; an empty list
-   * is correct for a rank with one group (rank 1) or a sanctioned peer edge
-   * (rank 0).
-   */
-  readonly forbiddenPeers: readonly ForbiddenPeerPair[];
-  /** Current folders mapped to their target groups; order mirrors `docGroups`. */
-  readonly groups: readonly RankGroup[];
-}
-
-/**
- * A group §8.1 leaves unranked: it is a leaf that may only import the listed
- * ranks. Today that is `deprecations` (may import rank 0, imported by nobody).
- */
-export interface UnrankedGroup {
-  readonly name: CurrentGroupName;
-  readonly root: string;
-  readonly targetGroup: TargetGroupName;
-  readonly allowedImportRanks: readonly RankLevel[];
-}
-
 export interface Exemption {
   readonly rule: RuleId;
   /** Repo-relative path that MUST resolve on disk; never a known violation. */
   readonly path: string;
   readonly reason: string;
-}
-
-/**
- * Data the rule layer would otherwise have to hard-code: role folder names
- * (`internal`, `api`), the test convention, folder-shape budgets, and the
- * label for the package-root bucket in the scorecard.
- *
- * These are repo conventions, not repo paths: the manifest is the one place a
- * project name may appear. Rule and engine sources stay free of either.
- */
-export interface ArchConventions {
-  /** The layer folder whose files may not read the public surface (S-6) or ambient env (M-6). */
-  readonly internalFolder: string;
-  /** The package's public-surface folder; not an owner folder for G8/V-6. */
-  readonly publicSurfaceFolder: string;
-  /** Cross-cutting tests live in `<package>/<this>/` (T-2). */
-  readonly crossCuttingTestFolder: string;
-  readonly testSuffix: string;
-  /** The declared type-only family front-door suffix (V-6/G8). */
-  readonly typeOnlySuffix: string;
-  /**
-   * The schema-file suffix (`<stem>.schema.ts`). T-1/T-2 resolve it as a unit
-   * kind: a test colocated with an owner's schema is a unit test (doc T-1).
-   */
-  readonly schemaSuffix: string;
-  /** Folder names whose subtrees are fixtures, not production shapes. */
-  readonly fixtureFolderNames: readonly string[];
-  /** Folder names that name a technical role instead of a capability (S-5). */
-  readonly bannedFolderNames: readonly string[];
-  /** Basenames banned below the package root (N-1). */
-  readonly reservedFilenames: readonly string[];
-  /** V-4: this many same-prefix files in one folder means a folder is missing. */
-  readonly repeatedPrefixThreshold: number;
-  /** G4 scorecard metric: folder depth below the package root, pre-exemption. */
-  readonly ncaCandidateDepth: number;
-  /** G4 scorecard metric: the label for files directly at the package root. */
-  readonly packageRootBucket: string;
 }
 
 /** A strict → report move recorded by the demotion protocol. */
@@ -583,6 +481,37 @@ export const manifest = deepFreeze({
     },
   ],
 } as const satisfies ArchRegistry);
+
+/**
+ * Merges the shared policy (rules, budgets, exemptions, demotion protocol,
+ * default doc URI) with one tree's groups, conventions and families.
+ *
+ * This is the ONLY object `buildRuleGraph`, `runRules` and `buildTreeScorecard`
+ * receive. It deliberately has the plain `ArchManifest` shape: it carries no
+ * `trees`, no `gate`, and no coverage lists, so a rule cannot branch on the
+ * registry.
+ *
+ * It lives here, beside the shared policy it merges in, because a tree module
+ * importing this file's `ArchManifest` back would close an owner-folder cycle
+ * between `arch/` and `arch/trees/`.
+ */
+export function treeManifest(manifest: ArchManifest, tree: ArchTree): ArchManifest {
+  return {
+    ranks: tree.ranks,
+    unrankedGroups: tree.unrankedGroups,
+    dispatchers: tree.dispatchers ?? [],
+    typeOnlyFamilies: tree.typeOnlyFamilies,
+    contractFamilyRoots: tree.contractFamilyRoots,
+    docUri: tree.docUri ?? manifest.docUri,
+    conventions: tree.conventions,
+    rules: manifest.rules,
+    ruleOrder: manifest.ruleOrder,
+    budgets: manifest.budgets,
+    exemptions: manifest.exemptions,
+    demotionProtocol: manifest.demotionProtocol,
+    demotions: manifest.demotions,
+  };
+}
 
 /**
  * Recursively freezes a plain data object so a caller cannot mutate the

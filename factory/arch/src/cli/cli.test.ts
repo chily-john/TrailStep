@@ -954,7 +954,7 @@ describe("architecture CLI", () => {
         cwd: repoRoot,
       },
       repoRoot,
-      git: dirtyGit(["factory/arch/src/arch/trees.ts"]),
+      git: dirtyGit(["factory/arch/src/arch/trees/trees.ts"]),
       coverage: () => [],
     };
 

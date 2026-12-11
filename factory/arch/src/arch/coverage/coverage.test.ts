@@ -3,17 +3,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { findRepoRoot } from "../../repo/repo.js";
-import { type ArchRegistry, manifest } from "../manifest.js";
+import { type ArchRegistry, manifest, treeManifest } from "../manifest.js";
 import { buildRuleGraph } from "../rules/rules.js";
-import type { ArchTree } from "../trees.js";
+import type { ArchTree } from "../trees/trees.js";
 import {
   matchesAnyGlob,
   treeExcludeGlobs,
   treeIncludeGlobs,
-  treeManifest,
   treeSourceExtensions,
   treeTsconfigPath,
-} from "../trees.js";
+} from "../trees/trees.js";
 import {
   analyzedTreeFiles,
   coverageProblems,

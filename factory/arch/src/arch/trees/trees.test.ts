@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { findRepoRoot } from "../repo/repo.js";
-import { type ArchRegistry, manifest, type RankGroup } from "./manifest.js";
+import { findRepoRoot } from "../../repo/repo.js";
+import { type ArchRegistry, manifest, type RankGroup, treeManifest } from "../manifest.js";
+import { manifestProblems } from "../validation/validation.js";
 import {
   CORE_TREE,
   FACTORY_ARCH_TREE,
@@ -8,11 +9,9 @@ import {
   treeExcludeGlobs,
   treeIncludeGlobs,
   treeLayerProblems,
-  treeManifest,
   treeSourceExtensions,
   treeTsconfigPath,
 } from "./trees.js";
-import { manifestProblems } from "./validation/validation.js";
 
 const REPO_ROOT = findRepoRoot();
 
@@ -69,15 +68,22 @@ describe("tree registry", () => {
     expect(policy.docUri).toBe(manifest.docUri);
   });
 
-  it("gives every generated package tree an explicit empty dispatcher list", () => {
+  it("gives every generated package tree an explicit dispatcher list", () => {
     const generated = manifest.trees.filter(
       (tree) => !["core", "factory-arch", "cli"].includes(tree.id),
     );
     expect(generated.length).toBeGreaterThan(0);
     for (const tree of generated) {
-      expect((tree as { readonly dispatchers?: readonly string[] }).dispatchers, tree.id).toEqual(
-        [],
-      );
+      const declared = (tree as { readonly dispatchers?: readonly string[] }).dispatchers;
+      expect(declared, tree.id).toBeDefined();
+      if (tree.id === "create-flows") {
+        // A6 declares the story dispatcher; report.test.ts pins it by content.
+        expect(declared).toEqual([
+          "packages/create-flows/src/feature-implementation/steps/story/story-router",
+        ]);
+        continue;
+      }
+      expect(declared, tree.id).toEqual([]);
     }
   });
 

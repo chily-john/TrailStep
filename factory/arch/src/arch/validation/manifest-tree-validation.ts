@@ -9,14 +9,13 @@
 
 import { statSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { ArchManifest, ArchRegistry } from "../manifest.js";
+import { type ArchManifest, type ArchRegistry, treeManifest } from "../manifest.js";
 import {
   coverageExemptionProblem,
   sourceOutOfScopeProblem,
   treeExcludeProblem,
   treeLayerProblems,
-  treeManifest,
-} from "../trees.js";
+} from "../trees/trees.js";
 import type { ManifestProblem } from "./manifest-validation.js";
 
 function isDirectory(path: string): boolean {

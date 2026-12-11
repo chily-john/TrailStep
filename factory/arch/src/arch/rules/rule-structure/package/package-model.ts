@@ -13,7 +13,7 @@ import path from "node:path";
 import { analyzedTreeFiles } from "../../../coverage/coverage.js";
 import { collectSpecifiers } from "../../../engine/engine.js";
 import type { ArchRegistry } from "../../../manifest.js";
-import type { ArchTree } from "../../../trees.js";
+import type { ArchTree } from "../../../trees/trees.js";
 import type { PackageInfo, PackageInput, PackageSourceFile } from "./package-types.js";
 
 /** The package.json slice the rule needs; every other field is irrelevant. */

@@ -1,0 +1,79 @@
+/**
+ * The create-flows tree's rank ladder, declared dispatcher and registry entry.
+ *
+ * A5 gave the package front doors; A6 is the data-only slice that declares the
+ * one dispatcher and the five-layer ladder. `report` stays because the ten
+ * `?raw` imports are the open recorded-non-TS-import decision.
+ */
+
+import path from "node:path";
+import { CORE_CONVENTIONS } from "./core-trees.js";
+import type { ArchTree, RankLayer } from "./tree-types.js";
+
+/** The create-flows tree's one root prefix. */
+const CREATE_FLOWS_SRC = "packages/create-flows/src";
+
+/**
+ * The create-flows rank ladder, derived from the measured production group graph.
+ *
+ * `shared` is rank 0. `story` and `review` share rank 1 (`story-loop`) because
+ * they are the one measured same-layer cycle, accepted only through the declared
+ * `story-router` dispatcher; giving them separate labels would leave G2 ordering
+ * `review → story` upward. `strategy`, `bootstrap` and the three systems sit
+ * upward in the measured direction, each above the next. `feature-implementation`
+ * is deliberately NOT a group: leaving it a plain folder keeps its parent `src`
+ * outside every group, which is what takes the three band containers out of G4's
+ * scope. `steps` cannot be a group either — its basename collides with
+ * `architecture-charter/steps`, and `prompts`, `shared/story` and `src/index.ts`
+ * stay ungrouped because no measured group edge needs them.
+ */
+const CREATE_FLOWS_LAYERS = [
+  [["shared"], [["shared", "shared"]]],
+  [
+    ["story-loop"],
+    [
+      ["feature-implementation/steps/story", "story-loop"],
+      ["feature-implementation/steps/review", "story-loop"],
+    ],
+  ],
+  [["strategy"], [["feature-implementation/steps/strategy", "strategy"]]],
+  [["bootstrap"], [["feature-implementation/steps/bootstrap", "bootstrap"]]],
+  [
+    ["systems"],
+    [
+      ["architecture-charter", "systems"],
+      ["grill-it-away", "systems"],
+      ["take-it-away", "systems"],
+    ],
+  ],
+] as const;
+
+const CREATE_FLOWS_RANKS = CREATE_FLOWS_LAYERS.map(([docGroups, groups], rank) => ({
+  rank,
+  docGroups,
+  forbiddenPeers: [],
+  groups: groups.map(([suffix, targetGroup]) => ({
+    name: path.posix.basename(suffix),
+    root: `${CREATE_FLOWS_SRC}/${suffix}`,
+    targetGroup,
+  })),
+})) satisfies readonly RankLayer[];
+
+/**
+ * The create-flows tree: A5's front doors plus A6's declared dispatcher and
+ * eight rank groups. `report` stays because the ten `?raw` imports are the open
+ * recorded-non-TS-import decision; the gate array's promotion is a later slice.
+ */
+export const CREATE_FLOWS_TREE = {
+  id: "create-flows",
+  layer: "products",
+  root: "packages/create-flows",
+  tsconfig: "packages/create-flows/tsconfig.json",
+  gate: "report",
+  ranks: CREATE_FLOWS_RANKS,
+  dispatchers: ["packages/create-flows/src/feature-implementation/steps/story/story-router"],
+  unrankedGroups: [],
+  typeOnlyFamilies: [],
+  contractFamilyRoots: [],
+  conventions: CORE_CONVENTIONS,
+} as const satisfies ArchTree;

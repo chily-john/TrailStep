@@ -24,7 +24,7 @@ import path from "node:path";
 import ts from "typescript";
 import { compareStrings, isInside, loadTsconfig, relativePosixPath } from "../engine/engine.js";
 import type { ArchRegistry } from "../manifest.js";
-import type { ArchTree } from "../trees.js";
+import type { ArchTree } from "../trees/trees.js";
 import {
   coverageExemptionProblem,
   matchesAnyGlob,
@@ -35,7 +35,7 @@ import {
   treeLayerProblems,
   treeSourceExtensions,
   treeTsconfigPath,
-} from "../trees.js";
+} from "../trees/trees.js";
 
 /** One coverage failure; the same shape as a manifest problem, on purpose. */
 export interface CoverageProblem {

@@ -1,0 +1,73 @@
+/**
+ * The generated package trees: every workspace package with no measured folder
+ * ladder of its own shares one neutral shape.
+ */
+
+import { CORE_CONVENTIONS } from "./core-trees.js";
+import type { ArchTree, TreeGate } from "./tree-types.js";
+
+/** One package tree: its package id, layer, gate and any tree-relative include. */
+interface ReportTreeSpec {
+  readonly id: string;
+  /** One of the registry's `treeLayers` ids. */
+  readonly layer: string;
+  /** Tree-root-relative globs; only a package with a `test/` folder needs one. */
+  readonly include?: readonly string[];
+  /** Defaults to `report`; a tree is promoted to `block` at measured strict 0. */
+  readonly gate?: TreeGate;
+}
+
+/**
+ * S3 rollout: every remaining workspace package is now a tree. The ids are the
+ * data (the package name is also the tree id and its root's last segment); the
+ * body is produced by `reportTree` so all ten trees share exactly one neutral
+ * shape: one unranked `src` group, no families, and the `report` gate unless
+ * that tree has earned `block`. `cli` left this list in C5: it has its own
+ * `CLI_TREE` entry with the folder ranks that slice derived.
+ *
+ * `cli` is not in this list: it has its own `CLI_TREE` entry (above) with the
+ * folder ranks C5/C6 derived. `create-flows` left in A6 for the same reason:
+ * its own `CREATE_FLOWS_TREE` carries the declared dispatcher and the rank
+ * ladder. Of the generated trees only `mcp` has a `packages/mcp/test` folder
+ * today (T-2 cross-cutting tests), so it alone needs an `include` here; core's
+ * tree already includes its own, and `cli`'s include sits on its `CLI_TREE`
+ * entry.
+ */
+export const REPORT_PACKAGE_TREES = [
+  { id: "authoring", layer: "surfaces", gate: "block" },
+  { id: "dashboard", layer: "products" },
+  // S4 fixes the tools front door and promotes mcp to the blocking gate.
+  { id: "mcp", layer: "transport", include: ["test/**/*.ts"], gate: "block" },
+  { id: "provider-claude", layer: "surfaces", gate: "block" },
+  { id: "provider-codex", layer: "surfaces", gate: "block" },
+  { id: "provider-gemini", layer: "surfaces", gate: "block" },
+  { id: "provider-pi", layer: "surfaces", gate: "block" },
+  { id: "sub-agents", layer: "products", gate: "block" },
+  { id: "trailtest", layer: "surfaces", gate: "block" },
+] as const satisfies readonly ReportTreeSpec[];
+
+/** Builds one package tree; every generated tree starts with no dispatchers. */
+export function reportTree(spec: ReportTreeSpec): ArchTree {
+  const root = `packages/${spec.id}`;
+  const tree: ArchTree = {
+    id: spec.id,
+    layer: spec.layer,
+    root,
+    tsconfig: `${root}/tsconfig.json`,
+    gate: spec.gate ?? "report",
+    ranks: [],
+    dispatchers: [],
+    unrankedGroups: [
+      {
+        name: "src",
+        root: `${root}/src`,
+        targetGroup: "src",
+        allowedImportRanks: [],
+      },
+    ],
+    typeOnlyFamilies: [],
+    contractFamilyRoots: [],
+    conventions: CORE_CONVENTIONS,
+  };
+  return spec.include === undefined ? tree : { ...tree, include: spec.include };
+}

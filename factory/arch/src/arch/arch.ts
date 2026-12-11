@@ -29,7 +29,7 @@ export type {
   TargetGroupName,
   UnrankedGroup,
 } from "./manifest.js";
-export { manifest } from "./manifest.js";
+export { manifest, treeManifest } from "./manifest.js";
 export {
   type ArchTree,
   CORE_TREE,
@@ -53,7 +53,6 @@ export {
   treeExcludeProblem,
   treeIncludeGlobs,
   treeLayerProblems,
-  treeManifest,
   treeSourceExtensions,
   treeTsconfigPath,
-} from "./trees.js";
+} from "./trees/trees.js";

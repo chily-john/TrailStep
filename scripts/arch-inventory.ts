@@ -818,9 +818,10 @@ let typeScriptSiblingHooksRegistered = false;
 /**
  * Native Node runs this `.ts` entry directly but does not rewrite the `.js`
  * specifiers TypeScript emits: `factory/arch/src/arch/manifest.ts` imports
- * `./trees.js`, and only `trees.ts` exists on disk. Register a resolver that
- * retries a missing JavaScript specifier as its TypeScript sibling, scoped to
- * `factory/arch/src` so nothing else in the process changes resolution.
+ * `./trees/trees.js`, and only `trees/trees.ts` exists on disk. Register a
+ * resolver that retries a missing JavaScript specifier as its TypeScript
+ * sibling, scoped to `factory/arch/src` so nothing else in the process changes
+ * resolution.
  *
  * This mirrors `factory/arch/typescript-loader.mjs` instead of importing it:
  * the script is also imported in-process by `arch-inventory.test.ts`, and the

@@ -206,14 +206,21 @@ describe("real registry", () => {
       "block",
     ]);
 
-    // Every committed tree declares no dispatcher yet; the pin makes adding
-    // one a reviewed literal change, and the metric stays visibly empty.
+    // create-flows A6 declares the first dispatcher: the story router, whose
+    // eight returning steps are the one measured hub. The declaration is a
+    // reviewed literal, like the gate array. Because A6 ranks `story` and
+    // `review` as separate groups in one layer, G1's two views each accept the
+    // same 9-folder cycle once: the group view reports its 2 groups and the
+    // per-group owner view reports the 7 folders under `story`. Together the
+    // spokes are the slice's 9; a 0 anywhere would mean a stale declaration.
+    const storyDispatcher =
+      "packages/create-flows/src/feature-implementation/steps/story/story-router";
     expect(report.trees.map((tree) => tree.scorecard.dispatchers)).toEqual([
       [],
       [],
       [],
       [],
-      [],
+      [storyDispatcher],
       [],
       [],
       [],
@@ -224,9 +231,19 @@ describe("real registry", () => {
       [],
     ]);
     for (const tree of report.scorecard.trees) {
-      expect(tree.metrics.dispatcherCycles, tree.id).toEqual([]);
+      const expected =
+        tree.id === "create-flows"
+          ? [
+              { dispatcher: storyDispatcher, spokes: 2 },
+              { dispatcher: storyDispatcher, spokes: 7 },
+            ]
+          : [];
+      expect(tree.metrics.dispatcherCycles, tree.id).toEqual(expected);
     }
-    expect(report.scorecard.metrics.dispatcherCycles).toEqual([]);
+    expect(report.scorecard.metrics.dispatcherCycles).toEqual([
+      { dispatcher: storyDispatcher, spokes: 2 },
+      { dispatcher: storyDispatcher, spokes: 7 },
+    ]);
 
     const core = report.trees[0]?.scorecard;
     const factory = report.trees[1]?.scorecard;
@@ -252,9 +269,11 @@ describe("real registry", () => {
     // (five production files plus its unit test), the CLI verdict helper, and
     // one engine door export, so the checker's own tree grows by seven files
     // while staying strict-clean. S5 adds the dependency-ladder pin: one test
-    // file and one test edge.
-    expect(factory.files).toEqual({ total: 98, production: 66, tests: 32 });
-    expect(factory.edges.total).toBe(264);
+    // file and one test edge. D2 splits `arch/trees.ts` into the `arch/trees/`
+    // band (door plus six owner files), so the tree gains six production files
+    // and the band's internal edges; the count is the split, not new behavior.
+    expect(factory.files).toEqual({ total: 104, production: 72, tests: 32 });
+    expect(factory.edges.total).toBe(282);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -492,6 +511,18 @@ describe("real registry", () => {
     // V-6 2 (`explore-story` and `implement-story` are dead step factories with
     // no consumer, so a padding door is refused pending a wire-or-delete
     // decision). Re-anchor deliberately; do not widen silently.
+    // create-flows A6 (declared story dispatcher and the five-layer rank ladder):
+    // manifest data only. Declaring `story-router` turns the 9-folder story
+    // cycle into an accepted construct, and the eight rank groups at
+    // `shared` 0, `story`+`review` 1, `strategy` 2, `bootstrap` 3 and the three
+    // systems 4 move the three band containers out of G4's scope because
+    // `feature-implementation` stays a plain folder (its parent `src` is outside
+    // every group). Files 170 and edges 430 do not move. Strict 7 -> 3 is
+    // G1 2 -> 1 (the residual strategy loop, five folders) and G4 3 -> 0, with
+    // V-6 2 untouched (`explore-story`, `implement-story`). The dispatcher
+    // metric splits the accepted cycle by G1's two views: 2 group spokes plus 7
+    // owner spokes = the 9 folders the declaration covers.
+    // Re-anchor deliberately; do not widen silently.
     const packageCounts = report.trees.slice(2).map((tree) => ({
       id: tree.tree.id,
       files: tree.scorecard.files.total,
@@ -501,7 +532,7 @@ describe("real registry", () => {
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
       { id: "cli", files: 290, edges: 748, strict: 0 },
-      { id: "create-flows", files: 170, edges: 430, strict: 7 },
+      { id: "create-flows", files: 170, edges: 430, strict: 3 },
       { id: "dashboard", files: 19, edges: 20, strict: 0 },
       { id: "mcp", files: 19, edges: 27, strict: 0 },
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
@@ -517,12 +548,17 @@ describe("real registry", () => {
     expect(report.scorecard.files.total).toBe(sum((tree) => tree.scorecard.files.total));
     expect(report.scorecard.edges.total).toBe(sum((tree) => tree.scorecard.edges.total));
     expect(report.scorecard.strictViolations).toBe(sum((tree) => tree.scorecard.strictViolations));
-    expect(report.scorecard.files.total).toBe(1020);
-    expect(report.scorecard.edges.total).toBe(2980);
+    // D2 re-anchors the aggregate too: the tree-registry split adds six
+    // production files and their band edges inside `factory-arch`, while every
+    // per-tree count above stays put. A split that adds no analyzer-visible
+    // file would not meet the one-level band remedy.
+    expect(report.scorecard.files.total).toBe(1026);
+    expect(report.scorecard.edges.total).toBe(2998);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
-    // is the sum of every tree's strict count plus G9's zero.
+    // is the sum of every tree's strict count plus G9's zero. A6 re-anchors
+    // create-flows 7 -> 3 (one strategy-loop G1 and the two dead-step V-6s).
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
-    expect(report.scorecard.strictViolations).toBe(7);
+    expect(report.scorecard.strictViolations).toBe(3);
   }, 30_000);
 });

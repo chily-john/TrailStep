@@ -10,7 +10,7 @@ import {
   type RuleId,
   type RuleSpec,
 } from "../manifest.js";
-import { treeTsconfigPath } from "../trees.js";
+import { treeTsconfigPath } from "../trees/trees.js";
 import { assertManifestValid, manifestProblems } from "./manifest-validation.js";
 
 const REPO_ROOT = findRepoRoot();
@@ -55,6 +55,13 @@ function tempTree(): string {
     }
     for (const group of tree.unrankedGroups) {
       mkdirSync(join(root, group.root), { recursive: true });
+    }
+    // A declared dispatcher must resolve like any other declared folder. The
+    // literal tree union does not widen to `ArchTree`, so read it through the
+    // shape the validator accepts instead of a member the literals omit.
+    const dispatchers = (tree as { readonly dispatchers?: readonly string[] }).dispatchers ?? [];
+    for (const dispatcher of dispatchers) {
+      mkdirSync(join(root, dispatcher), { recursive: true });
     }
     const tsconfig = treeTsconfigPath(root, tree);
     mkdirSync(join(tsconfig, ".."), { recursive: true });

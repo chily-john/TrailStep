@@ -1,0 +1,230 @@
+/**
+ * The multi-tree registry's vocabulary: the tree/registry shapes, the package
+ * layer ladder and the coverage-policy constants every tree entry shares.
+ *
+ * The registry is split by owner because the single file outgrew the 600-line
+ * budget: `core-trees.ts` owns the core and checker bodies, `cli-tree.ts` and
+ * `create-flows-tree.ts` their measured rank ladders, `report-trees.ts` the
+ * generated package trees, and `registry.ts` the assembled list plus the policy
+ * validators. `trees/trees.ts` is the folder's front door and re-exports what
+ * `arch/trees.ts` exported before the split, plus the rank/convention vocabulary
+ * the parent reads through that door.
+ *
+ * A tree is a folder (`root`) plus an id. `tsconfig` is an optional toolchain
+ * detail that defaults to `<root>/tsconfig.json`; coverage is computed from the
+ * filesystem under `root` using `sourceExtensions`, never from tsconfig
+ * membership. `include`/`exclude` globs are tree-root-relative and extend the
+ * analyzed file set beyond the tsconfig.
+ *
+ * `manifest.ts` keeps the shared rule table, budgets, exemptions, demotion
+ * protocol and default doc URI: `treeManifest()` merges them with one tree's
+ * body into the one object the engine and the rules consume, so no rule learns
+ * that a registry exists.
+ *
+ * Rollout note: `gate` is rollout metadata only. Core is the historical
+ * blocking baseline (`block`); factory-arch and mcp were promoted by their own
+ * slices, and the remaining package trees start in `report` until their rollout
+ * promotes them. Severity never moves through `gate` — that is the
+ * `DemotionRecord` path.
+ */
+
+/** How a tree participates in the blocking gates. Rollout-only; never severity. */
+export type TreeGate = "report" | "block";
+
+/**
+ * The project's package layers, ordered low → high; the rule layer reads only
+ * the order, never a count or a known id. TrailStep's ladder is data here.
+ */
+export const TREE_LAYERS = ["runtime", "surfaces", "transport", "products", "tooling"] as const;
+
+/**
+ * One folder-rank number. Deliberately NOT a closed union: a project's folder
+ * ladder grows by declaring another rank. Validation (not the type) enforces a
+ * non-negative integer, strictly ascending in the declared order. Tree layers
+ * are a separate named scale and never share this type.
+ */
+export type RankLevel = number;
+
+/**
+ * The group-name vocabulary. It is a validated string rather than a closed
+ * union so a new tree (a package outside `packages/core`) can declare its own
+ * groups without a cast. `manifestProblems` is the validator: names must be
+ * non-empty kebab-case, each group's root must end in its name, and every
+ * `targetGroup` must be declared by that tree's `docGroups` or an unranked
+ * group. The type deliberately stays open; the runtime stays closed.
+ */
+export type CurrentGroupName = string;
+
+/** The normative group names declared by amended §8.1; same validated vocabulary. */
+export type TargetGroupName = string;
+
+/** A group folder and the §8.1 group it becomes after W6. */
+export interface RankGroup {
+  readonly name: CurrentGroupName;
+  /** Repo-relative path, always `/`-separated (manifest rule). */
+  readonly root: string;
+  readonly targetGroup: TargetGroupName;
+}
+
+/**
+ * Two §8.1 groups in the same rank that may not import each other, in EITHER
+ * direction. The pair is unordered: `{ from: "execution", to: "evidence" }`
+ * forbids `execution → evidence` and `evidence → execution` alike.
+ *
+ * This is manifest data, not a G2 special case: §8.1 gives rank 2
+ * (`providers`, `run-store`) "May import 0–1" and rank 3 (`execution`,
+ * `evidence`) "May import 0–2", and calls out `execution ↮ evidence` —
+ * "never, in either direction" / "the write path never imports the read path".
+ * Rank 0 is deliberately NOT a forbidden pair: `contracts → json` is legal and
+ * `json → contracts` is forbidden by the layer order alone.
+ */
+export interface ForbiddenPeerPair {
+  readonly from: TargetGroupName;
+  readonly to: TargetGroupName;
+}
+
+export interface RankLayer {
+  /**
+   * The folder ladder's rank (non-negative, ascending). G2's layer index comes
+   * from the flattened `docGroups`, not from this number, so the two scales stay
+   * independent.
+   */
+  readonly rank: RankLevel;
+  /**
+   * The §8.1 groups occupying this rank (the W6 target names), in layer order.
+   * Concatenated across ranks this is the G2 layer list (parent §13.2): every
+   * import must point to a group that appears earlier in it. Rank 0 is
+   * `json, contracts`, so the one-way edge needs no peer-import exception.
+   */
+  readonly docGroups: readonly TargetGroupName[];
+  /**
+   * Same-rank target groups closed to each other in both directions (§8.1).
+   * Every entry must name two distinct `docGroups` of this rank; an empty list
+   * is correct for a rank with one group (rank 1) or a sanctioned peer edge
+   * (rank 0).
+   */
+  readonly forbiddenPeers: readonly ForbiddenPeerPair[];
+  /** Current folders mapped to their target groups; order mirrors `docGroups`. */
+  readonly groups: readonly RankGroup[];
+}
+
+/**
+ * A group §8.1 leaves unranked: it is a leaf that may only import the listed
+ * ranks. Today that is `deprecations` (may import rank 0, imported by nobody).
+ */
+export interface UnrankedGroup {
+  readonly name: CurrentGroupName;
+  readonly root: string;
+  readonly targetGroup: TargetGroupName;
+  readonly allowedImportRanks: readonly RankLevel[];
+}
+
+/**
+ * Data the rule layer would otherwise have to hard-code: role folder names
+ * (`internal`, `api`), the test convention, folder-shape budgets, and the
+ * label for the package-root bucket in the scorecard.
+ *
+ * These are repo conventions, not repo paths: the manifest is the one place a
+ * project name may appear. Rule and engine sources stay free of either.
+ */
+export interface ArchConventions {
+  /** The layer folder whose files may not read the public surface (S-6) or ambient env (M-6). */
+  readonly internalFolder: string;
+  /** The package's public-surface folder; not an owner folder for G8/V-6. */
+  readonly publicSurfaceFolder: string;
+  /** Cross-cutting tests live in `<package>/<this>/` (T-2). */
+  readonly crossCuttingTestFolder: string;
+  readonly testSuffix: string;
+  /** The declared type-only family front-door suffix (V-6/G8). */
+  readonly typeOnlySuffix: string;
+  /**
+   * The schema-file suffix (`<stem>.schema.ts`). T-1/T-2 resolve it as a unit
+   * kind: a test colocated with an owner's schema is a unit test (doc T-1).
+   */
+  readonly schemaSuffix: string;
+  /** Folder names whose subtrees are fixtures, not production shapes. */
+  readonly fixtureFolderNames: readonly string[];
+  /** Folder names that name a technical role instead of a capability (S-5). */
+  readonly bannedFolderNames: readonly string[];
+  /** Basenames banned below the package root (N-1). */
+  readonly reservedFilenames: readonly string[];
+  /** V-4: this many same-prefix files in one folder means a folder is missing. */
+  readonly repeatedPrefixThreshold: number;
+  /** G4 scorecard metric: folder depth below the package root, pre-exemption. */
+  readonly ncaCandidateDepth: number;
+  /** G4 scorecard metric: the label for files directly at the package root. */
+  readonly packageRootBucket: string;
+}
+
+/** A tree-relative exclusion: the glob plus why the source is deliberately outside. */
+export interface TreeExclude {
+  /** Tree-root-relative glob, the same form `include` uses. */
+  readonly glob: string;
+  readonly reason: string;
+}
+
+/**
+ * The slices that may still own a coverage deferral. This is the closed list
+ * A1 validates against: "deferred" is a checked slice id, not prose. A new
+ * rollout slice that adds a tree adds its id here in that slice, not before.
+ */
+export const COVERAGE_DEFERRAL_SLICES = ["S3"] as const;
+
+export type CoverageDeferralSlice = (typeof COVERAGE_DEFERRAL_SLICES)[number];
+
+/** One malformed policy entry, in the same shape the validators report. */
+export interface TreePolicyProblem {
+  readonly code: string;
+  readonly message: string;
+}
+
+/** One analyzed tree. The body fields are trimmed to just this tree's policy. */
+export interface ArchTree {
+  /** Stable id used by the scorecard, SARIF, and the generated skill. */
+  readonly id: string;
+  /**
+   * This tree's package layer, one of the registry's `treeLayers` ids. The
+   * folder-rank ladder is a SEPARATE scale; layers order packages, ranks order
+   * folders inside one tree.
+   */
+  readonly layer: string;
+  /** Repo-relative package root (`packages/core`, `factory/arch`). */
+  readonly root: string;
+  /** Repo-relative tsconfig; defaults to `<root>/tsconfig.json`. */
+  readonly tsconfig?: string;
+  /** Tree-root-relative globs added to the analyzed file set beyond the tsconfig. */
+  readonly include?: readonly string[];
+  /** Tree-root-relative exclusions, each with a reason (A4). */
+  readonly exclude?: readonly TreeExclude[];
+  /** File extensions that make a file source for coverage; defaults to the TS set. */
+  readonly sourceExtensions?: readonly string[];
+  readonly gate: TreeGate;
+  readonly ranks: readonly RankLayer[];
+  readonly unrankedGroups: readonly UnrankedGroup[];
+  /** Owner folders that legitimately dispatch a loop (G1); see `rule-g1.ts`. */
+  readonly dispatchers?: readonly string[];
+  readonly typeOnlyFamilies: readonly string[];
+  readonly contractFamilyRoots: readonly string[];
+  readonly conventions: ArchConventions;
+  /** Overrides the shared manifest doc URI for this tree's diagnostics. */
+  readonly docUri?: string;
+}
+
+/** A workspace package deliberately outside every tree, with a recorded reason. */
+export interface CoverageExemption {
+  /** Repo-relative package root. */
+  readonly root: string;
+  readonly reason: string;
+  /** The rollout slice that adds the tree and retires this exemption (A1). */
+  readonly deferredTo: CoverageDeferralSlice;
+}
+
+/** A source surface the checker records as out of scope, with a reason. */
+export interface SourceOutOfScope {
+  /** Repo-relative glob. */
+  readonly path: string;
+  readonly reason: string;
+}
+
+/** The default source-extension set: TypeScript's analyzed file kinds. */
+export const DEFAULT_SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"] as const;

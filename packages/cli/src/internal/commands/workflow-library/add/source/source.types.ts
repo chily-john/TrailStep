@@ -24,7 +24,7 @@ export interface AddWorkflowCandidate extends AddRegistryTarget {
   readonly sourceKind: "bundle" | "direct";
 }
 
-export type AddWorkflowSelectionPolicy = "prompt" | "all";
+type AddWorkflowSelectionPolicy = "prompt" | "all";
 
 export interface SourceResolutionArgs {
   readonly source: string;

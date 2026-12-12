@@ -9,7 +9,7 @@ import {
 import type { TrailStepDeprecationEntry } from "../../command-contract/command-contract.js";
 import { extractTrailStepImportTokens } from "./import-specifier-tokens.js";
 
-export type TrailStepDeprecationSeverity = "warning" | "blocking";
+type TrailStepDeprecationSeverity = "warning" | "blocking";
 type TrailStepDeprecationSeverityState = "none" | TrailStepDeprecationSeverity;
 
 // Adapts @trailstep/core's manifest (field name "package") to this module's local shape (field name

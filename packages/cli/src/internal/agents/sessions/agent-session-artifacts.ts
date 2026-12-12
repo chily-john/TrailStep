@@ -83,7 +83,7 @@ export async function writeAgentSessionLaunchPrompt(options: {
   await writeFile(options.path, options.prompt, "utf8");
 }
 
-export function formatSessionTimestamp(date: Date): string {
+function formatSessionTimestamp(date: Date): string {
   const compact = date
     .toISOString()
     .replace(/[-:]/gu, "")

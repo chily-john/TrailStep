@@ -2,7 +2,7 @@ import type { TrailStepAgentTarget, TrailStepConfig } from "@trailstep/core";
 
 import { isOfficialProviderId } from "../../packages/providers/providers.js";
 
-export type AgentSessionResolutionKind =
+type AgentSessionResolutionKind =
   | "default-agent"
   | "configured-agent"
   | "built-in-provider"

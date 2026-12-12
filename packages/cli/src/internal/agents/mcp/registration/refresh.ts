@@ -17,7 +17,7 @@ export interface RegisteredMcpToolRefreshOptions {
   readonly homeDir?: string;
 }
 
-export interface RegisteredMcpToolRefreshFailure {
+interface RegisteredMcpToolRefreshFailure {
   readonly registeredRef: string;
   readonly message: string;
 }

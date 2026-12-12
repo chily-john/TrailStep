@@ -25,7 +25,7 @@ export interface ConfigScopeError {
   readonly message: string;
 }
 
-export type WorkflowRegistryConfig = Readonly<Record<string, Readonly<Record<string, string>>>>;
+type WorkflowRegistryConfig = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 export interface TrailStepProjectConfig {
   readonly trailstepConfig: TrailStepConfig | undefined;
@@ -147,7 +147,7 @@ function mergeRecords(
 /**
  * Formats one unreadable scope as the stderr line commands print for it.
  */
-export function formatConfigScopeError(error: ConfigScopeError): string {
+function formatConfigScopeError(error: ConfigScopeError): string {
   return `trailstep: ignoring ${error.scope} config at ${error.path}: ${error.message}`;
 }
 

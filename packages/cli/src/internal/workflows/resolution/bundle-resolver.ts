@@ -121,7 +121,7 @@ export async function listBundleWorkflowNames(
   }
 }
 
-export function resolvePackageJsonPath(packageName: string, cwd: string): string {
+function resolvePackageJsonPath(packageName: string, cwd: string): string {
   if (isLocalPackageReference(packageName)) {
     return resolve(cwd, packageName, "package.json");
   }

@@ -19,7 +19,6 @@ export type {
   ProviderWorkingProcessRequest,
   ProviderWorkingProcessResult,
   ProviderWorkingRepairInvocationSpec,
-  ProviderWorkingRepairRequest,
   ProviderWorkingRequest,
   ProviderWorkingRunner,
 } from "./provider-adapter.types.js";

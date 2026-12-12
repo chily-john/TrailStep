@@ -72,6 +72,5 @@ export type AgentAdapterSelection<
 export type {
   AgentMessage,
   AgentPrompt,
-  AgentPromptRenderer,
   AgentTool,
 } from "./agent-message.types.js";

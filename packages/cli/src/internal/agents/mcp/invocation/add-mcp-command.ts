@@ -77,7 +77,7 @@ export function formatAddMcpManualCommand(options: {
   return parts.join(" ");
 }
 
-export function scopeArgvForScope(scope: McpRegistrationScope): readonly string[] {
+function scopeArgvForScope(scope: McpRegistrationScope): readonly string[] {
   switch (scope) {
     case "local":
       return ["--gitignore"];

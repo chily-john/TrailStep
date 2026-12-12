@@ -47,7 +47,7 @@ export interface CleanupRemovedWorkflowPackageInstallOptions extends WorkflowReg
   readonly packageCommandRunner?: PackageCommandRunner;
 }
 
-export interface UninstallWorkflowPackageInstallOptions extends WorkflowRegistryContext {
+interface UninstallWorkflowPackageInstallOptions extends WorkflowRegistryContext {
   readonly metadata: WorkflowPackageRegistryMetadata;
   readonly packageCommandRunner?: PackageCommandRunner;
 }
@@ -141,7 +141,7 @@ export async function cleanupRemovedWorkflowPackageInstall({
   };
 }
 
-export async function uninstallWorkflowPackageInstall({
+async function uninstallWorkflowPackageInstall({
   metadata,
   cwd,
   homeDir,

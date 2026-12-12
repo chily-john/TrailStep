@@ -24,10 +24,7 @@ import {
  * `TrailStepFailureError` shape it had before it moved off the authoring
  * wrapper: `validation_failed` with the diagnostics in `details`.
  */
-export function evidenceAssertError(
-  message: string,
-  diagnostics: readonly JsonSchemaDiagnostic[],
-): Error {
+function evidenceAssertError(message: string, diagnostics: readonly JsonSchemaDiagnostic[]): Error {
   return new TrailStepFailureError(validationFailure(message, { diagnostics }));
 }
 

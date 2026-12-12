@@ -56,7 +56,7 @@ export async function detectPackageManager({
   return createDetection("npm", ["No lockfile or packageManager field found; defaulting to npm."]);
 }
 
-export interface PackageInstallRunnerOptions {
+interface PackageInstallRunnerOptions {
   cwd: string;
   packageCommandRunner?: PackageCommandRunner;
 }

@@ -9,7 +9,7 @@ import type {
   SkillsCliRunResult,
 } from "../../command-contract/command-contract.js";
 
-export type SkillsCliDistributionTarget = "project" | "user";
+type SkillsCliDistributionTarget = "project" | "user";
 
 export interface DistributeWorkflowSkillInput {
   readonly skillDirectory: string;
@@ -38,7 +38,7 @@ export async function distributeWorkflowSkill(input: DistributeWorkflowSkillInpu
   }
 }
 
-export async function resolveInstalledSkillsCliPath(): Promise<string> {
+async function resolveInstalledSkillsCliPath(): Promise<string> {
   const require = createRequire(import.meta.url);
   const packageJsonPath = require.resolve("skills/package.json");
   const packageJson = JSON.parse(await readFile(packageJsonPath, "utf8")) as {

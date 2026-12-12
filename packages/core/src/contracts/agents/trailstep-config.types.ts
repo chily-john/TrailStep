@@ -119,14 +119,14 @@ export interface TrailStepWorkflowConfig {
   readonly settings?: TrailStepSettings;
 }
 
-export interface TrailStepStorageLifecycleRetentionConfig {
+interface TrailStepStorageLifecycleRetentionConfig {
   /** Duration string such as "7d"; false disables compression for the matching scope. */
   readonly compressAfter?: string | false;
   /** Duration string such as "30d"; false disables deletion for the matching scope. */
   readonly deleteAfter?: string | false;
 }
 
-export interface TrailStepStorageLifecycleConfig extends TrailStepStorageLifecycleRetentionConfig {
+interface TrailStepStorageLifecycleConfig extends TrailStepStorageLifecycleRetentionConfig {
   readonly enabled?: boolean;
   readonly runOn?: readonly ("run" | "open" | "runs")[];
   readonly throttle?: string | false;

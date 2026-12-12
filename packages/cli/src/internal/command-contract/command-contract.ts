@@ -167,10 +167,7 @@ export type PackageCommandRunner = (
   request: PackageCommandRequest,
 ) => Promise<PackageCommandResult>;
 
-export type ProviderBinaryResolver = (
-  binary: string,
-  context: CliCommandContext,
-) => Promise<boolean>;
+type ProviderBinaryResolver = (binary: string, context: CliCommandContext) => Promise<boolean>;
 
 export interface CliCommandContext {
   cwd: string;

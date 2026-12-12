@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-export type RewriteDependencySection = "dependencies" | "devDependencies" | "peerDependencies";
+type RewriteDependencySection = "dependencies" | "devDependencies" | "peerDependencies";
 
 export interface PackageJsonDependencyUpdate {
   readonly packageName: string;

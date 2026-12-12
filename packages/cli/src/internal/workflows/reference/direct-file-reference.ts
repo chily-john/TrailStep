@@ -24,7 +24,7 @@ function isDirectWorkflowFileReferencePrefix(pathRef: string): boolean {
   );
 }
 
-export function stripExportName(rawRef: string): string {
+function stripExportName(rawRef: string): string {
   const hashIndex = rawRef.lastIndexOf("#");
   return hashIndex === -1 ? rawRef : rawRef.slice(0, hashIndex);
 }

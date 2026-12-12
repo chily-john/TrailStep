@@ -20,7 +20,6 @@ export type {
 export type {
   AgentMessage,
   AgentPrompt,
-  AgentPromptRenderer,
   AgentTool,
 } from "./agent-message.types.js";
 export type {
@@ -65,7 +64,5 @@ export type {
   TrailStepMcpConfig,
   TrailStepSettings,
   TrailStepStorageConfig,
-  TrailStepStorageLifecycleConfig,
-  TrailStepStorageLifecycleRetentionConfig,
   TrailStepWorkflowConfig,
 } from "./trailstep-config.types.js";

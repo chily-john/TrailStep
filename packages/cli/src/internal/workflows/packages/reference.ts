@@ -4,7 +4,7 @@ import { CliUsageError } from "../../command-contract/command-contract.js";
 
 export type ParsedWorkflowPackageRef = ParsedNpmPackageRef | ParsedGitHubPackageRef;
 
-export interface ParsedNpmPackageRef {
+interface ParsedNpmPackageRef {
   readonly sourceType: "npm";
   readonly packageName: string;
   readonly requestedSpec: string;
@@ -13,7 +13,7 @@ export interface ParsedNpmPackageRef {
   readonly versionExplicit: boolean;
 }
 
-export interface ParsedGitHubPackageRef {
+interface ParsedGitHubPackageRef {
   readonly sourceType: "github";
   readonly githubRef: string;
   readonly requestedSpec: string;
@@ -35,7 +35,7 @@ export function parseWorkflowPackageRef(source: string): ParsedWorkflowPackageRe
   return parseNpmPackageRef(source);
 }
 
-export function parseNpmPackageRef(source: string): ParsedNpmPackageRef | undefined {
+function parseNpmPackageRef(source: string): ParsedNpmPackageRef | undefined {
   if (isLocalOrBundleRef(source)) {
     return undefined;
   }

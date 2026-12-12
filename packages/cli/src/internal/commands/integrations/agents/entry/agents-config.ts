@@ -153,7 +153,7 @@ export function customProviderList(
   return customProvider === undefined ? [] : [customProvider];
 }
 
-export function withConfiguredCustomProviders(
+function withConfiguredCustomProviders(
   config: Record<string, unknown>,
   customProvidersInput: ConfiguredCustomProvider | readonly ConfiguredCustomProvider[] | undefined,
 ): Record<string, unknown> {

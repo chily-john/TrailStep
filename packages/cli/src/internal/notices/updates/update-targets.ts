@@ -22,11 +22,11 @@ const trailstepPackageNames = [
   "@trailstep/provider-pi",
 ] as const;
 
-export type TrailStepPackageName = (typeof trailstepPackageNames)[number];
+type TrailStepPackageName = (typeof trailstepPackageNames)[number];
 
 export type DependencySection = "dependencies" | "devDependencies" | "peerDependencies";
 
-export interface UpdateTarget {
+interface UpdateTarget {
   packageName: TrailStepPackageName;
   currentRange: string;
   targetVersion: string;

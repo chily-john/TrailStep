@@ -129,7 +129,7 @@ function parseExplainArgs(argv: readonly string[]): AgentCommandArgs {
   };
 }
 
-export function parseRequiredScope(
+function parseRequiredScope(
   value: string | undefined,
   missingMessage: string,
 ): WorkflowRegistryScope {

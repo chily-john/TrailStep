@@ -337,7 +337,7 @@ function explainWorkflowRoleFinalTargets(
   }
 }
 
-export function explainAgentEntry(
+function explainAgentEntry(
   value: unknown,
   agents: Record<string, unknown>,
   seenRefs: ReadonlySet<string>,
@@ -394,7 +394,7 @@ export function agentItemSummary(item: Record<string, unknown>): string {
   return "inline one-off";
 }
 
-export function agentEntrySummary(value: unknown): string {
+function agentEntrySummary(value: unknown): string {
   const state = agentEntryState(value);
   if (state.kind === "dash") {
     return "----";
@@ -409,7 +409,7 @@ export function agentEntrySummary(value: unknown): string {
   return "inline one-off";
 }
 
-export function agentEntryState(
+function agentEntryState(
   value: unknown,
 ):
   | { readonly kind: "dash" }

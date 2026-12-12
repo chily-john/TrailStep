@@ -19,8 +19,8 @@ export interface BuildTrailStepMcpServerCommandOptions {
   readonly cliEntryPath?: string;
 }
 
-export const TRAILSTEP_MCP_SERVER_NAME = "trailstep";
-export const TRAILSTEP_MCP_SERVER_GLOBAL_NAME = "trailstep-global";
+const TRAILSTEP_MCP_SERVER_NAME = "trailstep";
+const TRAILSTEP_MCP_SERVER_GLOBAL_NAME = "trailstep-global";
 
 /**
  * Registered server name per scope: global registrations use a distinct name
@@ -62,7 +62,7 @@ export function absoluteProjectDir(projectDir: string): string {
   return isAbsolute(projectDir) ? projectDir : resolve(projectDir);
 }
 
-export function defaultCliEntryPath(): string | undefined {
+function defaultCliEntryPath(): string | undefined {
   const entryPath = process.argv[1];
   if (typeof entryPath !== "string" || entryPath.trim().length === 0) {
     return undefined;

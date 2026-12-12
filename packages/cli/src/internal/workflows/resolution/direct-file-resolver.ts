@@ -79,7 +79,7 @@ export async function loadDirectWorkflowExports(
   };
 }
 
-export async function resolveDirectWorkflowSourceRef(
+async function resolveDirectWorkflowSourceRef(
   rawRef: string,
   options: LoadDirectWorkflowFileOptions,
 ): Promise<DirectWorkflowSourceRef> {
@@ -90,7 +90,7 @@ export async function resolveDirectWorkflowSourceRef(
   return { modulePath, canonicalSourceRef: modulePath, exportName };
 }
 
-export async function importDirectWorkflowModule(path: string): Promise<Record<string, unknown>> {
+async function importDirectWorkflowModule(path: string): Promise<Record<string, unknown>> {
   try {
     if (isTypeScriptSourcePath(path)) {
       return (await tsImport(pathToFileURL(path).href, {

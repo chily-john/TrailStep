@@ -40,7 +40,7 @@ export async function readRecommendedConfigPlanFromPackageJsonFile(
   return recommendedConfigPlanFromPackageJson(parsed, fallbackPackageName);
 }
 
-export function recommendedConfigPlanFromPackageJson(
+function recommendedConfigPlanFromPackageJson(
   parsed: unknown,
   fallbackPackageName: string,
 ): RecommendedConfigPlan | undefined {

@@ -22,7 +22,7 @@ export interface LoadProviderPackageOptions {
   readonly importer?: ProviderPackageImporter;
 }
 
-export interface ImportedProviderPackageModule {
+interface ImportedProviderPackageModule {
   readonly provider: Record<string, unknown>;
   readonly packageJson: Record<string, unknown>;
   readonly modulePath: string;

@@ -26,7 +26,7 @@ export interface DeprecationScanTarget {
   readonly sourceFile: string;
 }
 
-export type DeprecationScanMode = "workflow-source" | "workflow-package-update";
+type DeprecationScanMode = "workflow-source" | "workflow-package-update";
 
 export interface ResolveDeprecationScanTargetsOptions {
   readonly cwd: string;

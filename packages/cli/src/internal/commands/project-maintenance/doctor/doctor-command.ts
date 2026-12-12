@@ -255,18 +255,18 @@ const ARCH_CLI_SEGMENTS = ["factory", "arch", "dist", "cli.js"] as const;
 const ARCH_PACKAGE_SEGMENTS = ["factory", "arch", "package.json"] as const;
 const ARCH_CHECK_TIMEOUT_MS = 30_000;
 
-export interface ArchCheckOutcome {
+interface ArchCheckOutcome {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
 }
 
-export type ArchCheckSpawn = (input: {
+type ArchCheckSpawn = (input: {
   readonly cliPath: string;
   readonly cwd: string;
 }) => Promise<ArchCheckOutcome>;
 
-export type ArchCliAvailability =
+type ArchCliAvailability =
   | { readonly status: "ready"; readonly cliPath: string }
   | { readonly status: "unbuilt" }
   | { readonly status: "absent" };
@@ -410,7 +410,7 @@ const defaultArchCheckSpawn: ArchCheckSpawn = async ({ cliPath, cwd }) =>
   });
 
 /** The doctor's arch lines; empty when the project has no arch checker. */
-export async function reportArchChanged(
+async function reportArchChanged(
   context: Pick<CliCommandContext, "cwd">,
   spawnArchCheck: ArchCheckSpawn = defaultArchCheckSpawn,
 ): Promise<readonly string[]> {

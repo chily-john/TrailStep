@@ -10,7 +10,7 @@ export type RegisteredPackageProviderSource = Extract<
   { readonly type: "npm" | "github" | "local-package" }
 >;
 
-export function isRegisteredPackageProviderSource(
+function isRegisteredPackageProviderSource(
   source: TrailStepProviderSource,
 ): source is RegisteredPackageProviderSource {
   return source.type === "npm" || source.type === "github" || source.type === "local-package";

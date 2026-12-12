@@ -21,7 +21,7 @@ export async function warnIfGeneratedSkillDirectoryExists(
   }
 }
 
-export function workflowSkillName(_namespace: string, name: string): string {
+function workflowSkillName(_namespace: string, name: string): string {
   return `trst-${sanitizeSkillNamePart(name) || "workflow"}`;
 }
 

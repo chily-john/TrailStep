@@ -186,7 +186,7 @@ export interface ProviderInteractiveRequest {
  * malformed turn's own session id and (best-effort) raw final-answer text, as
  * surfaced by the failed `runWorking` call.
  */
-export interface ProviderWorkingRepairRequest {
+interface ProviderWorkingRepairRequest {
   readonly sessionId: string;
   readonly rawResultText: string;
   readonly outputFile: string;

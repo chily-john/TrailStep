@@ -8,9 +8,9 @@ import type { PackageCommandRunner } from "../../command-contract/command-contra
 import { fetchNpmPackageMetadata } from "../../packages/installer/installer.js";
 import { selectLatestStable, UpdateTargetResolutionError } from "./update-targets.js";
 
-export type GlobalCliPackageManager = "npm" | "pnpm" | "yarn" | "bun";
+type GlobalCliPackageManager = "npm" | "pnpm" | "yarn" | "bun";
 
-export interface GlobalCliUpdateTarget {
+interface GlobalCliUpdateTarget {
   readonly packageName: "@trailstep/cli";
   readonly currentVersion: string;
   readonly targetVersion: string;

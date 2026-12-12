@@ -5,7 +5,7 @@ import type {
 import { isRecord } from "../../../../../json/json.js";
 import { parseOptionalStringArray } from "../../../manifests/manifests.js";
 
-export interface RawTrailStepAgentRef {
+interface RawTrailStepAgentRef {
   readonly ref: string;
 }
 

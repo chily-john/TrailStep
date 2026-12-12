@@ -27,7 +27,7 @@ export interface EnvelopeMetadataOptions {
   readonly harnessDurationMs: number;
 }
 
-export interface ClaudeEnvelopeMetadata {
+interface ClaudeEnvelopeMetadata {
   readonly usage?: PlainObject;
   readonly costUsd?: number;
   readonly durationMs?: number;

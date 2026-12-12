@@ -9,7 +9,6 @@ export { expandAgentRefs } from "./expand-agent-refs.js";
 export { parseAgentMappings } from "./mappings.js";
 export type {
   RawTrailStepAgentMappings,
-  RawTrailStepAgentRef,
   RawTrailStepAgentTarget,
 } from "./targets.js";
 export type { RawTrailStepWorkflowConfig } from "./workflow-mappings.js";

@@ -6,7 +6,7 @@ export interface AgentMessage {
   readonly content: string;
 }
 
-export type AgentPromptRenderer<TInput extends PlainObject = PlainObject> = {
+type AgentPromptRenderer<TInput extends PlainObject = PlainObject> = {
   bivarianceHack(context: { readonly input: TInput }): string;
 }["bivarianceHack"];
 

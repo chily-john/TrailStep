@@ -52,7 +52,7 @@ export interface WorkflowPackageUpdateTarget {
   readonly sourceFiles: readonly string[];
 }
 
-export interface WorkflowPackageUpdateSkip {
+interface WorkflowPackageUpdateSkip {
   readonly registeredRef: string;
   readonly reason:
     | "local-file-source"

@@ -3,7 +3,7 @@ export type WorkflowReference =
   | BundleWorkflowReference
   | DirectWorkflowReference;
 
-export interface LegacyPackageWorkflowReference {
+interface LegacyPackageWorkflowReference {
   readonly kind: "legacy-package-export";
   readonly packageName: string;
   readonly exportName: string;
@@ -16,7 +16,7 @@ export interface BundleWorkflowReference {
   readonly exportName: string;
 }
 
-export interface DirectWorkflowReference {
+interface DirectWorkflowReference {
   readonly kind: "direct-file";
   readonly packageName: string;
   readonly exportName: string;

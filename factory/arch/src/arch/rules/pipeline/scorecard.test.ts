@@ -115,7 +115,10 @@ describe("golden scorecard over packages/core/src", () => {
 
     expect(first.files.production).toBe(271);
     expect(first.files.components).toBe(0);
-    expect(first.edges.production).toEqual({ total: 1143, value: 649, type: 494 });
+    // PD2 batch 2 (commit bcb5782) removed four redundant `export ... from`
+    // lines from `internal/authoring/authoring.ts` (three type, one value):
+    // 1143 -> 1139 production edges. No declaration or runtime import moved.
+    expect(first.edges.production).toEqual({ total: 1139, value: 648, type: 491 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -192,7 +195,7 @@ describe("golden scorecard over packages/core/src", () => {
 
   it("is red on the current tree by design, with the W6 input counts", () => {
     const graph = buildCoreGraph(true);
-    // Report rules (V-6b) are visible debt, not gate failures: this test's
+    // Report rules (N-3, N-4) are visible debt, not gate failures: this test's
     // "every strict rule is 0" claim is measured on the hard set only.
     const diagnostics = runRules(graph, manifest).filter((diagnostic) => diagnostic.set === "hard");
     const counts = new Map<string, number>();

@@ -38,6 +38,7 @@ export type StrictRuleId =
   | "S-9"
   | "V-4"
   | "V-6"
+  | "V-6b"
   | "N-1"
   | "M-6"
   | "T-1"
@@ -59,6 +60,7 @@ export const STRICT_RULE_IMPLEMENTATIONS: Readonly<Record<StrictRuleId, RuleFunc
   "S-9": s9MissingLevel,
   "V-4": v4RepeatedPrefixes,
   "V-6": v6FrontDoorPresence,
+  "V-6b": v6bDoorOwnsExports,
   "N-1": n1ReservedFilenames,
   "M-6": m6AmbientEnv,
   "T-1": t1ColocatedTests,
@@ -70,7 +72,7 @@ export const METRIC_RULE_IDS = ["G3"] as const;
 export const BIOME_OWNED_RULE_IDS = ["G6"] as const;
 
 /** Report rules with a real implementation: visible in the scorecard, never blocking. */
-export type ReportRuleId = "V-6b" | "N-3" | "N-4";
+export type ReportRuleId = "N-3" | "N-4";
 
 /**
  * The per-tree report set. The coverage test asserts every report rule with an
@@ -78,7 +80,6 @@ export type ReportRuleId = "V-6b" | "N-3" | "N-4";
  * here is either a metric (G3) or Biome-owned (G6).
  */
 export const REPORT_RULE_IMPLEMENTATIONS: Readonly<Record<ReportRuleId, RuleFunction>> = {
-  "V-6b": v6bDoorOwnsExports,
   "N-3": n3ConceptOwnership,
   "N-4": n4FolderLexicon,
 };
@@ -121,9 +122,10 @@ export { REPO_LEVEL_RULE_IDS };
  * The production read seam: rules that need source text receive it through the
  * injected context, never by reading the filesystem themselves (root-injected
  * like `manifestProblems`' `root`). Tests and the fixture harness inject
- * in-memory sources instead.
+ * in-memory sources instead. Exported so the placement counters read source
+ * text through the same seam the rules do.
  */
-function diskRuleContext(graph: ArchGraph): RuleContext {
+export function diskRuleContext(graph: ArchGraph): RuleContext {
   return {
     readSource: (filePath: string) => ts.sys.readFile(path.join(graph.projectRoot, filePath)),
   };

@@ -884,8 +884,8 @@ describe("V-6b door ownership", () => {
     expect(diagnostics).toHaveLength(1);
     expect(diagnostics[0]).toMatchObject({
       rule: "V-6b",
-      severity: "report",
-      set: "report",
+      severity: "strict",
+      set: "hard",
       file: "src/contracts/owner/owner.ts",
       line: 2,
       column: 1,

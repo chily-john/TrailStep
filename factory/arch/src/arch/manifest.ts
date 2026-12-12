@@ -135,6 +135,17 @@ export interface DemotionRecord {
   readonly reviewedCommit: string;
 }
 
+/**
+ * One placement counter the scorecard summary deliberately does not compute.
+ * The omission is policy, not an oversight: the summary block prints it, so a
+ * missing metric is visible instead of quietly absent.
+ */
+export interface OmittedPlacementCounter {
+  /** The counter's name, as the block would have printed it. */
+  readonly counter: string;
+  readonly reason: string;
+}
+
 export interface ArchManifest {
   readonly ranks: readonly RankLayer[];
   readonly unrankedGroups: readonly UnrankedGroup[];
@@ -232,6 +243,17 @@ export interface ArchRegistry extends ArchManifest {
   readonly coverageExemptions: readonly CoverageExemption[];
   /** Non-source surfaces recorded as outside the analyzed set, with reasons. */
   readonly sourceOutOfScope: readonly SourceOutOfScope[];
+  /**
+   * The placement-doctrine counters (amendment §6) the scorecard summary
+   * prints. Policy, not rule text: the block names the export denominator it
+   * used and records every counter it omits, so a countable target is either
+   * printed or explained. Nothing here can fail a run.
+   */
+  readonly placementCounters: {
+    /** Printed with the block; the denominator behind `doors per 100 exports`. */
+    readonly exportsDenominator: string;
+    readonly omitted: readonly OmittedPlacementCounter[];
+  };
 }
 
 /**
@@ -243,11 +265,12 @@ export interface ArchRegistry extends ArchManifest {
  * `treeManifest(manifest, tree)` is the per-tree object the rules
  * receive; it is the only path by which a rule sees tree data.
  *
- * Severity sets (rev 4 decision 1, S4 adds G9): strict = G1, G2, G4, G5, G8,
- * G9 (repo-level, once per invocation), S-5, S-6, S-9, V-4, V-6, N-1, M-6,
- * T-1, T-2; report = G3, G6, V-6b, N-3, N-4; review = M-2, M-7, S-3. G7 is
- * absent (knip owns it). V-6b lands report-only per the placement-doctrine
- * amendment §3.2 and stays out of the strict set until its backlog is fixed.
+ * Severity sets (rev 4 decision 1, S4 adds G9, PD1 promotes V-6b): strict =
+ * G1, G2, G4, G5, G8, G9 (repo-level, once per invocation), S-5, S-6, S-9,
+ * V-4, V-6, V-6b, N-1, M-6, T-1, T-2; report = G3, G6, N-3, N-4; review =
+ * M-2, M-7, S-3. G7 is absent (knip owns it). V-6b was report-only per the
+ * placement-doctrine amendment §3.2 until the declaration-level tightening
+ * measured 0 violations; that is the promotion condition, so it is strict.
  * N-3 lands report-only per §3.3 and stays out until the glossary placements
  * land; N-4 lands report-only per §6 and is a core pilot until the rename
  * backlog is retired and the rule is promoted tree by tree.
@@ -383,11 +406,11 @@ export const manifest = deepFreeze({
       fix: "Add `<folder>/<folder>.ts` (or a declared `<folder>.types.ts`) as the folder's front door.",
     },
     "V-6b": {
-      severity: "report",
+      severity: "strict",
       anchor: "§3.2 V-6b — a door owns its exports (placement-doctrine-amendment.md)",
       fix: "Declare the folder's public surface in its door, or delete the placeholder door: a door that only re-exports from outside its folder owns nothing.",
       notes:
-        "Report-only until the backlog is fixed. Declaration-level: re-export specifiers are followed transitively to the declaring module (max 16 hops), so a door that re-exports an in-folder sibling which itself re-exports outside is still a barrel. A chain that cannot be resolved or that cycles is a door-export-chain-unresolved diagnostic, never a pass. Declared exceptions: any door under `api/` (the S-3 seam is supposed to be pure re-exports), a package's `src/index.ts`, and a declared `<folder>.types.ts` family. A door that re-exports a declaration under its own folder does own those symbols, so a barrel over its own internals is not a violation.",
+        "Strict since PD1: the report-only backlog measured 0 violations once the declaration-level tightening landed, which is the amendment's §5 promotion condition. Declaration-level: re-export specifiers are followed transitively to the declaring module (max 16 hops), so a door that re-exports an in-folder sibling which itself re-exports outside is still a barrel. A chain that cannot be resolved or that cycles is a door-export-chain-unresolved diagnostic, never a pass. Declared exceptions: any door under `api/` (the S-3 seam is supposed to be pure re-exports), a package's `src/index.ts`, and a declared `<folder>.types.ts` family. A door that re-exports a declaration under its own folder does own those symbols, so a barrel over its own internals is not a violation.",
     },
     "N-1": {
       severity: "strict",
@@ -474,6 +497,27 @@ export const manifest = deepFreeze({
 
   // Empty at green. Add a record only by following `demotionProtocol`.
   demotions: [],
+
+  // The placement-doctrine counters (amendment §6) are a report block, never a
+  // rule: the summary prints what it can measure cheaply from the tree the run
+  // already analyzed, and names the rest instead of hiding it. `exports` is a
+  // direct-export count (one AST pass over production files; `export *`
+  // barrels are not expanded) rather than a type-checked symbol table, so the
+  // ratio stays cheap and deterministic. The dead-surface pair needs knip,
+  // whose lane is its own exclusive `--dead-code` mode; running a subprocess
+  // or reading another run's artifact from the summary would make the block
+  // non-deterministic, so it is omitted here and measured there.
+  placementCounters: {
+    exportsDenominator:
+      "named exports each production file declares or lists in an export clause (`export *` not expanded)",
+    omitted: [
+      {
+        counter: "test-only exports / internal dead exports",
+        reason:
+          "the knip lane measures these in its own `--dead-code` mode (mutually exclusive with `--report`/`--check`; it spawns knip), so run `pnpm arch:check --dead-code --report` for those counts",
+      },
+    ],
+  },
 
   // D2 scope: every workspace package is either a tree or recorded here with a
   // reason. S3 retired the last deferral: all thirteen packages are trees, so

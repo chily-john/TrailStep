@@ -991,8 +991,8 @@ const PINNED_BUDGETS = {
 } as const;
 
 /**
- * The rule table's order and every severity: 15 strict, 5 report (G3, G6,
- * V-6b, N-3, N-4) and 3 review (S-3, M-2, M-7). G7 is deliberately absent (knip
+ * The rule table's order and every severity: 16 strict, 4 report (G3, G6,
+ * N-3, N-4) and 3 review (S-3, M-2, M-7). G7 is deliberately absent (knip
  * owns dead exports), so it cannot appear here — `Record<RuleId, RuleSeverity>`
  * would reject it.
  */
@@ -1011,7 +1011,7 @@ const PINNED_RULE_SEVERITY = {
   "S-9": "strict",
   "V-4": "strict",
   "V-6": "strict",
-  "V-6b": "report",
+  "V-6b": "strict",
   "N-1": "strict",
   "N-3": "report",
   "N-4": "report",

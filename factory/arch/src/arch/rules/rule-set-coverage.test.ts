@@ -20,7 +20,7 @@ import { FIXTURE_MANIFEST, RULE_FIXTURES, runRuleOnFixture } from "./shared/shar
  * The coverage map is explicit: every manifest rule must be one of
  *   - strict: a per-tree implementation and a pass/fail graph fixture pair;
  *   - report with an implementation: a per-tree rule that never blocks, with a
- *     pass/fail graph fixture pair (V-6b);
+ *     pass/fail graph fixture pair (N-3, N-4; V-6b left this set in PD1);
  *   - repo-level strict: G9, one implementation over the package boundary and
  *     its own pass/fail package fixture;
  *   - metric: a graph metric with its own metric test (G3);
@@ -53,10 +53,24 @@ describe("rule coverage map", () => {
       const fixture = RULE_FIXTURES[ruleId];
       expect(fixture, `${ruleId} fixture pair`).toBeDefined();
       expect(runRuleOnFixture(ruleId, fixture.pass), `${ruleId} must-pass`).toEqual([]);
-      expect(runRuleOnFixture(ruleId, fixture.fail).length, `${ruleId} must-fail`).toBeGreaterThan(
-        0,
-      );
+      const diagnostics = runRuleOnFixture(ruleId, fixture.fail);
+      expect(diagnostics.length, `${ruleId} must-fail`).toBeGreaterThan(0);
+      for (const diagnostic of diagnostics) {
+        expect(diagnostic.rule).toBe(ruleId);
+        expect(diagnostic.severity).toBe("strict");
+        expect(diagnostic.set).toBe("hard");
+        expect(diagnostic.fix).toBe(manifest.rules[ruleId].fix);
+        expect(diagnostic.docAnchor).toBe(manifest.rules[ruleId].anchor);
+      }
     }
+  });
+
+  it("pins V-6b strict (PD1): a regression to report fails here, not in a review", () => {
+    expect(manifest.rules["V-6b"].severity).toBe("strict");
+    expect(isStrictRuleId("V-6b")).toBe(true);
+    expect(isReportRuleId("V-6b")).toBe(false);
+    expect(Object.hasOwn(STRICT_RULE_IMPLEMENTATIONS, "V-6b")).toBe(true);
+    expect(Object.hasOwn(REPORT_RULE_IMPLEMENTATIONS, "V-6b")).toBe(false);
   });
 
   it("gives every report rule with an implementation both fixtures", () => {

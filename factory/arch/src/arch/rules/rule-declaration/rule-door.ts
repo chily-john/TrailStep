@@ -25,27 +25,36 @@ import { analyzeDoorExports } from "./door-chain/door-chain.js";
  * outside the folder is a barrel. The walk is cycle-guarded and capped at 16
  * hops; a chain that cannot be resolved is a diagnostic, never a pass.
  *
- * Report severity until the measured backlog is fixed. The three declared
- * exceptions live here as code, never as path pins: any door under `api/` (the
- * S-3 seam is intentionally pure re-exports), a package's `src/index.ts` (the
- * package root is outside V-6's folder loop), and a declared `<folder>.types.ts`
- * family. Nothing else is exempt; widening this list needs a rule note.
+ * Strict since PD1, when the report-only backlog measured 0 violations. The
+ * three declared exceptions live here as code, never as path pins: any door
+ * under `api/` (the S-3 seam is intentionally pure re-exports), a package's
+ * `src/index.ts` (the package root is outside V-6's folder loop), and a
+ * declared `<folder>.types.ts` family. Nothing else is exempt; widening this
+ * list needs a rule note.
  *
  * Source text arrives through the injected `RuleContext`, so the fixture
  * harness supplies the tree in memory and the real run reads from disk. Module
  * specifiers resolve through the graph's edges, so `.js` → `.ts` mapping, path
  * aliases, and workspace packages are the engine's decision, not this rule's.
  */
-export function v6bDoorOwnsExports(
-  graph: ArchGraph,
-  manifest: ArchManifest,
-  context: RuleContext,
-): Diagnostic[] {
-  const index = buildRuleIndex(graph, manifest);
-  const conventions = manifest.conventions;
-  const edges = moduleEdges(graph);
-  const diagnostics: Diagnostic[] = [];
+/** One folder whose front door V-6b analyzes, plus that door's file path. */
+export interface DoorCandidate {
+  readonly folder: string;
+  readonly door: string;
+}
 
+/**
+ * The doors V-6b analyzes: a folder below the package root, outside the `api/`
+ * re-export seam and the declared type-only families, with at least one
+ * production file and a production front door. A folder without a door is
+ * V-6's finding, not a second report from this rule, so it never appears here.
+ *
+ * The rule and the placement counters both read this list, so the reported
+ * door count cannot drift from what the rule actually checked.
+ */
+export function doorCandidates(index: RuleIndex): readonly DoorCandidate[] {
+  const conventions = index.manifest.conventions;
+  const candidates: DoorCandidate[] = [];
   for (const folder of index.folders) {
     if (folder === index.packageRoot || isFixturePath(index, folder)) {
       continue;
@@ -63,12 +72,25 @@ export function v6bDoorOwnsExports(
     if (files.length === 0) {
       continue;
     }
-    const doorName = frontDoorBasename(index, folder);
-    const door = path.posix.join(folder, doorName);
-    // A missing door is V-6's finding, not a second report from this rule.
+    const door = path.posix.join(folder, frontDoorBasename(index, folder));
     if (!files.includes(door)) {
       continue;
     }
+    candidates.push({ folder, door });
+  }
+  return candidates;
+}
+
+export function v6bDoorOwnsExports(
+  graph: ArchGraph,
+  manifest: ArchManifest,
+  context: RuleContext,
+): Diagnostic[] {
+  const index = buildRuleIndex(graph, manifest);
+  const edges = moduleEdges(graph);
+  const diagnostics: Diagnostic[] = [];
+
+  for (const { folder, door } of doorCandidates(index)) {
     const sourceText = context.readSource(door);
     if (sourceText === undefined) {
       continue;
@@ -80,6 +102,7 @@ export function v6bDoorOwnsExports(
     }
 
     const ownerName = path.posix.basename(folder);
+    const doorName = path.posix.basename(door);
     const position = { file: door, line: facts.firstExportLine ?? 1, column: 1 };
     diagnostics.push(
       facts.exportCount === 0

@@ -24,6 +24,7 @@ apply here and its gate commands, when they differ from the TrailStep examples b
 - `S-9` — Fold the single-child folder up unless its name carries a real distinction.
 - `V-4` — Create the missing folder and move the three same-prefix files into it.
 - `V-6` — Add `<folder>/<folder>.ts` (or a declared `<folder>.types.ts`) as the folder's front door.
+- `V-6b` — Declare the folder's public surface in its door, or delete the placeholder door: a door that only re-exports from outside its folder owns nothing.
 - `N-1` — Rename the file to kebab-case and replace `types.ts`/`helpers.ts`/`constants.ts`/`utils.ts`/`index.ts` with an owner-named front door.
 - `M-6` — Pass the filesystem, clock, cwd, env, spawn, exit, or stdio in as a parameter instead of reading it ambiently.
 - `T-1` — Move the test beside its unit as `foo.test.ts`, or move a cross-cutting test to `packages/<pkg>/test/` per T-2.

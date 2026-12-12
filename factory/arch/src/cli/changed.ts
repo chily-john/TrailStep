@@ -493,6 +493,10 @@ const CHANGED_SCOPE: Readonly<Record<StrictRuleId, ChangedScope>> = {
   "S-9": "never",
   "V-4": "never",
   "V-6": "never",
+  // V-6b's diagnostic names the door file itself, so touching the barrel door
+  // blocks; an edit that leaves the door untouched does not, because the door
+  // is not in the touched set.
+  "V-6b": "file",
   "N-1": "file",
   "M-6": "file",
   "T-1": "file",

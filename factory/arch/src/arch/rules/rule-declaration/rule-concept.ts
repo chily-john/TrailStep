@@ -164,8 +164,12 @@ function collectTypeShapes(index: RuleIndex, context: RuleContext): TypeShape[] 
  * declaration, or a same-file `export { Local as Public }` clause. A type
  * re-exported only through another module is still declared where it is
  * written, so this is the right test for "two exported types".
+ *
+ * Exported through the declaration door because the placement counters measure
+ * the same surface: one definition of "directly exported name" for N-3's
+ * duplicate check and the scorecard's export denominator.
  */
-function directlyExportedNames(sourceFile: ts.SourceFile): ReadonlySet<string> {
+export function directlyExportedNames(sourceFile: ts.SourceFile): ReadonlySet<string> {
   const names = new Set<string>();
   for (const statement of sourceFile.statements) {
     if (ts.isExportDeclaration(statement) && statement.exportClause !== undefined) {

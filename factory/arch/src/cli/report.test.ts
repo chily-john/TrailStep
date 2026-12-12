@@ -12,6 +12,7 @@ import {
   buildScorecard,
   buildTreeScorecard,
   FIXTURE_MANIFEST,
+  measurePlacement,
   runRules,
 } from "../arch/rules/rules.js";
 import { findRepoRoot } from "../repo/repo.js";
@@ -56,6 +57,7 @@ function fixtureReport(
     graph: fixture.graph,
     diagnostics,
     scorecard: buildTreeScorecard(fixture.graph, FIXTURE_MANIFEST, diagnostics, info),
+    placement: measurePlacement(fixture.graph, FIXTURE_MANIFEST),
   };
 }
 
@@ -127,6 +129,24 @@ describe("report mode", () => {
     expect(text).toContain("Total strict violations: 0");
     expect(text).toContain("SCC: groups value");
     expect(text).toContain("SCC: owner folders value");
+  });
+
+  it("prints the amendment §6 placement counters as a report block", () => {
+    const report = reportFor(CLEAN_TREE);
+    const text = renderReport(report, "scorecard.json");
+
+    // The block is the sum over the analyzed trees: CLEAN_TREE has four doors
+    // (json, contracts, owner, authoring) and seven directly exported names.
+    expect(text).toContain("Placement counters (amendment §6; report-only):");
+    expect(text).toContain("Doors: 4 analyzed by V-6b; 7 exports; 57.1 doors per 100 exports");
+    expect(text).toContain(`Exports counted as: ${manifest.placementCounters.exportsDenominator}`);
+    expect(text).toContain("Single-file folders: 2");
+    expect(text).toContain("Concept roster: 1 concept(s) — 1 aligned, 0 needs-move, 0 unowned");
+    for (const omission of manifest.placementCounters.omitted) {
+      expect(text).toContain(`Not counted: ${omission.counter} — ${omission.reason}`);
+    }
+    // Report-only by construction: the block is present and the verdict is not.
+    expect(text).toContain("Total strict violations: 0");
   });
 
   it("produces byte-identical rule diagnostics with an unrelated asset declaration", () => {
@@ -354,10 +374,13 @@ describe("real registry", () => {
     // contracts/run-context now imports the one Event contract and the one
     // working-agent process contract instead of restating them (two type
     // edges). `scorecard.test.ts` pins the same production delta.
+    // PD2 batch 2 (commit bcb5782) re-anchors 1430 -> 1426: four redundant
+    // `export ... from` lines left `internal/authoring/authoring.ts` (three
+    // type, one value). No file, declaration or runtime import moved.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
     expect(core.files).toEqual({ total: 380, production: 271, tests: 109, components: 0 });
-    expect(core.edges.total).toBe(1430);
+    expect(core.edges.total).toBe(1426);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -408,9 +431,15 @@ describe("real registry", () => {
     // module and two colocated tests: 131/88/43 -> 135/90/45 and 357 -> 371 (the
     // fixtures/validation imports, `manifest-tree-validation`'s validator edge,
     // the door re-exports, the two new tests' imports, and the roster test's
-    // `FolderLexicon` type import).
-    expect(factory.files).toEqual({ total: 135, production: 90, tests: 45, components: 0 });
-    expect(factory.edges.total).toBe(371);
+    // `FolderLexicon` type import). PD1 adds the placement counters inside
+    // `arch/rules/pipeline/`: 135/90/45 -> 136/91/45 and 371 -> 377 (the module's
+    // six imports: typescript, the engine door, the manifest, the kernel door,
+    // the declaration door, and the pipeline's read seam) and its colocated
+    // test: 136/91/45 -> 137/91/46 and 377 -> 381 (the test's four imports:
+    // the engine door, the manifest type, the shared fixture door and the
+    // module under test).
+    expect(factory.files).toEqual({ total: 137, production: 91, tests: 46, components: 0 });
+    expect(factory.edges.total).toBe(381);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -727,7 +756,7 @@ describe("real registry", () => {
       },
       {
         id: "factory-arch",
-        files: { total: 135, production: 90, tests: 45, components: 0 },
+        files: { total: 137, production: 91, tests: 46, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -962,8 +991,15 @@ describe("real registry", () => {
     // edges (see the per-tree pin above), so 3072 -> 3074. PA6 adds N-4's two
     // production modules and two tests inside `factory-arch` only:
     // 1052 -> 1056 files and 3074 -> 3088 edges.
-    expect(report.scorecard.files.total).toBe(1056);
-    expect(report.scorecard.edges.total).toBe(3088);
+    // PD2 batch 2 (commit bcb5782) drops four core production edges (three type,
+    // one value) when four redundant `export ... from` lines leave
+    // `internal/authoring/authoring.ts`, so 3088 -> 3084 with no file change.
+    // PD1 adds the placement-counters module and its six imports (typescript,
+    // the engine door, the manifest, the kernel door, the declaration door, and
+    // the pipeline's read seam) and its colocated test: 1056 -> 1058 files and
+    // 3084 -> 3094 edges.
+    expect(report.scorecard.files.total).toBe(1058);
+    expect(report.scorecard.edges.total).toBe(3094);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

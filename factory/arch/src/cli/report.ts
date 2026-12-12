@@ -27,7 +27,9 @@ import {
   buildScorecard,
   buildTreeScorecard,
   type Diagnostic,
+  measurePlacement,
   type PackageRuleResult,
+  type PlacementCounters,
   REPO_LEVEL_RULE_IDS,
   type RuleCount,
   runPackageRule,
@@ -58,6 +60,8 @@ export interface TreeReport {
   readonly graph: ArchGraph;
   readonly diagnostics: readonly Diagnostic[];
   readonly scorecard: TreeScorecard;
+  /** Amendment §6's countable placement targets; a report block, never a rule. */
+  readonly placement: PlacementCounters;
 }
 
 export interface ArchReport {
@@ -98,6 +102,7 @@ export function runArchReport(paths: ArchReportPaths): ArchReport {
       graph,
       diagnostics,
       scorecard: buildTreeScorecard(graph, treePolicy, diagnostics, tree),
+      placement: measurePlacement(graph, treePolicy),
     };
   });
 
@@ -156,6 +161,35 @@ function metricsLines(scorecard: {
 }
 
 /**
+ * Amendment §6's counters, printed beside the scores as countable targets. The
+ * aggregate is the sum over the analyzed trees; `doors per 100 exports` is
+ * printed only when there is a denominator, and every counter the manifest
+ * records as omitted is printed with its reason instead of disappearing.
+ */
+function placementLines(report: ArchReport): string[] {
+  const sum = (pick: (tree: TreeReport) => number): number =>
+    report.trees.reduce((total, tree) => total + pick(tree), 0);
+  const doors = sum((tree) => tree.placement.doors);
+  const exports = sum((tree) => tree.placement.exports);
+  const ratio = exports === 0 ? "n/a" : ((doors / exports) * 100).toFixed(1);
+  const concepts = {
+    total: sum((tree) => tree.placement.concepts.total),
+    aligned: sum((tree) => tree.placement.concepts.aligned),
+    needsMove: sum((tree) => tree.placement.concepts.needsMove),
+    unowned: sum((tree) => tree.placement.concepts.unowned),
+  };
+  return [
+    `Doors: ${doors} analyzed by V-6b; ${exports} exports; ${ratio} doors per 100 exports`,
+    `Exports counted as: ${manifest.placementCounters.exportsDenominator}`,
+    `Single-file folders: ${sum((tree) => tree.placement.singleFileFolders)}`,
+    `Concept roster: ${concepts.total} concept(s) — ${concepts.aligned} aligned, ${concepts.needsMove} needs-move, ${concepts.unowned} unowned`,
+    ...manifest.placementCounters.omitted.map(
+      (omission) => `Not counted: ${omission.counter} — ${omission.reason}`,
+    ),
+  ];
+}
+
+/**
  * The human report. It prints every rule for the aggregate and for each tree
  * (including zeroes) so the completion record is the first telemetry snapshot
  * the demotion protocol can cite. `blocking` only changes the mode label:
@@ -178,6 +212,8 @@ export function renderReport(
     "",
     "Aggregate",
     ...metricsLines(scorecard).map((line) => `  ${line}`),
+    "  Placement counters (amendment §6; report-only):",
+    ...placementLines(report).map((line) => `  ${line}`),
     "  Rules:",
     ...manifest.ruleOrder.map((ruleId) => `  ${ruleLine(scorecard.rules, ruleId)}`),
     `  Total strict violations: ${scorecard.strictViolations}`,

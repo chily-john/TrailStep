@@ -9,7 +9,7 @@ import { assertManifestValid, manifestProblems } from "./validation/validation.j
 
 const REPO_ROOT = findRepoRoot();
 
-/** Rev 4 decision 1 — the normative strict set, exactly. */
+/** Rev 4 decision 1 — the normative strict set, exactly. PD1 promotes V-6b. */
 const STRICT_RULES = [
   "G1",
   "G2",
@@ -22,14 +22,15 @@ const STRICT_RULES = [
   "S-9",
   "V-4",
   "V-6",
+  "V-6b",
   "N-1",
   "M-6",
   "T-1",
   "T-2",
 ] as const satisfies readonly RuleId[];
 
-/** G3 is the only metric-only rule; G6 is a Biome pointer; V-6b, N-3 and N-4 are report-only. */
-const REPORT_RULES = ["G3", "G6", "V-6b", "N-3", "N-4"] as const satisfies readonly RuleId[];
+/** G3 is the only metric-only rule; G6 is a Biome pointer; N-3 and N-4 are report-only. */
+const REPORT_RULES = ["G3", "G6", "N-3", "N-4"] as const satisfies readonly RuleId[];
 
 /** Judgment rules stay review-only until their false-positive rate is measured. */
 const REVIEW_RULES = ["M-2", "M-7", "S-3"] as const satisfies readonly RuleId[];

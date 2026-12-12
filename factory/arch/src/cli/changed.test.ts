@@ -622,6 +622,20 @@ describe("changed-file diagnostic scope", () => {
     expect(scopeDiagnosticsToTouched([frontDoor], ["src/runtime/owner/private.ts"])).toEqual([]);
   });
 
+  it("blocks a touched barrel door, the PD1 promotion's changed-mode teeth", () => {
+    const barrel = createDiagnostic(manifest, "V-6b", {
+      file: "src/contracts/owner/owner.ts",
+      target: "src/contracts/owner",
+      message: "door-reexports-only: owner/owner.ts resolves outside owner/",
+    });
+
+    expect(barrel.set).toBe("hard");
+    expect(scopeDiagnosticsToTouched([barrel], ["src/contracts/owner/owner.ts"])).toEqual([barrel]);
+    // The door is the touched file that blocks; editing a sibling is not a
+    // door edit and must not borrow the door's finding.
+    expect(scopeDiagnosticsToTouched([barrel], ["src/contracts/owner/private.ts"])).toEqual([]);
+  });
+
   it("drops unrelated folders, report-only diagnostics, and the empty case", () => {
     expect(scopeDiagnosticsToTouched([fileDiagnostic, folderDiagnostic], ["src/other.ts"])).toEqual(
       [],

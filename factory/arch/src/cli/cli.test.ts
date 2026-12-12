@@ -36,6 +36,7 @@ import {
   buildTreeScorecard,
   createDiagnostic,
   FIXTURE_MANIFEST,
+  measurePlacement,
   RULE_FIXTURES,
   runPackageRule,
   runRules,
@@ -196,6 +197,7 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
         graph: fixture.graph,
         diagnostics,
         scorecard: treeScorecard,
+        placement: measurePlacement(fixture.graph, FIXTURE_MANIFEST),
       },
     ],
     packages: { diagnostics: [] },
@@ -339,6 +341,7 @@ function realG9Report(
         graph,
         diagnostics: [],
         scorecard: buildTreeScorecard(graph, treeManifest(policy, tree), [], tree),
+        placement: measurePlacement(graph, treeManifest(policy, tree)),
       };
     });
     return {

@@ -94,11 +94,15 @@ const GOLDEN = {
 // contracts/run-context imports the one Event contract and the one
 // working-agent process contract instead of restating them (two type edges), so
 // 1142 -> 1143 / 650 -> 649 / 492 -> 494. No file moves.
+// PD2 batch 2 (commit bcb5782) re-anchors 1143 -> 1139 / 649 -> 648 / 494 -> 491:
+// four redundant `export ... from` lines left `internal/authoring/authoring.ts`
+// (three type, one value), so the edges those specifiers carried are gone. No
+// file, declaration or runtime import moved; PD1 only records the measurement.
 const MEASURED = {
   files: 271,
-  edges: 1143,
-  valueEdges: 649,
-  typeEdges: 494,
+  edges: 1139,
+  valueEdges: 648,
+  typeEdges: 491,
 } as const;
 
 function expectWithin(

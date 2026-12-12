@@ -43,7 +43,7 @@ export async function promptRegistrationScope(
   return scopeFromChoice(selected);
 }
 
-export function scopeFromChoice(choice: string): McpRegistrationScope {
+function scopeFromChoice(choice: string): McpRegistrationScope {
   if (choice.startsWith("Local")) {
     return "local";
   }

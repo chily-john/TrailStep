@@ -41,7 +41,7 @@ import {
 } from "./track-state.js";
 import { normalizeParallelOptions } from "./worker-pool.js";
 
-export function allocateStepIndex(runtime: SchedulerRuntime, branch: BranchState): number {
+function allocateStepIndex(runtime: SchedulerRuntime, branch: BranchState): number {
   if (runtime.nextStepIndex >= runtime.options.maxSteps) {
     throw new TrailStepFailureError({
       code: "max_steps_exceeded",
@@ -59,7 +59,7 @@ export function allocateStepIndex(runtime: SchedulerRuntime, branch: BranchState
   return runtime.nextStepIndex;
 }
 
-export function allocateBranchId(runtime: SchedulerRuntime, node: ContinuationResult): string {
+function allocateBranchId(runtime: SchedulerRuntime, node: ContinuationResult): string {
   const explicitBranchId = requestedBranchMetadata(node).requestedBranchId;
   if (explicitBranchId !== undefined) {
     return explicitBranchId;
@@ -141,7 +141,7 @@ export async function terminalizeTrack(
   }
 }
 
-export async function runWithBranchState<T>(
+async function runWithBranchState<T>(
   runtime: SchedulerRuntime,
   branchId: string,
   fn: () => Promise<T>,
@@ -382,7 +382,7 @@ export async function runBranch(
   return branchResultWasSplit ? { status: "success", output: {} } : branchResult;
 }
 
-export async function enqueueSatisfiedJoins(
+async function enqueueSatisfiedJoins(
   runtime: SchedulerRuntime,
   branch: BranchState,
 ): Promise<void> {

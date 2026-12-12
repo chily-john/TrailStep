@@ -114,48 +114,47 @@ const initializeDelegateStepFactory = step({
     return prepareDelegateTurnStep({ turn: 1 });
   });
 
-export const prepareDelegateTurnStep: StepFactory<
-  PrepareDelegateTurnInput,
-  PrepareDelegateTurnInput
-> = step({
-  id: "prepare-delegate-turn",
-  title: "Prepare delegate turn",
-}).do(async (turnRequest: PrepareDelegateTurnInput) => {
-  const input = await requiredState<NormalizedDelegateInput>(DELEGATE_STATE_KEYS.input);
-  const turns = (await state.get<number>(DELEGATE_STATE_KEYS.turns)) ?? 0;
-  const questionsAsked = (await state.get<number>(DELEGATE_STATE_KEYS.questions)) ?? 0;
+const prepareDelegateTurnStep: StepFactory<PrepareDelegateTurnInput, PrepareDelegateTurnInput> =
+  step({
+    id: "prepare-delegate-turn",
+    title: "Prepare delegate turn",
+  }).do(async (turnRequest: PrepareDelegateTurnInput) => {
+    const input = await requiredState<NormalizedDelegateInput>(DELEGATE_STATE_KEYS.input);
+    const turns = (await state.get<number>(DELEGATE_STATE_KEYS.turns)) ?? 0;
+    const questionsAsked = (await state.get<number>(DELEGATE_STATE_KEYS.questions)) ?? 0;
 
-  if (turnRequest.turn > input.maxTurns) {
-    await notify.warning("Delegate exceeded maxTurns", { maxTurns: input.maxTurns, turns });
-    return await finalDone({
-      status: "blocked",
-      summary: "Delegate exceeded maxTurns without completing.",
-      ...(await finalOptionalOutputFields()),
-      questionsAsked,
-      turns,
-    });
-  }
+    if (turnRequest.turn > input.maxTurns) {
+      await notify.warning("Delegate exceeded maxTurns", { maxTurns: input.maxTurns, turns });
+      return await finalDone({
+        status: "blocked",
+        summary: "Delegate exceeded maxTurns without completing.",
+        ...(await finalOptionalOutputFields()),
+        questionsAsked,
+        turns,
+      });
+    }
 
-  const executionCwd = input.cwd ?? state.executionCwd ?? state.cwd ?? process.cwd();
-  const turnInput: DelegateTurnInput = {
-    task: input.task,
-    ...(input.context === undefined ? {} : { context: input.context }),
-    ...(input.architecture === undefined ? {} : { architecture: input.architecture }),
-    mode: input.mode,
-    executionCwd,
-    ...(input.worktree.enabled ? { worktreePath: executionCwd } : {}),
-    memory: (await state.get<string>(DELEGATE_STATE_KEYS.memory)) ?? "",
-    questionsAndAnswers: (await state.get<QuestionAnswer[]>(DELEGATE_STATE_KEYS.answers)) ?? [],
-    latestSummary: (await state.get<string | null>(DELEGATE_STATE_KEYS.latestSummary)) ?? undefined,
-    turn: turnRequest.turn,
-    maxTurns: input.maxTurns,
-    summarize: input.summarize,
-  };
+    const executionCwd = input.cwd ?? state.executionCwd ?? state.cwd ?? process.cwd();
+    const turnInput: DelegateTurnInput = {
+      task: input.task,
+      ...(input.context === undefined ? {} : { context: input.context }),
+      ...(input.architecture === undefined ? {} : { architecture: input.architecture }),
+      mode: input.mode,
+      executionCwd,
+      ...(input.worktree.enabled ? { worktreePath: executionCwd } : {}),
+      memory: (await state.get<string>(DELEGATE_STATE_KEYS.memory)) ?? "",
+      questionsAndAnswers: (await state.get<QuestionAnswer[]>(DELEGATE_STATE_KEYS.answers)) ?? [],
+      latestSummary:
+        (await state.get<string | null>(DELEGATE_STATE_KEYS.latestSummary)) ?? undefined,
+      turn: turnRequest.turn,
+      maxTurns: input.maxTurns,
+      summarize: input.summarize,
+    };
 
-  return delegateTurnStep(turnInput);
-});
+    return delegateTurnStep(turnInput);
+  });
 
-export const delegateTurnStep: StepFactory<DelegateTurnInput, DelegateTurnOutput> = step({
+const delegateTurnStep: StepFactory<DelegateTurnInput, DelegateTurnOutput> = step({
   id: "delegate-turn",
   title: "Delegate turn",
   cwd: ({ input }) => (input as DelegateTurnInput).executionCwd,
@@ -238,7 +237,7 @@ export const delegateTurnStep: StepFactory<DelegateTurnInput, DelegateTurnOutput
     return prepareDelegateTurnStep({ turn: input.turn + 1 });
   });
 
-export const askParentStep: StepFactory<AskParentInput, AskParentInput> = step({
+const askParentStep: StepFactory<AskParentInput, AskParentInput> = step({
   id: "ask-parent",
   title: "Ask parent",
 })

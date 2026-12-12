@@ -36,7 +36,7 @@ export const inputTemplateCommand: CliCommand<InputTemplateArgs> = {
   },
 };
 
-export function inputTemplateForWorkflow(workflow: Workflow): Record<string, unknown> {
+function inputTemplateForWorkflow(workflow: Workflow): Record<string, unknown> {
   const schema = workflowInputSchema(workflow);
   const template = templateForSchema(schema);
   return isPlainObject(template) ? template : {};

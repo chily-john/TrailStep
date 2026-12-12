@@ -1,6 +1,5 @@
 import type {
   TrailStepAgentTarget,
-  WorkflowAgentSize,
   WorkflowAgentThinking,
 } from "../../../../../contracts/agents/agents.types.js";
 import { isRecord } from "../../../../../json/json.js";
@@ -14,15 +13,6 @@ export type RawTrailStepAgentTarget = TrailStepAgentTarget | RawTrailStepAgentRe
 export type RawTrailStepAgentMappings = Readonly<
   Record<string, readonly RawTrailStepAgentTarget[]>
 >;
-
-export const AGENT_SIZES = new Set<WorkflowAgentSize>([
-  "default",
-  "tiny",
-  "small",
-  "medium",
-  "large",
-  "xl",
-]);
 
 const THINKING_LEVELS = new Set<WorkflowAgentThinking>(["low", "medium", "high", "xhigh", "max"]);
 

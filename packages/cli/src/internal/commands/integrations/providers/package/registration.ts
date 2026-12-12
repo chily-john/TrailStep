@@ -69,7 +69,7 @@ export function formatProviderSource(source: TrailStepProviderRegistration["sour
   return `${source.type} ${source.packageName}`;
 }
 
-export function withStoredManifestMetadata(
+function withStoredManifestMetadata(
   manifest: TrailStepProviderManifest,
   storedManifest: Record<string, unknown>,
 ): ProviderManifestWithStoredMetadata {

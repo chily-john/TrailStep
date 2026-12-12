@@ -207,7 +207,7 @@ async function listInstalledPackageNames(installRoot: string): Promise<readonly 
   return packages;
 }
 
-export async function readLocalManifest(
+async function readLocalManifest(
   manifestPath: string,
   context: CliCommandContext,
 ): Promise<ProviderManifestWithStoredMetadata> {

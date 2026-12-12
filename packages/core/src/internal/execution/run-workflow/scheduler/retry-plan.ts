@@ -167,7 +167,7 @@ export async function createPersistedTrackRetryPlan(input: {
   };
 }
 
-export function unsupportedPostJoinRetryFailure(): RunContinuationResult {
+function unsupportedPostJoinRetryFailure(): RunContinuationResult {
   return {
     status: "failure",
     failure: {
@@ -178,7 +178,7 @@ export function unsupportedPostJoinRetryFailure(): RunContinuationResult {
   };
 }
 
-export function selectPersistedBranchesForRetry(
+function selectPersistedBranchesForRetry(
   branches: readonly BranchState[],
   track: RunWorkflowTrackRetryOptions | undefined,
 ):

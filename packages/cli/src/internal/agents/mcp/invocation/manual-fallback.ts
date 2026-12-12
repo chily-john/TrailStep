@@ -45,7 +45,7 @@ export function writeManualFallbackInstructions(
   io.writeLine(formatServerCommandForDisplay(options.serverCommand));
 }
 
-export function formatServerCommandForDisplay(serverCommand: McpServerLaunchSpec): string {
+function formatServerCommandForDisplay(serverCommand: McpServerLaunchSpec): string {
   return [quoteForShell(serverCommand.command), ...serverCommand.args.map(quoteForShell)].join(" ");
 }
 

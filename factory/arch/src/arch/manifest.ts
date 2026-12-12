@@ -25,7 +25,7 @@
  * and never from a hardcoded folder list.
  */
 
-import type { ArchConventions, RankLayer, UnrankedGroup } from "./trees/trees.js";
+import type { ArchConventions, ConceptEntry, RankLayer, UnrankedGroup } from "./trees/trees.js";
 import {
   type ArchTree,
   CORE_TREE,
@@ -42,6 +42,8 @@ import {
 // public surface.
 export type {
   ArchConventions,
+  ConceptEntry,
+  ConceptStatus,
   CurrentGroupName,
   ForbiddenPeerPair,
   RankGroup,
@@ -76,6 +78,7 @@ export type RuleId =
   | "V-6"
   | "V-6b"
   | "N-1"
+  | "N-3"
   | "M-2"
   | "M-6"
   | "M-7"
@@ -167,6 +170,8 @@ export interface ArchManifest {
   readonly rules: Readonly<Record<RuleId, RuleSpec>>;
   /** The rule table's own enumeration: ordering for explain/skill generation. */
   readonly ruleOrder: readonly RuleId[];
+  /** The roster of cross-cutting concepts this tree owns (N-3). */
+  readonly concepts: readonly ConceptEntry[];
   readonly budgets: {
     /** G5's two folder classes: an owner folder and a declared band root. */
     readonly folderWidth: {
@@ -222,9 +227,10 @@ export interface ArchRegistry extends ArchManifest {
  *
  * Severity sets (rev 4 decision 1, S4 adds G9): strict = G1, G2, G4, G5, G8,
  * G9 (repo-level, once per invocation), S-5, S-6, S-9, V-4, V-6, N-1, M-6,
- * T-1, T-2; report = G3, G6, V-6b; review = M-2, M-7, S-3. G7 is absent
+ * T-1, T-2; report = G3, G6, V-6b, N-3; review = M-2, M-7, S-3. G7 is absent
  * (knip owns it). V-6b lands report-only per the placement-doctrine amendment
- * §3.2 and stays out of the strict set until its backlog is fixed.
+ * §3.2 and stays out of the strict set until its backlog is fixed. N-3 lands
+ * report-only per §3.3 and stays out until the glossary placements land.
  */
 export const manifest = deepFreeze({
   // D8: package layers are project data (low → high). Each tree names one by
@@ -246,6 +252,7 @@ export const manifest = deepFreeze({
   dispatchers: [],
   typeOnlyFamilies: CORE_TREE.typeOnlyFamilies,
   contractFamilyRoots: CORE_TREE.contractFamilyRoots,
+  concepts: CORE_TREE.concepts,
   conventions: CORE_TREE.conventions,
 
   docUri: "viking://resources/trailstep/docs/architecture/codebase-architecture.md",
@@ -267,6 +274,7 @@ export const manifest = deepFreeze({
     "V-6",
     "V-6b",
     "N-1",
+    "N-3",
     "M-2",
     "M-6",
     "M-7",
@@ -363,6 +371,13 @@ export const manifest = deepFreeze({
       severity: "strict",
       anchor: "kebab-case files.",
       fix: "Rename the file to kebab-case and replace `types.ts`/`helpers.ts`/`constants.ts`/`utils.ts`/`index.ts` with an owner-named front door.",
+    },
+    "N-3": {
+      severity: "report",
+      anchor: "§3.3 N-3 — one contract per concept (placement-doctrine-amendment.md)",
+      fix: "Move the concept's declaration and constructor into its one roster owner and import it; delete the second contract or point it at the owner.",
+      notes:
+        "Report-only until the roster's needs-move placements land. Checks roster coverage (owner module and listed symbols), duplicate type names, and >=70% member overlap across modules (score = shared members / the larger type, printed in the diagnostic). Inline-literal restatement of a concept constructor is NOT detected: a sound check needs a type checker, and a property-name match would be a word match, so the rule skips it rather than approximating.",
     },
     "M-2": {
       severity: "review",
@@ -511,6 +526,7 @@ export function treeManifest(manifest: ArchManifest, tree: ArchTree): ArchManife
     dispatchers: tree.dispatchers ?? [],
     typeOnlyFamilies: tree.typeOnlyFamilies,
     contractFamilyRoots: tree.contractFamilyRoots,
+    concepts: tree.concepts ?? [],
     docUri: tree.docUri ?? manifest.docUri,
     conventions: tree.conventions,
     rules: manifest.rules,

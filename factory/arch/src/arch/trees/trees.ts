@@ -18,6 +18,7 @@
  */
 
 export { CLI_TREE } from "./cli-tree.js";
+export { CONCEPT_ROSTER } from "./concept-roster.js";
 export { CORE_TREE, FACTORY_ARCH_TREE } from "./core-trees.js";
 export { CREATE_FLOWS_TREE } from "./create-flows-tree.js";
 export {
@@ -43,6 +44,8 @@ export {
   type ArchTree,
   COVERAGE_DEFERRAL_SLICES,
   type ComponentParserId,
+  type ConceptEntry,
+  type ConceptStatus,
   type CoverageDeferralSlice,
   type CoverageExemption,
   type CurrentGroupName,

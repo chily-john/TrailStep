@@ -8,6 +8,7 @@ import { applyExemptions, createDiagnosticComparator } from "../kernel/kernel.js
 import {
   m6AmbientEnv,
   n1ReservedFilenames,
+  n3ConceptOwnership,
   s5BannedFolderNames,
   s6InternalImportsSurface,
   s9MissingLevel,
@@ -68,7 +69,7 @@ export const METRIC_RULE_IDS = ["G3"] as const;
 export const BIOME_OWNED_RULE_IDS = ["G6"] as const;
 
 /** Report rules with a real implementation: visible in the scorecard, never blocking. */
-export type ReportRuleId = "V-6b";
+export type ReportRuleId = "V-6b" | "N-3";
 
 /**
  * The per-tree report set. The coverage test asserts every report rule with an
@@ -77,6 +78,7 @@ export type ReportRuleId = "V-6b";
  */
 export const REPORT_RULE_IMPLEMENTATIONS: Readonly<Record<ReportRuleId, RuleFunction>> = {
   "V-6b": v6bDoorOwnsExports,
+  "N-3": n3ConceptOwnership,
 };
 
 /** Every per-tree rule the pipeline can run, strict or report. */

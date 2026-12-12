@@ -32,6 +32,32 @@
 export type TreeGate = "report" | "block";
 
 /**
+ * Where a glossary concept's declared home stands today (N-3). `aligned` means
+ * the owner module is the module that already declares it; `needs-move` means a
+ * direction-legal move is required; `unowned` means no module owns it yet.
+ */
+export type ConceptStatus = "aligned" | "needs-move" | "unowned";
+
+/**
+ * One cross-cutting concept's declared home (placement-doctrine amendment §2).
+ * The roster is manifest data: N-3 checks it, `arch:explain` renders it, and the
+ * generated skill's placement map is derived from it. `ownerPath` is null only
+ * for `unowned`; `targetPath` is the fix pass's destination for `needs-move`.
+ */
+export interface ConceptEntry {
+  readonly concept: string;
+  /** Repo-relative module that declares the concept, or null when unowned. */
+  readonly ownerPath: string | null;
+  /** The exported names that implement the concept in the owner module. */
+  readonly symbols: readonly string[];
+  readonly status: ConceptStatus;
+  /** The destination the fix pass will move the owner to (`needs-move`). */
+  readonly targetPath?: string;
+  /** Why the status is what it is, when the table alone would mislead. */
+  readonly note?: string;
+}
+
+/**
  * What an adapter-resolved target is: leaf data (`asset`) or a parsed code
  * carrier (`component`). S1 ships assets; the component role is declared here
  * so S2 can add its parser without changing this vocabulary.
@@ -185,6 +211,13 @@ export interface ArchConventions {
   readonly ncaCandidateDepth: number;
   /** G4 scorecard metric: the label for files directly at the package root. */
   readonly packageRootBucket: string;
+  /** N-3's duplicate-shape detector: minimum members and overlap score. */
+  readonly conceptOverlap: {
+    /** Intersection / larger member count; at or above this is a duplicate. */
+    readonly threshold: number;
+    /** Types with fewer members are never compared (too little shape to judge). */
+    readonly minimumMembers: number;
+  };
 }
 
 /** A tree-relative exclusion: the glob plus why the source is deliberately outside. */
@@ -241,6 +274,8 @@ export interface ArchTree {
   readonly dispatchers?: readonly string[];
   readonly typeOnlyFamilies: readonly string[];
   readonly contractFamilyRoots: readonly string[];
+  /** The cross-cutting concepts this tree owns, per the N-3 roster. */
+  readonly concepts?: readonly ConceptEntry[];
   readonly conventions: ArchConventions;
   /** Overrides the shared manifest doc URI for this tree's diagnostics. */
   readonly docUri?: string;

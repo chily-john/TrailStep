@@ -10,6 +10,8 @@ export type { FixtureCase, RuleFixture } from "./rule-fixtures.js";
 export {
   FIXTURE_MANIFEST,
   fixtureRuleContext,
+  N3_CONCEPT_FIXTURES,
+  N3_FIXTURE_CONCEPTS,
   RULE_FIXTURES,
   runRuleOnFixture,
   V6B_DOOR_FIXTURES,

@@ -7,6 +7,7 @@
  * neutral and reuses the same conventions.
  */
 
+import { CONCEPT_ROSTER } from "./concept-roster.js";
 import type { ArchConventions, ArchTree, RankLayer, UnrankedGroup } from "./tree-types.js";
 
 /** The core tree's conventions; every other tree reuses them. */
@@ -23,6 +24,9 @@ export const CORE_CONVENTIONS = {
   repeatedPrefixThreshold: 3,
   ncaCandidateDepth: 2,
   packageRootBucket: "(root)",
+  // N-3: compare exported object types across modules only when each has at
+  // least three members, and call a pair a duplicate at 70% overlap.
+  conceptOverlap: { threshold: 0.7, minimumMembers: 3 },
 } as const satisfies ArchConventions;
 
 /**
@@ -166,6 +170,7 @@ export const CORE_TREE = {
   unrankedGroups: CORE_UNRANKED_GROUPS,
   typeOnlyFamilies: CORE_TYPE_ONLY_FAMILIES,
   contractFamilyRoots: CORE_CONTRACT_FAMILY_ROOTS,
+  concepts: CONCEPT_ROSTER,
   conventions: CORE_CONVENTIONS,
 } as const satisfies ArchTree;
 

@@ -20,7 +20,13 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { type ArchConventions, manifest, type RuleId, type RuleSeverity } from "../manifest.js";
+import {
+  type ArchConventions,
+  type ConceptEntry,
+  manifest,
+  type RuleId,
+  type RuleSeverity,
+} from "../manifest.js";
 import {
   type ArchTree,
   type LanguageAdapter,
@@ -48,6 +54,8 @@ interface PinnedTreeBody {
   readonly dispatchers: readonly string[];
   readonly typeOnlyFamilies: readonly string[];
   readonly contractFamilyRoots: readonly string[];
+  /** The N-3 roster; only core declares one today, so the field is optional. */
+  readonly concepts?: readonly ConceptEntry[];
   readonly conventions: ArchConventions;
   /** The tree's own override; `null` means the shared manifest default applies. */
   readonly docUri: string | null;
@@ -74,6 +82,7 @@ const PINNED_TREE_FIELDS = [
   "dispatchers",
   "typeOnlyFamilies",
   "contractFamilyRoots",
+  "concepts",
   "conventions",
   "docUri",
 ] as const;
@@ -102,6 +111,7 @@ const PINNED_CONVENTIONS = {
   repeatedPrefixThreshold: 3,
   ncaCandidateDepth: 2,
   packageRootBucket: "(root)",
+  conceptOverlap: { threshold: 0.7, minimumMembers: 3 },
 } as const satisfies ArchConventions;
 
 /**
@@ -190,6 +200,101 @@ const PINNED_CORE_UNRANKED_GROUPS = [
     allowedImportRanks: [0],
   },
 ] as const satisfies readonly UnrankedGroup[];
+
+/** The N-3 concept roster, copied from `concept-roster.ts` rather than read back. */
+const PINNED_CORE_CONCEPTS = [
+  {
+    concept: "wait identity and event keys",
+    ownerPath: "packages/core/src/internal/run-store/events/wait-events.ts",
+    symbols: [
+      "readEventBranchId",
+      "waitEventBranchId",
+      "waitEventKey",
+      "WaitCancellationAmbiguity",
+      "listPendingWaits",
+      "findPendingWaitsById",
+      "findLatestPendingWait",
+      "readWaitAnswerFile",
+      "readWaitQuestion",
+    ],
+    status: "aligned",
+    note: "The E-1 branding target: every wait.* emitter imports this key, never restates an answer-file or step+wait identity.",
+  },
+  {
+    concept: "wait phase behavior",
+    ownerPath: "packages/core/src/internal/execution/continuation/run-continuation/wait/wait.ts",
+    symbols: [
+      "handleCheckWaitPhase",
+      "handleResumedWaitPhase",
+      "handleWaitPhase",
+      "HandleWaitResult",
+      "ResumedWaitDetails",
+      "WaitingWait",
+    ],
+    status: "aligned",
+    note: "Owner today is the wait/ folder; wait.ts is its front door. The door re-exports its sibling implementations, and removing the barrel is a cleanup order, not a rule.",
+  },
+  {
+    concept: "retry target selection",
+    ownerPath: "packages/core/src/internal/run-store/summaries/latest-unresolved-failure.ts",
+    symbols: [
+      "LatestUnresolvedFailure",
+      "SelectLatestUnresolvedFailureOptions",
+      "selectLatestUnresolvedFailure",
+    ],
+    status: "aligned",
+    note: "Correction to amendment §2's target: the selector is shared by run-store/summaries/run-summaries.ts (rank 2) and execution/retry (rank 3). Moving it to internal/execution/retry/ would make run-store import upward (G2), so the move is not direction-legal yet; it stays in run-store until latestFailure leaves the run summary.",
+  },
+  {
+    concept: "run-state classification",
+    ownerPath: "packages/core/src/internal/run-store/summaries/classify-run-state.ts",
+    symbols: [
+      "TrackStateSignal",
+      "ClassifyRunStateOptions",
+      "RunStateClassification",
+      "WatchRunState",
+      "classifyRunState",
+      "toWatchRunState",
+      "PublicWatchRunState",
+      "toPublicWatchRunState",
+      "readTrackStateSignal",
+    ],
+    status: "aligned",
+    note: "A legitimate run-store reader: CLI observe and MCP watch format this result; they must not re-derive terminal/wait/orphan semantics.",
+  },
+  {
+    concept: "spawn outcome and termination",
+    ownerPath: "packages/core/src/internal/providers/cli-runtime/process/process.ts",
+    symbols: [
+      "resolveCliCommandForSpawn",
+      "CliCommandSpawnRequest",
+      "ResolveCliCommandForSpawnOptions",
+      "ResolvedCliCommandSpawnRequest",
+    ],
+    status: "needs-move",
+    targetPath:
+      "packages/core/src/internal/execution/agents/working-agent/targets/custom-provider/spawn-outcome.ts",
+    note: "Correction to the work order's `providers/**` row: the providers band only resolves argv (`.cmd` shims, Node entrypoints); the outcome shape is WorkingAgentProcessResult in contracts/process/process.types.ts and termination is internal/execution/agents/agent-process/child-process/child-process.ts. The move to execution is direction-legal: the spawn site is execution and providers does not import the outcome.",
+  },
+  {
+    concept: "provider contract",
+    ownerPath: "packages/core/src/contracts/agents/provider-manifest.types.ts",
+    symbols: [
+      "TrailStepProviderManifest",
+      "TrailStepProviderRegistration",
+      "TrailStepProviderPackageDefinition",
+    ],
+    status: "aligned",
+    note: "The serializable contract is rank 0. catalog/ProviderAdapter and catalog/ProviderSpec still describe overlapping provider capability shapes; the duplicate-shape check reports them where they intersect, and deleting them belongs to the fix pass.",
+  },
+  {
+    concept: "workflow routing",
+    ownerPath: null,
+    symbols: [],
+    status: "unowned",
+    note: "No owner module exists yet: routing is step.ts do() bodies plus trailstep.workflows. The glossary's post-fix owner is a per-package `workflows` manifest (R-1), so there is no module target to name.",
+  },
+] as const satisfies readonly ConceptEntry[];
 
 /** The cli tree's eight-rank ladder, copied from `cli-tree.ts`. */
 const PINNED_CLI_RANKS = [
@@ -427,6 +532,7 @@ const PINNED_TREES = [
       "packages/core/src/contracts/shapes",
     ],
     contractFamilyRoots: [],
+    concepts: PINNED_CORE_CONCEPTS,
     conventions: PINNED_CONVENTIONS,
     docUri: null,
   },
@@ -803,8 +909,8 @@ const PINNED_BUDGETS = {
 } as const;
 
 /**
- * The rule table's order and every severity: 15 strict, 3 report (G3, G6,
- * V-6b) and 3 review (S-3, M-2, M-7). G7 is deliberately absent (knip owns
+ * The rule table's order and every severity: 15 strict, 4 report (G3, G6,
+ * V-6b, N-3) and 3 review (S-3, M-2, M-7). G7 is deliberately absent (knip owns
  * dead exports), so it cannot appear here — `Record<RuleId, RuleSeverity>`
  * would reject it.
  */
@@ -825,6 +931,7 @@ const PINNED_RULE_SEVERITY = {
   "V-6": "strict",
   "V-6b": "report",
   "N-1": "strict",
+  "N-3": "report",
   "M-2": "review",
   "M-6": "strict",
   "M-7": "review",

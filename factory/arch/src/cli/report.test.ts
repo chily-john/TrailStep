@@ -20,11 +20,12 @@ import { type ArchReport, renderReport, runArchReport, writeScorecard } from "./
 const CLEAN_TREE = {
   "src/json/json.ts": "export const json = 1;\n",
   "src/contracts/contracts.ts": "export const contracts = 1;\n",
-  "src/contracts/owner/owner.ts": "export const owner = 1;\n",
+  "src/contracts/owner/owner.ts":
+    'export interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n\nexport function createOwner(): Owner {\n  return { id: "1", name: "owner", kind: "fixture" };\n}\n',
   "src/contracts/owner/private.ts": "export const privateValue = 1;\n",
   "src/authoring/authoring.ts": "export const authoring = 1;\n",
   "src/authoring/consumer.ts":
-    'import { owner } from "../contracts/owner/owner.js";\nexport const consumer = owner;\n',
+    'import { createOwner } from "../contracts/owner/owner.js";\nexport const consumer = createOwner();\n',
 } as const;
 
 const REACH_IN_TREE = {
@@ -389,9 +390,14 @@ describe("real registry", () => {
     // (`rule-declaration/door-chain/`): 123/82/41 -> 128/86/42 and 338 -> 348
     // (the new capability's internal edges, `run.ts` importing the door, the
     // chain walk, and both test files' imports). Strict stays 0; components
-    // stay 0 (no `.svelte` in the checker).
-    expect(factory.files).toEqual({ total: 128, production: 86, tests: 42, components: 0 });
-    expect(factory.edges.total).toBe(348);
+    // stay 0 (no `.svelte` in the checker). PA5 adds N-3: the concept roster
+    // (`arch/trees/concept-roster.ts`), the rule
+    // (`arch/rules/rule-declaration/rule-concept.ts`) and its colocated test,
+    // so 128/86/42 -> 131/88/43 and 348 -> 357 (the roster's type import, its
+    // re-export through the trees door, core-trees' import, the rule's three
+    // engine/manifest/kernel imports, and the test's two).
+    expect(factory.files).toEqual({ total: 131, production: 88, tests: 43, components: 0 });
+    expect(factory.edges.total).toBe(357);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -708,7 +714,7 @@ describe("real registry", () => {
       },
       {
         id: "factory-arch",
-        files: { total: 128, production: 86, tests: 42, components: 0 },
+        files: { total: 131, production: 88, tests: 43, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -936,9 +942,11 @@ describe("real registry", () => {
     // (1427 -> 1428), pb2 adds one MCP test file and its edge
     // (mcp 19/27 -> 20/28), and PA3 adds the public-surface capability plus its
     // colocated test and V-6b's chain walk (factory-arch 123/82/41 ->
-    // 128/86/42). Aggregate 1043 -> 1049 files and 3051 -> 3063 edges.
-    expect(report.scorecard.files.total).toBe(1049);
-    expect(report.scorecard.edges.total).toBe(3063);
+    // 128/86/42). Aggregate 1043 -> 1049 files and 3051 -> 3063 edges. PA5
+    // adds the N-3 roster, rule and rule test: 1049 -> 1052 files and 3063 ->
+    // 3072 edges; every other tree and every strict count stays put.
+    expect(report.scorecard.files.total).toBe(1052);
+    expect(report.scorecard.edges.total).toBe(3072);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

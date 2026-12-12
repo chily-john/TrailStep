@@ -45,14 +45,17 @@ import type { GitResult, GitRunner } from "./changed.js";
 import { type CliDeps, type CliIo, isEntrypoint, runCli } from "./cli.js";
 import type { ArchReport, ArchReportPaths } from "./report.js";
 
+const OWNER_MODULE =
+  'export interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n\nexport function createOwner(): Owner {\n  return { id: "1", name: "owner", kind: "fixture" };\n}\n';
+
 const BASE_TREE = {
   "src/json/json.ts": "export const json = 1;\n",
   "src/contracts/contracts.ts": "export const contracts = 1;\n",
-  "src/contracts/owner/owner.ts": "export const owner = 1;\n",
+  "src/contracts/owner/owner.ts": OWNER_MODULE,
   "src/contracts/owner/private.ts": "export const privateValue = 1;\n",
   "src/authoring/authoring.ts": "export const authoring = 1;\n",
   "src/authoring/consumer.ts":
-    'import { owner } from "../contracts/owner/owner.js";\nexport const consumer = owner;\n',
+    'import { createOwner } from "../contracts/owner/owner.js";\nexport const consumer = createOwner();\n',
 } as const;
 
 const REACH_IN_TREE = {
@@ -99,7 +102,7 @@ const DEBT_TREE = {
   "src/json/clean-file.ts": "export const cleanFile = 1;\n",
   "src/contracts/contracts.ts":
     'import { json } from "../json/json.js";\nexport const contracts = json;\n',
-  "src/contracts/owner/owner.ts": "export const owner = 1;\n",
+  "src/contracts/owner/owner.ts": OWNER_MODULE,
   "src/contracts/owner/private.ts": "export const privateValue = 1;\n",
   "src/authoring/authoring.ts": "export const authoring = 1;\n",
 } as const;

@@ -33,6 +33,8 @@ export { manifest, treeManifest } from "./manifest.js";
 export {
   type AdapterRole,
   type ArchTree,
+  type ConceptEntry,
+  type ConceptStatus,
   CORE_TREE,
   CORE_TREE_ID,
   COVERAGE_DEFERRAL_SLICES,

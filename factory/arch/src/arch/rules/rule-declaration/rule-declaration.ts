@@ -1,10 +1,11 @@
 /**
  * Public surface of the declaration rules: module/API boundaries (M-6), file
- * and folder declaration names (N-1, V-4, V-6), door ownership (V-6b), and
- * surface/shape declarations (S-5, S-6, S-9). Each reads how a file or folder
- * declares itself, not how the graph is layered.
+ * and folder declaration names (N-1, V-4, V-6), door ownership (V-6b), concept
+ * ownership (N-3), and surface/shape declarations (S-5, S-6, S-9). Each reads
+ * how a file or folder declares itself, not how the graph is layered.
  */
 
+export { n3ConceptOwnership } from "./rule-concept.js";
 export { v6bDoorOwnsExports } from "./rule-door.js";
 export { m6AmbientEnv } from "./rule-module.js";
 export { n1ReservedFilenames, v4RepeatedPrefixes, v6FrontDoorPresence } from "./rule-naming.js";

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { type ArchGraph, buildFixtureGraph, buildGraph } from "../../engine/engine.js";
-import { type ArchManifest, manifest } from "../../manifest.js";
+import { type ArchManifest, type ConceptEntry, manifest } from "../../manifest.js";
 import {
   buildRuleIndex,
   type Diagnostic,
@@ -13,6 +13,20 @@ import {
   REPORT_RULE_IMPLEMENTATIONS,
   STRICT_RULE_IMPLEMENTATIONS,
 } from "../pipeline/pipeline.js";
+
+/**
+ * N-3's fixture roster. It describes the shared fixture owner so every other
+ * rule fixture (and `report.test.ts`'s clean trees) stays aligned; the N-3
+ * pass/fail pair and the targeted rule tests override it where needed.
+ */
+export const N3_FIXTURE_CONCEPTS: readonly ConceptEntry[] = [
+  {
+    concept: "owner identity",
+    ownerPath: "src/contracts/owner/owner.ts",
+    symbols: ["Owner", "createOwner"],
+    status: "aligned",
+  },
+];
 
 /**
  * A fixture-only manifest. The group names stay the real ones (so the typed
@@ -63,6 +77,7 @@ export const FIXTURE_MANIFEST: ArchManifest = {
   unrankedGroups: [],
   typeOnlyFamilies: ["src/contracts/typed-family"],
   contractFamilyRoots: ["src/contracts/pending-family"],
+  concepts: N3_FIXTURE_CONCEPTS,
   exemptions: [],
   demotions: [],
 };
@@ -186,6 +201,50 @@ export const V6B_DOOR_FIXTURES = {
   emptyDoor: {
     files: {
       [OWNER_FRONT_DOOR]: "",
+    },
+  },
+} as const satisfies Readonly<Record<string, FixtureCase>>;
+
+export const N3_CONCEPT_FIXTURES = {
+  aligned: {
+    files: {
+      [OWNER_FRONT_DOOR]:
+        'export interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n\nexport function createOwner(): Owner {\n  return { id: "1", name: "owner", kind: "fixture" };\n}\n',
+    },
+  },
+  duplicateName: {
+    files: {
+      [OWNER_FRONT_DOOR]:
+        'export interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n\nexport function createOwner(): Owner {\n  return { id: "1", name: "owner", kind: "fixture" };\n}\n',
+      "src/contracts/other/other.ts":
+        "export interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n",
+    },
+  },
+  missingSymbol: {
+    files: {
+      [OWNER_FRONT_DOOR]:
+        "export interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n",
+    },
+  },
+  ownerMissing: {
+    files: {
+      "src/contracts/other/other.ts": "export const other = 1;\n",
+    },
+  },
+  overlap: {
+    files: {
+      [OWNER_FRONT_DOOR]:
+        'export interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n\nexport function createOwner(): Owner {\n  return { id: "1", name: "owner", kind: "fixture" };\n}\n',
+      "src/contracts/other/other.ts":
+        "export interface OwnerCopy {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n",
+    },
+  },
+  sameModuleVariants: {
+    files: {
+      [OWNER_FRONT_DOOR]:
+        'export function createOwner(): { readonly id: string } {\n  return { id: "1" };\n}\n',
+      "src/contracts/other/other.ts":
+        "export interface OwnerInput {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n\nexport interface OwnerResolved {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n",
     },
   },
 } as const satisfies Readonly<Record<string, FixtureCase>>;
@@ -377,6 +436,10 @@ export const RULE_FIXTURES: Readonly<Record<PerTreeRuleId, RuleFixture>> = {
   "V-6b": {
     pass: V6B_DOOR_FIXTURES.owned,
     fail: V6B_DOOR_FIXTURES.singleNameBarrel,
+  },
+  "N-3": {
+    pass: N3_CONCEPT_FIXTURES.aligned,
+    fail: N3_CONCEPT_FIXTURES.duplicateName,
   },
   "N-1": {
     pass: {

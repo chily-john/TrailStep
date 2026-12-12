@@ -123,13 +123,18 @@ function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
       const roster = manifest.concepts;
       const unowned = roster.filter((entry) => entry.status === "unowned").length;
       const moving = roster.filter((entry) => entry.status === "needs-move").length;
+      const distinct = roster.flatMap((entry) => entry.distinctFrom ?? []);
       return [
         `Concept roster: ${roster.length} concept(s) in this tree (${unowned} unowned, ${moving} needs-move)`,
         ...roster.map(
           (entry) =>
             `  ${entry.concept}: ${entry.status} — ${entry.ownerPath ?? "no owner module"}${entry.targetPath === undefined ? "" : ` -> ${entry.targetPath}`}`,
         ),
+        ...distinct.map(
+          (pair) => `  declared distinct: ${pair.types.join(" / ")} — ${pair.reason}`,
+        ),
         `Overlap: shared member names / the larger type, report at >= ${manifest.conventions.conceptOverlap.threshold.toFixed(2)} with at least ${manifest.conventions.conceptOverlap.minimumMembers} members per type (same-module variants are not compared)`,
+        "A declared distinction silences one measured pair and is reported stale once either type is gone or the pair stops overlapping",
         "Inline restatement is not checked: it needs a type checker, and a property-name match would be a word match",
       ];
     }

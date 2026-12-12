@@ -15,6 +15,8 @@
  * targets resolve.
  */
 
+import type { RepoShapeViolation } from "./shape-violation.js";
+
 /** The single public entry point every published package may expose. */
 export const SANCTIONED_EXPORT_KEY = ".";
 
@@ -45,13 +47,6 @@ export interface PackageExportsShape {
   exports?: unknown;
 }
 
-/** One assertion failure: which export key is wrong, what it holds, and how to fix it. */
-export interface ExportSurfaceViolation {
-  key: string;
-  actual: unknown;
-  fix: string;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -68,7 +63,7 @@ function reachInExample(shape: PackageExportsShape): string {
 export function packageExportsViolations(
   shape: PackageExportsShape,
   exemptions: readonly ExportSurfaceExemption[] = EXPORT_SURFACE_EXEMPTIONS,
-): ExportSurfaceViolation[] {
+): RepoShapeViolation[] {
   if (shape.private === true) {
     return [];
   }
@@ -103,7 +98,7 @@ export function packageExportsViolations(
     ];
   }
 
-  const violations: ExportSurfaceViolation[] = [];
+  const violations: RepoShapeViolation[] = [];
 
   if (!exportedKeys.includes(SANCTIONED_EXPORT_KEY)) {
     violations.push({
@@ -139,7 +134,7 @@ export function packageExportsViolations(
 /** Renders violations as a failure message naming the manifest, key, and fix. */
 export function describePackageExportsViolations(
   relativeManifestPath: string,
-  violations: readonly ExportSurfaceViolation[],
+  violations: readonly RepoShapeViolation[],
 ): string {
   return violations
     .map(

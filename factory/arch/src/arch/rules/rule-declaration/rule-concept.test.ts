@@ -165,6 +165,62 @@ describe("N-3 concept ownership", () => {
     expect(diagnostics).toEqual([]);
   });
 
+  it("stops reporting an overlap the roster declares distinct, with its reason", () => {
+    const diagnostics = run(N3_CONCEPT_FIXTURES.overlap.files, [
+      {
+        ...ALIGNED,
+        distinctFrom: [
+          {
+            types: ["Owner", "OwnerCopy"],
+            reason: "the mirror is deliberate; merging would cross a layer boundary",
+          },
+        ],
+      },
+    ]);
+
+    // The fixture is the 1.00 overlap the previous test reports; the roster
+    // declaration is what silences it, and it carries the reason.
+    expect(diagnostics).toEqual([]);
+  });
+
+  it("reports a declaration whose pair no longer overlaps as stale", () => {
+    const diagnostics = run(
+      {
+        [OWNER]:
+          'export interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n\nexport function createOwner(): Owner {\n  return { id: "1", name: "owner", kind: "fixture" };\n}\n',
+        "src/contracts/other/other.ts":
+          "export interface OwnerCopy {\n  readonly id: string;\n  readonly name: string;\n  readonly left: string;\n  readonly right: string;\n}\n",
+      },
+      [
+        {
+          ...ALIGNED,
+          distinctFrom: [
+            { types: ["Owner", "OwnerCopy"], reason: "a declaration that outlived its pair" },
+          ],
+        },
+      ],
+    );
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message).toContain("distinct-declaration-stale");
+    expect(diagnostics[0]?.message).toContain("no longer overlaps");
+    expect(diagnostics[0]?.target).toBe("Owner / OwnerCopy");
+  });
+
+  it("reports a declaration naming a type the tree does not export as stale", () => {
+    const diagnostics = run(N3_CONCEPT_FIXTURES.aligned.files, [
+      {
+        ...ALIGNED,
+        distinctFrom: [{ types: ["Owner", "OwnerMoved"], reason: "a renamed countertype" }],
+      },
+    ]);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message).toContain("distinct-declaration-stale");
+    expect(diagnostics[0]?.message).toContain('"OwnerMoved"');
+    expect(diagnostics[0]?.message).toContain("not an exported object type");
+  });
+
   it("uses the fixture roster only when a manifest supplies it", () => {
     expect(N3_FIXTURE_CONCEPTS).toHaveLength(1);
     expect(FIXTURE_MANIFEST.concepts).toEqual(N3_FIXTURE_CONCEPTS);

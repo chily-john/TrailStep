@@ -1,4 +1,4 @@
-import type { RetryPolicyInput } from "../../../contracts/agents/agents.types.js";
+import type { PolicyTierBag, RetryPolicyInput } from "../../../contracts/agents/agents.types.js";
 
 /**
  * Which failures a retry policy may retry. Declared with the policy (not the
@@ -18,11 +18,11 @@ export interface RetryPolicy {
   readonly retryOn: RetryOnMode;
 }
 
-export interface ResolveRetryPolicyOptions {
-  readonly global?: RetryPolicyInput;
-  readonly workflow?: RetryPolicyInput;
-  readonly step?: RetryPolicyInput;
-}
+/**
+ * The retry policy's three configuration tiers: one bag per policy, the step
+ * tier winning. `RetryPolicyInput` is the untrusted payload the bag carries.
+ */
+export type ResolveRetryPolicyOptions = PolicyTierBag<RetryPolicyInput>;
 
 /**
  * Built-in default applied when no tier configures `maxAttempts`: a failed

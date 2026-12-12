@@ -1,14 +1,14 @@
-import type { TimeoutPolicyInput } from "../../../contracts/agents/agents.types.js";
+import type { PolicyTierBag, TimeoutPolicyInput } from "../../../contracts/agents/agents.types.js";
 
 export interface TimeoutPolicy {
   readonly timeoutMs?: number;
 }
 
-export interface ResolveTimeoutPolicyOptions {
-  readonly global?: TimeoutPolicyInput;
-  readonly workflow?: TimeoutPolicyInput;
-  readonly step?: TimeoutPolicyInput;
-}
+/**
+ * The timeout policy's three configuration tiers, step winning. `TimeoutPolicyInput`
+ * is the untrusted payload (milliseconds) the bag carries.
+ */
+export type ResolveTimeoutPolicyOptions = PolicyTierBag<TimeoutPolicyInput>;
 
 const BUILT_IN_TIMEOUT_POLICY: TimeoutPolicy = {};
 

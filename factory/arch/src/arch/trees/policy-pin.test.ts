@@ -294,6 +294,44 @@ const PINNED_CORE_CONCEPTS = [
 ] as const satisfies readonly ConceptEntry[];
 
 /**
+ * The checker's own N-3 roster, copied rather than read back. One concept and
+ * four declared distinctions: PB10 records why the engine's graph mirrors must
+ * not be merged, so the pin makes the reasons and their exact pair names a
+ * review surface instead of a rule detail.
+ */
+const PINNED_FACTORY_ARCH_CONCEPTS = [
+  {
+    concept: "engine graph vocabulary",
+    ownerPath: "factory/arch/src/arch/engine/graph/graph-types.ts",
+    symbols: ["EngineLanguageAdapter", "EngineRank", "EngineRankGroup", "EngineUnrankedGroup"],
+    status: "aligned",
+    note: "Every repository-specific value arrives through EngineManifest; the tree policy's LanguageAdapter/RankLayer/RankGroup/UnrankedGroup satisfy these shapes structurally. The four mirrors are declared distinct below rather than merged.",
+    distinctFrom: [
+      {
+        types: ["EngineLanguageAdapter", "LanguageAdapter"],
+        reason:
+          "engine graph types are structurally parallel to tree policy by design; merging would make the engine depend on trees",
+      },
+      {
+        types: ["EngineRank", "RankLayer"],
+        reason:
+          "engine graph types are structurally parallel to tree policy by design; merging would make the engine depend on trees",
+      },
+      {
+        types: ["EngineRankGroup", "RankGroup"],
+        reason:
+          "engine graph types are structurally parallel to tree policy by design; merging would make the engine depend on trees",
+      },
+      {
+        types: ["EngineUnrankedGroup", "UnrankedGroup"],
+        reason:
+          "engine graph types are structurally parallel to tree policy by design; merging would make the engine depend on trees",
+      },
+    ],
+  },
+] as const satisfies readonly ConceptEntry[];
+
+/**
  * The N-4 folder lexicon, copied from `concept-roster.ts` rather than read
  * back. Every term licenses its names exactly, so the pin is the review surface
  * for a name that suddenly becomes legal.
@@ -635,6 +673,7 @@ const PINNED_TREES = [
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    concepts: PINNED_FACTORY_ARCH_CONCEPTS,
     conventions: PINNED_CONVENTIONS,
     docUri: null,
   },

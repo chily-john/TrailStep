@@ -7,7 +7,7 @@
  * neutral and reuses the same conventions.
  */
 
-import { CONCEPT_ROSTER, FOLDER_LEXICON } from "./concept-roster.js";
+import { CONCEPT_ROSTER, FACTORY_ARCH_CONCEPT_ROSTER, FOLDER_LEXICON } from "./concept-roster.js";
 import type { ArchConventions, ArchTree, RankLayer, UnrankedGroup } from "./tree-types.js";
 
 /** The core tree's conventions; every other tree reuses them. */
@@ -204,5 +204,9 @@ export const FACTORY_ARCH_TREE = {
   ],
   typeOnlyFamilies: [],
   contractFamilyRoots: [],
+  // The checker's N-3 roster declares the engine's graph vocabulary and the
+  // four `Engine*` mirrors it deliberately keeps apart from tree policy; see
+  // `FACTORY_ARCH_CONCEPT_ROSTER` for the layering reason per pair.
+  concepts: FACTORY_ARCH_CONCEPT_ROSTER,
   conventions: CORE_CONVENTIONS,
 } as const satisfies ArchTree;

@@ -440,8 +440,15 @@ describe("real registry", () => {
     // test: 136/91/45 -> 137/91/46 and 377 -> 381 (the test's four imports:
     // the engine door, the manifest type, the shared fixture door and the
     // module under test).
-    expect(factory.files).toEqual({ total: 137, production: 91, tests: 46, components: 0 });
-    expect(factory.edges.total).toBe(381);
+    // PB9 (commit 40c1aa5, a sibling slice that landed mid-PB10) adds the
+    // create-flows routing module and its test to the aggregate only; this
+    // tree's pin is unaffected by it.
+    // PB10 adds the repo-shape violation record (`repo/shape-violation.ts`) and
+    // its two type imports from the tsconfig and export-surface guards, plus the
+    // package rule's import of the engine's `CollectedSpecifier`: 137/91/46 ->
+    // 138/92/46 and 381 -> 384.
+    expect(factory.files).toEqual({ total: 138, production: 92, tests: 46, components: 0 });
+    expect(factory.edges.total).toBe(384);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -713,10 +720,14 @@ describe("real registry", () => {
     // 424 for its prompt, step and prompt test), and V-6 1 -> 0 leaves
     // create-flows strict 1 -> 0. The V-6 residue is now empty by deletion, not
     // by a padding door: no front door was added for either removed factory.
+    // PB9 (commit 40c1aa5) declares and proves create-flows' workflow routing
+    // after this pin was last anchored: files 167 -> 169 (the `workflows`
+    // manifest and its routing test) and edges 424 -> 429 (the test's imports),
+    // so the tree is re-anchored here rather than in a second commit.
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
       { id: "cli", files: 290, edges: 749, strict: 0 },
-      { id: "create-flows", files: 167, edges: 424, strict: 0 },
+      { id: "create-flows", files: 169, edges: 429, strict: 0 },
       // PF9 S2 makes the dashboard's `.svelte` SFC a component node: files
       // 19 -> 20 (one component) and edges 20 -> 23 (main.ts -> App.svelte,
       // App.svelte -> events/events, App.svelte -> server/server). Production
@@ -760,7 +771,7 @@ describe("real registry", () => {
       },
       {
         id: "factory-arch",
-        files: { total: 137, production: 91, tests: 46, components: 0 },
+        files: { total: 138, production: 92, tests: 46, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -781,7 +792,7 @@ describe("real registry", () => {
       },
       {
         id: "create-flows",
-        files: { total: 167, production: 126, tests: 41, components: 0 },
+        files: { total: 169, production: 127, tests: 42, components: 0 },
         recordedImports: { total: 10, asset: 10, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1003,8 +1014,18 @@ describe("real registry", () => {
     // the pipeline's read seam) and its colocated test: 1056 -> 1058 files and
     // 3084 -> 3094 edges. PB7 and PB8 add three colocated tests and two core
     // type edges: 1058 -> 1061 files and 3094 -> 3105 edges.
-    expect(report.scorecard.files.total).toBe(1061);
-    expect(report.scorecard.edges.total).toBe(3105);
+    // PB9 (commit 40c1aa5, a sibling slice that landed mid-PB10) adds
+    // create-flows' `workflows.ts`, its routing test and five edges without
+    // re-anchoring this pin: 1061 -> 1063 files and 3105 -> 3110 edges.
+    // PB10 then adds the repo-shape violation record (`repo/shape-violation.ts`), its
+    // two type imports from the tsconfig and export-surface guards, and the
+    // package rule's alias of the engine's `CollectedSpecifier`: 1063 -> 1064
+    // files and 3110 -> 3113 edges, with no test file added. The N-3 roster
+    // entry needs no edge of its own (it is data through the existing trees
+    // door), and the three tier-bag aliases import `PolicyTierBag` through the
+    // `contracts/agents` door each policy module already imports from.
+    expect(report.scorecard.files.total).toBe(1064);
+    expect(report.scorecard.edges.total).toBe(3113);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

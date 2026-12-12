@@ -51,6 +51,7 @@ export type {
   ConceptEntry,
   ConceptStatus,
   CurrentGroupName,
+  DistinctTypePair,
   FolderLexicon,
   FolderLexiconTerm,
   FolderNameDeclaration,
@@ -422,7 +423,7 @@ export const manifest = deepFreeze({
       anchor: "§3.3 N-3 — one contract per concept (placement-doctrine-amendment.md)",
       fix: "Move the concept's declaration and constructor into its one roster owner and import it; delete the second contract or point it at the owner.",
       notes:
-        "Report-only until the roster's needs-move placements land. Checks roster coverage (owner module and listed symbols), duplicate type names, and >=70% member overlap across modules (score = shared members / the larger type, printed in the diagnostic). Inline-literal restatement of a concept constructor is NOT detected: a sound check needs a type checker, and a property-name match would be a word match, so the rule skips it rather than approximating.",
+        "Report-only until the roster's needs-move placements land. Checks roster coverage (owner module and listed symbols), duplicate type names, and >=70% member overlap across modules (score = shared members / the larger type, printed in the diagnostic). A roster entry may declare a pair `distinctFrom` with its reason (the engine's graph vocabulary mirrors tree policy on purpose); that silences the one measured pair, and the declaration is reported stale once either type is gone or the overlap disappears, so it cannot outlive the distinction. Inline-literal restatement of a concept constructor is NOT detected: a sound check needs a type checker, and a property-name match would be a word match, so the rule skips it rather than approximating.",
     },
     "N-4": {
       severity: "report",

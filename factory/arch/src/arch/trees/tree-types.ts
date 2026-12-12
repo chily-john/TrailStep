@@ -39,6 +39,22 @@ export type TreeGate = "report" | "block";
 export type ConceptStatus = "aligned" | "needs-move" | "unowned";
 
 /**
+ * One pair of type names a tree declares deliberately distinct (N-3).
+ *
+ * The duplicate-shape check compares member names only, so a pair that is
+ * structurally parallel on purpose scores as a duplicate. Declaring the pair
+ * with its reason is how the roster answers that: the pair stops being
+ * reported, and the reason is what a reviewer reads instead of a score.
+ * `types` is unordered — the rule keys the pair by its sorted names.
+ */
+export interface DistinctTypePair {
+  /** Exactly two exported type names declared in this tree. */
+  readonly types: readonly [string, string];
+  /** Why merging them would be wrong; one line, no restated score. */
+  readonly reason: string;
+}
+
+/**
  * One cross-cutting concept's declared home (placement-doctrine amendment §2).
  * The roster is manifest data: N-3 checks it, `arch:explain` renders it, and the
  * generated skill's placement map is derived from it. `ownerPath` is null only
@@ -55,6 +71,13 @@ export interface ConceptEntry {
   readonly targetPath?: string;
   /** Why the status is what it is, when the table alone would mislead. */
   readonly note?: string;
+  /**
+   * Type pairs the concept's owner keeps separate on purpose (N-3). The rule
+   * stops reporting a declared pair, and reports the declaration as stale
+   * when the pair stops existing or stops overlapping — so a declaration
+   * licenses a measured distinction, never a name that has moved on.
+   */
+  readonly distinctFrom?: readonly DistinctTypePair[];
 }
 
 /**

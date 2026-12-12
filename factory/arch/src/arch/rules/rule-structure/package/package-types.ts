@@ -7,17 +7,19 @@
  * the same evaluator runs over the real registry once per CLI invocation.
  */
 
+import type { CollectedSpecifier } from "../../../engine/engine.js";
 import type { Diagnostic } from "../../kernel/kernel.js";
 
-/** One module specifier occurrence in a source file. */
-export interface PackageSourceSpecifier {
-  readonly specifier: string;
-  /** Runtime load or type-only reference (the graph's edge kind); both are dependencies. */
-  readonly kind: "value" | "type";
-  /** 1-based, matching editor and SARIF positions. */
-  readonly line: number;
-  readonly column: number;
-}
+/**
+ * One module specifier occurrence in a source file — the engine's collected
+ * specifier under the name the package rule reads it by.
+ *
+ * G9 and the graph must agree on what a specifier is (the specifier text, its
+ * edge kind, and a 1-based position), so the engine owns the shape and this
+ * rule aliases it. `package-model.ts` fills it from `collectSpecifiers`, which
+ * is why a second declaration would only be a restatement.
+ */
+export type PackageSourceSpecifier = CollectedSpecifier;
 
 /** One analyzed source file of a package. */
 export interface PackageSourceFile {

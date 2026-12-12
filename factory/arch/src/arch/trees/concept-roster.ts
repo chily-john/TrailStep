@@ -1,7 +1,9 @@
 /**
  * The two naming rosters of the placement doctrine: the N-3 concept glossary
  * (one owning module per cross-cutting concept) and the N-4 folder lexicon
- * (which folder names a tree may use).
+ * (which folder names a tree may use). The checker's own tree declares a third,
+ * single-entry N-3 roster: not a placement, but the engine's declared type
+ * distinctness.
  *
  * Both are manifest data, not rule details: N-3 checks that every concept entry
  * resolves to a module that exports its listed symbols, N-4 checks every folder
@@ -105,6 +107,60 @@ export const CONCEPT_ROSTER = [
     symbols: [],
     status: "unowned",
     note: "No owner module exists yet: routing is step.ts do() bodies plus trailstep.workflows. The glossary's post-fix owner is a per-package `workflows` manifest (R-1), so there is no module target to name.",
+  },
+] as const satisfies readonly ConceptEntry[];
+
+/**
+ * The checker's own N-3 roster: one concept, four declared distinctions.
+ *
+ * The engine's graph shapes (`Engine*`) mirror the tree policy's shapes by
+ * design, because the engine is deliberately neutral: nothing under
+ * `engine/` may embed a project path, a package name, or a folder name, and
+ * `portability.test.ts` enforces that. Articulating the policy types
+ * structurally is exactly how the manifest reaches the engine without an
+ * import, so the mirror is the contract, not a copy that drifted.
+ *
+ * RV2's triage scored the four pairs 1.00 and called them merges; merging
+ * would point `engine/` at `trees/`, which is the one edge the neutrality
+ * rule forbids. They are declared distinct here instead of hidden, and N-3
+ * reports a declaration as stale the moment the pair stops existing or stops
+ * overlapping — so the reason, not an allowlist, is what keeps them quiet.
+ *
+ * The tree's other reported pairs stay reported: `AdapterSpec` is a
+ * hand-rolled subset inside `engine/graph` (a different fix), and the ranked
+ * vs unranked cross-pairs (`EngineUnrankedGroup`/`RankGroup`,
+ * `EngineRankGroup`/`UnrankedGroup`) are distinct concepts whose distinguishing
+ * member is `allowedImportRanks` — not mirror duplicates.
+ */
+export const FACTORY_ARCH_CONCEPT_ROSTER = [
+  {
+    concept: "engine graph vocabulary",
+    ownerPath: "factory/arch/src/arch/engine/graph/graph-types.ts",
+    symbols: ["EngineLanguageAdapter", "EngineRank", "EngineRankGroup", "EngineUnrankedGroup"],
+    status: "aligned",
+    note: "Every repository-specific value arrives through EngineManifest; the tree policy's LanguageAdapter/RankLayer/RankGroup/UnrankedGroup satisfy these shapes structurally. The four mirrors are declared distinct below rather than merged.",
+    distinctFrom: [
+      {
+        types: ["EngineLanguageAdapter", "LanguageAdapter"],
+        reason:
+          "engine graph types are structurally parallel to tree policy by design; merging would make the engine depend on trees",
+      },
+      {
+        types: ["EngineRank", "RankLayer"],
+        reason:
+          "engine graph types are structurally parallel to tree policy by design; merging would make the engine depend on trees",
+      },
+      {
+        types: ["EngineRankGroup", "RankGroup"],
+        reason:
+          "engine graph types are structurally parallel to tree policy by design; merging would make the engine depend on trees",
+      },
+      {
+        types: ["EngineUnrankedGroup", "UnrankedGroup"],
+        reason:
+          "engine graph types are structurally parallel to tree policy by design; merging would make the engine depend on trees",
+      },
+    ],
   },
 ] as const satisfies readonly ConceptEntry[];
 

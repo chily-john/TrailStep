@@ -8,7 +8,10 @@
  * (`contracts/agents/trailstep-config.types.ts`); the resolved policy and its
  * validation stay here with the provider band.
  */
-import type { SpawnRetryPolicyInput } from "../../../contracts/agents/agents.types.js";
+import type {
+  PolicyTierBag,
+  SpawnRetryPolicyInput,
+} from "../../../contracts/agents/agents.types.js";
 
 export interface SpawnRetryPolicy {
   readonly maxAttempts: number;
@@ -17,11 +20,11 @@ export interface SpawnRetryPolicy {
   readonly maxDelayMs: number;
 }
 
-export interface ResolveSpawnRetryPolicyOptions {
-  readonly global?: SpawnRetryPolicyInput;
-  readonly workflow?: SpawnRetryPolicyInput;
-  readonly step?: SpawnRetryPolicyInput;
-}
+/**
+ * The spawn retry policy's three configuration tiers, step winning.
+ * `SpawnRetryPolicyInput` is the untrusted payload the bag carries.
+ */
+export type ResolveSpawnRetryPolicyOptions = PolicyTierBag<SpawnRetryPolicyInput>;
 
 export const BUILT_IN_SPAWN_RETRY_POLICY: SpawnRetryPolicy = {
   maxAttempts: 4,

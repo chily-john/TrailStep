@@ -50,6 +50,7 @@ export type {
   TrailStepProviderWorkingManifest,
 } from "./provider-manifest.types.js";
 export type {
+  PolicyTierBag,
   ResolveAgentTargetsOptions,
   RetryPolicyInput,
   SpawnRetryPolicyInput,

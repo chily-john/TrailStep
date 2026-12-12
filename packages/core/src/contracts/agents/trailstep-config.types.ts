@@ -96,6 +96,21 @@ export interface SpawnRetryPolicyInput {
   readonly maxDelayMs?: unknown;
 }
 
+/**
+ * One policy's configuration tiers, in precedence order (step wins).
+ *
+ * The bag is the same shape for every tiered policy — only the untrusted
+ * payload type differs (`RetryPolicyInput`, `TimeoutPolicyInput`,
+ * `SpawnRetryPolicyInput`) — so it is declared once and parameterized, and
+ * each policy module keeps its own `Resolve*Options` name as an alias. The
+ * resolved policy and its validation stay with the policy owner, above rank 0.
+ */
+export interface PolicyTierBag<TPolicy> {
+  readonly global?: TPolicy;
+  readonly workflow?: TPolicy;
+  readonly step?: TPolicy;
+}
+
 export interface TrailStepSettings {
   readonly retry?: RetryPolicyInput;
   /** Backoff retry policy for transient working-agent spawn failures. */

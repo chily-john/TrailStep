@@ -12,6 +12,8 @@
  * compiler option without touching this guard.
  */
 
+import type { RepoShapeViolation } from "./shape-violation.js";
+
 export const CANONICAL_EXTENDS = "../../tsconfig.base.json";
 export const CANONICAL_INCLUDE_ENTRY = "src/**/*.ts";
 export const CANONICAL_ROOT_DIR = "src";
@@ -43,13 +45,6 @@ export interface PackageTsconfigShape {
   references?: unknown;
 }
 
-/** One assertion failure: which key is wrong, what it holds, and how to fix it. */
-export interface TsconfigViolation {
-  key: string;
-  actual: unknown;
-  fix: string;
-}
-
 const REACH_IN_FIX =
   'reach-in protection comes from package.json#exports plus rootDir: "src", so import the published package instead of widening this config';
 
@@ -60,8 +55,8 @@ const SHARED_REACH_IN_FIX =
  * Returns one violation per broken assertion, in a stable order.
  * Pure: no filesystem access, so fixture cases stay fast and repo-independent.
  */
-export function packageTsconfigViolations(config: PackageTsconfigShape): TsconfigViolation[] {
-  const violations: TsconfigViolation[] = [];
+export function packageTsconfigViolations(config: PackageTsconfigShape): RepoShapeViolation[] {
+  const violations: RepoShapeViolation[] = [];
   const compilerOptions = config.compilerOptions ?? {};
   const include = Array.isArray(config.include) ? config.include : [];
 
@@ -124,8 +119,8 @@ export function packageTsconfigViolations(config: PackageTsconfigShape): Tsconfi
  * its `rootDir`, so only these two files must stay free of these keys.
  * Pure: no filesystem access, so fixture cases stay fast and repo-independent.
  */
-export function sharedTsconfigViolations(config: PackageTsconfigShape): TsconfigViolation[] {
-  const violations: TsconfigViolation[] = [];
+export function sharedTsconfigViolations(config: PackageTsconfigShape): RepoShapeViolation[] {
+  const violations: RepoShapeViolation[] = [];
   const compilerOptions = config.compilerOptions ?? {};
 
   for (const key of SHARED_FORBIDDEN_COMPILER_OPTIONS) {
@@ -152,7 +147,7 @@ export function sharedTsconfigViolations(config: PackageTsconfigShape): Tsconfig
 /** Renders violations as a failure message that names the file, the key, and the fix. */
 export function describePackageTsconfigViolations(
   relativeConfigPath: string,
-  violations: TsconfigViolation[],
+  violations: RepoShapeViolation[],
 ): string {
   return violations
     .map(

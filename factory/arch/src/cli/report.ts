@@ -178,11 +178,25 @@ function placementLines(report: ArchReport): string[] {
     needsMove: sum((tree) => tree.placement.concepts.needsMove),
     unowned: sum((tree) => tree.placement.concepts.unowned),
   };
+  // N-3's declared distinctions are policy, not findings: they are printed
+  // with the roster so a silenced pair is always visible next to its reason.
+  // `manifest.trees` is a union of literal tree bodies, so it is read through
+  // `ArchTree` — the shape whose `concepts` field is declared.
+  const trees: readonly ArchTree[] = manifest.trees;
+  const distinctions = trees.flatMap((tree) =>
+    (tree.concepts ?? []).flatMap((entry) =>
+      (entry.distinctFrom ?? []).map(
+        (pair) => `${tree.id}: ${pair.types.join(" / ")} — ${pair.reason}`,
+      ),
+    ),
+  );
   return [
     `Doors: ${doors} analyzed by V-6b; ${exports} exports; ${ratio} doors per 100 exports`,
     `Exports counted as: ${manifest.placementCounters.exportsDenominator}`,
     `Single-file folders: ${sum((tree) => tree.placement.singleFileFolders)}`,
     `Concept roster: ${concepts.total} concept(s) — ${concepts.aligned} aligned, ${concepts.needsMove} needs-move, ${concepts.unowned} unowned`,
+    `Declared distinct type pairs: ${distinctions.length}`,
+    ...distinctions.map((line) => `  ${line}`),
     ...manifest.placementCounters.omitted.map(
       (omission) => `Not counted: ${omission.counter} — ${omission.reason}`,
     ),

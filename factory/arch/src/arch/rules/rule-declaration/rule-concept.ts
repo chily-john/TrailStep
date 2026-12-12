@@ -13,7 +13,7 @@ import {
 /**
  * N-3: one contract per concept (placement-doctrine amendment §1.1, §3.3).
  *
- * Three checks, all report-only until the roster's placements land:
+ * Four checks, all report-only until the roster's placements land:
  *
  * 1. Roster coverage: every declared concept resolves to an owning module in
  *    this tree that exports every symbol the roster lists. `unowned` is an
@@ -25,6 +25,10 @@ import {
  *    names overlap by at least the declared threshold. The score is printed so
  *    the pair can be judged; same-module variants (input vs resolved) are
  *    deliberately not compared.
+ * 4. Declared distinctions: a roster entry may declare a pair distinct with
+ *    its reason (the engine's graph vocabulary mirrors tree policy on purpose).
+ *    The declaration silences that one measured pair and is itself checked: it
+ *    is reported stale once either type is gone or the pair stops overlapping.
  *
  * Inline restatement (a second module building a concept constructor's shape
  * with an object literal) is not checked: a sound implementation needs a type
@@ -47,6 +51,7 @@ export function n3ConceptOwnership(
 
   const shapes = collectTypeShapes(index, context);
   diagnostics.push(...duplicateNameDiagnostics(manifest, shapes));
+  diagnostics.push(...distinctDeclarationDiagnostics(manifest, index, shapes));
   diagnostics.push(...duplicateShapeDiagnostics(manifest, shapes));
 
   return diagnostics;
@@ -319,6 +324,7 @@ function duplicateShapeDiagnostics(
   shapes: readonly TypeShape[],
 ): Diagnostic[] {
   const overlap = manifest.conventions.conceptOverlap;
+  const declared = declaredDistinctions(manifest);
 
   const diagnostics: Diagnostic[] = [];
   for (let left = 0; left < shapes.length; left += 1) {
@@ -339,6 +345,12 @@ function duplicateShapeDiagnostics(
       if (first.name === second.name) {
         continue;
       }
+      // A pair the roster declares distinct is still measured; the declaration
+      // is only trusted while the measurement holds, which is what
+      // `distinctDeclarationDiagnostics` checks.
+      if (declared.has(pairKey(first.name, second.name))) {
+        continue;
+      }
       const shared = first.members.filter((member) => second.members.includes(member)).length;
       const score = shared / Math.max(first.members.length, second.members.length);
       if (score < overlap.threshold) {
@@ -354,6 +366,78 @@ function duplicateShapeDiagnostics(
       );
     }
   }
+  return diagnostics;
+}
+
+/**
+ * The key that identifies one unordered type pair: its two names, sorted.
+ */
+function pairKey(first: string, second: string): string {
+  return first < second ? `${first}\u0000${second}` : `${second}\u0000${first}`;
+}
+
+/** Every pair this tree's roster declares distinct, keyed by name pair. */
+function declaredDistinctions(manifest: ArchManifest): ReadonlyMap<string, string> {
+  const declared = new Map<string, string>();
+  for (const concept of manifest.concepts) {
+    for (const pair of concept.distinctFrom ?? []) {
+      const [left, right] = pair.types;
+      declared.set(pairKey(left, right), pair.reason);
+    }
+  }
+  return declared;
+}
+
+/**
+ * The roster's declared distinctions are checked, not trusted: a declaration
+ * licenses one measured pair only while both types are still exported object
+ * types in this tree and still overlap at the threshold. A rename or a real
+ * differentiation makes the declaration stale, and a stale declaration is
+ * reported, so it can never outlive the distinction it explains.
+ */
+function distinctDeclarationDiagnostics(
+  manifest: ArchManifest,
+  index: RuleIndex,
+  shapes: readonly TypeShape[],
+): Diagnostic[] {
+  const { threshold } = manifest.conventions.conceptOverlap;
+  const diagnostics: Diagnostic[] = [];
+
+  for (const concept of manifest.concepts) {
+    for (const pair of concept.distinctFrom ?? []) {
+      const [leftName, rightName] = pair.types;
+      const left = shapes.find((shape) => shape.name === leftName);
+      const right = shapes.find((shape) => shape.name === rightName);
+
+      if (left === undefined || right === undefined) {
+        const missing = [
+          left === undefined ? leftName : null,
+          right === undefined ? rightName : null,
+        ].filter((name): name is string => name !== null);
+        diagnostics.push(
+          createDiagnostic(manifest, "N-3", {
+            file: index.packageRoot,
+            target: `${leftName} / ${rightName}`,
+            message: `distinct-declaration-stale: "${leftName} / ${rightName}" is declared distinct, but ${missing.map((name) => `"${name}"`).join(" and ")} ${missing.length === 1 ? "is" : "are"} not an exported object type in this tree. Rename the declaration or delete it.`,
+          }),
+        );
+        continue;
+      }
+
+      const shared = left.members.filter((member) => right.members.includes(member)).length;
+      const score = shared / Math.max(left.members.length, right.members.length);
+      if (score < threshold) {
+        diagnostics.push(
+          createDiagnostic(manifest, "N-3", {
+            file: index.packageRoot,
+            target: `${leftName} / ${rightName}`,
+            message: `distinct-declaration-stale: "${leftName} / ${rightName}" is declared distinct but no longer overlaps (score ${score.toFixed(2)} < ${threshold.toFixed(2)}). The types now differ on their own, so delete the declaration.`,
+          }),
+        );
+      }
+    }
+  }
+
   return diagnostics;
 }
 

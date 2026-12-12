@@ -18,6 +18,12 @@
 
 The delegate workflows end with completed/blocked/cancelled status, summary/result text, changed files/artifacts, turn/question counts, optional worktree lifecycle details, and a terminal message readable with `trailstep output <runName> --message`. `delegateParallel` returns the raw parallel branch outputs; final aggregation/merge is intentionally left to the parent.
 
+## Declared routing
+
+`workflows` is the package's declared routing manifest: per registered workflow, the step ids a run visits in order for the `completed` and `question` scenarios. It is data, not a runner — import it to answer "is this step reachable?" without tracing `do()` bodies.
+
+`workflow-routing.test.ts` keeps the declaration honest: every `step({ id })` literal under `src/` must appear in the manifest and every declared id must exist in `src/`, the manifest keys must equal `package.json#trailstep.workflows`, and stubbed in-process dry runs of `delegate` and `delegateParallel` must visit exactly the declared ids in the declared order.
+
 ## Recommended setup
 
 Install the TrailStep CLI if you do not already have it, then use the interactive setup from your project root:

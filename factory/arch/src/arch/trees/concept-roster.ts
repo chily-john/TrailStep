@@ -103,10 +103,10 @@ export const CONCEPT_ROSTER = [
   },
   {
     concept: "workflow routing",
-    ownerPath: null,
-    symbols: [],
-    status: "unowned",
-    note: "No owner module exists yet: routing is step.ts do() bodies plus trailstep.workflows. The glossary's post-fix owner is a per-package `workflows` manifest (R-1), so there is no module target to name.",
+    ownerPath: "packages/sub-agents/src/workflows.ts",
+    symbols: ["workflows"],
+    status: "aligned",
+    note: "Routing is declared per package: the pilot owner is this manifest, and `packages/create-flows/src/workflows.ts` mirrors it. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows.",
   },
 ] as const satisfies readonly ConceptEntry[];
 
@@ -221,7 +221,7 @@ export const FOLDER_LEXICON = {
     {
       concept: "workflow routing",
       names: ["workflow", "scheduler"],
-      note: "workflow is added deliberately: authoring/workflow ships the name and §2's seventh concept is workflow routing, which the capability list alone could not name. scheduler/ is routing's nearest owner; R-1 makes the route declared data.",
+      note: "workflow is added deliberately: authoring/workflow ships the name and §2's seventh concept is workflow routing, which the capability list alone could not name. scheduler/ executes a route in core; R-1 makes the route itself declared data, owned by the per-package workflows manifests.",
     },
     {
       concept: null,

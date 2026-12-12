@@ -15,10 +15,12 @@ import {
  *
  * Four checks, all report-only until the roster's placements land:
  *
- * 1. Roster coverage: every declared concept resolves to an owning module in
- *    this tree that exports every symbol the roster lists. `unowned` is an
- *    allowed state, reported once so the report carries the rename backlog;
- *    `needs-move` reports current → target for the same reason.
+ * 1. Roster coverage: every declared concept resolves to an owning module that
+ *    exports every symbol the roster lists. `ownerPath` is repo-relative, so a
+ *    per-package manifest can own a concept in this tree's glossary; the owner
+ *    must be a readable production module (not a test), wherever it lives.
+ *    `unowned` is an allowed state, reported once so the report carries the
+ *    rename backlog; `needs-move` reports current → target for the same reason.
  * 2. Duplicate type name: two exported object types with the same name in two
  *    modules of one tree. The pair is unambiguous, so there is no score.
  * 3. Duplicate shape: two exported object types in two modules whose member
@@ -95,15 +97,15 @@ function rosterDiagnostics(
   }
 
   const owner = concept.ownerPath;
-  const analyzed = index.productionFiles.some((file) => file.path === owner);
   const source = context.readSource(owner);
-  if (!analyzed || source === undefined) {
+  const production = source !== undefined && !owner.endsWith(manifest.conventions.testSuffix);
+  if (!production) {
     return [
       createDiagnostic(manifest, "N-3", {
         file: owner,
         line: 1,
         target: concept.concept,
-        message: `concept-owner-missing: "${concept.concept}" names owner "${owner}", which is not an analyzed production module in this tree.`,
+        message: `concept-owner-missing: "${concept.concept}" names owner "${owner}", which is not a readable production module in the repository.`,
       }),
     ];
   }

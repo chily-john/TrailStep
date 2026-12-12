@@ -48,7 +48,7 @@ describe("N-3 concept ownership", () => {
     expect(diagnostics).toEqual([]);
   });
 
-  it("reports a concept whose owner module is missing from the tree", () => {
+  it("reports a concept whose owner module does not exist", () => {
     const diagnostics = run(N3_CONCEPT_FIXTURES.ownerMissing.files);
 
     expect(diagnostics).toHaveLength(1);
@@ -66,6 +66,45 @@ describe("N-3 concept ownership", () => {
     expect(diagnostics[0]?.message).toContain("owner identity");
   });
 
+  it("accepts an owner in another package when the module is a readable production module", () => {
+    const diagnostics = run(
+      {
+        "packages/sub-agents/src/workflows.ts":
+          'export const workflows = { delegate: ["prepare-delegate-turn"] } as const;\n',
+      },
+      [
+        {
+          concept: "workflow routing",
+          ownerPath: "packages/sub-agents/src/workflows.ts",
+          symbols: ["workflows"],
+          status: "aligned",
+        },
+      ],
+    );
+
+    expect(diagnostics).toEqual([]);
+  });
+
+  it("rejects a test module as an owner outside this tree", () => {
+    const diagnostics = run(
+      {
+        "packages/sub-agents/src/workflows.test.ts":
+          'export const workflows = { delegate: ["prepare-delegate-turn"] } as const;\n',
+      },
+      [
+        {
+          concept: "workflow routing",
+          ownerPath: "packages/sub-agents/src/workflows.test.ts",
+          symbols: ["workflows"],
+          status: "aligned",
+        },
+      ],
+    );
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message).toContain("concept-owner-missing");
+  });
+
   it("reports a listed symbol the owner does not export", () => {
     const diagnostics = run(N3_CONCEPT_FIXTURES.missingSymbol.files);
 
@@ -79,7 +118,7 @@ describe("N-3 concept ownership", () => {
   it("reports an unowned concept once, without pretending a module exists", () => {
     const diagnostics = run(N3_CONCEPT_FIXTURES.aligned.files, [
       {
-        concept: "workflow routing",
+        concept: "unowned fixture concept",
         ownerPath: null,
         symbols: [],
         status: "unowned",
@@ -89,7 +128,7 @@ describe("N-3 concept ownership", () => {
 
     expect(diagnostics).toHaveLength(1);
     expect(diagnostics[0]?.message).toContain("concept-unowned");
-    expect(diagnostics[0]?.message).toContain("workflow routing");
+    expect(diagnostics[0]?.message).toContain("unowned fixture concept");
     expect(diagnostics[0]?.message).toContain("No owner module exists yet.");
   });
 

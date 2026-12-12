@@ -74,6 +74,13 @@ describe("arch:explain", () => {
     expect(text).toContain("none — this rule has no checker implementation");
   });
 
+  it("renders the N-3 roster with no unowned concept", () => {
+    const text = renderExplain(manifest, "N-3", null);
+
+    expect(text).toContain("Concept roster: 7 concept(s) in this tree (0 unowned, 0 needs-move)");
+    expect(text).toContain("workflow routing: aligned — packages/sub-agents/src/workflows.ts");
+  });
+
   it("knows exactly the manifest rule IDs and rejects unknown IDs", () => {
     expect(isKnownRule(manifest, "G8")).toBe(true);
     expect(isKnownRule(manifest, "BADID")).toBe(false);

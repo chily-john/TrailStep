@@ -98,11 +98,14 @@ const GOLDEN = {
 // four redundant `export ... from` lines left `internal/authoring/authoring.ts`
 // (three type, one value), so the edges those specifiers carried are gone. No
 // file, declaration or runtime import moved; PD1 only records the measurement.
+// PB8 (commit 36b8e78) re-anchors 1139 -> 1141 / 648 -> 648 / 491 -> 493: the
+// one wait record and one spawn outcome add two type edges inside
+// `internal/execution/run-workflow` and `internal/command-contract`.
 const MEASURED = {
   files: 271,
-  edges: 1139,
+  edges: 1141,
   valueEdges: 648,
-  typeEdges: 491,
+  typeEdges: 493,
 } as const;
 
 function expectWithin(

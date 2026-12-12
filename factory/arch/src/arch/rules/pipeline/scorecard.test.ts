@@ -118,7 +118,9 @@ describe("golden scorecard over packages/core/src", () => {
     // PD2 batch 2 (commit bcb5782) removed four redundant `export ... from`
     // lines from `internal/authoring/authoring.ts` (three type, one value):
     // 1143 -> 1139 production edges. No declaration or runtime import moved.
-    expect(first.edges.production).toEqual({ total: 1139, value: 648, type: 491 });
+    // PB8 (commit 36b8e78) adds the shared wait record and spawn outcome:
+    // 1139 -> 1141 / 491 -> 493 type edges.
+    expect(first.edges.production).toEqual({ total: 1141, value: 648, type: 493 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -136,7 +138,7 @@ describe("golden scorecard over packages/core/src", () => {
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("packages/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(89);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(90);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);

@@ -377,10 +377,12 @@ describe("real registry", () => {
     // PD2 batch 2 (commit bcb5782) re-anchors 1430 -> 1426: four redundant
     // `export ... from` lines left `internal/authoring/authoring.ts` (three
     // type, one value). No file, declaration or runtime import moved.
+    // PB8 (commit 36b8e78) adds a colocated test and two type edges: 1426 -> 1432
+    // and 380/109 -> 381/110 files.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
-    expect(core.files).toEqual({ total: 380, production: 271, tests: 109, components: 0 });
-    expect(core.edges.total).toBe(1426);
+    expect(core.files).toEqual({ total: 381, production: 271, tests: 110, components: 0 });
+    expect(core.edges.total).toBe(1432);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -713,7 +715,7 @@ describe("real registry", () => {
     // by a padding door: no front door was added for either removed factory.
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 290, edges: 748, strict: 0 },
+      { id: "cli", files: 290, edges: 749, strict: 0 },
       { id: "create-flows", files: 167, edges: 424, strict: 0 },
       // PF9 S2 makes the dashboard's `.svelte` SFC a component node: files
       // 19 -> 20 (one component) and edges 20 -> 23 (main.ts -> App.svelte,
@@ -727,7 +729,9 @@ describe("real registry", () => {
       { id: "provider-codex", files: 2, edges: 1, strict: 0 },
       { id: "provider-gemini", files: 2, edges: 1, strict: 0 },
       { id: "provider-pi", files: 10, edges: 19, strict: 0 },
-      { id: "sub-agents", files: 14, edges: 24, strict: 0 },
+      // PB7 declares routing: files 14 -> 16 (the manifest and its colocated
+      // test) and edges 24 -> 28 (the test's four imports).
+      { id: "sub-agents", files: 16, edges: 28, strict: 0 },
       { id: "trailtest", files: 7, edges: 8, strict: 0 },
     ]);
 
@@ -749,7 +753,7 @@ describe("real registry", () => {
     expect(analyzedSet).toEqual([
       {
         id: "core",
-        files: { total: 380, production: 271, tests: 109, components: 0 },
+        files: { total: 381, production: 271, tests: 110, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -826,7 +830,7 @@ describe("real registry", () => {
       },
       {
         id: "sub-agents",
-        files: { total: 14, production: 9, tests: 5, components: 0 },
+        files: { total: 16, production: 10, tests: 6, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -997,9 +1001,10 @@ describe("real registry", () => {
     // PD1 adds the placement-counters module and its six imports (typescript,
     // the engine door, the manifest, the kernel door, the declaration door, and
     // the pipeline's read seam) and its colocated test: 1056 -> 1058 files and
-    // 3084 -> 3094 edges.
-    expect(report.scorecard.files.total).toBe(1058);
-    expect(report.scorecard.edges.total).toBe(3094);
+    // 3084 -> 3094 edges. PB7 and PB8 add three colocated tests and two core
+    // type edges: 1058 -> 1061 files and 3094 -> 3105 edges.
+    expect(report.scorecard.files.total).toBe(1061);
+    expect(report.scorecard.edges.total).toBe(3105);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

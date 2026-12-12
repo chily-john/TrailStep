@@ -184,12 +184,27 @@ export interface RunEvidenceValidResult {
   readonly evidence: RunEvidence;
 }
 
-export interface RunEvidenceUnsupportedVersionResult {
+/**
+ * The one declaration of the "unsupported schema version" parse outcome (N-3).
+ *
+ * Every versioned contract in this family answers a non-current `schemaVersion`
+ * the same way: status, the version that was read, and diagnostics. Documents
+ * that also declare a `kind` add it through `KindedUnsupportedVersionResult`;
+ * the adapter definition has no `kind` field, so it uses this shape directly.
+ */
+export interface UnsupportedVersionResult<TDiagnostic> {
   readonly status: "unsupported-version";
-  readonly kind: string;
   readonly schemaVersion: number;
-  readonly diagnostics: readonly EvidenceDiagnostic[];
+  readonly diagnostics: readonly TDiagnostic[];
 }
+
+/** The unsupported-version outcome for an envelope that carries a document `kind`. */
+export type KindedUnsupportedVersionResult<TDiagnostic> = UnsupportedVersionResult<TDiagnostic> & {
+  readonly kind: string;
+};
+
+export type RunEvidenceUnsupportedVersionResult =
+  KindedUnsupportedVersionResult<EvidenceDiagnostic>;
 
 export interface RunEvidenceMalformedResult {
   readonly status: "malformed";

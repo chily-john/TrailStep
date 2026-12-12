@@ -12,6 +12,7 @@ import type {
 import type { PlainObject } from "../../../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
+import { spawnManifestPhase } from "./manifest-working-spawn.js";
 import { runManifestWorkingProvider } from "./run-manifest-working-provider.js";
 
 const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
@@ -1132,5 +1133,74 @@ describe("runManifestWorkingProvider provider rate limits", () => {
     expect(failure.details).toMatchObject({ phase: "format", rateLimited: true, attempts: 2 });
     // Work + two format spawns (first attempt, one bounded rate-limit retry).
     expect(requests).toHaveLength(3);
+  });
+});
+
+/**
+ * The classified failure shapes of one spawn (PB5). The spawn primitive is the
+ * agent-process family's spawn outcome now; a caller must still see the same
+ * `agent_provider_timeout` / `agent_provider_spawn_error` shapes it saw before.
+ */
+describe("spawnManifestPhase failure shapes", () => {
+  const base = {
+    phase: "work" as const,
+    stepId: "step-1",
+    provider: "worker",
+    command: process.execPath,
+    cwd: process.cwd(),
+    promptFile: "unused-prompt.md",
+    outputFile: "unused-output.json",
+    stdio: "pipe" as const,
+  };
+
+  it("reports a timeout as agent_provider_timeout with phase, target and budget", async () => {
+    let caught: unknown;
+    try {
+      await spawnManifestPhase({
+        ...base,
+        args: ["-e", "setInterval(() => {}, 1000)"],
+        timeoutMs: 20,
+        runner: (request) =>
+          new Promise<WorkingAgentProcessResult>((_resolve, reject) => {
+            request.signal?.addEventListener("abort", () => reject(new Error("aborted")), {
+              once: true,
+            });
+          }),
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(TrailStepFailureError);
+    const failure = (caught as TrailStepFailureError).failure;
+    expect(failure.code).toBe("agent_provider_timeout");
+    expect(failure.message).toBe(
+      "Working agent step step-1 target 'worker' timed out after 20ms in work phase.",
+    );
+    expect(failure.details).toEqual({ phase: "work", target: "worker", timeoutMs: 20 });
+  });
+
+  it("reports an unusable command as agent_provider_spawn_error carrying the cause", async () => {
+    let caught: unknown;
+    try {
+      await spawnManifestPhase({
+        ...base,
+        args: [],
+        runner: async () => {
+          const error = new Error("spawn /nonexistent ENOENT") as NodeJS.ErrnoException;
+          error.code = "ENOENT";
+          throw error;
+        },
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(TrailStepFailureError);
+    const failure = (caught as TrailStepFailureError).failure;
+    expect(failure.code).toBe("agent_provider_spawn_error");
+    expect(failure.message).toBe("Working agent step step-1 could not start target 'worker'.");
+    expect(Object.keys(failure.details ?? {}).sort()).toEqual(["cause", "phase", "target"]);
+    expect((failure.details as Record<string, unknown>).cause).toContain("ENOENT");
   });
 });

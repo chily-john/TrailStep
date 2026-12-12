@@ -89,11 +89,16 @@ const GOLDEN = {
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
+// PB5 re-anchors the exact core baseline: the spawn primitive moves into the
+// agent-process family (one value edge replaced by two) and
+// contracts/run-context imports the one Event contract and the one
+// working-agent process contract instead of restating them (two type edges), so
+// 1142 -> 1143 / 650 -> 649 / 492 -> 494. No file moves.
 const MEASURED = {
   files: 271,
-  edges: 1142,
-  valueEdges: 650,
-  typeEdges: 492,
+  edges: 1143,
+  valueEdges: 649,
+  typeEdges: 494,
 } as const;
 
 function expectWithin(

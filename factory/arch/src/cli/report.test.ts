@@ -348,10 +348,16 @@ describe("real registry", () => {
     // files enter via include) and 1389 -> 1427 edges (their 38 test edges).
     // Production stays 271/1142 and core stays clean. pb1 adds one test edge
     // (the wait-events import in run-workflow.test.ts), so the total is 1428.
+    // PB5 re-anchors 1428 -> 1430: the spawn primitive moves into the
+    // agent-process family (one value edge replaced by two: the new module's own
+    // spawn/termination imports and the door's edge to it) and
+    // contracts/run-context now imports the one Event contract and the one
+    // working-agent process contract instead of restating them (two type
+    // edges). `scorecard.test.ts` pins the same production delta.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
     expect(core.files).toEqual({ total: 380, production: 271, tests: 109, components: 0 });
-    expect(core.edges.total).toBe(1428);
+    expect(core.edges.total).toBe(1430);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -944,9 +950,11 @@ describe("real registry", () => {
     // colocated test and V-6b's chain walk (factory-arch 123/82/41 ->
     // 128/86/42). Aggregate 1043 -> 1049 files and 3051 -> 3063 edges. PA5
     // adds the N-3 roster, rule and rule test: 1049 -> 1052 files and 3063 ->
-    // 3072 edges; every other tree and every strict count stays put.
+    // 3072 edges; every other tree and every strict count stays put. PB5 moves
+    // the spawn primitive instead of adding it: same file count, two more core
+    // edges (see the per-tree pin above), so 3072 -> 3074.
     expect(report.scorecard.files.total).toBe(1052);
-    expect(report.scorecard.edges.total).toBe(3072);
+    expect(report.scorecard.edges.total).toBe(3074);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

@@ -115,7 +115,7 @@ describe("golden scorecard over packages/core/src", () => {
 
     expect(first.files.production).toBe(271);
     expect(first.files.components).toBe(0);
-    expect(first.edges.production).toEqual({ total: 1142, value: 650, type: 492 });
+    expect(first.edges.production).toEqual({ total: 1143, value: 649, type: 494 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

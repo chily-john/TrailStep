@@ -1,27 +1,29 @@
 import type { PlainObject } from "../../json/json.js";
 import type { TrailStepConfig, WorkflowAgentRole } from "../agents/agents.types.js";
+import type { Event } from "../events/events.types.js";
+import type {
+  WorkingAgentProcessRequest,
+  WorkingAgentProcessResult,
+  WorkingAgentProcessRunner,
+} from "../process/process.types.js";
 
-export interface RunContextWorkingAgentProcessRequest {
-  readonly command: string;
-  readonly args: readonly string[];
-  readonly cwd: string;
-  readonly shell: false;
-  readonly stdio: "inherit" | "pipe";
-  readonly promptFile: string;
-  readonly outputFile: string;
-  readonly model?: string;
-  readonly signal?: AbortSignal;
-}
+/**
+ * The run context hands the runtime the same working-agent process contract the
+ * target implementations receive, so these are aliases of the one declaration
+ * (N-3), never a second shape. The previous narrower copy dropped `progress`
+ * and `stderr`, yet the runtime already passed host runners a request carrying
+ * `progress` — the narrow type described something that never existed.
+ */
+export type RunContextWorkingAgentProcessRequest = WorkingAgentProcessRequest;
+export type RunContextWorkingAgentProcessResult = WorkingAgentProcessResult;
+export type RunContextWorkingAgentProcessRunner = WorkingAgentProcessRunner;
 
-export interface RunContextWorkingAgentProcessResult {
-  readonly exitCode: number;
-  readonly stdout?: string;
-}
-
-export type RunContextWorkingAgentProcessRunner = (
-  request: RunContextWorkingAgentProcessRequest,
-) => RunContextWorkingAgentProcessResult | Promise<RunContextWorkingAgentProcessResult>;
-
+/**
+ * Request shape for a built-in provider's non-interactive ("working") invocation,
+ * as seen from the run context. Distinct from
+ * `ProviderWorkingProcessRequest` (providers band): this one carries the written
+ * prompt/output files and the model override the run context resolves.
+ */
 export interface RunContextProviderWorkingProcessRequest {
   readonly command: string;
   readonly args: readonly string[];
@@ -49,49 +51,12 @@ export interface RunContextGlobalState extends RunContextState {
   update<T = unknown>(key: string, updater: (current: T | undefined) => T | Promise<T>): Promise<T>;
 }
 
-export interface RunContextEvent<TPayload extends PlainObject = PlainObject> {
-  readonly id: string;
-  readonly runId: string;
-  readonly workflowId: string;
-  readonly stepId?: string;
-  readonly type:
-    | "workflow.started"
-    | "workflow.resumed"
-    | "workflow.retryStarted"
-    | "workflow.cancelRequested"
-    | "workflow.failed"
-    | "workflow.cancelled"
-    | "step.started"
-    | "step.completed"
-    | "step.attemptFailed"
-    | "step.failed"
-    | "step.cancelled"
-    | "step.display"
-    | "step.progress"
-    | "step.warning"
-    | "step.artifact"
-    | "wait.started"
-    | "wait.satisfied"
-    | "wait.failed"
-    | "subPrompt.started"
-    | "subPrompt.completed"
-    | "subPrompt.failed"
-    | "interactive.sessionStarted"
-    | "interactive.sessionCompleted"
-    | "agent.toolCall"
-    | "agent.spawned"
-    | "agent.promptSent"
-    | "agent.outputRequested"
-    | "agent.outputReceived"
-    | "agent.sessionResumed"
-    | "agent.targetSelected"
-    | "agent.attemptFailed"
-    | "agent.stalled"
-    | "workflow.completed";
-  readonly timestamp: string;
-  readonly schemaVersion: "v0";
-  readonly payload: TPayload;
-}
+/**
+ * The run context emits the durable run events the trail persists: one contract,
+ * one closed union (N-3). An alias, not a second shape, so an event type added
+ * to the trail can never be missing from what a step may emit.
+ */
+export type RunContextEvent<TPayload extends PlainObject = PlainObject> = Event<TPayload>;
 
 export interface RunContext {
   readonly id: string;

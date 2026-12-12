@@ -79,17 +79,10 @@ export const CONCEPT_ROSTER = [
   },
   {
     concept: "spawn outcome and termination",
-    ownerPath: "packages/core/src/internal/providers/cli-runtime/process/process.ts",
-    symbols: [
-      "resolveCliCommandForSpawn",
-      "CliCommandSpawnRequest",
-      "ResolveCliCommandForSpawnOptions",
-      "ResolvedCliCommandSpawnRequest",
-    ],
-    status: "needs-move",
-    targetPath:
-      "packages/core/src/internal/execution/agents/working-agent/targets/custom-provider/spawn-outcome.ts",
-    note: "Correction to the work order's `providers/**` row: the providers band only resolves argv (`.cmd` shims, Node entrypoints); the outcome shape is WorkingAgentProcessResult in contracts/process/process.types.ts and termination is internal/execution/agents/agent-process/child-process/child-process.ts. The move to execution is direction-legal: the spawn site is execution and providers does not import the outcome.",
+    ownerPath: "packages/core/src/internal/execution/agents/agent-process/spawn-outcome.ts",
+    symbols: ["spawnWorkingAgentProcess", "terminateChildProcessTree", "withBoundedSettlement"],
+    status: "aligned",
+    note: "PB5 corrected PA5's proposed target. Construct/consume check: `WorkingAgentProcessResult` is constructed only by the spawn primitive, but its runner is a rank-0 contract consumed by contracts/run-context (rank 0), so moving the declaration into execution would make a rank-0 module import rank 3 (G2) or force run-context to keep the private copy that was the defect. The shape therefore stays in contracts/process; the primitive and the termination it composes now have one home, the agent-process family, and one door (agent-process.ts). argv resolution stays in internal/providers/cli-runtime/process (rank 2) because it resolves a command, not an outcome, and the spawn site imports it downward.",
   },
   {
     concept: "provider contract",

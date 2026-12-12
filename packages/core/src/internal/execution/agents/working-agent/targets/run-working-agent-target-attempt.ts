@@ -50,7 +50,7 @@ export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(
   readonly emit: (event: Event) => Promise<void>;
   readonly runId: string;
 }): Promise<TOutput> {
-  // The previous attempt is terminated before this point (see spawn-working-agent-process:
+  // The previous attempt is terminated before this point (see agent-process/spawn-outcome:
   // close only resolves after the child has exited), so removing the artifacts here cannot
   // delete a file an orphaned agent is about to write.
   await rm(options.files.outputFile, { force: true });

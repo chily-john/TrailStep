@@ -22,11 +22,13 @@ import {
   dispatchProvenanceFields,
   type SpawnFailureScope,
 } from "../../../../dispatch-provenance/dispatch-provenance.js";
-import { withBoundedSettlement } from "../../../agent-process/agent-process.js";
+import {
+  spawnWorkingAgentProcess,
+  withBoundedSettlement,
+} from "../../../agent-process/agent-process.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { readWorkingAgentOutput } from "../../../step-agent-output/step-agent-output.js";
 import { buildWorkingAgentArgs } from "./build-working-agent-args.js";
-import { spawnWorkingAgentProcess } from "./spawn-working-agent-process.js";
 
 export async function runCustomWorkingProvider<TOutput extends PlainObject>(options: {
   readonly config: TrailStepConfig;

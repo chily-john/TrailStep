@@ -1,7 +1,11 @@
 import type { PlainObject } from "../../json/json.js";
 import type { DispatchProvenance } from "../dispatch-provenance/dispatch-provenance.js";
 import type { ValidationDiagnostic } from "../shapes/shapes.types.js";
-import type { RunEvidenceRunRef } from "./evidence.types.js";
+import type {
+  KindedUnsupportedVersionResult,
+  RunEvidenceRunRef,
+  UnsupportedVersionResult,
+} from "./evidence.types.js";
 
 /**
  * Provider-neutral callable evidence bridge (A3a V1).
@@ -240,11 +244,9 @@ export interface ProviderEvidenceAdapterValidResult {
   readonly adapter: ProviderEvidenceAdapterV1;
 }
 
-export interface ProviderEvidenceAdapterUnsupportedVersionResult {
-  readonly status: "unsupported-version";
-  readonly schemaVersion: number;
-  readonly diagnostics: readonly ProviderEvidenceDiagnostic[];
-}
+/** The adapter definition carries no `kind`, so it takes the bare outcome shape. */
+export type ProviderEvidenceAdapterUnsupportedVersionResult =
+  UnsupportedVersionResult<ProviderEvidenceDiagnostic>;
 
 export interface ProviderEvidenceAdapterMalformedResult {
   readonly status: "malformed";
@@ -261,12 +263,8 @@ export interface ProviderUsageEvidenceValidResult {
   readonly evidence: ProviderUsageEvidenceV1;
 }
 
-export interface ProviderUsageEvidenceUnsupportedVersionResult {
-  readonly status: "unsupported-version";
-  readonly kind: string;
-  readonly schemaVersion: number;
-  readonly diagnostics: readonly ProviderEvidenceDiagnostic[];
-}
+export type ProviderUsageEvidenceUnsupportedVersionResult =
+  KindedUnsupportedVersionResult<ProviderEvidenceDiagnostic>;
 
 export interface ProviderUsageEvidenceMalformedResult {
   readonly status: "malformed";
@@ -300,12 +298,8 @@ export interface ProviderUsageEvidenceRequestValidResult {
   readonly request: ProviderUsageEvidenceRequestV1;
 }
 
-export interface ProviderUsageEvidenceRequestUnsupportedVersionResult {
-  readonly status: "unsupported-version";
-  readonly kind: string;
-  readonly schemaVersion: number;
-  readonly diagnostics: readonly ProviderEvidenceDiagnostic[];
-}
+export type ProviderUsageEvidenceRequestUnsupportedVersionResult =
+  KindedUnsupportedVersionResult<ProviderEvidenceDiagnostic>;
 
 export interface ProviderUsageEvidenceRequestMalformedResult {
   readonly status: "malformed";

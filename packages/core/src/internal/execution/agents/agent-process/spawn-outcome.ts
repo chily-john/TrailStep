@@ -1,7 +1,28 @@
+// The spawn-outcome concept: the one module that turns a resolved argv into a
+// `WorkingAgentProcessResult` and that owns the termination the outcome depends
+// on (an aborted or timed-out attempt is dead before the next one starts).
+//
+// Placement (N-3, placement-doctrine amendment §1.1/§3.3): this is the agent
+// process lifecycle family, which already owns tree termination and live-child
+// tracking. The outcome *shape* stays at rank 0 (`contracts/process`) because
+// `contracts/run-context` (rank 0) declares a runner of that shape — moving the
+// declaration down here would force rank 0 to keep a private copy, which is the
+// split N-3 reports. The primitive used to live under the custom-provider
+// target, but it is the default runner for manifest-provider targets and the
+// injected `WorkingAgentProcessRunner` implementation, not a custom-provider
+// detail.
 import { spawn } from "node:child_process";
 
-import type { WorkingAgentProcessRunner } from "../../../../../../contracts/process/process.types.js";
-import { terminateChildProcessTree, trackLiveChild } from "../../../agent-process/agent-process.js";
+import type { WorkingAgentProcessRunner } from "../../../../contracts/process/process.types.js";
+import { terminateChildProcessTree, trackLiveChild } from "./child-process/child-process.js";
+
+/** Termination entry points the spawn outcome owns: abort kills, timeout bounds. */
+export {
+  type TerminableChild,
+  type TerminateChildProcessOptions,
+  terminateChildProcessTree,
+  withBoundedSettlement,
+} from "./child-process/child-process.js";
 
 export const spawnWorkingAgentProcess: WorkingAgentProcessRunner = async ({
   command,

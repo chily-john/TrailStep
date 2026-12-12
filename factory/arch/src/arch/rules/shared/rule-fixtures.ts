@@ -13,6 +13,7 @@ import {
   REPORT_RULE_IMPLEMENTATIONS,
   STRICT_RULE_IMPLEMENTATIONS,
 } from "../pipeline/pipeline.js";
+import { FIXTURE_FOLDER_LEXICON, N4_FOLDER_FIXTURES } from "./rule-lexicon-fixtures.js";
 
 /**
  * N-3's fixture roster. It describes the shared fixture owner so every other
@@ -78,6 +79,7 @@ export const FIXTURE_MANIFEST: ArchManifest = {
   typeOnlyFamilies: ["src/contracts/typed-family"],
   contractFamilyRoots: ["src/contracts/pending-family"],
   concepts: N3_FIXTURE_CONCEPTS,
+  folderLexicon: FIXTURE_FOLDER_LEXICON,
   exemptions: [],
   demotions: [],
 };
@@ -440,6 +442,10 @@ export const RULE_FIXTURES: Readonly<Record<PerTreeRuleId, RuleFixture>> = {
   "N-3": {
     pass: N3_CONCEPT_FIXTURES.aligned,
     fail: N3_CONCEPT_FIXTURES.duplicateName,
+  },
+  "N-4": {
+    pass: N4_FOLDER_FIXTURES.lexiconHit,
+    fail: N4_FOLDER_FIXTURES.undeclared,
   },
   "N-1": {
     pass: {

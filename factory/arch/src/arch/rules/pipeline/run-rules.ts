@@ -9,6 +9,7 @@ import {
   m6AmbientEnv,
   n1ReservedFilenames,
   n3ConceptOwnership,
+  n4FolderLexicon,
   s5BannedFolderNames,
   s6InternalImportsSurface,
   s9MissingLevel,
@@ -69,7 +70,7 @@ export const METRIC_RULE_IDS = ["G3"] as const;
 export const BIOME_OWNED_RULE_IDS = ["G6"] as const;
 
 /** Report rules with a real implementation: visible in the scorecard, never blocking. */
-export type ReportRuleId = "V-6b" | "N-3";
+export type ReportRuleId = "V-6b" | "N-3" | "N-4";
 
 /**
  * The per-tree report set. The coverage test asserts every report rule with an
@@ -79,6 +80,7 @@ export type ReportRuleId = "V-6b" | "N-3";
 export const REPORT_RULE_IMPLEMENTATIONS: Readonly<Record<ReportRuleId, RuleFunction>> = {
   "V-6b": v6bDoorOwnsExports,
   "N-3": n3ConceptOwnership,
+  "N-4": n4FolderLexicon,
 };
 
 /** Every per-tree rule the pipeline can run, strict or report. */

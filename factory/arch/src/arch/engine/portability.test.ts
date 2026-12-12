@@ -166,6 +166,7 @@ function readEngineSources(directory: string, base: string = directory): EngineS
 /** The explain-command fixture data: synthetic repos, not engine/rule policy. */
 const FIXTURE_DATA_MODULES = new Set([
   "shared/rule-fixtures.ts",
+  "shared/rule-lexicon-fixtures.ts",
   "rule-structure/package/package-fixtures.ts",
 ]);
 

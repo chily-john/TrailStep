@@ -401,9 +401,16 @@ describe("real registry", () => {
     // (`arch/rules/rule-declaration/rule-concept.ts`) and its colocated test,
     // so 128/86/42 -> 131/88/43 and 348 -> 357 (the roster's type import, its
     // re-export through the trees door, core-trees' import, the rule's three
-    // engine/manifest/kernel imports, and the test's two).
-    expect(factory.files).toEqual({ total: 131, production: 88, tests: 43, components: 0 });
-    expect(factory.edges.total).toBe(357);
+    // engine/manifest/kernel imports, and the test's two). PA6 adds N-4: the
+    // lexicon lives inside `concept-roster.ts` and the rule inside
+    // `rule-naming.ts` (the `trees/` and `rule-declaration/` folders are both at
+    // their G5 width gate), plus the validation module, the lexicon fixtures
+    // module and two colocated tests: 131/88/43 -> 135/90/45 and 357 -> 371 (the
+    // fixtures/validation imports, `manifest-tree-validation`'s validator edge,
+    // the door re-exports, the two new tests' imports, and the roster test's
+    // `FolderLexicon` type import).
+    expect(factory.files).toEqual({ total: 135, production: 90, tests: 45, components: 0 });
+    expect(factory.edges.total).toBe(371);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -720,7 +727,7 @@ describe("real registry", () => {
       },
       {
         id: "factory-arch",
-        files: { total: 131, production: 88, tests: 43, components: 0 },
+        files: { total: 135, production: 90, tests: 45, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -952,9 +959,11 @@ describe("real registry", () => {
     // adds the N-3 roster, rule and rule test: 1049 -> 1052 files and 3063 ->
     // 3072 edges; every other tree and every strict count stays put. PB5 moves
     // the spawn primitive instead of adding it: same file count, two more core
-    // edges (see the per-tree pin above), so 3072 -> 3074.
-    expect(report.scorecard.files.total).toBe(1052);
-    expect(report.scorecard.edges.total).toBe(3074);
+    // edges (see the per-tree pin above), so 3072 -> 3074. PA6 adds N-4's two
+    // production modules and two tests inside `factory-arch` only:
+    // 1052 -> 1056 files and 3074 -> 3088 edges.
+    expect(report.scorecard.files.total).toBe(1056);
+    expect(report.scorecard.edges.total).toBe(3088);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

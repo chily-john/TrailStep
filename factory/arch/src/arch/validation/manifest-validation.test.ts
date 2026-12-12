@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { findRepoRoot } from "../../repo/repo.js";
 import {
   type ArchRegistry,
+  type FolderLexicon,
+  type FolderNameDeclaration,
   manifest,
   type RankGroup,
   type RuleId,
@@ -650,4 +652,147 @@ describe("manifest validation", () => {
 
     expect(manifestProblems(reviewed, REPO_ROOT)).toEqual([]);
   });
+
+  describe("folder lexicon", () => {
+    const lexicon: FolderLexicon = coreLexicon();
+    const declaration: FolderNameDeclaration = {
+      path: "packages/core/src/internal/execution",
+      name: "execution",
+      reason: "fixture: a deliberate name",
+      finding: null,
+      expires: "2027-01-10",
+    };
+
+    it("accepts the committed lexicon and an expired declaration", () => {
+      // Expiry is the RULE's report (`declaration-expired`), never a validation
+      // error: the policy must be able to record an overdue renewal.
+      const expired: ArchRegistry = withCoreLexicon({
+        ...lexicon,
+        declarations: [{ ...declaration, expires: "2026-12-01" }],
+      });
+
+      expect(manifestProblems(expired, REPO_ROOT)).toEqual([]);
+    });
+
+    it("rejects a term that licenses a mechanism name", () => {
+      const broken = withCoreLexicon({
+        ...lexicon,
+        terms: [{ concept: null, names: ["shared"] }],
+      });
+
+      expect(problemCodes(manifestProblems(broken, REPO_ROOT))).toContain(
+        "lexicon-term-name-mechanism",
+      );
+    });
+
+    it("rejects a concept the roster does not declare", () => {
+      const broken = withCoreLexicon({
+        ...lexicon,
+        terms: [{ concept: "a concept nobody owns", names: ["lexicon"] }],
+      });
+
+      expect(problemCodes(manifestProblems(broken, REPO_ROOT))).toContain(
+        "lexicon-term-concept-unknown",
+      );
+    });
+
+    it("rejects a name licensed twice and a malformed term name", () => {
+      const duplicate = withCoreLexicon({
+        ...lexicon,
+        terms: [
+          { concept: null, names: ["execution"] },
+          { concept: null, names: ["execution"] },
+        ],
+      });
+      const malformed = withCoreLexicon({
+        ...lexicon,
+        terms: [{ concept: null, names: ["Not_Kebab"] }],
+      });
+
+      expect(problemCodes(manifestProblems(duplicate, REPO_ROOT))).toContain(
+        "lexicon-term-name-duplicate",
+      );
+      expect(problemCodes(manifestProblems(malformed, REPO_ROOT))).toContain(
+        "lexicon-term-name-invalid",
+      );
+    });
+
+    it("rejects an empty term list and a malformed review date", () => {
+      const empty = withCoreLexicon({ ...lexicon, terms: [] });
+      const undated = withCoreLexicon({ ...lexicon, reviewedOn: "12/12/2026" });
+
+      expect(problemCodes(manifestProblems(empty, REPO_ROOT))).toContain("lexicon-terms-empty");
+      expect(problemCodes(manifestProblems(undated, REPO_ROOT))).toContain(
+        "lexicon-review-date-invalid",
+      );
+    });
+
+    it("rejects a duplicate mechanism name and one S-5 already bans", () => {
+      const broken = withCoreLexicon({
+        ...lexicon,
+        extraMechanismNames: ["utils", "types", "types"],
+      });
+      const codes = problemCodes(manifestProblems(broken, REPO_ROOT));
+
+      expect(codes).toContain("lexicon-mechanism-name-repeated");
+      expect(codes).toContain("lexicon-mechanism-name-duplicate");
+    });
+
+    it("rejects a declaration that cannot be honoured", () => {
+      const missing = withCoreLexicon({
+        ...lexicon,
+        declarations: [{ ...declaration, path: "packages/core/src/internal/nope", name: "nope" }],
+      });
+      const renamed = withCoreLexicon({
+        ...lexicon,
+        declarations: [{ ...declaration, name: "exec" }],
+      });
+      const unexplained = withCoreLexicon({
+        ...lexicon,
+        declarations: [{ ...declaration, reason: "  " }],
+      });
+      const badExpiry = withCoreLexicon({
+        ...lexicon,
+        declarations: [{ ...declaration, expires: "2026-02-30" }],
+      });
+      const tooFar = withCoreLexicon({
+        ...lexicon,
+        declarations: [{ ...declaration, expires: "2027-12-31" }],
+      });
+
+      expect(problemCodes(manifestProblems(missing, REPO_ROOT))).toContain(
+        "lexicon-declaration-folder-missing",
+      );
+      expect(problemCodes(manifestProblems(renamed, REPO_ROOT))).toContain(
+        "lexicon-declaration-name-mismatch",
+      );
+      expect(problemCodes(manifestProblems(unexplained, REPO_ROOT))).toContain(
+        "lexicon-declaration-reason-missing",
+      );
+      expect(problemCodes(manifestProblems(badExpiry, REPO_ROOT))).toContain(
+        "lexicon-declaration-expires-invalid",
+      );
+      expect(problemCodes(manifestProblems(tooFar, REPO_ROOT))).toContain(
+        "lexicon-declaration-expires-too-far",
+      );
+    });
+  });
 });
+
+/** The committed core lexicon; the tests above only mutate copies of it. */
+function coreLexicon(): FolderLexicon {
+  const lexicon = manifest.folderLexicon;
+  if (lexicon === undefined) {
+    throw new Error("the core tree must declare a folder lexicon");
+  }
+  return lexicon;
+}
+
+function withCoreLexicon(lexicon: FolderLexicon | undefined): ArchRegistry {
+  return {
+    ...manifest,
+    trees: manifest.trees.map((tree) =>
+      tree.id === "core" ? { ...tree, folderLexicon: lexicon } : tree,
+    ),
+  };
+}

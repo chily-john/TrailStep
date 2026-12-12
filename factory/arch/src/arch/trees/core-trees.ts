@@ -7,7 +7,7 @@
  * neutral and reuses the same conventions.
  */
 
-import { CONCEPT_ROSTER } from "./concept-roster.js";
+import { CONCEPT_ROSTER, FOLDER_LEXICON } from "./concept-roster.js";
 import type { ArchConventions, ArchTree, RankLayer, UnrankedGroup } from "./tree-types.js";
 
 /** The core tree's conventions; every other tree reuses them. */
@@ -171,6 +171,7 @@ export const CORE_TREE = {
   typeOnlyFamilies: CORE_TYPE_ONLY_FAMILIES,
   contractFamilyRoots: CORE_CONTRACT_FAMILY_ROOTS,
   concepts: CONCEPT_ROSTER,
+  folderLexicon: FOLDER_LEXICON,
   conventions: CORE_CONVENTIONS,
 } as const satisfies ArchTree;
 

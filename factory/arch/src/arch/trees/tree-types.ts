@@ -58,6 +58,54 @@ export interface ConceptEntry {
 }
 
 /**
+ * One N-4 lexicon term: the folder basenames a tree licenses. A term either
+ * names one of the glossary's cross-cutting concepts or is a capability noun
+ * the tree ships. `names` is a list because two folder names can denote one
+ * concept (`events` and `wait` for the wait family) and a compound capability
+ * noun (`run-store`) is one name, never two words.
+ */
+export interface FolderLexiconTerm {
+  /** The roster `concept` this term names, or null for a capability noun. */
+  readonly concept: string | null;
+  readonly names: readonly string[];
+  /** Why the term is licensed, when its name alone would mislead. */
+  readonly note?: string;
+}
+
+/**
+ * One per-folder declaration (N-4): "this folder name is deliberate". The same
+ * expiring-allowlist discipline as V-10 — `finding` is an open OI/BH id, or
+ * null when the name is simply deliberate, and `expires` is an ISO date inside
+ * the lexicon's review horizon. A mechanism word is silenced only by a
+ * declaration that carries a finding.
+ */
+export interface FolderNameDeclaration {
+  /** Tree-root-relative folder path. */
+  readonly path: string;
+  /** The basename the declaration licenses; a rename invalidates it. */
+  readonly name: string;
+  readonly reason: string;
+  readonly finding: string | null;
+  /** ISO date after which the declaration no longer licenses the name. */
+  readonly expires: string;
+}
+
+/**
+ * The N-4 folder-name lexicon: the names this tree may use, the per-folder
+ * declarations that extend them, and the mechanism words N-4 rejects on top of
+ * S-5's ban list. `reviewedOn` is the policy review date that declaration
+ * expiries and their 90-day ceiling are judged against, so the rule stays a
+ * function of (graph, manifest, context) instead of the wall clock.
+ */
+export interface FolderLexicon {
+  readonly reviewedOn: string;
+  readonly terms: readonly FolderLexiconTerm[];
+  readonly declarations: readonly FolderNameDeclaration[];
+  /** Mechanism words N-4 rejects in addition to `bannedFolderNames` (S-5). */
+  readonly extraMechanismNames: readonly string[];
+}
+
+/**
  * What an adapter-resolved target is: leaf data (`asset`) or a parsed code
  * carrier (`component`). S1 ships assets; the component role is declared here
  * so S2 can add its parser without changing this vocabulary.
@@ -276,6 +324,12 @@ export interface ArchTree {
   readonly contractFamilyRoots: readonly string[];
   /** The cross-cutting concepts this tree owns, per the N-3 roster. */
   readonly concepts?: readonly ConceptEntry[];
+  /**
+   * The tree's folder-name lexicon (N-4). Absent means the rule is inert for
+   * this tree: the core pilot declares one, every other tree opts in only by
+   * shipping a lexicon of its own.
+   */
+  readonly folderLexicon?: FolderLexicon;
   readonly conventions: ArchConventions;
   /** Overrides the shared manifest doc URI for this tree's diagnostics. */
   readonly docUri?: string;

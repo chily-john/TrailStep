@@ -18,3 +18,8 @@ export {
   withFixtureGraph,
   withFixtureIndex,
 } from "./rule-fixtures.js";
+export {
+  FIXTURE_FOLDER_LEXICON,
+  fixtureLexicon,
+  N4_FOLDER_FIXTURES,
+} from "./rule-lexicon-fixtures.js";

@@ -17,6 +17,7 @@ import {
   treeExcludeProblem,
   treeLayerProblems,
 } from "../trees/trees.js";
+import { folderLexiconProblems } from "./lexicon-validation.js";
 import type { ManifestProblem } from "./manifest-validation.js";
 
 function isDirectory(path: string): boolean {
@@ -431,6 +432,11 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
     // adapter is a resolution capability, so a malformed one must fail closed
     // before any import can silently resolve through it.
     for (const problem of treeAdapterProblems(tree)) {
+      add(problem.code, problem.message);
+    }
+    // The folder lexicon is a silencing surface (a term or declaration licenses
+    // a name), so its entries are validated with the same fail-closed door.
+    for (const problem of folderLexiconProblems(tree, root)) {
       add(problem.code, problem.message);
     }
     for (const glob of tree.include ?? []) {

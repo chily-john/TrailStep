@@ -25,7 +25,13 @@
  * and never from a hardcoded folder list.
  */
 
-import type { ArchConventions, ConceptEntry, RankLayer, UnrankedGroup } from "./trees/trees.js";
+import type {
+  ArchConventions,
+  ConceptEntry,
+  FolderLexicon,
+  RankLayer,
+  UnrankedGroup,
+} from "./trees/trees.js";
 import {
   type ArchTree,
   CORE_TREE,
@@ -45,6 +51,9 @@ export type {
   ConceptEntry,
   ConceptStatus,
   CurrentGroupName,
+  FolderLexicon,
+  FolderLexiconTerm,
+  FolderNameDeclaration,
   ForbiddenPeerPair,
   RankGroup,
   RankLayer,
@@ -79,6 +88,7 @@ export type RuleId =
   | "V-6b"
   | "N-1"
   | "N-3"
+  | "N-4"
   | "M-2"
   | "M-6"
   | "M-7"
@@ -172,6 +182,14 @@ export interface ArchManifest {
   readonly ruleOrder: readonly RuleId[];
   /** The roster of cross-cutting concepts this tree owns (N-3). */
   readonly concepts: readonly ConceptEntry[];
+  /**
+   * The folder-name lexicon this tree declares (N-4), or undefined when the
+   * tree has not opted in (only the core pilot declares one today). `terms`
+   * license a basename exactly, `declarations` extend them under the V-10
+   * expiring-allowlist discipline, and `extraMechanismNames` widens S-5's ban
+   * list for the folder-name rule alone.
+   */
+  readonly folderLexicon?: FolderLexicon;
   readonly budgets: {
     /** G5's two folder classes: an owner folder and a declared band root. */
     readonly folderWidth: {
@@ -227,10 +245,12 @@ export interface ArchRegistry extends ArchManifest {
  *
  * Severity sets (rev 4 decision 1, S4 adds G9): strict = G1, G2, G4, G5, G8,
  * G9 (repo-level, once per invocation), S-5, S-6, S-9, V-4, V-6, N-1, M-6,
- * T-1, T-2; report = G3, G6, V-6b, N-3; review = M-2, M-7, S-3. G7 is absent
- * (knip owns it). V-6b lands report-only per the placement-doctrine amendment
- * §3.2 and stays out of the strict set until its backlog is fixed. N-3 lands
- * report-only per §3.3 and stays out until the glossary placements land.
+ * T-1, T-2; report = G3, G6, V-6b, N-3, N-4; review = M-2, M-7, S-3. G7 is
+ * absent (knip owns it). V-6b lands report-only per the placement-doctrine
+ * amendment §3.2 and stays out of the strict set until its backlog is fixed.
+ * N-3 lands report-only per §3.3 and stays out until the glossary placements
+ * land; N-4 lands report-only per §6 and is a core pilot until the rename
+ * backlog is retired and the rule is promoted tree by tree.
  */
 export const manifest = deepFreeze({
   // D8: package layers are project data (low → high). Each tree names one by
@@ -253,6 +273,7 @@ export const manifest = deepFreeze({
   typeOnlyFamilies: CORE_TREE.typeOnlyFamilies,
   contractFamilyRoots: CORE_TREE.contractFamilyRoots,
   concepts: CORE_TREE.concepts,
+  folderLexicon: CORE_TREE.folderLexicon,
   conventions: CORE_TREE.conventions,
 
   docUri: "viking://resources/trailstep/docs/architecture/codebase-architecture.md",
@@ -275,6 +296,7 @@ export const manifest = deepFreeze({
     "V-6b",
     "N-1",
     "N-3",
+    "N-4",
     "M-2",
     "M-6",
     "M-7",
@@ -378,6 +400,13 @@ export const manifest = deepFreeze({
       fix: "Move the concept's declaration and constructor into its one roster owner and import it; delete the second contract or point it at the owner.",
       notes:
         "Report-only until the roster's needs-move placements land. Checks roster coverage (owner module and listed symbols), duplicate type names, and >=70% member overlap across modules (score = shared members / the larger type, printed in the diagnostic). Inline-literal restatement of a concept constructor is NOT detected: a sound check needs a type checker, and a property-name match would be a word match, so the rule skips it rather than approximating.",
+    },
+    "N-4": {
+      severity: "report",
+      anchor: "§6 N-4 — the folder-name lexicon (placement-doctrine-amendment.md)",
+      fix: "Rename the folder for the capability it owns, or declare the name deliberately with a finding id and an expiry.",
+      notes:
+        "Report-only, core pilot: folders under the internal layer of a tree that declares a lexicon. A basename passes when it is a lexicon term, when a direct child folder is a lexicon term (a band/group name), or when a per-folder declaration licenses it. Mechanism words (S-5's ban list plus `shared` and `types`) are reported even when declared, unless the declaration carries a finding id. A declaration expires against the lexicon's `reviewedOn` date, so the rule never reads the wall clock. The hint is a case/prefix/substring match: a hint, not a decision.",
     },
     "M-2": {
       severity: "review",
@@ -527,6 +556,7 @@ export function treeManifest(manifest: ArchManifest, tree: ArchTree): ArchManife
     typeOnlyFamilies: tree.typeOnlyFamilies,
     contractFamilyRoots: tree.contractFamilyRoots,
     concepts: tree.concepts ?? [],
+    folderLexicon: tree.folderLexicon,
     docUri: tree.docUri ?? manifest.docUri,
     conventions: tree.conventions,
     rules: manifest.rules,

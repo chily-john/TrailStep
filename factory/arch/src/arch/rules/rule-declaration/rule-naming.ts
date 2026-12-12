@@ -171,3 +171,141 @@ export function n1ReservedFilenames(graph: ArchGraph, manifest: ArchManifest): D
 
   return diagnostics;
 }
+
+/** The shortest shared run a hint needs; below this every short word matches. */
+const MIN_HINT_LENGTH = 4;
+
+/**
+ * How strongly two names resemble each other: the shared prefix, or the length
+ * of the shorter name when one contains the other (`agent-process` inside
+ * `process`). Deliberately crude — the result is printed as a hint, never used
+ * to license a name.
+ */
+function hintScore(name: string, term: string): number {
+  const left = name.toLowerCase();
+  const right = term.toLowerCase();
+  const shorter = Math.min(left.length, right.length);
+  let prefix = 0;
+  while (prefix < shorter && left[prefix] === right[prefix]) {
+    prefix += 1;
+  }
+  const contained = left.includes(right) ? right.length : right.includes(left) ? left.length : 0;
+  return Math.max(prefix, contained);
+}
+
+/** The nearest lexicon term, or null when nothing resembles the basename. */
+function nearestLexiconTerm(name: string, terms: readonly string[]): string | null {
+  let best: string | null = null;
+  let bestScore = MIN_HINT_LENGTH - 1;
+  for (const term of terms) {
+    const score = hintScore(name, term);
+    if (score > bestScore || (score === bestScore && best !== null && term < best)) {
+      best = term;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/** The hint clause every N-4 message carries, labelled as a hint. */
+function hintClause(name: string, terms: readonly string[]): string {
+  const nearest = nearestLexiconTerm(name, terms);
+  return nearest === null
+    ? "no lexicon term resembles it"
+    : `nearest lexicon term "${nearest}" is a hint, not a decision`;
+}
+
+/**
+ * N-4: the folder-name lexicon (placement-doctrine amendment §6, PA6).
+ *
+ * A folder basename under the internal layer passes when one of three things
+ * holds: it is a lexicon term; a DIRECT child folder's basename is a lexicon
+ * term (a band/group name such as `agents` over `agent-process`); or a
+ * per-folder declaration licenses it. Declarations follow V-10's expiring
+ * discipline: `expires` is judged against the lexicon's own `reviewedOn` date,
+ * so the rule never reads the wall clock, and a mechanism word is silenced only
+ * by a declaration that carries a finding id.
+ *
+ * An expired declaration is reported AND stops licensing, so an expired
+ * mechanism declaration produces both diagnostics — the same way V-10 keeps an
+ * expired entry visible while returning the symbol to the backlog. The hint in
+ * each message is a case/prefix/substring match that names a candidate; it is
+ * never the decision.
+ *
+ * The rule is inert for a tree without a lexicon: only the core pilot declares
+ * one, and the scope extension is a separate order.
+ */
+export function n4FolderLexicon(graph: ArchGraph, manifest: ArchManifest): Diagnostic[] {
+  const lexicon = manifest.folderLexicon;
+  if (lexicon === undefined) {
+    return [];
+  }
+  const index = buildRuleIndex(graph, manifest);
+  const scope = `${index.packageRoot}/${manifest.conventions.internalFolder}`;
+  const terms = lexicon.terms.flatMap((term) => term.names);
+  const licensed = new Set(terms);
+  const mechanisms = new Set([
+    ...manifest.conventions.bannedFolderNames,
+    ...lexicon.extraMechanismNames,
+  ]);
+  const declarations = new Map(lexicon.declarations.map((entry) => [entry.path, entry]));
+
+  const diagnostics: Diagnostic[] = [];
+  for (const folder of index.folders) {
+    if (!folder.startsWith(`${scope}/`) || isFixturePath(index, folder)) {
+      continue;
+    }
+    const name = path.posix.basename(folder);
+    const declaration = declarations.get(folder);
+    // The stored name is the rename guard: a renamed folder no longer matches,
+    // so the declaration silently stops licensing instead of following it.
+    const declared = declaration !== undefined && declaration.name === name;
+    const expired = declared && declaration.expires < lexicon.reviewedOn;
+
+    if (expired) {
+      diagnostics.push(
+        createDiagnostic(manifest, "N-4", {
+          file: folder,
+          target: name,
+          message: `declaration-expired: the declaration for "${name}" expired ${declaration.expires} (lexicon reviewed ${lexicon.reviewedOn}); an expired declaration no longer licenses the name.`,
+        }),
+      );
+    }
+
+    if (licensed.has(name)) {
+      continue;
+    }
+    const childFolders = index.children.get(folder)?.folders ?? [];
+    if (childFolders.some((child) => licensed.has(child))) {
+      continue;
+    }
+
+    const mechanism = mechanisms.has(name);
+    if (declared && !expired && (declaration.finding !== null || !mechanism)) {
+      continue;
+    }
+
+    if (mechanism) {
+      const missingFinding =
+        declared && !expired ? ", and its declaration carries no finding id" : "";
+      diagnostics.push(
+        createDiagnostic(manifest, "N-4", {
+          file: folder,
+          target: name,
+          message: `folder-name-mechanism: "${name}" names a mechanism, not a capability${missingFinding}; ${hintClause(name, terms)}.`,
+        }),
+      );
+      continue;
+    }
+
+    diagnostics.push(
+      createDiagnostic(manifest, "N-4", {
+        file: folder,
+        target: name,
+        message: `folder-name-undeclared: "${name}" is not a licensed folder name; ${hintClause(name, terms)}.`,
+      }),
+    );
+  }
+
+  return diagnostics;
+}

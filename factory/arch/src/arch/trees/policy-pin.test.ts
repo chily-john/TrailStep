@@ -23,6 +23,7 @@ import { describe, expect, it } from "vitest";
 import {
   type ArchConventions,
   type ConceptEntry,
+  type FolderLexicon,
   manifest,
   type RuleId,
   type RuleSeverity,
@@ -56,6 +57,8 @@ interface PinnedTreeBody {
   readonly contractFamilyRoots: readonly string[];
   /** The N-3 roster; only core declares one today, so the field is optional. */
   readonly concepts?: readonly ConceptEntry[];
+  /** The N-4 lexicon; only core declares one today, so the field is optional. */
+  readonly folderLexicon?: FolderLexicon;
   readonly conventions: ArchConventions;
   /** The tree's own override; `null` means the shared manifest default applies. */
   readonly docUri: string | null;
@@ -83,6 +86,7 @@ const PINNED_TREE_FIELDS = [
   "typeOnlyFamilies",
   "contractFamilyRoots",
   "concepts",
+  "folderLexicon",
   "conventions",
   "docUri",
 ] as const;
@@ -288,6 +292,90 @@ const PINNED_CORE_CONCEPTS = [
     note: "No owner module exists yet: routing is step.ts do() bodies plus trailstep.workflows. The glossary's post-fix owner is a per-package `workflows` manifest (R-1), so there is no module target to name.",
   },
 ] as const satisfies readonly ConceptEntry[];
+
+/**
+ * The N-4 folder lexicon, copied from `concept-roster.ts` rather than read
+ * back. Every term licenses its names exactly, so the pin is the review surface
+ * for a name that suddenly becomes legal.
+ */
+const PINNED_FOLDER_LEXICON = {
+  reviewedOn: "2026-12-12",
+  terms: [
+    {
+      concept: "wait identity and event keys",
+      names: ["events"],
+      note: "The owner is run-store/events/wait-events.ts, so the folder that names wait identity is events/. Every wait.* emitter imports the key from there instead of restating it.",
+    },
+    {
+      concept: "wait phase behavior",
+      names: ["wait"],
+      note: "The phase owner under run-continuation/. Identity comes from run-store/events; this folder decides the phase, never the key.",
+    },
+    {
+      concept: "retry target selection",
+      names: ["retry"],
+      note: "The selector still lives in run-store/summaries (the N-3 roster records why the move is not direction-legal yet); retry/ is the name the fix pass lands it in.",
+    },
+    {
+      concept: "run-state classification",
+      names: ["summaries"],
+      note: "A legitimate reader: classification and the run summary. summaries/ must not decide retry selection — that decoy is exactly what the 3.0 naming score measured.",
+    },
+    {
+      concept: "spawn outcome and termination",
+      names: ["spawn"],
+      note: "No spawn/ folder exists yet. The roster's move target is a spawn-outcome module beside the spawn helper; the fix pass adds that compound name deliberately, with its own note.",
+    },
+    {
+      concept: "provider contract",
+      names: ["provider", "manifests"],
+      note: "The serializable contract is rank 0 (contracts/agents/provider-manifest.types.ts); provider/ and manifests/ are its adapter-side readers and must never restate it.",
+    },
+    {
+      concept: "workflow routing",
+      names: ["workflow", "scheduler"],
+      note: "workflow is added deliberately: authoring/workflow ships the name and §2's seventh concept is workflow routing, which the capability list alone could not name. scheduler/ is routing's nearest owner; R-1 makes the route declared data.",
+    },
+    {
+      concept: null,
+      names: [
+        "contracts",
+        "artifacts",
+        "run-store",
+        "run-context",
+        "execution",
+        "evidence",
+        "directory",
+        "lifecycle",
+      ],
+      note: "Band and store nouns: the run directory, its artifacts and lifecycle, the rank-2/3 bands, and the rank-0 contract surface.",
+    },
+    {
+      concept: null,
+      names: [
+        "resume",
+        "continuation",
+        "cancellation",
+        "interactive",
+        "policy",
+        "failures",
+        "provenance",
+        "handoff",
+        "invocation",
+        "outcome",
+        "initialization",
+      ],
+      note: "Flow nouns: the continuation/resume paths, cancellation, the interactive session, policy and failures, and the run-workflow decision seams (handoff, invocation, outcome, initialization).",
+    },
+    {
+      concept: null,
+      names: ["targeting", "agent-process", "working-agent", "built-in-steps", "sub-prompts"],
+      note: "Agent nouns: targeting, the working agent and the process it manages, the built-in steps, and the sub-prompts the delegate lane composes.",
+    },
+  ],
+  declarations: [],
+  extraMechanismNames: ["shared", "types"],
+} as const satisfies FolderLexicon;
 
 /** The cli tree's eight-rank ladder, copied from `cli-tree.ts`. */
 const PINNED_CLI_RANKS = [
@@ -526,6 +614,7 @@ const PINNED_TREES = [
     ],
     contractFamilyRoots: [],
     concepts: PINNED_CORE_CONCEPTS,
+    folderLexicon: PINNED_FOLDER_LEXICON,
     conventions: PINNED_CONVENTIONS,
     docUri: null,
   },
@@ -902,9 +991,9 @@ const PINNED_BUDGETS = {
 } as const;
 
 /**
- * The rule table's order and every severity: 15 strict, 4 report (G3, G6,
- * V-6b, N-3) and 3 review (S-3, M-2, M-7). G7 is deliberately absent (knip owns
- * dead exports), so it cannot appear here — `Record<RuleId, RuleSeverity>`
+ * The rule table's order and every severity: 15 strict, 5 report (G3, G6,
+ * V-6b, N-3, N-4) and 3 review (S-3, M-2, M-7). G7 is deliberately absent (knip
+ * owns dead exports), so it cannot appear here — `Record<RuleId, RuleSeverity>`
  * would reject it.
  */
 const PINNED_RULE_SEVERITY = {
@@ -925,6 +1014,7 @@ const PINNED_RULE_SEVERITY = {
   "V-6b": "report",
   "N-1": "strict",
   "N-3": "report",
+  "N-4": "report",
   "M-2": "review",
   "M-6": "strict",
   "M-7": "review",

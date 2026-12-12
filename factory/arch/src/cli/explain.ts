@@ -133,6 +133,32 @@ function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
         "Inline restatement is not checked: it needs a type checker, and a property-name match would be a word match",
       ];
     }
+    case "N-4": {
+      const lexicon = manifest.folderLexicon;
+      if (lexicon === undefined) {
+        return ["This registry declares no folder lexicon; N-4 is inert (no tree has opted in)."];
+      }
+      const conceptTerms = lexicon.terms.filter((entry) => entry.concept !== null);
+      const capabilities = lexicon.terms.flatMap((entry) =>
+        entry.concept === null ? entry.names : [],
+      );
+      const names = lexicon.terms.flatMap((entry) => entry.names);
+      const mechanisms = [
+        ...manifest.conventions.bannedFolderNames,
+        ...lexicon.extraMechanismNames,
+      ];
+      return [
+        `Lexicon: ${names.length} folder name(s) — ${conceptTerms.length} concept term(s), ${capabilities.length} capability noun(s); reviewed ${lexicon.reviewedOn}`,
+        ...conceptTerms.map((entry) => `  ${entry.concept}: ${entry.names.join(", ")}`),
+        `  capabilities: ${capabilities.join(", ")}`,
+        `Scope: every folder under ${manifest.conventions.internalFolder}/ in a tree that declares a lexicon (the core pilot; the extension is a separate order)`,
+        `Mechanism words: ${mechanisms.join(", ")}`,
+        `Per-folder declarations: ${lexicon.declarations.length === 0 ? "none" : lexicon.declarations.map((entry) => `${entry.path} (expires ${entry.expires})`).join(", ")}`,
+        "Passes when the basename is a lexicon term, a direct child folder is a lexicon term (a band/group name), or a declaration licenses it",
+        "A mechanism word is silenced only by a declaration that carries a finding id; an expired declaration stops licensing",
+        "Hint: a case/prefix/substring match names a candidate; it is a hint, not a decision",
+      ];
+    }
     case "M-6":
       return [`Scope: ${manifest.conventions.internalFolder}/`];
     case "T-1":

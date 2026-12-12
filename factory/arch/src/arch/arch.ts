@@ -34,7 +34,6 @@ export {
   type AdapterRole,
   type ArchTree,
   CORE_TREE,
-  CORE_TREE_ID,
   COVERAGE_DEFERRAL_SLICES,
   type ComponentParserId,
   type ConceptEntry,

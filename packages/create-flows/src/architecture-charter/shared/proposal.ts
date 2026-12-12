@@ -132,13 +132,6 @@ export function findQuestion(
   return proposal.openQuestions.find((question) => question.id === id);
 }
 
-export function findDecision(
-  proposal: ArchitectureProposal,
-  id: string,
-): ArchitectureDecisionProposal | undefined {
-  return proposal.decisions.find((decision) => decision.id === id);
-}
-
 export interface ProposalValidationOptions extends Record<string, unknown> {
   /** Questions that were blocking in the immediately preceding revision. */
   readonly previouslyBlockingIds?: readonly string[];

@@ -115,39 +115,6 @@ export interface StoryReviewGitContext {
   readonly warnings: readonly string[];
 }
 
-export async function recordActiveStoryStartCommit(): Promise<ActiveStoryStartCommit> {
-  const existing = await state.get<ActiveStoryStartCommit | null>(
-    STORY_STATE_KEYS.activeStoryStartCommit,
-  );
-  if (existing?.commit || existing?.warning) {
-    return existing;
-  }
-
-  const cwd = state.cwd;
-  if (!cwd) {
-    const missingCwd = {
-      warning:
-        "Workflow cwd is unavailable; the story reviewer cannot verify committed story changes from a durable git baseline.",
-    };
-    await state.set(STORY_STATE_KEYS.activeStoryStartCommit, missingCwd);
-    return missingCwd;
-  }
-
-  const result = await runGit(["rev-parse", "HEAD"], cwd);
-  if (!result.ok || result.stdout.length === 0) {
-    const missingGitBaseline = {
-      warning: `Unable to record story start commit with \`git rev-parse HEAD\`: ${result.ok ? "no commit was returned" : result.error}`,
-    };
-    await state.set(STORY_STATE_KEYS.activeStoryStartCommit, missingGitBaseline);
-    return missingGitBaseline;
-  }
-
-  const baseline = { commit: result.stdout };
-  await state.set(STORY_STATE_KEYS.activeStoryStartCommit, baseline);
-  await state.set(STORY_STATE_KEYS.storyBaseline, result.stdout);
-  return baseline;
-}
-
 export type RequiredArchitectureContext =
   | { readonly ok: true; readonly context: ResolvedArchitectureContext }
   | { readonly ok: false; readonly failure: ArchitectureContextFailure };

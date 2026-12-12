@@ -14,7 +14,7 @@ import {
 } from "../../workflows/registry/registry.js";
 import { distributeWorkflowSkill } from "../../workflows/skills/skills.js";
 
-export const PACKAGED_TRAILSTEP_SKILLS = [
+const PACKAGED_TRAILSTEP_SKILLS = [
   {
     name: "trailstep",
     directoryName: "trailstep-skill",
@@ -28,7 +28,7 @@ export const PACKAGED_TRAILSTEP_SKILLS = [
 ] as const;
 
 export type PackagedTrailStepSkillName = (typeof PACKAGED_TRAILSTEP_SKILLS)[number]["name"];
-export type PackagedTrailStepSkillSource = (typeof PACKAGED_TRAILSTEP_SKILLS)[number]["source"];
+type PackagedTrailStepSkillSource = (typeof PACKAGED_TRAILSTEP_SKILLS)[number]["source"];
 export type TrailStepSkillInstallTarget = "project" | "user";
 
 export interface TrailStepSkillInstallationMarker {
@@ -45,13 +45,6 @@ export interface TrailStepSkillRefreshResult {
 export interface StaleTrailStepSkillInstallation {
   readonly configPath: string;
   readonly target: TrailStepSkillInstallTarget;
-}
-
-export async function installPackagedTrailStepSkill(
-  scope: "local" | "project" | "global",
-  context: CliCommandContext,
-): Promise<void> {
-  await installPackagedTrailStepSkills(scope, context);
 }
 
 export async function installPackagedTrailStepSkills(
@@ -134,13 +127,6 @@ export async function findStaleTrackedPackagedTrailStepSkillInstallations(
   return stale;
 }
 
-export async function createPackagedTrailStepSkillInstallationMarker(
-  target: TrailStepSkillInstallTarget,
-): Promise<TrailStepSkillInstallationMarker> {
-  const markers = await createPackagedTrailStepSkillInstallationMarkers(target);
-  return markers.trailstep;
-}
-
 export async function createPackagedTrailStepSkillInstallationMarkers(
   target: TrailStepSkillInstallTarget,
 ): Promise<Record<PackagedTrailStepSkillName, TrailStepSkillInstallationMarker>> {
@@ -166,14 +152,6 @@ export async function createPackagedTrailStepSkillInstallationMarkers(
   >;
 }
 
-export function hasCurrentTrailStepSkillInstallationMarker(
-  config: Record<string, unknown>,
-  expectedMarker: TrailStepSkillInstallationMarker,
-): boolean {
-  const marker = readTrailStepSkillInstallationMarker(config, "trailstep");
-  return markerMatches(marker, expectedMarker);
-}
-
 export function hasCurrentTrailStepSkillInstallationMarkers(
   config: Record<string, unknown>,
   expectedMarkers: Record<PackagedTrailStepSkillName, TrailStepSkillInstallationMarker>,
@@ -184,13 +162,6 @@ export function hasCurrentTrailStepSkillInstallationMarkers(
       expectedMarkers[skill.name],
     ),
   );
-}
-
-export function setTrailStepSkillInstallationMarker(
-  config: Record<string, unknown>,
-  marker: TrailStepSkillInstallationMarker,
-): Record<string, unknown> {
-  return setTrailStepSkillInstallationMarkers(config, { trailstep: marker });
 }
 
 export function setTrailStepSkillInstallationMarkers(
@@ -210,7 +181,7 @@ function scopeForSkillInstallTarget(target: TrailStepSkillInstallTarget): Workfl
   return target === "user" ? "global" : "project";
 }
 
-export async function resolvePackagedTrailStepSkillDirectory(
+async function resolvePackagedTrailStepSkillDirectory(
   name: PackagedTrailStepSkillName = "trailstep",
 ): Promise<string> {
   const skill = PACKAGED_TRAILSTEP_SKILLS.find((candidate) => candidate.name === name);

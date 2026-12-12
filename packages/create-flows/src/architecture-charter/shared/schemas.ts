@@ -85,7 +85,7 @@ const draftOpenQuestionSchema = {
   additionalProperties: false,
 } as const;
 
-export interface ArchitectureDecisionAlternative extends Record<string, unknown> {
+interface ArchitectureDecisionAlternative extends Record<string, unknown> {
   readonly alternative: string;
   readonly reason: string;
 }
@@ -147,7 +147,7 @@ const architectureDecisionProposalSchema = {
   additionalProperties: false,
 } as const;
 
-export interface ArchitectureBoundary extends Record<string, unknown> {
+interface ArchitectureBoundary extends Record<string, unknown> {
   readonly name: string;
   readonly ownership: string;
   readonly dependencyImplications: string;
@@ -170,7 +170,7 @@ const architectureBoundarySchema = {
   additionalProperties: false,
 } as const;
 
-export interface ArchitectureCharterSections extends Record<string, unknown> {
+interface ArchitectureCharterSections extends Record<string, unknown> {
   readonly purpose: string;
   readonly nonGoals: readonly string[];
   readonly guarantees: readonly string[];
@@ -258,9 +258,9 @@ export const discoveryResult = jsonSchema<DiscoveryResult>({
   additionalProperties: false,
 });
 
-export type ArchitectureReviewFindingSeverity = "blocking" | "advisory";
+type ArchitectureReviewFindingSeverity = "blocking" | "advisory";
 
-export type ArchitectureReviewFindingCategory =
+type ArchitectureReviewFindingCategory =
   | "unsupported-evidence"
   | "hidden-assumption"
   | "unnecessary-content"
@@ -307,9 +307,9 @@ const architectureReviewFindingSchema = {
   additionalProperties: false,
 } as const;
 
-export type ArchitectureReviewVerificationStatus = "addressed" | "not-addressed" | "regressed";
+type ArchitectureReviewVerificationStatus = "addressed" | "not-addressed" | "regressed";
 
-export interface ArchitectureReviewVerification extends Record<string, unknown> {
+interface ArchitectureReviewVerification extends Record<string, unknown> {
   readonly location: string;
   readonly status: ArchitectureReviewVerificationStatus;
   readonly note?: string;

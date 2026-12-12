@@ -19,7 +19,7 @@ import type { ArchRegistry, ArchTree } from "../arch/arch.js";
 import { createGitRunner, type GitRunner } from "./changed.js";
 import type { ArchReport, ArchReportPaths } from "./report.js";
 
-export type RatchetGate = "block" | "report";
+type RatchetGate = "block" | "report";
 
 /** The two scorecard fields the ratchet compares, one per tree. */
 export interface RatchetEntry {
@@ -29,7 +29,7 @@ export interface RatchetEntry {
 }
 
 /** One tree whose `(strict, gate)` pair differs between base and HEAD. */
-export interface RatchetChange {
+interface RatchetChange {
   readonly id: string;
   /** `null` when the tree exists on only one side of the comparison. */
   readonly strictBase: number | null;
@@ -38,19 +38,15 @@ export interface RatchetChange {
   readonly gateHead: RatchetGate | null;
 }
 
-export type RatchetFailureCode =
-  | "strict-rise"
-  | "gate-demoted"
-  | "new-blocking-tree"
-  | "removed-tree";
+type RatchetFailureCode = "strict-rise" | "gate-demoted" | "new-blocking-tree" | "removed-tree";
 
-export interface RatchetFailure {
+interface RatchetFailure {
   readonly code: RatchetFailureCode;
   readonly treeId: string;
   readonly message: string;
 }
 
-export interface RatchetComparison {
+interface RatchetComparison {
   /** Every tree id on either side; the denominator of "N trees compared". */
   readonly compared: number;
   readonly changes: readonly RatchetChange[];
@@ -267,7 +263,7 @@ export function ratchetScorecardProblems(
 }
 
 /** The measurement seam: production passes `runArchReport`. */
-export type RatchetMeasure = (paths: ArchReportPaths) => ArchReport;
+type RatchetMeasure = (paths: ArchReportPaths) => ArchReport;
 
 export interface RatchetSeams {
   /** The working tree the ratchet compares HEAD from. */
@@ -281,7 +277,7 @@ export interface RatchetSeams {
   readonly registry?: ArchRegistry;
 }
 
-export type RatchetOutcome =
+type RatchetOutcome =
   | { readonly kind: "no-delta"; readonly base: string }
   | { readonly kind: "compared"; readonly base: string; readonly comparison: RatchetComparison };
 

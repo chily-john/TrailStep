@@ -1,6 +1,6 @@
 import { jsonSchema, nonEmptyOptional, nonEmptyOrDefault } from "@trailstep/authoring";
 
-export interface TakeItAwayPullRequestInput extends Record<string, unknown> {
+interface TakeItAwayPullRequestInput extends Record<string, unknown> {
   readonly enabled?: boolean;
   readonly base?: string;
   readonly remote?: string;
@@ -9,7 +9,7 @@ export interface TakeItAwayPullRequestInput extends Record<string, unknown> {
   readonly body?: string;
 }
 
-export interface TakeItAwayPlanningCheckpointInput extends Record<string, unknown> {
+interface TakeItAwayPlanningCheckpointInput extends Record<string, unknown> {
   readonly enabled?: boolean;
 }
 
@@ -20,7 +20,7 @@ export interface TakeItAwayInput extends Record<string, unknown> {
   readonly planningCheckpoint?: TakeItAwayPlanningCheckpointInput;
 }
 
-export interface TakeItAwayPullRequestOptions extends Record<string, unknown> {
+interface TakeItAwayPullRequestOptions extends Record<string, unknown> {
   readonly enabled: boolean;
   readonly base: string;
   readonly remote: string;
@@ -29,7 +29,7 @@ export interface TakeItAwayPullRequestOptions extends Record<string, unknown> {
   readonly body?: string;
 }
 
-export interface TakeItAwayPlanningCheckpointOptions extends Record<string, unknown> {
+interface TakeItAwayPlanningCheckpointOptions extends Record<string, unknown> {
   readonly enabled: boolean;
 }
 

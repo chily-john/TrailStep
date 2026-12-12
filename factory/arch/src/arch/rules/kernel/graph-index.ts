@@ -249,10 +249,3 @@ export function colocatedTestChildren(index: RuleIndex, folder: string): readonl
     .map((file) => path.posix.basename(file))
     .sort();
 }
-
-/** A production file's folder membership; test files are the T rules' input. */
-export function productionFilesIn(index: RuleIndex, folder: string): readonly string[] {
-  return index.productionFiles
-    .filter((file) => folderOf(file.path) === folder)
-    .map((file) => file.path);
-}

@@ -43,12 +43,10 @@ export {
   stronglyConnectedComponents,
 } from "./kernel/kernel.js";
 export {
-  type ArchCheckResult,
   BIOME_OWNED_RULE_IDS,
   buildRuleGraph,
   buildScorecard,
   buildTreeScorecard,
-  diskRuleContext,
   isRepoLevelRuleId,
   isReportRuleId,
   isStrictRuleId,
@@ -59,7 +57,6 @@ export {
   REVIEW_RULE_IDS,
   type RepoLevelRuleId,
   type RuleCount,
-  runArchCheck,
   runRules,
   type Scorecard,
   type ScorecardMetrics,

@@ -20,14 +20,14 @@ import type { TrailStepCliIo } from "../../../command-contract/command-contract.
 export type PiMcpScope = "project" | "local" | "global";
 
 /** Whole-server exposure for the TrailStep MCP server. */
-export const PI_MCP_SERVER_EXPOSURE = "codemode" as const;
+const PI_MCP_SERVER_EXPOSURE = "codemode" as const;
 
 /**
  * Generic run-loop tools stay `direct` so the model can call them without a
  * codemode script. The 14 large-schema per-workflow `trst_*` tools keep the
  * default `codemode` exposure so they cost nothing per turn.
  */
-export const PI_MCP_DIRECT_TOOL_NAMES = [
+const PI_MCP_DIRECT_TOOL_NAMES = [
   "trst_run_workflow",
   "trst_watch",
   "trst_answer",
@@ -43,7 +43,7 @@ export interface PiMcpLaunchSpec {
 }
 
 /** A single pi `mcpServers` entry. */
-export interface PiMcpServerEntry {
+interface PiMcpServerEntry {
   readonly command: string;
   readonly args: string[];
   readonly env?: Record<string, string>;
@@ -53,7 +53,7 @@ export interface PiMcpServerEntry {
 }
 
 /** pi's `mcp.json` document: `mcpServers` plus any unknown top-level keys. */
-export interface PiMcpDocument {
+interface PiMcpDocument {
   mcpServers?: Record<string, unknown>;
   [key: string]: unknown;
 }
@@ -104,7 +104,7 @@ export function resolvePiMcpConfigPath(options: {
 }
 
 /** Resolves pi's user-level agent directory (`PI_CODING_AGENT_DIR` or `~/.pi/agent`). */
-export function resolvePiUserAgentDir(env: Readonly<Record<string, string | undefined>>): string {
+function resolvePiUserAgentDir(env: Readonly<Record<string, string | undefined>>): string {
   const configured = env.PI_CODING_AGENT_DIR;
   if (typeof configured === "string" && configured.trim().length > 0) {
     return absoluteDir(configured);

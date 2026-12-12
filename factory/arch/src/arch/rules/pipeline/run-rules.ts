@@ -123,7 +123,7 @@ export { REPO_LEVEL_RULE_IDS };
  * like `manifestProblems`' `root`). Tests and the fixture harness inject
  * in-memory sources instead.
  */
-export function diskRuleContext(graph: ArchGraph): RuleContext {
+function diskRuleContext(graph: ArchGraph): RuleContext {
   return {
     readSource: (filePath: string) => ts.sys.readFile(path.join(graph.projectRoot, filePath)),
   };
@@ -150,17 +150,4 @@ export function runRules(
   return applyExemptions(manifest, diagnostics).sort(
     createDiagnosticComparator(manifest.ruleOrder),
   );
-}
-
-/** The one-call preview Story 106's `--report` will use. */
-export interface ArchCheckResult {
-  readonly diagnostics: readonly Diagnostic[];
-}
-
-export function runArchCheck(
-  graph: ArchGraph,
-  manifest: ArchManifest,
-  context: RuleContext = diskRuleContext(graph),
-): ArchCheckResult {
-  return { diagnostics: runRules(graph, manifest, context) };
 }

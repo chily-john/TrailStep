@@ -1,7 +1,7 @@
 import { jsonSchema, nonEmptyOptional } from "@trailstep/authoring";
 
 export type DelegateMode = "explore" | "implement" | "review" | "general";
-export type DelegateStatus = "completed" | "blocked" | "cancelled";
+type DelegateStatus = "completed" | "blocked" | "cancelled";
 export type DelegateTurnStatus = "completed" | "continue" | "question" | "blocked";
 
 export interface DelegateArtifact extends Record<string, unknown> {
@@ -10,7 +10,7 @@ export interface DelegateArtifact extends Record<string, unknown> {
   readonly mediaType?: string;
 }
 
-export type DelegateWorktreeCleanup = "auto" | "never" | "always";
+type DelegateWorktreeCleanup = "auto" | "never" | "always";
 
 export interface DelegateWorktreeInput extends Record<string, unknown> {
   readonly enabled?: boolean;
@@ -75,7 +75,7 @@ export interface DelegateWorktreeCleanupDetails extends Record<string, unknown> 
   readonly reason?: string;
 }
 
-export interface DelegateWorktreeOptions extends Record<string, unknown> {
+interface DelegateWorktreeOptions extends Record<string, unknown> {
   readonly enabled: boolean;
   readonly path?: string;
   readonly baseRef?: string;
@@ -132,7 +132,7 @@ export interface AskParentInput extends Record<string, unknown> {
   readonly nextTurn: number;
 }
 
-export const delegateArtifactShape = {
+const delegateArtifactShape = {
   type: "object",
   properties: {
     name: { type: "string" },

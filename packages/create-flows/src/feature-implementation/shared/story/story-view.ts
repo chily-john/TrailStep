@@ -37,15 +37,6 @@ export function storyViewForImplementer(storyContent: string): string {
   ]);
 }
 
-export function storyViewForValidator(storyContent: string): string {
-  return storyView(storyContent, [
-    "Goal",
-    "User-Visible / Integration-Visible Slice",
-    "Acceptance Criteria",
-    "Validation Commands",
-  ]);
-}
-
 export function storyViewForReviewer(storyContent: string): string {
   return storyView(storyContent, [
     "Dependencies",

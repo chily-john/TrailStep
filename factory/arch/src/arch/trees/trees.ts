@@ -22,7 +22,6 @@ export { CONCEPT_ROSTER, FOLDER_LEXICON } from "./concept-roster.js";
 export { CORE_TREE, FACTORY_ARCH_TREE } from "./core-trees.js";
 export { CREATE_FLOWS_TREE } from "./create-flows-tree.js";
 export {
-  CORE_TREE_ID,
   coverageExemptionProblem,
   globToRegExp,
   matchesAnyGlob,

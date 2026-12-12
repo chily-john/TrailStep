@@ -40,7 +40,6 @@ export {
   isFixturePath,
   isInsideFolder,
   logicalChildren,
-  productionFilesIn,
   typeDoorFamily,
 } from "./graph-index.js";
 export type {

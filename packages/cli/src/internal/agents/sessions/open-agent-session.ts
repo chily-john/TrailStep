@@ -158,8 +158,6 @@ export async function openAgentSession(
   };
 }
 
-export const openDefaultAgentSession = openAgentSession;
-
 function buildRecord(options: {
   readonly id: string;
   readonly createdAt: string;

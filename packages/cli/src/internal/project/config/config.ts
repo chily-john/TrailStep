@@ -167,16 +167,6 @@ export function writeConfigScopeErrors(
   }
 }
 
-/**
- * @deprecated Use `loadTrailStepProjectConfig().globalWorkflowRegistry` instead.
- */
-export async function loadTrailStepUserWorkflowRegistry(
-  homeDir = homedir(),
-): Promise<WorkflowRegistryConfig> {
-  const user = await readScopeConfig(join(homeDir, ".trailstep", "config.json"));
-  return user.value === undefined ? {} : parseWorkflowRegistry(user.value);
-}
-
 interface ScopeRead {
   readonly value: unknown | undefined;
   readonly error?: { readonly path: string; readonly message: string };

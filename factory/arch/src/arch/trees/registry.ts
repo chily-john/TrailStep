@@ -37,9 +37,6 @@ export const TREES = [
   ...REPORT_PACKAGE_TREES.filter((spec) => spec.id !== "authoring").map(reportTree),
 ] as const;
 
-/** The historical blocking tree's id; named where a core-specific reading is intended. */
-export const CORE_TREE_ID = "core";
-
 /**
  * Layer-configuration problems, or an empty list when the ladder is valid data.
  *

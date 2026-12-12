@@ -1,21 +1,15 @@
 import type { PlainObject } from "../../json/json.js";
 import type { TrailStepConfig, WorkflowAgentRole } from "../agents/agents.types.js";
 import type { Event } from "../events/events.types.js";
-import type {
-  WorkingAgentProcessRequest,
-  WorkingAgentProcessResult,
-  WorkingAgentProcessRunner,
-} from "../process/process.types.js";
+import type { WorkingAgentProcessRunner } from "../process/process.types.js";
 
 /**
  * The run context hands the runtime the same working-agent process contract the
- * target implementations receive, so these are aliases of the one declaration
+ * target implementations receive, so this is an alias of the one declaration
  * (N-3), never a second shape. The previous narrower copy dropped `progress`
  * and `stderr`, yet the runtime already passed host runners a request carrying
  * `progress` — the narrow type described something that never existed.
  */
-export type RunContextWorkingAgentProcessRequest = WorkingAgentProcessRequest;
-export type RunContextWorkingAgentProcessResult = WorkingAgentProcessResult;
 export type RunContextWorkingAgentProcessRunner = WorkingAgentProcessRunner;
 
 /**

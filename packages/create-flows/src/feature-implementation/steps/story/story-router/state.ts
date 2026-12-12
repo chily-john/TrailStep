@@ -9,7 +9,7 @@ import {
   type StoryRouterState,
 } from "../../../shared/story/story.js";
 
-export class StoryRouterFailureError extends Error {
+class StoryRouterFailureError extends Error {
   readonly failure: Failure;
 
   constructor(failure: Failure) {
@@ -58,7 +58,7 @@ export function formatExhaustedRetryRouteFailure(
   };
 }
 
-export function reasonForSource(
+function reasonForSource(
   reason: StoryRouterState["source"]["reason"] | undefined,
 ): "review" | "validation" {
   return reason === "failed-review" ? "review" : "validation";
@@ -135,11 +135,11 @@ export function storiesMatch(left: Document, right: Document): boolean {
   return left.path === right.path && left.content === right.content;
 }
 
-export function stringArraysEqual(left: readonly string[], right: readonly string[]): boolean {
+function stringArraysEqual(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((item, index) => item === right[index]);
 }
 
-export function validationCommandArraysEqual(
+function validationCommandArraysEqual(
   left: readonly { readonly command: string; readonly result: string }[],
   right: readonly { readonly command: string; readonly result: string }[],
 ): boolean {

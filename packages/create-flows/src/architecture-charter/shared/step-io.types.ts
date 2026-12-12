@@ -116,23 +116,23 @@ export interface DiscoveryStepInput extends Record<string, unknown> {
   readonly confirmedInferences?: DiscoveryResult["confirmedInferences"];
 }
 
-export type DraftEntryPoint = "initial" | "reviewer-revision" | "post-follow-up" | "human-revision";
+type DraftEntryPoint = "initial" | "reviewer-revision" | "post-follow-up" | "human-revision";
 
-export interface RoutingCorrectionDetails extends Record<string, unknown> {
+interface RoutingCorrectionDetails extends Record<string, unknown> {
   readonly invalidBlockingQuestionIds: readonly string[];
   readonly unresolvedBlockingIds: readonly string[];
   readonly diagnostics: readonly string[];
   readonly invalidRevision: ArchitectureRevisionResult;
 }
 
-export interface CoverageCorrectionDetails extends Record<string, unknown> {
+interface CoverageCorrectionDetails extends Record<string, unknown> {
   readonly invalidRuleRefs: readonly string[];
   readonly invalidManifestGroups: readonly string[];
   readonly diagnostics: readonly string[];
   readonly invalidRevision: ArchitectureRevisionResult;
 }
 
-export interface PriorReview extends Record<string, unknown> {
+interface PriorReview extends Record<string, unknown> {
   readonly draftAttempt: number;
   readonly review: ArchitectureReviewResult;
 }
@@ -295,7 +295,7 @@ export interface InventoryManifestGroup {
   readonly targetGroup: string;
 }
 
-export interface InventoryForbiddenPeer {
+interface InventoryForbiddenPeer {
   readonly from: string;
   readonly to: string;
 }

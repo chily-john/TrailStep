@@ -833,6 +833,46 @@ describe("V-6b door ownership", () => {
     expect(runRuleOnFixture("V-6b", V6B_DOOR_FIXTURES.siblingReexport)).toEqual([]);
   });
 
+  it("accepts a same-folder declaration reached through one intermediate module", () => {
+    expect(runRuleOnFixture("V-6b", V6B_DOOR_FIXTURES.ownFolderIntermediate)).toEqual([]);
+  });
+
+  it("rejects a transitive barrel whose sibling re-exports outside the folder", () => {
+    const diagnostics = runRuleOnFixture("V-6b", V6B_DOOR_FIXTURES.transitiveBarrel);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message.startsWith("door-reexports-only:")).toBe(true);
+  });
+
+  it("rejects a transitive star barrel whose sibling re-exports outside the folder", () => {
+    const diagnostics = runRuleOnFixture("V-6b", V6B_DOOR_FIXTURES.starTransitiveBarrel);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message.startsWith("door-reexports-only:")).toBe(true);
+  });
+
+  it("rejects a default export of an imported identifier", () => {
+    const diagnostics = runRuleOnFixture("V-6b", V6B_DOOR_FIXTURES.defaultImportedIdentifier);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message.startsWith("door-reexports-only:")).toBe(true);
+  });
+
+  it("rejects a default export of a default-imported identifier", () => {
+    const diagnostics = runRuleOnFixture("V-6b", V6B_DOOR_FIXTURES.defaultImportIdentifier);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message.startsWith("door-reexports-only:")).toBe(true);
+  });
+
+  it("reports an unresolvable cycle as a chain diagnostic, not a pass", () => {
+    const diagnostics = runRuleOnFixture("V-6b", V6B_DOOR_FIXTURES.chainCycle);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message.startsWith("door-export-chain-unresolved:")).toBe(true);
+    expect(diagnostics[0]?.message).toContain("cycles");
+  });
+
   it("rejects a single-name barrel over another folder, at the export's file:line", () => {
     const fixture = withFile(
       V6B_DOOR_FIXTURES.singleNameBarrel,

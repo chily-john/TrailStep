@@ -17,6 +17,7 @@ function entry(
   return {
     file,
     symbol,
+    surface: "internal",
     finding: "OI-003",
     reason: "waiting on the retry move",
     expires: "2027-01-10",
@@ -82,5 +83,43 @@ describe("dead-code allowlist join", () => {
 
   it("rejects a clock that is not an ISO date", () => {
     expect(() => evaluateDeadCode([], [], "not-a-date")).toThrow("today must be an ISO date");
+  });
+
+  it("matches an entry only in its own surface list", () => {
+    const allowlist = [
+      entry("a.ts", "publicOne", { surface: "public" }),
+      entry("a.ts", "internalOne"),
+    ];
+
+    const evaluation = evaluateDeadCode(
+      [
+        { file: "a.ts", symbol: "publicOne", kind: "export", surface: "public" },
+        { file: "a.ts", symbol: "internalOne", kind: "export", surface: "internal" },
+      ],
+      allowlist,
+      TODAY,
+    );
+
+    expect(evaluation.allowed.map((item) => item.symbol)).toEqual(["publicOne", "internalOne"]);
+    expect(evaluation.unallowlisted).toEqual([]);
+    expect(evaluation.stale).toEqual([]);
+  });
+
+  it("does not let a public entry suppress an internal finding", () => {
+    const evaluation = evaluateDeadCode(
+      [{ ...finding("a.ts", "same"), surface: "internal" }],
+      [entry("a.ts", "same", { surface: "public" })],
+      TODAY,
+    );
+
+    expect(evaluation.allowed).toEqual([]);
+    expect(evaluation.unallowlisted.map((item) => item.surface)).toEqual(["internal"]);
+    expect(evaluation.stale.map((item) => item.surface)).toEqual(["public"]);
+  });
+
+  it("treats a finding without an explicit surface as internal", () => {
+    const evaluation = evaluateDeadCode([finding("a.ts", "same")], [entry("a.ts", "same")], TODAY);
+
+    expect(evaluation.allowed.map((item) => item.surface)).toEqual(["internal"]);
   });
 });

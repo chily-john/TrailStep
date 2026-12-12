@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AllowlistEntry, AllowlistProblem } from "./allowlist.js";
+import type { AllowlistEntry, AllowlistProblem, AllowlistSurface } from "./allowlist.js";
 import { buildBacklog } from "./backlog.js";
 import { evaluateDeadCode } from "./gate.js";
 import type { KnipConfigReview } from "./knip-config.js";
@@ -11,12 +11,22 @@ const TREES: readonly { readonly id: string; readonly root: string }[] = [
   { id: "factory-arch", root: "factory/arch" },
 ];
 
-function finding(file: string, symbol: string, kind: DeadCodeFinding["kind"] = "export") {
-  return { file, symbol, kind } as const;
+function finding(
+  file: string,
+  symbol: string,
+  kind: DeadCodeFinding["kind"] = "export",
+  surface: AllowlistSurface = "internal",
+) {
+  return { file, symbol, kind, surface } as const;
 }
 
-function entry(file: string, symbol: string, expires = "2027-01-10"): AllowlistEntry {
-  return { file, symbol, finding: "OI-003", reason: "waiting", expires };
+function entry(
+  file: string,
+  symbol: string,
+  expires = "2027-01-10",
+  surface: AllowlistSurface = "internal",
+): AllowlistEntry {
+  return { file, symbol, surface, finding: "OI-003", reason: "waiting", expires };
 }
 
 const REVIEW: KnipConfigReview = {
@@ -28,11 +38,12 @@ const REVIEW: KnipConfigReview = {
 };
 
 function backlogOf(options: {
-  findings: readonly DeadCodeFinding[];
+  findings: readonly (DeadCodeFinding & { readonly surface?: AllowlistSurface })[];
   allowlist?: readonly AllowlistEntry[];
   trees?: readonly { readonly id: string; readonly root: string }[];
   other?: readonly OtherFinding[];
   problems?: readonly AllowlistProblem[];
+  surface?: { readonly packages: readonly string[]; readonly problems: readonly string[] };
 }) {
   const evaluation = evaluateDeadCode(options.findings, options.allowlist ?? [], TODAY);
 
@@ -41,6 +52,7 @@ function backlogOf(options: {
     allowlistEntryCount: options.allowlist?.length ?? 0,
     trees: options.trees ?? TREES,
     evaluation,
+    surface: options.surface ?? { packages: [], problems: [] },
     other: options.other ?? [],
     allowlistProblems: options.problems ?? [],
     knipConfig: REVIEW,
@@ -75,6 +87,37 @@ describe("dead-code backlog", () => {
       { id: "(repo root)", root: ".", count: 1 },
     ]);
     expect(backlog.trees[0]?.findings.map((item) => item.symbol)).toEqual(["beta"]);
+    expect(backlog.surface.public).toEqual({ findings: 0, allowed: 0, unallowlisted: 0 });
+    expect(backlog.surface.internal).toEqual({ findings: 4, allowed: 1, unallowlisted: 3 });
+    expect(backlog.declaredPublicSurface).toEqual([]);
+  });
+
+  it("reports public surface and internal dead exports as separate lists", () => {
+    const backlog = backlogOf({
+      findings: [
+        finding("packages/core/src/api/authoring.ts", "PublicType", "type", "public"),
+        finding("packages/core/src/api/authoring.ts", "publicAllowed", "export", "public"),
+        finding("packages/core/src/internal/thing.ts", "internalThing"),
+        finding("packages/core/src/internal/thing.ts", "internalAllowed"),
+      ],
+      allowlist: [
+        entry("packages/core/src/api/authoring.ts", "publicAllowed", undefined, "public"),
+        entry("packages/core/src/internal/thing.ts", "internalAllowed"),
+      ],
+      surface: { packages: ["@trailstep/core"], problems: [] },
+    });
+
+    expect(backlog.surface).toEqual({
+      packages: ["@trailstep/core"],
+      problems: [],
+      public: { findings: 2, allowed: 1, unallowlisted: 1 },
+      internal: { findings: 2, allowed: 1, unallowlisted: 1 },
+    });
+    expect(backlog.declaredPublicSurface.map(({ symbol }) => symbol)).toEqual(["PublicType"]);
+    expect(backlog.internalDeadExports.map(({ symbol }) => symbol)).toEqual(["internalThing"]);
+    expect(backlog.trees.map(({ id, count }) => ({ id, count }))).toEqual([
+      { id: "core", count: 1 },
+    ]);
   });
 
   it("assigns a finding to the deepest declared root", () => {

@@ -12,21 +12,30 @@
  * no current finding. They are not a gate failure yet (the amendment gives
  * closed-finding detection to `check:allowlist`), but the report shows them so
  * the fix pass can delete an exception whose symbol is gone.
+ *
+ * PA3 adds the surface to the match key: a `public` entry never suppresses an
+ * `internal` finding (or the reverse), so the two V-10 lists stay separate.
+ * A finding with no surface is internal — the pre-PA3 meaning of every entry.
  */
 
-import { type AllowlistEntry, dayNumber } from "./allowlist.js";
+import { type AllowlistEntry, type AllowlistSurface, dayNumber } from "./allowlist.js";
 import type { DeadCodeFinding } from "./knip-report.js";
+
+/** A finding carrying the list it belongs to. */
+export interface SurfaceFinding extends DeadCodeFinding {
+  readonly surface: AllowlistSurface;
+}
 
 /** Everything the report needs from the join. */
 export interface DeadCodeEvaluation {
-  readonly allowed: readonly DeadCodeFinding[];
-  readonly unallowlisted: readonly DeadCodeFinding[];
+  readonly allowed: readonly SurfaceFinding[];
+  readonly unallowlisted: readonly SurfaceFinding[];
   readonly expired: readonly AllowlistEntry[];
   readonly stale: readonly AllowlistEntry[];
 }
 
-function entryKey(file: string, symbol: string): string {
-  return `${file}\u0000${symbol}`;
+function entryKey(surface: AllowlistSurface, file: string, symbol: string): string {
+  return `${surface}\u0000${file}\u0000${symbol}`;
 }
 
 function compareEntries(left: AllowlistEntry, right: AllowlistEntry): number {
@@ -43,7 +52,7 @@ function compareText(left: string, right: string): number {
 
 /** Splits findings and entries by coverage and expiry; no I/O, no clock. */
 export function evaluateDeadCode(
-  findings: readonly DeadCodeFinding[],
+  findings: readonly (DeadCodeFinding & { readonly surface?: AllowlistSurface })[],
   allowlist: readonly AllowlistEntry[],
   today: string,
 ): DeadCodeEvaluation {
@@ -54,24 +63,25 @@ export function evaluateDeadCode(
 
   const byKey = new Map<string, AllowlistEntry>();
   for (const entry of allowlist) {
-    byKey.set(entryKey(entry.file, entry.symbol), entry);
+    byKey.set(entryKey(entry.surface, entry.file, entry.symbol), entry);
   }
 
   const matched = new Set<string>();
-  const allowed: DeadCodeFinding[] = [];
-  const unallowlisted: DeadCodeFinding[] = [];
+  const allowed: SurfaceFinding[] = [];
+  const unallowlisted: SurfaceFinding[] = [];
   for (const finding of findings) {
-    const key = entryKey(finding.file, finding.symbol);
+    const surface = finding.surface ?? "internal";
+    const key = entryKey(surface, finding.file, finding.symbol);
     const entry = byKey.get(key);
     if (entry === undefined) {
-      unallowlisted.push(finding);
+      unallowlisted.push({ ...finding, surface });
       continue;
     }
     matched.add(key);
     if (dayNumber(entry.expires) < todayDay) {
-      unallowlisted.push(finding);
+      unallowlisted.push({ ...finding, surface });
     } else {
-      allowed.push(finding);
+      allowed.push({ ...finding, surface });
     }
   }
 
@@ -81,7 +91,8 @@ export function evaluateDeadCode(
   const stale = allowlist
     .filter(
       (entry) =>
-        dayNumber(entry.expires) >= todayDay && !matched.has(entryKey(entry.file, entry.symbol)),
+        dayNumber(entry.expires) >= todayDay &&
+        !matched.has(entryKey(entry.surface, entry.file, entry.symbol)),
     )
     .sort(compareEntries);
 

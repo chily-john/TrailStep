@@ -8,11 +8,15 @@
  * never owns a copy, so the fix pass edits one data file instead of checking
  * source out of the tool.
  *
- * Shape: `{ file, symbol, finding, reason, expires }`.
+ * Shape: `{ file, symbol, surface?, finding, reason, expires }`.
  * - `file` is a normalized repo-relative POSIX path (`./`, `..`, a leading
  *   slash, a backslash or a duplicate slash is malformed, not normalized away:
  *   a sloppy path silently never matches a finding).
  * - `symbol` is the exported name knip reported.
+ * - `surface` says which V-10 list the entry suppresses: `internal` (the fix
+ *   backlog, the default when omitted) or `public` (the declared public surface).
+ *   The default keeps every pre-PA3 entry meaning what it meant; an entry that
+ *   targets one list never suppresses a finding in the other.
  * - `finding` is an OI/BH id from `architecture/open-issues.md` or the bug hunt.
  *   It may be empty only for `reason: "test-only fixture"`, which is permanent
  *   by definition.
@@ -42,12 +46,18 @@ const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 /** The finding ids this repo uses: `OI-003` from open issues, `BH4-1` from the bug hunt. */
 const FINDING_ID = /^(?:OI-\d+|BH\d+(?:-\d+)?)$/u;
 
-const ENTRY_FIELDS = ["file", "symbol", "finding", "reason", "expires"] as const;
+const REQUIRED_FIELDS = ["file", "symbol", "finding", "reason", "expires"] as const;
+const OPTIONAL_FIELDS = ["surface"] as const;
+
+/** The two V-10 lists an entry can suppress. */
+export type AllowlistSurface = "public" | "internal";
 
 /** One allowlist entry after validation. */
 export interface AllowlistEntry {
   readonly file: string;
   readonly symbol: string;
+  /** `internal` when the entry omits the optional field. */
+  readonly surface: AllowlistSurface;
   readonly finding: string;
   readonly reason: string;
   /** `YYYY-MM-DD`, inclusive in UTC. */
@@ -135,13 +145,18 @@ function repoRelativeProblem(file: string): string | null {
 function entryProblems(value: Record<string, unknown>, today: string): string[] {
   const problems: string[] = [];
   const keys = Object.keys(value);
-  const missing = ENTRY_FIELDS.filter((field) => !keys.includes(field));
-  const unknown = keys.filter((key) => !(ENTRY_FIELDS as readonly string[]).includes(key));
+  const known = new Set<string>([...REQUIRED_FIELDS, ...OPTIONAL_FIELDS]);
+  const missing = REQUIRED_FIELDS.filter((field) => !keys.includes(field));
+  const unknown = keys.filter((key) => !known.has(key));
   if (missing.length > 0) {
     problems.push(`missing field(s): ${missing.join(", ")}`);
   }
   if (unknown.length > 0) {
     problems.push(`unknown field(s): ${unknown.join(", ")}`);
+  }
+
+  if (value.surface !== undefined && value.surface !== "public" && value.surface !== "internal") {
+    problems.push(`surface must be "public" or "internal" (omitted means "internal")`);
   }
 
   const file = typeof value.file === "string" ? value.file : null;
@@ -239,16 +254,17 @@ export function parseAllowlist(input: unknown, today: string): ParsedAllowlist {
     const entry: AllowlistEntry = {
       file: value.file as string,
       symbol: value.symbol as string,
+      surface: (value.surface ?? "internal") as AllowlistSurface,
       finding: value.finding as string,
       reason: value.reason as string,
       expires: value.expires as string,
     };
-    const key = `${entry.file}\u0000${entry.symbol}`;
+    const key = `${entry.surface}\u0000${entry.file}\u0000${entry.symbol}`;
     const earlier = firstEntry.get(key);
     if (earlier !== undefined) {
       problems.push({
         index,
-        message: `duplicates entry ${earlier} for ${entry.file} ${entry.symbol}`,
+        message: `duplicates entry ${earlier} for ${entry.file} ${entry.symbol} (${entry.surface})`,
       });
       return;
     }

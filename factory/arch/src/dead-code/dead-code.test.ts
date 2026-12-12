@@ -20,6 +20,23 @@ const ALLOWLIST = "/repo/dead-code.allowlist.json";
 const CONFIG = "/repo/knip.jsonc";
 const BACKLOG = "/repo/.trailstep/arch/dead-code-backlog.json";
 
+/**
+ * A synthetic published-package tree. `core` re-exports `anchor.ts` from its
+ * entry (the PA3 bug shape: public API with no in-repo consumer); `cli`'s
+ * `internal/thing/thing.ts` is not reachable from its entry (internal dead
+ * export). The fixture knip report's findings land in exactly those two lists.
+ */
+const SURFACE_FILES: Record<string, string> = {
+  "packages/core/package.json": '{"name":"@trailstep/core"}',
+  "packages/core/src/index.ts":
+    'export { orphanExport } from "./anchor.js";\nexport type { OrphanType } from "./anchor.js";\n',
+  "packages/core/src/anchor.ts":
+    "export const orphanExport = 1;\nexport type OrphanType = string;\n",
+  "packages/cli/package.json": '{"name":"@trailstep/cli"}',
+  "packages/cli/src/index.ts": "export const cliRoot = 1;\n",
+  "packages/cli/src/internal/thing/thing.ts": "export type SecondType = number;\n",
+};
+
 interface FakeIo {
   readonly io: NonNullable<Parameters<typeof runDeadCodeCli>[1]>;
   readonly written: Map<string, string>;
@@ -31,20 +48,56 @@ function fakeIo(files: Record<string, string>, knipExitCode = 1): FakeIo {
   const written = new Map<string, string>();
   const stdout: string[] = [];
   const stderr: string[] = [];
+  const allFiles: Record<string, string> = {};
+  for (const [file, text] of Object.entries(SURFACE_FILES)) {
+    allFiles[`${REPO}/${file}`] = text;
+  }
+  for (const [file, text] of Object.entries(files)) {
+    allFiles[file] = text;
+  }
+
+  const repoRelative = (file: string): string | null => {
+    const prefix = `${REPO}/`;
+    return file.startsWith(prefix) ? file.slice(prefix.length) : null;
+  };
 
   return {
     io: {
       readText: (file: string) => {
-        const text = files[file];
+        const text = allFiles[file];
         if (text === undefined) {
           throw new Error(`ENOENT: ${file}`);
         }
         return text;
       },
+      tryReadText: (file: string) => allFiles[`${REPO}/${file}`] ?? allFiles[file],
       writeText: (file: string, text: string) => {
         written.set(file, text);
       },
       runKnip: () => ({ json: fixtureKnip, exitCode: knipExitCode }),
+      listDirectories: (dir: string) => {
+        const prefix = `${dir}/`;
+        const names = new Set<string>();
+        for (const file of Object.keys(allFiles)) {
+          const relative = repoRelative(file);
+          if (relative === null || !relative.startsWith(prefix)) {
+            continue;
+          }
+          const remainder = relative.slice(prefix.length);
+          const [name] = remainder.split("/");
+          if (name !== undefined && remainder.includes("/")) {
+            names.add(name);
+          }
+        }
+        return [...names].sort();
+      },
+      listFiles: (dir: string) => {
+        const prefix = `${dir}/`;
+        return Object.keys(allFiles)
+          .map(repoRelative)
+          .filter((file): file is string => file?.startsWith(prefix) === true)
+          .sort();
+      },
       stdout: (text: string) => {
         stdout.push(text);
       },
@@ -114,12 +167,27 @@ describe("dead-code runner", () => {
       expired: 0,
     });
     expect(backlog.byKind).toEqual({ export: 2, type: 2 });
+    expect(backlog.surface).toEqual({
+      packages: ["@trailstep/cli", "@trailstep/core"],
+      problems: [],
+      public: { findings: 2, allowed: 0, unallowlisted: 2 },
+      internal: { findings: 2, allowed: 0, unallowlisted: 2 },
+    });
+    expect(backlog.declaredPublicSurface.map(({ symbol }) => symbol)).toEqual([
+      "OrphanType",
+      "orphanExport",
+    ]);
+    expect(backlog.internalDeadExports.map(({ symbol }) => symbol)).toEqual([
+      "SecondType",
+      "buildInventory",
+    ]);
     expect(backlog.trees.map(({ id, count }) => ({ id, count }))).toEqual([
-      { id: "core", count: 2 },
       { id: "cli", count: 1 },
       { id: "(repo root)", count: 1 },
     ]);
     expect(backlog.other.map(({ kind }) => kind)).toEqual(["dependency", "duplicate", "file"]);
+    expect(fake.stdout.join("")).toContain("declared public surface 2");
+    expect(fake.stdout.join("")).toContain("internal dead exports 2");
     expect(fake.stdout.join("")).toContain("allowed 0 / unallowlisted 4 / expired 0");
     expect(fake.stderr.join("")).toContain("report mode does not fail");
   });
@@ -137,6 +205,7 @@ describe("dead-code runner", () => {
     expect(fake.stderr.join("")).toContain("gate failed");
     expect(fake.stderr.join("")).toContain("expired allowlist entry");
     expect(backlog.counts).toMatchObject({ allowed: 0, unallowlisted: 4, expired: 1 });
+    expect(backlog.surface.public.unallowlisted).toBe(2);
     expect(backlog.expiredEntries.map(({ symbol }) => symbol)).toEqual(["orphanExport"]);
   });
 
@@ -167,7 +236,7 @@ describe("dead-code runner", () => {
     expect(fake.stderr.join("")).toContain("gate passed");
   });
 
-  it("fails on the backlog only when --fail-on-unallowlisted is set", () => {
+  it("fails on the internal backlog only when --fail-on-unallowlisted is set", () => {
     const fake = fakeIo({
       [ALLOWLIST]: "[]",
       [CONFIG]: committedKnipConfig,
@@ -177,6 +246,60 @@ describe("dead-code runner", () => {
 
     expect(exit).toBe(1);
     expect(fake.stderr.join("")).toContain("--fail-on-unallowlisted");
+  });
+
+  it("never fails on unallowlisted declared public surface", () => {
+    const fake = fakeIo({
+      [ALLOWLIST]: allowlistText([
+        entry({
+          file: "packages/cli/src/internal/thing/thing.ts",
+          symbol: "SecondType",
+        }),
+        entry({ file: "scripts/arch-inventory.ts", symbol: "buildInventory" }),
+      ]),
+      [CONFIG]: committedKnipConfig,
+    });
+
+    const exit = runDeadCodeCli(options({ gate: true, failOnUnallowlisted: true }), fake.io);
+    const backlog = backlogFrom(fake);
+
+    expect(exit).toBe(0);
+    expect(backlog.surface.internal.unallowlisted).toBe(0);
+    expect(backlog.surface.public.unallowlisted).toBe(2);
+  });
+
+  it("lets an allowlist entry suppress a finding only in its own surface list", () => {
+    const fake = fakeIo({
+      [ALLOWLIST]: allowlistText([
+        entry({ symbol: "orphanExport", surface: "public" }),
+        entry({
+          file: "packages/cli/src/internal/thing/thing.ts",
+          symbol: "SecondType",
+        }),
+      ]),
+      [CONFIG]: committedKnipConfig,
+    });
+
+    const exit = runDeadCodeCli(options({ gate: true }), fake.io);
+    const backlog = backlogFrom(fake);
+
+    expect(exit).toBe(0);
+    expect(backlog.surface.public).toEqual({ findings: 2, allowed: 1, unallowlisted: 1 });
+    expect(backlog.surface.internal).toEqual({ findings: 2, allowed: 1, unallowlisted: 1 });
+  });
+
+  it("keeps a public entry's finding in the public list when the entry is internal", () => {
+    const fake = fakeIo({
+      [ALLOWLIST]: allowlistText([entry({ symbol: "orphanExport" })]),
+      [CONFIG]: committedKnipConfig,
+    });
+
+    const exit = runDeadCodeCli(options({ gate: true }), fake.io);
+    const backlog = backlogFrom(fake);
+
+    expect(exit).toBe(0);
+    expect(backlog.surface.public.unallowlisted).toBe(2);
+    expect(backlog.staleEntries.map(({ symbol }) => symbol)).toEqual(["orphanExport"]);
   });
 
   it("reports expiry and malformed entries without failing in report mode", () => {

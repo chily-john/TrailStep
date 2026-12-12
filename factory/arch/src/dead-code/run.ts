@@ -16,7 +16,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { TREES } from "../arch/arch.js";
 import { type ParsedAllowlist, parseAllowlist, todayIso } from "./allowlist.js";
@@ -24,6 +24,7 @@ import { buildBacklog, type DeadCodeBacklog } from "./backlog.js";
 import { evaluateDeadCode } from "./gate.js";
 import { KNIP_CONFIG_PATH, type KnipConfigReview, reviewKnipConfig } from "./knip-config.js";
 import { type KnipFindings, readKnipReport } from "./knip-report.js";
+import { classifyFindings, measureDeclaredPublicSurface } from "./public-surface/public-surface.js";
 
 /** The committed allowlist, relative to the repo root. */
 const DEAD_CODE_ALLOWLIST_PATH = "dead-code.allowlist.json";
@@ -40,8 +41,13 @@ interface KnipRun {
 /** Every external effect the lane needs; tests replace it with an in-memory double. */
 interface DeadCodeIo {
   readonly readText: (file: string) => string;
+  /** Repo-relative POSIX path; `undefined` when the file is not readable. */
+  readonly tryReadText: (file: string) => string | undefined;
   readonly writeText: (file: string, text: string) => void;
   readonly runKnip: (repoRoot: string) => KnipRun;
+  readonly listDirectories: (dir: string) => readonly string[];
+  /** Every file under `dir`, recursively, repo-relative and sorted. */
+  readonly listFiles: (dir: string) => readonly string[];
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;
   readonly now: () => Date;
@@ -118,14 +124,49 @@ function runKnipProduction(repoRoot: string): KnipRun {
 }
 
 /** The production seams: real files, real knip, the process clock and streams. */
-function defaultDeadCodeIo(): DeadCodeIo {
+function defaultDeadCodeIo(repoRoot: string): DeadCodeIo {
+  const relative = (absolute: string): string =>
+    path.relative(repoRoot, absolute).split(path.sep).join("/");
+  const tryReadText = (file: string): string | undefined => {
+    try {
+      return readFileSync(path.resolve(repoRoot, file), "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+  const listFiles = (dir: string): readonly string[] => {
+    try {
+      return readdirSync(path.resolve(repoRoot, dir), {
+        recursive: true,
+        withFileTypes: true,
+      })
+        .filter((entry) => entry.isFile())
+        .map((entry) => relative(path.resolve(repoRoot, dir, entry.parentPath, entry.name)))
+        .sort();
+    } catch {
+      return [];
+    }
+  };
+
   return {
-    readText: (file) => readFileSync(file, "utf8"),
+    readText: (file) => readFileSync(path.resolve(repoRoot, file), "utf8"),
+    tryReadText,
     writeText: (file, text) => {
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, text);
     },
     runKnip: runKnipProduction,
+    listDirectories: (dir) => {
+      try {
+        return readdirSync(path.resolve(repoRoot, dir), { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => entry.name)
+          .sort();
+      } catch {
+        return [];
+      }
+    },
+    listFiles,
     stdout: (text) => process.stdout.write(text),
     stderr: (text) => process.stderr.write(text),
     now: () => new Date(),
@@ -136,6 +177,7 @@ interface Measurement {
   readonly today: string;
   readonly allowlist: ParsedAllowlist;
   readonly findings: KnipFindings;
+  readonly publicSurface: ReturnType<typeof measureDeclaredPublicSurface>;
   readonly knipConfig: KnipConfigReview;
 }
 
@@ -169,6 +211,11 @@ function measure(options: DeadCodeRunOptions, io: DeadCodeIo): Measurement {
     today,
     allowlist: parseAllowlistText(allowlistText, today),
     findings: readKnipReport(knip.json),
+    publicSurface: measureDeclaredPublicSurface({
+      readText: io.tryReadText,
+      listDirectories: io.listDirectories,
+      listFiles: io.listFiles,
+    }),
     knipConfig: reviewKnipConfig(knipConfigText),
   };
 }
@@ -183,10 +230,15 @@ function summaryLines(backlog: DeadCodeBacklog, backlogPath: string): string[] {
     .map(([kind, value]) => `${kind} ${value}`)
     .join(", ");
   const review = backlog.knipConfig;
+  const publicSurface = backlog.surface.public;
+  const internal = backlog.surface.internal;
 
   return [
+    `dead-code: declared public surface ${publicSurface.findings} (allowed ${publicSurface.allowed} / unallowlisted ${publicSurface.unallowlisted}) — informational, never the fix backlog`,
+    `dead-code: internal dead exports ${internal.findings} (allowed ${internal.allowed} / unallowlisted ${internal.unallowlisted}) — the fix backlog`,
     `dead-code: ${count("unbacked symbol", backlog.counts.findings)} in ${count("file", backlog.counts.files)}: ${count("export", backlog.byKind.export)}, ${count("type", backlog.byKind.type)}`,
     `dead-code: allowed ${backlog.counts.allowed} / unallowlisted ${backlog.counts.unallowlisted} / expired ${backlog.counts.expired}; allowlist ${count("entry", backlog.counts.allowlistEntries)}, ${count("stale entry", backlog.counts.stale)}`,
+    `dead-code: public surface ${count("package", backlog.surface.packages.length)}, ${count("unresolved chain", backlog.surface.problems.length)}`,
     `dead-code: other ${backlog.other.length}${other === "" ? "" : ` (${other})`}`,
     `dead-code: backlog ${backlogPath}`,
     `dead-code: knip.jsonc ${count("exemption", review.entries.length)} reviewed, ${review.unreviewed.length} unreviewed, ${review.missing.length} missing, ${count("entry", review.migrate.length)} to migrate`,
@@ -208,9 +260,9 @@ function gateFailures(
   if (backlog.counts.expired > 0) {
     failures.push(`${count("expired allowlist entry", backlog.counts.expired)}`);
   }
-  if (options.failOnUnallowlisted && backlog.counts.unallowlisted > 0) {
+  if (options.failOnUnallowlisted && backlog.surface.internal.unallowlisted > 0) {
     failures.push(
-      `${count("unallowlisted finding", backlog.counts.unallowlisted)} (--fail-on-unallowlisted)`,
+      `${count("internal dead export", backlog.surface.internal.unallowlisted)} (--fail-on-unallowlisted)`,
     );
   }
 
@@ -240,12 +292,12 @@ function report(
   }
   for (const entry of backlog.expiredEntries) {
     io.stderr(
-      `dead-code: expired entry: ${entry.file} ${entry.symbol} (${entry.finding === "" ? "test-only fixture" : entry.finding}) expired ${entry.expires}\n`,
+      `dead-code: expired entry: ${entry.file} ${entry.symbol} (${entry.surface}) (${entry.finding === "" ? "test-only fixture" : entry.finding}) expired ${entry.expires}\n`,
     );
   }
   for (const entry of backlog.staleEntries) {
     io.stderr(
-      `dead-code: stale entry: ${entry.file} ${entry.symbol} matched no finding; delete it when the symbol is gone\n`,
+      `dead-code: stale entry: ${entry.file} ${entry.symbol} (${entry.surface}) matched no finding; delete it when the symbol is gone\n`,
     );
   }
   if (backlog.knipConfig.unreviewed.length > 0) {
@@ -298,7 +350,7 @@ export interface DeadCodeCliOptions {
  */
 export function runDeadCodeCli(
   options: DeadCodeCliOptions,
-  io: DeadCodeIo = defaultDeadCodeIo(),
+  io: DeadCodeIo = defaultDeadCodeIo(options.repoRoot),
 ): number {
   return runDeadCode(
     {
@@ -320,8 +372,12 @@ export function runDeadCodeCli(
 function runDeadCode(options: DeadCodeRunOptions, io: DeadCodeIo): number {
   try {
     const measurement = measure(options, io);
-    const evaluation = evaluateDeadCode(
+    const classified = classifyFindings(
       measurement.findings.findings,
+      measurement.publicSurface.sites,
+    );
+    const evaluation = evaluateDeadCode(
+      classified,
       measurement.allowlist.entries,
       measurement.today,
     );
@@ -330,6 +386,10 @@ function runDeadCode(options: DeadCodeRunOptions, io: DeadCodeIo): number {
       allowlistEntryCount: measurement.allowlist.entries.length,
       trees: TREES,
       evaluation,
+      surface: {
+        packages: measurement.publicSurface.packages.map((pkg) => pkg.name),
+        problems: measurement.publicSurface.problems,
+      },
       other: measurement.findings.other,
       allowlistProblems: measurement.allowlist.problems,
       knipConfig: measurement.knipConfig,

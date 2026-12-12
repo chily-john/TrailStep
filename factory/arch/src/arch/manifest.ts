@@ -357,7 +357,7 @@ export const manifest = deepFreeze({
       anchor: "§3.2 V-6b — a door owns its exports (placement-doctrine-amendment.md)",
       fix: "Declare the folder's public surface in its door, or delete the placeholder door: a door that only re-exports from outside its folder owns nothing.",
       notes:
-        "Report-only until the backlog is fixed. Declared exceptions: any door under `api/` (the S-3 seam is supposed to be pure re-exports), a package's `src/index.ts`, and a declared `<folder>.types.ts` family. A door that re-exports from a file under its own folder does own those symbols, so a barrel over its own internals is not a violation.",
+        "Report-only until the backlog is fixed. Declaration-level: re-export specifiers are followed transitively to the declaring module (max 16 hops), so a door that re-exports an in-folder sibling which itself re-exports outside is still a barrel. A chain that cannot be resolved or that cycles is a door-export-chain-unresolved diagnostic, never a pass. Declared exceptions: any door under `api/` (the S-3 seam is supposed to be pure re-exports), a package's `src/index.ts`, and a declared `<folder>.types.ts` family. A door that re-exports a declaration under its own folder does own those symbols, so a barrel over its own internals is not a violation.",
     },
     "N-1": {
       severity: "strict",

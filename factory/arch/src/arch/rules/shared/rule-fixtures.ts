@@ -104,10 +104,14 @@ const PENDING_FRONT_DOOR = "src/contracts/pending-family/pending-family.types.ts
 
 /**
  * V-6b's door shapes. `owned` declares its symbol; `siblingReexport` surfaces a
- * declaration from a file under the same folder (owned); the two barrels only
- * re-export from outside the folder; `emptyDoor` exports nothing. The report
- * rule's pass/fail pair uses `owned` and `singleNameBarrel`; `starBarrel` is the
- * second bad case the rule's own test asserts.
+ * declaration from a file under the same folder (owned); `ownFolderIntermediate`
+ * reaches that declaration through a same-folder barrel (also owned). The
+ * barrels only re-export from outside the folder; `transitiveBarrel` hides that
+ * outside target behind an in-folder sibling (the PA3 case);
+ * `defaultImportedIdentifier` exports an imported default; `chainCycle` closes a
+ * re-export loop. `emptyDoor` exports nothing. The report rule's pass/fail pair
+ * uses `owned` and `singleNameBarrel`; the other bad cases are asserted by the
+ * rule's own tests.
  */
 export const V6B_DOOR_FIXTURES = {
   owned: {
@@ -119,6 +123,46 @@ export const V6B_DOOR_FIXTURES = {
     files: {
       [OWNER_FRONT_DOOR]: 'export { impl } from "./impl.js";\n',
       "src/contracts/owner/impl.ts": "export const impl = 1;\n",
+    },
+  },
+  ownFolderIntermediate: {
+    files: {
+      [OWNER_FRONT_DOOR]: 'export { impl } from "./middle.js";\n',
+      "src/contracts/owner/middle.ts": 'export { impl } from "./impl.js";\n',
+      "src/contracts/owner/impl.ts": "export const impl = 1;\n",
+    },
+  },
+  transitiveBarrel: {
+    files: {
+      [OWNER_FRONT_DOOR]: 'export { shape } from "./sibling.js";\n',
+      "src/contracts/owner/sibling.ts": 'export { shape } from "../../json/shape.js";\n',
+      "src/json/shape.ts": "export const shape = 1;\n",
+    },
+  },
+  starTransitiveBarrel: {
+    files: {
+      [OWNER_FRONT_DOOR]: 'export * from "./sibling.js";\n',
+      "src/contracts/owner/sibling.ts": 'export * from "../../json/shape.js";\n',
+      "src/json/shape.ts": "export const shape = 1;\n",
+    },
+  },
+  defaultImportedIdentifier: {
+    files: {
+      [OWNER_FRONT_DOOR]: 'import { shape } from "../../json/shape.js";\nexport default shape;\n',
+      "src/json/shape.ts": "export const shape = 1;\n",
+    },
+  },
+  defaultImportIdentifier: {
+    files: {
+      [OWNER_FRONT_DOOR]: 'import shape from "../../json/shape.js";\nexport default shape;\n',
+      "src/json/shape.ts": "const shape = 1;\nexport default shape;\n",
+    },
+  },
+  chainCycle: {
+    files: {
+      [OWNER_FRONT_DOOR]: 'export { owner } from "./a.js";\n',
+      "src/contracts/owner/a.ts": 'export { owner } from "./b.js";\n',
+      "src/contracts/owner/b.ts": 'export { owner } from "./a.js";\n',
     },
   },
   singleNameBarrel: {

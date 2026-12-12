@@ -97,7 +97,8 @@ function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
     }
     case "V-6b": {
       return [
-        "Owned export: a symbol whose declaration lives in the door or in a file under the door's own folder",
+        "Owned export: a symbol whose declaration lives in the door or in a file under the door's own folder, following re-export specifiers transitively (max 16 hops)",
+        "A chain that cannot be resolved, or that cycles, is reported as door-export-chain-unresolved; it is never treated as owned",
         `Value front door: <owner>/<owner>.ts`,
         `Exempt doors: any door under ${manifest.conventions.publicSurfaceFolder}/ (the S-3 re-export seam), the package's src/index.ts, and declared <owner>${manifest.conventions.typeOnlySuffix} families`,
         "Report-only: the rule names the backlog; it never blocks a gate",

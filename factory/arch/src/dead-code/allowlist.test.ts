@@ -27,10 +27,38 @@ describe("dead-code allowlist parsing", () => {
       {
         file: "packages/core/src/example.ts",
         symbol: "orphanExport",
+        surface: "internal",
         finding: "OI-003",
         reason: "waiting on the retry move",
         expires: "2027-01-10",
       },
+    ]);
+  });
+
+  it("accepts an explicit public-surface entry and defaults an omitted surface to internal", () => {
+    const parsed = parseAllowlist(
+      [
+        validEntry({ surface: "public" }),
+        validEntry({ symbol: "internalExport", surface: "internal" }),
+        validEntry({ symbol: "defaulted" }),
+      ],
+      TODAY,
+    );
+
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.entries.map(({ symbol, surface }) => ({ symbol, surface }))).toEqual([
+      { symbol: "orphanExport", surface: "public" },
+      { symbol: "internalExport", surface: "internal" },
+      { symbol: "defaulted", surface: "internal" },
+    ]);
+  });
+
+  it("rejects a surface that is neither public nor internal", () => {
+    expect(messages(validEntry({ surface: "global" }))).toEqual([
+      expect.stringContaining('surface must be "public" or "internal"'),
+    ]);
+    expect(messages(validEntry({ surface: true }))).toEqual([
+      expect.stringContaining('surface must be "public" or "internal"'),
     ]);
   });
 
@@ -121,7 +149,7 @@ describe("dead-code allowlist parsing", () => {
     ]);
   });
 
-  it("rejects a duplicate (file, symbol) pair and keeps the first", () => {
+  it("rejects a duplicate (file, symbol, surface) pair and keeps the first", () => {
     const parsed = parseAllowlist(
       [validEntry({ finding: "OI-003" }), validEntry({ finding: "OI-004" })],
       TODAY,
@@ -132,6 +160,16 @@ describe("dead-code allowlist parsing", () => {
     expect(parsed.problems).toEqual([
       { index: 1, message: expect.stringContaining("duplicates entry 0") },
     ]);
+  });
+
+  it("keeps the same (file, symbol) in the other surface as a distinct entry", () => {
+    const parsed = parseAllowlist(
+      [validEntry({ surface: "public" }), validEntry({ surface: "internal" })],
+      TODAY,
+    );
+
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.entries.map(({ surface }) => surface)).toEqual(["public", "internal"]);
   });
 
   it("rejects a document that is not an array of entries", () => {

@@ -78,19 +78,23 @@ Modes:
                   disappears. Requires --base. Report trees and block
                   promotions pass. See the ratchet rule below.
   --dead-code     Knip's production dead-export lane (V-10). Runs
-                  knip --production --reporter json, joins its symbol findings
-                  against dead-code.allowlist.json, writes the grouped backlog
-                  artifact, and prints allowed / unallowlisted / expired counts.
-                  Never reimplements knip. --report (the default) does not fail
-                  on expiry or findings; --gate enforces allowlist integrity.
+                  knip --production --reporter json, classifies its symbol
+                  findings against the declared public surface of every
+                  published package, joins them against
+                  dead-code.allowlist.json, writes the grouped backlog
+                  artifact, and prints the two lists separately: declared
+                  public surface (informational) and internal dead exports
+                  (the fix backlog). Never reimplements knip. --report (the
+                  default) does not fail on expiry or findings; --gate
+                  enforces allowlist integrity.
   --gate          Dead-code mode only. Fails on a malformed allowlist, an entry
                   without an OI/BH finding id (unless its reason is exactly
                   "test-only fixture"), or an entry past its expiry date.
   --fail-on-unallowlisted
                   Dead-code mode with --gate only. Also fails on every
-                  unallowlisted finding: the single promotion switch for the
-                  fix pass. Off today because the backlog is the fix list, not
-                  an exception list.
+                  unallowlisted internal dead export: the single promotion
+                  switch for the fix pass. Declared public surface never
+                  fails the gate.
   --base <ref>    Changed and ratchet modes. Resolves <ref> to a commit,
                   computes merge-base HEAD <ref>, and uses that merge base:
                   --changed diffs it against HEAD; --ratchet measures both
@@ -136,7 +140,12 @@ Dead-code artifacts:
   --out names another path. Allowlist: dead-code.allowlist.json at the repo
   root, beside knip.jsonc: repo-wide policy for this lane, not checker source.
   An entry carries an OI/BH finding id and an ISO expiry at most 90 days out;
-  only reason: "test-only fixture" may omit the finding id.
+  only reason: "test-only fixture" may omit the finding id. The optional
+  surface field ("public" or "internal", default "internal") says which V-10
+  list the entry suppresses.
+  Public surface: the TypeScript export closure of every published package's
+  src/index.ts plus its src/api/ seam; it is informational and never the fix
+  backlog.
 
 Changed-file rule:
   The file list is git's, with deleted files and non-source files excluded. A

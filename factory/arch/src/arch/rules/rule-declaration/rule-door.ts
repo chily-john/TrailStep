@@ -1,5 +1,4 @@
 import path from "node:path";
-import ts from "typescript";
 import type { ArchGraph } from "../../engine/engine.js";
 import type { ArchManifest } from "../../manifest.js";
 import {
@@ -8,18 +7,23 @@ import {
   type Diagnostic,
   frontDoorBasename,
   isFixturePath,
-  isInsideFolder,
   type RuleContext,
   type RuleIndex,
   typeDoorFamily,
 } from "../kernel/kernel.js";
+import { analyzeDoorExports } from "./door-chain/door-chain.js";
 
 /**
  * V-6b: a folder's front door must own at least one exported symbol. "Owned"
- * means the symbol's declaration lives in a file under the door's own folder
+ * means the symbol's *declaration* lives in a file under the door's own folder
  * (the door itself counts). A door that only re-exports from outside its folder
  * is a barrel or a placeholder: it exists to satisfy V-6, not to be a decision
  * surface (placement-doctrine amendment §3.2).
+ *
+ * PA3 tightening: re-export specifiers are followed transitively to the
+ * declaring module, so a door that re-exports a sibling which itself re-exports
+ * outside the folder is a barrel. The walk is cycle-guarded and capped at 16
+ * hops; a chain that cannot be resolved is a diagnostic, never a pass.
  *
  * Report severity until the measured backlog is fixed. The three declared
  * exceptions live here as code, never as path pins: any door under `api/` (the
@@ -39,6 +43,7 @@ export function v6bDoorOwnsExports(
 ): Diagnostic[] {
   const index = buildRuleIndex(graph, manifest);
   const conventions = manifest.conventions;
+  const edges = moduleEdges(graph);
   const diagnostics: Diagnostic[] = [];
 
   for (const folder of index.folders) {
@@ -69,7 +74,7 @@ export function v6bDoorOwnsExports(
       continue;
     }
 
-    const facts = analyzeDoorExports(door, folder, sourceText, specifierTargets(graph, door));
+    const facts = analyzeDoorExports(door, folder, sourceText, edges, context);
     if (facts.owned) {
       continue;
     }
@@ -83,11 +88,17 @@ export function v6bDoorOwnsExports(
             target: folder,
             message: `door-exports-nothing: ${ownerName}/${doorName} exports no symbol; declare the folder's public surface in the door or delete it.`,
           })
-        : createDiagnostic(manifest, "V-6b", {
-            ...position,
-            target: folder,
-            message: `door-reexports-only: every export of ${ownerName}/${doorName} resolves outside ${ownerName}/; declare an owned symbol in the door or delete the placeholder.`,
-          }),
+        : facts.unresolved
+          ? createDiagnostic(manifest, "V-6b", {
+              ...position,
+              target: folder,
+              message: `door-export-chain-unresolved: ${ownerName}/${doorName} has an export chain that cannot be resolved${facts.firstProblem === null ? "" : ` (${facts.firstProblem})`}; declare the symbol in the door or fix the specifier.`,
+            })
+          : createDiagnostic(manifest, "V-6b", {
+              ...position,
+              target: folder,
+              message: `door-reexports-only: every export of ${ownerName}/${doorName} resolves outside ${ownerName}/; declare an owned symbol in the door or delete the placeholder.`,
+            }),
     );
   }
 
@@ -102,200 +113,21 @@ function productionDirectFiles(index: RuleIndex, folder: string): readonly strin
 }
 
 /**
- * The target each specifier in the door resolves to. The engine already merged
- * value and type edges and resolved `.js`/alias/package specifiers, so the rule
- * never re-implements resolution.
+ * The target each specifier resolves to, per importing file. The engine already
+ * merged value and type edges and resolved `.js`/alias/package specifiers, so
+ * the rule never re-implements resolution.
  */
-function specifierTargets(graph: ArchGraph, door: string): ReadonlyMap<string, string> {
-  const targets = new Map<string, string>();
+function moduleEdges(graph: ArchGraph): ReadonlyMap<string, ReadonlyMap<string, string>> {
+  const edges = new Map<string, Map<string, string>>();
   for (const edge of graph.edges) {
-    if (edge.from === door && !targets.has(edge.specifier)) {
-      targets.set(edge.specifier, edge.to);
+    let bySpecifier = edges.get(edge.from);
+    if (bySpecifier === undefined) {
+      bySpecifier = new Map();
+      edges.set(edge.from, bySpecifier);
+    }
+    if (!bySpecifier.has(edge.specifier)) {
+      bySpecifier.set(edge.specifier, edge.to);
     }
   }
-  return targets;
-}
-
-/** What the door's export surface looks like, without guessing at symbols. */
-interface DoorExportFacts {
-  /** Named exports, star exports, and direct declarations; `export {}` is zero. */
-  readonly exportCount: number;
-  /** True when at least one export resolves to a declaration under the folder. */
-  readonly owned: boolean;
-  /** 1-based line of the first export statement, or null when there is none. */
-  readonly firstExportLine: number | null;
-}
-
-/**
- * Walks the door's top-level statements once. A direct declaration (including
- * `export default <expression>`) is owned because it lives in the door. A
- * named export of a local declaration is owned; a named export of an import is
- * owned only when that import resolves inside the folder. A `from` re-export is
- * owned only when its target resolves inside the folder.
- */
-function analyzeDoorExports(
-  door: string,
-  folder: string,
-  sourceText: string,
-  targets: ReadonlyMap<string, string>,
-): DoorExportFacts {
-  const sourceFile = ts.createSourceFile(door, sourceText, ts.ScriptTarget.Latest, true);
-  const declared = declaredNames(sourceFile);
-  const imports = importedSpecifiers(sourceFile);
-
-  let exportCount = 0;
-  let owned = false;
-  let firstExportLine: number | null = null;
-
-  const noteExport = (node: ts.Node): void => {
-    exportCount += 1;
-    if (firstExportLine === null) {
-      firstExportLine = lineOf(sourceFile, node);
-    }
-  };
-
-  const ownsSpecifier = (specifier: string | undefined): boolean => {
-    if (specifier === undefined) {
-      return false;
-    }
-    const target = targets.get(specifier);
-    return target !== undefined && isInsideFolder(folder, target);
-  };
-
-  for (const statement of sourceFile.statements) {
-    if (ts.isExportDeclaration(statement)) {
-      if (firstExportLine === null) {
-        firstExportLine = lineOf(sourceFile, statement);
-      }
-      const specifier =
-        statement.moduleSpecifier !== undefined && ts.isStringLiteralLike(statement.moduleSpecifier)
-          ? statement.moduleSpecifier.text
-          : undefined;
-      const ownsModule = ownsSpecifier(specifier);
-
-      if (specifier !== undefined) {
-        const elements =
-          statement.exportClause !== undefined && ts.isNamedExports(statement.exportClause)
-            ? statement.exportClause.elements.length
-            : 1;
-        exportCount += elements;
-        if (ownsModule && elements > 0) {
-          owned = true;
-        }
-        continue;
-      }
-
-      if (statement.exportClause !== undefined && ts.isNamedExports(statement.exportClause)) {
-        for (const element of statement.exportClause.elements) {
-          noteExport(element);
-          const localName = (element.propertyName ?? element.name).text;
-          if (declared.has(localName) || ownsSpecifier(imports.get(localName))) {
-            owned = true;
-          }
-        }
-      }
-      continue;
-    }
-
-    if (ts.isExportAssignment(statement)) {
-      noteExport(statement);
-      if (!ts.isIdentifier(statement.expression)) {
-        owned = true;
-        continue;
-      }
-      const name = statement.expression.text;
-      if (declared.has(name) || ownsSpecifier(imports.get(name))) {
-        owned = true;
-      }
-      continue;
-    }
-
-    if (hasExportModifier(statement)) {
-      noteExport(statement);
-      owned = true;
-    }
-  }
-
-  return { exportCount, owned, firstExportLine };
-}
-
-function hasExportModifier(statement: ts.Statement): boolean {
-  const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined;
-  return modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) === true;
-}
-
-function lineOf(sourceFile: ts.SourceFile, node: ts.Node): number {
-  return sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
-}
-
-/** Names declared at the door's top level, exported or not. */
-function declaredNames(sourceFile: ts.SourceFile): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const statement of sourceFile.statements) {
-    if (ts.isVariableStatement(statement)) {
-      for (const declaration of statement.declarationList.declarations) {
-        addBindingNames(declaration.name, names);
-      }
-    } else if (
-      ts.isFunctionDeclaration(statement) ||
-      ts.isClassDeclaration(statement) ||
-      ts.isInterfaceDeclaration(statement) ||
-      ts.isTypeAliasDeclaration(statement) ||
-      ts.isEnumDeclaration(statement) ||
-      ts.isModuleDeclaration(statement)
-    ) {
-      if (statement.name !== undefined && ts.isIdentifier(statement.name)) {
-        names.add(statement.name.text);
-      }
-    }
-  }
-  return names;
-}
-
-function addBindingNames(name: ts.BindingName, names: Set<string>): void {
-  if (ts.isIdentifier(name)) {
-    names.add(name.text);
-    return;
-  }
-  for (const element of name.elements) {
-    if (!ts.isOmittedExpression(element)) {
-      addBindingNames(element.name, names);
-    }
-  }
-}
-
-/** Local binding name → the module specifier it was imported from. */
-function importedSpecifiers(sourceFile: ts.SourceFile): ReadonlyMap<string, string> {
-  const imports = new Map<string, string>();
-  for (const statement of sourceFile.statements) {
-    if (ts.isImportDeclaration(statement) && ts.isStringLiteralLike(statement.moduleSpecifier)) {
-      const specifier = statement.moduleSpecifier.text;
-      const clause = statement.importClause;
-      if (clause === undefined) {
-        continue;
-      }
-      if (clause.name !== undefined) {
-        imports.set(clause.name.text, specifier);
-      }
-      const bindings = clause.namedBindings;
-      if (bindings === undefined) {
-        continue;
-      }
-      if (ts.isNamespaceImport(bindings)) {
-        imports.set(bindings.name.text, specifier);
-      } else {
-        for (const element of bindings.elements) {
-          imports.set(element.name.text, specifier);
-        }
-      }
-    } else if (
-      ts.isImportEqualsDeclaration(statement) &&
-      ts.isExternalModuleReference(statement.moduleReference) &&
-      statement.moduleReference.expression !== undefined &&
-      ts.isStringLiteralLike(statement.moduleReference.expression)
-    ) {
-      imports.set(statement.name.text, statement.moduleReference.expression.text);
-    }
-  }
-  return imports;
+  return edges;
 }

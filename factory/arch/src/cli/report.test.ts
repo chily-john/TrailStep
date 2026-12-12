@@ -345,10 +345,12 @@ describe("real registry", () => {
 
     // S0 acceptance anchor: 371 -> 380 files (the nine `packages/core/test`
     // files enter via include) and 1389 -> 1427 edges (their 38 test edges).
-    // Production stays 271/1142 and core stays clean. Re-anchor deliberately
-    // when a later slice changes the tree; do not widen silently.
+    // Production stays 271/1142 and core stays clean. pb1 adds one test edge
+    // (the wait-events import in run-workflow.test.ts), so the total is 1428.
+    // Re-anchor deliberately when a later slice changes the tree; do not widen
+    // silently.
     expect(core.files).toEqual({ total: 380, production: 271, tests: 109, components: 0 });
-    expect(core.edges.total).toBe(1427);
+    expect(core.edges.total).toBe(1428);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -381,10 +383,15 @@ describe("real registry", () => {
     // the coverage edge). PA1 adds V-6b's detector (`arch/rules/rule-declaration/
     // rule-door.ts`) and its door export: 109/74/35 -> 110/75/35 and 301 -> 305
     // (three engine/manifest/kernel imports plus the declaration door's
-    // re-export). Strict stays 0; components stay 0 (no `.svelte` in the
-    // checker).
-    expect(factory.files).toEqual({ total: 123, production: 82, tests: 41, components: 0 });
-    expect(factory.edges.total).toBe(338);
+    // re-export). PA3 adds the public-surface capability
+    // (`dead-code/public-surface/` with its door, discovery and closure) plus
+    // its colocated test, and V-6b's declaration-level chain walk
+    // (`rule-declaration/door-chain/`): 123/82/41 -> 128/86/42 and 338 -> 348
+    // (the new capability's internal edges, `run.ts` importing the door, the
+    // chain walk, and both test files' imports). Strict stays 0; components
+    // stay 0 (no `.svelte` in the checker).
+    expect(factory.files).toEqual({ total: 128, production: 86, tests: 42, components: 0 });
+    expect(factory.edges.total).toBe(348);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -665,7 +672,9 @@ describe("real registry", () => {
       // App.svelte -> events/events, App.svelte -> server/server). Production
       // and test counts do not move; the component is its own collection.
       { id: "dashboard", files: 20, edges: 23, strict: 0 },
-      { id: "mcp", files: 19, edges: 27, strict: 0 },
+      // pb2 adds the MCP input-transport test: files 19 -> 20 and edges
+      // 27 -> 28 (its import of the run-workflow tool).
+      { id: "mcp", files: 20, edges: 28, strict: 0 },
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
       { id: "provider-codex", files: 2, edges: 1, strict: 0 },
       { id: "provider-gemini", files: 2, edges: 1, strict: 0 },
@@ -699,7 +708,7 @@ describe("real registry", () => {
       },
       {
         id: "factory-arch",
-        files: { total: 123, production: 82, tests: 41, components: 0 },
+        files: { total: 128, production: 86, tests: 42, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -734,7 +743,7 @@ describe("real registry", () => {
       },
       {
         id: "mcp",
-        files: { total: 19, production: 11, tests: 8, components: 0 },
+        files: { total: 20, production: 11, tests: 9, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -922,9 +931,14 @@ describe("real registry", () => {
     // imports plus the declaration door's re-export). PA2 adds the dead-code
     // lane (V-10): seven production modules, six colocated tests and the CLI's
     // door import move the aggregate 1030 -> 1043 files and 3018 -> 3051 edges;
-    // factory-arch 110/75/35 -> 123/82/41, strict stays 0 in every tree.
-    expect(report.scorecard.files.total).toBe(1043);
-    expect(report.scorecard.edges.total).toBe(3051);
+    // factory-arch 110/75/35 -> 123/82/41, strict stays 0 in every tree. Three
+    // later changes re-anchor the aggregate: pb1 adds one core test edge
+    // (1427 -> 1428), pb2 adds one MCP test file and its edge
+    // (mcp 19/27 -> 20/28), and PA3 adds the public-surface capability plus its
+    // colocated test and V-6b's chain walk (factory-arch 123/82/41 ->
+    // 128/86/42). Aggregate 1043 -> 1049 files and 3051 -> 3063 edges.
+    expect(report.scorecard.files.total).toBe(1049);
+    expect(report.scorecard.edges.total).toBe(3063);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

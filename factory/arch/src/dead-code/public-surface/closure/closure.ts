@@ -53,11 +53,15 @@ interface ModuleShape {
   /** True when a default export exists (declaration, identifier, or expression). */
   readonly hasDefault: boolean;
   readonly imports: ReadonlyMap<string, ImportBinding>;
+  /** `import "./side-effect.js"`: an edge with no named consumer. */
+  readonly sideEffectImports: readonly string[];
+  /** `import("...")` and `import("...").Type`: a consumer of every export. */
+  readonly dynamicImports: readonly string[];
   readonly named: readonly NamedExport[];
   readonly stars: readonly StarExport[];
 }
 
-interface SurfaceState {
+export interface SurfaceState {
   readonly readText: (file: string) => string | undefined;
   readonly resolve: ReturnType<typeof createNodeNextResolver>;
   readonly sites: Set<string>;
@@ -111,6 +115,7 @@ function parseModule(file: string, text: string): ModuleShape {
   const declared = new Set<string>();
   const direct = new Set<string>();
   const imports = new Map<string, ImportBinding>();
+  const sideEffectImports: string[] = [];
   const named: NamedExport[] = [];
   const stars: StarExport[] = [];
   let defaultIdentifier: string | null = null;
@@ -121,6 +126,7 @@ function parseModule(file: string, text: string): ModuleShape {
       const specifier = statement.moduleSpecifier.text;
       const clause = statement.importClause;
       if (clause === undefined) {
+        sideEffectImports.push(specifier);
         continue;
       }
       if (clause.name !== undefined) {
@@ -220,10 +226,54 @@ function parseModule(file: string, text: string): ModuleShape {
     }
   }
 
-  return { declared, direct, defaultIdentifier, hasDefault, imports, named, stars };
+  return {
+    declared,
+    direct,
+    defaultIdentifier,
+    hasDefault,
+    imports,
+    sideEffectImports: [...new Set(sideEffectImports)].sort(),
+    dynamicImports: dynamicImportSpecifiers(sourceFile),
+    named,
+    stars,
+  };
 }
 
-function shapeOf(state: SurfaceState, file: string): ModuleShape | null {
+/**
+ * Every static string in an `import("...")` call or `import("...").Type`
+ * node. A dynamic import can reach every export of its target, so the
+ * import-graph walk treats the whole module as consumed. The alternative —
+ * modelling the namespace object's later property reads — is not bounded, and
+ * over-protecting test support is the safe direction for V-10.
+ */
+function dynamicImportSpecifiers(sourceFile: ts.SourceFile): readonly string[] {
+  const specifiers = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    const [argument] = ts.isCallExpression(node) ? node.arguments : [];
+    if (
+      argument !== undefined &&
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length === 1 &&
+      ts.isStringLiteralLike(argument)
+    ) {
+      specifiers.add(argument.text);
+    }
+    if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteralLike(node.argument.literal)
+    ) {
+      specifiers.add(node.argument.literal.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+
+  return [...specifiers].sort();
+}
+
+export function shapeOf(state: SurfaceState, file: string): ModuleShape | null {
   const cached = state.shapes.get(file);
   if (cached !== undefined) {
     return cached;
@@ -242,7 +292,7 @@ function shapeOf(state: SurfaceState, file: string): ModuleShape | null {
  * The names a module exports, including star re-exports. Cached per file; a
  * cycle is reported and contributes no names instead of recursing forever.
  */
-function exportedNames(
+export function exportedNames(
   state: SurfaceState,
   file: string,
   depth: number,
@@ -299,7 +349,7 @@ function exportedNames(
  * syntax; the declaration site is added only after the chain resolves, which
  * is what keeps an internal export of a re-exported module out of the surface.
  */
-function resolveName(
+export function resolveName(
   state: SurfaceState,
   file: string,
   name: string,
@@ -435,7 +485,7 @@ function followSpecifier(
   }
 }
 
-function followImport(
+export function followImport(
   state: SurfaceState,
   file: string,
   binding: ImportBinding,
@@ -479,8 +529,12 @@ function addPackageSurface(state: SurfaceState, io: SurfaceIo, pkg: PublishedPac
   }
 }
 
-/** Measures every published package's entry closure. */
-export function computeSurface(discovery: Discovery, io: SurfaceIo): PublicSurface {
+/**
+ * The shared walk state, read once and resolved through the workspace map.
+ * Exported for the public-surface door's test import walker; the door remains
+ * the only entry point outside this folder.
+ */
+export function createSurfaceState(io: SurfaceIo, discovery: Discovery): SurfaceState {
   const workspaceEntries = new Map<string, string>();
   for (const pkg of discovery.workspace) {
     if (pkg.entry !== null) {
@@ -488,7 +542,7 @@ export function computeSurface(discovery: Discovery, io: SurfaceIo): PublicSurfa
     }
   }
 
-  const state: SurfaceState = {
+  return {
     readText: io.readText,
     resolve: createNodeNextResolver(io.readText, workspaceEntries),
     sites: new Set(),
@@ -496,6 +550,11 @@ export function computeSurface(discovery: Discovery, io: SurfaceIo): PublicSurfa
     shapes: new Map(),
     names: new Map(),
   };
+}
+
+/** Measures every published package's entry closure. */
+export function computeSurface(discovery: Discovery, io: SurfaceIo): PublicSurface {
+  const state = createSurfaceState(io, discovery);
   for (const pkg of discovery.published) {
     addPackageSurface(state, io, pkg);
   }

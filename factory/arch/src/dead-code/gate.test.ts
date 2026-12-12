@@ -85,6 +85,30 @@ describe("dead-code allowlist join", () => {
     expect(() => evaluateDeadCode([], [], "not-a-date")).toThrow("today must be an ISO date");
   });
 
+  it("keeps a permanent test entry allowed and never expired", () => {
+    const evaluation = evaluateDeadCode(
+      [{ ...finding("a.ts", "fixture"), surface: "test" }],
+      [entry("a.ts", "fixture", { surface: "test", finding: "", expires: null })],
+      TODAY,
+    );
+
+    expect(evaluation.allowed.map(({ symbol }) => symbol)).toEqual(["fixture"]);
+    expect(evaluation.expired).toEqual([]);
+    expect(evaluation.stale).toEqual([]);
+  });
+
+  it("still expires an internal entry that matches an internal finding", () => {
+    const evaluation = evaluateDeadCode(
+      [{ ...finding("a.ts", "dead"), surface: "internal" }],
+      [entry("a.ts", "dead", { expires: "2020-01-01" })],
+      TODAY,
+    );
+
+    expect(evaluation.allowed).toEqual([]);
+    expect(evaluation.unallowlisted.map(({ symbol }) => symbol)).toEqual(["dead"]);
+    expect(evaluation.expired.map(({ symbol }) => symbol)).toEqual(["dead"]);
+  });
+
   it("matches an entry only in its own surface list", () => {
     const allowlist = [
       entry("a.ts", "publicOne", { surface: "public" }),

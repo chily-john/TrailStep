@@ -21,10 +21,13 @@ const CONFIG = "/repo/knip.jsonc";
 const BACKLOG = "/repo/.trailstep/arch/dead-code-backlog.json";
 
 /**
- * A synthetic published-package tree. `core` re-exports `anchor.ts` from its
- * entry (the PA3 bug shape: public API with no in-repo consumer); `cli`'s
- * `internal/thing/thing.ts` is not reachable from its entry (internal dead
- * export). The fixture knip report's findings land in exactly those two lists.
+ * A synthetic published-package tree covering the three classes. `core`
+ * re-exports `anchor.ts` from its entry (the PA3 bug shape: public API with no
+ * in-repo consumer) and a test also imports it (public beats test-only).
+ * `cli`'s `internal/thing/thing.ts` is not reachable from its entry, and its
+ * test is its only consumer (test-only). `scripts/arch-inventory.ts` has no
+ * consumer at all (internal dead). The fixture knip report's findings land in
+ * exactly those three lists.
  */
 const SURFACE_FILES: Record<string, string> = {
   "packages/core/package.json": '{"name":"@trailstep/core"}',
@@ -32,9 +35,13 @@ const SURFACE_FILES: Record<string, string> = {
     'export { orphanExport } from "./anchor.js";\nexport type { OrphanType } from "./anchor.js";\n',
   "packages/core/src/anchor.ts":
     "export const orphanExport = 1;\nexport type OrphanType = string;\n",
+  "packages/core/src/anchor.test.ts":
+    'import { orphanExport } from "./anchor.js";\nvoid orphanExport;\n',
   "packages/cli/package.json": '{"name":"@trailstep/cli"}',
   "packages/cli/src/index.ts": "export const cliRoot = 1;\n",
   "packages/cli/src/internal/thing/thing.ts": "export type SecondType = number;\n",
+  "packages/cli/src/internal/thing/thing.test.ts":
+    'import type { SecondType } from "./thing.js";\nconst value: SecondType = 1;\nvoid value;\n',
 };
 
 interface FakeIo {
@@ -167,27 +174,28 @@ describe("dead-code runner", () => {
       expired: 0,
     });
     expect(backlog.byKind).toEqual({ export: 2, type: 2 });
-    expect(backlog.surface).toEqual({
+    expect(backlog.surface).toMatchObject({
       packages: ["@trailstep/cli", "@trailstep/core"],
       problems: [],
+      testRoots: 2,
+      testProblems: [],
       public: { findings: 2, allowed: 0, unallowlisted: 2 },
-      internal: { findings: 2, allowed: 0, unallowlisted: 2 },
+      test: { findings: 1, allowed: 0, unallowlisted: 1 },
+      internal: { findings: 1, allowed: 0, unallowlisted: 1 },
     });
     expect(backlog.declaredPublicSurface.map(({ symbol }) => symbol)).toEqual([
       "OrphanType",
       "orphanExport",
     ]);
-    expect(backlog.internalDeadExports.map(({ symbol }) => symbol)).toEqual([
-      "SecondType",
-      "buildInventory",
-    ]);
+    expect(backlog.testOnlyExports.map(({ symbol }) => symbol)).toEqual(["SecondType"]);
+    expect(backlog.internalDeadExports.map(({ symbol }) => symbol)).toEqual(["buildInventory"]);
     expect(backlog.trees.map(({ id, count }) => ({ id, count }))).toEqual([
-      { id: "cli", count: 1 },
       { id: "(repo root)", count: 1 },
     ]);
     expect(backlog.other.map(({ kind }) => kind)).toEqual(["dependency", "duplicate", "file"]);
     expect(fake.stdout.join("")).toContain("declared public surface 2");
-    expect(fake.stdout.join("")).toContain("internal dead exports 2");
+    expect(fake.stdout.join("")).toContain("test-only exports 1");
+    expect(fake.stdout.join("")).toContain("internal dead exports 1");
     expect(fake.stdout.join("")).toContain("allowed 0 / unallowlisted 4 / expired 0");
     expect(fake.stderr.join("")).toContain("report mode does not fail");
   });
@@ -248,12 +256,13 @@ describe("dead-code runner", () => {
     expect(fake.stderr.join("")).toContain("--fail-on-unallowlisted");
   });
 
-  it("never fails on unallowlisted declared public surface", () => {
+  it("never fails on unallowlisted declared public surface or test-only exports", () => {
     const fake = fakeIo({
       [ALLOWLIST]: allowlistText([
         entry({
           file: "packages/cli/src/internal/thing/thing.ts",
           symbol: "SecondType",
+          surface: "test",
         }),
         entry({ file: "scripts/arch-inventory.ts", symbol: "buildInventory" }),
       ]),
@@ -266,6 +275,7 @@ describe("dead-code runner", () => {
     expect(exit).toBe(0);
     expect(backlog.surface.internal.unallowlisted).toBe(0);
     expect(backlog.surface.public.unallowlisted).toBe(2);
+    expect(backlog.surface.test.unallowlisted).toBe(0);
   });
 
   it("lets an allowlist entry suppress a finding only in its own surface list", () => {
@@ -275,6 +285,7 @@ describe("dead-code runner", () => {
         entry({
           file: "packages/cli/src/internal/thing/thing.ts",
           symbol: "SecondType",
+          surface: "test",
         }),
       ]),
       [CONFIG]: committedKnipConfig,
@@ -285,7 +296,52 @@ describe("dead-code runner", () => {
 
     expect(exit).toBe(0);
     expect(backlog.surface.public).toEqual({ findings: 2, allowed: 1, unallowlisted: 1 });
-    expect(backlog.surface.internal).toEqual({ findings: 2, allowed: 1, unallowlisted: 1 });
+    expect(backlog.surface.test).toEqual({ findings: 1, allowed: 1, unallowlisted: 0 });
+    expect(backlog.surface.internal).toEqual({ findings: 1, allowed: 0, unallowlisted: 1 });
+  });
+
+  it("accepts a permanent test-only entry without an expiry in gate mode", () => {
+    const fake = fakeIo({
+      [ALLOWLIST]: allowlistText([
+        {
+          file: "packages/cli/src/internal/thing/thing.ts",
+          symbol: "SecondType",
+          surface: "test",
+          finding: "",
+          reason: "test-only fixture",
+        },
+      ]),
+      [CONFIG]: committedKnipConfig,
+    });
+
+    const exit = runDeadCodeCli(options({ gate: true }), fake.io);
+    const backlog = backlogFrom(fake);
+
+    expect(exit).toBe(0);
+    expect(backlog.expiredEntries).toEqual([]);
+    expect(backlog.surface.test).toEqual({ findings: 1, allowed: 1, unallowlisted: 0 });
+    expect(backlog.counts.expired).toBe(0);
+  });
+
+  it("still fails gate mode on an expired internal entry", () => {
+    const fake = fakeIo({
+      [ALLOWLIST]: allowlistText([
+        entry({
+          file: "scripts/arch-inventory.ts",
+          symbol: "buildInventory",
+          expires: "2020-01-01",
+        }),
+      ]),
+      [CONFIG]: committedKnipConfig,
+    });
+
+    const exit = runDeadCodeCli(options({ gate: true }), fake.io);
+    const backlog = backlogFrom(fake);
+
+    expect(exit).toBe(1);
+    expect(fake.stderr.join("")).toContain("expired allowlist entry");
+    expect(backlog.expiredEntries.map(({ symbol }) => symbol)).toEqual(["buildInventory"]);
+    expect(backlog.surface.internal.unallowlisted).toBe(1);
   });
 
   it("keeps a public entry's finding in the public list when the entry is internal", () => {

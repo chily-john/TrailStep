@@ -97,6 +97,45 @@ export function discoverWorkspacePackages(io: SurfaceIo): Discovery {
 }
 
 /**
+ * The test-file suffix V-10 treats as a test root. The repo is Vitest, so the
+ * `.test.ts` form is the one that exists; `.spec.*` is included because the
+ * classification must not silently narrow if a package adopts it.
+ */
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+
+/** Generated or vendored segments a tree root's recursive listing can contain. */
+const IGNORED_SEGMENTS = new Set(["node_modules", "dist", ".turbo", ".trailstep"]);
+
+function isGenerated(file: string): boolean {
+  return file.split("/").some((segment) => IGNORED_SEGMENTS.has(segment));
+}
+
+/**
+ * Every test root under the declared trees, repo-relative and sorted.
+ *
+ * Tests are enumerated from the tree registry's roots, never from a
+ * repository-wide walk. A root can still contain `node_modules/`, `dist/` and
+ * the like, so those segments are filtered before a path counts as a test
+ * root. A root that does not exist contributes nothing, so a report tree with
+ * no tests is silent rather than an error.
+ */
+export function discoverTestFiles(
+  trees: readonly { readonly root: string }[],
+  io: SurfaceIo,
+): readonly string[] {
+  const files = new Set<string>();
+  for (const tree of trees) {
+    for (const file of io.listFiles(tree.root)) {
+      if (TEST_FILE.test(file) && !isGenerated(file)) {
+        files.add(file);
+      }
+    }
+  }
+
+  return [...files].sort();
+}
+
+/**
  * A deterministic NodeNext-style resolver: a relative `.js` specifier maps to
  * its `.ts` source, extensionless specifiers try the source extensions and
  * `index` files, and a bare specifier resolves only when it names a workspace

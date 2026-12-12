@@ -53,12 +53,19 @@ describe("dead-code allowlist parsing", () => {
     ]);
   });
 
-  it("rejects a surface that is neither public nor internal", () => {
+  it("accepts the test surface and rejects one that is not a V-10 list", () => {
+    const parsed = parseAllowlist(
+      [validEntry({ surface: "test" }), validEntry({ symbol: "internal", surface: "internal" })],
+      TODAY,
+    );
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.entries.map(({ surface }) => surface)).toEqual(["test", "internal"]);
+
     expect(messages(validEntry({ surface: "global" }))).toEqual([
-      expect.stringContaining('surface must be "public" or "internal"'),
+      expect.stringContaining('surface must be "public", "test" or "internal"'),
     ]);
     expect(messages(validEntry({ surface: true }))).toEqual([
-      expect.stringContaining('surface must be "public" or "internal"'),
+      expect.stringContaining('surface must be "public", "test" or "internal"'),
     ]);
   });
 
@@ -76,6 +83,54 @@ describe("dead-code allowlist parsing", () => {
     expect(messages(validEntry({ finding: "", reason: "test-only fixture (core)" }))).toEqual([
       expect.stringContaining("test-only fixture"),
     ]);
+  });
+
+  it("lets a test-only fixture entry omit expires and keeps it permanent", () => {
+    const withoutExpiry = validEntry({
+      surface: "test",
+      finding: "",
+      reason: "test-only fixture",
+    });
+    delete withoutExpiry.expires;
+    const parsed = parseAllowlist([withoutExpiry], TODAY);
+
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.entries[0]?.expires).toBeNull();
+  });
+
+  it("requires expires for internal, public and non-permanent test entries", () => {
+    const withoutExpiry = validEntry();
+    delete withoutExpiry.expires;
+
+    for (const surface of ["internal", "public", "test"] as const) {
+      expect(messages({ ...withoutExpiry, surface }), surface).toEqual([
+        expect.stringContaining('expires is required unless surface is "test"'),
+      ]);
+    }
+    expect(
+      messages({
+        ...withoutExpiry,
+        surface: "test",
+        reason: "waiting on the retry move",
+      }),
+    ).toEqual([expect.stringContaining("expires is required")]);
+  });
+
+  it("honors an explicit expiry even on a permanent-reason test entry", () => {
+    const parsed = parseAllowlist(
+      [
+        validEntry({
+          surface: "test",
+          finding: "",
+          reason: "test-only fixture",
+          expires: "2020-01-01",
+        }),
+      ],
+      TODAY,
+    );
+
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.entries[0]?.expires).toBe("2020-01-01");
   });
 
   it("rejects a finding that is not an OI/BH id", () => {
@@ -162,14 +217,18 @@ describe("dead-code allowlist parsing", () => {
     ]);
   });
 
-  it("keeps the same (file, symbol) in the other surface as a distinct entry", () => {
+  it("keeps the same (file, symbol) in another surface as a distinct entry", () => {
     const parsed = parseAllowlist(
-      [validEntry({ surface: "public" }), validEntry({ surface: "internal" })],
+      [
+        validEntry({ surface: "public" }),
+        validEntry({ surface: "test" }),
+        validEntry({ surface: "internal" }),
+      ],
       TODAY,
     );
 
     expect(parsed.problems).toEqual([]);
-    expect(parsed.entries.map(({ surface }) => surface)).toEqual(["public", "internal"]);
+    expect(parsed.entries.map(({ surface }) => surface)).toEqual(["public", "test", "internal"]);
   });
 
   it("rejects a document that is not an array of entries", () => {

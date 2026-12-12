@@ -43,7 +43,12 @@ function backlogOf(options: {
   trees?: readonly { readonly id: string; readonly root: string }[];
   other?: readonly OtherFinding[];
   problems?: readonly AllowlistProblem[];
-  surface?: { readonly packages: readonly string[]; readonly problems: readonly string[] };
+  surface?: {
+    readonly packages: readonly string[];
+    readonly problems: readonly string[];
+    readonly testRoots: number;
+    readonly testProblems: readonly string[];
+  };
 }) {
   const evaluation = evaluateDeadCode(options.findings, options.allowlist ?? [], TODAY);
 
@@ -52,7 +57,12 @@ function backlogOf(options: {
     allowlistEntryCount: options.allowlist?.length ?? 0,
     trees: options.trees ?? TREES,
     evaluation,
-    surface: options.surface ?? { packages: [], problems: [] },
+    surface: options.surface ?? {
+      packages: [],
+      problems: [],
+      testRoots: 0,
+      testProblems: [],
+    },
     other: options.other ?? [],
     allowlistProblems: options.problems ?? [],
     knipConfig: REVIEW,
@@ -88,8 +98,10 @@ describe("dead-code backlog", () => {
     ]);
     expect(backlog.trees[0]?.findings.map((item) => item.symbol)).toEqual(["beta"]);
     expect(backlog.surface.public).toEqual({ findings: 0, allowed: 0, unallowlisted: 0 });
+    expect(backlog.surface.test).toEqual({ findings: 0, allowed: 0, unallowlisted: 0 });
     expect(backlog.surface.internal).toEqual({ findings: 4, allowed: 1, unallowlisted: 3 });
     expect(backlog.declaredPublicSurface).toEqual([]);
+    expect(backlog.testOnlyExports).toEqual([]);
   });
 
   it("reports public surface and internal dead exports as separate lists", () => {
@@ -104,13 +116,21 @@ describe("dead-code backlog", () => {
         entry("packages/core/src/api/authoring.ts", "publicAllowed", undefined, "public"),
         entry("packages/core/src/internal/thing.ts", "internalAllowed"),
       ],
-      surface: { packages: ["@trailstep/core"], problems: [] },
+      surface: {
+        packages: ["@trailstep/core"],
+        problems: [],
+        testRoots: 0,
+        testProblems: [],
+      },
     });
 
     expect(backlog.surface).toEqual({
       packages: ["@trailstep/core"],
       problems: [],
+      testRoots: 0,
+      testProblems: [],
       public: { findings: 2, allowed: 1, unallowlisted: 1 },
+      test: { findings: 0, allowed: 0, unallowlisted: 0 },
       internal: { findings: 2, allowed: 1, unallowlisted: 1 },
     });
     expect(backlog.declaredPublicSurface.map(({ symbol }) => symbol)).toEqual(["PublicType"]);
@@ -118,6 +138,38 @@ describe("dead-code backlog", () => {
     expect(backlog.trees.map(({ id, count }) => ({ id, count }))).toEqual([
       { id: "core", count: 1 },
     ]);
+  });
+
+  it("lists the three classes separately and groups only internal dead by tree", () => {
+    const backlog = backlogOf({
+      findings: [
+        finding("packages/core/src/api/authoring.ts", "PublicType", "type", "public"),
+        finding("packages/core/src/internal/fixture.ts", "fixtureValue", "export", "test"),
+        finding("packages/core/src/internal/thing.ts", "internalThing"),
+      ],
+      allowlist: [
+        entry("packages/core/src/internal/fixture.ts", "fixtureValue", undefined, "test"),
+      ],
+      surface: {
+        packages: ["@trailstep/core"],
+        problems: [],
+        testRoots: 1,
+        testProblems: ["packages/core/src/internal/fixture.test.ts: cannot resolve"],
+      },
+    });
+
+    expect(backlog.surface.public).toEqual({ findings: 1, allowed: 0, unallowlisted: 1 });
+    expect(backlog.surface.test).toEqual({ findings: 1, allowed: 1, unallowlisted: 0 });
+    expect(backlog.surface.internal).toEqual({ findings: 1, allowed: 0, unallowlisted: 1 });
+    expect(backlog.testOnlyExports).toEqual([]);
+    expect(backlog.surface.testRoots).toBe(1);
+    expect(backlog.surface.testProblems).toEqual([
+      "packages/core/src/internal/fixture.test.ts: cannot resolve",
+    ]);
+    expect(backlog.trees.map(({ id, count }) => ({ id, count }))).toEqual([
+      { id: "core", count: 1 },
+    ]);
+    expect(backlog.trees[0]?.findings.map(({ symbol }) => symbol)).toEqual(["internalThing"]);
   });
 
   it("assigns a finding to the deepest declared root", () => {

@@ -5,7 +5,11 @@ import {
   discoverWorkspacePackages,
   type SurfaceIo,
 } from "./discovery/discovery.js";
-import { classifyFindings, measureDeclaredPublicSurface } from "./public-surface.js";
+import {
+  classifyFindings,
+  measureDeclaredPublicSurface,
+  measureTestConsumedSurface,
+} from "./public-surface.js";
 
 /** The door keeps `siteKey` private; the test pins the same wire format. */
 function siteKey(file: string, symbol: string): string {
@@ -272,6 +276,140 @@ describe("classification", () => {
       "internal",
       "internal",
     ]);
+  });
+
+  it("puts a test-consumed symbol in the test class and keeps public surface first", () => {
+    const io = ioFromFiles(
+      packageFiles("core", 'export { shared } from "./module.js";\n', {
+        "module.ts":
+          "export const shared = 1;\nexport const testOnly = 2;\nexport const dead = 3;\n",
+        "module.test.ts":
+          'import { shared, testOnly } from "./module.js";\nvoid shared;\nvoid testOnly;\n',
+      }),
+    );
+    const publicSurface = measureDeclaredPublicSurface(io);
+    const testSurface = measureTestConsumedSurface([{ root: "packages/core" }], io);
+    const findings = [
+      finding("packages/core/src/module.ts", "shared"),
+      finding("packages/core/src/module.ts", "testOnly"),
+      finding("packages/core/src/module.ts", "dead"),
+    ];
+
+    const classified = classifyFindings(findings, publicSurface.sites, testSurface.sites);
+
+    expect(classified.map(({ symbol, surface }) => ({ symbol, surface }))).toEqual([
+      { symbol: "shared", surface: "public" },
+      { symbol: "testOnly", surface: "test" },
+      { symbol: "dead", surface: "internal" },
+    ]);
+  });
+});
+
+describe("test-consumed surface", () => {
+  const TREES = [{ root: "packages/core" }] as const;
+
+  it("finds a direct test import and its declaration site", () => {
+    const io = ioFromFiles(
+      packageFiles("core", "export const root = 1;\n", {
+        "fixture.ts": "export const fixture = 1;\n",
+        "fixture.test.ts": 'import { fixture } from "./fixture.js";\nvoid fixture;\n',
+      }),
+    );
+
+    const surface = measureTestConsumedSurface(TREES, io);
+
+    expect(surface.roots).toEqual(["packages/core/src/fixture.test.ts"]);
+    expect(surface.problems).toEqual([]);
+    expect(surface.sites.has(siteKey("packages/core/src/fixture.ts", "fixture"))).toBe(true);
+  });
+
+  it("follows a test-support module's own imports into the consumed set", () => {
+    const io = ioFromFiles(
+      packageFiles("core", "export const root = 1;\n", {
+        "deep.ts": "export const deep = 1;\n",
+        "support.ts": 'import { deep } from "./deep.js";\nexport const support = deep;\n',
+        "support.test.ts": 'import { support } from "./support.js";\nvoid support;\n',
+      }),
+    );
+
+    const surface = measureTestConsumedSurface(TREES, io);
+
+    expect(surface.sites.has(siteKey("packages/core/src/support.ts", "support"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/core/src/deep.ts", "deep"))).toBe(true);
+  });
+
+  it("records every export of a dynamically imported module", () => {
+    const io = ioFromFiles(
+      packageFiles("core", "export const root = 1;\n", {
+        "events.ts": "export const one = 1;\nexport const two = 2;\n",
+        "events.test.ts": 'const module = await import("./events.js");\nvoid module;\n',
+      }),
+    );
+
+    const surface = measureTestConsumedSurface(TREES, io);
+
+    expect(surface.sites.has(siteKey("packages/core/src/events.ts", "one"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/core/src/events.ts", "two"))).toBe(true);
+  });
+
+  it("follows a side-effect import without consuming the module's exports", () => {
+    const io = ioFromFiles(
+      packageFiles("core", "export const root = 1;\n", {
+        "setup.ts": 'import { deep } from "./deep.js";\nexport const unread = deep;\n',
+        "deep.ts": "export const deep = 1;\n",
+        "setup.test.ts": 'import "./setup.js";\n',
+      }),
+    );
+
+    const surface = measureTestConsumedSurface(TREES, io);
+
+    expect(surface.sites.has(siteKey("packages/core/src/deep.ts", "deep"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/core/src/setup.ts", "unread"))).toBe(false);
+  });
+
+  it("enumerates only test-suffixed roots under the declared trees", () => {
+    const io = ioFromFiles(
+      packageFiles("core", "export const root = 1;\n", {
+        "support.ts": "export const support = 1;\n",
+        "support.test.ts": 'import { support } from "./support.js";\nvoid support;\n',
+        "other.spec.ts": "export const spec = 1;\n",
+      }),
+    );
+
+    const surface = measureTestConsumedSurface(TREES, io);
+
+    expect(surface.roots).toEqual([
+      "packages/core/src/other.spec.ts",
+      "packages/core/src/support.test.ts",
+    ]);
+  });
+
+  it("skips a non-source asset import without an unresolved-chain problem", () => {
+    const io = ioFromFiles(
+      packageFiles("core", "export const root = 1;\n", {
+        "prompt.test.ts": 'import prompt from "./prompt.md?raw";\nvoid prompt;\n',
+      }),
+    );
+
+    const surface = measureTestConsumedSurface(TREES, io);
+
+    expect(surface.problems).toEqual([]);
+    expect(surface.sites.size).toBe(0);
+  });
+
+  it("reports an unresolvable test import instead of consuming it", () => {
+    const io = ioFromFiles(
+      packageFiles("core", "export const root = 1;\n", {
+        "broken.test.ts": 'import { gone } from "./missing.js";\nvoid gone;\n',
+      }),
+    );
+
+    const surface = measureTestConsumedSurface(TREES, io);
+
+    expect(surface.problems).toEqual([
+      expect.stringContaining('cannot resolve import "./missing.js"'),
+    ]);
+    expect(surface.sites.size).toBe(0);
   });
 });
 

@@ -14,16 +14,20 @@
  *   a sloppy path silently never matches a finding).
  * - `symbol` is the exported name knip reported.
  * - `surface` says which V-10 list the entry suppresses: `internal` (the fix
- *   backlog, the default when omitted) or `public` (the declared public surface).
- *   The default keeps every pre-PA3 entry meaning what it meant; an entry that
- *   targets one list never suppresses a finding in the other.
+ *   backlog, the default when omitted), `test` (test-support API, never a
+ *   deletion candidate), or `public` (the declared public surface). The default
+ *   keeps every pre-PA3 entry meaning what it meant; an entry that targets one
+ *   list never suppresses a finding in the other.
  * - `finding` is an OI/BH id from `architecture/open-issues.md` or the bug hunt.
  *   It may be empty only for `reason: "test-only fixture"`, which is permanent
  *   by definition.
  * - `expires` is an ISO calendar date no more than 90 days out (the amendment's
  *   anti-gaming ceiling). Comparing UTC day numbers makes the check
  *   timezone-safe: a machine west of UTC cannot buy an extra day, and an
- *   entry is valid through the end of its own UTC date.
+ *   entry is valid through the end of its own UTC date. It is required for
+ *   `internal` and `public` entries; a `test` entry with reason exactly
+ *   `test-only fixture` may omit it and is then permanent. An explicit date
+ *   always expires, including on a test entry.
  *
  * Parsing is fail-closed but never throws on bad entries: it returns the valid
  * entries plus one problem per defect. Gate mode fails on any problem, report
@@ -46,11 +50,11 @@ const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 /** The finding ids this repo uses: `OI-003` from open issues, `BH4-1` from the bug hunt. */
 const FINDING_ID = /^(?:OI-\d+|BH\d+(?:-\d+)?)$/u;
 
-const REQUIRED_FIELDS = ["file", "symbol", "finding", "reason", "expires"] as const;
-const OPTIONAL_FIELDS = ["surface"] as const;
+const REQUIRED_FIELDS = ["file", "symbol", "finding", "reason"] as const;
+const OPTIONAL_FIELDS = ["surface", "expires"] as const;
 
-/** The two V-10 lists an entry can suppress. */
-export type AllowlistSurface = "public" | "internal";
+/** The three V-10 lists an entry can suppress. */
+export type AllowlistSurface = "public" | "test" | "internal";
 
 /** One allowlist entry after validation. */
 export interface AllowlistEntry {
@@ -60,8 +64,8 @@ export interface AllowlistEntry {
   readonly surface: AllowlistSurface;
   readonly finding: string;
   readonly reason: string;
-  /** `YYYY-MM-DD`, inclusive in UTC. */
-  readonly expires: string;
+  /** `YYYY-MM-DD` (inclusive in UTC), or `null` when permanent. */
+  readonly expires: string | null;
 }
 
 /** One defect in the allowlist file, with the entry index when it has one. */
@@ -155,8 +159,13 @@ function entryProblems(value: Record<string, unknown>, today: string): string[] 
     problems.push(`unknown field(s): ${unknown.join(", ")}`);
   }
 
-  if (value.surface !== undefined && value.surface !== "public" && value.surface !== "internal") {
-    problems.push(`surface must be "public" or "internal" (omitted means "internal")`);
+  if (
+    value.surface !== undefined &&
+    value.surface !== "public" &&
+    value.surface !== "test" &&
+    value.surface !== "internal"
+  ) {
+    problems.push(`surface must be "public", "test" or "internal" (omitted means "internal")`);
   }
 
   const file = typeof value.file === "string" ? value.file : null;
@@ -194,18 +203,27 @@ function entryProblems(value: Record<string, unknown>, today: string): string[] 
     problems.push(`finding ${JSON.stringify(finding)} is not an OI/BH id (e.g. OI-003 or BH4-1)`);
   }
 
-  const expires = typeof value.expires === "string" ? value.expires : null;
-  if (expires === null) {
+  const permanent =
+    value.surface === "test" && reason === TEST_ONLY_FIXTURE_REASON && value.expires === undefined;
+  if (value.expires === undefined) {
+    if (!permanent) {
+      problems.push(
+        `expires is required unless surface is "test" and reason is ${JSON.stringify(TEST_ONLY_FIXTURE_REASON)}`,
+      );
+    }
+  } else if (typeof value.expires !== "string") {
     problems.push("expires must be an ISO date string");
   } else {
-    const expiresDay = calendarDay(expires);
+    const expiresDay = calendarDay(value.expires);
     if (expiresDay === null) {
-      problems.push(`expires ${JSON.stringify(expires)} is not an ISO calendar date (YYYY-MM-DD)`);
+      problems.push(
+        `expires ${JSON.stringify(value.expires)} is not an ISO calendar date (YYYY-MM-DD)`,
+      );
     } else {
       const todayDay = dayNumber(today);
       if (expiresDay - todayDay > MAX_EXPIRY_DAYS) {
         problems.push(
-          `expires ${JSON.stringify(expires)} is more than ${MAX_EXPIRY_DAYS} days after ${today}; an exception cannot be renewed for longer than that`,
+          `expires ${JSON.stringify(value.expires)} is more than ${MAX_EXPIRY_DAYS} days after ${today}; an exception cannot be renewed for longer than that`,
         );
       }
     }
@@ -257,7 +275,7 @@ export function parseAllowlist(input: unknown, today: string): ParsedAllowlist {
       surface: (value.surface ?? "internal") as AllowlistSurface,
       finding: value.finding as string,
       reason: value.reason as string,
-      expires: value.expires as string,
+      expires: typeof value.expires === "string" ? value.expires : null,
     };
     const key = `${entry.surface}\u0000${entry.file}\u0000${entry.symbol}`;
     const earlier = firstEntry.get(key);

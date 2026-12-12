@@ -2,10 +2,12 @@
  * The backlog artifact: unallowlisted findings grouped by the tree that owns
  * them, plus the measurement a reader needs to trust the grouping.
  *
- * PA3 splits the report into the two lists V-10 needs:
+ * The report carries the three lists V-10 needs:
  * - `declaredPublicSurface` — symbols reachable from a published package's
  *   entry (or its `api/` seam) that nothing inside the repo consumes. This is
  *   informational: it is how a published package's API is *supposed* to look.
+ * - `testOnlyExports` (PA4) — symbols whose only consumers are tests, found by
+ *   the test import-graph pass. Test-support API, never a deletion candidate.
  * - `internalDeadExports` — everything else. This is the fix backlog, and all
  *   of the tree grouping applies to it.
  *
@@ -70,25 +72,24 @@ export interface DeadCodeBacklog {
     readonly export: number;
     readonly type: number;
   };
-  /** The two-list split: public surface is informational, internal is the backlog. */
+  /** The three-list split: public/test are informational, internal is the backlog. */
   readonly surface: {
     /** Published package names whose entries define the public surface. */
     readonly packages: readonly string[];
     /** Re-export chains the closure could not read; never silently public. */
     readonly problems: readonly string[];
-    readonly public: {
-      readonly findings: number;
-      readonly allowed: number;
-      readonly unallowlisted: number;
-    };
-    readonly internal: {
-      readonly findings: number;
-      readonly allowed: number;
-      readonly unallowlisted: number;
-    };
+    /** Test roots the import-graph pass walked. */
+    readonly testRoots: number;
+    /** Import chains the test pass could not read; never silently test-only. */
+    readonly testProblems: readonly string[];
+    readonly public: BacklogSurfaceCounts;
+    readonly test: BacklogSurfaceCounts;
+    readonly internal: BacklogSurfaceCounts;
   };
   /** Unallowlisted public-surface findings, flat and sorted. */
   readonly declaredPublicSurface: readonly SurfaceFinding[];
+  /** Unallowlisted test-only findings, flat and sorted. */
+  readonly testOnlyExports: readonly SurfaceFinding[];
   /** Unallowlisted internal dead exports, flat and sorted. */
   readonly internalDeadExports: readonly SurfaceFinding[];
   /** Unallowlisted internal dead exports, grouped by tree, in registry order. */
@@ -117,6 +118,8 @@ interface BuildBacklogInput {
   readonly surface: {
     readonly packages: readonly string[];
     readonly problems: readonly string[];
+    readonly testRoots: number;
+    readonly testProblems: readonly string[];
   };
   readonly other: readonly OtherFinding[];
   readonly allowlistProblems: readonly AllowlistProblem[];
@@ -169,11 +172,15 @@ export function buildBacklog(input: BuildBacklogInput): DeadCodeBacklog {
   const publicUnallowlisted = input.evaluation.unallowlisted
     .filter((finding) => finding.surface === "public")
     .sort(compareFindings);
+  const testUnallowlisted = input.evaluation.unallowlisted
+    .filter((finding) => finding.surface === "test")
+    .sort(compareFindings);
   const internalUnallowlisted = input.evaluation.unallowlisted
     .filter((finding) => finding.surface === "internal")
     .sort(compareFindings);
 
   const publicCounts = countsOf("public", input.evaluation.allowed, input.evaluation.unallowlisted);
+  const testCounts = countsOf("test", input.evaluation.allowed, input.evaluation.unallowlisted);
   const internalCounts = countsOf(
     "internal",
     input.evaluation.allowed,
@@ -226,10 +233,14 @@ export function buildBacklog(input: BuildBacklogInput): DeadCodeBacklog {
     surface: {
       packages: input.surface.packages,
       problems: input.surface.problems,
+      testRoots: input.surface.testRoots,
+      testProblems: input.surface.testProblems,
       public: publicCounts,
+      test: testCounts,
       internal: internalCounts,
     },
     declaredPublicSurface: publicUnallowlisted,
+    testOnlyExports: testUnallowlisted,
     internalDeadExports: internalUnallowlisted,
     trees,
     other: [...input.other].sort(

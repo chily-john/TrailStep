@@ -14,8 +14,10 @@
  * the fix pass can delete an exception whose symbol is gone.
  *
  * PA3 adds the surface to the match key: a `public` entry never suppresses an
- * `internal` finding (or the reverse), so the two V-10 lists stay separate.
- * A finding with no surface is internal — the pre-PA3 meaning of every entry.
+ * `internal` finding (or the reverse), so the V-10 lists stay separate. PA4
+ * adds `test`; a permanent test entry has no expiry (`expires: null`) and is
+ * therefore never expired. A finding with no surface is internal — the
+ * pre-PA3 meaning of every entry.
  */
 
 import { type AllowlistEntry, type AllowlistSurface, dayNumber } from "./allowlist.js";
@@ -42,8 +44,13 @@ function compareEntries(left: AllowlistEntry, right: AllowlistEntry): number {
   return (
     compareText(left.file, right.file) ||
     compareText(left.symbol, right.symbol) ||
-    compareText(left.expires, right.expires)
+    compareText(left.expires ?? "", right.expires ?? "")
   );
+}
+
+/** A permanent entry (`expires: null`) is never expired. */
+function isExpired(entry: AllowlistEntry, todayDay: number): boolean {
+  return entry.expires !== null && dayNumber(entry.expires) < todayDay;
 }
 
 function compareText(left: string, right: string): number {
@@ -78,20 +85,18 @@ export function evaluateDeadCode(
       continue;
     }
     matched.add(key);
-    if (dayNumber(entry.expires) < todayDay) {
+    if (isExpired(entry, todayDay)) {
       unallowlisted.push({ ...finding, surface });
     } else {
       allowed.push({ ...finding, surface });
     }
   }
 
-  const expired = allowlist
-    .filter((entry) => dayNumber(entry.expires) < todayDay)
-    .sort(compareEntries);
+  const expired = allowlist.filter((entry) => isExpired(entry, todayDay)).sort(compareEntries);
   const stale = allowlist
     .filter(
       (entry) =>
-        dayNumber(entry.expires) >= todayDay &&
+        !isExpired(entry, todayDay) &&
         !matched.has(entryKey(entry.surface, entry.file, entry.symbol)),
     )
     .sort(compareEntries);

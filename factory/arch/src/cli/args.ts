@@ -80,21 +80,24 @@ Modes:
   --dead-code     Knip's production dead-export lane (V-10). Runs
                   knip --production --reporter json, classifies its symbol
                   findings against the declared public surface of every
-                  published package, joins them against
-                  dead-code.allowlist.json, writes the grouped backlog
-                  artifact, and prints the two lists separately: declared
-                  public surface (informational) and internal dead exports
-                  (the fix backlog). Never reimplements knip. --report (the
-                  default) does not fail on expiry or findings; --gate
-                  enforces allowlist integrity.
+                  published package and the test import graph, joins them
+                  against dead-code.allowlist.json, writes the grouped
+                  backlog artifact, and prints the three lists separately:
+                  declared public surface (informational), test-only exports
+                  (test-support API), and internal dead exports (the fix
+                  backlog). Never reimplements knip. --report (the default)
+                  does not fail on expiry or findings; --gate enforces
+                  allowlist integrity.
   --gate          Dead-code mode only. Fails on a malformed allowlist, an entry
                   without an OI/BH finding id (unless its reason is exactly
-                  "test-only fixture"), or an entry past its expiry date.
+                  "test-only fixture"), or an entry past its expiry date. A
+                  surface "test" entry with that reason may omit expires and
+                  is permanent.
   --fail-on-unallowlisted
                   Dead-code mode with --gate only. Also fails on every
                   unallowlisted internal dead export: the single promotion
-                  switch for the fix pass. Declared public surface never
-                  fails the gate.
+                  switch for the fix pass. Declared public surface and
+                  test-only exports never fail the gate.
   --base <ref>    Changed and ratchet modes. Resolves <ref> to a commit,
                   computes merge-base HEAD <ref>, and uses that merge base:
                   --changed diffs it against HEAD; --ratchet measures both

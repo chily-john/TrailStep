@@ -12,44 +12,12 @@
  * rather than silently disappearing from the capability surface.
  */
 
+export { correlatePiSessions } from "./correlation.js";
+export { discoverPiSessions } from "./discovery.js";
 export {
-  correlatePiSessions,
-  type PiSessionAttribution,
-  type PiSessionCorrelationResult,
-} from "./correlation.js";
-export {
-  discoverPiSessions,
-  type PiDiscoveredSession,
-  type PiSessionDiscoveryLimits,
-  type PiSessionDiscoveryResult,
-} from "./discovery.js";
-export {
-  isPlainObject,
-  isSafePiId,
   PI_SESSION_MAX_SUPPORTED_VERSION,
   PI_SESSION_MIN_SUPPORTED_VERSION,
   PI_SESSION_PROVIDER_ID,
-  type PiSessionFormatVersion,
-  type PiSessionHeader,
-  type PiSessionHeaderParseResult,
-  type PiSessionRecordParseResult,
-  type PiSessionUsageRecord,
-  type PiUsageFacet,
-  parsePiSessionHeader,
-  parsePiSessionRecord,
-  piActivityId,
 } from "./format.js";
-export {
-  createPiSessionReadBudget,
-  type PiSessionFileRead,
-  type PiSessionReadBudget,
-  readPiSessionFile,
-} from "./reader.js";
-export {
-  aggregatePiUsage,
-  extractPiUsageDrafts,
-  type PiUsageAggregationOptions,
-  type PiUsageAggregationResult,
-  type PiUsageDraft,
-  type PiUsageExtractionResult,
-} from "./usage.js";
+export { createPiSessionReadBudget, readPiSessionFile } from "./reader.js";
+export { aggregatePiUsage } from "./usage.js";

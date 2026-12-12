@@ -704,11 +704,6 @@ const DOOR_CONSUMER_ALLOWLIST = [
  */
 const RE_EXPORT_ALLOWLIST: readonly { door: string; specifier: string; reason: string }[] = [
   {
-    door: "packages/core/src/internal/evidence/evidence.ts",
-    specifier: "../../contracts/evidence/evidence.js",
-    reason: "Rank-3 evidence surfaces the rank-0 contracts/evidence vocabulary.",
-  },
-  {
     door: "packages/core/src/internal/execution/failures/failures.ts",
     specifier: "../../../contracts/failures/failures.js",
     reason: "Rank-3 execution surfaces the rank-0 contracts/failures vocabulary.",

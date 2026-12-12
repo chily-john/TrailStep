@@ -101,11 +101,15 @@ const GOLDEN = {
 // PB8 (commit 36b8e78) re-anchors 1139 -> 1141 / 648 -> 648 / 491 -> 493: the
 // one wait record and one spawn outcome add two type edges inside
 // `internal/execution/run-workflow` and `internal/command-contract`.
+// PB11 batch 4 re-anchors 1141 -> 1140 / 493 -> 492: the dead type re-export
+// block left `internal/evidence/evidence.ts` (twelve contract type names, all
+// imported directly from `contracts/evidence/evidence.js` elsewhere), so the
+// door's last cross-module type edge is gone. No file or runtime import moved.
 const MEASURED = {
   files: 271,
-  edges: 1141,
+  edges: 1140,
   valueEdges: 648,
-  typeEdges: 493,
+  typeEdges: 492,
 } as const;
 
 function expectWithin(

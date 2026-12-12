@@ -9,9 +9,7 @@ export {
   isRunEvidence,
   isSafeEvidenceArtifactPath,
   parseRunEvidence,
-  runEvidenceRunRefSchema,
   runEvidenceSchema,
-  sanitizeRunEvidenceRunRef,
 } from "./evidence.schema.js";
 export type {
   EvidenceAvailability,

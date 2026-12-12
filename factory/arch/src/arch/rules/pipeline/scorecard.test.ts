@@ -120,7 +120,11 @@ describe("golden scorecard over packages/core/src", () => {
     // 1143 -> 1139 production edges. No declaration or runtime import moved.
     // PB8 (commit 36b8e78) adds the shared wait record and spawn outcome:
     // 1139 -> 1141 / 491 -> 493 type edges.
-    expect(first.edges.production).toEqual({ total: 1141, value: 648, type: 493 });
+    // PB11 batch 4 re-anchors 1141 -> 1140 / 493 -> 492 type edges: the dead
+    // type re-export block left `internal/evidence/evidence.ts` (twelve
+    // contract type names imported directly from `contracts/evidence/evidence.js`
+    // by their real consumers), so its last cross-module type edge is gone.
+    expect(first.edges.production).toEqual({ total: 1140, value: 648, type: 492 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

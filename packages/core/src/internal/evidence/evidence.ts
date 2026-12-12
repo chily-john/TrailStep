@@ -14,20 +14,6 @@
  * `EvidenceArchiveReader` seam implemented in A4b.
  */
 
-export type {
-  EvidenceArchiveReader,
-  EvidenceQueryContext,
-  EvidenceQueryLimits,
-  EvidenceSourceRef,
-  InspectRunEvidenceOptions,
-  ListRunEvidenceOptions,
-  ResolvedEvidenceSourceLink,
-  ResolveSourceLinkOptions,
-  RetrieveEvidenceOptions,
-  RetrieveEvidenceResult,
-  RunEvidenceInspection,
-  RunEvidenceListResult,
-} from "../../contracts/evidence/evidence.js";
 export { inspectRunEvidence } from "./inspect/inspect.js";
 export { listRunEvidence } from "./list/list.js";
 export {

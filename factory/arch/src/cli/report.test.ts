@@ -379,10 +379,13 @@ describe("real registry", () => {
     // type, one value). No file, declaration or runtime import moved.
     // PB8 (commit 36b8e78) adds a colocated test and two type edges: 1426 -> 1432
     // and 380/109 -> 381/110 files.
+    // PB11 batch 4 removes one dead production type edge from the evidence door
+    // (`internal/evidence/evidence.ts` no longer re-exports the contract type
+    // block), so the total is 1431; 381/110/271 files are unchanged.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
     expect(core.files).toEqual({ total: 381, production: 271, tests: 110, components: 0 });
-    expect(core.edges.total).toBe(1432);
+    expect(core.edges.total).toBe(1431);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -724,10 +727,14 @@ describe("real registry", () => {
     // after this pin was last anchored: files 167 -> 169 (the `workflows`
     // manifest and its routing test) and edges 424 -> 429 (the test's imports),
     // so the tree is re-anchored here rather than in a second commit.
+    // PB11 batch 4 re-anchors 429 -> 428: the dead `refs` re-export block left
+    // `shared/architecture-context/architecture-context.ts`, collapsing the
+    // door's last edge to `refs.ts`; every live name still comes from that
+    // sibling directly. Files stay 169.
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
       { id: "cli", files: 290, edges: 749, strict: 0 },
-      { id: "create-flows", files: 169, edges: 429, strict: 0 },
+      { id: "create-flows", files: 169, edges: 428, strict: 0 },
       // PF9 S2 makes the dashboard's `.svelte` SFC a component node: files
       // 19 -> 20 (one component) and edges 20 -> 23 (main.ts -> App.svelte,
       // App.svelte -> events/events, App.svelte -> server/server). Production
@@ -1024,8 +1031,13 @@ describe("real registry", () => {
     // entry needs no edge of its own (it is data through the existing trees
     // door), and the three tier-bag aliases import `PolicyTierBag` through the
     // `contracts/agents` door each policy module already imports from.
+    // PB11 batch 4 drops two production edges when four dead door re-export
+    // blocks leave core and create-flows (one type edge in
+    // `internal/evidence/evidence.ts`, one edge in
+    // `shared/architecture-context/architecture-context.ts`): 3113 -> 3111,
+    // with no file change.
     expect(report.scorecard.files.total).toBe(1064);
-    expect(report.scorecard.edges.total).toBe(3113);
+    expect(report.scorecard.edges.total).toBe(3111);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

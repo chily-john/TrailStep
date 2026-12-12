@@ -8,23 +8,21 @@ import type { PlainObject } from "../../../json/json.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
 import type { ProviderWorkingRunner } from "../../providers/cli-runtime/catalog/catalog.js";
 import type { CancellationMarker } from "../cancellation/cancellation.js";
+import type { WaitingWait } from "../continuation/run-continuation/wait/wait.js";
 import type { TrailStepConfigInput } from "./initialization/initialization.js";
 import type { RunWorkflowTrackRetryOptions } from "./scheduler/scheduler.js";
 
 export type { RunWorkflowTrackRetryOptions } from "./scheduler/scheduler.js";
 export type { TrailStepConfigInput };
 
-export interface WaitResultDetails {
-  readonly stepId: string;
-  readonly waitId: string;
-  readonly kind?: "input" | "check";
-  readonly message: string;
-  readonly retryAfterSeconds?: number;
-  readonly artifactPaths: {
-    readonly requestFile: string;
-    readonly answerFile: string;
-  };
-}
+/**
+ * The durable wait record a `waiting` result carries, under its published name.
+ * The wait protocol declares the one record (`WaitingWait`); this alias keeps
+ * the public name and its structural shape without a second declaration, so a
+ * field added to a wait can no longer be present in one shape and missing in
+ * the other.
+ */
+export type WaitResultDetails = WaitingWait;
 
 export type Result<TOutput extends PlainObject = PlainObject> =
   | {

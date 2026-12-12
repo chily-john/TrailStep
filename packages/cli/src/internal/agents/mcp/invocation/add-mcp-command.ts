@@ -2,6 +2,10 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import type {
+  PackageCommandRequest,
+  PackageCommandResult,
+} from "../../../command-contract/command-contract.js";
 import {
   absoluteProjectDir,
   type McpRegistrationScope,
@@ -10,17 +14,14 @@ import {
 } from "./server-command.js";
 import { quoteForShell } from "./shell-quoting.js";
 
-export interface McpRegistrationSpawnRequest {
-  readonly command: string;
-  readonly args: readonly string[];
-  readonly cwd: string;
-}
-
-export interface McpRegistrationSpawnResult {
-  readonly exitCode: number;
-  readonly stderr: string;
-  readonly stdout?: string;
-}
+/**
+ * add-mcp runs through the package command seam, so the MCP registration spawn
+ * is that seam's request/result under the names this flow reads them by. One
+ * declaration, two vocabularies: a command runner swapped in for package
+ * installs is a valid registration runner, and neither shape can drift.
+ */
+export type McpRegistrationSpawnRequest = PackageCommandRequest;
+export type McpRegistrationSpawnResult = PackageCommandResult;
 
 /** Injectable spawn seam so tests never run a real process. */
 export type McpRegistrationRunner = (

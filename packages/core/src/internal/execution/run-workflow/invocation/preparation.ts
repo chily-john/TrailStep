@@ -13,6 +13,7 @@ import {
 } from "../../../run-store/events/events.js";
 import type { CancellationMarker } from "../../cancellation/cancellation.js";
 import type { ResumeWaitOptions } from "../../continuation/continuation.js";
+import type { WaitingWait } from "../../continuation/run-continuation/wait/wait.js";
 import type { ReplayToWaitingStepResult } from "../../resume/resume.js";
 
 export type InvocationTrackRetryOptions =
@@ -39,18 +40,6 @@ export interface RunInvocationOptions<TInput extends PlainObject, TOutput extend
   readonly cwd: string;
 }
 
-export interface InvocationWait {
-  readonly stepId: string;
-  readonly waitId: string;
-  readonly kind?: "input" | "check";
-  readonly message: string;
-  readonly retryAfterSeconds?: number;
-  readonly artifactPaths: {
-    readonly requestFile: string;
-    readonly answerFile: string;
-  };
-}
-
 export type RunInvocation =
   | {
       readonly status: "ready";
@@ -65,7 +54,7 @@ export type RunInvocation =
       readonly isWaitContinueTrackResume: boolean;
     }
   | { readonly status: "cancelled"; readonly cancellation: CancellationMarker }
-  | { readonly status: "waiting"; readonly wait: InvocationWait }
+  | { readonly status: "waiting"; readonly wait: WaitingWait }
   | {
       readonly status: "failure";
       readonly failure: import("../../../../contracts/failures/failures.js").Failure;

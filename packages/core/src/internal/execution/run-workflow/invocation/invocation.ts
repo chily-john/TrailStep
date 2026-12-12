@@ -157,7 +157,6 @@ export { findAnsweredParallelBranches } from "./parallel-track.js";
 
 export type {
   InvocationTrackRetryOptions,
-  InvocationWait,
   RunInvocation,
   RunInvocationOptions,
 } from "./preparation.js";

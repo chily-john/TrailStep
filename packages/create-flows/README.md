@@ -10,6 +10,12 @@
 
 `grillItAway` and `takeItAway` end with a typed output containing implementation status, feature/implementation document paths, completed story count, completed story titles, and a summary. `architectureCharter` ends with a typed acceptance output containing the accepted charter, open-questions, discovery, transcript, and decision-document paths plus its discovery/review/human-revision counters.
 
+## Declared routing
+
+`workflows` is the package's declared routing manifest: per registered workflow, the step ids a run visits in order — a flat list for a workflow with one terminal route, one route per scenario when the workflow branches. It is data, not a runner: import it to answer "is this step reachable?" without tracing `do()` bodies.
+
+`workflow-routing.test.ts` keeps the declaration honest: every `step({ id })` string literal under `src/` must appear in the manifest and every declared id must exist in `src/`, the manifest keys must equal `package.json#trailstep.workflows`, and a stubbed in-process greenfield `architectureCharter` dry run must visit exactly the declared ids in the declared order.
+
 ## Recommended setup
 
 Install the TrailStep CLI if you do not already have it, then use the interactive setup from your project root:

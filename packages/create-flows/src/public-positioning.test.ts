@@ -73,6 +73,9 @@ describe("public package positioning", () => {
     )
       .flatMap((names) => names.split(","))
       .map((name) => name.trim())
+      // `workflows` is the declared routing manifest, not a workflow; the
+      // README documents it under "Declared routing" instead of the workflow list.
+      .filter((name) => name !== "workflows")
       .filter(Boolean);
     expect([...readmeWorkflowNames].sort()).toEqual([...exportedWorkflowNames].sort());
   });

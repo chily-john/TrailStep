@@ -1,3 +1,10 @@
 export { architectureCharter } from "./architecture-charter/architecture-charter.js";
 export { grillItAway } from "./grill-it-away/grill-it-away.js";
 export { takeItAway } from "./take-it-away/take-it-away.js";
+export type {
+  CreateFlowsWorkflowId,
+  DeclaredWorkflowRouting,
+  WorkflowRoute,
+  WorkflowRoutes,
+} from "./workflows.js";
+export { workflows } from "./workflows.js";

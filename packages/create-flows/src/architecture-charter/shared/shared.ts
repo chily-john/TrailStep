@@ -20,6 +20,7 @@ export type {
   ArchitectureCharterInput,
   ArchitectureCharterLimitsOutput,
   ArchitectureCharterOutput,
+  ArchitectureCharterPublishedOutput,
   ArchitectureCheckpointAnswer,
   ArchitectureCompiledResearch,
   ArchitectureDecisionProposal,

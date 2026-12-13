@@ -22,12 +22,13 @@ export interface StoryDoctorInput extends Record<string, unknown> {
   readonly retryLimit: number;
 }
 
-export interface StoryDoctorOutput extends Record<string, unknown> {
-  readonly blocked: boolean;
-  readonly blockedReason?: string;
-  readonly summary: string;
-  readonly changedFiles: readonly string[];
-}
+/**
+ * The doctor reports the same implementation outcome the green step does
+ * (`ImplementGreenOutput`): a repair is an implementation attempt, so the
+ * shape has one home in `shared/step-io.types.ts` (N-3). The step's JSON
+ * schema value stays here because it is the prompt's wire contract.
+ */
+export type StoryDoctorOutput = ImplementGreenOutput;
 
 export const storyDoctorOutput = jsonSchema<StoryDoctorOutput>({
   type: "object",

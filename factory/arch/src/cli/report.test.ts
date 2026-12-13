@@ -454,7 +454,13 @@ describe("real registry", () => {
     // package rule's import of the engine's `CollectedSpecifier`: 137/91/46 ->
     // 138/92/46 and 381 -> 384.
     expect(factory.files).toEqual({ total: 138, production: 92, tests: 46, components: 0 });
-    expect(factory.edges.total).toBe(384);
+    // PB13 lands the type-distinction rosters: the three tree bodies import
+    // their roster from `concept-roster.ts` (cli-tree, create-flows-tree,
+    // report-trees) and `resolve-specifiers.ts` projects `AdapterSpec` from
+    // the engine's `EngineLanguageAdapter`, so 384 -> 388 (four production
+    // edges: three value roster imports and one type projection). Files stay
+    // 138, tests stay 46, strict stays 0.
+    expect(factory.edges.total).toBe(388);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -737,7 +743,10 @@ describe("real registry", () => {
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
       { id: "cli", files: 290, edges: 749, strict: 0 },
-      { id: "create-flows", files: 169, edges: 428, strict: 0 },
+      // PB13 aliases the publish step's result to the shared workflow-output
+      // contract, so `steps/approval/publish.ts` imports the shared door:
+      // 428 -> 429. Files stay 169.
+      { id: "create-flows", files: 169, edges: 429, strict: 0 },
       // PF9 S2 makes the dashboard's `.svelte` SFC a component node: files
       // 19 -> 20 (one component) and edges 20 -> 23 (main.ts -> App.svelte,
       // App.svelte -> events/events, App.svelte -> server/server). Production
@@ -1047,8 +1056,12 @@ describe("real registry", () => {
     // leave six core doors (eight edges: five value statements and two type
     // copies) and `dashboard/src/server/server.ts` (one edge): 3111 -> 3102,
     // with no file change.
+    // PB13 adds four production edges in the checker's tree (three roster
+    // imports and the `AdapterSpec` projection) and one in create-flows (the
+    // publish step's alias of the shared output contract): 3102 -> 3107, with
+    // no file change.
     expect(report.scorecard.files.total).toBe(1064);
-    expect(report.scorecard.edges.total).toBe(3102);
+    expect(report.scorecard.edges.total).toBe(3107);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

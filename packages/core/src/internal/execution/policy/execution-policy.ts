@@ -22,6 +22,15 @@ export interface ExecutionPolicyConfigSource {
   readonly block: unknown;
 }
 
+/**
+ * One resolution request: four sources in precedence order, field by field.
+ *
+ * Not a `PolicyTierBag<TPolicy>`: the bag carries one payload type per tier,
+ * while `step` is the author's `AgentExecutionConfig` and `global`/`workflow`
+ * are `ExecutionPolicyConfigSource` records (raw block plus its config path),
+ * and the role's block is a fourth, lowest-precedence source. The distinction
+ * is declared in the N-3 roster rather than hidden by a cast.
+ */
 export interface ResolveExecutionPolicyOptions {
   /**
    * The agent role's own execution block (the workflow author's choice, e.g.

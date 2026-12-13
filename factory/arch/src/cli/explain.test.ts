@@ -77,7 +77,10 @@ describe("arch:explain", () => {
   it("renders the N-3 roster with no unowned concept", () => {
     const text = renderExplain(manifest, "N-3", null);
 
-    expect(text).toContain("Concept roster: 7 concept(s) in this tree (0 unowned, 0 needs-move)");
+    // PB13 adds `execution policy resolution` (the policy/ folder's concept),
+    // so the core roster is eight concepts; the declared distinctions it now
+    // carries render under each owner.
+    expect(text).toContain("Concept roster: 8 concept(s) in this tree (0 unowned, 0 needs-move)");
     expect(text).toContain("workflow routing: aligned — packages/sub-agents/src/workflows.ts");
   });
 

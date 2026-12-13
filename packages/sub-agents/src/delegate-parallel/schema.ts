@@ -17,22 +17,17 @@ export type DelegateParallelDelegate =
   | "fixer"
   | "schema-formatter";
 
-export interface DelegateParallelTaskInput extends Record<string, unknown> {
+/**
+ * One parallel task: a delegate input plus the branch identity the batch needs.
+ *
+ * It extends `DelegateInput` rather than restating its eight fields (N-3): the
+ * single-delegate input is the same request, and this module already imports
+ * it. `architecture` here overrides the batch's shared ruling for this task;
+ * normalization keeps the per-task value when present.
+ */
+export interface DelegateParallelTaskInput extends DelegateInput {
   readonly id: string;
-  readonly mode?: DelegateMode;
   readonly delegate?: DelegateParallelDelegate;
-  readonly task: string;
-  readonly context?: string;
-  /**
-   * Per-task override for the shared architecture rulings. The text must
-   * include its own heading and is rendered verbatim in this task's delegate
-   * prompt; blank values fall back to the shared default.
-   */
-  readonly architecture?: string;
-  readonly cwd?: string;
-  readonly maxTurns?: number;
-  readonly summarize?: boolean;
-  readonly worktree?: DelegateWorktreeInput;
 }
 
 export interface DelegateParallelInput extends Record<string, unknown> {

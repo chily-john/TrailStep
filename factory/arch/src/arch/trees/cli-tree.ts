@@ -7,6 +7,7 @@
  */
 
 import path from "node:path";
+import { CLI_CONCEPT_ROSTER } from "./concept-roster.js";
 import { CORE_CONVENTIONS } from "./core-trees.js";
 import type { ArchTree, RankLayer, UnrankedGroup } from "./tree-types.js";
 
@@ -130,5 +131,8 @@ export const CLI_TREE = {
   unrankedGroups: CLI_UNRANKED_GROUPS,
   typeOnlyFamilies: [],
   contractFamilyRoots: [],
+  // The N-3 roster declares the invocation seams whose overlapping shapes are
+  // different contracts; the reasons live in `concept-roster.ts`.
+  concepts: CLI_CONCEPT_ROSTER,
   conventions: CORE_CONVENTIONS,
 } as const satisfies ArchTree;

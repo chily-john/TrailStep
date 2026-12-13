@@ -3,6 +3,8 @@ import { builtinModules } from "node:module";
 import path from "node:path";
 import ts from "typescript";
 
+import type { EngineLanguageAdapter } from "./graph-types.js";
+
 const BUILTIN_MODULES = new Set(builtinModules);
 
 /**
@@ -29,17 +31,12 @@ export interface ResolutionOutcome {
 }
 
 /**
- * The adapter shape the resolver needs. The registry's `LanguageAdapter`
- * satisfies it structurally; keeping the dependency one-way means the engine
- * never imports the policy layer.
+ * The adapter shape the resolver needs: the engine's manifest adapter minus
+ * `parser`, because this module resolves specifiers and never parses a file.
+ * Projected from `EngineLanguageAdapter` rather than restated (N-3); the
+ * engine's own mirror keeps the policy layer's `LanguageAdapter` one-way.
  */
-export interface AdapterSpec {
-  readonly id: string;
-  readonly extension: string;
-  readonly query?: string;
-  readonly role: "asset" | "component";
-  readonly include?: readonly string[];
-}
+export type AdapterSpec = Omit<EngineLanguageAdapter, "parser">;
 
 /** One build's adapter declarations and absolute tree root. */
 export interface AdapterResolutionContext {

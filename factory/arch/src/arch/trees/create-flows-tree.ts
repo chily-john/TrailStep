@@ -9,6 +9,7 @@
  */
 
 import path from "node:path";
+import { CREATE_FLOWS_CONCEPT_ROSTER } from "./concept-roster.js";
 import { CORE_CONVENTIONS } from "./core-trees.js";
 import type { ArchTree, RankLayer } from "./tree-types.js";
 
@@ -89,5 +90,9 @@ export const CREATE_FLOWS_TREE = {
   unrankedGroups: [],
   typeOnlyFamilies: [],
   contractFamilyRoots: [],
+  // The N-3 roster declares the proposal stages and the strategy step inputs
+  // that share member names but not value types; the reasons live in
+  // `concept-roster.ts`.
+  concepts: CREATE_FLOWS_CONCEPT_ROSTER,
   conventions: CORE_CONVENTIONS,
 } as const satisfies ArchTree;

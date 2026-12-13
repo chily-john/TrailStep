@@ -264,14 +264,28 @@ const PINNED_CORE_CONCEPTS = [
       "readTrackStateSignal",
     ],
     status: "aligned",
-    note: "A legitimate run-store reader: CLI observe and MCP watch format this result; they must not re-derive terminal/wait/orphan semantics.",
+    note: "A legitimate run-store reader: CLI observe and MCP watch format this result; they must not re-derive terminal/wait/orphan semantics. `TrackSummary` is that reader's shape for the track file the scheduler writes; the pair is declared distinct below because a lenient reader and a strict writer are different contracts that happen to share member names.",
+    distinctFrom: [
+      {
+        types: ["TrackStateJson", "TrackSummary"],
+        reason:
+          "TrackSummary is the lenient reader (every member optional, `branches` resolved to BranchSummary[]) while TrackStateJson is the writer's required record whose `branches` are branch ids; a partial or older track file must still summarize",
+      },
+    ],
   },
   {
     concept: "spawn outcome and termination",
     ownerPath: "packages/core/src/internal/execution/agents/agent-process/spawn-outcome.ts",
     symbols: ["spawnWorkingAgentProcess", "terminateChildProcessTree", "withBoundedSettlement"],
     status: "aligned",
-    note: "PB5 corrected PA5's proposed target. Construct/consume check: `WorkingAgentProcessResult` is constructed only by the spawn primitive, but its runner is a rank-0 contract consumed by contracts/run-context (rank 0), so moving the declaration into execution would make a rank-0 module import rank 3 (G2) or force run-context to keep the private copy that was the defect. The shape therefore stays in contracts/process; the primitive and the termination it composes now have one home, the agent-process family, and one door (agent-process.ts). argv resolution stays in internal/providers/cli-runtime/process (rank 2) because it resolves a command, not an outcome, and the spawn site imports it downward.",
+    note: "PB5 corrected PA5's proposed target. Construct/consume check: `WorkingAgentProcessResult` is constructed only by the spawn primitive, but its runner is a rank-0 contract consumed by contracts/run-context (rank 0), so moving the declaration into execution would make a rank-0 module import rank 3 (G2) or force run-context to keep the private copy that was the defect. The shape therefore stays in contracts/process; the primitive and the termination it composes now have one home, the agent-process family, and one door (agent-process.ts). argv resolution stays in internal/providers/cli-runtime/process (rank 2) because it resolves a command, not an outcome, and the spawn site imports it downward. The spawn retry pair below is the same split for the retry policy: the untrusted input is rank 0, the resolved policy is the provider band's.",
+    distinctFrom: [
+      {
+        types: ["SpawnRetryPolicyInput", "SpawnRetryPolicy"],
+        reason:
+          "SpawnRetryPolicyInput's members are optional `unknown` config payload validated at use; SpawnRetryPolicy's are the required numbers left after defaults and validation, so the type is the resolved policy, not the input",
+      },
+    ],
   },
   {
     concept: "provider contract",
@@ -282,22 +296,75 @@ const PINNED_CORE_CONCEPTS = [
       "TrailStepProviderPackageDefinition",
     ],
     status: "aligned",
-    note: "The serializable contract is rank 0. catalog/ProviderAdapter and catalog/ProviderSpec still describe overlapping provider capability shapes; the duplicate-shape check reports them where they intersect, and deleting them belongs to the fix pass.",
+    note: "The serializable contract is rank 0. catalog/ProviderAdapter and catalog/ProviderSpec still describe overlapping provider capability shapes; the duplicate-shape check reports them where they intersect, and deleting them belongs to the fix pass. The four pairs below are not that duplication: each is the rank-0 request/manifest side of a shape the provider band resolves, and the declared reason names the field that separates the two value types.",
+    distinctFrom: [
+      {
+        types: ["AgentExecutionConfig", "TrailStepProviderHygieneManifest"],
+        reason:
+          "the manifest's members are optional TrailStepProviderHygieneCapability flag records (with the contextSuppression alias); the execution config's members are the requested values (a tools list, booleans) the renderer turns into those flags",
+      },
+      {
+        types: ["ResolvedAgentExecutionConfig", "TrailStepProviderHygieneManifest"],
+        reason:
+          "ResolvedAgentExecutionConfig holds the resolved value types (required lists and booleans); the manifest holds optional TrailStepProviderHygieneCapability records, so a resolution result is not a capability declaration",
+      },
+      {
+        types: ["RunContextProviderWorkingProcessRequest", "ProviderWorkingProcessRequest"],
+        reason:
+          "the adapter request adds `stdin` (the output-repair channel) to the rank-0 run-context request; the contract seam cannot import the provider band, and the run context never writes stdin",
+      },
+      {
+        types: ["TrailStepProviderModelDiscoveryManifest", "ProviderModelDiscoverySpec"],
+        reason:
+          "`outputParser` is an open `string` on the serializable manifest and the closed ProviderModelDiscoveryOutputParser union on the adapter spec; merging would make the rank-0 contract import the rank-2 catalog",
+      },
+    ],
   },
   {
     concept: "workflow routing",
     ownerPath: "packages/sub-agents/src/workflows.ts",
     symbols: ["workflows"],
     status: "aligned",
-    note: "Routing is declared per package: the pilot owner is this manifest, and `packages/create-flows/src/workflows.ts` mirrors it. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows.",
+    note: "Routing is declared per package: the pilot owner is this manifest, and `packages/create-flows/src/workflows.ts` mirrors it. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
+    distinctFrom: [
+      {
+        types: ["RunnableWorkflowInvocationNode", "WorkflowInvocationNode"],
+        reason:
+          "WorkflowInvocationNode is the authored node with typed `workflow`/`input` and the `post()` builder; RunnableWorkflowInvocationNode is the runtime-erased view (`workflow: unknown`, `options?: unknown`, no `post`) the continuation can consume",
+      },
+      {
+        types: ["RunContinuationOptions", "RunRootContinuationArraySchedulerOptions"],
+        reason:
+          "the scheduler's bag carries `nodes`/`rootIsArray`/`workers`/`waitResumeBranches`, one branch's bag carries `node`/`branchId`/`resumeWait`/`returnContinuationArrays`: one is the root array's inputs, the other a single continuation's",
+      },
+    ],
+  },
+  {
+    concept: "execution policy resolution",
+    ownerPath: "packages/core/src/internal/execution/policy/execution-policy.ts",
+    symbols: [
+      "ExecutionPolicyConfigSource",
+      "ResolveExecutionPolicyOptions",
+      "resolveExecutionPolicy",
+    ],
+    status: "aligned",
+    note: "The policy/ folder owns resolution: four sources (step, workflow config, global config, role) merged field by field, with each config block validated against the path it was read from. The tier-bag pair is declared distinct rather than shared, because the bag carries one payload type while this request mixes the author's block with config sources.",
+    distinctFrom: [
+      {
+        types: ["PolicyTierBag", "ResolveExecutionPolicyOptions"],
+        reason:
+          "`PolicyTierBag<TPolicy>` carries one payload type per tier; the resolution request's `step` is an AgentExecutionConfig while `global`/`workflow` are ExecutionPolicyConfigSource records (path + raw block) and it adds `role`, so the tiers are not one bag",
+      },
+    ],
   },
 ] as const satisfies readonly ConceptEntry[];
 
 /**
  * The checker's own N-3 roster, copied rather than read back. One concept and
- * four declared distinctions: PB10 records why the engine's graph mirrors must
- * not be merged, so the pin makes the reasons and their exact pair names a
- * review surface instead of a rule detail.
+ * seven declared distinctions: PB10 records why the engine's graph mirrors
+ * must not be merged, PB13 adds the ranked/unranked cross-pairs and the parse
+ * error's position triple, so the pin makes the reasons and their exact pair
+ * names a review surface instead of a rule detail.
  */
 const PINNED_FACTORY_ARCH_CONCEPTS = [
   {
@@ -305,7 +372,7 @@ const PINNED_FACTORY_ARCH_CONCEPTS = [
     ownerPath: "factory/arch/src/arch/engine/graph/graph-types.ts",
     symbols: ["EngineLanguageAdapter", "EngineRank", "EngineRankGroup", "EngineUnrankedGroup"],
     status: "aligned",
-    note: "Every repository-specific value arrives through EngineManifest; the tree policy's LanguageAdapter/RankLayer/RankGroup/UnrankedGroup satisfy these shapes structurally. The four mirrors are declared distinct below rather than merged.",
+    note: "Every repository-specific value arrives through EngineManifest; the tree policy's LanguageAdapter/RankLayer/RankGroup/UnrankedGroup satisfy these shapes structurally. The mirrors and the two cross-pairs are declared distinct below rather than merged, each with the field that separates it.",
     distinctFrom: [
       {
         types: ["EngineLanguageAdapter", "LanguageAdapter"],
@@ -326,6 +393,168 @@ const PINNED_FACTORY_ARCH_CONCEPTS = [
         types: ["EngineUnrankedGroup", "UnrankedGroup"],
         reason:
           "engine graph types are structurally parallel to tree policy by design; merging would make the engine depend on trees",
+      },
+      {
+        types: ["EngineUnrankedGroup", "RankGroup"],
+        reason:
+          "EngineUnrankedGroup carries `allowedImportRanks` (which ranks may import the group) while RankGroup is a ranked group's membership only; the pair is an unranked mirror beside a ranked entry, not a copy",
+      },
+      {
+        types: ["EngineRankGroup", "UnrankedGroup"],
+        reason:
+          "UnrankedGroup carries `allowedImportRanks`; EngineRankGroup is the ranked mirror with no allowance field, so merging would erase the import permission the unranked side owns",
+      },
+      {
+        types: ["DiagnosticOrigin", "ParseError"],
+        reason:
+          "the three shared members are the generic position triple (file/line/column); ParseError adds the parser's `message`, while DiagnosticOrigin is the rule kernel's location-only record for pointing one diagnostic at another origin",
+      },
+    ],
+  },
+] as const satisfies readonly ConceptEntry[];
+
+/**
+ * The cli tree's N-3 roster, copied rather than read back: PB13 declares why
+ * the invocation seams are separate contracts rather than one restated shape,
+ * so the pin makes the pair names and their reasons a review surface.
+ */
+const PINNED_CLI_CONCEPTS = [
+  {
+    concept: "command invocation seams",
+    ownerPath: "packages/cli/src/invocation/invocation.types.ts",
+    symbols: ["TrailStepMainOptions", "AmbientProcess"],
+    status: "aligned",
+    note: "The entry options and the resolved command context are the two ends of one invocation: callers override what they need, commands receive what was resolved. The config flows and the resolution results are separate contracts that share seam names only.",
+    distinctFrom: [
+      {
+        types: ["AgentSetupWizardOptions", "ConfigureLiteralAgentTargetOptions"],
+        reason:
+          "AgentSetupWizardOptions adds `agentName` and `config` — the seed state the wizard starts from — on top of the same six infrastructure seams; the literal-target flow starts from the config file it rewrites instead",
+      },
+      {
+        types: ["ResolvedBundleWorkflow", "ResolvedWorkflowReference"],
+        reason:
+          "ResolvedWorkflowReference carries the optional `notFoundMessage` and a general `WorkflowReference`; a bundle result is already found and narrows `workflowRef` to BundleWorkflowReference, so merging would widen the bundle lane's ref type",
+      },
+      {
+        types: ["CliCommandContext", "TrailStepMainOptions"],
+        reason:
+          "TrailStepMainOptions is the caller's optional overrides (`io?: Partial<TrailStepCliIo>`, plus `argv`); CliCommandContext is the resolved context (`cwd`/`io` required, plus `providerBinaryResolver`), so merging would force every command to handle absent `io`",
+      },
+    ],
+  },
+] as const satisfies readonly ConceptEntry[];
+
+/**
+ * The create-flows tree's N-3 roster, copied rather than read back: PB13
+ * declares why the proposal stages and the four strategy step inputs differ
+ * beyond their shared member names, so the pin makes those reasons a surface.
+ */
+const PINNED_CREATE_FLOWS_CONCEPTS = [
+  {
+    concept: "architecture charter proposal artifacts",
+    ownerPath: "packages/create-flows/src/architecture-charter/shared/schemas.ts",
+    symbols: [
+      "ArchitectureProposal",
+      "DraftOpenQuestion",
+      "ArchitectureCharterInput",
+      "ArchitectureCharterPublishedOutput",
+    ],
+    status: "aligned",
+    note: "The proposal is carried in stages on purpose — recon candidates, the authored schema payload, its rendered markdown, and the persisted Document handles. The declared pairs below record the value type that separates each stage.",
+    distinctFrom: [
+      {
+        types: ["ArchitectureCandidateQuestion", "DraftOpenQuestion"],
+        reason:
+          "DraftOpenQuestion requires `kind` and `relatedDecisionIds` and names its answer `resolution`; the recon candidate requires `answerability` and only `proposedResolution`, before any decision ids exist",
+      },
+      {
+        types: ["ArchitectureProposal", "RenderedProposal"],
+        reason:
+          "RenderedProposal.charter is rendered markdown and its `decisions` are RenderedDecision text; ArchitectureProposal.charter is the structured ArchitectureCharterSections and its decisions are the authored schema records",
+      },
+      {
+        types: ["ArchitectureProposal", "ProposalArtifacts"],
+        reason:
+          "ProposalArtifacts holds authoring `Document` handles (a document per decision); ArchitectureProposal holds the typed schema payload those documents are rendered from",
+      },
+      {
+        types: ["ProposalArtifacts", "RenderedProposal"],
+        reason:
+          "RenderedProposal is markdown strings and ProposalArtifacts is authoring `Document` handles; both are produced from the structured ArchitectureProposal and neither can stand in for it",
+      },
+    ],
+  },
+  {
+    concept: "feature strategy step inputs",
+    ownerPath: "packages/create-flows/src/feature-implementation/shared/step-io.types.ts",
+    symbols: ["ImplementGreenOutput", "WriteRedTestsOutput", "ExploreStoryOutput"],
+    status: "aligned",
+    note: "The planner, the reviewer, the failed-review router and the slicer each carry the feature doc and the architecture rulings; the declared pairs record the document that makes each input that step's own.",
+    distinctFrom: [
+      {
+        types: ["CreateOrImproveImplementationStrategyInput", "ReviewImplementationStrategyInput"],
+        reason:
+          "the planner's input carries `previousReview` to improve against; the reviewer's input carries the `implementationStrategy` Document it judges — writer vs judge",
+      },
+      {
+        types: ["ReviewImplementationStrategyInput", "RouteFailedReviewInput"],
+        reason:
+          "the router's input carries the failing `review` it routes and no `architectureContext`; the reviewer's input renders `architectureContext` to judge the strategy",
+      },
+      {
+        types: ["ReviewImplementationStrategyInput", "SliceImplementationStoriesInput"],
+        reason:
+          "the reviewer's input carries `attempt`, the proposal attempt it judges; the slicer reads the approved strategy and rulings with no attempt counter",
+      },
+    ],
+  },
+] as const satisfies readonly ConceptEntry[];
+
+/**
+ * The mcp tree's N-3 roster, copied rather than read back: the per-workflow
+ * tool adds the dispatch ref and cannot import the registry's declaration
+ * without closing a cycle, so the reason is pinned beside the pair names.
+ */
+const PINNED_MCP_CONCEPTS = [
+  {
+    concept: "MCP tool definition",
+    ownerPath: "packages/mcp/src/server.ts",
+    symbols: ["McpToolDefinition", "tools"],
+    status: "aligned",
+    note: "Every listed tool is a name, description and JSON input schema; the per-workflow loader produces the same shape plus the ref it was generated for.",
+    distinctFrom: [
+      {
+        types: ["McpToolDefinition", "PerWorkflowToolDefinition"],
+        reason:
+          "PerWorkflowToolDefinition adds `workflowRef`, the ref the server presets on dispatch; server.ts imports tools/per_workflow.ts, so pointing the loader at McpToolDefinition would close a server -> tools -> per_workflow -> server cycle",
+      },
+    ],
+  },
+] as const satisfies readonly ConceptEntry[];
+
+/**
+ * The sub-agents tree's N-3 roster, copied rather than read back: one task's
+ * input extends the delegate input, while the batch that fans it out carries
+ * `tasks` and is declared distinct for that reason.
+ */
+const PINNED_SUB_AGENTS_CONCEPTS = [
+  {
+    concept: "delegate input contract",
+    ownerPath: "packages/sub-agents/src/delegate/schema.ts",
+    symbols: ["DelegateInput", "NormalizedDelegateInput", "DelegateWorkflowDefaults"],
+    status: "aligned",
+    note: "One delegate request, its normalized form, and the parallel batch that fans it out. Normalization resolves `mode`/`maxTurns`/`summarize`; the batch keeps `tasks` because each task may carry its own mode.",
+    distinctFrom: [
+      {
+        types: ["DelegateInput", "DelegateParallelInput"],
+        reason:
+          "DelegateParallelInput carries `tasks` as a batch and no `task`/`mode`; each task supplies its own `mode`, so the batch request is not one delegate input",
+      },
+      {
+        types: ["DelegateParallelInput", "NormalizedDelegateInput"],
+        reason:
+          "NormalizedDelegateInput has required `mode`/`maxTurns`/`summarize` and one `task`; the parallel input is the untrusted batch carrying `tasks`",
       },
     ],
   },
@@ -375,6 +604,11 @@ const PINNED_FOLDER_LEXICON = {
       note: "workflow is added deliberately: authoring/workflow ships the name and §2's seventh concept is workflow routing, which the capability list alone could not name. scheduler/ executes a route in core; R-1 makes the route itself declared data, owned by the per-package workflows manifests.",
     },
     {
+      concept: "execution policy resolution",
+      names: ["policy"],
+      note: "policy/ resolves the four execution sources field by field and validates each config block against its own path; the name was already licensed as a flow noun and now names the concept its owner declares.",
+    },
+    {
       concept: null,
       names: [
         "contracts",
@@ -395,7 +629,6 @@ const PINNED_FOLDER_LEXICON = {
         "continuation",
         "cancellation",
         "interactive",
-        "policy",
         "failures",
         "provenance",
         "handoff",
@@ -403,7 +636,7 @@ const PINNED_FOLDER_LEXICON = {
         "outcome",
         "initialization",
       ],
-      note: "Flow nouns: the continuation/resume paths, cancellation, the interactive session, policy and failures, and the run-workflow decision seams (handoff, invocation, outcome, initialization).",
+      note: "Flow nouns: the continuation/resume paths, cancellation, the interactive session, failures, and the run-workflow decision seams (handoff, invocation, outcome, initialization).",
     },
     {
       concept: null,
@@ -712,6 +945,7 @@ const PINNED_TREES = [
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    concepts: PINNED_CLI_CONCEPTS,
     conventions: PINNED_CONVENTIONS,
     docUri: null,
   },
@@ -733,6 +967,7 @@ const PINNED_TREES = [
     ],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    concepts: PINNED_CREATE_FLOWS_CONCEPTS,
     conventions: PINNED_CONVENTIONS,
     docUri: null,
   },
@@ -775,6 +1010,7 @@ const PINNED_TREES = [
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    concepts: PINNED_MCP_CONCEPTS,
     conventions: PINNED_CONVENTIONS,
     docUri: null,
   },
@@ -895,6 +1131,7 @@ const PINNED_TREES = [
     dispatchers: [],
     typeOnlyFamilies: [],
     contractFamilyRoots: [],
+    concepts: PINNED_SUB_AGENTS_CONCEPTS,
     conventions: PINNED_CONVENTIONS,
     docUri: null,
   },

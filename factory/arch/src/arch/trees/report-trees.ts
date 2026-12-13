@@ -3,8 +3,9 @@
  * ladder of its own shares one neutral shape.
  */
 
+import { MCP_CONCEPT_ROSTER, SUB_AGENTS_CONCEPT_ROSTER } from "./concept-roster.js";
 import { CORE_CONVENTIONS } from "./core-trees.js";
-import type { ArchTree, LanguageAdapter, TreeGate } from "./tree-types.js";
+import type { ArchTree, ConceptEntry, LanguageAdapter, TreeGate } from "./tree-types.js";
 
 /** One package tree: its package id, layer, gate and any tree-relative include. */
 interface ReportTreeSpec {
@@ -17,6 +18,8 @@ interface ReportTreeSpec {
   readonly adapters?: readonly LanguageAdapter[];
   /** Defaults to `report`; a tree is promoted to `block` at measured strict 0. */
   readonly gate?: TreeGate;
+  /** The tree's N-3 concept roster, when it declares deliberate distinctions. */
+  readonly concepts?: readonly ConceptEntry[];
 }
 
 /**
@@ -52,12 +55,23 @@ export const REPORT_PACKAGE_TREES = [
   // error holds the tree back.
   { id: "dashboard", layer: "products", adapters: DASHBOARD_ADAPTERS, gate: "block" },
   // S4 fixes the tools front door and promotes mcp to the blocking gate.
-  { id: "mcp", layer: "transport", include: ["test/**/*.ts"], gate: "block" },
+  {
+    id: "mcp",
+    layer: "transport",
+    include: ["test/**/*.ts"],
+    gate: "block",
+    concepts: MCP_CONCEPT_ROSTER,
+  },
   { id: "provider-claude", layer: "surfaces", gate: "block" },
   { id: "provider-codex", layer: "surfaces", gate: "block" },
   { id: "provider-gemini", layer: "surfaces", gate: "block" },
   { id: "provider-pi", layer: "surfaces", gate: "block" },
-  { id: "sub-agents", layer: "products", gate: "block" },
+  {
+    id: "sub-agents",
+    layer: "products",
+    gate: "block",
+    concepts: SUB_AGENTS_CONCEPT_ROSTER,
+  },
   { id: "trailtest", layer: "surfaces", gate: "block" },
 ] as const satisfies readonly ReportTreeSpec[];
 
@@ -85,5 +99,7 @@ export function reportTree(spec: ReportTreeSpec): ArchTree {
     conventions: CORE_CONVENTIONS,
   };
   const withAdapters = spec.adapters === undefined ? tree : { ...tree, adapters: spec.adapters };
-  return spec.include === undefined ? withAdapters : { ...withAdapters, include: spec.include };
+  const withConcepts =
+    spec.concepts === undefined ? withAdapters : { ...withAdapters, concepts: spec.concepts };
+  return spec.include === undefined ? withConcepts : { ...withConcepts, include: spec.include };
 }

@@ -1,6 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import type { ArchitectureCharterPublishedOutput } from "../../shared/shared.js";
+
 /** Directory created at the target project's root for the accepted architecture. */
 export const PUBLISHED_ARCHITECTURE_DIRECTORY = "architecture";
 
@@ -42,15 +44,12 @@ interface PublishedArchitectureFile {
   readonly content: string;
 }
 
-export interface PublishedArchitectureResult {
-  readonly directory: string;
-  readonly indexPath: string;
-  readonly charterPath: string;
-  readonly openQuestionsPath: string;
-  readonly decisions: readonly { readonly id: string; readonly path: string }[];
-  readonly created: readonly string[];
-  readonly overwritten: readonly string[];
-}
+/**
+ * The publish step's return value is the workflow's published-output contract:
+ * the accepted artifact set's paths are reported by one shape, declared in
+ * `shared/schemas.ts` (N-3), not restated here.
+ */
+export type PublishedArchitectureResult = ArchitectureCharterPublishedOutput;
 
 /**
  * Raised when the target project already has content at a path this run would

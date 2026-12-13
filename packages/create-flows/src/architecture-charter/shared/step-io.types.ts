@@ -20,6 +20,7 @@ import type { Document } from "@trailstep/authoring";
 import type { ArchitectureIdLedger } from "./proposal.js";
 import type {
   ArchitectureCandidateQuestion,
+  ArchitectureCharterInput,
   ArchitectureCompiledResearch,
   ArchitectureDiscoveryDecision,
   ArchitectureInferenceConfirmation,
@@ -187,11 +188,11 @@ export interface DraftStepInput extends Record<string, unknown> {
   readonly confirmedInferences?: readonly ArchitectureInferenceConfirmation[];
 }
 
-export interface InventoryStepInput extends Record<string, unknown> {
-  readonly mode: "greenfield" | "brownfield";
-  readonly projectName?: string;
-  readonly context?: string;
-}
+/**
+ * The inventory step consumes the workflow's own input unchanged, so it names
+ * that contract instead of restating its three fields (N-3).
+ */
+export type InventoryStepInput = ArchitectureCharterInput;
 
 export interface ReconStepInput extends Record<string, unknown> {
   readonly mode: "brownfield";

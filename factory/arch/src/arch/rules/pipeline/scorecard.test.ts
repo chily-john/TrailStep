@@ -124,7 +124,16 @@ describe("golden scorecard over packages/core/src", () => {
     // type re-export block left `internal/evidence/evidence.ts` (twelve
     // contract type names imported directly from `contracts/evidence/evidence.js`
     // by their real consumers), so its last cross-module type edge is gone.
-    expect(first.edges.production).toEqual({ total: 1140, value: 648, type: 492 });
+    // PB14 batch 5 re-anchors 1140 -> 1132 / 648 -> 642 / 492 -> 490: six dead
+    // door re-export blocks leave `internal/execution/agents/agents.ts`,
+    // `internal/execution/agents/agent-process/agent-process.ts`,
+    // `internal/execution/sub-prompts/sub-prompts.ts`,
+    // `internal/run-store/artifacts/artifacts.ts`,
+    // `internal/execution/failures/failures.ts` and
+    // `internal/authoring/step/step.ts`, plus the dead type copies at
+    // `contracts/agents/agent-adapter.types.ts`; no declaration or runtime
+    // import moved.
+    expect(first.edges.production).toEqual({ total: 1132, value: 642, type: 490 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

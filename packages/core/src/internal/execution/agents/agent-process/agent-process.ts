@@ -1,13 +1,10 @@
-// Front door for the agent-process family: spawned provider process lifecycle
-// (the spawn outcome and its termination, live-child tracking), caller-declared
+// Front door for the agent-process family: the spawned provider process
+// lifecycle (the spawn outcome and its bounded settlement), caller-declared
 // custom-provider argv rendering, and the interactive launch/command path.
-// Outside importers — the parent agents door, dispatch, and the working-agent
-// targets — use this module, never a child family's private file.
-export {
-  killAllLiveChildren,
-  liveChildCount,
-  trackLiveChild,
-} from "./child-process/child-process.js";
+// Termination and live-child tracking stay inside the family, next to the
+// spawn outcome that composes them. Outside importers — the parent agents door,
+// dispatch, and the working-agent targets — use this module, never a child
+// family's private file.
 export { renderCustomProviderArgs } from "./custom-provider/custom-provider.js";
 export {
   type LaunchInteractiveAgentTargetOptions,
@@ -17,8 +14,5 @@ export {
 } from "./interactive-agent/interactive-agent.js";
 export {
   spawnWorkingAgentProcess,
-  type TerminableChild,
-  type TerminateChildProcessOptions,
-  terminateChildProcessTree,
   withBoundedSettlement,
 } from "./spawn-outcome.js";

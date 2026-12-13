@@ -15,6 +15,5 @@
  * it here adds no runtime dependency on the bundler.
  */
 
-export { readDashboardRunEvents, streamRunEvents } from "./events";
-export { type DashboardRunSummary, listRuns } from "./runs";
+export type { DashboardRunSummary } from "./runs";
 export { trailstepDashboardPlugin } from "./vite-plugin";

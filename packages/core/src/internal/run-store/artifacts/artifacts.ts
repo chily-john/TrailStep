@@ -17,24 +17,18 @@ export {
   atomicWriteJson,
   readBranchRunState,
   readGlobalState,
-  readJsonStateArtifact,
   readRunState,
   writeBranchRunState,
   writeDocumentArtifact,
   writeGlobalState,
-  writeJsonStateArtifact,
   writeRunState,
 } from "./json-store.js";
 export {
-  branchStatePath,
   defaultRunsRoot,
-  globalStatePath,
-  runStatePath,
   STALE_RUN_STAGING_MAX_AGE_MS,
   TRAILSTEP_DIR_NAME,
 } from "./paths.js";
 export type {
-  ResolvedWaitArtifactPaths,
   StepArtifactPaths,
   WaitArtifactPaths,
 } from "./step-artifacts.js";

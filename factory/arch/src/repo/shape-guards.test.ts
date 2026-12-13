@@ -709,11 +709,6 @@ const RE_EXPORT_ALLOWLIST: readonly { door: string; specifier: string; reason: s
     reason: "Rank-3 execution surfaces the rank-0 contracts/failures vocabulary.",
   },
   {
-    door: "packages/core/src/internal/execution/failures/failures.ts",
-    specifier: "../../authoring/policies/policies.js",
-    reason: "Rank-3 execution surfaces the rank-1 authoring policy vocabulary.",
-  },
-  {
     door: "packages/core/src/internal/execution/retry/retry.ts",
     specifier: "../../run-store/summaries/summaries.js",
     reason: "Rank-3 execution surfaces the rank-2 run-store summaries vocabulary.",

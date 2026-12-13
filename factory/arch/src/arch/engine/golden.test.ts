@@ -105,11 +105,21 @@ const GOLDEN = {
 // block left `internal/evidence/evidence.ts` (twelve contract type names, all
 // imported directly from `contracts/evidence/evidence.js` elsewhere), so the
 // door's last cross-module type edge is gone. No file or runtime import moved.
+// PB14 batch 5 re-anchors 1140 -> 1132 / 648 -> 642 / 492 -> 490: six dead
+// door re-export blocks leave `internal/execution/agents/agents.ts`,
+// `internal/execution/agents/agent-process/agent-process.ts`,
+// `internal/execution/sub-prompts/sub-prompts.ts`,
+// `internal/run-store/artifacts/artifacts.ts`,
+// `internal/execution/failures/failures.ts` and
+// `internal/authoring/step/step.ts`, plus the dead type copies at
+// `contracts/agents/agent-adapter.types.ts`. Every removed name is still
+// declared and still imported by its real consumer from the owning sibling; no
+// file or runtime import moved.
 const MEASURED = {
   files: 271,
-  edges: 1140,
-  valueEdges: 648,
-  typeEdges: 492,
+  edges: 1132,
+  valueEdges: 642,
+  typeEdges: 490,
 } as const;
 
 function expectWithin(

@@ -382,10 +382,13 @@ describe("real registry", () => {
     // PB11 batch 4 removes one dead production type edge from the evidence door
     // (`internal/evidence/evidence.ts` no longer re-exports the contract type
     // block), so the total is 1431; 381/110/271 files are unchanged.
+    // PB14 batch 5 removes eight dead production edges from six core doors plus
+    // `contracts/agents/agent-adapter.types.ts` (642 value / 490 type), so the
+    // total is 1423; 381/110/271 files and the 291 test edges are unchanged.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
     expect(core.files).toEqual({ total: 381, production: 271, tests: 110, components: 0 });
-    expect(core.edges.total).toBe(1431);
+    expect(core.edges.total).toBe(1423);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -739,7 +742,11 @@ describe("real registry", () => {
       // 19 -> 20 (one component) and edges 20 -> 23 (main.ts -> App.svelte,
       // App.svelte -> events/events, App.svelte -> server/server). Production
       // and test counts do not move; the component is its own collection.
-      { id: "dashboard", files: 20, edges: 23, strict: 0 },
+      // PB14 batch 5 re-anchors dashboard 23 -> 22: the dead `./events`
+      // re-export block left `server/server.ts`, so the door no longer reaches
+      // `server/events.ts`; `./runs` (DashboardRunSummary) and `./vite-plugin`
+      // (trailstepDashboardPlugin) stay.
+      { id: "dashboard", files: 20, edges: 22, strict: 0 },
       // pb2 adds the MCP input-transport test: files 19 -> 20 and edges
       // 27 -> 28 (its import of the run-workflow tool).
       { id: "mcp", files: 20, edges: 28, strict: 0 },
@@ -1036,8 +1043,12 @@ describe("real registry", () => {
     // `internal/evidence/evidence.ts`, one edge in
     // `shared/architecture-context/architecture-context.ts`): 3113 -> 3111,
     // with no file change.
+    // PB14 batch 5 drops nine production edges when dead door re-export blocks
+    // leave six core doors (eight edges: five value statements and two type
+    // copies) and `dashboard/src/server/server.ts` (one edge): 3111 -> 3102,
+    // with no file change.
     expect(report.scorecard.files.total).toBe(1064);
-    expect(report.scorecard.edges.total).toBe(3111);
+    expect(report.scorecard.edges.total).toBe(3102);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

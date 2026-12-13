@@ -50,7 +50,7 @@ export interface LoadPerWorkflowToolsOptions {
 }
 
 /** Config `mcp.perWorkflowTools` default: per-workflow tools are exposed. */
-export const DEFAULT_PER_WORKFLOW_TOOLS = true;
+const DEFAULT_PER_WORKFLOW_TOOLS = true;
 
 /**
  * Loads and validates every layered per-workflow tool JSON. Duplicate tool

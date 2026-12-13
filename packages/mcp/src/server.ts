@@ -213,7 +213,7 @@ const SERVER_INFO = { name: "trailstep-mcp", version: "0.1.0" } as const;
  * loop, with a pointer to the `trailstep://instructions` resource that carries
  * the same mapping in detail.
  */
-export const SERVER_INSTRUCTIONS =
+const SERVER_INSTRUCTIONS =
   "TrailStep workflow runs use a run -> watch -> answer -> resume loop: start a run with trst_run_workflow (or a per-workflow trst_* tool), then call trst_watch (required runId). trst_watch is a blocking wait-for-attention call, not a poll loop: one call blocks until the run settles (terminal or crashed), it needs an answer (waiting), new events arrive, or the budget expires, and it returns started (a live, event-less run: call again), in-progress (call again with the same params), waiting (answer every waits[] entry with trst_answer — branchId disambiguates parallel branches — then trst_resume and call trst_watch again), terminal (read output or failure and stop; a cancelled run may carry neither), or crashed (the watch will not observe further progress — the run is stale or its state cannot be established: stop; crash.code is no-live-process for a stale run or unknown-run-state when the state could not be established). Do not poll in a loop or sleep between calls. With a progress token a call may use the full maxWaitMs (default 5 minutes) and the client may treat progress notifications as a keep-alive; without a token it is capped at 25 s and returns a snapshot whose state depends on the run, so call again. The trailstep://instructions resource describes this loop in detail.";
 
 export const PROJECT_RESOURCE_URI = "trailstep://project";
@@ -223,7 +223,7 @@ export const INSTRUCTIONS_RESOURCE_URI = "trailstep://instructions";
  * `trst_list` tool definition (list mode only):
  * `mcp.perWorkflowTools: false` lists this instead of the per-workflow tools.
  */
-export const TRST_LIST_TOOL: McpToolDefinition = {
+const TRST_LIST_TOOL: McpToolDefinition = {
   name: "trst_list",
   description:
     "List the available per-workflow TrailStep tools ({name, description}) from the generated .trailstep/mcp tool JSONs.",
@@ -244,10 +244,7 @@ const RESERVED_TOOL_NAMES = new Set<string>([
  * either the per-workflow tools (default) or `trst_list` (list mode). Tool
  * JSONs and the mode flag are read fresh per call.
  */
-export function listedToolDefinitions(
-  projectDir: string,
-  homeDir?: string,
-): readonly McpToolDefinition[] {
+function listedToolDefinitions(projectDir: string, homeDir?: string): readonly McpToolDefinition[] {
   const options = {
     projectDir,
     ...(homeDir === undefined ? {} : { homeDir }),

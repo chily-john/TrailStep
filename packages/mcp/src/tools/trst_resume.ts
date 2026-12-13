@@ -34,15 +34,9 @@ import {
 
 import { resolveCliEntry, TRAILSTEP_CLI_ENTRY_ENV } from "./cli-entry.js";
 
-export { resolveCliEntry, TRAILSTEP_CLI_ENTRY_ENV };
+export { resolveCliEntry };
 
-export type ContinueStatus =
-  | "completed"
-  | "waiting"
-  | "cancelled"
-  | "failed"
-  | "running"
-  | "unknown";
+type ContinueStatus = "completed" | "waiting" | "cancelled" | "failed" | "running" | "unknown";
 
 export interface TrstResumeOptions {
   /** Run name (under the runs root) or run directory path. */
@@ -77,7 +71,7 @@ export interface ContinueRunnerOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
-export interface ContinueRunnerResult {
+interface ContinueRunnerResult {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
@@ -190,7 +184,7 @@ export async function trstResume(options: TrstResumeOptions): Promise<TrstResume
  * from CLI prose; the prose is consulted only to surface the CLI's own error
  * text when the continue failed.
  */
-export async function describeContinueResult(
+async function describeContinueResult(
   runDir: string,
   runResult: ContinueRunnerResult,
 ): Promise<TrstResumeResult> {

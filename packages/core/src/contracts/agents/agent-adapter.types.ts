@@ -68,9 +68,3 @@ export type AgentAdapterSelection<
   TInput extends PlainObject = PlainObject,
   TOutput extends PlainObject = PlainObject,
 > = AgentAdapter<TInput, TOutput> | AgentAdapterObject<TInput, TOutput>;
-
-export type {
-  AgentMessage,
-  AgentPrompt,
-  AgentTool,
-} from "./agent-message.types.js";

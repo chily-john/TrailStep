@@ -6,11 +6,13 @@ import type {
 } from "../../../../contracts/agents/agents.types.js";
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { Failure } from "../../../../contracts/failures/failures.js";
-import type { InteractiveProcessRunner } from "../../../../contracts/process/process.types.js";
+import type {
+  InteractiveProcessRunner,
+  ProviderWorkingRunner,
+} from "../../../../contracts/process/process.types.js";
 import type { RunContextWorkingAgentProcessRunner } from "../../../../contracts/run-context/run-context.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult, ParallelFailurePolicy } from "../../../authoring/step/step.js";
-import type { ProviderWorkingRunner } from "../../../providers/cli-runtime/catalog/catalog.js";
 import type {
   ResumeWaitOptions,
   RunContinuationResult,

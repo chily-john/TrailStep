@@ -9,11 +9,11 @@ import type { Event } from "../../../../contracts/events/events.types.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type {
   AgentProgressTracker,
+  ProviderWorkingRunner,
   WorkingAgentProcessRunner,
 } from "../../../../contracts/process/process.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../authoring/step/step.js";
-import type { ProviderWorkingRunner } from "../../../providers/cli-runtime/catalog/catalog.js";
 import {
   resolveAgentTargets,
   resolveSpawnRetryPolicy,

@@ -11,13 +11,13 @@ import { TrailStepFailureError } from "../../../../contracts/failures/failures.j
 import type {
   AgentLivenessSnapshot,
   InteractiveProcessRunner,
+  ProviderWorkingRunner,
   WorkingAgentProcessRunner,
 } from "../../../../contracts/process/process.types.js";
 import type { Schema } from "../../../../contracts/shapes/shapes.types.js";
 import { TRAILSTEP_DIR_NAME } from "../../../../contracts/trailstep/trailstep.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationStepConfig, PromptTemplateSource } from "../../../authoring/step/step.js";
-import type { ProviderWorkingRunner } from "../../../providers/cli-runtime/catalog/catalog.js";
 import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import { dispatchProvenanceFields } from "../../dispatch-provenance/dispatch-provenance.js";

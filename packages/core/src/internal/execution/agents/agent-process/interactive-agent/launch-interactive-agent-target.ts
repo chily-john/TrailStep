@@ -9,9 +9,9 @@ import { TrailStepFailureError } from "../../../../../contracts/failures/failure
 import type {
   InteractiveProcessResult,
   InteractiveProcessRunner,
+  ManagedSessionPromptInjectionMode,
 } from "../../../../../contracts/process/process.types.js";
 import { errorMessage, isNodeError } from "../../../../../json/json.js";
-import type { ManagedSessionPromptInjectionMode } from "../../../../providers/cli-runtime/catalog/catalog.js";
 import { resolveCliCommandForSpawn } from "../../../../providers/cli-runtime/process/process.js";
 import { terminateChildProcessTree, trackLiveChild } from "../child-process/child-process.js";
 import { renderCustomProviderArgs } from "../custom-provider/custom-provider.js";

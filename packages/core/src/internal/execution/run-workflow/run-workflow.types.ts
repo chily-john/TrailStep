@@ -2,11 +2,11 @@ import type { Event } from "../../../contracts/events/events.types.js";
 import type { Failure } from "../../../contracts/failures/failures.js";
 import type {
   InteractiveProcessRunner,
+  ProviderWorkingRunner,
   WorkingAgentProcessRunner,
 } from "../../../contracts/process/process.types.js";
 import type { PlainObject } from "../../../json/json.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
-import type { ProviderWorkingRunner } from "../../providers/cli-runtime/catalog/catalog.js";
 import type { CancellationMarker } from "../cancellation/cancellation.js";
 import type { WaitingWait } from "../continuation/run-continuation/wait/wait.js";
 import type { TrailStepConfigInput } from "./initialization/initialization.js";

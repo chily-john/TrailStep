@@ -2,10 +2,10 @@
  * Process-injection contracts: interactive (human-in-the-loop) requests plus
  * the working-agent process seam and its liveness probe.
  *
- * Lives under `contracts/` so that a provider catalog / the agent capability
- * and the run-workflow runtime can both depend on the injected shapes without
- * importing each other. This module is a leaf: it declares types only and
- * imports nothing.
+ * Lives under `contracts/` so that the runtime that injects these shapes and
+ * the capability that runs them can both depend on them without importing
+ * each other. This module is a leaf: it declares types only and imports
+ * nothing.
  */
 
 export interface InteractiveProcessRequest {
@@ -25,6 +25,17 @@ export interface InteractiveProcessResult {
 export type InteractiveProcessRunner = (
   request: InteractiveProcessRequest,
 ) => InteractiveProcessResult | Promise<InteractiveProcessResult>;
+
+/**
+ * How a TrailStep-managed session's prompt reached an interactive provider
+ * process: hidden in a system-prompt file, as a visible prompt file, or as
+ * visible inline user input. Declared at rank 0 because the interactive
+ * launcher produces it and the surfaces that record the launch consume it.
+ */
+export type ManagedSessionPromptInjectionMode =
+  | "hidden-system-prompt-file"
+  | "visible-prompt-file"
+  | "visible-inline-prompt";
 
 /**
  * Live liveness probe for one in-flight agent attempt.
@@ -91,3 +102,34 @@ export interface WorkingAgentProcessResult {
 export type WorkingAgentProcessRunner = (
   request: WorkingAgentProcessRequest,
 ) => WorkingAgentProcessResult | Promise<WorkingAgentProcessResult>;
+
+/** Low-level process request for a provider's stdout-capturing runner. */
+export interface ProviderWorkingProcessRequest {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly cwd: string;
+  /**
+   * Prompt text to write to the child's stdin and close, rather than appending
+   * it to `args`. Windows' `CreateProcess` concatenates argv into a single
+   * command-line string capped around 32,767 characters, so large rendered
+   * prompts must use either a tiny @prompt-file argv reference or stdin.
+   * A host only sets this for CLI flows that cannot use an existing prompt
+   * file artifact (for example, a follow-up prompt for a malformed answer).
+   */
+  readonly stdin?: string;
+  readonly signal?: AbortSignal;
+}
+
+export interface ProviderWorkingProcessResult {
+  readonly exitCode: number;
+  readonly stdout: string;
+}
+
+/**
+ * Spawns a provider's CLI, collecting stdout for envelope parsing instead of
+ * inheriting it. Runners may ignore stdin or pipe it depending on whether
+ * `stdin` is set. Injectable for tests.
+ */
+export type ProviderWorkingRunner = (
+  request: ProviderWorkingProcessRequest,
+) => ProviderWorkingProcessResult | Promise<ProviderWorkingProcessResult>;

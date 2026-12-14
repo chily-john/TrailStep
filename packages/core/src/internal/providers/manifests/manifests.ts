@@ -4,7 +4,8 @@
  * Importers outside `providers/` use this module; the split implementation
  * modules below it stay private to the family. Manifest and registration
  * *shapes* are rank-0 contracts (`contracts/agents/agents.types.js`); this
- * family owns their parsing and hygiene argv rendering.
+ * family owns their parsing, the closed model-discovery vocabulary the CLI can
+ * interpret, and hygiene argv rendering.
  */
 
 export {
@@ -17,3 +18,7 @@ export {
   parseOptionalStringRecord,
   throwValidationFailure,
 } from "./manifest.parse-utils.js";
+export type {
+  ProviderModelDiscoveryOutputParser,
+  ProviderModelDiscoverySpec,
+} from "./model-discovery.js";

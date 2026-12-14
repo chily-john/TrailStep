@@ -39,7 +39,7 @@ export interface RunContinuationOptions {
    * the continuation passes it down to dispatch, never calls it itself.
    */
   readonly workingAgentProcessRunner?: import("../../../../../contracts/run-context/run-context.types.js").RunContextWorkingAgentProcessRunner;
-  readonly providerWorkingRunner?: import("../../../../providers/cli-runtime/catalog/catalog.js").ProviderWorkingRunner;
+  readonly providerWorkingRunner?: import("../../../../../contracts/process/process.types.js").ProviderWorkingRunner;
   readonly processRunner?: import("../../../../../contracts/process/process.types.js").InteractiveProcessRunner;
   /** Explicit/test seam for whether interactive steps have an attached TTY. */
   readonly interactiveAttached?: boolean;

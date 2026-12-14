@@ -8,11 +8,11 @@ import type { DispatchProvenanceContext } from "../../../../../contracts/dispatc
 import type { Event } from "../../../../../contracts/events/events.types.js";
 import type {
   AgentProgressTracker,
+  ProviderWorkingRunner,
   WorkingAgentProcessRunner,
 } from "../../../../../contracts/process/process.types.js";
 import type { PlainObject } from "../../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
-import type { ProviderWorkingRunner } from "../../../../providers/cli-runtime/catalog/catalog.js";
 import type { SpawnRetryPolicy } from "../../../../providers/targeting/targeting.js";
 import type { SpawnFailureScope } from "../../../dispatch-provenance/dispatch-provenance.js";
 import type { WorkingAgentFiles } from "../../step-agent-files/step-agent-files.js";

@@ -8,33 +8,20 @@
 
 export type {
   ManagedSessionPromptInjectionMode,
-  ProviderAdapter,
-  ProviderInteractiveInvocationSpec,
-  ProviderInteractiveRequest,
-  ProviderManagedSessionPromptDelivery,
-  ProviderModelDiscoveryOutputParser,
-  ProviderModelDiscoverySpec,
-  ProviderModelOverrideSupport,
-  ProviderOutputParsingMetadata,
-  ProviderOutputSpec,
-  ProviderOutputStyle,
-  ProviderPromptFileReferenceStyle,
-  ProviderPromptInputSpec,
-  ProviderSpec,
-  ProviderThinkingOverrideSupport,
-  ProviderWorkingInvocationSpec,
   ProviderWorkingProcessRequest,
   ProviderWorkingProcessResult,
-  ProviderWorkingRepairInvocationSpec,
-  ProviderWorkingRequest,
   ProviderWorkingRunner,
-} from "../internal/providers/cli-runtime/catalog/catalog.js";
+} from "../contracts/process/process.types.js";
 export type {
   CliCommandSpawnRequest,
   ResolveCliCommandForSpawnOptions,
   ResolvedCliCommandSpawnRequest,
 } from "../internal/providers/cli-runtime/process/process.js";
 export { resolveCliCommandForSpawn } from "../internal/providers/cli-runtime/process/process.js";
+export type {
+  ProviderModelDiscoveryOutputParser,
+  ProviderModelDiscoverySpec,
+} from "../internal/providers/manifests/manifests.js";
 export {
   buildProviderHygieneArgs,
   parseTrailStepProviderManifest,

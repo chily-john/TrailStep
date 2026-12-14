@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import type { TrailStepConfig } from "../../../../contracts/agents/agents.types.js";
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { Failure } from "../../../../contracts/failures/failures.js";
+import type { ProviderWorkingRunner } from "../../../../contracts/process/process.types.js";
 import type {
   RunContext,
   RunContextWorkingAgentProcessRunner,
@@ -10,7 +11,6 @@ import type {
 import type { PlainObject } from "../../../../json/json.js";
 import { errorMessage, isNodeError } from "../../../../json/json.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
-import type { ProviderWorkingRunner } from "../../../providers/cli-runtime/catalog/catalog.js";
 import { appendEvent } from "../../../run-store/artifacts/artifacts.js";
 import { createRunContext } from "../../../run-store/run-context/run-context.js";
 import { acquireRunLock, type RunLock } from "../../../run-store/run-lock/run-lock.js";

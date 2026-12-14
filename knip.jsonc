@@ -1,8 +1,8 @@
 {
   // Report-only dead-code sizing for W6 (parent doc §6.3). Knip is a root
   // devDependency; `pnpm check:dead-code` runs the raw report, and the
-  // V-10 lane (`pnpm check:dead-code:report` / `:gate`) runs knip itself and
-  // joins the findings against `dead-code.allowlist.json` beside this file.
+  // V-10 lane (`pnpm check:dead-code:report` / strict `:gate`) runs knip itself
+  // and joins the findings against `dead-code.allowlist.json` beside this file.
   // The allowlist lives here, not inside factory/arch: it is repo-wide policy
   // for this lane, and every entry carries an OI/BH finding id plus an ISO
   // expiry (<= 90 days) except permanent `test-only fixture` entries. Exit 1

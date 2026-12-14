@@ -467,7 +467,11 @@ describe("real registry", () => {
     // its two type imports from the tsconfig and export-surface guards, plus the
     // package rule's import of the engine's `CollectedSpecifier`: 137/91/46 ->
     // 138/92/46 and 381 -> 384.
-    expect(factory.files).toEqual({ total: 138, production: 92, tests: 46, components: 0 });
+    // PB21 adds the public-surface supplement table (`supplements.ts`) and the
+    // module-shape helper (`closure/module-shape.ts`) for the dead-code lane:
+    // files 138/92/46 -> 140/94/46 and edges 382 -> 387 (the two new modules'
+    // imports plus the supplement table's test import).
+    expect(factory.files).toEqual({ total: 140, production: 94, tests: 46, components: 0 });
     // PB13 lands the type-distinction rosters: the three tree bodies import
     // their roster from `concept-roster.ts` (cli-tree, create-flows-tree,
     // report-trees) and `resolve-specifiers.ts` projects `AdapterSpec` from
@@ -483,7 +487,7 @@ describe("real registry", () => {
     // `engine/engine.ts`, and the lexicon and tree-validation blocks in
     // `validation/validation.ts`, dropping four edges (two per door). Files
     // stay 138, tests stay 46, strict stays 0.
-    expect(factory.edges.total).toBe(382);
+    expect(factory.edges.total).toBe(387);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -822,7 +826,7 @@ describe("real registry", () => {
       },
       {
         id: "factory-arch",
-        files: { total: 138, production: 92, tests: 46, components: 0 },
+        files: { total: 140, production: 94, tests: 46, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1107,8 +1111,10 @@ describe("real registry", () => {
     // PB19 batch 10 drops four factory-arch production edges when four dead
     // re-export blocks leave `engine/engine.ts` and `validation/validation.ts`:
     // 3086 -> 3082, with no file change.
-    expect(report.scorecard.files.total).toBe(1063);
-    expect(report.scorecard.edges.total).toBe(3082);
+    // PB21 adds two production files to `factory-arch` and three edges in its
+    // dead-code classification lane: 1063 -> 1065 files and 3082 -> 3087 edges.
+    expect(report.scorecard.files.total).toBe(1065);
+    expect(report.scorecard.edges.total).toBe(3087);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

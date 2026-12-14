@@ -80,11 +80,13 @@ Modes:
   --dead-code     Knip's production dead-export lane (V-10). Runs
                   knip --production --reporter json, classifies its symbol
                   findings against the declared public surface of every
-                  published package and the test import graph, joins them
-                  against dead-code.allowlist.json, writes the grouped
-                  backlog artifact, and prints the three lists separately:
-                  declared public surface (informational), test-only exports
-                  (test-support API), and internal dead exports (the fix
+                  published package, the test and dev-tooling import graph,
+                  and the N-3 concept roster, joins them against
+                  dead-code.allowlist.json, writes the grouped backlog
+                  artifact, and prints the four lists separately: declared
+                  public surface (informational), test-only exports
+                  (test-support and dev-tooling API), required-by-rule exports
+                  (strict N-3 roster), and internal dead exports (the fix
                   backlog). Never reimplements knip. --report (the default)
                   does not fail on expiry or findings; --gate enforces
                   allowlist integrity.
@@ -144,8 +146,9 @@ Dead-code artifacts:
   root, beside knip.jsonc: repo-wide policy for this lane, not checker source.
   An entry carries an OI/BH finding id and an ISO expiry at most 90 days out;
   only reason: "test-only fixture" may omit the finding id. The optional
-  surface field ("public" or "internal", default "internal") says which V-10
-  list the entry suppresses.
+  surface field ("public", "test" or "internal", default "internal") says
+  which V-10 list the entry suppresses; required-by-rule exports are never
+  allowlistable.
   Public surface: the TypeScript export closure of every published package's
   src/index.ts plus its src/api/ seam; it is informational and never the fix
   backlog.

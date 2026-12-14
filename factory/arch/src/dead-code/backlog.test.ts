@@ -4,6 +4,7 @@ import { buildBacklog } from "./backlog.js";
 import { evaluateDeadCode } from "./gate.js";
 import type { KnipConfigReview } from "./knip-config.js";
 import type { DeadCodeFinding, OtherFinding } from "./knip-report.js";
+import type { ClassificationSurface } from "./public-surface/public-surface.js";
 
 const TODAY = "2026-12-11";
 const TREES: readonly { readonly id: string; readonly root: string }[] = [
@@ -15,7 +16,7 @@ function finding(
   file: string,
   symbol: string,
   kind: DeadCodeFinding["kind"] = "export",
-  surface: AllowlistSurface = "internal",
+  surface: ClassificationSurface = "internal",
 ) {
   return { file, symbol, kind, surface } as const;
 }
@@ -38,7 +39,7 @@ const REVIEW: KnipConfigReview = {
 };
 
 function backlogOf(options: {
-  findings: readonly (DeadCodeFinding & { readonly surface?: AllowlistSurface })[];
+  findings: readonly (DeadCodeFinding & { readonly surface?: ClassificationSurface })[];
   allowlist?: readonly AllowlistEntry[];
   trees?: readonly { readonly id: string; readonly root: string }[];
   other?: readonly OtherFinding[];
@@ -99,6 +100,7 @@ describe("dead-code backlog", () => {
     expect(backlog.trees[0]?.findings.map((item) => item.symbol)).toEqual(["beta"]);
     expect(backlog.surface.public).toEqual({ findings: 0, allowed: 0, unallowlisted: 0 });
     expect(backlog.surface.test).toEqual({ findings: 0, allowed: 0, unallowlisted: 0 });
+    expect(backlog.surface.requiredByRule).toEqual({ findings: 0, allowed: 0, unallowlisted: 0 });
     expect(backlog.surface.internal).toEqual({ findings: 4, allowed: 1, unallowlisted: 3 });
     expect(backlog.declaredPublicSurface).toEqual([]);
     expect(backlog.testOnlyExports).toEqual([]);
@@ -131,6 +133,7 @@ describe("dead-code backlog", () => {
       testProblems: [],
       public: { findings: 2, allowed: 1, unallowlisted: 1 },
       test: { findings: 0, allowed: 0, unallowlisted: 0 },
+      requiredByRule: { findings: 0, allowed: 0, unallowlisted: 0 },
       internal: { findings: 2, allowed: 1, unallowlisted: 1 },
     });
     expect(backlog.declaredPublicSurface.map(({ symbol }) => symbol)).toEqual(["PublicType"]);
@@ -140,11 +143,12 @@ describe("dead-code backlog", () => {
     ]);
   });
 
-  it("lists the three classes separately and groups only internal dead by tree", () => {
+  it("lists the four classes separately and groups only internal dead by tree", () => {
     const backlog = backlogOf({
       findings: [
         finding("packages/core/src/api/authoring.ts", "PublicType", "type", "public"),
         finding("packages/core/src/internal/fixture.ts", "fixtureValue", "export", "test"),
+        finding("packages/core/src/internal/owner.ts", "RequiredType", "type", "requiredByRule"),
         finding("packages/core/src/internal/thing.ts", "internalThing"),
       ],
       allowlist: [
@@ -160,8 +164,14 @@ describe("dead-code backlog", () => {
 
     expect(backlog.surface.public).toEqual({ findings: 1, allowed: 0, unallowlisted: 1 });
     expect(backlog.surface.test).toEqual({ findings: 1, allowed: 1, unallowlisted: 0 });
+    expect(backlog.surface.requiredByRule).toEqual({
+      findings: 1,
+      allowed: 0,
+      unallowlisted: 1,
+    });
     expect(backlog.surface.internal).toEqual({ findings: 1, allowed: 0, unallowlisted: 1 });
     expect(backlog.testOnlyExports).toEqual([]);
+    expect(backlog.requiredByRuleExports.map(({ symbol }) => symbol)).toEqual(["RequiredType"]);
     expect(backlog.surface.testRoots).toBe(1);
     expect(backlog.surface.testProblems).toEqual([
       "packages/core/src/internal/fixture.test.ts: cannot resolve",

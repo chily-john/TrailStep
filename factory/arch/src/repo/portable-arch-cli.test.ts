@@ -45,12 +45,23 @@ describe("portable architecture CLI entry", () => {
     expect(scripts["arch:check"]).toBe(`node ${LAUNCHER}`);
     expect(scripts["arch:explain"]).toBe(`node ${LAUNCHER} --explain`);
     expect(scripts["check:dead-code:report"]).toBe(`node ${LAUNCHER} --dead-code`);
-    expect(scripts["check:dead-code:gate"]).toBe(`node ${LAUNCHER} --dead-code --gate`);
+    expect(scripts["check:dead-code:gate"]).toBe(
+      `node ${LAUNCHER} --dead-code --gate --fail-on-unallowlisted`,
+    );
 
     for (const name of ["verify", "verify:quick"]) {
       expect(scripts[name]).toContain("pnpm arch:check");
       expect(scripts[name]).not.toContain("factory/arch/dist");
     }
+    expect(scripts.verify).toContain("pnpm check:dead-code:gate");
+    expect(scripts["verify:quick"]).not.toContain("check:dead-code");
+  });
+
+  it("wires the strict V-10 gate into CI", () => {
+    const workflow = readFileSync(join(repoRoot, ".github/workflows/ci.yml"), "utf8");
+
+    expect(workflow).toContain("check:dead-code:gate");
+    expect(rootScripts()["check:dead-code:gate"]).toContain("--fail-on-unallowlisted");
   });
 
   it("keeps the launcher and loader in source control", () => {

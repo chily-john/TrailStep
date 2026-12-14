@@ -6,9 +6,14 @@
  */
 
 import path from "node:path";
-import ts from "typescript";
 import type { Discovery, PublishedPackage, SurfaceIo } from "../discovery/discovery.js";
 import { createNodeNextResolver } from "../discovery/discovery.js";
+import {
+  directExportedTypeNames,
+  type ImportBinding,
+  type ModuleShape,
+  parseModule,
+} from "./module-shape.js";
 
 /** The amendment's chain ceiling for following re-export specifiers. */
 const MAX_REEXPORT_HOPS = 16;
@@ -23,44 +28,6 @@ export interface PublicSurface {
   readonly problems: readonly string[];
 }
 
-interface ImportBinding {
-  readonly specifier: string;
-  /** The imported name; `default` and `*` (namespace) are explicit. */
-  readonly importedName: string;
-}
-
-interface NamedExport {
-  readonly exportedName: string;
-  readonly localName: string;
-  /** `null` when the export refers to a local declaration/import. */
-  readonly from: string | null;
-}
-
-interface StarExport {
-  readonly specifier: string;
-  /** `export * as ns from "..."` carries the namespace name. */
-  readonly namespaceName: string | null;
-}
-
-/** One module's export syntax, parsed once and cached. */
-interface ModuleShape {
-  /** Names declared at the top level, whether exported or not. */
-  readonly declared: ReadonlySet<string>;
-  /** Names exported directly by a declaration (`export const x`, ...). */
-  readonly direct: ReadonlySet<string>;
-  /** `export default identifier`; `null` when there is no default export. */
-  readonly defaultIdentifier: string | null;
-  /** True when a default export exists (declaration, identifier, or expression). */
-  readonly hasDefault: boolean;
-  readonly imports: ReadonlyMap<string, ImportBinding>;
-  /** `import "./side-effect.js"`: an edge with no named consumer. */
-  readonly sideEffectImports: readonly string[];
-  /** `import("...")` and `import("...").Type`: a consumer of every export. */
-  readonly dynamicImports: readonly string[];
-  readonly named: readonly NamedExport[];
-  readonly stars: readonly StarExport[];
-}
-
 export interface SurfaceState {
   readonly readText: (file: string) => string | undefined;
   readonly resolve: ReturnType<typeof createNodeNextResolver>;
@@ -68,209 +35,20 @@ export interface SurfaceState {
   readonly problems: Set<string>;
   readonly shapes: Map<string, ModuleShape>;
   readonly names: Map<string, ReadonlySet<string>>;
+  /** Cached export-dependency closets for the test-consumer pass. */
+  readonly dependencyCache: Map<string, ReadonlySet<string>>;
+  /** `(file, name)` pairs whose declaration dependencies were already followed. */
+  readonly followedDependencies: Set<string>;
+  /**
+   * Test-consumer walks follow the type surface of a consumed declaration to
+   * the other exports it depends on; the public-surface walk leaves this off.
+   */
+  readonly followDeclarationDependencies: boolean;
 }
 
-function addBindingNames(name: ts.BindingName, names: Set<string>): void {
-  if (ts.isIdentifier(name)) {
-    names.add(name.text);
-    return;
-  }
-  for (const element of name.elements) {
-    if (!ts.isOmittedExpression(element)) {
-      addBindingNames(element.name, names);
-    }
-  }
-}
-
-function declarationName(statement: ts.Statement): string | null {
-  if (
-    ts.isFunctionDeclaration(statement) ||
-    ts.isClassDeclaration(statement) ||
-    ts.isInterfaceDeclaration(statement) ||
-    ts.isTypeAliasDeclaration(statement) ||
-    ts.isEnumDeclaration(statement) ||
-    ts.isModuleDeclaration(statement)
-  ) {
-    return statement.name !== undefined && ts.isIdentifier(statement.name)
-      ? statement.name.text
-      : null;
-  }
-
-  return null;
-}
-
-function hasExportModifier(statement: ts.Statement): boolean {
-  const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined;
-  return modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) === true;
-}
-
-function hasDefaultModifier(statement: ts.Statement): boolean {
-  const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined;
-  return modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword) === true;
-}
-
-/** Parses one source file into the export syntax the closure walks. */
-function parseModule(file: string, text: string): ModuleShape {
-  const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const declared = new Set<string>();
-  const direct = new Set<string>();
-  const imports = new Map<string, ImportBinding>();
-  const sideEffectImports: string[] = [];
-  const named: NamedExport[] = [];
-  const stars: StarExport[] = [];
-  let defaultIdentifier: string | null = null;
-  let hasDefault = false;
-
-  for (const statement of sourceFile.statements) {
-    if (ts.isImportDeclaration(statement) && ts.isStringLiteralLike(statement.moduleSpecifier)) {
-      const specifier = statement.moduleSpecifier.text;
-      const clause = statement.importClause;
-      if (clause === undefined) {
-        sideEffectImports.push(specifier);
-        continue;
-      }
-      if (clause.name !== undefined) {
-        imports.set(clause.name.text, { specifier, importedName: "default" });
-      }
-      const bindings = clause.namedBindings;
-      if (bindings === undefined) {
-        continue;
-      }
-      if (ts.isNamespaceImport(bindings)) {
-        imports.set(bindings.name.text, { specifier, importedName: "*" });
-      } else {
-        for (const element of bindings.elements) {
-          imports.set(element.name.text, {
-            specifier,
-            importedName: (element.propertyName ?? element.name).text,
-          });
-        }
-      }
-      continue;
-    }
-
-    if (
-      ts.isImportEqualsDeclaration(statement) &&
-      ts.isExternalModuleReference(statement.moduleReference) &&
-      statement.moduleReference.expression !== undefined &&
-      ts.isStringLiteralLike(statement.moduleReference.expression)
-    ) {
-      const specifier = statement.moduleReference.expression.text;
-      imports.set(statement.name.text, { specifier, importedName: "*" });
-      if (hasExportModifier(statement)) {
-        direct.add(statement.name.text);
-      }
-      continue;
-    }
-
-    if (ts.isExportDeclaration(statement)) {
-      const specifier =
-        statement.moduleSpecifier !== undefined && ts.isStringLiteralLike(statement.moduleSpecifier)
-          ? statement.moduleSpecifier.text
-          : null;
-      const clause = statement.exportClause;
-      if (clause === undefined && specifier !== null) {
-        stars.push({ specifier, namespaceName: null });
-        continue;
-      }
-      if (clause !== undefined && ts.isNamespaceExport(clause) && specifier !== null) {
-        stars.push({ specifier, namespaceName: clause.name.text });
-        continue;
-      }
-      if (clause !== undefined && ts.isNamedExports(clause)) {
-        for (const element of clause.elements) {
-          named.push({
-            exportedName: element.name.text,
-            localName: (element.propertyName ?? element.name).text,
-            from: specifier,
-          });
-        }
-      }
-      continue;
-    }
-
-    if (ts.isExportAssignment(statement)) {
-      hasDefault = true;
-      if (ts.isIdentifier(statement.expression)) {
-        defaultIdentifier = statement.expression.text;
-      }
-      continue;
-    }
-
-    if (ts.isVariableStatement(statement) && hasExportModifier(statement)) {
-      for (const declaration of statement.declarationList.declarations) {
-        addBindingNames(declaration.name, direct);
-      }
-    }
-
-    if (hasDefaultModifier(statement)) {
-      hasDefault = true;
-      const name = declarationName(statement);
-      if (name !== null) {
-        declared.add(name);
-      }
-      continue;
-    }
-
-    const name = declarationName(statement);
-    if (name !== null) {
-      declared.add(name);
-      if (hasExportModifier(statement)) {
-        direct.add(name);
-      }
-    }
-    if (ts.isVariableStatement(statement)) {
-      for (const declaration of statement.declarationList.declarations) {
-        addBindingNames(declaration.name, declared);
-      }
-    }
-  }
-
-  return {
-    declared,
-    direct,
-    defaultIdentifier,
-    hasDefault,
-    imports,
-    sideEffectImports: [...new Set(sideEffectImports)].sort(),
-    dynamicImports: dynamicImportSpecifiers(sourceFile),
-    named,
-    stars,
-  };
-}
-
-/**
- * Every static string in an `import("...")` call or `import("...").Type`
- * node. A dynamic import can reach every export of its target, so the
- * import-graph walk treats the whole module as consumed. The alternative —
- * modelling the namespace object's later property reads — is not bounded, and
- * over-protecting test support is the safe direction for V-10.
- */
-function dynamicImportSpecifiers(sourceFile: ts.SourceFile): readonly string[] {
-  const specifiers = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    const [argument] = ts.isCallExpression(node) ? node.arguments : [];
-    if (
-      argument !== undefined &&
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      node.arguments.length === 1 &&
-      ts.isStringLiteralLike(argument)
-    ) {
-      specifiers.add(argument.text);
-    }
-    if (
-      ts.isImportTypeNode(node) &&
-      ts.isLiteralTypeNode(node.argument) &&
-      ts.isStringLiteralLike(node.argument.literal)
-    ) {
-      specifiers.add(node.argument.literal.text);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-
-  return [...specifiers].sort();
+/** Exposes the direct declared type names for the required-by-rule roster scan. */
+export function directExportedTypes(file: string, text: string): ReadonlySet<string> {
+  return directExportedTypeNames(file, text);
 }
 
 export function shapeOf(state: SurfaceState, file: string): ModuleShape | null {
@@ -344,6 +122,232 @@ export function exportedNames(
   return names;
 }
 
+/** Quietly answers whether a module exports one name, without cycle diagnostics. */
+function moduleExportsName(
+  state: SurfaceState,
+  file: string,
+  name: string,
+  depth: number,
+  stack: ReadonlySet<string>,
+): boolean {
+  if (depth > MAX_REEXPORT_HOPS || stack.has(file)) {
+    return false;
+  }
+  const cached = state.names.get(file);
+  if (cached?.has(name) === true) {
+    return true;
+  }
+  const shape = shapeOf(state, file);
+  if (shape === null) {
+    return false;
+  }
+  if (shape.direct.has(name) || (name === "default" && shape.hasDefault)) {
+    return true;
+  }
+  if (shape.named.some((entry) => entry.exportedName === name)) {
+    return true;
+  }
+  const nextStack = new Set(stack);
+  nextStack.add(file);
+  for (const star of shape.stars) {
+    if (star.namespaceName === name) {
+      return true;
+    }
+    if (star.namespaceName !== null) {
+      continue;
+    }
+    const target = state.resolve(star.specifier, file);
+    if (
+      target.kind === "file" &&
+      moduleExportsName(state, target.file, name, depth + 1, nextStack)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/** The names this module exports for one local declaration name. */
+function namesExportedForLocal(shape: ModuleShape, localName: string): readonly string[] {
+  const names: string[] = [];
+  if (shape.direct.has(localName)) {
+    names.push(localName);
+  }
+  for (const entry of shape.named) {
+    if (entry.from === null && entry.localName === localName && entry.exportedName !== localName) {
+      names.push(entry.exportedName);
+    }
+  }
+
+  return names;
+}
+
+/** The local declaration behind an exported name, or `null` for a re-export. */
+function localDeclarationName(shape: ModuleShape, name: string): string | null {
+  if (shape.direct.has(name)) {
+    return name;
+  }
+  for (const entry of shape.named) {
+    if (entry.exportedName === name && entry.from === null && shape.declared.has(entry.localName)) {
+      return entry.localName;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * The exported names of `file` that the declaration behind `name` references
+ * in its type surface. Re-export chains project their target's dependencies
+ * back to the names `file` itself exports, so the current module's re-export
+ * sites are reached too.
+ */
+function exportDependencyNames(
+  state: SurfaceState,
+  file: string,
+  name: string,
+  depth: number,
+  stack: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const deps = new Set<string>();
+  if (depth > MAX_REEXPORT_HOPS) {
+    return deps;
+  }
+  const key = `${file}\u0000${name}`;
+  const cached = state.dependencyCache.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  if (stack.has(key)) {
+    return deps;
+  }
+  const shape = shapeOf(state, file);
+  if (shape === null) {
+    return deps;
+  }
+  const nextStack = new Set(stack);
+  nextStack.add(key);
+
+  const localName = localDeclarationName(shape, name);
+  if (localName !== null) {
+    for (const ref of shape.declarationRefs.get(localName) ?? []) {
+      if (shape.declared.has(ref)) {
+        for (const exportedName of namesExportedForLocal(shape, ref)) {
+          deps.add(exportedName);
+        }
+      }
+    }
+    state.dependencyCache.set(key, deps);
+    return deps;
+  }
+
+  for (const entry of shape.named) {
+    if (entry.exportedName !== name || entry.from === null) {
+      continue;
+    }
+    const target = state.resolve(entry.from, file);
+    if (target.kind !== "file") {
+      continue;
+    }
+    for (const dep of exportDependencyNames(
+      state,
+      target.file,
+      entry.localName,
+      depth + 1,
+      nextStack,
+    )) {
+      if (moduleExportsName(state, file, dep, depth + 1, new Set())) {
+        deps.add(dep);
+      }
+    }
+  }
+  for (const star of shape.stars) {
+    if (star.namespaceName !== null) {
+      continue;
+    }
+    const target = state.resolve(star.specifier, file);
+    if (target.kind !== "file") {
+      continue;
+    }
+    if (!moduleExportsName(state, target.file, name, depth + 1, new Set())) {
+      continue;
+    }
+    for (const dep of exportDependencyNames(state, target.file, name, depth + 1, nextStack)) {
+      if (moduleExportsName(state, file, dep, depth + 1, new Set())) {
+        deps.add(dep);
+      }
+    }
+  }
+
+  state.dependencyCache.set(key, deps);
+  return deps;
+}
+
+function followLocalDeclarationDependencies(
+  state: SurfaceState,
+  file: string,
+  shape: ModuleShape,
+  localName: string,
+  name: string,
+  depth: number,
+  stack: ReadonlySet<string>,
+): void {
+  for (const ref of shape.declarationRefs.get(localName) ?? []) {
+    if (ref === localName) {
+      continue;
+    }
+    if (shape.declared.has(ref)) {
+      for (const exportedName of namesExportedForLocal(shape, ref)) {
+        if (exportedName !== name) {
+          resolveName(state, file, exportedName, depth + 1, stack, true);
+        }
+      }
+    }
+    const binding = shape.imports.get(ref);
+    if (binding !== undefined) {
+      followImport(state, file, binding, depth + 1, stack, true);
+    }
+  }
+}
+
+/**
+ * The test-consumer pass's cross-package type closure: consuming an export also
+ * consumes the exports its signature/type alias references, including through
+ * an entry barrel's re-exports.
+ */
+function followDeclarationDependencies(
+  state: SurfaceState,
+  file: string,
+  name: string,
+  depth: number,
+  stack: ReadonlySet<string>,
+): void {
+  if (!state.followDeclarationDependencies) {
+    return;
+  }
+  const dependencyKey = `${file}\u0000${name}`;
+  if (state.followedDependencies.has(dependencyKey)) {
+    return;
+  }
+  state.followedDependencies.add(dependencyKey);
+  const shape = shapeOf(state, file);
+  if (shape === null) {
+    return;
+  }
+  const localName = localDeclarationName(shape, name);
+  if (localName !== null) {
+    followLocalDeclarationDependencies(state, file, shape, localName, name, depth, stack);
+    return;
+  }
+  const deps = exportDependencyNames(state, file, name, depth, new Set());
+  for (const dep of deps) {
+    if (dep !== name && moduleExportsName(state, file, dep, depth + 1, new Set())) {
+      resolveName(state, file, dep, depth + 1, stack, true);
+    }
+  }
+}
+
 /**
  * Adds every site reached by one exported name. A re-export site is public by
  * syntax; the declaration site is added only after the chain resolves, which
@@ -355,14 +359,19 @@ export function resolveName(
   name: string,
   depth: number,
   stack: ReadonlySet<string>,
+  quiet = false,
 ): boolean {
   const key = `${file}\u0000${name}`;
   if (depth > MAX_REEXPORT_HOPS) {
-    state.problems.add(`${file}#${name}: export chain exceeds ${MAX_REEXPORT_HOPS} hops`);
+    if (!quiet) {
+      state.problems.add(`${file}#${name}: export chain exceeds ${MAX_REEXPORT_HOPS} hops`);
+    }
     return false;
   }
   if (stack.has(key)) {
-    state.problems.add(`${file}#${name}: export chain cycles`);
+    if (!quiet) {
+      state.problems.add(`${file}#${name}: export chain cycles`);
+    }
     return false;
   }
 
@@ -375,14 +384,16 @@ export function resolveName(
 
   if (shape.direct.has(name)) {
     state.sites.add(key);
+    followDeclarationDependencies(state, file, name, depth, nextStack);
     return true;
   }
 
   if (name === "default" && shape.hasDefault) {
     state.sites.add(key);
     if (shape.defaultIdentifier !== null) {
-      resolveIdentifier(state, file, shape.defaultIdentifier, depth + 1, nextStack);
+      resolveIdentifier(state, file, shape.defaultIdentifier, depth + 1, nextStack, quiet);
     }
+    followDeclarationDependencies(state, file, name, depth, nextStack);
     return true;
   }
 
@@ -392,7 +403,7 @@ export function resolveName(
     }
     state.sites.add(key);
     if (entry.from !== null) {
-      followSpecifier(state, file, entry.from, entry.localName, depth + 1, nextStack);
+      followSpecifier(state, file, entry.from, entry.localName, depth + 1, nextStack, quiet);
     } else if (shape.declared.has(entry.localName)) {
       // The exported site is the declaration's home; knip reports this name.
     } else {
@@ -402,9 +413,10 @@ export function resolveName(
           `${file}#${name}: exports ${entry.localName}, which is neither declared nor imported`,
         );
       } else {
-        followImport(state, file, binding, depth + 1, nextStack);
+        followImport(state, file, binding, depth + 1, nextStack, quiet);
       }
     }
+    followDeclarationDependencies(state, file, name, depth, nextStack);
     return true;
   }
 
@@ -416,11 +428,12 @@ export function resolveName(
     const target = state.resolve(star.specifier, file);
     if (target.kind === "file") {
       for (const targetName of exportedNames(state, target.file, depth + 1, nextStack)) {
-        resolveName(state, target.file, targetName, depth + 1, nextStack);
+        resolveName(state, target.file, targetName, depth + 1, nextStack, quiet);
       }
     } else if (target.kind === "missing") {
       state.problems.add(`${file}#${name}: cannot resolve ${JSON.stringify(star.specifier)}`);
     }
+    followDeclarationDependencies(state, file, name, depth, nextStack);
     return true;
   }
 
@@ -432,13 +445,16 @@ export function resolveName(
     const target = state.resolve(star.specifier, file);
     if (target.kind === "file") {
       if (exportedNames(state, target.file, depth + 1, nextStack).has(name)) {
-        if (resolveName(state, target.file, name, depth + 1, nextStack)) {
+        if (resolveName(state, target.file, name, depth + 1, nextStack, quiet)) {
           resolved = true;
         }
       }
     } else if (target.kind === "missing") {
       state.problems.add(`${file}: cannot resolve ${JSON.stringify(star.specifier)}`);
     }
+  }
+  if (resolved) {
+    followDeclarationDependencies(state, file, name, depth, nextStack);
   }
 
   return resolved;
@@ -450,6 +466,7 @@ function resolveIdentifier(
   identifier: string,
   depth: number,
   stack: ReadonlySet<string>,
+  quiet: boolean,
 ): void {
   const shape = shapeOf(state, file);
   if (shape === null) {
@@ -461,7 +478,7 @@ function resolveIdentifier(
   }
   const binding = shape.imports.get(identifier);
   if (binding !== undefined) {
-    followImport(state, file, binding, depth + 1, stack);
+    followImport(state, file, binding, depth + 1, stack, quiet);
   }
 }
 
@@ -472,10 +489,11 @@ function followSpecifier(
   name: string,
   depth: number,
   stack: ReadonlySet<string>,
+  quiet: boolean,
 ): void {
   const target = state.resolve(specifier, file);
   if (target.kind === "file") {
-    if (!resolveName(state, target.file, name, depth, stack)) {
+    if (!resolveName(state, target.file, name, depth, stack, quiet)) {
       state.problems.add(
         `${file}#${name}: ${JSON.stringify(specifier)} does not export ${JSON.stringify(name)}`,
       );
@@ -491,6 +509,7 @@ export function followImport(
   binding: ImportBinding,
   depth: number,
   stack: ReadonlySet<string>,
+  quiet = false,
 ): void {
   const target = state.resolve(binding.specifier, file);
   if (target.kind !== "file") {
@@ -501,11 +520,11 @@ export function followImport(
   }
   if (binding.importedName === "*") {
     for (const name of exportedNames(state, target.file, depth, stack)) {
-      resolveName(state, target.file, name, depth, stack);
+      resolveName(state, target.file, name, depth, stack, quiet);
     }
     return;
   }
-  if (!resolveName(state, target.file, binding.importedName, depth, stack)) {
+  if (!resolveName(state, target.file, binding.importedName, depth, stack, quiet)) {
     state.problems.add(
       `${file}: ${JSON.stringify(binding.specifier)} does not export ${JSON.stringify(binding.importedName)}`,
     );
@@ -534,7 +553,11 @@ function addPackageSurface(state: SurfaceState, io: SurfaceIo, pkg: PublishedPac
  * Exported for the public-surface door's test import walker; the door remains
  * the only entry point outside this folder.
  */
-export function createSurfaceState(io: SurfaceIo, discovery: Discovery): SurfaceState {
+export function createSurfaceState(
+  io: SurfaceIo,
+  discovery: Discovery,
+  followDeclarationDependencies = false,
+): SurfaceState {
   const workspaceEntries = new Map<string, string>();
   for (const pkg of discovery.workspace) {
     if (pkg.entry !== null) {
@@ -549,6 +572,9 @@ export function createSurfaceState(io: SurfaceIo, discovery: Discovery): Surface
     problems: new Set(),
     shapes: new Map(),
     names: new Map(),
+    dependencyCache: new Map(),
+    followedDependencies: new Set(),
+    followDeclarationDependencies,
   };
 }
 

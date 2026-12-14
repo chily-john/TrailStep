@@ -1,8 +1,8 @@
 /**
  * The dead-code lane's process contract: read the allowlist and knip.jsonc, run
- * knip in production mode, split its findings into public / test-only / internal
- * with the two surface passes, join the allowlist, write the backlog, and
- * decide an exit code.
+ * knip in production mode, split its findings into public / test-only /
+ * required-by-rule / internal with the surface passes, join the allowlist,
+ * write the backlog, and decide an exit code.
  *
  * Exit codes mirror the architecture CLI's vocabulary:
  *   0  report mode, or gate mode with a valid allowlist and no expired entry
@@ -27,9 +27,11 @@ import { evaluateDeadCode } from "./gate.js";
 import { KNIP_CONFIG_PATH, type KnipConfigReview, reviewKnipConfig } from "./knip-config.js";
 import { type KnipFindings, readKnipReport } from "./knip-report.js";
 import {
+  buildRequiredByRuleMatcher,
   classifyFindings,
   measureDeclaredPublicSurface,
   measureTestConsumedSurface,
+  type RequiredByRuleMatcher,
 } from "./public-surface/public-surface.js";
 
 /** The committed allowlist, relative to the repo root. */
@@ -185,6 +187,7 @@ interface Measurement {
   readonly findings: KnipFindings;
   readonly publicSurface: ReturnType<typeof measureDeclaredPublicSurface>;
   readonly testSurface: ReturnType<typeof measureTestConsumedSurface>;
+  readonly requiredByRule: RequiredByRuleMatcher;
   readonly knipConfig: KnipConfigReview;
 }
 
@@ -228,6 +231,10 @@ function measure(options: DeadCodeRunOptions, io: DeadCodeIo): Measurement {
       listDirectories: io.listDirectories,
       listFiles: io.listFiles,
     }),
+    requiredByRule: buildRequiredByRuleMatcher(TREES, {
+      readText: io.tryReadText,
+      listFiles: io.listFiles,
+    }),
     knipConfig: reviewKnipConfig(knipConfigText),
   };
 }
@@ -244,11 +251,13 @@ function summaryLines(backlog: DeadCodeBacklog, backlogPath: string): string[] {
   const review = backlog.knipConfig;
   const publicSurface = backlog.surface.public;
   const testSurface = backlog.surface.test;
+  const requiredByRule = backlog.surface.requiredByRule;
   const internal = backlog.surface.internal;
 
   return [
     `dead-code: declared public surface ${publicSurface.findings} (allowed ${publicSurface.allowed} / unallowlisted ${publicSurface.unallowlisted}) — informational, never the fix backlog`,
     `dead-code: test-only exports ${testSurface.findings} (allowed ${testSurface.allowed} / unallowlisted ${testSurface.unallowlisted}) — test-support API, never the fix backlog`,
+    `dead-code: required-by-rule exports ${requiredByRule.findings} (allowed ${requiredByRule.allowed} / unallowlisted ${requiredByRule.unallowlisted}) — required by the N-3 roster, never the fix backlog`,
     `dead-code: internal dead exports ${internal.findings} (allowed ${internal.allowed} / unallowlisted ${internal.unallowlisted}) — the fix backlog`,
     `dead-code: ${count("unbacked symbol", backlog.counts.findings)} in ${count("file", backlog.counts.files)}: ${count("export", backlog.byKind.export)}, ${count("type", backlog.byKind.type)}`,
     `dead-code: allowed ${backlog.counts.allowed} / unallowlisted ${backlog.counts.unallowlisted} / expired ${backlog.counts.expired}; allowlist ${count("entry", backlog.counts.allowlistEntries)}, ${count("stale entry", backlog.counts.stale)}`,
@@ -390,6 +399,7 @@ function runDeadCode(options: DeadCodeRunOptions, io: DeadCodeIo): number {
       measurement.findings.findings,
       measurement.publicSurface.sites,
       measurement.testSurface.sites,
+      measurement.requiredByRule,
     );
     const evaluation = evaluateDeadCode(
       classified,

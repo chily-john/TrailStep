@@ -21,7 +21,7 @@ const CONFIG = "/repo/knip.jsonc";
 const BACKLOG = "/repo/.trailstep/arch/dead-code-backlog.json";
 
 /**
- * A synthetic published-package tree covering the three classes. `core`
+ * A synthetic published-package tree covering the dead-code classes. `core`
  * re-exports `anchor.ts` from its entry (the PA3 bug shape: public API with no
  * in-repo consumer) and a test also imports it (public beats test-only).
  * `cli`'s `internal/thing/thing.ts` is not reachable from its entry, and its
@@ -195,6 +195,7 @@ describe("dead-code runner", () => {
     expect(backlog.other.map(({ kind }) => kind)).toEqual(["dependency", "duplicate", "file"]);
     expect(fake.stdout.join("")).toContain("declared public surface 2");
     expect(fake.stdout.join("")).toContain("test-only exports 1");
+    expect(fake.stdout.join("")).toContain("required-by-rule exports 0");
     expect(fake.stdout.join("")).toContain("internal dead exports 1");
     expect(fake.stdout.join("")).toContain("allowed 0 / unallowlisted 4 / expired 0");
     expect(fake.stderr.join("")).toContain("report mode does not fail");

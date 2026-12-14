@@ -22,10 +22,11 @@
 
 import { type AllowlistEntry, type AllowlistSurface, dayNumber } from "./allowlist.js";
 import type { DeadCodeFinding } from "./knip-report.js";
+import type { ClassificationSurface } from "./public-surface/public-surface.js";
 
 /** A finding carrying the list it belongs to. */
 export interface SurfaceFinding extends DeadCodeFinding {
-  readonly surface: AllowlistSurface;
+  readonly surface: ClassificationSurface;
 }
 
 /** Everything the report needs from the join. */
@@ -36,7 +37,11 @@ export interface DeadCodeEvaluation {
   readonly stale: readonly AllowlistEntry[];
 }
 
-function entryKey(surface: AllowlistSurface, file: string, symbol: string): string {
+function entryKey(
+  surface: AllowlistSurface | ClassificationSurface,
+  file: string,
+  symbol: string,
+): string {
   return `${surface}\u0000${file}\u0000${symbol}`;
 }
 
@@ -59,7 +64,7 @@ function compareText(left: string, right: string): number {
 
 /** Splits findings and entries by coverage and expiry; no I/O, no clock. */
 export function evaluateDeadCode(
-  findings: readonly (DeadCodeFinding & { readonly surface?: AllowlistSurface })[],
+  findings: readonly (DeadCodeFinding & { readonly surface?: ClassificationSurface })[],
   allowlist: readonly AllowlistEntry[],
   today: string,
 ): DeadCodeEvaluation {

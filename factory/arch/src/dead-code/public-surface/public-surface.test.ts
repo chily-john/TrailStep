@@ -6,10 +6,12 @@ import {
   type SurfaceIo,
 } from "./discovery/discovery.js";
 import {
+  buildRequiredByRuleMatcher,
   classifyFindings,
   measureDeclaredPublicSurface,
   measureTestConsumedSurface,
 } from "./public-surface.js";
+import { DEV_TOOLING_CONFIGS, TEST_CONSUMED_FILES } from "./supplements.js";
 
 /** The door keeps `siteKey` private; the test pins the same wire format. */
 function siteKey(file: string, symbol: string): string {
@@ -438,5 +440,147 @@ describe("node-next resolver", () => {
     });
     expect(resolve("node:fs", "packages/core/src/index.ts")).toEqual({ kind: "external" });
     expect(resolve("./gone.js", "packages/core/src/index.ts")).toEqual({ kind: "missing" });
+  });
+});
+
+describe("test-consumed supplementary classification", () => {
+  it("follows a workspace package specifier and the consumed declaration's type dependencies", () => {
+    const io = ioFromFiles({
+      ...packageFiles(
+        "trailtest",
+        'export { type FakeOutputRoute, type FakeOutputRouteInput } from "./fake.js";\nexport { runStub, type RunOptions } from "./runner.js";\n',
+        {
+          "fake.ts":
+            "export interface FakeOutputRoute { readonly exitCode?: number }\nexport type FakeOutputRouteInput = string | FakeOutputRoute;\n",
+          "runner.ts":
+            'import type { FakeOutputRouteInput } from "./fake.js";\nexport interface RunOptions { readonly stubs: Readonly<Record<string, FakeOutputRouteInput>>; }\nexport function runStub(options: RunOptions): void { void options; }\n',
+        },
+        { private: true },
+      ),
+      ...packageFiles("sub-agents", "export const root = 1;\n", {
+        "consumer.test.ts":
+          'import { runStub, type FakeOutputRouteInput } from "@trailstep/trailtest";\nvoid runStub;\ntype T = FakeOutputRouteInput;\n',
+      }),
+    });
+
+    const surface = measureTestConsumedSurface([{ root: "packages/sub-agents" }], io);
+
+    expect(surface.problems).toEqual([]);
+    expect(surface.sites.has(siteKey("packages/trailtest/src/index.ts", "RunOptions"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/trailtest/src/runner.ts", "RunOptions"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/trailtest/src/index.ts", "FakeOutputRoute"))).toBe(
+      true,
+    );
+    expect(surface.sites.has(siteKey("packages/trailtest/src/fake.ts", "FakeOutputRoute"))).toBe(
+      true,
+    );
+  });
+
+  it("records a typed pathToFileURL test-consumed file as test support", () => {
+    const io = ioFromFiles({
+      "scripts/inventory.ts":
+        "export const VOCAB = 1;\nexport function discover(): number { return 1; }\n",
+    });
+
+    const surface = measureTestConsumedSurface([{ root: "packages/core" }], io, {
+      testConsumedFiles: [
+        { file: "scripts/inventory.ts", reason: "loaded via pathToFileURL in a test" },
+      ],
+      devToolingConfigs: [],
+    });
+
+    expect(surface.problems).toEqual([]);
+    expect(surface.sites.has(siteKey("scripts/inventory.ts", "VOCAB"))).toBe(true);
+    expect(surface.sites.has(siteKey("scripts/inventory.ts", "discover"))).toBe(true);
+  });
+
+  it("classifies exports consumed by a dev-tooling config as test support", () => {
+    const io = ioFromFiles({
+      "packages/dashboard/package.json": JSON.stringify({
+        name: "@trailstep/dashboard",
+        private: true,
+      }),
+      "packages/dashboard/vite.config.ts":
+        'import { plugin } from "./src/server/server";\nvoid plugin;\n',
+      "packages/dashboard/src/server/server.ts": 'export { plugin } from "./plugin.js";\n',
+      "packages/dashboard/src/server/plugin.ts":
+        "export function plugin(): void {}\nexport function deadInternal(): void {}\n",
+    });
+
+    const surface = measureTestConsumedSurface([{ root: "packages/dashboard" }], io);
+
+    expect(surface.problems).toEqual([]);
+    expect(surface.roots).toContain("packages/dashboard/vite.config.ts");
+    expect(surface.sites.has(siteKey("packages/dashboard/src/server/server.ts", "plugin"))).toBe(
+      true,
+    );
+    expect(surface.sites.has(siteKey("packages/dashboard/src/server/plugin.ts", "plugin"))).toBe(
+      true,
+    );
+    expect(
+      surface.sites.has(siteKey("packages/dashboard/src/server/plugin.ts", "deadInternal")),
+    ).toBe(false);
+  });
+
+  it("keeps a typed reason on every committed supplement entry", () => {
+    expect(
+      TEST_CONSUMED_FILES.find(
+        (entry) => entry.file === "scripts/arch-inventory.ts",
+      )?.reason.trim(),
+    ).not.toBe("");
+    expect(
+      DEV_TOOLING_CONFIGS.find(
+        (entry) => entry.file === "packages/dashboard/vite.config.ts",
+      )?.reason.trim(),
+    ).not.toBe("");
+  });
+});
+
+describe("required-by-rule classification", () => {
+  it("classifies roster owner symbols and distinct declaration sites, not re-export doors", () => {
+    const io = ioFromFiles({
+      "packages/core/src/owner.ts": "export const OwnerSymbol = 1;\n",
+      "packages/core/src/types.ts": "export interface DistinctType { readonly value: number }\n",
+      "packages/core/src/door.ts": 'export type { DistinctType } from "./types.js";\n',
+      "packages/core/src/orphan.ts": "export const orphan = 1;\n",
+    });
+    const matcher = buildRequiredByRuleMatcher(
+      [
+        {
+          root: "packages/core",
+          concepts: [
+            {
+              ownerPath: "packages/core/src/owner.ts",
+              symbols: ["OwnerSymbol"],
+              distinctFrom: [{ types: ["DistinctType", "OtherType"] }],
+            },
+          ],
+        },
+      ],
+      io,
+    );
+    const findings = [
+      finding("packages/core/src/owner.ts", "OwnerSymbol"),
+      finding("packages/core/src/types.ts", "DistinctType"),
+      finding("packages/core/src/door.ts", "DistinctType"),
+      finding("packages/core/src/orphan.ts", "orphan"),
+    ];
+
+    const classified = classifyFindings(
+      findings,
+      new Set(),
+      new Set([
+        siteKey("packages/core/src/types.ts", "DistinctType"),
+        siteKey("packages/core/src/door.ts", "DistinctType"),
+      ]),
+      matcher,
+    );
+
+    expect(classified.map(({ file, surface }) => ({ file, surface }))).toEqual([
+      { file: "packages/core/src/owner.ts", surface: "requiredByRule" },
+      { file: "packages/core/src/types.ts", surface: "requiredByRule" },
+      { file: "packages/core/src/door.ts", surface: "test" },
+      { file: "packages/core/src/orphan.ts", surface: "internal" },
+    ]);
   });
 });

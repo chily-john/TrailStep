@@ -15,7 +15,7 @@
     "lint": "biome check .",
     "arch:check": "node factory/arch/launch.mjs",
     "arch:explain": "node factory/arch/launch.mjs --explain",
-    "verify": "pnpm lint && pnpm typecheck && pnpm arch:check --report && pnpm exec turbo run test:fast",
+    "verify": "pnpm lint && pnpm typecheck && pnpm arch:check --report && pnpm check:dead-code:gate && pnpm exec turbo run test:fast",
     "verify:quick": "pnpm lint && pnpm arch:check --changed",
     "format": "biome format --write .",
     "format:check": "biome format .",
@@ -26,7 +26,7 @@
     "check:lockfile-sync": "node scripts/check-lockfile-sync.ts",
     "check:dead-code": "knip --production",
     "check:dead-code:report": "node factory/arch/launch.mjs --dead-code",
-    "check:dead-code:gate": "node factory/arch/launch.mjs --dead-code --gate",
+    "check:dead-code:gate": "node factory/arch/launch.mjs --dead-code --gate --fail-on-unallowlisted",
     "pack:public:dry-run": "node scripts/pack-public-packages.ts",
     "sandbox": "node scripts/sandbox.ts"
   },

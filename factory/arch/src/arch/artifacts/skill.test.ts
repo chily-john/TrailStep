@@ -90,6 +90,8 @@ describe("generated architecture skill", () => {
       "pnpm arch:check --check",
       "pnpm arch:check",
       "pnpm arch:explain",
+      "pnpm check:dead-code:gate",
+      "fourth strict instrument beside `V-6b`, `N-3`",
       "pnpm verify:quick",
       "the fast loop: full-tree lint plus `arch:check --changed`",
       "pnpm verify",

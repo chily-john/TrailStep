@@ -30,7 +30,7 @@ import {
   throwMissingSubPromptAgentConfig,
 } from "./sub-prompt-failures.js";
 
-export function resolveMaxSubPrompts(value: unknown): number {
+function resolveMaxSubPrompts(value: unknown): number {
   if (value === undefined) {
     return 25;
   }

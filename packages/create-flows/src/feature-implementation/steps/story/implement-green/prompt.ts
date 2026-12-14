@@ -7,7 +7,7 @@ import type {
 } from "../../../shared/shared.js";
 import { storyViewForImplementer } from "../../../shared/story/story.js";
 
-export interface ImplementGreenValidationCommand extends Record<string, unknown> {
+interface ImplementGreenValidationCommand extends Record<string, unknown> {
   readonly command: string;
   readonly result: string;
 }

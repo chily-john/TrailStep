@@ -9,7 +9,7 @@ import type { FeatureImplementationArchitectureStepId } from "./feature-implemen
  * guard in `factory/arch/src/arch/prompt.test.ts` byte-compares it to the
  * manifest, so `create-flows` needs no build-time dependency on the factory.
  */
-export const ARCHITECTURE_RULES_SECTION = architectureRulesFragment.trimEnd();
+const ARCHITECTURE_RULES_SECTION = architectureRulesFragment.trimEnd();
 
 /**
  * The steps whose prompt plans, reviews or implements module boundaries. A

@@ -2,7 +2,7 @@ import { jsonSchema, nonEmptyOptional } from "@trailstep/authoring";
 
 export type DelegateMode = "explore" | "implement" | "review" | "general";
 type DelegateStatus = "completed" | "blocked" | "cancelled";
-export type DelegateTurnStatus = "completed" | "continue" | "question" | "blocked";
+type DelegateTurnStatus = "completed" | "continue" | "question" | "blocked";
 
 export interface DelegateArtifact extends Record<string, unknown> {
   readonly name: string;

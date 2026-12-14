@@ -20,7 +20,7 @@ import {
   type OperationalDiagnostic,
 } from "../arch/rules/rules.js";
 
-export type SarifLevel = "error" | "note";
+type SarifLevel = "error" | "note";
 
 export function sarifLevel(
   severity: Diagnostic["severity"] | OperationalDiagnostic["severity"],

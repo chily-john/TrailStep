@@ -12,7 +12,7 @@
  * a `--skip G1`-style toggle has no place in this parser.
  */
 
-export type CliMode =
+type CliMode =
   | "report"
   | "check"
   | "changed"
@@ -21,7 +21,7 @@ export type CliMode =
   | "explain"
   | "emit-skill"
   | "emit-prompt";
-export type CliFormat = "human" | "json" | "sarif";
+type CliFormat = "human" | "json" | "sarif";
 
 export interface CliOptions {
   readonly mode: CliMode;

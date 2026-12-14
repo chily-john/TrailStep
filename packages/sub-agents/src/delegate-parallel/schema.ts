@@ -25,7 +25,7 @@ export type DelegateParallelDelegate =
  * it. `architecture` here overrides the batch's shared ruling for this task;
  * normalization keeps the per-task value when present.
  */
-export interface DelegateParallelTaskInput extends DelegateInput {
+interface DelegateParallelTaskInput extends DelegateInput {
   readonly id: string;
   readonly delegate?: DelegateParallelDelegate;
 }
@@ -45,7 +45,7 @@ export interface DelegateParallelInput extends Record<string, unknown> {
   readonly tasks: readonly DelegateParallelTaskInput[];
 }
 
-export interface DelegateParallelBranchOutput extends Record<string, unknown> {
+interface DelegateParallelBranchOutput extends Record<string, unknown> {
   readonly status: "done" | "failed" | "cancelled";
   readonly output?: DelegateOutput;
 }

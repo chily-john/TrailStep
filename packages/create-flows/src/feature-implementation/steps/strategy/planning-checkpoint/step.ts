@@ -19,7 +19,7 @@ export interface PlanningCheckpointInput extends Record<string, unknown> {
   readonly implementationDoc: Document;
 }
 
-export interface PlanningCheckpointAnswer extends Record<string, unknown> {
+interface PlanningCheckpointAnswer extends Record<string, unknown> {
   readonly action: "approve" | "revise" | "abort";
   readonly notes?: string;
 }

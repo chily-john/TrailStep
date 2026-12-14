@@ -290,7 +290,7 @@ export interface InventoryPackage {
   readonly workspaceDependencies: readonly string[];
 }
 
-export interface InventoryManifestGroup {
+interface InventoryManifestGroup {
   readonly name: string;
   readonly root: string;
   readonly targetGroup: string;
@@ -301,14 +301,14 @@ interface InventoryForbiddenPeer {
   readonly to: string;
 }
 
-export interface InventoryManifestRank {
+interface InventoryManifestRank {
   readonly rank: number;
   readonly docGroups: readonly string[];
   readonly forbiddenPeers: readonly InventoryForbiddenPeer[];
   readonly groups: readonly InventoryManifestGroup[];
 }
 
-export interface InventoryRule {
+interface InventoryRule {
   readonly id: string;
   readonly severity: "strict" | "report" | "review" | "doc";
   readonly owner: string;
@@ -317,7 +317,7 @@ export interface InventoryRule {
   readonly anchor?: string;
 }
 
-export interface InventoryDurableArtifact {
+interface InventoryDurableArtifact {
   readonly name: string;
   readonly source: string;
 }

@@ -11,7 +11,7 @@ import type {
   DraftOpenQuestion,
 } from "./schemas.js";
 
-export type ArtifactStatus = "proposed" | "accepted";
+type ArtifactStatus = "proposed" | "accepted";
 
 export interface AcceptanceProvenance extends Record<string, unknown> {
   readonly checkpointId: string;

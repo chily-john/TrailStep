@@ -72,7 +72,7 @@ export interface ChangedFiles {
   readonly nonSource: readonly string[];
 }
 
-export interface ParsedNameStatus {
+interface ParsedNameStatus {
   readonly changed: readonly string[];
   readonly deleted: readonly string[];
 }
@@ -347,7 +347,7 @@ export function exemptSummaryLines(mapping: ChangedTreeMapping): string[] {
 }
 
 /** One touched tree and the touched source files that belong to it. */
-export interface TouchedTree {
+interface TouchedTree {
   readonly tree: ArchTree;
   /** The tree's merged policy: changed-mode scoping uses its own conventions (A3). */
   readonly policy: ArchManifest;
@@ -366,7 +366,7 @@ export interface ChangedTreeMapping {
 }
 
 /** One changed-mode coverage failure: an exit-2 condition, never a verdict. */
-export interface ChangedCoverageProblem {
+interface ChangedCoverageProblem {
   readonly code: string;
   readonly message: string;
 }

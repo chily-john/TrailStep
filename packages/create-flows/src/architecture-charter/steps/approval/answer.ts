@@ -2,7 +2,7 @@ import { jsonSchema } from "@trailstep/authoring";
 
 import type { ArchitectureCheckpointAnswer } from "../../shared/shared.js";
 
-export const CHECKPOINT_WAIT_PREFIX = "architecture-checkpoint";
+const CHECKPOINT_WAIT_PREFIX = "architecture-checkpoint";
 
 /**
  * Deliberately permissive at the wait seam so a malformed-but-object answer
@@ -28,7 +28,7 @@ const CHECKPOINT_WAIT_ID_PATTERN = new RegExp(`^${CHECKPOINT_WAIT_PREFIX}(?:-(\\
  * lexicographic ordering puts `-9` after `-10`, which would consume a stale
  * answer from an earlier checkpoint once the run reaches the tenth one.
  */
-export function checkpointWaitSequence(waitId: string): number | undefined {
+function checkpointWaitSequence(waitId: string): number | undefined {
   const match = CHECKPOINT_WAIT_ID_PATTERN.exec(waitId);
   if (!match) {
     return undefined;

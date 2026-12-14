@@ -25,7 +25,7 @@ export interface RunContextProviderWorkingProcessRequest {
   readonly signal?: AbortSignal;
 }
 
-export interface RunContextProviderWorkingProcessResult {
+interface RunContextProviderWorkingProcessResult {
   readonly exitCode: number;
   readonly stdout: string;
 }

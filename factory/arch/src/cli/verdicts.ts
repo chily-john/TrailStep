@@ -10,13 +10,13 @@ import { renderDiagnostic } from "../arch/rules/rules.js";
 import type { ArchReport } from "./report.js";
 
 /** The counts a check-mode verdict needs (strict tree findings vs G9). */
-export interface CheckVerdict {
+interface CheckVerdict {
   readonly blockingViolations: number;
   readonly packageViolations: number;
 }
 
 /** The check-mode verdict names tree findings, package findings, or both. */
-export function checkVerdict(verdict: CheckVerdict, blockingNames: string): string {
+function checkVerdict(verdict: CheckVerdict, blockingNames: string): string {
   if (verdict.packageViolations === 0) {
     return `Verdict: ${verdict.blockingViolations} strict violation(s) in blocking tree(s) (${blockingNames}) — blocking.`;
   }

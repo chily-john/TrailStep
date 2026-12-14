@@ -149,7 +149,7 @@ export function findUncitedCoveredCells(
 }
 
 /** Cells discovery never mentioned; the merge marks them with this reason. */
-export const UNLISTED_COVERAGE_REASON = "not covered by discovery";
+const UNLISTED_COVERAGE_REASON = "not covered by discovery";
 
 export function findUnlistedCoverage(
   cells: readonly CoverageCell[] | undefined,
@@ -162,7 +162,7 @@ export function findUnlistedCoverage(
   );
 }
 
-export function countCovered(cells: readonly CoverageCell[] | undefined): number {
+function countCovered(cells: readonly CoverageCell[] | undefined): number {
   // Source-level cells are covered by the inventory step itself; they do not
   // show that the charter used any repository evidence.
   return cells?.filter((cell) => cell.status === "covered" && cell.source !== "source").length ?? 0;

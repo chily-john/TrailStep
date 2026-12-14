@@ -69,7 +69,7 @@ export type TrackTerminalKind =
   | "failure"
   | "waiting"
   | "cancelled";
-export type AbsoluteTerminalKind = "absoluteDone" | "absoluteFail";
+type AbsoluteTerminalKind = "absoluteDone" | "absoluteFail";
 
 export interface TrackStateJson {
   readonly runId: string;
@@ -122,7 +122,7 @@ export interface BranchState {
   latestStepId?: string;
 }
 
-export interface PendingJoin {
+interface PendingJoin {
   readonly parentBranchId: string;
   readonly childBranchIds: readonly string[];
   readonly source: string;

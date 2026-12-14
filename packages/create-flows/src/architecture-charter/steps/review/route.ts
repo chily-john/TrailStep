@@ -174,7 +174,7 @@ export function normalizeReviewResult(
  * corrects them. This check is deterministic because a reviewer may miss the
  * distinction; the prompt asks for the same judgment semantically.
  */
-export function synthesizeInferenceFindings(
+function synthesizeInferenceFindings(
   proposal: ArchitectureProposal,
   confirmedInferences: readonly ArchitectureInferenceConfirmation[],
 ): readonly ArchitectureReviewFinding[] {
@@ -212,7 +212,7 @@ export function synthesizeInferenceFindings(
   return findings;
 }
 
-export function synthesizeCoverageFindings(
+function synthesizeCoverageFindings(
   proposal: ArchitectureProposal,
   inventory: ArchitectureInventory,
   coverage: readonly CoverageCell[] | undefined,

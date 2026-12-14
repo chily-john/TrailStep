@@ -51,7 +51,7 @@ const CODE_EXTENSIONS = new Set([
   ".hpp",
 ]);
 
-export interface DiscoveredProjectRoots {
+interface DiscoveredProjectRoots {
   readonly packages: readonly InventoryPackage[];
   readonly sourceRoots: readonly string[];
   readonly unavailableRoots: readonly InventoryUnavailableRoot[];
@@ -97,7 +97,7 @@ function unquote(value: string): string {
 }
 
 /** Workspace declarations from `pnpm-workspace.yaml` and root `package.json`. */
-export function readWorkspacePatterns(root: string): readonly string[] {
+function readWorkspacePatterns(root: string): readonly string[] {
   const patterns: string[] = [];
 
   const pnpmPath = join(root, "pnpm-workspace.yaml");

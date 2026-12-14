@@ -13,14 +13,9 @@ export const PI_SESSION_PROVIDER_ID = "pi" as const;
 export const PI_SESSION_MIN_SUPPORTED_VERSION = 2 as const;
 export const PI_SESSION_MAX_SUPPORTED_VERSION = 3 as const;
 
-export type PiSessionFormatVersion = 2 | 3;
+type PiSessionFormatVersion = 2 | 3;
 
-export type PiUsageFacet =
-  | "assistant"
-  | "tool-result"
-  | "standalone"
-  | "compaction"
-  | "branch-summary";
+type PiUsageFacet = "assistant" | "tool-result" | "standalone" | "compaction" | "branch-summary";
 
 export interface PiSessionHeader {
   readonly id: string;
@@ -70,11 +65,11 @@ export type PiSessionRecordParseResult =
 const SAFE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const ISO_DATE_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function isSafePiId(value: unknown, maxLength = 256): value is string {
+function isSafePiId(value: unknown, maxLength = 256): value is string {
   return (
     typeof value === "string" &&
     value.length > 0 &&

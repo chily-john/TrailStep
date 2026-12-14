@@ -1,6 +1,6 @@
 import { jsonSchema } from "@trailstep/authoring";
 
-export type TakeItAwayPullRequestStatus = "created" | "existing" | "skipped" | "disabled";
+type TakeItAwayPullRequestStatus = "created" | "existing" | "skipped" | "disabled";
 
 export interface TakeItAwayPullRequestOutput extends Record<string, unknown> {
   readonly status: TakeItAwayPullRequestStatus;

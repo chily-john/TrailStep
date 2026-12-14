@@ -3,8 +3,8 @@
  * prompt needs. Refs are plain strings so they stay readable in durable step
  * inputs and serializable in run state.
  */
-export type ArchitectureCharterRef = `charter#${string}`;
-export type ArchitectureDecisionRef = `decision/${string}`;
+type ArchitectureCharterRef = `charter#${string}`;
+type ArchitectureDecisionRef = `decision/${string}`;
 export type ArchitectureNamedFile = "open-questions" | "coverage" | "unchecked";
 export type ArchitectureRef =
   | ArchitectureCharterRef
@@ -19,7 +19,7 @@ export const ARCHITECTURE_CONTEXT_FAILURE_CODES = {
   refAmbiguous: "architecture_context_ref_ambiguous",
 } as const;
 
-export type ArchitectureContextFailureCode =
+type ArchitectureContextFailureCode =
   (typeof ARCHITECTURE_CONTEXT_FAILURE_CODES)[keyof typeof ARCHITECTURE_CONTEXT_FAILURE_CODES];
 
 export interface ArchitectureContextFailure {

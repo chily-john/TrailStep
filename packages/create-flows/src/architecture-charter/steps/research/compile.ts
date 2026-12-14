@@ -185,7 +185,7 @@ export function compileResearch(options: CompileResearchOptions): ArchitectureCo
   };
 }
 
-export interface DecideDiscoveryInput extends Record<string, unknown> {
+interface DecideDiscoveryInput extends Record<string, unknown> {
   readonly humanQuestionIds: readonly string[];
   readonly coverage: readonly CoverageCell[];
   readonly context?: string;

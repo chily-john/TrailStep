@@ -23,7 +23,7 @@ export async function resolveAndValidateRunCwds(options: {
   return { projectCwd, cwd };
 }
 
-export async function validateDirectoryCwd(cwd: string, label: string): Promise<void> {
+async function validateDirectoryCwd(cwd: string, label: string): Promise<void> {
   if (cwd.trim().length === 0) {
     throw new TypeError(`${label} must be a non-empty string.`);
   }

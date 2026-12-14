@@ -10,15 +10,15 @@ import { validateInventory } from "./inventory.js";
 const execFileAsync = promisify(execFile);
 
 /** Repo-local script the inventory step prefers when the target project has it. */
-export const INVENTORY_SCRIPT_PATH = "scripts/arch-inventory.ts";
+const INVENTORY_SCRIPT_PATH = "scripts/arch-inventory.ts";
 
 /** Cached inventory written by `node scripts/arch-inventory.ts > ...`. */
 export const INVENTORY_CACHE_PATH = ".trailstep/arch/architecture-inventory.json";
 
 /** Citation for the reduced ledger built when the target has no inventory. */
-export const FALLBACK_INVENTORY_REF = "package.json";
+const FALLBACK_INVENTORY_REF = "package.json";
 
-export interface LoadedInventory extends Record<string, unknown> {
+interface LoadedInventory extends Record<string, unknown> {
   readonly inventory: ArchitectureInventory;
   readonly source: InventorySource;
   /** Repo-relative citation for the manifest cell. */

@@ -96,7 +96,7 @@ export function stepDirForIndex(runDir: string, event: Event, stepIndex: number)
   return join(runDir, "steps", artifactStepId);
 }
 
-export function readArtifactStepId(event: Event): string | undefined {
+function readArtifactStepId(event: Event): string | undefined {
   const artifactPaths = readWaitArtifactPaths(event);
   const path = artifactPaths?.requestFile ?? artifactPaths?.answerFile;
   return path?.match(/^steps\/([^/]+)\/waits\//u)?.[1];

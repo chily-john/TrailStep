@@ -22,7 +22,7 @@ import { type PiSessionUsageRecord, piActivityId } from "./format.js";
  * from filenames, line numbers, counts, phases, timestamps or counters.
  */
 
-export interface PiUsageDraft {
+interface PiUsageDraft {
   readonly sessionId: string;
   readonly formatVersion: number;
   readonly record: PiSessionUsageRecord;
@@ -31,7 +31,7 @@ export interface PiUsageDraft {
   readonly contentKey: string;
 }
 
-export interface PiUsageExtractionResult {
+interface PiUsageExtractionResult {
   readonly drafts: readonly PiUsageDraft[];
   readonly diagnostics: readonly ProviderEvidenceDiagnostic[];
   readonly malformedRecords: number;
@@ -145,7 +145,7 @@ function contentKeyFor(record: PiSessionUsageRecord, parsed: ParsedUsage): strin
   ]);
 }
 
-export function extractPiUsageDrafts(
+function extractPiUsageDrafts(
   sessions: readonly PiDiscoveredSession[],
   signal?: AbortSignal,
 ): PiUsageExtractionResult {

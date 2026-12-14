@@ -10,7 +10,7 @@ import {
   selectLatestUnresolvedFailure,
 } from "@trailstep/core";
 
-export interface RunSummary {
+interface RunSummary {
   readonly runId: string;
   readonly runDir: string;
 }
@@ -24,7 +24,7 @@ export interface EligibleRetryRun {
   readonly label: string;
 }
 
-export async function listRunSummaries(options: {
+async function listRunSummaries(options: {
   readonly cwd: string;
   readonly runsRoot?: string;
 }): Promise<RunSummary[]> {

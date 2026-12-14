@@ -6,7 +6,7 @@ import type {
 } from "../../shared/shared.js";
 import { loadLatestDiscovery, unresolvedBlockingQuestions } from "../../shared/shared.js";
 
-export const MAX_DISCOVERY_FOLLOW_UPS = 2;
+const MAX_DISCOVERY_FOLLOW_UPS = 2;
 
 export interface RenderRouteInput extends Record<string, unknown> {
   readonly revision: ArchitectureRevisionResult;

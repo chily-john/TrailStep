@@ -377,7 +377,7 @@ function parseOptionalStringArray(
   return value;
 }
 
-export function parseOptionalNonEmptyString(
+function parseOptionalNonEmptyString(
   path: string,
   value: unknown,
   diagnostics: string[],

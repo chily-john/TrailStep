@@ -54,7 +54,7 @@ export type BlockedStoryRouteSourceReason =
   | "failed-implementation"
   | "failed-validation";
 
-export type StoryRouterRoute = "blocked" | "retrying" | "doctoring" | "exhausted";
+type StoryRouterRoute = "blocked" | "retrying" | "doctoring" | "exhausted";
 
 export interface StoryRouterState {
   readonly route: StoryRouterRoute;

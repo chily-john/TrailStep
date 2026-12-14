@@ -9,7 +9,7 @@ import type { TakeItAwayInput } from "../../../../shared/shared.js";
 import { requireArchitectureContext, STORY_STATE_KEYS } from "../../../shared/story/story.js";
 import { createFeatureDocStep } from "../create-feature-doc/create-feature-doc.js";
 
-export const LOAD_ARCHITECTURE_CONTEXT_STEP_ID = "load-architecture-context";
+const LOAD_ARCHITECTURE_CONTEXT_STEP_ID = "load-architecture-context";
 
 /**
  * Resolves the project's accepted architecture rulings once, stores them for the

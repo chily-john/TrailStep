@@ -6,7 +6,7 @@ import type {
 } from "../../../shared/shared.js";
 import { storyViewForImplementer } from "../../../shared/story/story.js";
 
-export interface StoryDoctorValidationCommand extends Record<string, unknown> {
+interface StoryDoctorValidationCommand extends Record<string, unknown> {
   readonly command: string;
   readonly result: string;
 }

@@ -8,7 +8,7 @@ import {
 } from "./architecture-context.types.js";
 import { architectureFilePath, charterSlug, parseArchitectureRef } from "./refs.js";
 
-export interface CharterSection {
+interface CharterSection {
   readonly heading: string;
   readonly slug: string;
   readonly content: string;
@@ -21,7 +21,7 @@ export interface ResolveArchitectureContextOptions {
   readonly stepId: string;
 }
 
-export interface TitledDocument {
+interface TitledDocument {
   readonly title?: string;
   readonly content: string;
 }
@@ -180,7 +180,7 @@ export function parseCharterSections(markdown: string): readonly CharterSection[
 }
 
 /** Separates a leading `# ` title from the document body it introduces. */
-export function parseTitledDocument(markdown: string): TitledDocument {
+function parseTitledDocument(markdown: string): TitledDocument {
   const normalized = markdown.replace(/\r\n?/gu, "\n").trim();
   const firstLineEnd = normalized.indexOf("\n");
   const firstLine = firstLineEnd === -1 ? normalized : normalized.slice(0, firstLineEnd);

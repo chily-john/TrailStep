@@ -20,7 +20,7 @@ export interface LoadArchitectureContextOptions {
   readonly refs: readonly ArchitectureRef[];
 }
 
-export function architectureContextMissingFailure(
+function architectureContextMissingFailure(
   stepId: string,
   projectDirectory?: string,
 ): ArchitectureContextFailure {

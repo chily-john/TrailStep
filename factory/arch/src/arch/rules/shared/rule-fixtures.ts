@@ -511,7 +511,7 @@ export const RULE_FIXTURES: Readonly<Record<PerTreeRuleId, RuleFixture>> = {
 };
 
 /** The in-memory read seam: fixture rules never read the real filesystem. */
-export function fixtureRuleContext(fixture: FixtureCase): RuleContext {
+function fixtureRuleContext(fixture: FixtureCase): RuleContext {
   return { readSource: (filePath: string) => fixture.files[filePath] };
 }
 

@@ -36,7 +36,7 @@ export type TreeGate = "report" | "block";
  * the owner module is the module that already declares it; `needs-move` means a
  * direction-legal move is required; `unowned` means no module owns it yet.
  */
-export type ConceptStatus = "aligned" | "needs-move" | "unowned";
+type ConceptStatus = "aligned" | "needs-move" | "unowned";
 
 /**
  * One pair of type names a tree declares deliberately distinct (N-3).
@@ -47,7 +47,7 @@ export type ConceptStatus = "aligned" | "needs-move" | "unowned";
  * reported, and the reason is what a reviewer reads instead of a score.
  * `types` is unordered — the rule keys the pair by its sorted names.
  */
-export interface DistinctTypePair {
+interface DistinctTypePair {
   /** Exactly two exported type names declared in this tree. */
   readonly types: readonly [string, string];
   /** Why merging them would be wrong; one line, no restated score. */
@@ -87,7 +87,7 @@ export interface ConceptEntry {
  * concept (`events` and `wait` for the wait family) and a compound capability
  * noun (`run-store`) is one name, never two words.
  */
-export interface FolderLexiconTerm {
+interface FolderLexiconTerm {
   /** The roster `concept` this term names, or null for a capability noun. */
   readonly concept: string | null;
   readonly names: readonly string[];
@@ -133,7 +133,7 @@ export interface FolderLexicon {
  * carrier (`component`). S1 ships assets; the component role is declared here
  * so S2 can add its parser without changing this vocabulary.
  */
-export type AdapterRole = "asset" | "component";
+type AdapterRole = "asset" | "component";
 
 /** The component parser kinds this checker knows. A new syntax family is code. */
 export type ComponentParserId = "script-block";
@@ -181,10 +181,10 @@ export type RankLevel = number;
  * `targetGroup` must be declared by that tree's `docGroups` or an unranked
  * group. The type deliberately stays open; the runtime stays closed.
  */
-export type CurrentGroupName = string;
+type CurrentGroupName = string;
 
 /** The normative group names declared by amended §8.1; same validated vocabulary. */
-export type TargetGroupName = string;
+type TargetGroupName = string;
 
 /** A group folder and the §8.1 group it becomes after W6. */
 export interface RankGroup {
@@ -206,7 +206,7 @@ export interface RankGroup {
  * Rank 0 is deliberately NOT a forbidden pair: `contracts → json` is legal and
  * `json → contracts` is forbidden by the layer order alone.
  */
-export interface ForbiddenPeerPair {
+interface ForbiddenPeerPair {
   readonly from: TargetGroupName;
   readonly to: TargetGroupName;
 }
@@ -305,7 +305,7 @@ export interface TreeExclude {
  */
 export const COVERAGE_DEFERRAL_SLICES = ["S3"] as const;
 
-export type CoverageDeferralSlice = (typeof COVERAGE_DEFERRAL_SLICES)[number];
+type CoverageDeferralSlice = (typeof COVERAGE_DEFERRAL_SLICES)[number];
 
 /** One malformed policy entry, in the same shape the validators report. */
 export interface TreePolicyProblem {

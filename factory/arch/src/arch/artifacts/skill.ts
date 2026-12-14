@@ -38,7 +38,7 @@ export const SKILL_ARTIFACT_PATH = ".agents/skills/trailstep-architecture/SKILL.
  * only so `skill.test.ts` can prove the section is rendered rather than baked
  * into the artifact; production callers use these defaults.
  */
-export interface ProjectArchitectureGuidance {
+interface ProjectArchitectureGuidance {
   /** Project-relative entry point to the project's application of the rules. */
   readonly entryPoint: string;
   /** The precedence statement, wrapped to render on the bullet's second line. */

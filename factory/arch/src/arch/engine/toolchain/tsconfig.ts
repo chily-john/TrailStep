@@ -56,7 +56,7 @@ const TEST_FILE_SUFFIXES = [
 ] as const;
 
 /** A colocated or cross-cutting test file, by its conventional suffix. */
-export function isTestFile(fileName: string): boolean {
+function isTestFile(fileName: string): boolean {
   const lower = fileName.toLowerCase();
 
   return TEST_FILE_SUFFIXES.some((suffix) => lower.endsWith(suffix));

@@ -33,15 +33,15 @@ export interface RuleCount {
  * A tree's rule table contains only per-tree rules. Repo-level rules (G9) are
  * deliberately absent: a zero row would pretend the rule ran inside the tree.
  */
-export type TreeRuleCounts = Readonly<Partial<Record<RuleId, RuleCount>>>;
+type TreeRuleCounts = Readonly<Partial<Record<RuleId, RuleCount>>>;
 
-export interface WidthEntry {
+interface WidthEntry {
   readonly folder: string;
   readonly width: number;
 }
 
 /** One folder class's width telemetry: the gate it answers to and its measured tail. */
-export interface WidthClassMetric {
+interface WidthClassMetric {
   readonly gate: number;
   /** Folders measured in this class (fixture subtrees excluded). */
   readonly folders: number;
@@ -56,12 +56,12 @@ export interface WidthClassMetric {
  * G5's two classes are reported separately because they have separate gates:
  * an owner folder allows 8 logical children, a declared band root 12.
  */
-export interface FolderWidthMetric {
+interface FolderWidthMetric {
   readonly owner: WidthClassMetric;
   readonly bandRoot: WidthClassMetric;
 }
 
-export interface ScorecardMetrics {
+interface ScorecardMetrics {
   /**
    * The dispatcher-mediated cycles G1 accepted, plus every stale declaration
    * (`spokes: 0`). The SCC counts below stay the raw measurement.

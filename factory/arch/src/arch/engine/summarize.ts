@@ -1,7 +1,7 @@
 import type { ArchGraph } from "./graph/graph.js";
 
 /** Per-group counts in the deterministic summary. */
-export interface GroupSummary {
+interface GroupSummary {
   readonly name: string;
   readonly root: string;
   readonly rank: number | null;
@@ -17,7 +17,7 @@ export interface GroupSummary {
  * manifest order. It contains no absolute paths, so the JSON is stable across
  * machines and can be compared byte-for-byte between runs (the golden test).
  */
-export interface GraphSummary {
+interface GraphSummary {
   readonly files: number;
   readonly edges: number;
   readonly valueEdges: number;

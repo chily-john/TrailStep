@@ -3,7 +3,7 @@ import type { ArchGraph, GraphEdge, GraphFile } from "../../engine/engine.js";
 import type { ArchManifest } from "../../manifest.js";
 
 /** Direct children of one folder, split into files and subfolders. */
-export interface FolderChildren {
+interface FolderChildren {
   readonly files: readonly string[];
   readonly folders: readonly string[];
 }
@@ -29,7 +29,7 @@ export interface RuleIndex {
 }
 
 /** The package source root: the common ancestor of every declared group root. */
-export function packageRootOf(manifest: ArchManifest, graph: ArchGraph): string {
+function packageRootOf(manifest: ArchManifest, graph: ArchGraph): string {
   const roots = [
     ...manifest.ranks.flatMap((layer) => layer.groups.map((group) => group.root)),
     ...manifest.unrankedGroups.map((group) => group.root),
@@ -191,7 +191,7 @@ export function isFixturePath(index: RuleIndex, value: string): boolean {
  * width (and the separate test-child count) from this shape; every other rule
  * reads it as-is.
  */
-export function countedChildren(index: RuleIndex, folder: string): FolderChildren {
+function countedChildren(index: RuleIndex, folder: string): FolderChildren {
   const children = index.children.get(folder);
   if (children === undefined) {
     return { files: [], folders: [] };

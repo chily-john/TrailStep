@@ -11,12 +11,12 @@ const BUILTIN_MODULES = new Set(builtinModules);
  * Node builtins need no resolution: `ts.resolveModuleName` reports them as
  * unresolved because they are ambient, but they are never architecture edges.
  */
-export function isBuiltinSpecifier(specifier: string): boolean {
+function isBuiltinSpecifier(specifier: string): boolean {
   return specifier.startsWith("node:") || BUILTIN_MODULES.has(specifier);
 }
 
 /** What a specifier resolved to, or why it did not. */
-export type ResolutionKind = "file" | "recorded" | "external" | "missing";
+type ResolutionKind = "file" | "recorded" | "external" | "missing";
 
 export interface ResolutionOutcome {
   readonly kind: ResolutionKind;
@@ -36,7 +36,7 @@ export interface ResolutionOutcome {
  * Projected from `EngineLanguageAdapter` rather than restated (N-3); the
  * engine's own mirror keeps the policy layer's `LanguageAdapter` one-way.
  */
-export type AdapterSpec = Omit<EngineLanguageAdapter, "parser">;
+type AdapterSpec = Omit<EngineLanguageAdapter, "parser">;
 
 /** One build's adapter declarations and absolute tree root. */
 export interface AdapterResolutionContext {

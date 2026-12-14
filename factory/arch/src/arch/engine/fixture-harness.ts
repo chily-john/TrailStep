@@ -27,7 +27,7 @@ export interface FixtureGraph {
  * A minimal NodeNext project, because the red phase proves `.js`-specifier
  * resolution. No `node_modules`, no build output: fixtures are hermetic.
  */
-export const DEFAULT_FIXTURE_TSCONFIG: Readonly<Record<string, unknown>> = {
+const DEFAULT_FIXTURE_TSCONFIG: Readonly<Record<string, unknown>> = {
   compilerOptions: {
     target: "ES2022",
     module: "NodeNext",

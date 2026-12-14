@@ -19,7 +19,7 @@ import type { Diagnostic } from "../../kernel/kernel.js";
  * rule aliases it. `package-model.ts` fills it from `collectSpecifiers`, which
  * is why a second declaration would only be a restatement.
  */
-export type PackageSourceSpecifier = CollectedSpecifier;
+type PackageSourceSpecifier = CollectedSpecifier;
 
 /** One analyzed source file of a package. */
 export interface PackageSourceFile {

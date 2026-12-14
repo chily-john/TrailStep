@@ -9,7 +9,7 @@ import type {
 } from "./rule-contract.js";
 
 /** Maps the manifest severity to the rendered set label. */
-export function diagnosticSet(severity: Diagnostic["severity"]): DiagnosticSet {
+function diagnosticSet(severity: Diagnostic["severity"]): DiagnosticSet {
   if (severity === "strict") {
     return "hard";
   }
@@ -98,7 +98,7 @@ const RESOLUTION_FIX =
  * CLI only supplies the actionable wording. The failure stays separate from
  * `RuleId`, so no manifest coverage/explain surface can mistake it for a rule.
  */
-export function resolutionErrorDiagnostic(error: ResolutionError): OperationalDiagnostic {
+function resolutionErrorDiagnostic(error: ResolutionError): OperationalDiagnostic {
   return {
     kind: "operational",
     code: "ARCH-RESOLVE",
@@ -128,7 +128,7 @@ const PARSE_FIX =
  * actionable wording. A parse failure is never a silent leaf: this is the
  * report and `--changed` surface for it.
  */
-export function parseErrorDiagnostic(error: ParseError): OperationalDiagnostic {
+function parseErrorDiagnostic(error: ParseError): OperationalDiagnostic {
   return {
     kind: "operational",
     code: "ARCH-PARSE",
@@ -152,7 +152,7 @@ export function isOperationalDiagnostic(finding: CheckFinding): finding is Opera
 }
 
 /** The §9.1 rendered shape for an operational finding (no fake rule line). */
-export function renderOperationalDiagnostic(diagnostic: OperationalDiagnostic): string {
+function renderOperationalDiagnostic(diagnostic: OperationalDiagnostic): string {
   const location =
     diagnostic.line === null ? diagnostic.file : `${diagnostic.file}:${diagnostic.line}`;
   return [
@@ -164,9 +164,7 @@ export function renderOperationalDiagnostic(diagnostic: OperationalDiagnostic): 
   ].join("\n");
 }
 
-export function operationalDiagnosticJson(
-  diagnostic: OperationalDiagnostic,
-): Record<string, unknown> {
+function operationalDiagnosticJson(diagnostic: OperationalDiagnostic): Record<string, unknown> {
   return {
     kind: diagnostic.kind,
     code: diagnostic.code,

@@ -109,7 +109,7 @@ export interface RuleSpec {
   readonly notes?: string;
 }
 
-export interface Exemption {
+interface Exemption {
   readonly rule: RuleId;
   /** Repo-relative path that MUST resolve on disk; never a known violation. */
   readonly path: string;
@@ -117,7 +117,7 @@ export interface Exemption {
 }
 
 /** A strict → report move recorded by the demotion protocol. */
-export interface DemotionRecord {
+interface DemotionRecord {
   readonly rule: RuleId;
   readonly from: "strict";
   readonly to: "report";
@@ -133,7 +133,7 @@ export interface DemotionRecord {
  * The omission is policy, not an oversight: the summary block prints it, so a
  * missing metric is visible instead of quietly absent.
  */
-export interface OmittedPlacementCounter {
+interface OmittedPlacementCounter {
   /** The counter's name, as the block would have printed it. */
   readonly counter: string;
   readonly reason: string;

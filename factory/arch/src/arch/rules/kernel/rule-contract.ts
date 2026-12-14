@@ -12,7 +12,7 @@ export type DiagnosticSet = "hard" | "report" | "review";
  * The kind of cycle a G1 diagnostic names. `--changed` consumes this instead
  * of inferring the kind from the target text.
  */
-export type DiagnosticTargetKind = "group" | "owner";
+type DiagnosticTargetKind = "group" | "owner";
 
 /** One contributing location for a diagnostic with more than one origin. */
 export interface DiagnosticOrigin {
@@ -59,7 +59,7 @@ export interface Diagnostic {
  * tree, blocking in `--changed` for a touched in-scope file, and a promotion
  * precondition (`parseErrors: 0`) rather than a rule.
  */
-export type OperationalDiagnosticCode = "ARCH-RESOLVE" | "ARCH-PARSE";
+type OperationalDiagnosticCode = "ARCH-RESOLVE" | "ARCH-PARSE";
 
 /**
  * A non-rule finding. It deliberately has no `rule`, `docAnchor`, or `docUri`:

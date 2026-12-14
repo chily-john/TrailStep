@@ -36,14 +36,14 @@ export function measureFolderWidths(index: RuleIndex): FolderWidth[] {
 }
 
 /** The gate one folder class is measured against. */
-export function folderWidthGate(manifest: ArchManifest, folder: FolderClass): number {
+function folderWidthGate(manifest: ArchManifest, folder: FolderClass): number {
   return folder === "owner"
     ? manifest.budgets.folderWidth.owner.gate
     : manifest.budgets.folderWidth.bandRoot.gate;
 }
 
 /** The class as the diagnostic names it: a hyphenated adjective before `gate`. */
-export function folderClassLabel(folder: FolderClass): string {
+function folderClassLabel(folder: FolderClass): string {
   return folder === "owner" ? "owner-folder" : "band-root";
 }
 

@@ -67,7 +67,7 @@ function sortedNames(values: readonly string[]): readonly string[] {
 }
 
 /** The workspace package a specifier names, or undefined for an external one. */
-export function workspacePackageFor(
+function workspacePackageFor(
   specifier: string,
   packagesByName: ReadonlyMap<string, PackageInfo>,
 ): string | undefined {

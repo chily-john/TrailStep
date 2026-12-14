@@ -11,7 +11,7 @@ import path from "node:path";
  */
 
 /** Converts a native path to the `/`-separated form used in graph output. */
-export function toPosixPath(value: string): string {
+function toPosixPath(value: string): string {
   return path.sep === "/" ? value : value.split(path.sep).join("/");
 }
 

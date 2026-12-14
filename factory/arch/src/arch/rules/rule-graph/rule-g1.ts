@@ -80,7 +80,7 @@ export function groupSccMetric(result: GroupSccResult): {
 }
 
 /** One group's owner-folder SCC view; group roots are disjoint by construction. */
-export interface OwnerSccBreakdown {
+interface OwnerSccBreakdown {
   readonly group: string;
   readonly root: string;
   readonly value: string[][];
@@ -159,10 +159,7 @@ function ownerEdges(
  * means that cross-group cycle is never duplicated as an owner diagnostic.
  * Value and type-only edges both count; tests are excluded consistently.
  */
-export function computeOwnerSccsByGroup(
-  graph: ArchGraph,
-  manifest: ArchManifest,
-): OwnerSccBreakdown[] {
+function computeOwnerSccsByGroup(graph: ArchGraph, manifest: ArchManifest): OwnerSccBreakdown[] {
   const nodes = ownerNodes(graph, manifest);
   const valueEdges = ownerEdges(graph, manifest, "value");
   const allEdges = ownerEdges(graph, manifest, "all");
@@ -279,7 +276,7 @@ function evaluateGroupCycles(graph: ArchGraph, manifest: ArchManifest): G1ViewEv
 }
 
 /** One diagnostic per surviving group SCC, naming its complete membership. */
-export function g1GroupCycles(graph: ArchGraph, manifest: ArchManifest): Diagnostic[] {
+function g1GroupCycles(graph: ArchGraph, manifest: ArchManifest): Diagnostic[] {
   return evaluateGroupCycles(graph, manifest).diagnostics;
 }
 
@@ -346,7 +343,7 @@ function evaluateOwnerCycles(graph: ArchGraph, manifest: ArchManifest): G1ViewEv
  * The group name is part of the message so a same-named owner in another group
  * can never be confused with this component.
  */
-export function g1OwnerCycles(graph: ArchGraph, manifest: ArchManifest): Diagnostic[] {
+function g1OwnerCycles(graph: ArchGraph, manifest: ArchManifest): Diagnostic[] {
   return evaluateOwnerCycles(graph, manifest).diagnostics;
 }
 

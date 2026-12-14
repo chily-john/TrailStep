@@ -34,7 +34,7 @@ import { directlyExportedNames, doorCandidates } from "../rule-declaration/rule-
 import { diskRuleContext } from "./run-rules.js";
 
 /** N-3's roster coverage for one tree: every concept in exactly one status. */
-export interface ConceptCoverage {
+interface ConceptCoverage {
   readonly total: number;
   readonly aligned: number;
   readonly needsMove: number;

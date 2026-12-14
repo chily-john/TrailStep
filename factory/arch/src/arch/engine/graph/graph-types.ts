@@ -14,10 +14,10 @@
 export type EdgeKind = "value" | "type";
 
 /** What an adapter-resolved target is: leaf data, or a parsed code carrier. */
-export type EngineAdapterRole = "asset" | "component";
+type EngineAdapterRole = "asset" | "component";
 
 /** The component parser kinds the engine implements. A new syntax family is code. */
-export type EngineComponentParserId = "script-block";
+type EngineComponentParserId = "script-block";
 
 /**
  * The adapter fields the engine needs. The registry's `LanguageAdapter`
@@ -150,7 +150,7 @@ export interface ResolutionError {
   readonly reason: string;
 }
 
-export interface GraphStats {
+interface GraphStats {
   readonly files: number;
   readonly edges: number;
   readonly valueEdges: number;

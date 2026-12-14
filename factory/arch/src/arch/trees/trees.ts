@@ -21,7 +21,6 @@ export { CORE_TREE, FACTORY_ARCH_TREE } from "./core-trees.js";
 export { CREATE_FLOWS_TREE } from "./create-flows-tree.js";
 export {
   coverageExemptionProblem,
-  globToRegExp,
   matchesAnyGlob,
   sourceOutOfScopeProblem,
   TREES,
@@ -36,15 +35,10 @@ export {
   treeTsconfigPath,
 } from "./registry.js";
 export {
-  type AdapterRole,
   type ArchConventions,
   type ArchTree,
-  COVERAGE_DEFERRAL_SLICES,
-  type ComponentParserId,
   type ConceptEntry,
-  type CoverageDeferralSlice,
   type CoverageExemption,
-  DEFAULT_SOURCE_EXTENSIONS,
   type FolderLexicon,
   type FolderNameDeclaration,
   type LanguageAdapter,
@@ -55,6 +49,5 @@ export {
   TREE_LAYERS,
   type TreeExclude,
   type TreeGate,
-  type TreePolicyProblem,
   type UnrankedGroup,
 } from "./tree-types.js";

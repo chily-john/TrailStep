@@ -13,25 +13,19 @@ export {
   createDiagnostic,
   createDiagnosticComparator,
   diagnosticJson,
-  diagnosticSet,
   findingJson,
   isOperationalDiagnostic,
-  operationalDiagnosticJson,
-  parseErrorDiagnostic,
   parseErrorDiagnostics,
   renderDiagnostic,
   renderFinding,
-  renderOperationalDiagnostic,
-  resolutionErrorDiagnostic,
   resolutionErrorDiagnostics,
   scopeOperationalDiagnostics,
 } from "./diagnostics.js";
-export type { FolderChildren, FolderClass, RuleIndex, TypeDoorFamily } from "./graph-index.js";
+export type { FolderClass, RuleIndex } from "./graph-index.js";
 export {
   bandRootsOf,
   buildRuleIndex,
   colocatedTestChildren,
-  countedChildren,
   directChild,
   folderClass,
   folderDepth,
@@ -45,12 +39,7 @@ export {
 export type {
   CheckFinding,
   Diagnostic,
-  DiagnosticInput,
-  DiagnosticOrigin,
-  DiagnosticSet,
-  DiagnosticTargetKind,
   OperationalDiagnostic,
-  OperationalDiagnosticCode,
   RuleContext,
   RuleFunction,
 } from "./rule-contract.js";

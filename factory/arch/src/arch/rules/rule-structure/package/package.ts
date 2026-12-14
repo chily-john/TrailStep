@@ -6,22 +6,15 @@
  * CLI invocation. The outer `rule-structure.ts` door re-exports this surface.
  */
 
-export {
-  PACKAGE_RULE_FIXTURES,
-  type PackageRuleFixture,
-  packageFixtureFiles,
-} from "./package-fixtures.js";
+export { PACKAGE_RULE_FIXTURES, packageFixtureFiles } from "./package-fixtures.js";
 export { collectPackageInput } from "./package-model.js";
 export type {
   PackageInfo,
   PackageInput,
   PackageRuleResult,
-  PackageSourceFile,
-  PackageSourceSpecifier,
 } from "./package-types.js";
 export {
   evaluatePackageRule,
   runPackageRule,
   scopePackageDiagnostics,
-  workspacePackageFor,
 } from "./rule-g9.js";

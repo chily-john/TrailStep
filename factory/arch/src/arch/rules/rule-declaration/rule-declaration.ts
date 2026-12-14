@@ -12,7 +12,7 @@
  */
 
 export { directlyExportedNames, n3ConceptOwnership } from "./rule-concept.js";
-export { type DoorCandidate, doorCandidates, v6bDoorOwnsExports } from "./rule-door.js";
+export { doorCandidates, v6bDoorOwnsExports } from "./rule-door.js";
 export { m6AmbientEnv } from "./rule-module.js";
 export {
   n1ReservedFilenames,

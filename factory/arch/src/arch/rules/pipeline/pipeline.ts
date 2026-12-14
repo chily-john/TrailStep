@@ -8,11 +8,10 @@
 
 export { buildRuleGraph } from "./build-rule-graph.js";
 export {
-  type ConceptCoverage,
   measurePlacement,
   type PlacementCounters,
 } from "./placement-counters.js";
-export type { PerTreeRuleId, RepoLevelRuleId, StrictRuleId } from "./run-rules.js";
+export type { PerTreeRuleId, StrictRuleId } from "./run-rules.js";
 export {
   BIOME_OWNED_RULE_IDS,
   isRepoLevelRuleId,
@@ -26,10 +25,7 @@ export {
 export type {
   RuleCount,
   Scorecard,
-  ScorecardMetrics,
-  TreeRuleCounts,
   TreeScorecard,
-  TreeScorecardInfo,
 } from "./scorecard.js";
 export {
   buildScorecard,

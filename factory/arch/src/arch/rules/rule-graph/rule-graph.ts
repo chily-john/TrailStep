@@ -9,16 +9,10 @@ export {
   computeDispatcherCycles,
   computeGroupSccs,
   computeOwnerSccs,
-  computeOwnerSccsByGroup,
   type DispatcherCycles,
-  type GroupSccResult,
   g1Cycles,
-  g1GroupCycles,
-  g1OwnerCycles,
   groupSccMetric,
-  type OwnerSccBreakdown,
   ownerSccMetric,
-  type SccResult,
 } from "./rule-g1.js";
 export { g2UpwardImports } from "./rule-g2.js";
 export type { CrossGroupMetric } from "./rule-g3.js";

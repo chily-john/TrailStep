@@ -7,19 +7,12 @@
  */
 
 export {
-  collectPackageInput,
   evaluatePackageRule,
   PACKAGE_RULE_FIXTURES,
-  type PackageInfo,
-  type PackageInput,
-  type PackageRuleFixture,
   type PackageRuleResult,
-  type PackageSourceFile,
-  type PackageSourceSpecifier,
   packageFixtureFiles,
   runPackageRule,
   scopePackageDiagnostics,
-  workspacePackageFor,
 } from "./package/package.js";
 export {
   g4NcaViolations,
@@ -29,8 +22,6 @@ export {
 } from "./rule-g4.js";
 export {
   type FolderWidth,
-  folderClassLabel,
-  folderWidthGate,
   g5FolderWidth,
   measureFolderWidths,
 } from "./rule-g5.js";

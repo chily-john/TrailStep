@@ -8,11 +8,5 @@
  * this door keeps both behind one boundary.
  */
 
-export { compareStrings, isInside, relativePosixPath, toPosixPath } from "./path-utils.js";
-export {
-  collectSourceFiles,
-  isTestFile,
-  type LoadedTsconfig,
-  loadTsconfig,
-  type SourceFileSelection,
-} from "./tsconfig.js";
+export { compareStrings, isInside, relativePosixPath } from "./path-utils.js";
+export { collectSourceFiles, loadTsconfig } from "./tsconfig.js";

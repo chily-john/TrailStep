@@ -9,36 +9,23 @@
  * import this file, never a sibling implementation, so a deep import fails G8.
  */
 
-export type { FixtureGraph, FixtureTree } from "./fixture-harness.js";
 export { buildFixtureGraph } from "./fixture-harness.js";
 export type {
   ArchGraph,
   BuildGraphOptions,
   CollectedSpecifier,
   EdgeKind,
-  EngineAdapterRole,
   EngineLanguageAdapter,
-  EngineManifest,
-  GraphComponent,
   GraphEdge,
   GraphFile,
-  GraphGroup,
-  GraphStats,
   ParseError,
-  RecordedImport,
   ResolutionError,
 } from "./graph/graph.js";
 export { buildGraph, collectSpecifiers } from "./graph/graph.js";
-export type { GraphSummary, GroupSummary } from "./summarize.js";
 export { summarizeGraph } from "./summarize.js";
 export {
-  collectSourceFiles,
   compareStrings,
   isInside,
-  isTestFile,
-  type LoadedTsconfig,
   loadTsconfig,
   relativePosixPath,
-  type SourceFileSelection,
-  toPosixPath,
 } from "./toolchain/toolchain.js";

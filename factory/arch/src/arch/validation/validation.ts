@@ -7,10 +7,7 @@
  * Callers import this door so neither file is a reach-in target.
  */
 
-export { folderLexiconProblems } from "./lexicon-validation.js";
-export { registryProblems, treeBodyProblems } from "./manifest-tree-validation.js";
 export {
   assertManifestValid,
-  type ManifestProblem,
   manifestProblems,
 } from "./manifest-validation.js";

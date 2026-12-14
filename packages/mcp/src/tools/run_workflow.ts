@@ -75,7 +75,7 @@ export interface RunWorkflowToolOptions {
   readonly verifyStartTimeoutMs?: number;
 }
 
-export interface RunWorkflowToolError {
+interface RunWorkflowToolError {
   /** Machine-readable failure code: the Node spawn code (e.g. `E2BIG`) when one exists. */
   readonly code: string;
   /** Human-readable failure message. */

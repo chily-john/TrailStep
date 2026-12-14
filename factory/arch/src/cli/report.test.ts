@@ -385,10 +385,18 @@ describe("real registry", () => {
     // PB14 batch 5 removes eight dead production edges from six core doors plus
     // `contracts/agents/agent-adapter.types.ts` (642 value / 490 type), so the
     // total is 1423; 381/110/271 files and the 291 test edges are unchanged.
+    // PB16 (commit 287322e) deletes the dead `cli-runtime/catalog` door and its
+    // `provider-adapter.types.ts` and adds `providers/manifests/model-discovery.ts`
+    // for the live discovery types: 381/271 -> 380/270 files and 1423 -> 1416;
+    // that slice verified only `--check`.
+    // PB17 batch 6 re-anchors 1416 -> 1409: seven dead core re-export edges
+    // leave the `manifest-provider` door, `envelopes/envelopes.ts` and
+    // `run-continuation/wait/wait.ts`. Files and the 291 test edges are
+    // unchanged.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
-    expect(core.files).toEqual({ total: 381, production: 271, tests: 110, components: 0 });
-    expect(core.edges.total).toBe(1423);
+    expect(core.files).toEqual({ total: 380, production: 270, tests: 110, components: 0 });
+    expect(core.edges.total).toBe(1409);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -765,7 +773,12 @@ describe("real registry", () => {
       { id: "provider-pi", files: 10, edges: 19, strict: 0 },
       // PB7 declares routing: files 14 -> 16 (the manifest and its colocated
       // test) and edges 24 -> 28 (the test's four imports).
-      { id: "sub-agents", files: 16, edges: 28, strict: 0 },
+      // PB17 batch 6 re-anchors 28 -> 26: the dead type re-export blocks left
+      // `delegate/workflow.ts` and `delegate-parallel/workflow.ts`, so neither
+      // door reaches `schema.ts` for those types any more; every removed name is
+      // still declared in `schema.ts` and imported there by its real consumer.
+      // Files stay 16.
+      { id: "sub-agents", files: 16, edges: 26, strict: 0 },
       { id: "trailtest", files: 7, edges: 8, strict: 0 },
     ]);
 
@@ -787,7 +800,7 @@ describe("real registry", () => {
     expect(analyzedSet).toEqual([
       {
         id: "core",
-        files: { total: 381, production: 271, tests: 110, components: 0 },
+        files: { total: 380, production: 270, tests: 110, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1060,8 +1073,16 @@ describe("real registry", () => {
     // imports and the `AdapterSpec` projection) and one in create-flows (the
     // publish step's alias of the shared output contract): 3102 -> 3107, with
     // no file change.
-    expect(report.scorecard.files.total).toBe(1064);
-    expect(report.scorecard.edges.total).toBe(3107);
+    // PB16 (commit 287322e) deletes the dead `cli-runtime/catalog` folder (two
+    // production modules) and adds `providers/manifests/model-discovery.ts`, so
+    // the aggregate is 1064 -> 1063 files and 3107 -> 3100 edges; that slice
+    // verified only `--check`.
+    // PB17 batch 6 drops nine production edges with no file change: seven in
+    // core (the `manifest-provider` door, `envelopes/envelopes.ts`,
+    // `run-continuation/wait/wait.ts`) and two in sub-agents (the two
+    // `workflow.ts` doors' dead type re-export blocks), so 3100 -> 3091.
+    expect(report.scorecard.files.total).toBe(1063);
+    expect(report.scorecard.edges.total).toBe(3091);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

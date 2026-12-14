@@ -23,7 +23,7 @@ export interface EnvelopeOptions {
   readonly resultField: string;
 }
 
-export interface EnvelopeMetadataOptions {
+interface EnvelopeMetadataOptions {
   readonly harnessDurationMs: number;
 }
 

@@ -113,7 +113,7 @@ describe("golden scorecard over packages/core/src", () => {
     const first = firstBuild.scorecard;
     const firstAggregate = buildScorecard(manifest, [first]);
 
-    expect(first.files.production).toBe(271);
+    expect(first.files.production).toBe(270);
     expect(first.files.components).toBe(0);
     // PD2 batch 2 (commit bcb5782) removed four redundant `export ... from`
     // lines from `internal/authoring/authoring.ts` (three type, one value):
@@ -133,7 +133,17 @@ describe("golden scorecard over packages/core/src", () => {
     // `internal/authoring/step/step.ts`, plus the dead type copies at
     // `contracts/agents/agent-adapter.types.ts`; no declaration or runtime
     // import moved.
-    expect(first.edges.production).toEqual({ total: 1132, value: 642, type: 490 });
+    // PB16 (commit 287322e) deletes the dead `cli-runtime/catalog` folder (two
+    // production modules) and adds `providers/manifests/model-discovery.ts` for
+    // the live discovery types: 271 -> 270 files and 1132 -> 1125 edges; that
+    // slice verified only `--check`.
+    // PB17 batch 6 re-anchors 1125 -> 1118 / 642 -> 636 / 490 -> 482: seven dead
+    // core re-export edges leave the `manifest-provider` door (five: the argv,
+    // output, prompts, spawn and two-phase modules), `envelopes/envelopes.ts`
+    // (one type edge) and `run-continuation/wait/wait.ts` (one value edge).
+    // Every removed name is still declared where it lives and still imported
+    // there by its real consumer; no file or runtime import moved.
+    expect(first.edges.production).toEqual({ total: 1118, value: 636, type: 482 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -147,7 +157,10 @@ describe("golden scorecard over packages/core/src", () => {
     // looser band-root class, and these two pins catch that without waiting
     // for a width violation.
     expect(first.metrics.folderWidth.owner.gate).toBe(8);
-    expect(first.metrics.folderWidth.owner.folders).toBe(82);
+    // PB16 (287322e) deletes the dead `providers/cli-runtime/catalog` folder, so
+    // the owner class is 82 -> 81 folders; its two modules carried no tests, so
+    // the test-children split is unchanged.
+    expect(first.metrics.folderWidth.owner.folders).toBe(81);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("packages/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);

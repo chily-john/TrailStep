@@ -17,12 +17,7 @@ import type { WorkingAgentProcessRunner } from "../../../../contracts/process/pr
 import { terminateChildProcessTree, trackLiveChild } from "./child-process/child-process.js";
 
 /** Termination entry points the spawn outcome owns: abort kills, timeout bounds. */
-export {
-  type TerminableChild,
-  type TerminateChildProcessOptions,
-  terminateChildProcessTree,
-  withBoundedSettlement,
-} from "./child-process/child-process.js";
+export { withBoundedSettlement } from "./child-process/child-process.js";
 
 export const spawnWorkingAgentProcess: WorkingAgentProcessRunner = async ({
   command,

@@ -2,10 +2,14 @@
 // tree termination for spawned provider processes, plus the live-child
 // registry that tracks them. Outside importers use this module; the two
 // implementation modules stay private to the family.
+//
+// `TerminableChild` / `TerminateChildProcessOptions` are the termination
+// helper's own parameter types and `killAllLiveChildren` / `liveChildCount`
+// are registry internals; every outside importer takes either
+// `terminateChildProcessTree`, `withBoundedSettlement` or `trackLiveChild`, so
+// the rest stay unexported here and reachable at their declaration.
 export {
-  type TerminableChild,
-  type TerminateChildProcessOptions,
   terminateChildProcessTree,
   withBoundedSettlement,
 } from "./child-process-termination.js";
-export { killAllLiveChildren, liveChildCount, trackLiveChild } from "./live-children.js";
+export { trackLiveChild } from "./live-children.js";

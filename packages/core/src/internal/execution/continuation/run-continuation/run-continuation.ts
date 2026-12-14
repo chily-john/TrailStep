@@ -31,7 +31,7 @@ export type {
   RunContinuationOptions,
   RunContinuationResult,
 } from "./step/step.js";
-export type { ResumedWaitDetails, WaitingWait } from "./wait/wait.js";
+export type { WaitingWait } from "./wait/wait.js";
 
 export async function runContinuation(
   options: RunContinuationOptions,

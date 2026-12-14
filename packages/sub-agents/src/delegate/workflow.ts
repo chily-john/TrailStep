@@ -8,16 +8,6 @@ import {
 } from "./schema.js";
 import { initializeDelegateStep } from "./steps.js";
 
-export type {
-  DelegateArtifact,
-  DelegateInput,
-  DelegateMode,
-  DelegateOutput,
-  DelegateTurnOutput,
-  DelegateTurnStatus,
-  DelegateWorktreeInput,
-} from "./schema.js";
-
 export type DelegateWorkflowConfig = {
   readonly id: string;
   readonly description: string;
@@ -53,7 +43,7 @@ export type DelegateWorkflowConfig = {
  * both render `--no-context-files` on pi (which disables all discovery)
  * since no CLI offers a project-only flag.
  */
-export const LEAN_DELEGATE_EXECUTION: AgentExecutionConfig = {
+const LEAN_DELEGATE_EXECUTION: AgentExecutionConfig = {
   tools: "*",
   skills: [],
   mcp: false,
@@ -93,7 +83,7 @@ function delegateWorkflowDescription(action: string, modeSentence: string): stri
   return `${action} ${TASK_SENTENCE}; ${CONTEXT_SENTENCE} ${ARCHITECTURE_SENTENCE}; ${modeSentence}; ${MAX_TURNS_SENTENCE}; ${SUMMARIZE_SENTENCE} and ${WORKTREE_SENTENCE}. ${QUESTION_SENTENCE}`;
 }
 
-export function defineDelegateWorkflow(config: DelegateWorkflowConfig) {
+function defineDelegateWorkflow(config: DelegateWorkflowConfig) {
   return defineWorkflow<DelegateInput, DelegateOutput>({
     id: config.id,
     description: config.description,

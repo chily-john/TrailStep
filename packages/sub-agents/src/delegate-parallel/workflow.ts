@@ -21,14 +21,6 @@ import {
   type NormalizedDelegateParallelTask,
 } from "./schema.js";
 
-export type {
-  DelegateParallelBranchOutput,
-  DelegateParallelInput,
-  DelegateParallelOutput,
-  DelegateParallelTaskInput,
-  NormalizedDelegateParallelTask,
-} from "./schema.js";
-
 export const delegateParallel = defineWorkflow<DelegateParallelInput, DelegateParallelOutput>({
   id: "delegateParallel",
   description: `Fans out 2+ independent codebase tasks across parallel delegate workflows, one branch per task. Each task requires a stable \`id\`, a \`mode\`, and a \`task\` with the bounded work to attempt; shared \`context\`, \`architecture\`, \`cwd\`, \`maxTurns\`, \`summarize\`, and \`worktree\` values apply as defaults and task-level values override them. \`architecture\` is caller-resolved, pre-rendered markdown whose text must include its own heading; every task's delegate prompt renders it verbatim. A delegate that needs a decision returns a question, which you watch with \`trst_watch\`, answer with \`trst_answer\`, and continue the run with \`trst_resume\`.`,

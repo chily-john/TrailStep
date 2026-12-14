@@ -32,7 +32,7 @@ function buildOutputPrompt(outputSchema: Schema<PlainObject>): string {
   return `\n\nNow produce the final structured output as a JSON object matching this schema:\n${fields}\n\nCall the submit_output tool with the result.`;
 }
 
-export interface AgentToolCallEvent {
+interface AgentToolCallEvent {
   readonly name: string;
   readonly input: PlainObject;
   readonly output: PlainObject;
@@ -190,7 +190,7 @@ export function renderAgentPrompt<TInput extends PlainObject>(
   return typeof prompt === "function" ? prompt({ input }) : prompt;
 }
 
-export function resolveAgentRequirements(
+function resolveAgentRequirements(
   requirements: AgentStepRequestConfig["requirements"],
 ): AgentModelTarget {
   return {

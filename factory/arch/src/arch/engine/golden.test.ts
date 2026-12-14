@@ -80,12 +80,17 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
  * `agents/agent-process`, and `run-continuation/step/step-phases` — so the
  * delta is door files plus the import edges that now point at them; no module
  * behavior moved with them.
+ *
+ * RE-ANCHORED at PB17 batch 6: the tolerance window follows the measurement
+ * instead of trailing it, so 271/1142/650/492 -> 270/1118/636/482. The file
+ * count is PB16's catalog deletion and PB17's seven dead re-export edges are
+ * recorded against `MEASURED` below; the window keeps its original widths.
  */
 const GOLDEN = {
-  files: { expected: 271, delta: 5 },
-  edges: { expected: 1142, delta: 15 },
-  valueEdges: { expected: 650, delta: 10 },
-  typeEdges: { expected: 492, delta: 10 },
+  files: { expected: 270, delta: 5 },
+  edges: { expected: 1118, delta: 15 },
+  valueEdges: { expected: 636, delta: 10 },
+  typeEdges: { expected: 482, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -115,11 +120,22 @@ const GOLDEN = {
 // `contracts/agents/agent-adapter.types.ts`. Every removed name is still
 // declared and still imported by its real consumer from the owning sibling; no
 // file or runtime import moved.
+// PB16 (commit 287322e) deletes the dead `cli-runtime/catalog` door and its
+// `provider-adapter.types.ts` and adds `providers/manifests/model-discovery.ts`
+// for the live discovery types, so the tree is 271 -> 270 files and 1132 ->
+// 1125 edges; that slice verified only `--check` and left this pin one file and
+// seven edges wide.
+// PB17 batch 6 re-anchors 1125 -> 1118 / 642 -> 636 / 490 -> 482: seven dead
+// re-export edges leave the `manifest-provider` door (five: the argv, output,
+// prompts, spawn and two-phase modules), `envelopes/envelopes.ts` (one type
+// edge) and `run-continuation/wait/wait.ts` (one value edge). Every removed
+// name is still declared where it lives and still imported there by its real
+// consumer; no file or runtime import moved.
 const MEASURED = {
-  files: 271,
-  edges: 1132,
-  valueEdges: 642,
-  typeEdges: 490,
+  files: 270,
+  edges: 1118,
+  valueEdges: 636,
+  typeEdges: 482,
 } as const;
 
 function expectWithin(

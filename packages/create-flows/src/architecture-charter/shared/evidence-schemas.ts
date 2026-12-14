@@ -1,6 +1,6 @@
 import { jsonSchema } from "@trailstep/authoring";
 
-export interface ArchitectureObservationEvidence extends Record<string, unknown> {
+interface ArchitectureObservationEvidence extends Record<string, unknown> {
   readonly path: string;
   readonly locator?: string;
   readonly note?: string;
@@ -38,7 +38,7 @@ export const observationSchema = {
  * Intended future expansion, never a non-compliance or rework list. Every item
  * carries the repository evidence that makes the expectation credible.
  */
-export interface ArchitectureFutureExpansionItem extends Record<string, unknown> {
+interface ArchitectureFutureExpansionItem extends Record<string, unknown> {
   readonly claim: string;
   readonly evidence: readonly ArchitectureObservationEvidence[];
 }

@@ -16,7 +16,7 @@ import type { ResumeWaitOptions } from "../../continuation/continuation.js";
 import type { WaitingWait } from "../../continuation/run-continuation/wait/wait.js";
 import type { ReplayToWaitingStepResult } from "../../resume/resume.js";
 
-export type InvocationTrackRetryOptions =
+type InvocationTrackRetryOptions =
   | { readonly mode: "failed-only" }
   | { readonly mode: "branch"; readonly branchId: string }
   | { readonly mode: "wait-answered" };

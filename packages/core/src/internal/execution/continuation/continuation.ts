@@ -3,9 +3,7 @@
 export { branchIdBaseForNode } from "./branch-identity.js";
 export { resolveStepOutputSchema } from "./resolve-step-output-schema/resolve-step-output-schema.js";
 export type {
-  ResumedWaitDetails,
   ResumeWaitOptions,
-  RunContinuationOptions,
   RunContinuationResult,
   WaitingWait,
 } from "./run-continuation/run-continuation.js";

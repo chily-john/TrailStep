@@ -10,7 +10,7 @@ export function fingerprintSubPrompt(options: {
   return createHash("sha256").update(stableJsonStringify(options)).digest("hex");
 }
 
-export function stableJsonStringify(value: unknown): string {
+function stableJsonStringify(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map((item) => stableJsonStringify(item)).join(",")}]`;
   }

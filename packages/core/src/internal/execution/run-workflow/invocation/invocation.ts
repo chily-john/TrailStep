@@ -156,7 +156,6 @@ async function prepareStart<TInput extends PlainObject, TOutput extends PlainObj
 export { findAnsweredParallelBranches } from "./parallel-track.js";
 
 export type {
-  InvocationTrackRetryOptions,
   RunInvocation,
   RunInvocationOptions,
 } from "./preparation.js";

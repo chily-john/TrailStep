@@ -12,14 +12,7 @@ export {
   type PerWorkflowToolDefinition,
   resolvePerWorkflowToolsEnabled,
 } from "./per_workflow.js";
-export {
-  type RunWorkflowFailedResult,
-  type RunWorkflowStartedResult,
-  type RunWorkflowToolError,
-  type RunWorkflowToolOptions,
-  type RunWorkflowToolResult,
-  runWorkflowTool,
-} from "./run_workflow.js";
+export { runWorkflowTool } from "./run_workflow.js";
 export { type TrstAnswerOptions, type TrstAnswerResult, trstAnswer } from "./trst_answer.js";
 export {
   type TrstListOptions,

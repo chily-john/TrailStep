@@ -49,18 +49,10 @@ import {
 export type {
   ArchConventions,
   ConceptEntry,
-  ConceptStatus,
-  CurrentGroupName,
-  DistinctTypePair,
   FolderLexicon,
-  FolderLexiconTerm,
   FolderNameDeclaration,
-  ForbiddenPeerPair,
   RankGroup,
-  RankLayer,
   RankLevel,
-  TargetGroupName,
-  UnrankedGroup,
 } from "./trees/trees.js";
 
 /** How a rule is enforced. `review` rules have no checker implementation. */

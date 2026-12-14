@@ -474,7 +474,11 @@ describe("real registry", () => {
     // the engine's `EngineLanguageAdapter`, so 384 -> 388 (four production
     // edges: three value roster imports and one type projection). Files stay
     // 138, tests stay 46, strict stays 0.
-    expect(factory.edges.total).toBe(388);
+    // PB19 batch 9 re-anchors 388 -> 386: removing the dead `CLI_TREE` and
+    // concept-roster re-export blocks from the `trees/trees.ts` door drops its
+    // edges to `cli-tree.ts` and `concept-roster.ts`. Files stay 138, tests
+    // stay 46, strict stays 0.
+    expect(factory.edges.total).toBe(386);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -1092,8 +1096,11 @@ describe("real registry", () => {
     // `run-store/lifecycle/lifecycle.ts` and
     // `run-continuation/run-continuation.types.ts`: 3091 -> 3088, with no file
     // change.
+    // PB19 batch 9 drops two factory-arch production edges when the dead
+    // `CLI_TREE` and concept-roster re-export blocks leave the
+    // `arch/trees/trees.ts` door: 3088 -> 3086, with no file change.
     expect(report.scorecard.files.total).toBe(1063);
-    expect(report.scorecard.edges.total).toBe(3088);
+    expect(report.scorecard.edges.total).toBe(3086);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

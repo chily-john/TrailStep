@@ -17,8 +17,6 @@
  * validators.
  */
 
-export { CLI_TREE } from "./cli-tree.js";
-export { CONCEPT_ROSTER, FACTORY_ARCH_CONCEPT_ROSTER, FOLDER_LEXICON } from "./concept-roster.js";
 export { CORE_TREE, FACTORY_ARCH_TREE } from "./core-trees.js";
 export { CREATE_FLOWS_TREE } from "./create-flows-tree.js";
 export {
@@ -44,22 +42,16 @@ export {
   COVERAGE_DEFERRAL_SLICES,
   type ComponentParserId,
   type ConceptEntry,
-  type ConceptStatus,
   type CoverageDeferralSlice,
   type CoverageExemption,
-  type CurrentGroupName,
   DEFAULT_SOURCE_EXTENSIONS,
-  type DistinctTypePair,
   type FolderLexicon,
-  type FolderLexiconTerm,
   type FolderNameDeclaration,
-  type ForbiddenPeerPair,
   type LanguageAdapter,
   type RankGroup,
   type RankLayer,
   type RankLevel,
   type SourceOutOfScope,
-  type TargetGroupName,
   TREE_LAYERS,
   type TreeExclude,
   type TreeGate,

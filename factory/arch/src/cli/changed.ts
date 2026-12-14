@@ -498,6 +498,14 @@ const CHANGED_SCOPE: Readonly<Record<StrictRuleId, ChangedScope>> = {
   // is not in the touched set.
   "V-6b": "file",
   "N-1": "file",
+  // N-3's duplicate-shape diagnostic names the second declaration's file, so a
+  // touched declaration file blocks; a roster-coverage diagnostic names the
+  // owner module, which the same scope still catches.
+  "N-3": "file",
+  // N-4's diagnostic names the offending FOLDER, not a file, so the scope is
+  // the touched file's own folder: editing a file inside an unlicensed folder
+  // blocks, editing a sibling folder does not.
+  "N-4": "own-folder",
   "M-6": "file",
   "T-1": "file",
   "T-2": "file",

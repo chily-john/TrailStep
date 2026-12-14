@@ -13,7 +13,6 @@ import {
   bandRootsOf,
   type Diagnostic,
   isRepoLevelRuleId,
-  isReportRuleId,
   isStrictRuleId,
   renderDiagnostic,
 } from "../arch/rules/rules.js";
@@ -136,6 +135,7 @@ function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
         `Overlap: shared member names / the larger type, report at >= ${manifest.conventions.conceptOverlap.threshold.toFixed(2)} with at least ${manifest.conventions.conceptOverlap.minimumMembers} members per type (same-module variants are not compared)`,
         "A declared distinction silences one measured pair and is reported stale once either type is gone or the pair stops overlapping",
         "Inline restatement is not checked: it needs a type checker, and a property-name match would be a word match",
+        "Strict: a duplicate shape blocks its tree, and `--changed` blocks when the touched file is the second declaration",
       ];
     }
     case "N-4": {
@@ -162,6 +162,7 @@ function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
         "Passes when the basename is a lexicon term, a direct child folder is a lexicon term (a band/group name), or a declaration licenses it",
         "A mechanism word is silenced only by a declaration that carries a finding id; an expired declaration stops licensing",
         "Hint: a case/prefix/substring match names a candidate; it is a hint, not a decision",
+        "Strict: an unlicensed folder blocks its tree, and `--changed` blocks when a touched file's own folder is the unlicensed one",
       ];
     }
     case "M-6":
@@ -220,10 +221,7 @@ export function renderExplain(
   lines.push("Legal targets:", ...legalTargets(manifest, ruleId).map((line) => `  ${line}`));
   lines.push("Example:");
 
-  if (
-    !(isStrictRuleId(ruleId) || isReportRuleId(ruleId) || isRepoLevelRuleId(ruleId)) ||
-    example === null
-  ) {
+  if (!(isStrictRuleId(ruleId) || isRepoLevelRuleId(ruleId)) || example === null) {
     lines.push(
       "  none — this rule has no checker implementation (report metric, Biome-owned, or review-only).",
     );

@@ -26,6 +26,8 @@ apply here and its gate commands, when they differ from the TrailStep examples b
 - `V-6` — Add `<folder>/<folder>.ts` (or a declared `<folder>.types.ts`) as the folder's front door.
 - `V-6b` — Declare the folder's public surface in its door, or delete the placeholder door: a door that only re-exports from outside its folder owns nothing.
 - `N-1` — Rename the file to kebab-case and replace `types.ts`/`helpers.ts`/`constants.ts`/`utils.ts`/`index.ts` with an owner-named front door.
+- `N-3` — Move the concept's declaration and constructor into its one roster owner and import it; delete the second contract or point it at the owner.
+- `N-4` — Rename the folder for the capability it owns, or declare the name deliberately with a finding id and an expiry.
 - `M-6` — Pass the filesystem, clock, cwd, env, spawn, exit, or stdio in as a parameter instead of reading it ambiently.
 - `T-1` — Move the test beside its unit as `foo.test.ts`, or move a cross-cutting test to `packages/<pkg>/test/` per T-2.
 - `T-2` — Move CLI/MCP/end-to-end tests to `packages/<pkg>/test/`; there is no third location.

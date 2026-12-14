@@ -72,11 +72,13 @@ command; `report` findings are printed and never fail. Gate never changes a rule
 - `V-6` — Add `<folder>/<folder>.ts` (or a declared `<folder>.types.ts`) as the folder's front door.
 - `V-6b` — Declare the folder's public surface in its door, or delete the placeholder door: a door that only re-exports from outside its folder owns nothing.
 - `N-1` — Rename the file to kebab-case and replace `types.ts`/`helpers.ts`/`constants.ts`/`utils.ts`/`index.ts` with an owner-named front door.
+- `N-3` — Move the concept's declaration and constructor into its one roster owner and import it; delete the second contract or point it at the owner.
+- `N-4` — Rename the folder for the capability it owns, or declare the name deliberately with a finding id and an expiry.
 - `M-6` — Pass the filesystem, clock, cwd, env, spawn, exit, or stdio in as a parameter instead of reading it ambiently.
 - `T-1` — Move the test beside its unit as `foo.test.ts`, or move a cross-cutting test to `packages/<pkg>/test/` per T-2.
 - `T-2` — Move CLI/MCP/end-to-end tests to `packages/<pkg>/test/`; there is no third location.
 
-Report-only (visible, never blocking): `G3`, `G6`, `N-3`, `N-4`.
+Report-only (visible, never blocking): `G3`, `G6`.
 Review set (no checker): `S-3`, `M-2`, `M-7`.
 Budgets: folder width owner gate 8 / band root gate 12 logical children (colocated tests never count);
 file lines 600 (style/noExcessiveLinesPerFile, biome-owned).

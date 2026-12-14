@@ -49,8 +49,8 @@ describe("N-4 folder lexicon", () => {
     expect(diagnostics).toHaveLength(1);
     expect(diagnostics[0]).toMatchObject({
       rule: "N-4",
-      severity: "report",
-      set: "report",
+      severity: "strict",
+      set: "hard",
       file: "src/internal/owned",
       line: null,
       target: "owned",

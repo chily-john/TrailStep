@@ -7,12 +7,7 @@ import {
   type RuleContext,
   type RuleIndex,
 } from "../kernel/kernel.js";
-import {
-  isStrictRuleId,
-  type PerTreeRuleId,
-  REPORT_RULE_IMPLEMENTATIONS,
-  STRICT_RULE_IMPLEMENTATIONS,
-} from "../pipeline/pipeline.js";
+import { type PerTreeRuleId, STRICT_RULE_IMPLEMENTATIONS } from "../pipeline/pipeline.js";
 import { FIXTURE_FOLDER_LEXICON, N4_FOLDER_FIXTURES } from "./rule-lexicon-fixtures.js";
 
 /**
@@ -554,7 +549,7 @@ export function withFixtureIndex<T>(fixture: FixtureCase, read: (index: RuleInde
   }
 }
 
-/** Runs one per-tree rule (strict or report) against one fixture and returns only that rule's diagnostics. */
+/** Runs one per-tree rule against one fixture and returns only that rule's diagnostics. */
 export function runRuleOnFixture(
   rule: PerTreeRuleId,
   fixture: FixtureCase,
@@ -572,9 +567,7 @@ export function runRuleOnFixture(
             includeTests: true,
           })
         : materialized.graph;
-    const implementation = isStrictRuleId(rule)
-      ? STRICT_RULE_IMPLEMENTATIONS[rule]
-      : REPORT_RULE_IMPLEMENTATIONS[rule];
+    const implementation = STRICT_RULE_IMPLEMENTATIONS[rule];
     return implementation(graph, manifestOverride, context);
   } finally {
     materialized.cleanup();

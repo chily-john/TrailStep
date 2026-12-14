@@ -13,7 +13,8 @@ import {
 /**
  * N-3: one contract per concept (placement-doctrine amendment §1.1, §3.3).
  *
- * Four checks, all report-only until the roster's placements land:
+ * Four checks, strict since PB18 (the roster's placements and the overlap
+ * resolutions landed, and the report measured 0 violations):
  *
  * 1. Roster coverage: every declared concept resolves to an owning module that
  *    exports every symbol the roster lists. `ownerPath` is repo-relative, so a

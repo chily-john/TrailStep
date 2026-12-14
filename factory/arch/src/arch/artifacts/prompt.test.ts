@@ -92,13 +92,16 @@ describe("generated mechanical-rule prompt snippet", () => {
     expect(text).toContain(manifest.docUri);
   });
 
-  it("stays deterministic and within the 25–40 line budget", () => {
+  it("stays deterministic and within the 42-line budget", () => {
     const text = renderPrompt(manifest);
 
     expect(text).toBe(renderPrompt(manifest));
     const lineCount = text.split("\n").length - 1;
+    // One bullet per strict rule plus 24 lines of fixed scaffolding. PB18
+    // promoted N-3 and N-4, so the 18-rule strict set now needs 42 lines; the
+    // cap stays a real ceiling rather than an open-ended allowance.
     expect(lineCount).toBeGreaterThanOrEqual(25);
-    expect(lineCount).toBeLessThanOrEqual(40);
+    expect(lineCount).toBeLessThanOrEqual(42);
     expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
     expect(text).not.toContain(REPO_ROOT);
     expect(text).not.toContain("/home/");

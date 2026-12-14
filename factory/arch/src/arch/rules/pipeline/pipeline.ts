@@ -16,11 +16,9 @@ export type { PerTreeRuleId, RepoLevelRuleId, StrictRuleId } from "./run-rules.j
 export {
   BIOME_OWNED_RULE_IDS,
   isRepoLevelRuleId,
-  isReportRuleId,
   isStrictRuleId,
   METRIC_RULE_IDS,
   REPO_LEVEL_RULE_IDS,
-  REPORT_RULE_IMPLEMENTATIONS,
   REVIEW_RULE_IDS,
   runRules,
   STRICT_RULE_IMPLEMENTATIONS,

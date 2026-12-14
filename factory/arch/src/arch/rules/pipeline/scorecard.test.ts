@@ -210,8 +210,9 @@ describe("golden scorecard over packages/core/src", () => {
 
   it("is red on the current tree by design, with the W6 input counts", () => {
     const graph = buildCoreGraph(true);
-    // Report rules (N-3, N-4) are visible debt, not gate failures: this test's
-    // "every strict rule is 0" claim is measured on the hard set only.
+    // Every implemented per-tree rule is hard since PB18 promoted N-3 and N-4;
+    // the filter keeps the "every strict rule is 0" claim independent of any
+    // future report-severity checker.
     const diagnostics = runRules(graph, manifest).filter((diagnostic) => diagnostic.set === "hard");
     const counts = new Map<string, number>();
     for (const diagnostic of diagnostics) {

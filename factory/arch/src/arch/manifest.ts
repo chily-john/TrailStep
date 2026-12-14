@@ -266,15 +266,19 @@ export interface ArchRegistry extends ArchManifest {
  * `treeManifest(manifest, tree)` is the per-tree object the rules
  * receive; it is the only path by which a rule sees tree data.
  *
- * Severity sets (rev 4 decision 1, S4 adds G9, PD1 promotes V-6b): strict =
- * G1, G2, G4, G5, G8, G9 (repo-level, once per invocation), S-5, S-6, S-9,
- * V-4, V-6, V-6b, N-1, M-6, T-1, T-2; report = G3, G6, N-3, N-4; review =
- * M-2, M-7, S-3. G7 is absent (knip owns it). V-6b was report-only per the
- * placement-doctrine amendment §3.2 until the declaration-level tightening
- * measured 0 violations; that is the promotion condition, so it is strict.
- * N-3 lands report-only per §3.3 and stays out until the glossary placements
- * land; N-4 lands report-only per §6 and is a core pilot until the rename
- * backlog is retired and the rule is promoted tree by tree.
+ * Severity sets (rev 4 decision 1, S4 adds G9, PD1 promotes V-6b, PB18
+ * promotes N-3 and N-4): strict = G1, G2, G4, G5, G8, G9 (repo-level, once
+ * per invocation), S-5, S-6, S-9, V-4, V-6, V-6b, N-1, N-3, N-4, M-6, T-1,
+ * T-2; report = G3, G6; review = M-2, M-7, S-3. G7 is absent (knip owns it).
+ * V-6b was report-only per the placement-doctrine amendment §3.2 until the
+ * declaration-level tightening measured 0 violations; that is the promotion
+ * condition, so it is strict. N-3 and N-4 were report-only per §3.3 and §6
+ * until their backlogs measured 0 (every overlap merged or declared distinct;
+ * every internal folder name licensed and the dead folder deleted), so both
+ * are strict now. The report set that remains is the two rules with no
+ * per-tree implementation: the G3 metric and the Biome-owned G6 pointer. N-4's
+ * scope is still the core pilot: strictness changes the verdict, not the set
+ * of trees that declare a lexicon.
  */
 export const manifest = deepFreeze({
   // D8: package layers are project data (low → high). Each tree names one by
@@ -419,18 +423,18 @@ export const manifest = deepFreeze({
       fix: "Rename the file to kebab-case and replace `types.ts`/`helpers.ts`/`constants.ts`/`utils.ts`/`index.ts` with an owner-named front door.",
     },
     "N-3": {
-      severity: "report",
+      severity: "strict",
       anchor: "§3.3 N-3 — one contract per concept (placement-doctrine-amendment.md)",
       fix: "Move the concept's declaration and constructor into its one roster owner and import it; delete the second contract or point it at the owner.",
       notes:
-        "Report-only until the roster's needs-move placements land. Checks roster coverage (owner module and listed symbols), duplicate type names, and >=70% member overlap across modules (score = shared members / the larger type, printed in the diagnostic). A roster entry may declare a pair `distinctFrom` with its reason (the engine's graph vocabulary mirrors tree policy on purpose); that silences the one measured pair, and the declaration is reported stale once either type is gone or the overlap disappears, so it cannot outlive the distinction. Inline-literal restatement of a concept constructor is NOT detected: a sound check needs a type checker, and a property-name match would be a word match, so the rule skips it rather than approximating.",
+        "Strict since PB18: the glossary placements and the overlap resolutions landed, and the report measured 0 violations, which is the amendment's §5 promotion condition. Checks roster coverage (owner module and listed symbols), duplicate type names, and >=70% member overlap across modules (score = shared members / the larger type, printed in the diagnostic). A roster entry may declare a pair `distinctFrom` with its reason (the engine's graph vocabulary mirrors tree policy on purpose); that silences the one measured pair, and the declaration is reported stale once either type is gone or the overlap disappears, so it cannot outlive the distinction. Inline-literal restatement of a concept constructor is NOT detected: a sound check needs a type checker, and a property-name match would be a word match, so the rule skips it rather than approximating.",
     },
     "N-4": {
-      severity: "report",
+      severity: "strict",
       anchor: "§6 N-4 — the folder-name lexicon (placement-doctrine-amendment.md)",
       fix: "Rename the folder for the capability it owns, or declare the name deliberately with a finding id and an expiry.",
       notes:
-        "Report-only, core pilot: folders under the internal layer of a tree that declares a lexicon. A basename passes when it is a lexicon term, when a direct child folder is a lexicon term (a band/group name), or when a per-folder declaration licenses it. Mechanism words (S-5's ban list plus `shared` and `types`) are reported even when declared, unless the declaration carries a finding id. A declaration expires against the lexicon's `reviewedOn` date, so the rule never reads the wall clock. The hint is a case/prefix/substring match: a hint, not a decision.",
+        "Strict since PB18, and still the core pilot: the 41 reviewed capability names are licensed and the dead folder is deleted, so the report measured 0 violations. Scope stays the internal layer of a tree that declares a lexicon; strictness changes the verdict for those trees, not which trees opt in. A basename passes when it is a lexicon term, when a direct child folder is a lexicon term (a band/group name), or when a per-folder declaration licenses it. Mechanism words (S-5's ban list plus `shared` and `types`) are reported even when declared, unless the declaration carries a finding id. A declaration expires against the lexicon's `reviewedOn` date, so the rule never reads the wall clock. The hint is a case/prefix/substring match: a hint, not a decision.",
     },
     "M-2": {
       severity: "review",

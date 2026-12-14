@@ -228,7 +228,6 @@ const PINNED_CORE_CONCEPTS = [
     concept: "wait phase behavior",
     ownerPath: "packages/core/src/internal/execution/continuation/run-continuation/wait/wait.ts",
     symbols: [
-      "handleCheckWaitPhase",
       "handleResumedWaitPhase",
       "handleWaitPhase",
       "HandleWaitResult",
@@ -236,7 +235,7 @@ const PINNED_CORE_CONCEPTS = [
       "WaitingWait",
     ],
     status: "aligned",
-    note: "Owner today is the wait/ folder; wait.ts is its front door. The door re-exports its sibling implementations, and removing the barrel is a cleanup order, not a rule.",
+    note: "Owner today is the wait/ folder; wait.ts is its front door. The door re-exports its sibling implementations, and removing the barrel is a cleanup order, not a rule. `handleCheckWaitPhase` is no longer in this list because PB17 dropped it from the door: its only importers already named `check-phase.ts` directly, so the concept names the phase entry points the door actually publishes.",
   },
   {
     concept: "retry target selection",
@@ -276,7 +275,7 @@ const PINNED_CORE_CONCEPTS = [
   {
     concept: "spawn outcome and termination",
     ownerPath: "packages/core/src/internal/execution/agents/agent-process/spawn-outcome.ts",
-    symbols: ["spawnWorkingAgentProcess", "terminateChildProcessTree", "withBoundedSettlement"],
+    symbols: ["spawnWorkingAgentProcess", "withBoundedSettlement"],
     status: "aligned",
     note: "PB5 corrected PA5's proposed target. Construct/consume check: `WorkingAgentProcessResult` is constructed only by the spawn primitive, but its runner is a rank-0 contract consumed by contracts/run-context (rank 0), so moving the declaration into execution would make a rank-0 module import rank 3 (G2) or force run-context to keep the private copy that was the defect. The shape therefore stays in contracts/process; the primitive and the termination it composes now have one home, the agent-process family, and one door (agent-process.ts). argv resolution stays in internal/providers/cli-runtime/process (rank 2) because it resolves a command, not an outcome, and the spawn site imports it downward. The spawn retry pair below is the same split for the retry policy: the untrusted input is rank 0, the resolved policy is the provider band's.",
     distinctFrom: [
@@ -296,7 +295,7 @@ const PINNED_CORE_CONCEPTS = [
       "TrailStepProviderPackageDefinition",
     ],
     status: "aligned",
-    note: "The serializable contract is rank 0. catalog/ProviderAdapter and catalog/ProviderSpec still describe overlapping provider capability shapes; the duplicate-shape check reports them where they intersect, and deleting them belongs to the fix pass. The four pairs below are not that duplication: each is the rank-0 request/manifest side of a shape the provider band resolves, and the declared reason names the field that separates the two value types.",
+    note: "The serializable contract is rank 0. PB16 deleted the dead `catalog` folder with `ProviderAdapter` and `ProviderSpec`, so no adapter-side duplicate shape remains; the four pairs below are each the rank-0 request/manifest side of a shape the provider band resolves, and the declared reason names the field that separates the two value types. Both pairs that name an adapter-side type were re-checked after the deletion and still resolve: `ProviderWorkingProcessRequest` (contracts/process) and `ProviderModelDiscoverySpec` (internal/providers/manifests) are still exported, so no declared distinction went stale.",
     distinctFrom: [
       {
         types: ["AgentExecutionConfig", "TrailStepProviderHygieneManifest"],
@@ -316,7 +315,7 @@ const PINNED_CORE_CONCEPTS = [
       {
         types: ["TrailStepProviderModelDiscoveryManifest", "ProviderModelDiscoverySpec"],
         reason:
-          "`outputParser` is an open `string` on the serializable manifest and the closed ProviderModelDiscoveryOutputParser union on the adapter spec; merging would make the rank-0 contract import the rank-2 catalog",
+          "`outputParser` is an open `string` on the serializable manifest and the closed ProviderModelDiscoveryOutputParser union on the adapter spec; merging would make the rank-0 contract import the rank-2 provider band",
       },
     ],
   },
@@ -566,7 +565,7 @@ const PINNED_SUB_AGENTS_CONCEPTS = [
  * for a name that suddenly becomes legal.
  */
 const PINNED_FOLDER_LEXICON = {
-  reviewedOn: "2026-12-14",
+  reviewedOn: "2026-12-12",
   terms: [
     {
       concept: "wait identity and event keys",
@@ -1325,8 +1324,8 @@ const PINNED_BUDGETS = {
 } as const;
 
 /**
- * The rule table's order and every severity: 16 strict, 4 report (G3, G6,
- * N-3, N-4) and 3 review (S-3, M-2, M-7). G7 is deliberately absent (knip
+ * The rule table's order and every severity: 18 strict, 2 report (G3, G6)
+ * and 3 review (S-3, M-2, M-7). G7 is deliberately absent (knip
  * owns dead exports), so it cannot appear here — `Record<RuleId, RuleSeverity>`
  * would reject it.
  */
@@ -1347,8 +1346,8 @@ const PINNED_RULE_SEVERITY = {
   "V-6": "strict",
   "V-6b": "strict",
   "N-1": "strict",
-  "N-3": "report",
-  "N-4": "report",
+  "N-3": "strict",
+  "N-4": "strict",
   "M-2": "review",
   "M-6": "strict",
   "M-7": "review",

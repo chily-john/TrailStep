@@ -54,8 +54,8 @@ describe("N-3 concept ownership", () => {
     expect(diagnostics).toHaveLength(1);
     expect(diagnostics[0]).toMatchObject({
       rule: "N-3",
-      severity: "report",
-      set: "report",
+      severity: "strict",
+      set: "hard",
       file: OWNER,
       line: 1,
       target: "owner identity",

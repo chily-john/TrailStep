@@ -4,11 +4,9 @@ import { manifest } from "../manifest.js";
 import {
   BIOME_OWNED_RULE_IDS,
   isRepoLevelRuleId,
-  isReportRuleId,
   isStrictRuleId,
   METRIC_RULE_IDS,
   REPO_LEVEL_RULE_IDS,
-  REPORT_RULE_IMPLEMENTATIONS,
   REVIEW_RULE_IDS,
   STRICT_RULE_IMPLEMENTATIONS,
 } from "./pipeline/pipeline.js";
@@ -18,21 +16,21 @@ import { FIXTURE_MANIFEST, RULE_FIXTURES, runRuleOnFixture } from "./shared/shar
 
 /**
  * The coverage map is explicit: every manifest rule must be one of
- *   - strict: a per-tree implementation and a pass/fail graph fixture pair;
- *   - report with an implementation: a per-tree rule that never blocks, with a
- *     pass/fail graph fixture pair (N-3, N-4; V-6b left this set in PD1);
+ *   - strict: a per-tree implementation and a pass/fail graph fixture pair
+ *     (N-3 and N-4 joined this set in PB18);
  *   - repo-level strict: G9, one implementation over the package boundary and
  *     its own pass/fail package fixture;
  *   - metric: a graph metric with its own metric test (G3);
  *   - Biome-owned: a manifest pointer, never a duplicate (G6);
  *   - review: documented as unimplemented (M-2, M-7, S-3).
+ * There is no report-severity rule with an implementation: PB18 promoted the
+ * last two, so a `report` severity now means exactly "no per-tree checker".
  * Deleting a rule, its implementation, or its fixture fails this file loudly.
  */
 describe("rule coverage map", () => {
   it("classifies every manifest rule exactly once", () => {
     const classified = new Set<string>([
       ...Object.keys(STRICT_RULE_IMPLEMENTATIONS),
-      ...Object.keys(REPORT_RULE_IMPLEMENTATIONS),
       ...METRIC_RULE_IDS,
       ...BIOME_OWNED_RULE_IDS,
       ...REVIEW_RULE_IDS,
@@ -65,31 +63,23 @@ describe("rule coverage map", () => {
     }
   });
 
-  it("pins V-6b strict (PD1): a regression to report fails here, not in a review", () => {
-    expect(manifest.rules["V-6b"].severity).toBe("strict");
-    expect(isStrictRuleId("V-6b")).toBe(true);
-    expect(isReportRuleId("V-6b")).toBe(false);
-    expect(Object.hasOwn(STRICT_RULE_IMPLEMENTATIONS, "V-6b")).toBe(true);
-    expect(Object.hasOwn(REPORT_RULE_IMPLEMENTATIONS, "V-6b")).toBe(false);
+  it("pins the PB18 promotions (N-3, N-4) strict: a regression to report fails here", () => {
+    for (const ruleId of ["N-3", "N-4"] as const) {
+      expect(manifest.rules[ruleId].severity).toBe("strict");
+      expect(isStrictRuleId(ruleId)).toBe(true);
+      expect(Object.hasOwn(STRICT_RULE_IMPLEMENTATIONS, ruleId)).toBe(true);
+    }
   });
 
-  it("gives every report rule with an implementation both fixtures", () => {
-    const reportRules = manifest.ruleOrder.filter((ruleId) => isReportRuleId(ruleId));
-    expect(reportRules.length).toBeGreaterThan(0);
+  it("keeps every report-severity rule implementation-free", () => {
+    const reportRules = manifest.ruleOrder.filter(
+      (ruleId) => manifest.rules[ruleId].severity === "report",
+    );
+    // The two survivors are the G3 metric and the Biome-owned G6 pointer.
+    expect(reportRules).toEqual(["G3", "G6"]);
     for (const ruleId of reportRules) {
-      expect(manifest.rules[ruleId].severity, `${ruleId} severity`).toBe("report");
-      const fixture = RULE_FIXTURES[ruleId];
-      expect(fixture, `${ruleId} fixture pair`).toBeDefined();
-      expect(runRuleOnFixture(ruleId, fixture.pass), `${ruleId} must-pass`).toEqual([]);
-      const diagnostics = runRuleOnFixture(ruleId, fixture.fail);
-      expect(diagnostics.length, `${ruleId} must-fail`).toBeGreaterThan(0);
-      for (const diagnostic of diagnostics) {
-        expect(diagnostic.rule).toBe(ruleId);
-        expect(diagnostic.severity).toBe("report");
-        expect(diagnostic.set).toBe("report");
-        expect(diagnostic.fix).toBe(manifest.rules[ruleId].fix);
-        expect(diagnostic.docAnchor).toBe(manifest.rules[ruleId].anchor);
-      }
+      expect(isStrictRuleId(ruleId), `${ruleId} implementation`).toBe(false);
+      expect(Object.hasOwn(RULE_FIXTURES, ruleId), `${ruleId} fixture`).toBe(false);
     }
   });
 

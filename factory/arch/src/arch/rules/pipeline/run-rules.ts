@@ -40,6 +40,8 @@ export type StrictRuleId =
   | "V-6"
   | "V-6b"
   | "N-1"
+  | "N-3"
+  | "N-4"
   | "M-6"
   | "T-1"
   | "T-2";
@@ -62,6 +64,8 @@ export const STRICT_RULE_IMPLEMENTATIONS: Readonly<Record<StrictRuleId, RuleFunc
   "V-6": v6FrontDoorPresence,
   "V-6b": v6bDoorOwnsExports,
   "N-1": n1ReservedFilenames,
+  "N-3": n3ConceptOwnership,
+  "N-4": n4FolderLexicon,
   "M-6": m6AmbientEnv,
   "T-1": t1ColocatedTests,
   "T-2": t2CrossCuttingTests,
@@ -71,21 +75,12 @@ export const STRICT_RULE_IMPLEMENTATIONS: Readonly<Record<StrictRuleId, RuleFunc
 export const METRIC_RULE_IDS = ["G3"] as const;
 export const BIOME_OWNED_RULE_IDS = ["G6"] as const;
 
-/** Report rules with a real implementation: visible in the scorecard, never blocking. */
-export type ReportRuleId = "N-3" | "N-4";
-
 /**
- * The per-tree report set. The coverage test asserts every report rule with an
- * implementation has a pass/fail fixture pair; a report rule without an entry
- * here is either a metric (G3) or Biome-owned (G6).
+ * Every per-tree rule the pipeline can run. Since PB18 promoted N-3 and N-4,
+ * the set is exactly the strict set: no report-severity rule has an
+ * implementation, so there is no separate report record to keep in sync.
  */
-export const REPORT_RULE_IMPLEMENTATIONS: Readonly<Record<ReportRuleId, RuleFunction>> = {
-  "N-3": n3ConceptOwnership,
-  "N-4": n4FolderLexicon,
-};
-
-/** Every per-tree rule the pipeline can run, strict or report. */
-export type PerTreeRuleId = StrictRuleId | ReportRuleId;
+export type PerTreeRuleId = StrictRuleId;
 
 /** Judgment rules stay review-only until their false-positive rate is measured. */
 export const REVIEW_RULE_IDS = ["M-2", "M-7", "S-3"] as const;
@@ -94,20 +89,9 @@ export function isStrictRuleId(rule: RuleId): rule is StrictRuleId {
   return Object.hasOwn(STRICT_RULE_IMPLEMENTATIONS, rule);
 }
 
-/** True for a report rule the pipeline implements (not a metric or Biome-owned). */
-export function isReportRuleId(rule: RuleId): rule is ReportRuleId {
-  return Object.hasOwn(REPORT_RULE_IMPLEMENTATIONS, rule);
-}
-
 /** The implementation for one per-tree rule, or undefined for a non-per-tree rule. */
 function perTreeImplementation(rule: RuleId): RuleFunction | undefined {
-  if (isStrictRuleId(rule)) {
-    return STRICT_RULE_IMPLEMENTATIONS[rule];
-  }
-  if (isReportRuleId(rule)) {
-    return REPORT_RULE_IMPLEMENTATIONS[rule];
-  }
-  return undefined;
+  return isStrictRuleId(rule) ? STRICT_RULE_IMPLEMENTATIONS[rule] : undefined;
 }
 
 /** True for a strict rule whose implementation is repo-level, not per-tree. */

@@ -393,10 +393,16 @@ describe("real registry", () => {
     // leave the `manifest-provider` door, `envelopes/envelopes.ts` and
     // `run-continuation/wait/wait.ts`. Files and the 291 test edges are
     // unchanged.
+    // PB18 batch 8 re-anchors 1409 -> 1406: three dead core re-export edges
+    // leave `custom-provider/custom-provider.ts` (its
+    // `build-working-agent-args.js` edge), `run-store/lifecycle/lifecycle.ts`
+    // (its `contracts/trailstep/trailstep.js` edge) and
+    // `run-continuation/run-continuation.types.ts` (its duplicate type edge to
+    // `step/step.js`). Files and the 291 test edges are unchanged.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
     expect(core.files).toEqual({ total: 380, production: 270, tests: 110, components: 0 });
-    expect(core.edges.total).toBe(1409);
+    expect(core.edges.total).toBe(1406);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -1081,8 +1087,13 @@ describe("real registry", () => {
     // core (the `manifest-provider` door, `envelopes/envelopes.ts`,
     // `run-continuation/wait/wait.ts`) and two in sub-agents (the two
     // `workflow.ts` doors' dead type re-export blocks), so 3100 -> 3091.
+    // PB18 batch 8 drops three core production edges (two value, one type) when
+    // three dead re-export lines leave `custom-provider/custom-provider.ts`,
+    // `run-store/lifecycle/lifecycle.ts` and
+    // `run-continuation/run-continuation.types.ts`: 3091 -> 3088, with no file
+    // change.
     expect(report.scorecard.files.total).toBe(1063);
-    expect(report.scorecard.edges.total).toBe(3091);
+    expect(report.scorecard.edges.total).toBe(3088);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

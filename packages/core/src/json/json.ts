@@ -9,7 +9,6 @@
 export {
   type CompiledJsonSchema,
   compileSchema,
-  type JsonSchemaAssertError,
   type JsonSchemaDiagnostic,
 } from "./ajv-schema.js";
 export { extractJsonObject } from "./extract-json-object.js";

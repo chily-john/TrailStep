@@ -13,7 +13,6 @@ import type { TrailStepConfigInput } from "./initialization/initialization.js";
 import type { RunWorkflowTrackRetryOptions } from "./scheduler/scheduler.js";
 
 export type { RunWorkflowTrackRetryOptions } from "./scheduler/scheduler.js";
-export type { TrailStepConfigInput };
 
 /**
  * The durable wait record a `waiting` result carries, under its published name.

@@ -5,12 +5,10 @@
 export {
   detectProviderRateLimit,
   isProviderRateLimitFailure,
-  type ProviderRateLimitFailureInput,
   providerRateLimitFailure,
 } from "./provider-rate-limit.js";
 export {
   exitCodeFromDetails,
-  isTransientSpawnErrorCode,
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,
   stderrTailFromDetails,

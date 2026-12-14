@@ -13,7 +13,7 @@ import { errorMessage, isNodeError } from "../../../../json/json.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { appendEvent } from "../../../run-store/artifacts/artifacts.js";
 import { createRunContext } from "../../../run-store/run-context/run-context.js";
-import { acquireRunLock, type RunLock } from "../../../run-store/run-lock/run-lock.js";
+import { acquireRunLock } from "../../../run-store/run-lock/run-lock.js";
 import { isFailureLikeError, workflowFailure } from "../../failures/failures.js";
 import { resolveAndValidateRunCwds } from "./cwd.js";
 import { initializeRun } from "./initialize-run.js";
@@ -193,8 +193,6 @@ export async function acquireRunLockForCreatedRun(options: {
     throw error;
   }
 }
-
-export type { RunLock };
 
 /**
  * A new run directory is only removed before the lock if it still has no

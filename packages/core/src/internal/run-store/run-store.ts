@@ -7,7 +7,6 @@ export {
   slugifyRunNamePart,
 } from "./generate-run-name.js";
 export {
-  isReservedRunsRootEntry,
   RUNS_ROOT_STAGING_DIR_NAME,
   type RunIdentifierAccess,
   type RunIdentifierCanonicalization,

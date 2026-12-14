@@ -14,10 +14,7 @@ export {
   toPublicWatchRunState,
   toWatchRunState,
 } from "./classify-run-state.js";
-export type {
-  LatestUnresolvedFailure,
-  SelectLatestUnresolvedFailureOptions,
-} from "./latest-unresolved-failure.js";
+export type { LatestUnresolvedFailure } from "./latest-unresolved-failure.js";
 export { selectLatestUnresolvedFailure } from "./latest-unresolved-failure.js";
 export type { RunSummary, RunSummaryStatus } from "./run-summaries.js";
 export {

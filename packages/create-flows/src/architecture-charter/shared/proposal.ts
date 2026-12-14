@@ -125,10 +125,7 @@ export function isProposalPassable(proposal: ArchitectureProposal): boolean {
   return unresolvedBlockingQuestionIds(proposal).length === 0;
 }
 
-export function findQuestion(
-  proposal: ArchitectureProposal,
-  id: string,
-): DraftOpenQuestion | undefined {
+function findQuestion(proposal: ArchitectureProposal, id: string): DraftOpenQuestion | undefined {
   return proposal.openQuestions.find((question) => question.id === id);
 }
 

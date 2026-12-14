@@ -14,14 +14,11 @@ import { CliUsageError } from "../../command-contract/command-contract.js";
 
 export type { ResolvedRunDirectory } from "@trailstep/core";
 export {
-  findAnsweredParallelBranches,
   findLatestPendingWait,
   findPendingWaitsById,
-  isPathLike,
   readEventsForRun,
   readWaitAnswerFile,
   waitEventBranchId,
-  waitEventKey,
 } from "@trailstep/core";
 
 /**

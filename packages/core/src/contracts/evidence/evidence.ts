@@ -32,7 +32,6 @@ export type {
   RunEvidenceValidResult,
 } from "./evidence.types.js";
 export {
-  EVIDENCE_DIAGNOSTIC_CODES,
   RUN_EVIDENCE_KIND,
   RUN_EVIDENCE_PROJECTOR_REVISION,
   RUN_EVIDENCE_SCHEMA_VERSION,

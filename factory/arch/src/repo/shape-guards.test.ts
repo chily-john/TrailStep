@@ -718,11 +718,6 @@ const RE_EXPORT_ALLOWLIST: readonly { door: string; specifier: string; reason: s
     specifier: "../../../contracts/events/events.types.js",
     reason: "Rank-2 run-store surfaces the rank-0 contracts/events vocabulary.",
   },
-  {
-    door: "packages/core/src/internal/run-store/lifecycle/lifecycle.ts",
-    specifier: "../../../contracts/trailstep/trailstep.js",
-    reason: "Rank-2 run-store surfaces the rank-0 contracts/trailstep vocabulary.",
-  },
 ];
 
 describe("1. door consumers", () => {

@@ -8,6 +8,4 @@ if (!target) {
   throw new Error("Dashboard app mount target #app was not found.");
 }
 
-const app = mount(App, { target });
-
-export default app;
+mount(App, { target });

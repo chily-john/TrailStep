@@ -12,8 +12,6 @@ import type { PiMcpWriteStatus } from "./pi-registration.js";
 // The launch shapes live in the invocation leaf (the capability that spells the
 // server command), so the invocation files never import back into registration.
 export type {
-  BuildTrailStepMcpServerCommandOptions,
-  McpRegistrationRunner,
   McpRegistrationScope,
   McpRegistrationSpawnRequest,
   McpRegistrationSpawnResult,

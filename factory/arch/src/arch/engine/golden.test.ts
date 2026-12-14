@@ -88,9 +88,9 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
  */
 const GOLDEN = {
   files: { expected: 270, delta: 5 },
-  edges: { expected: 1118, delta: 15 },
-  valueEdges: { expected: 636, delta: 10 },
-  typeEdges: { expected: 482, delta: 10 },
+  edges: { expected: 1115, delta: 15 },
+  valueEdges: { expected: 634, delta: 10 },
+  typeEdges: { expected: 481, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -131,11 +131,19 @@ const GOLDEN = {
 // edge) and `run-continuation/wait/wait.ts` (one value edge). Every removed
 // name is still declared where it lives and still imported there by its real
 // consumer; no file or runtime import moved.
+// PB18 batch 8 re-anchors 1118 -> 1115 / 636 -> 634 / 482 -> 481: three dead
+// re-export edges leave core. `custom-provider/custom-provider.ts` loses its
+// `build-working-agent-args.js` edge (the runner imports the argv builder
+// directly), `run-store/lifecycle/lifecycle.ts` loses its
+// `contracts/trailstep/trailstep.js` edge (the contract's real consumers import
+// it there), and `run-continuation/run-continuation.types.ts` loses its one
+// duplicate type edge to `step/step.js` (the door still imports the handler
+// type for `WorkflowInvocationFrame`). Files stay 270.
 const MEASURED = {
   files: 270,
-  edges: 1118,
-  valueEdges: 636,
-  typeEdges: 482,
+  edges: 1115,
+  valueEdges: 634,
+  typeEdges: 481,
 } as const;
 
 function expectWithin(

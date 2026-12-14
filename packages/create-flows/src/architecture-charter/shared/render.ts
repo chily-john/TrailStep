@@ -13,7 +13,7 @@ import type {
 
 type ArtifactStatus = "proposed" | "accepted";
 
-export interface AcceptanceProvenance extends Record<string, unknown> {
+interface AcceptanceProvenance extends Record<string, unknown> {
   readonly checkpointId: string;
   readonly notes?: string;
 }
@@ -24,7 +24,7 @@ export interface RenderOptions extends Record<string, unknown> {
   readonly acceptance?: AcceptanceProvenance;
 }
 
-export interface RenderedDecision extends Record<string, unknown> {
+interface RenderedDecision extends Record<string, unknown> {
   readonly id: string;
   readonly content: string;
 }

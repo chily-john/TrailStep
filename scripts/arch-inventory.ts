@@ -83,7 +83,7 @@ interface ManifestTree {
   readonly unrankedGroups: readonly ManifestUnrankedGroup[];
 }
 
-export interface InventoryPackage {
+interface InventoryPackage {
   readonly name: string;
   readonly path: string;
   readonly private: boolean;
@@ -91,20 +91,20 @@ export interface InventoryPackage {
   readonly workspaceDependencies: readonly string[];
 }
 
-export interface InventoryManifestGroup {
+interface InventoryManifestGroup {
   readonly name: string;
   readonly root: string;
   readonly targetGroup: string;
 }
 
-export interface InventoryManifestRank {
+interface InventoryManifestRank {
   readonly rank: number;
   readonly docGroups: readonly string[];
   readonly forbiddenPeers: readonly ManifestForbiddenPeer[];
   readonly groups: readonly InventoryManifestGroup[];
 }
 
-export interface InventoryRule {
+interface InventoryRule {
   readonly id: string;
   readonly severity: "strict" | "report" | "review" | "doc";
   readonly owner: string;
@@ -113,7 +113,7 @@ export interface InventoryRule {
   readonly anchor?: string;
 }
 
-export interface InventoryDurableArtifact {
+interface InventoryDurableArtifact {
   readonly name: string;
   readonly source: string;
 }
@@ -123,12 +123,12 @@ export interface InventoryDurableArtifact {
  * Each gap becomes an unchecked coverage cell instead of disappearing from
  * the denominator.
  */
-export interface InventoryUnavailableRoot {
+interface InventoryUnavailableRoot {
   readonly path: string;
   readonly reason: string;
 }
 
-export interface ArchitectureInventory {
+interface ArchitectureInventory {
   readonly schemaVersion: 1;
   readonly packages: readonly InventoryPackage[];
   /**
@@ -331,7 +331,7 @@ function unquote(value: string): string {
  * `package.json` (`workspaces` as an array or `{ packages: [] }`). Supporting
  * both keeps the script usable outside a pnpm-only repository.
  */
-export function readWorkspacePatterns(root: string): readonly string[] {
+function readWorkspacePatterns(root: string): readonly string[] {
   const patterns: string[] = [];
 
   const pnpmPath = join(root, "pnpm-workspace.yaml");
@@ -395,7 +395,7 @@ export function readWorkspacePatterns(root: string): readonly string[] {
  * Returns `null` for a deeper glob: the caller records an unchecked
  * source-unavailable root instead of silently expanding it to zero.
  */
-export function expandWorkspacePattern(root: string, pattern: string): readonly string[] | null {
+function expandWorkspacePattern(root: string, pattern: string): readonly string[] | null {
   const normalized = pattern.trim().replace(/^\.\//u, "").replace(/\/+$/u, "");
   if (normalized === "" || normalized === ".") {
     return ["."];
@@ -537,7 +537,7 @@ function discoverSourceRoots(root: string): readonly string[] {
   return roots.sort();
 }
 
-export interface DiscoveredProjectRoots {
+interface DiscoveredProjectRoots {
   readonly packages: readonly InventoryPackage[];
   readonly sourceRoots: readonly string[];
   readonly unavailableRoots: readonly InventoryUnavailableRoot[];
@@ -857,7 +857,7 @@ function registerTypeScriptSiblingResolve(): void {
   });
 }
 
-export async function buildInventory(root: string): Promise<ArchitectureInventory> {
+async function buildInventory(root: string): Promise<ArchitectureInventory> {
   registerTypeScriptSiblingResolve();
   const manifestModule = (await import(
     pathToFileURL(join(root, "factory", "arch", "src", "arch", "manifest.ts")).href

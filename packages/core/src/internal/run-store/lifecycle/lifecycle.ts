@@ -1,6 +1,5 @@
 // Front door for the storage lifecycle family: archive/restore, pin/unpin,
 // deletion, policy planning, and the strict eligibility gate.
-export { parseStorageLifecycleDurationDays } from "../../../contracts/trailstep/trailstep.js";
 export { archiveRun, restoreArchivedRun } from "./archive.js";
 export type {
   StorageEligibilityAssessment,

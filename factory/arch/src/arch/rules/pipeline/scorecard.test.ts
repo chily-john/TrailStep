@@ -143,7 +143,14 @@ describe("golden scorecard over packages/core/src", () => {
     // (one type edge) and `run-continuation/wait/wait.ts` (one value edge).
     // Every removed name is still declared where it lives and still imported
     // there by its real consumer; no file or runtime import moved.
-    expect(first.edges.production).toEqual({ total: 1118, value: 636, type: 482 });
+    // PB18 batch 8 re-anchors 1118 -> 1115 / 636 -> 634 / 482 -> 481: three dead
+    // core re-export edges leave `custom-provider/custom-provider.ts` (its
+    // `build-working-agent-args.js` edge), `run-store/lifecycle/lifecycle.ts`
+    // (its `contracts/trailstep/trailstep.js` edge) and
+    // `run-continuation/run-continuation.types.ts` (its duplicate type edge to
+    // `step/step.js`). Every removed name is still declared where it lives and
+    // still imported there by its real consumer; files stay 270.
+    expect(first.edges.production).toEqual({ total: 1115, value: 634, type: 481 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

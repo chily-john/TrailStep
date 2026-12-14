@@ -17,7 +17,6 @@ export {
 } from "./manual-fallback.js";
 export {
   absoluteProjectDir,
-  type BuildTrailStepMcpServerCommandOptions,
   buildTrailStepMcpServerCommand,
   type McpRegistrationScope,
   type McpServerLaunchSpec,

@@ -44,8 +44,6 @@ import {
 } from "./step/step.js";
 import type { SplitPostContinuation } from "./workflow-invocation.js";
 
-export type { StepPostContinuations };
-
 export type StepExecutionOutcome = StepAttemptOutcome;
 
 export interface StepExecutionContext {

@@ -566,7 +566,7 @@ const PINNED_SUB_AGENTS_CONCEPTS = [
  * for a name that suddenly becomes legal.
  */
 const PINNED_FOLDER_LEXICON = {
-  reviewedOn: "2026-12-12",
+  reviewedOn: "2026-12-14",
   terms: [
     {
       concept: "wait identity and event keys",
@@ -642,6 +642,64 @@ const PINNED_FOLDER_LEXICON = {
       concept: null,
       names: ["targeting", "agent-process", "working-agent", "built-in-steps", "sub-prompts"],
       note: "Agent nouns: targeting, the working agent and the process it manages, the built-in steps, and the sub-prompts the delegate lane composes.",
+    },
+    {
+      concept: null,
+      names: ["policies", "prompt-composition", "prompt-template", "shape", "step"],
+      note: "Authoring nouns: policies/ (retry and timeout policy shapes and their resolvers), prompt-composition/ (loading the prompt files a step's prompt.ts names), prompt-template/ (the `promptTemplate(path)` source), shape/ (shape/schema builders and scalar coercion), step/ (the authored step node and its continuation types). Because a term licenses its basename at any depth, `step` also licenses run-continuation/step — the runtime step state (attempt, attempt history, failures) beside the authored node.",
+    },
+    {
+      concept: null,
+      names: ["archive", "inspect", "list", "projection", "retrieve", "source-link"],
+      note: "Evidence nouns: archive/ (the on-disk archive manifest and bounded scans), inspect/ (one run's RunEvidence inspection), list/ (evidence across runs with coverage), projection/ (events projected into the query shape, redaction included), retrieve/ (resolving one evidence source ref), source-link/ (that ref as a concrete file link).",
+    },
+    {
+      concept: null,
+      names: [
+        "adapter-agent",
+        "attempts",
+        "child-process",
+        "custom-provider",
+        "interactive-agent",
+        "liveness",
+        "manifest-provider",
+        "prompts",
+        "targets",
+      ],
+      note: "Agent lane nouns: adapter-agent/ (one adapter step), agent-process/child-process/ (bounded settlement, tree termination, live children), agent-process/custom-provider/ (caller-declared argv), agent-process/interactive-agent/ (launching and running an interactive command), working-agent/attempts/ (the attempt log and its stderr artifact), working-agent/liveness/ (the progress tracker), working-agent/prompts/ (the single-shot and two-phase prompt builders), working-agent/targets/ (one target attempt and its failure summary). `custom-provider` licenses two folders: the arg renderer under agent-process/ and the working-agent target family that builds its args and runs it.",
+    },
+    {
+      concept: null,
+      names: [
+        "dispatch-agent-step",
+        "dispatch-provenance",
+        "interactive-session",
+        "reattach-in-progress-step",
+        "replay",
+        "replay-completed-steps",
+        "replay-to-failed-step",
+        "replay-to-waiting-step",
+        "resolve-step-output-schema",
+        "run-lock",
+        "step-agent-files",
+        "step-agent-output",
+        "step-phases",
+      ],
+      note: "Step and resume nouns: dispatch-agent-step/ (dispatching an agent step), step-agent-files/ and step-agent-output/ (the per-step file layout and the captured-output reader both agent paths share), dispatch-provenance/ (the provenance one dispatch records), step-phases/ (the phase loop with its control, cwd and display), resolve-step-output-schema/ (a phase's effective output schema), interactive-session/ (the completion protocol dispatch and resume share), run-lock/ (the run lock), and the resume paths: reattach-in-progress-step/, replay-completed-steps/, replay-to-failed-step/, replay-to-waiting-step/, plus sub-prompts/replay/ (the sub-prompt fingerprint and its completed-event lookup).",
+    },
+    {
+      concept: null,
+      names: [
+        "agent-mappings",
+        "cli-runtime",
+        "config-sections",
+        "envelopes",
+        "mcp-config",
+        "parse-trailstep-config",
+        "process",
+        "provider-registrations",
+      ],
+      note: "Provider configuration nouns: cli-runtime/ (the CLI provider runtime band — its output envelopes and its spawn-boundary command resolution), envelopes/ (extracting metadata and output from CLI text), process/ (resolving the argv a spawn boundary runs), mcp-config/ (layered tool directories, ordered serialization, structural validation), targeting/parse-trailstep-config/ (the config parser front door) with config-sections/ (the settings, storage and MCP section parsers), provider-registrations/ (the legacy customProviders parser and the cross-section reference validator), and agent-mappings/ (agent targets, the agent and workflow mapping parsers, and reference expansion).",
     },
   ],
   declarations: [],

@@ -33,6 +33,7 @@ export const ARCHITECTURE_CHARTER_STATE_KEYS = {
   discoveryDecision: "architectureCharter.discoveryDecision",
   recon: "architectureCharter.recon",
   research: "architectureCharter.research",
+  inventoryArtifact: "architectureCharter.inventoryArtifact",
 } as const;
 
 export interface DecisionArtifact extends Record<string, unknown> {

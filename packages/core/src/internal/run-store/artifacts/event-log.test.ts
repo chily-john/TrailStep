@@ -63,6 +63,34 @@ describe("run event log", () => {
     ]);
   });
 
+  it("separates a torn trailing line before appending the next event", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const { runDir } = await createRunDirectory({ cwd, runName: "torn-tail-run" });
+    const first = makeEvent("workflow.started");
+    const second = { ...makeEvent("step.started"), id: "evt_after_torn" };
+    await writeFile(join(runDir, "events.jsonl"), `${JSON.stringify(first)}\n{"id":"torn"`, "utf8");
+
+    await appendEvent(runDir, second);
+
+    const raw = await readFile(join(runDir, "events.jsonl"), "utf8");
+    expect(raw).toBe(`${JSON.stringify(first)}\n{"id":"torn"\n${JSON.stringify(second)}\n`);
+    const events = await readRunEvents(runDir);
+    expect(events.map((event) => event.id)).toEqual([first.id, second.id]);
+  });
+
+  it("separates a complete but unterminated trailing event before appending", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const { runDir } = await createRunDirectory({ cwd, runName: "unterminated-run" });
+    const first = makeEvent("workflow.started");
+    const second = { ...makeEvent("workflow.completed"), id: "evt_after_unterminated" };
+    await writeFile(join(runDir, "events.jsonl"), JSON.stringify(first), "utf8");
+
+    await appendEvent(runDir, second);
+
+    const events = await readRunEvents(runDir);
+    expect(events.map((event) => event.id)).toEqual([first.id, second.id]);
+  });
+
   it("readRunEvents skips a torn middle line and returns the rest", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
     const { runDir } = await createRunDirectory({ cwd, runName: "torn-middle-run" });

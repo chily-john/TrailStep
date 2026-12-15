@@ -8,19 +8,41 @@ import {
   fail,
   projectDirectory,
   type StepFactory,
+  state,
   step,
 } from "@trailstep/authoring";
 import type {
+  ArchitectureInventory,
+  CoverageCell,
   DiscoveryStepInput,
+  InventorySource,
   InventoryStepInput,
   ReconStepInput,
 } from "../../shared/shared.js";
-import { buildInitialCoverage, renderCoverageMatrix } from "../../shared/shared.js";
+import {
+  ARCHITECTURE_CHARTER_STATE_KEYS,
+  buildInitialCoverage,
+  renderCoverageMatrix,
+} from "../../shared/shared.js";
 import { loadInventory } from "./source.js";
 
 export interface InventoryStepOptions extends Record<string, unknown> {
   readonly nextDiscover: (input: DiscoveryStepInput) => ContinuationResult;
   readonly nextRecon: (input: ReconStepInput) => ContinuationResult;
+}
+
+interface PersistedInventoryArtifact extends Record<string, unknown> {
+  readonly identity: {
+    readonly runId: string;
+    readonly stepId: "inventory";
+    readonly mode: "brownfield";
+  };
+  readonly inventory: ArchitectureInventory;
+  readonly inventoryRef: string;
+  readonly inventorySource: InventorySource;
+  readonly inventoryDocument: Document;
+  readonly coverage: readonly CoverageCell[];
+  readonly coverageDocument: Document;
 }
 
 /**
@@ -51,6 +73,54 @@ export function createInventoryStep(
         });
       }
 
+      // A resume replays the original step against the live project the run is
+      // pointing at, which may have changed while the run was parked. Reuse the
+      // durable artifact the live attempt recorded so replay reconstructs the
+      // same inventory/coverage ledger and routes identically. A fresh run (or
+      // a new attempt with no completed-step replay) still reads the project.
+      if (state.isReplayingCompletedStep) {
+        const persisted = await state.getPersisted<PersistedInventoryArtifact>(
+          ARCHITECTURE_CHARTER_STATE_KEYS.inventoryArtifact,
+        );
+        if (persisted !== undefined && matchesCurrentAttempt(persisted)) {
+          return options.nextRecon({
+            mode: "brownfield",
+            projectName: input.projectName,
+            context: input.context,
+            inventory: persisted.inventory,
+            inventoryRef: persisted.inventoryRef,
+            inventorySource: persisted.inventorySource,
+            inventoryDocument: new Document(
+              persisted.inventoryDocument.content,
+              persisted.inventoryDocument.path,
+            ),
+            coverage: persisted.coverage,
+            coverageDocument: new Document(
+              persisted.coverageDocument.content,
+              persisted.coverageDocument.path,
+            ),
+          });
+        }
+        if (persisted !== undefined) {
+          return fail({
+            code: "architecture_charter_inventory_unavailable",
+            message:
+              "The recorded architecture inventory is unavailable, so the resumed run cannot reconstruct the coverage ledger it originally reviewed. This run must be restarted from the beginning; the persisted inventory artifact belongs to another attempt.",
+            details: {
+              projectDirectory: projectDirectory(),
+              diagnostics: [
+                "The run's persisted inventory artifact belongs to another attempt; a resumed replay never re-reads the live project.",
+                "Start a new run instead of resuming this one.",
+              ],
+            },
+          });
+        }
+        // Absent artifact means the run was parked before the durable inventory
+        // key existed. There is no recorded evidence to protect, so fall through
+        // to a live scan once to keep the pre-upgrade run resumable; a present
+        // but mismatched artifact still fails closed above.
+      }
+
       const loaded = await loadInventory(projectDirectory());
       if (!loaded.ok) {
         return fail({
@@ -79,6 +149,16 @@ export function createInventoryStep(
         renderCoverageMatrix(initialCells, { inventoryPath: inventoryJsonPath }),
       );
 
+      await state.set(ARCHITECTURE_CHARTER_STATE_KEYS.inventoryArtifact, {
+        identity: { runId: state.id, stepId: "inventory", mode: "brownfield" },
+        inventory,
+        inventoryRef: ref,
+        inventorySource: source,
+        inventoryDocument,
+        coverage: initialCells,
+        coverageDocument,
+      } satisfies PersistedInventoryArtifact);
+
       return options.nextRecon({
         mode: "brownfield",
         projectName: input.projectName,
@@ -92,4 +172,12 @@ export function createInventoryStep(
       });
     },
   );
+
+  function matchesCurrentAttempt(persisted: PersistedInventoryArtifact): boolean {
+    return (
+      persisted.identity?.runId === state.id &&
+      persisted.identity?.stepId === "inventory" &&
+      persisted.identity?.mode === "brownfield"
+    );
+  }
 }

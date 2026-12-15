@@ -51,9 +51,8 @@ export async function runStepPhases(options: {
   const { stepNode } = options;
   let phaseValue = options.resume?.phaseValue ?? stepNode.config.input;
   let nextNode: ContinuationResult | undefined;
-  const waitOutputs: Record<string, PlainObject> = options.sharedWaitOutputs ?? {
-    ...(options.resume?.waitOutputs ?? {}),
-  };
+  const waitOutputs: Record<string, PlainObject> =
+    options.sharedWaitOutputs ?? createWaitOutputMap(options.resume?.waitOutputs);
   const seenWaitIds = new Set<string>(options.resume?.seenWaitIds ?? []);
   const phases = getStepPhases(stepNode);
   assertNoDuplicateStaticWaitIds(phases, stepNode.config.id);
@@ -72,6 +71,9 @@ export async function runStepPhases(options: {
     }
 
     if (phase.kind === "wait") {
+      if (nextNode !== undefined) {
+        throw waitAfterDoError(stepNode.config.id);
+      }
       const waitResult =
         options.resume !== undefined && phaseIndex === options.resume.startPhaseIndex
           ? options.resume.wait.kind === "check"
@@ -142,6 +144,26 @@ function assertNoDuplicateStaticWaitIds(phases: readonly unknown[], stepId: stri
     }
     seenWaitIds.add(wait.id);
   }
+}
+
+function createWaitOutputMap(
+  source: Readonly<Record<string, PlainObject>> | undefined,
+): Record<string, PlainObject> {
+  const waitOutputs = Object.create(null) as Record<string, PlainObject>;
+  if (source !== undefined) {
+    for (const [waitId, output] of Object.entries(source)) {
+      waitOutputs[waitId] = output;
+    }
+  }
+  return waitOutputs;
+}
+
+function waitAfterDoError(stepId: string): Error {
+  const error = new Error(
+    `step ${stepId} cannot declare a wait phase after its do phase; waits must precede do().`,
+  );
+  error.name = "WaitAfterDoError";
+  return error;
 }
 
 function withWaitsDoContext(

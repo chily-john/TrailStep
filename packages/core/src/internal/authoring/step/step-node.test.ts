@@ -80,6 +80,18 @@ describe("Slice 1 continuation nodes", () => {
     expect(invalidContinuationArray).toEqual([done({})]);
   });
 
+  it("does not type-declare wait() on a post-do step factory (AS2-2)", () => {
+    const factory = step({ id: "typed-wait-after-do" }).do(() => done({ ok: true }));
+    type HasWait = "wait" extends keyof typeof factory ? true : false;
+    const hasWait: HasWait = false;
+
+    expect(hasWait).toBe(false);
+    expect(() =>
+      // @ts-expect-error wait() after do() is rejected by the FluentStepFactory type.
+      factory.wait({ id: "after-do", kind: "input", message: "Wait?", output: { ok: "boolean" } }),
+    ).toThrow(/cannot declare wait\(\) after do\(\)/);
+  });
+
   it("keeps normal done and fail predicates distinct from absolute terminal kinds", () => {
     expect(isDoneNode(done({}))).toBe(true);
     expect(isFailNode(fail({ code: "x", message: "failed" }))).toBe(true);

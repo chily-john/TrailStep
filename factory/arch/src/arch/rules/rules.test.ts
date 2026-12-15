@@ -575,6 +575,39 @@ describe("G1 dispatcher-mediated cycles", () => {
     expect(runRuleOnFixture("G1", { files }, undefined, dispatcherManifest([HUB]))).toEqual([]);
     expect(dispatcherMetric(files, [HUB])).toEqual([{ dispatcher: HUB, spokes: 0 }]);
   });
+
+  it("flags a group-level cycle that crosses the dispatcher group through non-dispatcher edges", () => {
+    const files = {
+      "src/runtime/hub/hub.ts": "export const hub = 1;\n",
+      "src/runtime/other/other.ts":
+        'import { contracts } from "../../contracts/contracts.js";\nexport const other = contracts;\n',
+      "src/contracts/contracts.ts":
+        'import { other } from "../runtime/other/other.js";\nexport const contracts = other;\n',
+    };
+    const policy = dispatcherManifest([HUB]);
+    const diagnostics = runRuleOnFixture("G1", { files }, undefined, policy);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({
+      file: "src/contracts",
+      target: "contracts, runtime",
+      targetKind: "group",
+    });
+    expect(dispatcherMetric(files, [HUB])).toEqual([]);
+  });
+
+  it("accepts a group-level loop whose crossing edges all touch the dispatcher folder", () => {
+    const files = {
+      "src/runtime/hub/hub.ts":
+        'import { contracts } from "../../contracts/contracts.js";\nexport const hub = contracts;\n',
+      "src/contracts/contracts.ts":
+        'import { hub } from "../runtime/hub/hub.js";\nexport const contracts = hub;\n',
+    };
+    const policy = dispatcherManifest([HUB]);
+
+    expect(runRuleOnFixture("G1", { files }, undefined, policy)).toEqual([]);
+    expect(dispatcherMetric(files, [HUB])).toEqual([{ dispatcher: HUB, spokes: 2 }]);
+  });
 });
 
 describe("diagnostic rendering", () => {

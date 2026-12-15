@@ -223,6 +223,7 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
       git: options.git,
       report: () => report,
       registry,
+      loadPolicy: () => ({ trees: registry.trees, registry }),
       validateManifest: options.validateManifest ?? (() => {}),
       // The fixture root is not a workspace; coverage is unit-tested separately
       // against purpose-built temp trees.

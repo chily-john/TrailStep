@@ -181,7 +181,7 @@ The review retry cap is 3 failed reviews. Failed reviews route back through `imp
 
 The validation retry cap is 3 failed validations. Validation failures first route back through `implement-green`; the story-doctor threshold is 2 validation failures, so repeated failures escalate to `story-doctor` before the finite cap is exhausted. Exhausted validation routes fail explicitly and preserve their router state.
 
-Blocked story phases fail explicitly without guessing a next step. Resolve the underlying blocked condition, then recover the run with `trailstep retry` or `trailstep continue`; do not manually edit `.trailstep/runs` state files.
+Blocked story phases fail explicitly without guessing a next step. Resolve the underlying blocked condition, then recover the failed run with `trailstep retry <workflow-ref> <runName> --failed`: retry re-enters the blocked phase as a fresh step instead of replaying the terminal blocked failure. `trailstep continue` resumes a waiting or cancelled run, not a failed one. Do not manually edit `.trailstep/runs` state files.
 
 Starting a new story resets per-story clean state and retry budgets, including phase attempts and latest phase summaries, while preserving completed-story progress and the remaining story queue.
 
@@ -215,7 +215,7 @@ The workflows declare role defaults so TrailStep can target different kinds of a
 
 By default, `commit-reviewed-story` creates reviewed story commits and the final `open-pull-request` step opens a PR with the GitHub CLI. Set `autoCommit` or `pullRequest.enabled` to `false` in workflow input when you want to manage those actions manually.
 
-Generated run artifacts live under `.trailstep/runs` by default. Inspect them when needed, but do not edit them to recover workflow state; use `trailstep continue` or `trailstep retry`.
+Generated run artifacts live under `.trailstep/runs` by default. Inspect them when needed, but do not edit them to recover workflow state; use `trailstep continue` for waiting or cancelled runs and `trailstep retry <workflow-ref> <runName> --failed` for failed runs.
 
 ## Direct package install
 

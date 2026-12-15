@@ -11,7 +11,7 @@ import type {
   InteractiveProcessRunner,
   ManagedSessionPromptInjectionMode,
 } from "../../../../../contracts/process/process.types.js";
-import { errorMessage, isNodeError } from "../../../../../json/json.js";
+import { errorMessage, isNodeError, isRecord } from "../../../../../json/json.js";
 import { resolveCliCommandForSpawn } from "../../../../providers/cli-runtime/process/process.js";
 import { terminateChildProcessTree, trackLiveChild } from "../child-process/child-process.js";
 import { renderCustomProviderArgs } from "../custom-provider/custom-provider.js";
@@ -39,7 +39,12 @@ export async function launchInteractiveAgentTarget(
   options: LaunchInteractiveAgentTargetOptions,
 ): Promise<LaunchInteractiveAgentTargetResult> {
   const manifestProvider = options.config.providers?.[options.target.provider];
-  if (manifestProvider !== undefined && manifestProvider.source.type !== "legacy-custom-provider") {
+  const legacyCustomProvider = options.config.customProviders?.[options.target.provider];
+  if (
+    manifestProvider !== undefined &&
+    (manifestProvider.source.type !== "legacy-custom-provider" ||
+      legacyCustomProvider === undefined)
+  ) {
     const interactive = manifestProvider.manifest.interactive;
     if (!interactive.supported || interactive.command === undefined) {
       throw new TrailStepFailureError({
@@ -51,7 +56,7 @@ export async function launchInteractiveAgentTarget(
 
     const command = interactive.command;
     const args = renderCustomProviderArgs({
-      argv: options.target.args ?? ["{{prompt}}"],
+      argv: options.target.args ?? interactive.args ?? ["{{prompt}}"],
       values: {
         prompt: options.prompt,
         promptFile: options.promptFile,
@@ -78,7 +83,10 @@ export async function launchInteractiveAgentTarget(
         cwd: options.cwd,
         shell: false,
         stdio: "inherit",
-        env: definedEnv(options.env),
+        env: {
+          ...definedEnv(options.env),
+          ...manifestEnvironmentValues(manifestProvider.manifest.env),
+        },
         signal: options.signal,
       });
     } catch (error) {
@@ -92,7 +100,7 @@ export async function launchInteractiveAgentTarget(
     return { ...result, promptInjectionMode };
   }
 
-  const customProvider = options.config.customProviders[options.target.provider];
+  const customProvider = legacyCustomProvider;
   if (!customProvider) {
     throw new TrailStepFailureError({
       code: "agent_provider_unavailable",
@@ -183,6 +191,17 @@ function definedEnv(
 ): Record<string, string> {
   return Object.fromEntries(
     Object.entries(env ?? {}).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
+}
+
+function manifestEnvironmentValues(value: unknown): Record<string, string> {
+  if (!isRecord(value)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
   );
 }
 

@@ -307,7 +307,7 @@ async function runHarness(options: {
   readonly context?: string | null;
   readonly inventory?: ArchitectureInventory;
   readonly projectFiles?: Readonly<Record<string, string>>;
-  readonly beforeAnswer?: (waiting: WaitingResult) => Promise<void>;
+  readonly beforeAnswer?: (waiting: WaitingResult, cwd: string) => Promise<void>;
   /**
    * Simulates a provider failure in one research branch (exit code + stderr),
    * leaving the other branches scripted and therefore successful.
@@ -455,7 +455,7 @@ async function runHarness(options: {
   while (result.status === "waiting") {
     waits.push({ waitId: result.wait.waitId, message: result.wait.message });
     if (options.beforeAnswer) {
-      await options.beforeAnswer(result);
+      await options.beforeAnswer(result, cwd);
     }
 
     const answer = checkpointAnswers.shift();
@@ -2111,6 +2111,132 @@ describe("architecture-charter V1.5 coverage and authority", () => {
     const unchecked = await readFile(output.limits?.uncheckedPath ?? "", "utf8");
     expect(unchecked).toContain("group/evidence");
     expect(unchecked).toContain("rule/G7");
+  });
+
+  it("replays the recorded inventory on resume instead of re-scanning a changed brownfield project", async () => {
+    const inventory = fixtureInventory();
+    const mutated: ArchitectureInventory = {
+      ...inventory,
+      packages: [
+        ...inventory.packages,
+        {
+          name: "@fx/extra",
+          path: "packages/extra",
+          private: true,
+          exports: [],
+          workspaceDependencies: [],
+        },
+      ],
+      analyzedPackages: [...inventory.analyzedPackages, "@fx/extra"],
+    };
+    let recordedInventoryContent: string | undefined;
+    let inventoryPath: string | undefined;
+
+    const { result, discoveryPrompts } = await runHarness({
+      mode: "brownfield",
+      inventory,
+      discoveryOutputs: [
+        discovery("User: Inspect the repository.\nArchitect: Done.", {
+          coverage: fixtureCoverage(),
+        }),
+      ],
+      workingOutputs: [
+        { kind: "draft", output: revision(baseProposal()) },
+        { kind: "review", output: review(true, "The proposal passes review.") },
+      ],
+      checkpointAnswers: [{ action: "accept" }],
+      beforeAnswer: async (waiting, cwd) => {
+        const inventoryDir = (await listStepDirs(waiting.runDir, "inventory"))[0];
+        if (inventoryDir === undefined) {
+          throw new Error("expected an inventory step directory before the checkpoint");
+        }
+        inventoryPath = join(waiting.runDir, "steps", inventoryDir, "inventory.json");
+        recordedInventoryContent = await readFile(inventoryPath, "utf8");
+        await writeFile(
+          join(cwd, ".trailstep", "arch", "architecture-inventory.json"),
+          `${JSON.stringify(mutated, null, 2)}\n`,
+          "utf8",
+        );
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(inventoryPath).toBeDefined();
+    const afterResume = await readFile(inventoryPath as string, "utf8");
+    expect(afterResume).toBe(recordedInventoryContent);
+    expect(JSON.parse(afterResume)).toMatchObject({
+      packages: expect.not.arrayContaining([expect.objectContaining({ name: "@fx/extra" })]),
+    });
+    expect(discoveryPrompts[0]).toContain("package/@fx/core");
+    expect(discoveryPrompts[0]).not.toContain("@fx/extra");
+
+    const mutatedCoverage = buildInitialCoverage(mutated, {
+      inventoryRef: ".trailstep/arch/architecture-inventory.json",
+    }).map((cell) =>
+      cell.source === "package" && cell.subject === "@fx/core"
+        ? { ...cell, status: "covered" as const, ref: "README.md", reason: undefined }
+        : cell.status === "covered"
+          ? cell
+          : { ...cell, status: "unchecked" as const, reason: "listed unchecked by the fixture" },
+    );
+    const { result: fresh, discoveryPrompts: freshDiscoveryPrompts } = await runHarness({
+      mode: "brownfield",
+      inventory: mutated,
+      discoveryOutputs: [
+        discovery("User: Inspect the repository.\nArchitect: Done.", {
+          coverage: mutatedCoverage,
+        }),
+      ],
+      workingOutputs: [
+        { kind: "draft", output: revision(baseProposal()) },
+        { kind: "review", output: review(true, "The proposal passes review.") },
+      ],
+      checkpointAnswers: [{ action: "accept" }],
+    });
+    expect(fresh.status).toBe("success");
+    if (fresh.status !== "success") {
+      throw new Error(fresh.failure.message);
+    }
+    const freshInventoryDir = (await listStepDirs(fresh.runDir, "inventory"))[0];
+    if (freshInventoryDir === undefined) {
+      throw new Error("expected an inventory step directory in the fresh run");
+    }
+    expect(freshDiscoveryPrompts[0]).toContain("package/@fx/extra");
+    const freshRecorded = JSON.parse(
+      await readFile(join(fresh.runDir, "steps", freshInventoryDir, "inventory.json"), "utf8"),
+    ) as { readonly packages: readonly { readonly name: string }[] };
+    expect(freshRecorded.packages.map((pkg) => pkg.name)).toContain("@fx/extra");
+  });
+
+  it("rescans once for a pre-upgrade parked run that lacks the persisted inventory artifact", async () => {
+    const { result } = await runHarness({
+      mode: "brownfield",
+      inventory: fixtureInventory(),
+      discoveryOutputs: [
+        discovery("User: Inspect the repository.\nArchitect: Done.", {
+          coverage: fixtureCoverage(),
+        }),
+      ],
+      workingOutputs: [
+        { kind: "draft", output: revision(baseProposal()) },
+        { kind: "review", output: review(true, "The proposal passes review.") },
+      ],
+      checkpointAnswers: [{ action: "accept" }],
+      beforeAnswer: async (waiting) => {
+        const statePath = join(waiting.runDir, "state.json");
+        const persisted = JSON.parse(await readFile(statePath, "utf8")) as Record<string, unknown>;
+        delete persisted["architectureCharter.inventoryArtifact"];
+        await writeFile(statePath, JSON.stringify(persisted), "utf8");
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
   });
 
   it("builds a fallback ledger when a brownfield project has no inventory artifacts", async () => {

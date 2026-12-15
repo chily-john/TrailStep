@@ -44,7 +44,8 @@ export async function runFocusedStoryValidation(input: {
   const failed = results.filter((result) => isFailedResult(result.result));
   const passed = results.filter((result) => isPassedResult(result.result));
   const vacuous = results.filter((result) => isVacuousResult(result.result));
-  const validationPassed = failed.length === 0 && passed.length > 0 && vacuous.length === 0;
+  const validationPassed =
+    failed.length === 0 && passed.length > 0 && skipped.length === 0 && vacuous.length === 0;
   const blocked =
     (passed.length === 0 && skipped.length === results.length) ||
     (vacuous.length > 0 && vacuous.length === results.length);
@@ -66,6 +67,14 @@ export async function runFocusedStoryValidation(input: {
     commands: results,
     validationPassed,
   };
+}
+
+export function isRunnableValidationCommand(command: string): boolean {
+  const parsed = parseCommand(command);
+  if (parsed.ok === false) {
+    return false;
+  }
+  return validateAllowedCommand(parsed.argv).ok;
 }
 
 export function collectValidationCommands(
@@ -236,7 +245,7 @@ function validateAllowedCommand(
     return {
       ok: false,
       reason:
-        "broad package validation belongs to final validation; add --filter, a package path, or a specific test file for story validation",
+        "broad package validation is not run per-story; add --filter, a package path, or a specific test file for story validation",
     };
   }
 
@@ -342,11 +351,15 @@ function summarizeValidationResults(input: {
 }): string {
   const executed = input.passed.length - input.vacuous.length;
   const vacuousSuffix = `, ${input.vacuous.length} ran no tests`;
-  if (input.failed.length > 0 || input.vacuous.length > 0) {
+  const skippedFailure =
+    input.failed.length > 0 ||
+    input.vacuous.length > 0 ||
+    (input.skipped.length > 0 && input.passed.length > 0);
+  if (skippedFailure) {
     return `Focused validation failed: ${input.failed.length}/${input.total} command(s) failed, ${executed} passed, ${input.skipped.length} skipped${vacuousSuffix}.`;
   }
   if (input.passed.length > 0) {
-    return `Focused validation passed: ${executed}/${input.total} command(s) passed, ${input.skipped.length} skipped${vacuousSuffix}.`;
+    return `Focused validation passed: ${executed}/${input.total} command(s) passed${vacuousSuffix}.`;
   }
   return `Focused validation skipped: ${input.skipped.length}/${input.total} command(s) were rejected or skipped${vacuousSuffix}.`;
 }

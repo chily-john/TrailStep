@@ -25,6 +25,7 @@ import {
   createSpawnFailureScope,
   dispatchProvenanceFields,
 } from "../../dispatch-provenance/dispatch-provenance.js";
+import { TRANSIENT_FAILURE_CODES } from "../../failures/failures.js";
 import {
   resolveStepAgentFiles,
   type WorkingAgentFiles,
@@ -98,11 +99,20 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
   );
 
   const failures: WorkingAgentAttemptFailure[] = [];
+  let lastAttemptTransient = false;
   const timeoutMs = options.step.timeout;
-  const spawnRetry = resolveSpawnRetryPolicy({
+  const configuredSpawnRetry = resolveSpawnRetryPolicy({
     workflow: options.config.workflows?.[options.workflowId]?.settings?.spawnRetry,
     global: options.config.settings?.spawnRetry,
   });
+  // The inner per-target spawn retry loop runs only on the step's first
+  // attempt. A step-level retry round re-runs the target chain with one
+  // dispatch per target, so the two retry layers cannot multiply: with
+  // defaults (spawnRetry.maxAttempts 4, retry.maxAttempts 2) one transient
+  // target is dispatched at most 4 + (2 - 1) = 5 times.
+  const stepAttempt = options.dispatchProvenance?.stepAttempt ?? 1;
+  const spawnRetry =
+    stepAttempt > 1 ? { ...configuredSpawnRetry, maxAttempts: 1 } : configuredSpawnRetry;
 
   for (const [targetIndex, target] of targets.entries()) {
     const targetOrdinal = targetIndex + 1;
@@ -212,6 +222,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
 
         if (!canRetry) {
           failures.push(failureSummary);
+          lastAttemptTransient = transient;
           break;
         }
         await sleep(delayMs ?? 0);
@@ -222,6 +233,13 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
   }
 
   const lastFailure = failures[failures.length - 1];
+  // Preserve the transient classification of the final provider failure so
+  // automatic step retry can see it: the aggregate exhausted code stays
+  // permanent for deterministic failures, but carries retryable: true when
+  // the last target failed transiently.
+  const retryable =
+    lastFailure !== undefined &&
+    isTransientStepProviderFailure(lastFailure.code, lastAttemptTransient);
   throw new TrailStepFailureError({
     code: "agent_target_exhausted",
     message:
@@ -229,12 +247,27 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
       (lastFailure === undefined
         ? "."
         : `; last failure: ${lastFailure.code} — ${lastFailure.message}`),
+    ...(retryable ? { retryable: true } : {}),
     details: {
       stepId: options.step.id,
       roleName: options.roleName,
       attempts: failures,
     },
   });
+}
+
+/**
+ * Whether the final provider failure is classifiable as transient for the
+ * automatic step retry loop. `agent_provider_failed` is ambiguous (an exit
+ * code 1 is deterministic while a rate limit or NTSTATUS death is transient),
+ * so it uses the per-attempt transient classification; the remaining codes
+ * use the canonical transient-code allowlist.
+ */
+function isTransientStepProviderFailure(code: string, transient: boolean): boolean {
+  if (code === "agent_provider_failed") {
+    return transient;
+  }
+  return TRANSIENT_FAILURE_CODES.includes(code);
 }
 
 /** Whether the provider answered with a temporary rate limit (HTTP 429). */

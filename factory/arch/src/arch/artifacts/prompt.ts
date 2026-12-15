@@ -56,7 +56,7 @@ export function renderPrompt(manifest: ArchManifest): string {
     "- `pnpm arch:check --check` — the full-tree gate: exits 1 on any strict violation.",
     "- `pnpm arch:explain <rule>` — one rule's severity, anchor and fix recipe.",
     "- `pnpm verify:quick` — lint plus `arch:check --changed`; not a typecheck substitute.",
-    "- `pnpm verify` — the full gate (lint, typecheck, arch report, fast tests); run it before done.",
+    "- `pnpm verify` — the full gate (lint, typecheck, `arch:check --check`, package checks, fast tests); run it before done.",
     "",
     "### Strict rules (these block)",
     "",

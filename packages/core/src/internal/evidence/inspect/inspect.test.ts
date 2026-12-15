@@ -22,7 +22,34 @@ describe("bounded evidence query", () => {
     const inspected = await inspectRunEvidence({ runsRoot, project, runId: "revision-run" });
 
     expect(inspected.status).toBe("found");
-    expect(inspected.evidence?.projectorRevision).toBe("5");
+    expect(inspected.evidence?.projectorRevision).toBe("6");
+  });
+
+  it("does not report a wait cancelled by step.cancelled as pending", async () => {
+    const runsRoot = await makeRunsRoot();
+    await writeRun(runsRoot, "cancelled-wait-run", [
+      event("workflow.started"),
+      event("step.started", { id: "cancelled-wait-step", stepId: "ask" }),
+      event("wait.started", {
+        id: "cancelled-wait-start",
+        stepId: "ask",
+        payload: { waitId: "wait-approval", branchId: "root" },
+      }),
+      event("step.cancelled", { id: "cancelled-wait-cancel", stepId: "ask" }),
+    ]);
+
+    const inspected = await inspectRunEvidence({
+      runsRoot,
+      project,
+      runId: "cancelled-wait-run",
+    });
+    expect(inspected.status).toBe("found");
+    expect(inspected.pendingWaits).toEqual([]);
+    expect(inspected.evidence?.execution.state).toBe("stale");
+    expect(
+      inspected.evidence?.execution.diagnostics.map((diagnostic) => diagnostic.code),
+    ).toContain("stale-owner");
+    expect(inspected.cycles?.[0]?.pendingWaitCount).toBe(0);
   });
 
   it("classifies a non-terminal trail with no live lock as stale with complete coverage", async () => {

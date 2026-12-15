@@ -721,6 +721,69 @@ describe("main", () => {
     expect(sessionJson.launch).toMatchObject({ promptInjectionMode: "visible-prompt-file" });
   });
 
+  it("open launches a provider migrated to providers with an interactive legacy manifest", async ({
+    task,
+  }) => {
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-open-registered-provider`);
+    await mkdir(join(cwd, ".trailstep"), { recursive: true });
+    await writeFile(
+      join(cwd, ".trailstep", "config.json"),
+      JSON.stringify({
+        version: 1,
+        customProviders: {},
+        providers: {
+          local: {
+            source: { type: "legacy-custom-provider" },
+            manifest: {
+              schemaVersion: 1,
+              id: "local",
+              displayName: "local",
+              working: {
+                supported: true,
+                command: "local-agent",
+                prompt: { kind: "prompt-file" },
+                output: { style: "provider-output-file" },
+              },
+              interactive: {
+                supported: true,
+                command: "local-agent",
+                args: ["--prompt-file", "{{promptFile}}"],
+              },
+              model: { supported: false },
+              thinking: { supported: false },
+            },
+          },
+        },
+        agents: {},
+      }),
+      "utf8",
+    );
+    const requests: unknown[] = [];
+    const errors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["open", "local"],
+        cwd,
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+        agentSessionTerminalRunner: async (request) => {
+          requests.push(request);
+          return { exitCode: 0 };
+        },
+      }),
+    ).resolves.toBe(0);
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      command: "local-agent",
+      args: ["--prompt-file", expect.stringContaining("launch-prompt.md")],
+      cwd,
+      shell: false,
+      stdio: "inherit",
+    });
+    expect(errors).toEqual([]);
+  });
+
   it("open fails clearly for a custom provider without interactive args", async ({ task }) => {
     const cwd = join(MAIN_TEST_ROOT, `${task.id}-open-custom-provider-not-interactive`);
     await writeJson(join(cwd, ".trailstep", "config.json"), {

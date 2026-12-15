@@ -3085,7 +3085,7 @@ describe("take-it-away", () => {
     });
   });
 
-  it("routes blocked validation through durable story router without retrying implementation", async () => {
+  it("re-enters the blocked validation phase on retry at a fresh step index", async () => {
     const cwd = await createTakeItAwayProject();
     initGitRepoInto(cwd);
 
@@ -3348,30 +3348,167 @@ describe("take-it-away", () => {
         event.stepId === "story-router" &&
         index > retryStartedIndex,
     );
+    const retryValidateStartedIndex = retried.events.findIndex(
+      (event, index) =>
+        event.type === "step.started" &&
+        event.stepId === "validate-story" &&
+        index > retryRouterStartedIndex,
+    );
     const retryRouterFailedIndex = retried.events.findIndex(
       (event, index) =>
         event.type === "step.failed" &&
         event.stepId === "story-router" &&
-        index > retryRouterStartedIndex,
+        index > retryValidateStartedIndex,
     );
     expect(retryStartedIndex).toBeGreaterThanOrEqual(0);
     expect(retryRouterStartedIndex).toBeGreaterThan(retryStartedIndex);
-    expect(retryRouterFailedIndex).toBeGreaterThan(retryRouterStartedIndex);
+    expect(retryValidateStartedIndex).toBeGreaterThan(retryRouterStartedIndex);
+    expect(retryRouterFailedIndex).toBeGreaterThan(retryValidateStartedIndex);
+    expect(
+      retried.events.filter(
+        (event, index) =>
+          index > retryStartedIndex &&
+          event.type === "step.started" &&
+          event.stepId === "validate-story",
+      ).length,
+    ).toBe(1);
     expect(
       retried.events.some(
         (event, index) =>
           index > retryStartedIndex &&
           event.type === "step.started" &&
           typeof event.stepId === "string" &&
-          [
-            "write-red-tests",
-            "implement-green",
-            "validate-story",
-            "review-story-implementation",
-          ].includes(event.stepId),
+          ["write-red-tests", "implement-green", "review-story-implementation"].includes(
+            event.stepId,
+          ),
       ),
     ).toBe(false);
     expect(retryAgentRequests).toEqual([]);
+  });
+
+  it("preserves failed-validation evidence when retrying a blocked implement-green route", async () => {
+    const cwd = await createTakeItAwayProject();
+    initGitRepoInto(cwd);
+    const trailstepConfig = {
+      version: 1 as const,
+      customProviders: { worker: { binary: "worker-agent" } },
+      agents: {
+        small: [{ provider: "worker" }],
+        medium: [{ provider: "worker" }],
+        large: [{ provider: "worker" }],
+      },
+    };
+    const doctorBlockedReason = "The doctor could not repair the repeated validation failure.";
+    const implementPrompts: string[] = [];
+
+    const failed = await runWorkflow({
+      workflow: takeItAway,
+      input: { conversation: "We want a widget exporter." },
+      runName: "take-it-away-blocked-implement-evidence-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        const splitPhaseResult = await handleNonGreenStoryPhase(request);
+        if (splitPhaseResult) {
+          return splitPhaseResult;
+        }
+        if (request.outputFile.includes("create-feature-doc")) {
+          await writeFile(
+            request.outputFile,
+            "# Feature Doc\n\nA widget exporter feature.",
+            "utf8",
+          );
+          return { exitCode: 0 };
+        }
+        if (request.outputFile.includes("slice-implementation-stories")) {
+          await writeFile(
+            request.outputFile,
+            [
+              "# Implementation Doc",
+              "",
+              "<!-- trailstep-story-boundary -->",
+              "",
+              "## Story 001: Build the widget exporter core",
+              "",
+              "Implement the core widget exporter behavior.",
+              "",
+              "### Validation Commands",
+              "",
+              '- `node -e "process.exit(1)"`',
+            ].join("\n"),
+            "utf8",
+          );
+          return { exitCode: 0 };
+        }
+        if (request.outputFile.includes("implement-green")) {
+          implementPrompts.push(await readFile(request.promptFile, "utf8"));
+          await writeFile(
+            request.outputFile,
+            JSON.stringify({
+              blocked: false,
+              summary: "Implemented the green story slice.",
+              changedFiles: ["widget.ts"],
+            }),
+            "utf8",
+          );
+          return { exitCode: 0 };
+        }
+        if (request.outputFile.includes("story-doctor")) {
+          await writeFile(
+            request.outputFile,
+            JSON.stringify({
+              blocked: true,
+              blockedReason: doctorBlockedReason,
+              summary: "Could not repair the validation failure.",
+              changedFiles: [],
+            }),
+            "utf8",
+          );
+          return { exitCode: 0 };
+        }
+        throw new Error(`Unexpected working-agent request: ${request.outputFile}`);
+      },
+    });
+
+    expect(failed.status).toBe("failure");
+    if (failed.status !== "failure") {
+      throw new Error("Expected the blocked doctor route to fail the run.");
+    }
+    expect(failed.failure.code).toBe("story_doctor_blocked");
+    expect(implementPrompts).toHaveLength(2);
+
+    const retryImplementPrompts: string[] = [];
+    const retried = await runWorkflow({
+      workflow: takeItAway,
+      retry: { runDir: failed.runDir, kind: "manual" },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        if (!request.outputFile.includes("implement-green")) {
+          throw new Error(`Unexpected retry working-agent request: ${request.outputFile}`);
+        }
+        retryImplementPrompts.push(await readFile(request.promptFile, "utf8"));
+        await writeFile(
+          request.outputFile,
+          JSON.stringify({
+            blocked: true,
+            blockedReason: "Stopped after capturing the resumed prompt.",
+            summary: "Captured resumed prompt.",
+            changedFiles: [],
+          }),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(retried.status).toBe("failure");
+    expect(retryImplementPrompts).toHaveLength(1);
+    const resumedPrompt = retryImplementPrompts[0] ?? "";
+    expect(resumedPrompt).toContain("Previous validation failure");
+    expect(resumedPrompt).toContain("Command evidence");
+    expect(resumedPrompt).toContain("Focused validation failed");
+    expect(resumedPrompt).toContain("1/1 command(s) failed");
   });
 
   it("routes only scoped active-story implementer context into deterministic implementation prompts", async () => {
@@ -4314,6 +4451,7 @@ describe("take-it-away", () => {
   it("completes with a PR warning and suggested commands when final reviewed changes are dirty", async () => {
     const cwd = await createTakeItAwayProject();
     initGitRepoInto(cwd);
+    await git(cwd, ["checkout", "-b", "feature"]);
 
     const passingReview = {
       score: 5,

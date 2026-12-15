@@ -10,9 +10,8 @@ import {
   requireArchitectureContext,
   STORY_STATE_KEYS,
 } from "../../../shared/story/story.js";
+import { isRunnableValidationCommand } from "../validate-story/validate-story.js";
 import { writeRedTestsStep } from "../write-red-tests/write-red-tests.js";
-
-const DEFAULT_VALIDATION_COMMANDS = ["pnpm test", "pnpm typecheck", "pnpm lint"] as const;
 
 const MAX_ITEMS = 12;
 
@@ -98,7 +97,6 @@ export async function buildDeterministicContextPreflightBrief({
       `pnpm --filter ${filter} typecheck`,
       `pnpm --filter ${filter} lint`,
     ]),
-    ...(packageHints.length === 0 ? DEFAULT_VALIDATION_COMMANDS : []),
   ]);
   const relevantFileText = relevantFiles.length > 0 ? relevantFiles.join(", ") : "none detected";
   const packageText = packageHints.length > 0 ? packageHints.join(", ") : "none detected";
@@ -192,12 +190,43 @@ function extractContextHints(text: string): readonly string[] {
 
 function extractValidationCommands(text: string): readonly string[] {
   return uniqueBounded(
-    text
-      .split(/\r?\n/u)
-      .map((line) => line.replace(/^\s*[-*]\s*/u, "").trim())
-      .filter((line) => /\b(pnpm|npm|yarn|vitest|tsc|biome|node)\b/u.test(line))
-      .map((line) => line.replace(/^`|`$/gu, "")),
+    extractExplicitCommandItems(text).filter((command) => isRunnableValidationCommand(command)),
   );
+}
+
+function extractExplicitCommandItems(text: string): readonly string[] {
+  const items: string[] = [];
+  let inFence = false;
+  for (const rawLine of text.replace(/\r\n?/gu, "\n").split("\n")) {
+    const line = rawLine.trim();
+    if (/^```/u.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) {
+      const command = normalizeCommandItem(line);
+      if (command !== undefined) {
+        items.push(command);
+      }
+      continue;
+    }
+    const bullet = /^(?:[-*+]|\d+[.)])\s+(.+)$/u.exec(line);
+    if (bullet?.[1] !== undefined) {
+      const command = normalizeCommandItem(bullet[1]);
+      if (command !== undefined) {
+        items.push(command);
+      }
+    }
+  }
+  return items;
+}
+
+function normalizeCommandItem(value: string): string | undefined {
+  const command = value
+    .trim()
+    .replace(/^`+|`+$/gu, "")
+    .trim();
+  return command.length > 0 ? command : undefined;
 }
 
 function extractSectionBullets(text: string, sectionTitles: readonly string[]): readonly string[] {

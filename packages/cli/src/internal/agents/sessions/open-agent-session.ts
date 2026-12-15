@@ -1,5 +1,9 @@
-import type { InteractiveProcessRunner, TrailStepConfig } from "@trailstep/core";
-import { launchInteractiveAgentTarget, TrailStepFailureError } from "@trailstep/core";
+import type {
+  InteractiveProcessRunner,
+  TrailStepConfig,
+  TrailStepCustomProviderConfig,
+} from "@trailstep/core";
+import { isRecord, launchInteractiveAgentTarget, TrailStepFailureError } from "@trailstep/core";
 import {
   type AgentSessionRecord,
   createAgentSessionArtifacts,
@@ -88,7 +92,7 @@ export async function openAgentSession(
   let promptInjectionMode: AgentSessionRecord["launch"]["promptInjectionMode"];
   try {
     const result = await launchInteractiveAgentTarget({
-      config: options.config ?? { version: 1, customProviders: {}, agents: {} },
+      config: withLegacyCustomProviderLaunchConfig(options.config),
       target: resolved.target,
       prompt,
       promptFile: artifacts.launchPromptPath,
@@ -156,6 +160,57 @@ export async function openAgentSession(
     sessionId: artifacts.id,
     sessionDir: artifacts.dir,
   };
+}
+
+/**
+ * Core's interactive launcher dispatches `source.type === "legacy-custom-provider"`
+ * registrations through `customProviders` (the shape `providers migrate` moves
+ * away from), so a migrated legacy provider has no `customProviders` entry left
+ * to launch. Re-derive the minimal legacy launch entry from the parsed unified
+ * registration so `open <provider>` keeps working after migration.
+ */
+function withLegacyCustomProviderLaunchConfig(
+  config: TrailStepConfig | undefined,
+): TrailStepConfig {
+  if (config === undefined || config.providers === undefined) {
+    return config ?? { version: 1, customProviders: {}, agents: {} };
+  }
+
+  const customProviders: Record<string, TrailStepCustomProviderConfig> = {
+    ...config.customProviders,
+  };
+  let added = false;
+  for (const [providerId, registration] of Object.entries(config.providers)) {
+    if (
+      registration.source.type !== "legacy-custom-provider" ||
+      customProviders[providerId] !== undefined
+    ) {
+      continue;
+    }
+    const interactive = registration.manifest.interactive;
+    if (!interactive.supported || interactive.command === undefined) {
+      continue;
+    }
+    const env = legacyEnvironmentRecord(registration.manifest.env);
+    customProviders[providerId] = {
+      binary: interactive.command,
+      interactiveArgs: interactive.args ?? ["{{prompt}}"],
+      ...(env === undefined ? {} : { env }),
+    };
+    added = true;
+  }
+
+  return added ? { ...config, customProviders } : config;
+}
+
+function legacyEnvironmentRecord(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const entries = Object.entries(value).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string",
+  );
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
 
 function buildRecord(options: {

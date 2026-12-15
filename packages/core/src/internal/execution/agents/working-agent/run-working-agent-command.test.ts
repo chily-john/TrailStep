@@ -1672,6 +1672,156 @@ describe("runWorkingAgentCommand transient spawn retry", () => {
     expect(String(failed?.payload.message)).not.toContain("output validation");
   });
 
+  it("step retries a transient provider failure after target exhaustion and completes (AS10-1)", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-step-retry-transient-"));
+    const requests: WorkingAgentProcessRequest[] = [];
+    const rateLimitedEnvelope = JSON.stringify({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [],
+        stopReason: "error",
+        errorMessage: '429: {"type":"rate_limit_error","message":"Rate limit exceeded."}',
+      },
+    });
+
+    const result = await runWorkflow({
+      workflow: retryWorkflow(),
+      input: { task: "step retry transient" },
+      runName: "working-agent-step-retry-transient-run",
+      cwd,
+      trailstepConfig: parseTrailStepConfig({
+        version: 1,
+        providers: {
+          worker: {
+            source: { type: "local-manifest", path: "./worker.trailstep-provider.json" },
+            manifest: {
+              schemaVersion: 1,
+              id: "worker",
+              displayName: "Worker",
+              working: {
+                supported: true,
+                command: "worker-agent",
+                prompt: { kind: "prompt-file" },
+                output: { style: "stdout-json-envelope" },
+              },
+              interactive: { supported: false },
+              model: { supported: false },
+              thinking: { supported: false },
+            },
+          },
+        },
+        agents: { medium: [{ provider: "worker" }] },
+        // Isolate the step retry layer: spawnRetry maxAttempts 1 disables the
+        // per-target retry loop so the first attempt exhausts the target.
+        settings: { spawnRetry: { maxAttempts: 1, baseDelayMs: 0, factor: 1, maxDelayMs: 0 } },
+      }),
+      workingAgentProcessRunner: async (request) => {
+        requests.push(request);
+        if (requests.length === 1) {
+          return { exitCode: 0, stdout: rateLimitedEnvelope };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ result: JSON.stringify({ answer: "recovered" }) }),
+        };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(requests).toHaveLength(2);
+    const stepAttemptFailed = result.events.filter((event) => event.type === "step.attemptFailed");
+    expect(stepAttemptFailed).toHaveLength(1);
+    expect(stepAttemptFailed[0]?.payload).toMatchObject({
+      attempt: 1,
+      maxAttempts: 2,
+      failure: { code: "agent_target_exhausted", retryable: true },
+    });
+  });
+
+  it("does not retry a deterministic provider failure at the step layer (AS10-1)", async () => {
+    const cwd = await mkdtemp(
+      join(tmpdir(), "trailstep-core-working-agent-step-retry-deterministic-"),
+    );
+    const requests: WorkingAgentProcessRequest[] = [];
+
+    const result = await runWorkflow({
+      workflow: retryWorkflow(),
+      input: { task: "step retry deterministic" },
+      runName: "working-agent-step-retry-deterministic-run",
+      cwd,
+      trailstepConfig: parseTrailStepConfig({
+        version: 1,
+        customProviders: { worker: { binary: "worker-agent" } },
+        agents: { medium: [{ provider: "worker" }] },
+      }),
+      workingAgentProcessRunner: async (request) => {
+        requests.push(request);
+        return { exitCode: 7 };
+      },
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("Expected deterministic provider failure");
+    }
+    expect(result.failure.code).toBe("agent_target_exhausted");
+    expect(result.failure.retryable).toBeUndefined();
+    expect(requests).toHaveLength(1);
+    expect(result.events.filter((event) => event.type === "step.attemptFailed")).toHaveLength(0);
+  });
+
+  it("dispatches a migrated legacy provider registered under providers without a customProviders entry", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-migrated-provider-"));
+    const requests: WorkingAgentProcessRequest[] = [];
+
+    const result = await runWorkflow({
+      workflow: retryWorkflow(),
+      input: { task: "migrated legacy provider" },
+      runName: "working-agent-migrated-provider-run",
+      cwd,
+      trailstepConfig: parseTrailStepConfig({
+        version: 1,
+        providers: {
+          local: {
+            source: { type: "legacy-custom-provider" },
+            manifest: {
+              schemaVersion: 1,
+              id: "local",
+              displayName: "local",
+              working: {
+                supported: true,
+                command: "local-agent",
+                prompt: { kind: "prompt-file" },
+                output: { style: "provider-output-file" },
+              },
+              interactive: { supported: false, reason: "interactiveArgs is not declared" },
+              model: { supported: false },
+              thinking: { supported: false },
+            },
+          },
+        },
+        agents: { medium: [{ provider: "local" }] },
+      }),
+      workingAgentProcessRunner: async (request) => {
+        requests.push(request);
+        await writeFile(request.outputFile, JSON.stringify({ answer: "migrated-ok" }), "utf8");
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({ answer: "migrated-ok" });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ command: "local-agent", cwd });
+  });
+
   it("records failed spawn attempts incrementally in attempts.json", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-attempts-"));
 
@@ -1698,10 +1848,46 @@ describe("runWorkingAgentCommand transient spawn retry", () => {
       transient: boolean;
       exitCode: number;
     }>;
-    expect(attempts.map((attempt) => attempt.decision)).toEqual(["retry", "nextTarget"]);
+    // Two layers compose without multiplying: spawnRetry maxAttempts 2 runs
+    // retry then nextTarget in the first step attempt; the transient aggregate
+    // then triggers the default step retry (maxAttempts 2), which dispatches
+    // the target once more with no inner spawn retry budget.
+    expect(attempts.map((attempt) => attempt.decision)).toEqual([
+      "retry",
+      "nextTarget",
+      "nextTarget",
+    ]);
     for (const attempt of attempts) {
       expect(attempt.transient).toBe(true);
       expect(attempt.exitCode).toBe(3221225794);
     }
+  });
+
+  it("pins the combined dispatch count for one transient target at the documented bound", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-retry-bound-"));
+    const requests: WorkingAgentProcessRequest[] = [];
+
+    const result = await runWorkflow({
+      workflow: retryWorkflow(),
+      input: { task: "retry bound" },
+      runName: "working-agent-retry-bound-run",
+      cwd,
+      trailstepConfig: parseTrailStepConfig({
+        version: 1,
+        customProviders: { worker: { binary: "worker-agent" } },
+        agents: { medium: [{ provider: "worker" }] },
+        // Production defaults: spawnRetry.maxAttempts 4 and step retry
+        // maxAttempts 2. Zero backoff keeps the test fast; the documented
+        // per-target bound is 4 + (2 - 1) = 5 dispatches.
+        settings: { spawnRetry: { baseDelayMs: 0, factor: 1, maxDelayMs: 0 } },
+      }),
+      workingAgentProcessRunner: async (request) => {
+        requests.push(request);
+        return { exitCode: 3221225794, stderr: "STATUS_DLL_INIT_FAILED" };
+      },
+    });
+
+    expect(result.status).toBe("failure");
+    expect(requests).toHaveLength(5);
   });
 });

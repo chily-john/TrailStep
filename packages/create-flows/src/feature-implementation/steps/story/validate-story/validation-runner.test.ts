@@ -72,13 +72,41 @@ describe("validate-story deterministic runner", () => {
       {
         command: "pnpm test",
         result:
-          "skipped: broad package validation belongs to final validation; add --filter, a package path, or a specific test file for story validation",
+          "skipped: broad package validation is not run per-story; add --filter, a package path, or a specific test file for story validation",
       },
       { command: "rm -rf dist", result: "skipped: command 'rm' is not allowlisted" },
       {
         command: "pnpm --filter @trailstep/create-flows test | tee log.txt",
         result: "skipped: shell metacharacter '|' is not allowlisted",
       },
+    ]);
+  });
+
+  it("does not count a skipped required command as passing when another command passes", async () => {
+    const output = await runFocusedStoryValidation({
+      validationInput: {
+        currentStory: {
+          path: "story-008.md",
+          content: [
+            "### Story 008",
+            "",
+            "#### Validation Commands",
+            "- rm -rf dist",
+            "- node -e \"console.log('focused ok')\"",
+          ].join("\n"),
+        },
+        attempt: 1,
+      },
+      cwd: process.cwd(),
+    });
+
+    expect(output.validationPassed).toBe(false);
+    expect(output.blocked).toBe(false);
+    expect(output.summary).toContain("Focused validation failed");
+    expect(output.summary).toContain("1 skipped");
+    expect(output.commands.map((item) => item.result)).toEqual([
+      "skipped: command 'rm' is not allowlisted",
+      "passed: focused ok",
     ]);
   });
 

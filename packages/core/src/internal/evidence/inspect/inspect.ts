@@ -46,6 +46,9 @@ const retainedEventTypes: ReadonlySet<Event["type"]> = new Set([
   // as current, disagreeing with the canonical classifier and run summaries.
   "workflow.resumed",
   "workflow.retryStarted",
+  // Wait scanning resolves a wait by a later same-step/same-branch
+  // `step.cancelled`; omitting it would report cancelled waits as pending.
+  "step.cancelled",
   "wait.started",
   "wait.satisfied",
   "wait.failed",

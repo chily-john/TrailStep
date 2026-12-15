@@ -3,7 +3,7 @@ import { fail, state, step } from "@trailstep/authoring";
 
 import { incrementStoryPhaseAttempt, STORY_STATE_KEYS } from "../../../shared/story/story.js";
 import { storyIsolationPreflightStep } from "../story-isolation-preflight/story-isolation-preflight.js";
-import { replayBlockedStoryRoute, replayPersistedRetryRoute } from "./replay.js";
+import { replayPersistedRetryRoute, resumeBlockedStoryRoute } from "./replay.js";
 import type { StoryRouterInput } from "./router.types.js";
 import { routeBlockedStory, routeFailedReview, routeFailedValidation } from "./routing.js";
 import { repairStaleStoryCompletion, takeNextQueuedStory } from "./story-state.js";
@@ -39,9 +39,9 @@ export const storyRouterStep = step({ id: "story-router" }).do(
       return routeFailedValidation(currentStory);
     }
     if (typeof reason === "object" && reason.type === "blocked") {
-      const blockedReplay = await replayBlockedStoryRoute();
-      if (blockedReplay) {
-        return blockedReplay;
+      const resumedBlockedRoute = await resumeBlockedStoryRoute(currentStory);
+      if (resumedBlockedRoute) {
+        return resumedBlockedRoute;
       }
       return routeBlockedStory(currentStory, reason);
     }

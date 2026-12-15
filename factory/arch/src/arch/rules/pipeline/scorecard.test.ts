@@ -176,7 +176,10 @@ describe("golden scorecard over packages/core/src", () => {
     // FX1 (R1 run-state review fixes) re-anchors 1175/670/505 ->
     // 1172/668/504 production edges (two value, one type removed when the
     // dead commitBranch/readRunStateEventTail imports went away).
-    expect(first.edges.production).toEqual({ total: 1172, value: 668, type: 504 });
+    // Drain waves D1..D6 re-anchor 1172/668/504 -> 1173/669/504 production
+    // edges: D4 core waits/agent retry/provider lookup adds one value import
+    // (TRANSIENT_FAILURE_CODES) for transient failure classification.
+    expect(first.edges.production).toEqual({ total: 1173, value: 669, type: 504 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

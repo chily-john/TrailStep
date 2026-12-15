@@ -176,10 +176,13 @@ const GOLDEN = {
 // FX1 (R1 run-state review fixes) re-anchors 277/1175/670/505 ->
 // 277/1172/668/504: run-state writer/test-support imports removed and the
 // continue-retry recovery helper adds no new module edges; no file move.
+// Drain waves D1..D6 re-anchor 277/1172/668/504 -> 277/1173/669/504: D4 core
+// waits/agent retry/provider lookup adds one production value import
+// (TRANSIENT_FAILURE_CODES) for transient failure classification.
 const MEASURED = {
   files: 277,
-  edges: 1172,
-  valueEdges: 668,
+  edges: 1173,
+  valueEdges: 669,
   typeEdges: 504,
 } as const;
 

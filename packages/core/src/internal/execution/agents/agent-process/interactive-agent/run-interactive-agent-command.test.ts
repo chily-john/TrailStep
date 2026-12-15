@@ -1472,6 +1472,63 @@ describe("continuation interactive agent roles", () => {
     expect(runnerCalls).toHaveLength(1);
     expect(runnerCalls[0]?.args).not.toContain("--dangerously-skip-permissions");
   });
+  it("runs a migrated legacy provider registered under providers without a customProviders entry", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-interactive-migrated-legacy-"));
+    const runnerCalls: Parameters<InteractiveProcessRunner>[0][] = [];
+    const workflow: Workflow<{ task: string }, { exitCode: number }> = {
+      id: "interactive-migrated-legacy-workflow",
+      inputShape: { task: "string" },
+      outputShape: { exitCode: "number" },
+      agents: { implementor: { size: "small" } },
+      start(input) {
+        return step({ id: "discuss" })
+          .prompt(({ input }) => `Discuss ${input.task}.`, {
+            output: { exitCode: "number" },
+            agent: "implementor",
+            mode: "interactive",
+          })
+          .do(done)(input);
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: { task: "migrated legacy interactive" },
+      runName: "interactive-migrated-legacy-run",
+      cwd,
+      trailstepConfig: {
+        version: 1,
+        customProviders: {},
+        providers: {
+          local: {
+            source: { type: "legacy-custom-provider" },
+            manifest: {
+              schemaVersion: 1,
+              id: "local",
+              displayName: "local",
+              working: { supported: false },
+              interactive: { supported: true, command: "local-agent", args: ["{{prompt}}"] },
+              model: { supported: false },
+              thinking: { supported: false },
+            },
+          },
+        },
+        agents: { small: [{ provider: "local" }] },
+      },
+      processRunner: async (call) => {
+        runnerCalls.push(call);
+        await completeInteractive(call, { exitCode: 0 });
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(runnerCalls).toHaveLength(1);
+    expect(runnerCalls[0]).toMatchObject({ command: "local-agent", cwd });
+  });
 });
 
 async function completeInteractiveWithSessionFile(

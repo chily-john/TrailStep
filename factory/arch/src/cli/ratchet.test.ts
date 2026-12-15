@@ -1,11 +1,13 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { manifest } from "../arch/arch.js";
 import type { GitResult, GitRunner } from "./changed.js";
 import {
   compareRatchet,
   formatRatchetChange,
   type RatchetEntry,
+  type RatchetPolicy,
   ratchetJson,
   ratchetScorecardProblems,
   renderRatchet,
@@ -21,6 +23,26 @@ const CLEAN_BLOCK: readonly RatchetEntry[] = [
   entry("core", 0, "block"),
   entry("dashboard", 0, "report"),
 ];
+
+/** A fixture policy: the committed manifest with one owner-width gate override. */
+function policyWithOwnerGate(gate: number): RatchetPolicy {
+  return {
+    trees: [],
+    registry: {
+      ...manifest,
+      budgets: {
+        ...manifest.budgets,
+        folderWidth: {
+          ...manifest.budgets.folderWidth,
+          owner: { gate },
+        },
+      },
+    },
+  };
+}
+
+/** The test policy used by the orchestration stubs (no base module import). */
+const SAME_POLICY: RatchetPolicy = { trees: [], registry: manifest };
 
 /**
  * The ratchet reads only `trees[].id` and `scorecard.trees[]`; the rest of a
@@ -71,6 +93,7 @@ function ratchetGit(
     readonly mergeBaseArgs?: readonly string[];
     readonly addFails?: boolean;
     readonly removeFails?: boolean;
+    readonly manifestSource?: string;
   } = {},
 ): FakeGit {
   return fakeGit((args) => {
@@ -93,6 +116,11 @@ function ratchetGit(
       const target = args[4] ?? "";
       mkdirSync(target, { recursive: true });
       writeFileSync(path.join(target, "marker.txt"), "base\n");
+      if (options.manifestSource !== undefined) {
+        const manifestPath = path.join(target, "factory", "arch", "src", "arch", "manifest.ts");
+        mkdirSync(path.dirname(manifestPath), { recursive: true });
+        writeFileSync(manifestPath, options.manifestSource, "utf8");
+      }
       return gitResult("");
     }
     if (args[0] === "worktree" && args[1] === "remove") {
@@ -278,6 +306,7 @@ describe("architecture ratchet orchestration", () => {
       repoRoot: "/repo",
       git: fake.git,
       trees: [],
+      loadPolicy: () => SAME_POLICY,
       measure: (paths) =>
         paths.repoRoot === "/repo"
           ? measurement([entry("core", 1, "block")])
@@ -314,6 +343,7 @@ describe("architecture ratchet orchestration", () => {
       repoRoot: "/repo",
       git: fake.git,
       trees: [],
+      loadPolicy: () => SAME_POLICY,
       measure: () => measurement([]),
     });
 
@@ -331,6 +361,7 @@ describe("architecture ratchet orchestration", () => {
         repoRoot: "/repo",
         git: fake.git,
         trees: [],
+        loadPolicy: () => SAME_POLICY,
         measure: () => measurement([]),
       }),
     ).toThrow(/does not resolve to a commit.*refusing a HEAD-only ratchet/s);
@@ -345,6 +376,7 @@ describe("architecture ratchet orchestration", () => {
         repoRoot: "/repo",
         git: fake.git,
         trees: [],
+        loadPolicy: () => SAME_POLICY,
         measure: () => measurement([]),
       }),
     ).toThrow(/has no merge base with HEAD.*refusing a HEAD-only ratchet/s);
@@ -358,6 +390,7 @@ describe("architecture ratchet orchestration", () => {
         repoRoot: "/repo",
         git: fake.git,
         trees: [],
+        loadPolicy: () => SAME_POLICY,
         measure: () => measurement([]),
       }),
     ).toThrow(/git worktree add failed/);
@@ -371,6 +404,7 @@ describe("architecture ratchet orchestration", () => {
       repoRoot: "/repo",
       git: fake.git,
       trees: [],
+      loadPolicy: () => SAME_POLICY,
       measure: (paths) => measurement([entry("core", paths.repoRoot === "/repo" ? 0 : 0, "block")]),
     });
     const worktree = worktreeAddPath(fake.calls);
@@ -385,6 +419,7 @@ describe("architecture ratchet orchestration", () => {
         repoRoot: "/repo",
         git: fake.git,
         trees: [],
+        loadPolicy: () => SAME_POLICY,
         measure: () => {
           throw new Error("graph build failed");
         },
@@ -405,6 +440,7 @@ describe("architecture ratchet orchestration", () => {
         repoRoot: "/repo",
         git: fake.git,
         trees: [],
+        loadPolicy: () => SAME_POLICY,
         measure: (paths) =>
           measurement(
             paths.repoRoot === "/repo"
@@ -413,6 +449,139 @@ describe("architecture ratchet orchestration", () => {
           ),
       }),
     ).toThrow(/architecture ratchet cannot compare.*repeats tree "core"/s);
+    expect(fake.calls).toContainEqual([
+      "worktree",
+      "remove",
+      "--force",
+      worktreeAddPath(fake.calls),
+    ]);
+  });
+
+  it("measures each side under its own policy so a policy-only edit is not mistaken for new code debt", () => {
+    const fake = ratchetGit();
+    const basePolicy = policyWithOwnerGate(8);
+    const headPolicy = policyWithOwnerGate(7);
+    const seen: { repoRoot: string; policy: RatchetPolicy }[] = [];
+    const outcome = runRatchet("origin/main", {
+      repoRoot: "/repo",
+      git: fake.git,
+      trees: headPolicy.trees,
+      registry: headPolicy.registry,
+      loadPolicy: () => basePolicy,
+      measure: (paths) => {
+        const policy = paths.repoRoot === "/repo" ? headPolicy : basePolicy;
+        seen.push({ repoRoot: paths.repoRoot, policy });
+        // Five children sit below both gates, so tightening 8 -> 7 adds no debt.
+        const violations = 5 > policy.registry.budgets.folderWidth.owner.gate ? 1 : 0;
+        return measurement([entry("fixture", violations, "block")]);
+      },
+    });
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0]?.repoRoot).not.toBe("/repo");
+    expect(seen[0]?.policy).toBe(basePolicy);
+    expect(seen[1]?.repoRoot).toBe("/repo");
+    expect(seen[1]?.policy).toBe(headPolicy);
+    expect(outcome.kind).toBe("compared");
+    if (outcome.kind !== "compared") {
+      throw new Error("expected a comparison");
+    }
+    expect(outcome.comparison.failures).toEqual([]);
+    expect(outcome.comparison.changes).toEqual([]);
+  });
+
+  it("catches a budget tightening that raises HEAD's strict count instead of hiding it under HEAD's policy", () => {
+    const fake = ratchetGit();
+    const basePolicy = policyWithOwnerGate(8);
+    const headPolicy = policyWithOwnerGate(4);
+    const outcome = runRatchet("origin/main", {
+      repoRoot: "/repo",
+      git: fake.git,
+      trees: headPolicy.trees,
+      registry: headPolicy.registry,
+      loadPolicy: () => basePolicy,
+      measure: (paths) => {
+        const policy = paths.repoRoot === "/repo" ? headPolicy : basePolicy;
+        // Five children pass the base gate (8) but violate the tightened gate (4).
+        const violations = 5 > policy.registry.budgets.folderWidth.owner.gate ? 1 : 0;
+        return measurement([entry("fixture", violations, "block")]);
+      },
+    });
+
+    expect(outcome.kind).toBe("compared");
+    if (outcome.kind !== "compared") {
+      throw new Error("expected a comparison");
+    }
+    expect(outcome.comparison.failures).toEqual([
+      expect.objectContaining({ code: "strict-rise", treeId: "fixture" }),
+    ]);
+    expect(outcome.comparison.changes).toEqual([
+      { id: "fixture", strictBase: 0, strictHead: 1, gateBase: "block", gateHead: "block" },
+    ]);
+  });
+
+  it("still catches a real violation added under an unchanged policy", () => {
+    const fake = ratchetGit();
+    const policy = policyWithOwnerGate(8);
+    const outcome = runRatchet("origin/main", {
+      repoRoot: "/repo",
+      git: fake.git,
+      trees: policy.trees,
+      registry: policy.registry,
+      loadPolicy: () => policy,
+      measure: (paths) => {
+        const children = paths.repoRoot === "/repo" ? 9 : 5;
+        return measurement([entry("fixture", children > 8 ? 1 : 0, "block")]);
+      },
+    });
+
+    expect(outcome.kind).toBe("compared");
+    if (outcome.kind !== "compared") {
+      throw new Error("expected a comparison");
+    }
+    expect(outcome.comparison.failures).toEqual([
+      expect.objectContaining({ code: "strict-rise", treeId: "fixture" }),
+    ]);
+    expect(outcome.comparison.failures[0]?.message).toContain("strict violations rose 0 -> 1");
+  });
+
+  it("loads the base policy from the base worktree's manifest module by default", () => {
+    const fake = ratchetGit({
+      manifestSource:
+        'export const manifest = { trees: [{ id: "fixture", root: "src" }], marker: "base-checkout" };\n',
+    });
+    const outcome = runRatchet("origin/main", {
+      repoRoot: "/repo",
+      git: fake.git,
+      trees: [],
+      measure: (paths) => {
+        const marker = (paths.registry as { marker?: string } | undefined)?.marker;
+        return measurement([entry("fixture", marker === "base-checkout" ? 0 : 1, "block")]);
+      },
+    });
+
+    expect(outcome.kind).toBe("compared");
+    if (outcome.kind !== "compared") {
+      throw new Error("expected a comparison");
+    }
+    expect(outcome.comparison.failures).toEqual([
+      expect.objectContaining({ code: "strict-rise", treeId: "fixture" }),
+    ]);
+    expect(outcome.comparison.changes).toEqual([
+      { id: "fixture", strictBase: 0, strictHead: 1, gateBase: "block", gateHead: "block" },
+    ]);
+  });
+
+  it("fails closed and cleans up when the base checkout has no manifest module", () => {
+    const fake = ratchetGit();
+    expect(() =>
+      runRatchet("origin/main", {
+        repoRoot: "/repo",
+        git: fake.git,
+        trees: [],
+        measure: () => measurement([]),
+      }),
+    ).toThrow(/has no committed manifest module/);
     expect(fake.calls).toContainEqual([
       "worktree",
       "remove",

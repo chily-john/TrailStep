@@ -85,7 +85,7 @@ export function runArchReport(paths: ArchReportPaths): ArchReport {
     diagnostics: runPackageRule(registry, paths.repoRoot, registry),
   };
   const trees = paths.trees.map((tree): TreeReport => {
-    const treePolicy = treeManifest(manifest, tree);
+    const treePolicy = treeManifest(registry, tree);
     const graph = buildRuleGraph({
       projectRoot: paths.repoRoot,
       tsconfig: treeTsconfigPath(paths.repoRoot, tree),
@@ -110,7 +110,7 @@ export function runArchReport(paths: ArchReportPaths): ArchReport {
     trees,
     packages,
     scorecard: buildScorecard(
-      manifest,
+      registry,
       trees.map((tree) => tree.scorecard),
       packages.diagnostics,
     ),

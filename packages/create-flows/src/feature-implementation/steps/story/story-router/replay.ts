@@ -1,18 +1,28 @@
 import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { fail, state } from "@trailstep/authoring";
 
+import { architectureRefsForStep } from "../../../../shared/architecture-context/architecture-context.js";
 import { MAX_STORY_VALIDATION_ATTEMPTS } from "../../../../shared/shared.js";
+import type {
+  ExploreStoryOutput,
+  ImplementGreenOutput,
+  ValidateStoryOutput,
+  WriteRedTestsOutput,
+} from "../../../shared/shared.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
+  type ReviewResult,
+  requireArchitectureContext,
   STORY_STATE_KEYS,
   type StoryRouterState,
 } from "../../../shared/story/story.js";
 import { implementGreenStep } from "../implement-green/implement-green.js";
 import { storyDoctorStep } from "../story-doctor/story-doctor.js";
+import { validateStoryStep } from "../validate-story/validate-story.js";
+import { writeRedTestsStep } from "../write-red-tests/write-red-tests.js";
 import type { RetryRouteSourceReason } from "./router.types.js";
 import {
-  formatBlockedRouteFailure,
   formatExhaustedRetryRouteFailure,
   hasReviewMetadata,
   hasValidationMetadata,
@@ -24,7 +34,16 @@ import {
   storiesMatch,
 } from "./state.js";
 
-export async function replayBlockedStoryRoute(): Promise<ContinuationResult | null> {
+/**
+ * A blocked story route is recoverable: a retry that re-executes the failed
+ * router resumes at the blocked phase as a fresh step occurrence
+ * instead of replaying the terminal blocked failure. Clearing the blocked
+ * route before dispatching the phase means the re-entered phase is not mistaken
+ * for a completed-step replay and its agent (or deterministic check) runs again.
+ */
+export async function resumeBlockedStoryRoute(
+  currentStory?: Document,
+): Promise<ContinuationResult | null> {
   const routerState = await state.get<StoryRouterState | null>(
     STORY_STATE_KEYS.latestStoryRouterState,
   );
@@ -32,12 +51,13 @@ export async function replayBlockedStoryRoute(): Promise<ContinuationResult | nu
     return null;
   }
 
-  const activeStory = await state.get<Document | null>(STORY_STATE_KEYS.activeStory);
+  const activeStory =
+    (await state.get<Document | null>(STORY_STATE_KEYS.activeStory)) ?? currentStory;
   if (!activeStory) {
     return fail({
       code: "story_router_no_active_story",
       message:
-        "Cannot replay blocked story routing because durable router state exists but no active story is available.",
+        "Cannot resume blocked story routing because durable router state exists but no active story is available.",
       details: { routerState },
     });
   }
@@ -46,14 +66,77 @@ export async function replayBlockedStoryRoute(): Promise<ContinuationResult | nu
     return fail({
       code: "story_router_blocked_state_mismatch",
       message:
-        "Cannot replay blocked story routing because durable router state does not match the active story.",
+        "Cannot resume blocked story routing because durable router state does not match the active story.",
       details: { storyPath: activeStory.path, routerState },
     });
   }
 
+  const blockedPhase = routerState.blockedPhase ?? "validate-story";
   await state.set(STORY_STATE_KEYS.activeStory, activeStory);
-  await state.set(STORY_STATE_KEYS.blockedReason, routerState.blockedReason ?? null);
-  return fail(formatBlockedRouteFailure(routerState));
+  await state.set(STORY_STATE_KEYS.latestStoryRouterState, null);
+  await state.set(STORY_STATE_KEYS.blockedReason, null);
+
+  const explorationBrief =
+    (await state.get<ExploreStoryOutput | null>(STORY_STATE_KEYS.latestExplorationBrief)) ??
+    undefined;
+  const redTestSummary =
+    (await state.get<WriteRedTestsOutput | null>(STORY_STATE_KEYS.latestRedTestSummary)) ??
+    undefined;
+  const implementationSummary =
+    (await state.get<ImplementGreenOutput | null>(STORY_STATE_KEYS.latestImplementationSummary)) ??
+    undefined;
+  const persistedReview =
+    (await state.get<ReviewResult | null>(STORY_STATE_KEYS.latestReviewResult)) ?? undefined;
+  const persistedValidation =
+    (await state.get<ValidateStoryOutput | null>(STORY_STATE_KEYS.latestValidationSummary)) ??
+    undefined;
+  const latestReview = routerState.latestReview ?? persistedReview;
+  const latestValidation = routerState.latestValidation ?? persistedValidation;
+
+  if (blockedPhase === "write-red-tests") {
+    const architecture = await requireArchitectureContext(
+      "story-router",
+      architectureRefsForStep("write-red-tests"),
+    );
+    if (!architecture.ok) {
+      return fail(architecture.failure);
+    }
+    await state.set(STORY_STATE_KEYS.activePhase, "write-red-tests");
+    const attempt = await incrementStoryPhaseAttempt("write-red-tests");
+    return writeRedTestsStep({
+      currentStory: activeStory,
+      explorationBrief,
+      attempt,
+      implementationContext: await loadStoryPhaseContext("write-red-tests"),
+      architectureContext: architecture.context,
+    });
+  }
+
+  if (blockedPhase === "implement-green") {
+    await state.set(STORY_STATE_KEYS.activePhase, "implement-green");
+    const attempt = await incrementStoryPhaseAttempt("implement-green");
+    return implementGreenStep({
+      currentStory: activeStory,
+      explorationBrief,
+      redTestSummary,
+      attempt,
+      previousReviewSummary: latestReview?.summary,
+      requiredImprovements: latestReview?.requiredImprovements,
+      failedValidationSummary: latestValidation?.summary,
+      failedValidationCommands: latestValidation?.commands,
+      implementationContext: await loadStoryPhaseContext("implement-green"),
+    });
+  }
+
+  await state.set(STORY_STATE_KEYS.activePhase, "validate-story");
+  const attempt = await incrementStoryPhaseAttempt("validate-story");
+  return validateStoryStep({
+    currentStory: activeStory,
+    explorationBrief,
+    redTestSummary,
+    implementationSummary,
+    attempt,
+  });
 }
 
 export async function replayPersistedRetryRoute(

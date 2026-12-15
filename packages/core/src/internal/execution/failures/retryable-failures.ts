@@ -48,7 +48,11 @@ export type { RetryOnMode };
  *
  * `validation_failed` and `agent_target_exhausted` are deliberately permanent:
  * the first is a deterministic contract violation that retrying cannot fix, and
- * the second means every configured target was already tried.
+ * the second means every configured target was already tried. The working
+ * agent target layer marks an exhausted failure `retryable: true` when the
+ * final target failure was transient (for example a provider rate limit,
+ * timeout, unavailable provider, or spawn error); deterministic exhaustion
+ * stays permanent.
  *
  * A failure may also opt in explicitly by setting `retryable: true` (or
  * `details.retryable === true`), regardless of its code.

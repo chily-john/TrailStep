@@ -58,7 +58,7 @@ import {
   sourceOutOfScopeGlobs,
 } from "./changed.js";
 import { type ExplainExample, isKnownRule, knownRuleIds, renderExplain } from "./explain.js";
-import { executeRatchet } from "./ratchet.js";
+import { executeRatchet, type RatchetPolicy } from "./ratchet.js";
 import {
   type ArchReport,
   type ArchReportPaths,
@@ -92,6 +92,8 @@ export interface CliDeps {
   readonly coverage?: (registry: ArchRegistry, root: string) => readonly CoverageProblem[];
   /** Injectable only for tests; production uses the committed registry. */
   readonly registry?: ArchRegistry;
+  /** Injectable only for tests; production loads the base checkout's manifest. */
+  readonly loadPolicy?: (repoRoot: string) => RatchetPolicy;
 }
 
 function explainExample(rule: RuleId): ExplainExample | null {
@@ -436,6 +438,7 @@ function runRatchetMode(options: CliOptions, deps: CliDeps, registry: ArchRegist
       measure: (paths) => createReport(deps, paths),
       trees: registry.trees,
       registry,
+      loadPolicy: deps.loadPolicy,
     },
     options.format === "json" ? "json" : "human",
   );
@@ -577,6 +580,7 @@ function defaultDeps(): CliDeps {
     validateManifest: undefined,
     coverage: undefined,
     registry: undefined,
+    loadPolicy: undefined,
   };
 }
 

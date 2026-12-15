@@ -56,9 +56,16 @@ export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(
   await rm(options.files.outputFile, { force: true });
   await rm(options.files.usageFile, { force: true });
 
+  const registration = options.config.providers?.[options.target.provider];
+  // Route through the unified provider manifest model whenever the provider is
+  // registered there and has no legacy customProviders launch entry to prefer.
+  // That includes a migrated legacy provider (`source.type ===
+  // "legacy-custom-provider"` with customProviders removed) and package
+  // providers.
+  const legacyCustomProvider = options.config.customProviders?.[options.target.provider];
   if (
-    options.config.providers?.[options.target.provider] !== undefined &&
-    options.config.providers[options.target.provider]?.source.type !== "legacy-custom-provider"
+    registration !== undefined &&
+    (registration.source.type !== "legacy-custom-provider" || legacyCustomProvider === undefined)
   ) {
     return runManifestWorkingProvider({
       config: options.config,

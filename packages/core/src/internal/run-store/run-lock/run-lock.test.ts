@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -260,6 +261,77 @@ describe("run lock", () => {
     await acquireRunLock({ runDir, runId: "clean-run", now: FIXED_NOW });
 
     await expect(readdir(runDir)).resolves.toEqual([RUN_LOCK_FILE_NAME]);
+  });
+
+  it("lets exactly one of two concurrent acquires win a fresh run directory", async () => {
+    const runDir = await makeRunDir();
+
+    const results = await Promise.all([
+      acquireRunLock({ runDir, runId: "race-run", now: FIXED_NOW }),
+      acquireRunLock({ runDir, runId: "race-run", now: FIXED_NOW }),
+    ]);
+
+    const acquired = results.filter((result) => result.status === "acquired");
+    const held = results.filter((result) => result.status === "held");
+    expect(acquired).toHaveLength(1);
+    expect(held).toHaveLength(1);
+    const winner = acquired[0];
+    const loser = held[0];
+    if (winner?.status !== "acquired" || loser?.status !== "held") {
+      throw new Error("Expected one acquired and one held lock result.");
+    }
+    expect(loser.lock.nonce).toBe(winner.lock.nonce);
+    const onDisk = await readRunLock(runDir);
+    expect(onDisk?.nonce).toBe(winner.lock.nonce);
+    await expect(readdir(runDir)).resolves.toEqual([RUN_LOCK_FILE_NAME]);
+  });
+
+  it("elects exactly one winner when two processes reclaim the same stale lock", async () => {
+    const runDir = await makeRunDir();
+    await writeStrictLock(runDir, 999_999_999);
+
+    const results = await Promise.all([
+      acquireRunLock({
+        runDir,
+        runId: "stale-race-run",
+        now: () => new Date("2024-04-04T00:00:00.000Z"),
+      }),
+      acquireRunLock({
+        runDir,
+        runId: "stale-race-run",
+        now: () => new Date("2024-04-04T00:00:00.000Z"),
+      }),
+    ]);
+
+    const replaced = results.filter((result) => result.status === "stale-replaced");
+    const held = results.filter((result) => result.status === "held");
+    expect(replaced).toHaveLength(1);
+    expect(held).toHaveLength(1);
+    const winner = replaced[0];
+    const loser = held[0];
+    if (winner?.status !== "stale-replaced" || loser?.status !== "held") {
+      throw new Error("Expected one stale-replaced and one held lock result.");
+    }
+    expect(loser.lock.pid).toBe(winner.lock.pid);
+    expect(loser.lock.pid).not.toBe(999_999_999);
+    expect(loser.lock.nonce).toBe(winner.lock.nonce);
+    const onDisk = await readRunLock(runDir);
+    expect(onDisk?.nonce).toBe(winner.lock.nonce);
+    await expect(readdir(runDir)).resolves.toEqual([RUN_LOCK_FILE_NAME]);
+  });
+
+  it("retries a stale lock with a fresh torn reclaim claim instead of reporting the dead lock held", async () => {
+    const runDir = await makeRunDir();
+    await writeStrictLock(runDir, 999_999_999);
+    const digest = createHash("sha256").update("strict-999999999").digest("hex");
+    const claimPath = join(runDir, `${RUN_LOCK_FILE_NAME}.reclaim-${digest}`);
+    await writeFile(claimPath, "{ torn", "utf8");
+
+    await expect(
+      acquireRunLock({ runDir, runId: "torn-claim-run", now: FIXED_NOW }),
+    ).rejects.toThrow(/could not be reclaimed/u);
+    // The dead stale lock is left intact rather than reported as a live holder.
+    expect((await readRunLock(runDir))?.nonce).toBe("strict-999999999");
   });
 });
 

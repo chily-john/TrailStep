@@ -604,6 +604,109 @@ describe("updateCommand", () => {
     expect(releaseAgents?.slicer).toEqual([{ ref: "planner" }]);
   });
 
+  it("scopes recommendedConfig re-application to the requested --workflow ref", async ({
+    task,
+  }) => {
+    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    await mkdir(join(cwd, ".git"), { recursive: true });
+    await mkdir(join(cwd, ".trailstep"), { recursive: true });
+    const releaseDir = join(cwd, "node_modules", "@acme", "release-workflows");
+    const otherDir = join(cwd, "node_modules", "@acme", "other-workflows");
+    await mkdir(releaseDir, { recursive: true });
+    await mkdir(otherDir, { recursive: true });
+    await writeFile(
+      join(cwd, "package.json"),
+      JSON.stringify({
+        dependencies: {
+          "@acme/release-workflows": "^1.0.0",
+          "@acme/other-workflows": "^1.0.0",
+        },
+      }),
+      "utf8",
+    );
+    await writeFile(
+      join(cwd, ".trailstep", "config.json"),
+      JSON.stringify({
+        customProviders: TEST_CUSTOM_PROVIDERS,
+        agents: {},
+        workflows: {
+          project: {
+            release: "@acme/release-workflows#release",
+            other: "@acme/other-workflows#other",
+          },
+        },
+        workflowMetadata: {
+          project: {
+            release: workflowPackageMetadata({
+              packageName: "@acme/release-workflows",
+              workflowName: "release",
+              exportName: "releaseWorkflow",
+            }),
+            other: workflowPackageMetadata({
+              packageName: "@acme/other-workflows",
+              workflowName: "other",
+              exportName: "otherWorkflow",
+            }),
+          },
+        },
+      }),
+      "utf8",
+    );
+    await writeFile(
+      join(releaseDir, "package.json"),
+      JSON.stringify({
+        name: "@acme/release-workflows",
+        version: "1.0.0",
+        trailstep: {
+          workflows: { release: "./dist/release.mjs#releaseWorkflow" },
+          recommendedConfig: {
+            agents: { plannerA: [{ provider: "pi", model: "mimo" }] },
+          },
+        },
+      }),
+      "utf8",
+    );
+    await writeFile(
+      join(otherDir, "package.json"),
+      JSON.stringify({
+        name: "@acme/other-workflows",
+        version: "1.0.0",
+        trailstep: {
+          workflows: { other: "./dist/other.mjs#otherWorkflow" },
+          recommendedConfig: {
+            agents: { plannerB: [{ provider: "pi", model: "mimo" }] },
+          },
+        },
+      }),
+      "utf8",
+    );
+    const lines: string[] = [];
+
+    const exitCode = await main({
+      argv: ["update", "--workflow=project/release", "--assume-yes"],
+      cwd,
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      packageCommandRunner: async (request) => {
+        if (request.args[0] === "install") {
+          return { exitCode: 0, stdout: "" };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify([{ version: "1.0.0" }, { version: "1.1.0" }]),
+        };
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    const config = JSON.parse(await readFile(join(cwd, ".trailstep", "config.json"), "utf8")) as {
+      agents?: Record<string, unknown>;
+    };
+    expect(config.agents?.plannerA).toEqual([{ provider: "pi", model: "mimo" }]);
+    expect(config.agents?.plannerB).toBeUndefined();
+    expect(lines.join("\n")).toContain("Applied recommended config from @acme/release-workflows");
+    expect(lines.join("\n")).not.toContain("@acme/other-workflows");
+  });
+
   it("warns about recommended config conflicts without rewriting config when nothing is missing", async ({
     task,
   }) => {
@@ -1679,6 +1782,101 @@ describe("updateCommand", () => {
     expect(exitCode).toBe(0);
     expect(await readFile(packageJsonPath, "utf8")).toBe(original);
     expect(installRequests).toEqual([]);
+  });
+
+  it("does not apply project recommended config additions during global update", async ({
+    task,
+  }) => {
+    const { cwd, configJson } = await setupWorkflowPackageWithRecommendedConfig(
+      `${task.id}-global-scope`,
+    );
+    const lines: string[] = [];
+
+    const exitCode = await main({
+      argv: ["update", "--assume-yes"],
+      cwd,
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      packageCommandRunner: async (request) => {
+        if (request.args[0] === "install") {
+          return { exitCode: 0 };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify([{ version: "0.0.1" }]),
+        };
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(lines.join("\n")).not.toContain("recommended config");
+    expect(await readFile(join(cwd, ".trailstep", "config.json"), "utf8")).toBe(configJson);
+  });
+
+  it("does not apply global recommended config additions during project update", async ({
+    task,
+  }) => {
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-project-scope`),
+    );
+    const homeDir = join(
+      "node_modules",
+      ".tmp-trailstep-update-command-tests",
+      `${task.id}-project-scope-home`,
+    );
+    const packageDir = join(
+      homeDir,
+      ".trailstep",
+      "packages",
+      "node_modules",
+      "@acme",
+      "global-workflows",
+    );
+    await mkdir(join(cwd, ".git"), { recursive: true });
+    await mkdir(join(cwd, ".trailstep"), { recursive: true });
+    await mkdir(join(homeDir, ".trailstep"), { recursive: true });
+    await mkdir(packageDir, { recursive: true });
+    await writeFile(join(cwd, "package.json"), JSON.stringify({ name: "consumer" }), "utf8");
+    const globalConfigJson = JSON.stringify({
+      workflows: { global: { review: "@acme/global-workflows#review" } },
+      workflowMetadata: {
+        global: {
+          review: workflowPackageMetadata({
+            installScope: "global",
+            packageName: "@acme/global-workflows",
+            workflowName: "review",
+            exportName: "reviewWorkflow",
+          }),
+        },
+      },
+    });
+    await writeFile(join(homeDir, ".trailstep", "config.json"), globalConfigJson, "utf8");
+    await writeFile(
+      join(packageDir, "package.json"),
+      JSON.stringify({
+        name: "@acme/global-workflows",
+        version: "1.0.0",
+        trailstep: {
+          workflows: { review: "./dist/review.mjs#reviewWorkflow" },
+          recommendedConfig: { agents: { globalPlanner: [{ provider: "pi" }] } },
+        },
+      }),
+      "utf8",
+    );
+    const lines: string[] = [];
+
+    const exitCode = await main({
+      argv: ["update", "--project", "--assume-yes"],
+      cwd,
+      homeDir,
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      packageCommandRunner: async () => ({ exitCode: 0, stdout: "[]" }),
+    });
+
+    expect(exitCode).toBe(0);
+    expect(lines.join("\n")).not.toContain("recommended config");
+    expect(await readFile(join(homeDir, ".trailstep", "config.json"), "utf8")).toBe(
+      globalConfigJson,
+    );
   });
 
   it("asks a second confirm and skips only recommended config writes when declined", async ({

@@ -120,9 +120,10 @@ export async function runStepExecution(
   const recordedFailures = budgetBefore?.failures ?? 0;
   // Satisfied wait outputs stay shared across retry attempts of this step so
   // a retried attempt records each wait satisfied exactly once.
-  const attemptWaitOutputs: Record<string, PlainObject> = {
-    ...(resumeWait?.waitOutputs ?? {}),
-  };
+  const attemptWaitOutputs = Object.create(null) as Record<string, PlainObject>;
+  for (const [waitId, output] of Object.entries(resumeWait?.waitOutputs ?? {})) {
+    attemptWaitOutputs[waitId] = output;
+  }
 
   if (resumeWait === undefined && recordedFailures >= retryPolicy.maxAttempts) {
     const failure = exhaustedStepAttemptFailure({

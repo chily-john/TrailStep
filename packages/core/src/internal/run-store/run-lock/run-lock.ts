@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { link, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { errorMessage, isNodeError, isPlainObject } from "../../../json/json.js";
@@ -197,20 +197,118 @@ function probeRunLockOwner(pid: number): RunLockOwnerState {
  *
  * - No lock, or a lock held by a dead pid: acquired (a dead holder's file is replaced).
  * - A lock held by a live pid: `held`, and the caller must not run.
+ * `held` is only ever returned with a lock whose owner is observed live: a
+ * stale lock that loses reclaim contention (or whose reclaim claim is still
+ * being written) is re-read and retried, never reported as a live holder.
  */
 export async function acquireRunLock(
   options: AcquireRunLockOptions,
 ): Promise<AcquireRunLockResult> {
   const pidIsAlive = options.pidIsAlive ?? isPidAlive;
   const now = options.now ?? (() => new Date());
-  const existing = await readRunLock(options.runDir);
 
-  if (existing !== undefined && pidIsAlive(existing.pid)) {
-    return { status: "held", lock: existing };
+  // Acquisition is atomic at the filesystem boundary:
+  // - A fresh lock is published with `link(temp, run.lock)`, which creates the
+  //   target only when it does not exist and exposes a complete file.
+  // - A stale lock is replaced only by the winner of a claim file keyed to the
+  //   stale lock's nonce, so two concurrent reclaimers cannot both win.
+  // The loop only retries when another process changed the lock between our
+  // read and publish; each iteration re-reads the durable state.
+  for (let attempt = 0; attempt < RUN_LOCK_ACQUIRE_ATTEMPTS; attempt += 1) {
+    const existing = await readRunLock(options.runDir);
+    if (existing !== undefined && pidIsAlive(existing.pid)) {
+      return { status: "held", lock: existing };
+    }
+
+    const lock = createRunLock(options, now);
+    const tempPath = await writeRunLockTemp(options.runDir, lock);
+    try {
+      if (existing === undefined) {
+        if (await tryPublishNewLock(tempPath, options.runDir)) {
+          return { status: "acquired", lock };
+        }
+
+        // The target exists but did not parse as a lock (another acquirer may
+        // have just published, or a torn legacy lock is present). Re-observe
+        // before deciding whether this is an acquisition race or a malformed
+        // lock that needs replacing.
+        const observed = await readRunLock(options.runDir);
+        if (observed !== undefined) {
+          continue;
+        }
+
+        const claimPath = reclaimClaimPath(options.runDir, "malformed");
+        if (!(await tryCreateReclaimClaim(claimPath))) {
+          await delay(RUN_LOCK_RETRY_DELAY_MS);
+          continue;
+        }
+        try {
+          const current = await readRunLock(options.runDir);
+          if (current !== undefined && pidIsAlive(current.pid)) {
+            return { status: "held", lock: current };
+          }
+          if (current !== undefined) {
+            // The lock became readable as a stale lock while we held the
+            // malformed-lock claim; release the claim and contend on that
+            // lock's nonce-keyed claim instead of overwriting it.
+            await delay(RUN_LOCK_RETRY_DELAY_MS);
+            continue;
+          }
+          await replaceRunLock(tempPath, options.runDir);
+          return { status: "acquired", lock };
+        } finally {
+          await unlink(claimPath).catch(() => undefined);
+        }
+      }
+
+      const claimPath = reclaimClaimPath(options.runDir, existing.nonce);
+      if (!(await tryCreateReclaimClaim(claimPath))) {
+        const current = await readRunLock(options.runDir);
+        if (current !== undefined && pidIsAlive(current.pid)) {
+          return { status: "held", lock: current };
+        }
+        // Another reclaimer won the claim, the lock changed to another stale
+        // lock, or a reclaim claim is still being written (a torn claim is
+        // only reclaimable after CLAIM_STALE_GRACE_MS). Retry instead of
+        // reporting a dead lock as a live holder.
+        await delay(RUN_LOCK_RETRY_DELAY_MS);
+        continue;
+      }
+      try {
+        const current = await readRunLock(options.runDir);
+        if (current !== undefined && current.nonce === existing.nonce && !pidIsAlive(current.pid)) {
+          await replaceRunLock(tempPath, options.runDir);
+          return { status: "stale-replaced", lock, previous: existing };
+        }
+        if (current !== undefined && pidIsAlive(current.pid)) {
+          return { status: "held", lock: current };
+        }
+        // The stale lock changed owner or disappeared between the claim and
+        // the replace; re-read and retry rather than reporting a dead lock.
+        await delay(RUN_LOCK_RETRY_DELAY_MS);
+      } finally {
+        await unlink(claimPath).catch(() => undefined);
+      }
+    } finally {
+      await unlink(tempPath).catch(() => undefined);
+    }
   }
 
+  const current = await readRunLock(options.runDir);
+  if (current !== undefined && pidIsAlive(current.pid)) {
+    return { status: "held", lock: current };
+  }
+  throw new Error(
+    `Could not acquire the run lock at ${runLockPath(options.runDir)}: the lock is stale or contended but could not be reclaimed (another writer kept changing it or a reclaim claim is still in flight).`,
+  );
+}
+
+const RUN_LOCK_ACQUIRE_ATTEMPTS = 50;
+const RUN_LOCK_RETRY_DELAY_MS = 10;
+
+function createRunLock(options: AcquireRunLockOptions, now: () => Date): RunLock {
   const timestamp = now().toISOString();
-  const lock: RunLock = {
+  return {
     schemaVersion: 1,
     runId: options.runId,
     pid: options.pid ?? process.pid,
@@ -218,13 +316,114 @@ export async function acquireRunLock(
     lastHeartbeatAt: timestamp,
     nonce: randomUUID(),
   };
-
-  await writeRunLockAtomic(options.runDir, lock);
-
-  return existing === undefined
-    ? { status: "acquired", lock }
-    : { status: "stale-replaced", lock, previous: existing };
 }
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+function reclaimClaimPath(runDir: string, token: string): string {
+  const digest = createHash("sha256").update(token).digest("hex");
+  return join(runDir, `${RUN_LOCK_FILE_NAME}.reclaim-${digest}`);
+}
+
+/**
+ * Claim the exclusive right to replace one specific stale lock. The claim name
+ * embeds a digest of the stale nonce, so two processes observing the same dead
+ * lock contend on the same file and only one exclusive create succeeds.
+ */
+async function tryCreateReclaimClaim(claimPath: string): Promise<boolean> {
+  const contents = `${JSON.stringify({ pid: process.pid, claimedAt: new Date().toISOString() })}\n`;
+  try {
+    await writeFile(claimPath, contents, { encoding: "utf8", flag: "wx" });
+    return true;
+  } catch (error) {
+    if (!isNodeError(error) || error.code !== "EEXIST") {
+      throw new Error(
+        `Could not write the run lock reclaim claim at ${claimPath}: ${errorMessage(error)}`,
+        {
+          cause: error,
+        },
+      );
+    }
+    if (!(await reclaimDeadClaim(claimPath))) {
+      return false;
+    }
+    try {
+      await writeFile(claimPath, contents, { encoding: "utf8", flag: "wx" });
+      return true;
+    } catch (retryError) {
+      if (isNodeError(retryError) && retryError.code === "EEXIST") {
+        return false;
+      }
+      throw new Error(
+        `Could not write the run lock reclaim claim at ${claimPath}: ${errorMessage(retryError)}`,
+        { cause: retryError },
+      );
+    }
+  }
+}
+
+/**
+ * Remove a reclaim claim left behind by a crashed process, without racing a
+ * live claim. The claim is moved to a unique tombstone first; only the process
+ * that observes the dead owner in the moved file deletes it.
+ */
+async function reclaimDeadClaim(claimPath: string): Promise<boolean> {
+  let pid: number | undefined;
+  try {
+    const parsed: unknown = JSON.parse(await readFile(claimPath, "utf8"));
+    if (isPlainObject(parsed) && typeof parsed.pid === "number" && Number.isInteger(parsed.pid)) {
+      pid = parsed.pid;
+    }
+  } catch (error) {
+    if (isNodeError(error) && error.code === "ENOENT") {
+      return true;
+    }
+    // A torn claim is only reclaimed once it is old enough that no live writer
+    // can still be completing the write.
+    try {
+      const info = await stat(claimPath);
+      if (Date.now() - info.mtimeMs < CLAIM_STALE_GRACE_MS) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  if (pid !== undefined && isPidAlive(pid)) {
+    return false;
+  }
+
+  const tombstone = `${claimPath}.${randomUUID()}.stale`;
+  try {
+    await rename(claimPath, tombstone);
+  } catch (error) {
+    return isNodeError(error) && error.code === "ENOENT";
+  }
+
+  let movedPid: number | undefined;
+  try {
+    const moved: unknown = JSON.parse(await readFile(tombstone, "utf8"));
+    if (isPlainObject(moved) && typeof moved.pid === "number" && Number.isInteger(moved.pid)) {
+      movedPid = moved.pid;
+    }
+  } catch {
+    movedPid = undefined;
+  }
+  if (movedPid !== undefined && isPidAlive(movedPid)) {
+    // We moved a live claim that replaced the dead one in the tiny race window;
+    // put it back if the path is still free and do not treat it as stale.
+    await link(tombstone, claimPath).catch(() => undefined);
+    await unlink(tombstone).catch(() => undefined);
+    return false;
+  }
+  await unlink(tombstone).catch(() => undefined);
+  return true;
+}
+
+const CLAIM_STALE_GRACE_MS = 60_000;
 
 /**
  * Release the lock, but only if this process still owns it. The `nonce` check stops a slow
@@ -245,17 +444,45 @@ export async function releaseRunLock(runDir: string, lock: RunLock): Promise<boo
 }
 
 /**
- * tmp + rename in the same directory, so a concurrent `readRunLock` sees either the previous
- * complete lock or the new complete lock and never a partial one.
+ * Write the complete lock to a unique temp file in the same directory so a
+ * concurrent `readRunLock` never sees a partial lock.
  */
-async function writeRunLockAtomic(runDir: string, lock: RunLock): Promise<void> {
+async function writeRunLockTemp(runDir: string, lock: RunLock): Promise<string> {
   const target = runLockPath(runDir);
   const tempPath = `${target}.${process.pid}.${randomUUID()}.tmp`;
   try {
     await writeFile(tempPath, `${JSON.stringify(lock, null, 2)}\n`, "utf8");
-    await rename(tempPath, target);
+    return tempPath;
   } catch (error) {
     await unlink(tempPath).catch(() => undefined);
+    throw new Error(`Could not write the run lock at ${target}: ${errorMessage(error)}`, {
+      cause: error,
+    });
+  }
+}
+
+/** Atomically publish the temp lock only if no lock file exists. */
+async function tryPublishNewLock(tempPath: string, runDir: string): Promise<boolean> {
+  const target = runLockPath(runDir);
+  try {
+    await link(tempPath, target);
+    return true;
+  } catch (error) {
+    if (isNodeError(error) && error.code === "EEXIST") {
+      return false;
+    }
+    throw new Error(`Could not write the run lock at ${target}: ${errorMessage(error)}`, {
+      cause: error,
+    });
+  }
+}
+
+/** Atomically replace the lock for the winner of a stale-lock claim. */
+async function replaceRunLock(tempPath: string, runDir: string): Promise<void> {
+  const target = runLockPath(runDir);
+  try {
+    await rename(tempPath, target);
+  } catch (error) {
     throw new Error(`Could not write the run lock at ${target}: ${errorMessage(error)}`, {
       cause: error,
     });

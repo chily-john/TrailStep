@@ -112,6 +112,51 @@ describe("publishArchitectureArtifacts", () => {
     await expect(readFile(second.charterPath, "utf8")).resolves.toContain("Revised.");
   });
 
+  it("removes retired files but leaves foreign files when republishing", async () => {
+    const project = await projectDirectory();
+    const directory = join(project, PUBLISHED_ARCHITECTURE_DIRECTORY);
+    await publishArchitectureArtifacts({
+      projectDirectory: project,
+      artifacts: artifacts({
+        decisions: [
+          { id: "ARCH-001", content: "# ARCH-001: First decision\n" },
+          { id: "ARCH-002", content: "# ARCH-002: Retired later\n" },
+        ],
+        limits: { coverage: "# Coverage\n" },
+      }),
+    });
+
+    const foreignRootPath = join(directory, "notes.md");
+    const foreignDecisionPath = join(directory, "decisions", "FOREIGN.md");
+    await writeFile(foreignRootPath, "# Keep my notes\n", "utf8");
+    await writeFile(foreignDecisionPath, "# Keep my decision\n", "utf8");
+
+    const second = await publishArchitectureArtifacts({
+      projectDirectory: project,
+      artifacts: artifacts({
+        decisions: [{ id: "ARCH-001", content: "# ARCH-001: Revised decision\n" }],
+      }),
+    });
+
+    await expect(
+      readFile(join(directory, "decisions", "ARCH-002.md"), "utf8"),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(directory, "coverage.md"), "utf8")).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(readFile(join(directory, "decisions", "ARCH-001.md"), "utf8")).resolves.toBe(
+      "# ARCH-001: Revised decision\n",
+    );
+    await expect(readFile(foreignRootPath, "utf8")).resolves.toBe("# Keep my notes\n");
+    await expect(readFile(foreignDecisionPath, "utf8")).resolves.toBe("# Keep my decision\n");
+
+    expect(second.created).toEqual([]);
+    expect(second.overwritten).toContain(join(directory, "decisions", "ARCH-001.md"));
+    expect(await readdir(join(directory, "decisions"))).toEqual(
+      expect.arrayContaining(["ARCH-001.md", "FOREIGN.md"]),
+    );
+  });
+
   it("refuses a directory whose README it did not generate, without writing anything", async () => {
     const project = await projectDirectory();
     const directory = join(project, PUBLISHED_ARCHITECTURE_DIRECTORY);

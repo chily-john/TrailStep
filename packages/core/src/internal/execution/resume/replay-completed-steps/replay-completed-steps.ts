@@ -492,7 +492,7 @@ function readCompletedStepWaitOutputs(options: {
     options.attempt.startedEventIndex + 1,
     options.attempt.completedEventIndex,
   );
-  const waitOutputs: Record<string, PlainObject> = {};
+  const waitOutputs = Object.create(null) as Record<string, PlainObject>;
 
   for (const event of inStepEvents) {
     if (event.type !== "wait.satisfied" || event.stepId !== options.attempt.stepId) {

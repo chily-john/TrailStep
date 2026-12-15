@@ -57,6 +57,58 @@ describe("buildDeterministicContextPreflightBrief", () => {
     );
     expect(brief.summary).toContain("Use package-local checks only.");
   });
+
+  it("does not recommend broad package-manager fallbacks when package hints are absent", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-context-preflight-no-hints-"));
+    const brief = await buildDeterministicContextPreflightBrief({
+      cwd,
+      currentStory: {
+        path: join(cwd, "story.md"),
+        content: [
+          "## Story 002: No package layout",
+          "",
+          "## Acceptance Criteria",
+          "- Keep the story validation focused.",
+        ].join("\n"),
+      },
+    });
+
+    expect(brief.packageHints).toEqual([]);
+    expect(brief.recommendedValidationCommands).not.toContain("pnpm test");
+    expect(brief.recommendedValidationCommands).not.toContain("pnpm typecheck");
+    expect(brief.recommendedValidationCommands).not.toContain("pnpm lint");
+  });
+
+  it("recommends only explicit runnable command items and ignores prose mentions", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-context-preflight-commands-"));
+    const brief = await buildDeterministicContextPreflightBrief({
+      cwd,
+      currentStory: {
+        path: join(cwd, "story.md"),
+        content: [
+          "## Story 003: Prose and focused command",
+          "",
+          "## Acceptance Criteria",
+          "- Build the widget node exporter.",
+          "- pnpm test",
+          "",
+          "## Validation Commands",
+          "- `node -e \"console.log('focused ok')\"`",
+          "",
+          "```sh",
+          "pnpm --filter @trailstep/create-flows test -- widget.test.ts",
+          "```",
+        ].join("\n"),
+      },
+    });
+
+    expect(brief.recommendedValidationCommands).toContain("node -e \"console.log('focused ok')\"");
+    expect(brief.recommendedValidationCommands).toContain(
+      "pnpm --filter @trailstep/create-flows test -- widget.test.ts",
+    );
+    expect(brief.recommendedValidationCommands).not.toContain("Build the widget node exporter.");
+    expect(brief.recommendedValidationCommands).not.toContain("pnpm test");
+  });
 });
 
 /** The ruling the red-test prompt renders and the preflight hands off to. */

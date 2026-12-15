@@ -36,6 +36,13 @@ export type ResolveRetryPolicyOptions = PolicyTierBag<RetryPolicyInput>;
  * failures (schema violations, invalid continuations, exhausted agent
  * targets, ...) fail on the first attempt. Set `retryOn: "always"` to opt
  * into retrying every failure.
+ *
+ * Automatic step retry composes with the per-target working-agent spawn
+ * retry loop without multiplying it: the inner spawn loop runs only on the
+ * step's first attempt, and later step attempts dispatch each target once.
+ * A transient target is dispatched at most
+ * `spawnRetry.maxAttempts + (retry.maxAttempts - 1)` times per target
+ * (defaults: 4 + (2 - 1) = 5).
  */
 const BUILT_IN_RETRY_POLICY: RetryPolicy = { maxAttempts: 2, retryOn: "transient" };
 

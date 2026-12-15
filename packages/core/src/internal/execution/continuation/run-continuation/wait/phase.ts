@@ -45,9 +45,13 @@ export async function handleWaitPhase(options: {
 
   // A retry attempt must not re-record a wait that an earlier attempt already
   // satisfied: duplicate wait.satisfied events would poison later replays.
-  const alreadySatisfiedOutput = options.waits[wait.id];
-  if (alreadySatisfiedOutput !== undefined) {
-    return { status: "satisfied", waitId: wait.id, output: alreadySatisfiedOutput };
+  // Own-property lookup keeps ids that collide with Object.prototype keys
+  // (for example `toString` or `constructor`) from looking satisfied.
+  if (Object.hasOwn(options.waits, wait.id)) {
+    const alreadySatisfiedOutput = options.waits[wait.id];
+    if (alreadySatisfiedOutput !== undefined) {
+      return { status: "satisfied", waitId: wait.id, output: alreadySatisfiedOutput };
+    }
   }
 
   const artifactPaths = resolveWaitArtifactPaths({

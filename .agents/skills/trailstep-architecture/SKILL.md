@@ -25,8 +25,8 @@ description: Recover from TrailStep architecture gate violations. Use when `pnpm
   required-by-rule and internal classes, and fails on an unallowlisted internal dead export.
 - `pnpm verify:quick` — the fast loop: full-tree lint plus `arch:check --changed`.
   It is not a typecheck substitute.
-- `pnpm verify` — the full gate: lint, typecheck, `arch:check --report`, the V-10
-  `check:dead-code:gate` gate, `test:fast`.
+- `pnpm verify` — the full gate: lint, typecheck, `arch:check --check`, the V-10
+  `check:dead-code:gate` gate, package and lockfile checks, `test:fast`.
 
 Run `pnpm verify` before declaring done.
 
@@ -55,8 +55,8 @@ command; `report` findings are printed and never fail. Gate never changes a rule
 ## State contract
 
 - `--changed` blocks on touched files in a `gate: block` tree; `--check` blocks when a
-  `gate: block` tree is red; bare `arch:check`/`--report` only reports. The verify lanes keep
-  composing the reporting and changed scopes.
+  `gate: block` tree is red; bare `arch:check`/`--report` only reports. `pnpm verify` composes
+  the blocking `--check`; `pnpm verify:quick` composes the blocking `--changed` scope.
 - Report-only rules never block; review-set rules have no checker at all.
 - Severity lives in the manifest, never in a flag: there is no `--skip <rule>`.
 - A diagnostic's `Fix:` line is the remediation; the rule anchor explains why.

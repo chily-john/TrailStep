@@ -58,7 +58,7 @@ export async function replayWaitingStepPrefix(options: {
   let phaseValue = options.node.config.input;
   let promptOutputIndex = 0;
   let satisfiedWaitIndex = 0;
-  const waitOutputs: Record<string, PlainObject> = {};
+  const waitOutputs = Object.create(null) as Record<string, PlainObject>;
   const seenWaitIds: string[] = [];
 
   for (const [phaseIndex, phase] of getStepPhases(options.node).entries()) {

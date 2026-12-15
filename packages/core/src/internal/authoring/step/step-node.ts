@@ -100,11 +100,17 @@ type FluentStepFactory<
     content?: StepDisplayContent<TInput, TOutput>,
     options?: PlainObject,
   ): FluentStepFactory<TInput, TOutput>;
-  wait(wait: WaitInput<TInput, TOutput>): FluentStepFactory<TInput, TOutput>;
-  wait<TWaitOutput extends PlainObject = PlainObject>(
-    wait: CheckWaitCallback<TInput, TOutput, TWaitOutput>,
-    options: WaitOptions<TWaitOutput>,
-  ): FluentStepFactory<TInput, TOutput>;
+};
+
+/** Runtime-only `wait` guard installed on a post-do factory; absent from the public type. */
+type FluentStepFactoryWithRuntimeWait<
+  TInput extends PlainObject = PlainObject,
+  TOutput extends PlainObject = PlainObject,
+> = FluentStepFactory<TInput, TOutput> & {
+  wait(
+    wait: WaitInput<TInput, TOutput> | CheckWaitCallback<TInput, TOutput>,
+    options?: WaitOptions,
+  ): never;
 };
 
 export function step(config: StepConfig): StepBuilder {
@@ -184,16 +190,20 @@ export function step(config: StepConfig): StepBuilder {
         onError,
         ...(options === undefined ? {} : { options }),
       };
-    }) as FluentStepFactory<TInput, TStepOutput>;
+    }) as FluentStepFactoryWithRuntimeWait<TInput, TStepOutput>;
 
     factory.catch = (nextOnError: StepErrorContinuation) =>
       buildFactory(phaseTemplates, onOutput, nextOnError);
     factory.display = (content?: StepDisplayContent<TInput, TStepOutput>, options?: PlainObject) =>
       buildFactory([...phaseTemplates, displayPhase(content, options)], onOutput, onError);
+    // The runtime guard is defence in depth only: `wait` is intentionally
+    // absent from `FluentStepFactory`, so authors fail at compile time.
     factory.wait = (
-      wait: WaitInput<TInput, TStepOutput> | CheckWaitCallback<TInput, TStepOutput>,
-      options?: WaitOptions,
-    ) => buildFactory([...phaseTemplates, waitPhase(wait, options)], onOutput, onError);
+      _wait: WaitInput<TInput, TStepOutput> | CheckWaitCallback<TInput, TStepOutput>,
+      _options?: WaitOptions,
+    ) => {
+      throw waitAfterDoError(config.id);
+    };
 
     return factory;
   };
@@ -371,6 +381,14 @@ function assertDoOptions(value: unknown): void {
   if (value.idempotent !== undefined && typeof value.idempotent !== "boolean") {
     throw new TypeError("do(...) idempotent must be a boolean.");
   }
+}
+
+function waitAfterDoError(stepId: string): Error {
+  const error = new Error(
+    `step ${stepId} cannot declare wait() after do(); waits must precede the do phase.`,
+  );
+  error.name = "WaitAfterDoError";
+  return error;
 }
 
 function promptOptionsForConfig<TInput extends PlainObject, TOutput extends PlainObject>(

@@ -98,9 +98,10 @@ function componentsByFirstMember(components: readonly (readonly string[])[]): st
 }
 
 /**
- * G1's dispatcher allowance: given a cyclic component and the edges among its
- * members, remove every edge incident to a declared dispatcher and report the
- * components that still cycle. Empty means the cycle was dispatcher-mediated.
+ * G1's owner-view dispatcher allowance: given a cyclic component and the owner
+ * edges among its members, remove every edge incident to a declared dispatcher
+ * and report the components that still cycle. Empty means the cycle was
+ * dispatcher-mediated.
  */
 function residualCycles(
   members: readonly string[],
@@ -114,6 +115,55 @@ function residualCycles(
   );
   return componentsByFirstMember(
     stronglyConnectedComponents(members, filtered).filter((component) => component.length > 1),
+  );
+}
+
+/** True when `owner` is the declared dispatcher folder itself or nested under it. */
+function isDispatcherOwner(dispatcher: string, owner: string): boolean {
+  return owner === dispatcher || isInside(dispatcher, owner);
+}
+
+/** Whether a production file edge has an endpoint inside a dispatcher folder. */
+function edgeTouchesDispatcher(edge: GraphEdge, dispatchers: readonly string[]): boolean {
+  if (dispatchers.length === 0) {
+    return false;
+  }
+  const fromOwner = path.posix.dirname(edge.from);
+  const toOwner = path.posix.dirname(edge.to);
+  return dispatchers.some(
+    (dispatcher) =>
+      isDispatcherOwner(dispatcher, fromOwner) || isDispatcherOwner(dispatcher, toOwner),
+  );
+}
+
+/**
+ * The group view's dispatcher allowance: remove only the group edges whose
+ * production file edges are incident to an applicable dispatcher folder, not
+ * every edge of the group that contains a dispatcher. A group pair keeps an
+ * edge whenever at least one underlying file edge bypasses the dispatcher, so
+ * a declaration in one owner folder cannot silence an unrelated cross-group
+ * cycle.
+ */
+function residualGroupCycles(
+  members: readonly string[],
+  graph: ArchGraph,
+  manifest: ArchManifest,
+  dispatchers: readonly string[],
+): string[][] {
+  const memberSet = new Set(members);
+  const filtered = productionCycleEdges(graph, manifest, "all").filter(
+    (edge) =>
+      edge.fromGroup !== null &&
+      edge.toGroup !== null &&
+      memberSet.has(edge.fromGroup) &&
+      memberSet.has(edge.toGroup) &&
+      !edgeTouchesDispatcher(edge, dispatchers),
+  );
+  return componentsByFirstMember(
+    stronglyConnectedComponents(
+      members,
+      filtered.map((edge) => [edge.fromGroup ?? "", edge.toGroup ?? ""] as const),
+    ).filter((component) => component.length > 1),
   );
 }
 
@@ -224,13 +274,14 @@ function groupCycleDiagnostic(
 
 /**
  * The group view's two-pass verdict. A declared dispatcher belongs to the
- * group whose root contains it, so its incident group edges are the ones the
- * allowance removes. With no applicable dispatcher this is exactly the old
- * one-diagnostic-per-SCC behaviour.
+ * group whose root contains it, and the allowance removes only the group edges
+ * backed by file edges incident to that dispatcher folder. A group edge backed
+ * by any non-dispatcher file edge survives, so a dispatcher declaration cannot
+ * exempt unrelated cross-group cycles. With no applicable dispatcher this is
+ * exactly the old one-diagnostic-per-SCC behaviour.
  */
 function evaluateGroupCycles(graph: ArchGraph, manifest: ArchManifest): G1ViewEvaluation {
   const rootByGroup = new Map(graph.groups.map((group) => [group.name, group.root]));
-  const edges = groupEdges(graph, manifest, "all");
   const dispatchers = manifest.dispatchers;
   const diagnostics: Diagnostic[] = [];
   const accepted: DispatcherCycles[] = [];
@@ -249,18 +300,7 @@ function evaluateGroupCycles(graph: ArchGraph, manifest: ArchManifest): G1ViewEv
     }
     involved.push(...applicable);
 
-    // Group edges are keyed by group name, so the allowance removes the edges
-    // of every member group that contains a declared dispatcher.
-    const mediatedGroups = new Set(
-      members.filter((name) => {
-        const root = rootByGroup.get(name);
-        return (
-          root !== undefined &&
-          applicable.some((dispatcher) => dispatcher === root || isInside(root, dispatcher))
-        );
-      }),
-    );
-    const residual = residualCycles(members, edges, mediatedGroups);
+    const residual = residualGroupCycles(members, graph, manifest, applicable);
     if (residual.length === 0) {
       for (const dispatcher of applicable) {
         accepted.push({ dispatcher, spokes: members.length });

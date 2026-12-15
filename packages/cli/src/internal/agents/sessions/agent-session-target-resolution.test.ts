@@ -82,6 +82,79 @@ describe("resolveAgentSessionTarget", () => {
     });
   });
 
+  it("resolves a registered provider manifest with interactive support as an ephemeral target", () => {
+    expect(
+      resolveAgentSessionTarget({
+        requestedName: "local",
+        config: config({
+          version: 1,
+          customProviders: {},
+          providers: {
+            local: {
+              source: { type: "legacy-custom-provider" },
+              manifest: {
+                schemaVersion: 1,
+                id: "local",
+                displayName: "local",
+                working: {
+                  supported: true,
+                  command: "local-agent",
+                  prompt: { kind: "prompt-file" },
+                  output: { style: "provider-output-file" },
+                },
+                interactive: {
+                  supported: true,
+                  command: "local-agent",
+                  args: ["{{promptFile}}"],
+                },
+                model: { supported: false },
+                thinking: { supported: false },
+              },
+            },
+          },
+          agents: {},
+        }),
+      }),
+    ).toMatchObject({
+      requestedName: "local",
+      resolutionKind: "custom-provider",
+      providerName: "local",
+      target: { provider: "local" },
+    });
+  });
+
+  it("reports a registered provider that does not support interactive sessions clearly", () => {
+    expect(() =>
+      resolveAgentSessionTarget({
+        requestedName: "local",
+        config: config({
+          version: 1,
+          customProviders: {},
+          providers: {
+            local: {
+              source: { type: "legacy-custom-provider" },
+              manifest: {
+                schemaVersion: 1,
+                id: "local",
+                displayName: "local",
+                working: {
+                  supported: true,
+                  command: "local-agent",
+                  prompt: { kind: "prompt-file" },
+                  output: { style: "provider-output-file" },
+                },
+                interactive: { supported: false, reason: "interactiveArgs is not declared" },
+                model: { supported: false },
+                thinking: { supported: false },
+              },
+            },
+          },
+          agents: {},
+        }),
+      }),
+    ).toThrow(/registered but is not openable.*does not support interactive/i);
+  });
+
   it("prefers a configured agent over a provider with the same name", () => {
     const resolved = resolveAgentSessionTarget({
       requestedName: "claude",

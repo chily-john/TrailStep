@@ -753,6 +753,168 @@ describe("runWorkflow runtime front-door", () => {
     ]);
   });
 
+  it("treats a wait id colliding with Object.prototype keys as pending until answered (AS2-1)", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-runtime-wait-prototype-id-"));
+    const workflow: Workflow<Record<string, never>, { value: string; unknownFound: boolean }> = {
+      id: "wait-prototype-id",
+      inputShape: {},
+      outputShape: { value: "string", unknownFound: "boolean" },
+      start() {
+        return step({ id: "approve" })
+          .wait({
+            id: "toString",
+            kind: "input",
+            message: "Approve prototype wait?",
+            output: { value: "string" },
+          })
+          .do(({ waits }) =>
+            done({
+              // biome-ignore lint/complexity/useLiteralKeys: literal prototype-colliding wait id
+              value: String(waits["toString"]?.value),
+              unknownFound: "constructor" in waits,
+            }),
+          )({});
+      },
+    };
+
+    const first = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "wait-prototype-id-run",
+      cwd,
+    });
+
+    expect(first.status).toBe("waiting");
+    if (first.status !== "waiting") {
+      throw new Error("Expected prototype-key wait id to park.");
+    }
+    expect(first.wait.waitId).toBe("toString");
+    expect(first.events.some((event) => event.type === "wait.started")).toBe(true);
+
+    await writeFile(
+      join(first.runDir, first.wait.artifactPaths.answerFile),
+      JSON.stringify({ value: "answered" }),
+      "utf8",
+    );
+    const second = await runWorkflow({
+      workflow,
+      continue: { runDir: first.runDir },
+      cwd,
+    });
+
+    expect(second.status).toBe("success");
+    if (second.status !== "success") {
+      throw new Error(second.failure.message);
+    }
+    expect(second.output).toEqual({ value: "answered", unknownFound: false });
+  });
+
+  it("treats a check wait id colliding with Object.prototype keys as pending until answered (AS2-1)", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-runtime-check-wait-prototype-id-"));
+    let checkCalls = 0;
+    const workflow: Workflow<Record<string, never>, { value: string }> = {
+      id: "check-wait-prototype-id",
+      inputShape: {},
+      outputShape: { value: "string" },
+      start() {
+        return step({ id: "ci" })
+          .wait(
+            async ({ wait }) => {
+              checkCalls += 1;
+              if (checkCalls === 1) {
+                return wait.pending({ id: "constructor", message: "Waiting for check" });
+              }
+              return wait.done({ value: "check-answered" });
+            },
+            { output: { value: "string" } },
+          )
+          .do(({ waits }) =>
+            // biome-ignore lint/complexity/useLiteralKeys: literal prototype-colliding wait id
+            done({ value: String(waits["constructor"]?.value) }),
+          )({});
+      },
+    };
+
+    const first = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "check-wait-prototype-id-run",
+      cwd,
+    });
+
+    expect(first.status).toBe("waiting");
+    if (first.status !== "waiting") {
+      throw new Error("Expected prototype-key check wait id to park.");
+    }
+    expect(first.wait.waitId).toBe("constructor");
+    expect(first.events.some((event) => event.type === "wait.started")).toBe(true);
+
+    const second = await runWorkflow({
+      workflow,
+      continue: { runDir: first.runDir },
+      cwd,
+    });
+
+    expect(second.status).toBe("success");
+    if (second.status !== "success") {
+      throw new Error(second.failure.message);
+    }
+    expect(second.output).toEqual({ value: "check-answered" });
+  });
+
+  it("rejects wait() after do() at authoring time (AS2-2)", () => {
+    const factory = step({ id: "bad-order" }).do(() => done({ ok: true }));
+    let error: unknown;
+    try {
+      // @ts-expect-error wait() after do() is rejected at compile time; the runtime guard remains as defence.
+      factory.wait({ id: "after-do", kind: "input", message: "Wait?", output: { ok: "boolean" } });
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toMatchObject({ name: "WaitAfterDoError" });
+    expect((error as Error).message).toMatch(/wait\(\) after do\(\)/);
+  });
+
+  it("rejects a wait phase after a do phase before emitting wait.started (AS2-2)", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-runtime-wait-after-do-"));
+    const handBuiltNode = {
+      kind: "step",
+      config: { id: "hand-built-wait-after-do", input: {} },
+      phases: [
+        { kind: "do", onOutput: () => done({ ok: true }) },
+        {
+          kind: "wait",
+          wait: { id: "w", kind: "input", message: "Wait?", output: { ok: "boolean" } },
+        },
+      ],
+      onOutput: () => done({ ok: true }),
+    };
+    const workflow: Workflow<Record<string, never>, { ok: boolean }> = {
+      id: "wait-after-do-runtime",
+      inputShape: {},
+      outputShape: { ok: "boolean" },
+      start() {
+        return handBuiltNode as never;
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "wait-after-do-runtime-run",
+      cwd,
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("Expected a wait phase after do to fail.");
+    }
+    expect(result.failure.message).toMatch(/wait phase after its do phase/);
+    expect(result.events.some((event) => event.type === "wait.started")).toBe(false);
+    expect(listPendingWaits(result.events)).toEqual([]);
+  });
+
   it("gives a looped step id a fresh retry budget per occurrence (AS10-2)", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-loop-retry-budget-"));
     let calls = 0;

@@ -47,6 +47,10 @@ describe("create-flows reliability documentation", () => {
     expect(packageReadme).toMatch(
       new RegExp(`story-doctor[^\\n.]*\\b${STORY_DOCTOR_VALIDATION_FAILURE_THRESHOLD}\\b`, "i"),
     );
+    expect(packageReadme).toContain("trailstep retry <workflow-ref> <runName> --failed");
+    expect(packageReadme).not.toMatch(
+      /recover the run with `trailstep retry` or `trailstep continue`/iu,
+    );
 
     const misleadingPackagePatterns = [
       /unbounded retries/i,

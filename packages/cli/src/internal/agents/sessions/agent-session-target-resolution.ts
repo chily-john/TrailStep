@@ -89,6 +89,25 @@ export function resolveAgentSessionTarget(options: {
     };
   }
 
+  const registeredProvider = config?.providers?.[requestedName];
+  if (registeredProvider !== undefined) {
+    const interactive = registeredProvider.manifest.interactive;
+    if (!interactive.supported || interactive.command === undefined) {
+      const reason = interactive.reason === undefined ? "" : ` (${interactive.reason})`;
+      throw new AgentSessionTargetResolutionError(
+        `Provider '${requestedName}' is registered but is not openable because it does not support interactive sessions${reason}.`,
+        "custom-provider-interactive-unsupported",
+      );
+    }
+
+    return {
+      requestedName,
+      resolutionKind: "custom-provider",
+      target: { provider: requestedName },
+      providerName: requestedName,
+    };
+  }
+
   const customProvider = config?.customProviders[requestedName];
   if (customProvider !== undefined) {
     if (!customProvider.interactiveArgs) {
@@ -107,7 +126,7 @@ export function resolveAgentSessionTarget(options: {
   }
 
   throw new AgentSessionTargetResolutionError(
-    `No openable agent or provider named '${requestedName}' was found. Use a configured agent name, official provider name, or custom provider with interactiveArgs.`,
+    `No openable agent or provider named '${requestedName}' was found. Use a configured agent name, official provider name, or registered provider with interactive support.`,
     "target-not-openable",
   );
 }

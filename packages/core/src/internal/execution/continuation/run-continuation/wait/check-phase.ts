@@ -37,9 +37,11 @@ export async function handleCheckWaitPhase(options: {
   const defaultWaitId = options.previousWaitId ?? `check-${options.phaseIndex}`;
   let waitId = defaultWaitId;
 
-  const alreadySatisfiedCheckOutput = options.waits[waitId];
-  if (alreadySatisfiedCheckOutput !== undefined) {
-    return { status: "satisfied", waitId, output: alreadySatisfiedCheckOutput };
+  if (Object.hasOwn(options.waits, waitId)) {
+    const alreadySatisfiedCheckOutput = options.waits[waitId];
+    if (alreadySatisfiedCheckOutput !== undefined) {
+      return { status: "satisfied", waitId, output: alreadySatisfiedCheckOutput };
+    }
   }
 
   try {
@@ -66,9 +68,11 @@ export async function handleCheckWaitPhase(options: {
     if (result.status === "pending") {
       validatePendingWait(result, options.stepId, options.phaseIndex);
       waitId = result.id;
-      const satisfiedPendingOutput = options.waits[waitId];
-      if (satisfiedPendingOutput !== undefined) {
-        return { status: "satisfied", waitId, output: satisfiedPendingOutput };
+      if (Object.hasOwn(options.waits, waitId)) {
+        const satisfiedPendingOutput = options.waits[waitId];
+        if (satisfiedPendingOutput !== undefined) {
+          return { status: "satisfied", waitId, output: satisfiedPendingOutput };
+        }
       }
       const artifactPaths = resolveWaitArtifactPaths({
         runDir: options.runDir,

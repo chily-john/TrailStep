@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
+import type { UpdateScope } from "../../../../notices/updates/updates.js";
 import {
   type ConfigScopeLocation,
   configScopePath,
@@ -16,7 +17,10 @@ import {
 import { projectScope } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import { workflowPackageInstallRootForMetadata } from "../../../../workflows/packages/packages.js";
-import { listRegisteredWorkflowEntries } from "../../../../workflows/registry/registry.js";
+import {
+  listRegisteredWorkflowEntries,
+  type RegisteredWorkflowEntry,
+} from "../../../../workflows/registry/registry.js";
 
 export interface RecommendedConfigApplication {
   readonly packageName: string;
@@ -37,6 +41,7 @@ export interface RecommendedConfigApplication {
  */
 export async function planRecommendedConfigApplications(
   context: CliCommandContext,
+  scope: UpdateScope,
 ): Promise<readonly RecommendedConfigApplication[]> {
   const applications: RecommendedConfigApplication[] = [];
   const seenPackages = new Set<string>();
@@ -45,9 +50,16 @@ export async function planRecommendedConfigApplications(
   const location: ConfigScopeLocation = { projectRoot, homeDir: context.homeDir };
   const registryContext = { projectRoot, homeDir: context.homeDir };
 
-  for (const entry of await listRegisteredWorkflowEntries(registryContext)) {
+  const entries = await listRegisteredWorkflowEntries(registryContext);
+  const scopedEntries =
+    scope.kind === "workflow" ? entriesForWorkflow(entries, scope.name) : entries;
+
+  for (const entry of scopedEntries) {
     const metadata = entry.packageMetadata;
     if (metadata === undefined) {
+      continue;
+    }
+    if (!scopeAllowsInstallScope(scope, metadata.installScope)) {
       continue;
     }
     const packageKey = `${metadata.installScope}:${metadata.packageName}`;
@@ -91,6 +103,32 @@ export async function planRecommendedConfigApplications(
   }
 
   return applications;
+}
+
+function entriesForWorkflow(
+  entries: readonly RegisteredWorkflowEntry[],
+  workflowRef: string,
+): readonly RegisteredWorkflowEntry[] {
+  const fullRefMatches = entries.filter(
+    (entry) => `${entry.namespace}/${entry.name}` === workflowRef,
+  );
+  if (fullRefMatches.length > 0) {
+    return fullRefMatches;
+  }
+  return entries.filter((entry) => entry.name === workflowRef);
+}
+
+function scopeAllowsInstallScope(scope: UpdateScope, installScope: WorkflowRegistryScope): boolean {
+  switch (scope.kind) {
+    case "global":
+      return installScope === "global";
+    case "project":
+      return installScope === "project" || installScope === "local";
+    case "all":
+    case "workflows":
+    case "workflow":
+      return true;
+  }
 }
 
 /**

@@ -34,7 +34,7 @@ import type {
  * and classification only reads the trail and lock. The projection shape is
  * unchanged and no field meaning changed, so the schema version stays `1`.
  */
-export const RUN_EVIDENCE_QUERY_PROJECTOR_REVISION = "5" as const;
+export const RUN_EVIDENCE_QUERY_PROJECTOR_REVISION = "6" as const;
 
 export interface EvidenceQueryLimits {
   /** Maximum run directories/manifests examined by one list call. */

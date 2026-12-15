@@ -102,7 +102,10 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
         context.io.writeLine(skip.message);
       }
 
-      const recommendedConfigApplications = await planRecommendedConfigApplications(context);
+      const recommendedConfigApplications = await planRecommendedConfigApplications(
+        context,
+        args.scope,
+      );
       const hasRecommendedConfigAdditions = recommendedConfigApplications.some(
         (application) =>
           application.addedAgents.length > 0 || application.addedWorkflowRoles.length > 0,

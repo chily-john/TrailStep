@@ -12,9 +12,11 @@
  * is removed in a `finally`, on the failure path included.
  */
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { ArchRegistry, ArchTree } from "../arch/arch.js";
 import { createGitRunner, type GitRunner } from "./changed.js";
 import type { ArchReport, ArchReportPaths } from "./report.js";
@@ -265,16 +267,64 @@ export function ratchetScorecardProblems(
 /** The measurement seam: production passes `runArchReport`. */
 type RatchetMeasure = (paths: ArchReportPaths) => ArchReport;
 
+/** The policy that belongs to one checkout: its trees plus shared registry. */
+export interface RatchetPolicy {
+  readonly trees: readonly ArchTree[];
+  readonly registry: ArchRegistry;
+}
+
 export interface RatchetSeams {
   /** The working tree the ratchet compares HEAD from. */
   readonly repoRoot: string;
   /** Injectable only for tests; production spawns the real git subprocess. */
   readonly git?: GitRunner;
   readonly measure: RatchetMeasure;
-  /** The trees to analyze at both roots (the current registry's trees). */
+  /** The trees to analyze at HEAD (the current registry's trees). */
   readonly trees: readonly ArchTree[];
-  /** The full registry for the repo-level package rule G9. */
+  /** The full HEAD registry for the repo-level package rule G9. */
   readonly registry?: ArchRegistry;
+  /**
+   * Loads the policy that belongs to a checkout root (the base worktree at
+   * measurement time). Production reads that checkout's committed manifest
+   * module; tests inject a fixture policy.
+   */
+  readonly loadPolicy?: (repoRoot: string) => RatchetPolicy;
+}
+
+/**
+ * Loads the manifest module committed in another checkout, in a child Node
+ * process so this process's module cache and policy imports stay untouched.
+ * The child needs no `node_modules`: Node strips the TypeScript types and the
+ * repo's `.js`-to-`.ts` loader resolves the manifest's relative imports.
+ */
+function loadPolicyFromCheckout(repoRoot: string, loaderRoot: string): RatchetPolicy {
+  const manifestPath = path.join(repoRoot, "factory", "arch", "src", "arch", "manifest.ts");
+  if (!existsSync(manifestPath)) {
+    throw new Error(
+      `base checkout at ${repoRoot} has no committed manifest module at ${manifestPath}; cannot load its architecture policy`,
+    );
+  }
+  const loaderPath = path.join(loaderRoot, "factory", "arch", "typescript-loader.mjs");
+  const script = `const { manifest } = await import(${JSON.stringify(pathToFileURL(manifestPath).href)}); process.stdout.write(JSON.stringify(manifest));`;
+  const args = [
+    ...(existsSync(loaderPath) ? ["--import", pathToFileURL(loaderPath).href] : []),
+    "--input-type=module",
+    "-e",
+    script,
+  ];
+  let stdout: string;
+  try {
+    stdout = execFileSync(process.execPath, args, {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`cannot load architecture policy from ${repoRoot}: ${detail}`);
+  }
+  const registry = JSON.parse(stdout) as ArchRegistry;
+  return { trees: registry.trees, registry };
 }
 
 type RatchetOutcome =
@@ -345,10 +395,13 @@ export function runRatchet(baseRef: string, seams: RatchetSeams): RatchetOutcome
     if (!added.ok) {
       throw new Error(`git worktree add failed: ${added.stderr.trim() || "git exited non-zero"}`);
     }
+    const basePolicy = (
+      seams.loadPolicy ?? ((root) => loadPolicyFromCheckout(root, seams.repoRoot))
+    )(worktree);
     const baseReport = seams.measure({
       repoRoot: worktree,
-      trees: seams.trees,
-      registry: seams.registry,
+      trees: basePolicy.trees,
+      registry: basePolicy.registry,
     });
     const headReport = seams.measure({
       repoRoot: seams.repoRoot,

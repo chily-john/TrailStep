@@ -23,6 +23,13 @@ export interface SpawnRetryPolicy {
 /**
  * The spawn retry policy's three configuration tiers, step winning.
  * `SpawnRetryPolicyInput` is the untrusted payload the bag carries.
+ *
+ * Retry-layer arithmetic: the inner spawn retry loop runs only on a step's
+ * first attempt; later automatic step-retry rounds dispatch each target once.
+ * A transient failure is therefore dispatched at most
+ * `spawnRetry.maxAttempts + (retry.maxAttempts - 1)` times per target
+ * (defaults: 4 + (2 - 1) = 5), not `spawnRetry.maxAttempts *
+ * retry.maxAttempts` (8).
  */
 export type ResolveSpawnRetryPolicyOptions = PolicyTierBag<SpawnRetryPolicyInput>;
 

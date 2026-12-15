@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { appendFile, readFile, stat } from "node:fs/promises";
+import { appendFile, open, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { Event } from "../../../contracts/events/events.types.js";
@@ -32,8 +32,41 @@ function enqueueAppend(path: string, task: () => Promise<void>): Promise<void> {
 export async function appendEvent(runDir: string, event: Event): Promise<void> {
   const eventsPath = join(runDir, "events.jsonl");
   await enqueueAppend(eventsPath, async () => {
-    await appendFile(eventsPath, `${JSON.stringify(event)}\n`, "utf8");
+    // A crash can leave a torn (or complete-but-unterminated) trailing line.
+    // Appending after it would merge the next event into that fragment and lose
+    // it. Isolate the fragment on its own line by prepending a newline; the
+    // valid prefix stays byte-identical and the normal path stays a plain append.
+    const separator = (await needsLineBreak(eventsPath)) ? "\n" : "";
+    await appendFile(eventsPath, `${separator}${JSON.stringify(event)}\n`, "utf8");
   });
+}
+
+/**
+ * Whether a non-empty events file lacks a trailing newline. A missing file
+ * (created by the first append) and an empty file need no separator.
+ */
+async function needsLineBreak(eventsPath: string): Promise<boolean> {
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(eventsPath, "r");
+    const { size } = await handle.stat();
+    if (size === 0) {
+      return false;
+    }
+    const buffer = Buffer.alloc(1);
+    const { bytesRead } = await handle.read(buffer, 0, 1, size - 1);
+    if (bytesRead !== 1) {
+      return false;
+    }
+    return buffer[0] !== 0x0a;
+  } catch (error) {
+    if (isNodeError(error) && error.code === "ENOENT") {
+      return false;
+    }
+    throw error;
+  } finally {
+    await handle?.close();
+  }
 }
 
 /**

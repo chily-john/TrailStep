@@ -61,6 +61,31 @@ async function openPullRequest(output: TakeItAwayOutput): Promise<TakeItAwayPull
     });
   }
 
+  if (branch.name === prOptions.base) {
+    return {
+      status: "skipped",
+      warning: `TrailStep refused to create a pull request from base branch \`${branch.name}\`: push a feature branch instead of mutating the base branch.`,
+    };
+  }
+
+  const defaultBranches = await resolveProtectedDefaultBranches(
+    cwd,
+    prOptions.remote,
+    prOptions.base,
+  );
+  if (defaultBranches.branches.includes(branch.name)) {
+    return {
+      status: "skipped",
+      warning: `TrailStep refused to create a pull request from default branch \`${branch.name}\`: push a feature branch instead of mutating the default branch.`,
+    };
+  }
+  if (!defaultBranches.determined) {
+    return {
+      status: "skipped",
+      warning: `TrailStep could not determine the remote default branch for \`${prOptions.remote}\`, so it refused to push \`${branch.name}\`. Fetch the remote or configure its default branch, then rerun.`,
+    };
+  }
+
   const status = await runGit(["status", "--short"], cwd);
   if (!status.ok) {
     return skipped(
@@ -84,11 +109,6 @@ async function openPullRequest(output: TakeItAwayOutput): Promise<TakeItAwayPull
     );
   }
 
-  const existing = await existingPullRequest(cwd, branch.name);
-  if (existing.ok && existing.url) {
-    return { status: "existing", url: existing.url };
-  }
-
   const push = await runGit(["push", "--set-upstream", prOptions.remote, branch.name], cwd);
   if (!push.ok) {
     return skipped(`TrailStep could not push \`${branch.name}\`: ${push.error}`, {
@@ -96,6 +116,11 @@ async function openPullRequest(output: TakeItAwayOutput): Promise<TakeItAwayPull
       base: prOptions.base,
       remote: prOptions.remote,
     });
+  }
+
+  const existing = await existingPullRequest(cwd, branch.name);
+  if (existing.ok && existing.url) {
+    return { status: "existing", url: existing.url };
   }
 
   const title = prOptions.title ?? (await defaultPullRequestTitle(output));
@@ -157,6 +182,94 @@ async function currentBranch(
     };
   }
   return { ok: true, name: branch.stdout.trim() };
+}
+
+async function resolveProtectedDefaultBranches(
+  cwd: string,
+  remote: string,
+  base: string,
+): Promise<{ readonly branches: readonly string[]; readonly determined: boolean }> {
+  const branches = new Set<string>();
+  let determined = false;
+
+  const tracking = await remoteTrackingDefaultBranch(cwd, remote);
+  if (tracking !== undefined) {
+    branches.add(tracking);
+    determined = true;
+  }
+
+  const advertised = await advertisedRemoteDefaultBranch(cwd, remote);
+  if (advertised !== undefined) {
+    branches.add(advertised);
+    determined = true;
+  }
+
+  if (await localBranchExists(cwd, base)) {
+    branches.add(base);
+    determined = true;
+  }
+
+  const configured = await configuredDefaultBranch(cwd);
+  if (configured !== undefined) {
+    branches.add(configured);
+    determined = true;
+  }
+
+  for (const candidate of ["main", "master"]) {
+    if (await localBranchExists(cwd, candidate)) {
+      branches.add(candidate);
+      determined = true;
+    }
+  }
+
+  return { branches: [...branches], determined };
+}
+
+async function remoteTrackingDefaultBranch(
+  cwd: string,
+  remote: string,
+): Promise<string | undefined> {
+  const symbolic = await runGit(
+    ["symbolic-ref", "--quiet", "--short", `refs/remotes/${remote}/HEAD`],
+    cwd,
+  );
+  if (!symbolic.ok) {
+    return undefined;
+  }
+  const ref = symbolic.stdout.trim();
+  const prefix = `${remote}/`;
+  return ref.startsWith(prefix) ? ref.slice(prefix.length) : ref;
+}
+
+async function advertisedRemoteDefaultBranch(
+  cwd: string,
+  remote: string,
+): Promise<string | undefined> {
+  const result = await runGit(["ls-remote", "--symref", remote, "HEAD"], cwd);
+  if (!result.ok) {
+    return undefined;
+  }
+  for (const line of result.stdout.split(/\r?\n/u)) {
+    const match = /^ref:\s+refs\/heads\/(\S+)\s+HEAD$/u.exec(line.trim());
+    if (match?.[1] !== undefined) {
+      return match[1];
+    }
+  }
+  return undefined;
+}
+
+async function configuredDefaultBranch(cwd: string): Promise<string | undefined> {
+  const result = await runGit(["config", "--get", "init.defaultBranch"], cwd);
+  if (!result.ok) {
+    return undefined;
+  }
+  const value = result.stdout.trim();
+  return value.length > 0 ? value : undefined;
+}
+
+async function localBranchExists(cwd: string, branch: string): Promise<boolean> {
+  const result = await runGit(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], cwd);
+  return result.ok;
 }
 
 async function existingPullRequest(

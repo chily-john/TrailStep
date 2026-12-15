@@ -13,7 +13,7 @@ import type {
 } from "../../../../../contracts/process/process.types.js";
 import type { Schema } from "../../../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../../../json/json.js";
-import { errorMessage } from "../../../../../json/json.js";
+import { errorMessage, isRecord } from "../../../../../json/json.js";
 import { resolveCliCommandForSpawn } from "../../../../providers/cli-runtime/process/process.js";
 import { resolveAgentTargets } from "../../../../providers/targeting/targeting.js";
 import type { StepArtifactPaths } from "../../../../run-store/artifacts/artifacts.js";
@@ -128,7 +128,12 @@ async function runInteractiveAgentTarget(options: {
   options.signal?.addEventListener("abort", () => abortController.abort(), { once: true });
 
   const manifestProvider = options.config.providers?.[options.target.provider];
-  if (manifestProvider !== undefined && manifestProvider.source.type !== "legacy-custom-provider") {
+  const legacyCustomProvider = options.config.customProviders?.[options.target.provider];
+  if (
+    manifestProvider !== undefined &&
+    (manifestProvider.source.type !== "legacy-custom-provider" ||
+      legacyCustomProvider === undefined)
+  ) {
     const interactive = manifestProvider.manifest.interactive;
     if (!interactive.supported || interactive.command === undefined) {
       throw new TrailStepFailureError({
@@ -140,7 +145,7 @@ async function runInteractiveAgentTarget(options: {
 
     const command = interactive.command;
     const args = renderCustomProviderArgs({
-      argv: options.target.args ?? ["{{prompt}}"],
+      argv: options.target.args ?? interactive.args ?? ["{{prompt}}"],
       values: {
         prompt,
         promptFile: files.promptFile,
@@ -180,13 +185,17 @@ async function runInteractiveAgentTarget(options: {
           cwd: executionCwd,
           shell: false,
           stdio: "inherit",
-          env,
+          env: {
+            ...env,
+            ...manifestEnvironmentValues(manifestProvider.manifest.env),
+            TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile,
+          },
           signal: abortController.signal,
         }),
     });
   }
 
-  const agentConfig = options.config.customProviders[options.target.provider];
+  const agentConfig = legacyCustomProvider;
   if (!agentConfig) {
     throw new TrailStepFailureError({
       code: "agent_provider_unavailable",
@@ -255,6 +264,17 @@ function definedEnv(
 ): Record<string, string> {
   return Object.fromEntries(
     Object.entries(env ?? {}).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
+}
+
+function manifestEnvironmentValues(value: unknown): Record<string, string> {
+  if (!isRecord(value)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
   );
 }
 

@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import type { TrailStepProviderManifest } from "../../../../../contracts/agents/agents.types.js";
 import { launchInteractiveAgentTarget } from "./launch-interactive-agent-target.js";
 
 describe("launchInteractiveAgentTarget", () => {
@@ -76,6 +77,66 @@ describe("launchInteractiveAgentTarget", () => {
     await expect(readFile(promptFile, "utf8")).resolves.toBe("Managed session prompt");
   });
 
+  it("applies manifest interactive args and env for non-legacy manifest providers", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-launch-manifest-args-"));
+    const promptFile = join(cwd, "launch-prompt.md");
+    const calls: unknown[] = [];
+
+    const result = await launchInteractiveAgentTarget({
+      cwd,
+      prompt: "Managed session prompt",
+      promptFile,
+      env: { INHERITED_TOKEN: "inherited" },
+      config: {
+        version: 1,
+        customProviders: {},
+        providers: {
+          local: {
+            source: { type: "local-manifest", path: "./local.trailstep-provider.json" },
+            manifest: {
+              schemaVersion: 1,
+              id: "local",
+              displayName: "Local",
+              working: { supported: false },
+              interactive: {
+                supported: true,
+                command: "local-agent",
+                args: ["--prompt-file", "{{promptFile}}"],
+              },
+              model: { supported: false },
+              thinking: { supported: false },
+              env: {
+                MANIFEST_TOKEN: "from-manifest",
+              } as unknown as TrailStepProviderManifest["env"],
+            },
+          },
+        },
+        agents: {},
+      },
+      target: { provider: "local" },
+      runner: async (request) => {
+        calls.push(request);
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result).toEqual({ exitCode: 0, promptInjectionMode: "visible-prompt-file" });
+    expect(calls).toEqual([
+      expect.objectContaining({
+        command: "local-agent",
+        args: ["--prompt-file", promptFile],
+        cwd,
+        shell: false,
+        stdio: "inherit",
+        env: expect.objectContaining({
+          INHERITED_TOKEN: "inherited",
+          MANIFEST_TOKEN: "from-manifest",
+        }),
+      }),
+    ]);
+    await expect(readFile(promptFile, "utf8")).resolves.toBe("Managed session prompt");
+  });
+
   it("reports a helpful manifest provider message when the CLI is missing", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-launch-missing-"));
 
@@ -114,6 +175,53 @@ describe("launchInteractiveAgentTarget", () => {
         message: expect.stringMatching(/claude.*not found on PATH/i),
       },
     });
+  });
+
+  it("launches a migrated legacy provider registered under providers without a customProviders entry", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-launch-migrated-legacy-"));
+    const promptFile = join(cwd, "launch-prompt.md");
+    const calls: unknown[] = [];
+
+    const result = await launchInteractiveAgentTarget({
+      cwd,
+      prompt: "Migrated legacy prompt",
+      promptFile,
+      config: {
+        version: 1,
+        customProviders: {},
+        providers: {
+          local: {
+            source: { type: "legacy-custom-provider" },
+            manifest: {
+              schemaVersion: 1,
+              id: "local",
+              displayName: "local",
+              working: { supported: false },
+              interactive: { supported: true, command: "local-agent", args: ["{{prompt}}"] },
+              model: { supported: false },
+              thinking: { supported: false },
+            },
+          },
+        },
+        agents: {},
+      },
+      target: { provider: "local" },
+      runner: async (request) => {
+        calls.push(request);
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result).toEqual({ exitCode: 0, promptInjectionMode: "visible-inline-prompt" });
+    expect(calls).toEqual([
+      expect.objectContaining({
+        command: "local-agent",
+        args: ["Migrated legacy prompt"],
+        cwd,
+        shell: false,
+        stdio: "inherit",
+      }),
+    ]);
   });
 
   it("launches custom providers with interactive templating, no shell, and inherited stdio", async () => {

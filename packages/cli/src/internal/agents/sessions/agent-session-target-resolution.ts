@@ -60,7 +60,11 @@ export function resolveAgentSessionTarget(options: {
     };
   }
 
-  const configuredAgent = config?.agents[requestedName];
+  const configuredAgents = config?.agents;
+  const configuredAgent =
+    configuredAgents !== undefined && Object.hasOwn(configuredAgents, requestedName)
+      ? configuredAgents[requestedName]
+      : undefined;
   if (configuredAgent !== undefined) {
     const target = configuredAgent[0];
     if (!target) {
@@ -89,7 +93,11 @@ export function resolveAgentSessionTarget(options: {
     };
   }
 
-  const registeredProvider = config?.providers?.[requestedName];
+  const registeredProviders = config?.providers;
+  const registeredProvider =
+    registeredProviders !== undefined && Object.hasOwn(registeredProviders, requestedName)
+      ? registeredProviders[requestedName]
+      : undefined;
   if (registeredProvider !== undefined) {
     const interactive = registeredProvider.manifest.interactive;
     if (!interactive.supported || interactive.command === undefined) {
@@ -108,7 +116,11 @@ export function resolveAgentSessionTarget(options: {
     };
   }
 
-  const customProvider = config?.customProviders[requestedName];
+  const customProviders = config?.customProviders;
+  const customProvider =
+    customProviders !== undefined && Object.hasOwn(customProviders, requestedName)
+      ? customProviders[requestedName]
+      : undefined;
   if (customProvider !== undefined) {
     if (!customProvider.interactiveArgs) {
       throw new AgentSessionTargetResolutionError(

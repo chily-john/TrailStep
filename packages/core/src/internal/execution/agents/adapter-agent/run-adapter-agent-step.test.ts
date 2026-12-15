@@ -15,6 +15,7 @@ import {
   type Workflow,
   type WorkingAgentProcessRequest,
 } from "../../../../index.js";
+import { writeCancellationMarker } from "../../cancellation/cancellation.js";
 import { runAgentStep } from "./run-adapter-agent-step.js";
 
 function withoutBranchStateEvents<T extends { readonly type: string }>(
@@ -837,5 +838,129 @@ describe("runAgentStep output rounds", () => {
 
     expect(signals).toHaveLength(1);
     expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it("reports adapter_timeout when a cooperative adapter resolves on its own abort (AS2-6)", async () => {
+    let calls = 0;
+    let sawAbort = false;
+
+    await expect(
+      runAgentStep({
+        step: {
+          ...answerStep(async (request) => {
+            calls += 1;
+            await new Promise<void>((resolve) => {
+              request.signal?.addEventListener(
+                "abort",
+                () => {
+                  sawAbort = true;
+                  resolve();
+                },
+                { once: true },
+              );
+            });
+          }),
+          timeout: 25,
+        },
+        input: {},
+      }),
+    ).rejects.toThrow("adapter_timeout");
+
+    expect(sawAbort).toBe(true);
+    expect(calls).toBe(1);
+  });
+
+  it("does not invoke the adapter when the outer signal is already aborted (AS2-6)", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let invoked = false;
+
+    await expect(
+      runAgentStep({
+        step: answerStep(async () => {
+          invoked = true;
+        }),
+        input: {},
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow("adapter_cancelled");
+
+    expect(invoked).toBe(false);
+  });
+
+  it("forwards an outer abort signal to the adapter and stops the step", async () => {
+    const controller = new AbortController();
+    let observedSignal: AbortSignal | undefined;
+    let markStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+
+    const pending = runAgentStep({
+      step: answerStep(async (request) => {
+        observedSignal = request.signal;
+        markStarted();
+        await new Promise<void>((resolve) => {
+          request.signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+      }),
+      input: {},
+      signal: controller.signal,
+    });
+
+    await started;
+    controller.abort();
+    await expect(pending).rejects.toThrow("adapter_cancelled");
+    expect(observedSignal?.aborted).toBe(true);
+  });
+
+  it("cancels an in-flight adapter step and reports the workflow cancellation", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-adapter-cancel-"));
+    const runName = "adapter-cancel-run";
+    const runDir = join(cwd, ".trailstep", "runs", runName);
+    let observedSignal: AbortSignal | undefined;
+    let stopped = false;
+    let markStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const workflow: Workflow = {
+      id: "adapter-cancel-workflow",
+      start() {
+        return step({ id: "adapt" })
+          .prompt("Wait for cancellation.", {
+            output: jsonSchema({
+              type: "object",
+              properties: { answer: { type: "string" } },
+              required: ["answer"],
+              additionalProperties: false,
+            }),
+            adapter: async (request) => {
+              observedSignal = request.signal;
+              markStarted();
+              await new Promise<void>((resolve) => {
+                request.signal?.addEventListener(
+                  "abort",
+                  () => {
+                    stopped = true;
+                    resolve();
+                  },
+                  { once: true },
+                );
+              });
+            },
+          })
+          .do((output) => done(output))({});
+      },
+    };
+
+    const runPromise = runWorkflow({ workflow, input: {}, runName, cwd });
+    await started;
+    await writeCancellationMarker({ runDir, reason: "stop adapter step" });
+    const result = await runPromise;
+
+    expect(stopped).toBe(true);
+    expect(observedSignal?.aborted).toBe(true);
+    expect(result.status).toBe("cancelled");
   });
 });

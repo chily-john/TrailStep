@@ -1,4 +1,5 @@
 import { stat } from "node:fs/promises";
+import { resolve } from "node:path";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
@@ -28,6 +29,7 @@ import {
 } from "../../../agent-process/agent-process.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { readWorkingAgentOutput } from "../../../step-agent-output/step-agent-output.js";
+import { spawnErrorCodeFromError } from "../../failures/failures.js";
 import { buildWorkingAgentArgs } from "./build-working-agent-args.js";
 
 export async function runCustomWorkingProvider<TOutput extends PlainObject>(options: {
@@ -65,6 +67,14 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
   }
 
   const thinking = options.target.thinking ?? options.role.thinking;
+  // Legacy customProviders.<name>.env/cwd are part of the provider config
+  // contract; apply them to the working child so workflow steps behave like
+  // standalone launches. Provider env overrides inherited values, and cwd is
+  // resolved against the step execution cwd.
+  const providerCwd =
+    agentConfig.cwd === undefined ? options.cwd : resolve(options.cwd, agentConfig.cwd);
+  const providerEnv =
+    agentConfig.env === undefined ? undefined : { ...definedEnv(options.env), ...agentConfig.env };
   const args = buildWorkingAgentArgs({
     argv: options.target.args ?? agentConfig.args,
     promptFile: options.files.promptFile,
@@ -149,18 +159,19 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
       const executable = await resolveCliCommandForSpawn({
         command: agentConfig.binary,
         args,
-        env: options.env,
+        env: providerEnv ?? options.env,
       });
       const spawnPromise = (options.runner ?? spawnWorkingAgentProcess)({
         command: executable.command,
         args: executable.args,
-        cwd: options.cwd,
+        cwd: providerCwd,
         shell: false,
         stdio: "inherit",
         promptFile: options.files.promptFile,
         outputFile: options.files.outputFile,
         ...(options.target.model === undefined ? {} : { model: options.target.model }),
         signal: controller.signal,
+        ...(providerEnv === undefined ? {} : { env: providerEnv }),
         ...(options.progress === undefined ? {} : { progress: options.progress }),
       });
       // Observes the spawn promise without changing what the caller awaits, so the timeout
@@ -216,6 +227,9 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
           target: options.target.provider,
           ...(options.target.model === undefined ? {} : { model: options.target.model }),
           cause: errorMessage(error),
+          ...(spawnErrorCodeFromError(error) === undefined
+            ? {}
+            : { spawnErrorCode: spawnErrorCodeFromError(error) }),
         },
       });
       recordAndForward(spawnFailure, spawnEventId);
@@ -276,6 +290,14 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
   } finally {
     workScope.close();
   }
+}
+
+function definedEnv(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env ?? {}).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
 }
 
 /** Best-effort byte size for observability; never masks the main result. */

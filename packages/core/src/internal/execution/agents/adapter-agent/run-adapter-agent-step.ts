@@ -47,6 +47,8 @@ export interface RunAgentStepOptions<
   readonly onToolCall?: (event: AgentToolCallEvent) => void | Promise<void>;
   readonly runDir?: string;
   readonly stepIndex?: number;
+  /** Outer step cancellation/timeout signal, forwarded to the adapter. */
+  readonly signal?: AbortSignal;
 }
 
 export async function runAgentStep<
@@ -58,12 +60,24 @@ export async function runAgentStep<
   // One slot per round: a slow first round can no longer write the output the second round
   // is supposed to produce, which previously made the result depend on adapter timing.
   const roundOutputs: Array<PlainObject | undefined> = [undefined, undefined];
-  // One controller per step so a configured timeout can ask the adapter to stop.
+  // One controller per step so a configured timeout or outer cancellation can ask the
+  // adapter to stop. Link the caller's step signal so a runtime cancel/timeout reaches the
+  // adapter instead of only rejecting the surrounding race.
   const controller = new AbortController();
+  const onCallerAbort = (): void => controller.abort();
+  if (options.signal?.aborted === true) {
+    controller.abort();
+  } else {
+    options.signal?.addEventListener("abort", onCallerAbort, { once: true });
+  }
 
   function createToolsForRound(roundIndex: number): AgentTool<TOutput>[] {
     return [
       createSubmitOutputTool(options.step.output, async (output) => {
+        // A cancelled/timed-out step must not accept or report late adapter output.
+        if (controller.signal.aborted) {
+          return;
+        }
         options.step.output.assert(output, `agent step ${options.step.id} submit_output`);
         roundOutputs[roundIndex] = output;
         await options.onToolCall?.({
@@ -75,78 +89,82 @@ export async function runAgentStep<
     ];
   }
 
-  const prompt = renderAgentPrompt(options.step.prompt, options.input);
-  const outputPrompt = buildOutputPrompt(options.step.output as Schema<PlainObject>);
-  const adapterTimeoutMs = options.step.timeout ?? DEFAULT_ADAPTER_TIMEOUT_MS;
+  try {
+    const prompt = renderAgentPrompt(options.step.prompt, options.input);
+    const outputPrompt = buildOutputPrompt(options.step.output as Schema<PlainObject>);
+    const adapterTimeoutMs = options.step.timeout ?? DEFAULT_ADAPTER_TIMEOUT_MS;
 
-  // Round 1: Work prompt
-  await runAdapterWithTimeout(
-    adapter,
-    {
-      messages: [{ role: "user", content: prompt }],
-      tools: createToolsForRound(0),
-      requirements: options.step.requirements,
-      model,
-      step: options.step,
-      input: options.input,
-      signal: controller.signal,
-    },
-    adapterTimeoutMs,
-    controller,
-  );
+    // Round 1: Work prompt
+    await runAdapterWithTimeout(
+      adapter,
+      {
+        messages: [{ role: "user", content: prompt }],
+        tools: createToolsForRound(0),
+        requirements: options.step.requirements,
+        model,
+        step: options.step,
+        input: options.input,
+        signal: controller.signal,
+      },
+      adapterTimeoutMs,
+      controller,
+    );
 
-  // Round 2: Output prompt (reprompt same session for structured output)
-  await runAdapterWithTimeout(
-    adapter,
-    {
-      messages: [
-        { role: "user", content: prompt },
-        { role: "user", content: outputPrompt },
-      ],
-      tools: createToolsForRound(1),
-      requirements: options.step.requirements,
-      model,
-      step: options.step,
-      input: options.input,
-      signal: controller.signal,
-    },
-    adapterTimeoutMs,
-    controller,
-  );
+    // Round 2: Output prompt (reprompt same session for structured output)
+    await runAdapterWithTimeout(
+      adapter,
+      {
+        messages: [
+          { role: "user", content: prompt },
+          { role: "user", content: outputPrompt },
+        ],
+        tools: createToolsForRound(1),
+        requirements: options.step.requirements,
+        model,
+        step: options.step,
+        input: options.input,
+        signal: controller.signal,
+      },
+      adapterTimeoutMs,
+      controller,
+    );
 
-  // The structured-output round wins; round 1 stays a valid fallback for adapters that
-  // already submit during the work round.
-  let submittedOutput: PlainObject | undefined = roundOutputs[1] ?? roundOutputs[0];
+    // The structured-output round wins; round 1 stays a valid fallback for adapters that
+    // already submit during the work round.
+    let submittedOutput: PlainObject | undefined = roundOutputs[1] ?? roundOutputs[0];
 
-  if (submittedOutput === undefined) {
-    // Multi-round prompting fallback: adapter session may have finished
-    // and written output.json without calling submit_output. Read it defensively.
-    try {
-      if (options.runDir !== undefined && options.stepIndex !== undefined) {
-        const files = resolveStepAgentFiles({
-          runDir: options.runDir,
-          stepId: options.step.id,
-          stepIndex: options.stepIndex,
-        });
-        submittedOutput = (await readWorkingAgentOutput({
-          stepId: options.step.id,
-          outputFile: files.outputFile,
-          step: options.step,
-        })) as PlainObject;
+    if (submittedOutput === undefined) {
+      // Multi-round prompting fallback: adapter session may have finished
+      // and written output.json without calling submit_output. Read it defensively.
+      try {
+        if (options.runDir !== undefined && options.stepIndex !== undefined) {
+          const files = resolveStepAgentFiles({
+            runDir: options.runDir,
+            stepId: options.step.id,
+            stepIndex: options.stepIndex,
+          });
+          submittedOutput = (await readWorkingAgentOutput({
+            stepId: options.step.id,
+            outputFile: files.outputFile,
+            step: options.step,
+          })) as PlainObject;
+        }
+      } catch {
+        // File missing, corrupt, or invalid — fall through to agent_output_missing.
       }
-    } catch {
-      // File missing, corrupt, or invalid — fall through to agent_output_missing.
     }
-  }
 
-  if (submittedOutput === undefined) {
-    throw new TrailStepFailureError({
-      code: "agent_output_missing",
-      message: `Agent step ${options.step.id} did not call submit_output and no valid output.json was found.`,
-    });
-  }
+    if (submittedOutput === undefined) {
+      throw new TrailStepFailureError({
+        code: "agent_output_missing",
+        message: `Agent step ${options.step.id} did not call submit_output and no valid output.json was found.`,
+      });
+    }
 
-  return submittedOutput;
+    return submittedOutput;
+  } finally {
+    options.signal?.removeEventListener("abort", onCallerAbort);
+  }
 }
 
 async function runAdapterWithTimeout<
@@ -158,29 +176,67 @@ async function runAdapterWithTimeout<
   timeoutMs: number | undefined,
   controller: AbortController,
 ): Promise<void> {
-  if (timeoutMs === undefined) {
-    return adapter(request);
+  // A pre-aborted step must never invoke the adapter: report cancellation
+  // immediately instead of letting a synchronously-returning adapter win a race.
+  if (controller.signal.aborted) {
+    throw new Error("adapter_cancelled");
   }
 
-  let clearTimeoutHandle: (() => void) | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    const timer: ReturnType<typeof setTimeout> = setTimeout(() => {
-      // Abort before rejecting so a cooperative adapter stops instead of continuing to run
-      // (and to mutate shared state) after the step already failed.
-      controller.abort();
-      reject(new Error("adapter_timeout"));
-    }, timeoutMs);
-    // Unref so a timer whose race already settled never holds the event loop.
-    timer.unref?.();
-    clearTimeoutHandle = () => clearTimeout(timer);
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const cleanup = (): void => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      controller.signal.removeEventListener("abort", onAbort);
+    };
+    const settleResolve = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      resolve();
+    };
+    const settleReject = (error: Error): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    const onAbort = (): void => {
+      settleReject(new Error("adapter_cancelled"));
+    };
+
+    controller.signal.addEventListener("abort", onAbort, { once: true });
+
+    if (timeoutMs !== undefined) {
+      timer = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        // Settle as a timeout BEFORE aborting the controller so a cooperative
+        // adapter that resolves from its own abort listener cannot win the race
+        // and start another round with the already-aborted controller.
+        settleReject(new Error("adapter_timeout"));
+        controller.abort();
+      }, timeoutMs);
+      // Unref so a timer whose race already settled never holds the event loop.
+      timer.unref?.();
+    }
+
+    try {
+      Promise.resolve(adapter(request)).then(settleResolve, (error: unknown) => {
+        settleReject(error instanceof Error ? error : new Error(String(error)));
+      });
+    } catch (error) {
+      settleReject(error instanceof Error ? error : new Error(String(error)));
+    }
   });
-
-  try {
-    const result = await Promise.race([adapter(request), timeoutPromise]);
-    return result;
-  } finally {
-    clearTimeoutHandle?.();
-  }
 }
 
 export function renderAgentPrompt<TInput extends PlainObject>(

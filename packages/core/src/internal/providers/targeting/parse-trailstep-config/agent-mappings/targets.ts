@@ -3,7 +3,7 @@ import type {
   WorkflowAgentThinking,
 } from "../../../../../contracts/agents/agents.types.js";
 import { isRecord } from "../../../../../json/json.js";
-import { parseOptionalStringArray } from "../../../manifests/manifests.js";
+import { parseOptionalStringArray, THINKING_LEVELS } from "../../../manifests/manifests.js";
 
 interface RawTrailStepAgentRef {
   readonly ref: string;
@@ -13,8 +13,6 @@ export type RawTrailStepAgentTarget = TrailStepAgentTarget | RawTrailStepAgentRe
 export type RawTrailStepAgentMappings = Readonly<
   Record<string, readonly RawTrailStepAgentTarget[]>
 >;
-
-const THINKING_LEVELS = new Set<WorkflowAgentThinking>(["low", "medium", "high", "xhigh", "max"]);
 
 export function parseTargetArray(
   path: string,

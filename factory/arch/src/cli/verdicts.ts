@@ -6,24 +6,36 @@
  * this module keeps the wording out of the already-large entrypoint.
  */
 
-import { renderDiagnostic } from "../arch/rules/rules.js";
-import type { ArchReport } from "./report.js";
+import { renderFinding } from "../arch/rules/rules.js";
+import { type ArchReport, treeFindings } from "./report.js";
 
 /** The counts a check-mode verdict needs (strict tree findings vs G9). */
 interface CheckVerdict {
   readonly blockingViolations: number;
+  readonly operationalViolations: number;
   readonly packageViolations: number;
 }
 
 /** The check-mode verdict names tree findings, package findings, or both. */
 function checkVerdict(verdict: CheckVerdict, blockingNames: string): string {
-  if (verdict.packageViolations === 0) {
-    return `Verdict: ${verdict.blockingViolations} strict violation(s) in blocking tree(s) (${blockingNames}) — blocking.`;
+  const parts: string[] = [];
+  if (verdict.blockingViolations > 0) {
+    parts.push(
+      `${verdict.blockingViolations} strict violation(s) in blocking tree(s) (${blockingNames})`,
+    );
   }
-  if (verdict.blockingViolations === 0) {
-    return `Verdict: ${verdict.packageViolations} package-level violation(s) — blocking.`;
+  if (verdict.operationalViolations > 0) {
+    parts.push(
+      `${verdict.operationalViolations} operational finding(s) in blocking tree(s) (${blockingNames})`,
+    );
   }
-  return `Verdict: ${verdict.blockingViolations} strict violation(s) in blocking tree(s) (${blockingNames}) and ${verdict.packageViolations} package-level violation(s) — blocking.`;
+  if (verdict.packageViolations > 0) {
+    parts.push(`${verdict.packageViolations} package-level violation(s)`);
+  }
+  if (parts.length === 0) {
+    return `Verdict: no strict violations in blocking tree(s) (${blockingNames}) — clean.`;
+  }
+  return `Verdict: ${parts.join(" and ")} — blocking.`;
 }
 
 /** The changed-mode verdict names tree findings, package findings, or both. */
@@ -41,6 +53,7 @@ export function changedVerdict(blockedCount: number, packageCount: number): stri
 export interface CheckDiagnosticsVerdict extends CheckVerdict {
   readonly blocking: boolean;
   readonly reportViolations: number;
+  readonly reportOperationalViolations: number;
 }
 
 /**
@@ -57,17 +70,18 @@ export function renderCheckDiagnostics(
       "",
       `Tree ${tree.tree.id} (layer: ${tree.tree.layer}, gate: ${tree.tree.gate}) — ${tree.tree.root}`,
     );
-    if (tree.diagnostics.length === 0) {
+    const findings = treeFindings(tree);
+    if (findings.length === 0) {
       lines.push("  No strict violations.");
     } else {
-      lines.push(tree.diagnostics.map(renderDiagnostic).join("\n\n"));
+      lines.push(findings.map(renderFinding).join("\n\n"));
     }
   }
   lines.push("", "Packages (repo-level, not tree-scoped)");
   if (report.packages.diagnostics.length === 0) {
     lines.push("  No strict violations.");
   } else {
-    lines.push(report.packages.diagnostics.map(renderDiagnostic).join("\n\n"));
+    lines.push(report.packages.diagnostics.map(renderFinding).join("\n\n"));
   }
   const blockingNames = report.trees
     .filter((tree) => tree.tree.gate === "block")
@@ -82,6 +96,11 @@ export function renderCheckDiagnostics(
   if (verdict.reportViolations > 0) {
     lines.push(
       `Report trees: ${verdict.reportViolations} strict finding(s), visible but not blocking.`,
+    );
+  }
+  if (verdict.reportOperationalViolations > 0) {
+    lines.push(
+      `Report trees: ${verdict.reportOperationalViolations} operational finding(s), visible but not blocking.`,
     );
   }
   return `${lines.join("\n")}\n`;

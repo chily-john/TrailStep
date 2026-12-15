@@ -162,14 +162,20 @@ export function analyzedTreeFiles(tree: ArchTree, root: string): readonly string
   }
   const loaded = loadTsconfig(tsconfig);
   const files = new Set<string>();
+  const excluded = treeExcludeGlobs(tree);
+  const accept = (fileName: string): void => {
+    if (matchesAnyGlob(excluded, relativePosixPath(root, fileName))) {
+      return;
+    }
+    files.add(path.resolve(fileName));
+  };
 
   for (const fileName of loaded.fileNames) {
-    files.add(path.resolve(fileName));
+    accept(fileName);
   }
 
   const includeGlobs = treeIncludeGlobs(tree);
   if (includeGlobs.length > 0) {
-    const excluded = treeExcludeGlobs(tree);
     const matched = ts.sys.readDirectory(
       root,
       treeSourceExtensions(tree),
@@ -177,7 +183,7 @@ export function analyzedTreeFiles(tree: ArchTree, root: string): readonly string
       includeGlobs,
     );
     for (const fileName of matched) {
-      files.add(path.resolve(fileName));
+      accept(fileName);
     }
   }
 

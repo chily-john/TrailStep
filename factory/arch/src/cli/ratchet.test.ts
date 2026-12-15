@@ -5,6 +5,7 @@ import { manifest } from "../arch/arch.js";
 import type { GitResult, GitRunner } from "./changed.js";
 import {
   compareRatchet,
+  executeRatchet,
   formatRatchetChange,
   type RatchetEntry,
   type RatchetPolicy,
@@ -263,6 +264,33 @@ describe("architecture ratchet comparator", () => {
         },
       ],
     });
+  });
+});
+
+describe("architecture ratchet execution", () => {
+  it("emits the comparison JSON shape when base equals HEAD in json mode", () => {
+    const fake = ratchetGit({ mergeBaseArgs: [HEAD_SHA] });
+    const seams = {
+      repoRoot: "/repo",
+      git: fake.git,
+      trees: [],
+      loadPolicy: () => SAME_POLICY,
+      measure: () => measurement([]),
+    };
+
+    const json = executeRatchet("HEAD", seams, "json");
+    expect(json.exitCode).toBe(0);
+    expect(JSON.parse(json.output)).toEqual({
+      base: `merge-base HEAD HEAD (${HEAD_SHA.slice(0, 12)})`,
+      compared: 0,
+      clean: true,
+      changes: [],
+      failures: [],
+    });
+
+    const human = executeRatchet("HEAD", seams, "human");
+    expect(human.exitCode).toBe(0);
+    expect(human.output).toBe("no architecture delta (base is HEAD)\n");
   });
 });
 

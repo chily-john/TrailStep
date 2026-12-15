@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { generateMcpToolJson } from "../../../agents/mcp/tool-json/tool-json.js";
 import { resolveCommand } from "../../registry/command-registry.js";
 import { workflowsCommand } from "./workflows-command.js";
 
@@ -463,6 +464,110 @@ describe("workflowsCommand", () => {
       packageName: "@acme/workflows",
     });
     expect(config.workflowMetadata?.project?.review).toBeUndefined();
+  });
+
+  it("syncs generated MCP tool JSON when the selected workflow is renamed", async ({ task }) => {
+    const cwd = tmpDir(task);
+    await mkdir(cwd, { recursive: true });
+    await writeFile(
+      join(cwd, "review.mjs"),
+      'export const reviewFeature = { id: "reviewFeature", description: "Reviews things.", inputShape: {}, start: (input) => ({ kind: "done", output: input }) };\n',
+      "utf8",
+    );
+    await writeJson(join(cwd, ".trailstep", "config.json"), {
+      workflows: { project: { review: "./review.mjs" } },
+    });
+    await writeJson(join(cwd, "package.json"), { name: "consumer" });
+    await generateMcpToolJson(
+      {
+        id: "review",
+        description: "Review flow.",
+        workflowRef: "project/review",
+        sourceContent: "stale",
+      },
+      { projectDir: cwd },
+    );
+
+    let actionMenuVisits = 0;
+    const exitCode = await workflowsCommand.run(workflowsCommand.parseArgs(["workflows"]), {
+      cwd,
+      homeDir: tmpDir(task),
+      io: { writeLine: () => undefined, writeError: () => undefined },
+      prompts: {
+        select: async (prompt, choices) => {
+          if (prompt === "Select a workflow to edit") {
+            return choices[0] as string;
+          }
+          if (prompt === "Select an action") {
+            actionMenuVisits += 1;
+            return actionMenuVisits === 1 ? "Name: review" : "Exit";
+          }
+          throw new Error(`Unexpected select prompt: ${prompt}`);
+        },
+        text: async (prompt) => {
+          if (prompt === "New name") {
+            return "reviewed";
+          }
+          throw new Error(`Unexpected text prompt: ${prompt}`);
+        },
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    await expect(stat(join(cwd, ".trailstep", "mcp", "trst_review.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    const toolJson = (await readJson(
+      join(cwd, ".trailstep", "mcp", "trst_reviewFeature.json"),
+    )) as { readonly workflowRef?: string };
+    expect(toolJson.workflowRef).toBe("project/reviewed");
+  });
+
+  it("cleans generated MCP tool JSON when the selected workflow is removed", async ({ task }) => {
+    const cwd = tmpDir(task);
+    await writeJson(join(cwd, ".trailstep", "config.json"), {
+      workflows: { project: { review: "./review.mjs" } },
+    });
+    await writeJson(join(cwd, "package.json"), { name: "consumer" });
+    await generateMcpToolJson(
+      {
+        id: "review",
+        description: "Review flow.",
+        workflowRef: "project/review",
+        sourceContent: "stale",
+      },
+      { projectDir: cwd },
+    );
+    const stalePath = join(cwd, ".trailstep", "mcp", "trst_review.json");
+    await expect(stat(stalePath)).resolves.toBeTruthy();
+
+    let actionMenuVisits = 0;
+    const exitCode = await workflowsCommand.run(workflowsCommand.parseArgs(["workflows"]), {
+      cwd,
+      homeDir: tmpDir(task),
+      io: { writeLine: () => undefined, writeError: () => undefined },
+      prompts: {
+        select: async (prompt, choices) => {
+          if (prompt === "Select a workflow to edit") {
+            return choices[0] as string;
+          }
+          if (prompt === "Select an action") {
+            actionMenuVisits += 1;
+            return actionMenuVisits === 1 ? "Remove" : "Exit";
+          }
+          if (prompt === "Remove project: project/review? This cannot be undone.") {
+            return "yes";
+          }
+          throw new Error(`Unexpected select prompt: ${prompt}`);
+        },
+        text: async () => {
+          throw new Error("Unexpected text prompt.");
+        },
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    await expect(stat(stalePath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("removes package-backed workflow metadata with the selected registration", async ({

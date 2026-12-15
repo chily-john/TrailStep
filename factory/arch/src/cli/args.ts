@@ -106,7 +106,8 @@ Modes:
                   sides. An unresolvable ref or missing merge base exits 2; it
                   never falls back to a HEAD-only diff. Changed mode ignores
                   uncommitted changes; a base equal to HEAD makes --ratchet a
-                  no-op that prints "no architecture delta (base is HEAD)".
+                  no-op that prints "no architecture delta (base is HEAD)"
+                  (or the same empty comparison object with --json).
   --explain <id>  Prints one rule from the manifest: severity, doc anchor and
                   URI, fix recipe, legal targets, and a fixture-derived
                   good/bad example. An unknown rule ID exits 1.

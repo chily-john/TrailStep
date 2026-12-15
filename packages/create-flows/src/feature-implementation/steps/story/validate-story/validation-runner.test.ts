@@ -135,6 +135,35 @@ describe("validate-story deterministic runner", () => {
     ]);
   });
 
+  it("fails a command that exceeds the bounded timeout with a meaningful message", async () => {
+    const output = await runFocusedStoryValidation({
+      validationInput: {
+        currentStory: {
+          path: "story-009.md",
+          content: [
+            "### Story 009",
+            "",
+            "#### Validation Commands",
+            '- node -e "setTimeout(function(){}, 5000)"',
+          ].join("\n"),
+        },
+        attempt: 1,
+      },
+      cwd: process.cwd(),
+      commandTimeoutMs: 50,
+    });
+
+    expect(output.validationPassed).toBe(false);
+    expect(output.blocked).toBe(false);
+    expect(output.summary).toContain("Focused validation failed");
+    expect(output.commands).toEqual([
+      {
+        command: 'node -e "setTimeout(function(){}, 5000)"',
+        result: expect.stringContaining("failed: timed out after 50ms"),
+      },
+    ]);
+  });
+
   it("does not accept a command that exited zero without running a test", async () => {
     const skippedSuite =
       "node -e \"console.log('Test Files 1 skipped (1)');console.log('Tests 2 skipped (2)')\"";

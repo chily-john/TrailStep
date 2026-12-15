@@ -9,7 +9,9 @@
 
 export {
   loadPerWorkflowTools,
+  MCP_TOOL_NAMES,
   type PerWorkflowToolDefinition,
+  RESERVED_MCP_TOOL_NAMES,
   resolvePerWorkflowToolsEnabled,
 } from "./per_workflow.js";
 export { runWorkflowTool } from "./run_workflow.js";

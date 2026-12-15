@@ -85,6 +85,47 @@ describe("arch:explain", () => {
     expect(text).toContain("workflow routing: aligned — packages/sub-agents/src/workflows.ts");
   });
 
+  it("renders each tree's actual band roots for G5 instead of only core's", () => {
+    const text = renderExplain(manifest, "G5", null);
+
+    expect(text).toContain("core:");
+    expect(text).toContain("factory/arch/src");
+    expect(text).toContain("packages/cli/src/internal/command-contract");
+    expect(text).toContain("packages/create-flows/src/shared");
+  });
+
+  it("renders each tree's rank ladder for G2 instead of only core's", () => {
+    const text = renderExplain(manifest, "G2", null);
+
+    expect(text).toContain("core:");
+    expect(text).toContain(
+      "Layer order (first is lowest; imports point toward it): contract, project, packages, workflows, agents, notices, commands, registry",
+    );
+    expect(text).toContain(
+      "Layer order (first is lowest; imports point toward it): shared, story-loop, strategy, bootstrap, systems",
+    );
+    expect(text).toContain("No ranked groups declared; unranked groups: src (factory/arch/src");
+  });
+
+  it("renders every tree's concept roster for N-3", () => {
+    const text = renderExplain(manifest, "N-3", null);
+
+    expect(text).toContain("core:");
+    expect(text).toContain("mcp:");
+    expect(text).toContain("MCP tool definition: aligned — packages/mcp/src/server.ts");
+    expect(text).toContain(
+      "delegate input contract: aligned — packages/sub-agents/src/delegate/schema.ts",
+    );
+  });
+
+  it("renders N-4's declared lexicon scope by tree", () => {
+    const text = renderExplain(manifest, "N-4", null);
+
+    expect(text).toContain("Lexicon scope: trees declaring a folder lexicon (core)");
+    expect(text).toContain("cli:");
+    expect(text).toContain("N-4 is inert for this tree (no folder lexicon declared)");
+  });
+
   it("knows exactly the manifest rule IDs and rejects unknown IDs", () => {
     expect(isKnownRule(manifest, "G8")).toBe(true);
     expect(isKnownRule(manifest, "BADID")).toBe(false);

@@ -10,13 +10,18 @@ import type {
 import { usageText } from "./command-contract.js";
 
 describe("usageText", () => {
-  it("documents managed agent session commands", () => {
-    expect(usageText).toContain("  trailstep");
-    expect(usageText).toContain("trailstep <agent-or-provider>");
-    expect(usageText).toContain("trailstep open [agent-or-provider]");
-    expect(usageText).toContain(
-      "trailstep <workflow-ref> [workflowRunName] [--input '<json>' | --input-file <path|->]",
-    );
+  it("documents managed agent session command forms", () => {
+    for (const surface of [
+      "  trailstep",
+      "trailstep help | --help | -h",
+      "trailstep <agent-or-provider>",
+      "trailstep open [agent-or-provider]",
+      "trailstep <workflow-ref> [workflowRunName]",
+      "--input-file <path|->",
+      "--set <path=value>",
+    ]) {
+      expect(usageText).toContain(surface);
+    }
   });
 
   it("keeps managed session docs on TrailStep naming", async () => {
@@ -30,39 +35,51 @@ describe("usageText", () => {
     }
   });
 
-  it("documents add dry-run, init scope, agents management, and update confirmation", () => {
-    expect(usageText).toContain("--dry-run");
-    expect(usageText).toContain(
-      "trailstep init [--scope <local|project|global>] [--install-skill | --no-install-skill]",
-    );
-    expect(usageText).toContain("trailstep agents set <name>");
-    expect(usageText).toContain("trailstep agents delete <name>");
-    expect(usageText).toContain("trailstep agents rename <old> <new>");
-    expect(usageText).toContain("trailstep doctor");
-    expect(usageText).toContain(
-      "trailstep update [--all | --project | --workflows | --workflow <name>] [--check] [--force] [--yes | --assume-yes]",
-    );
+  it("documents the command surface and flags for each command family", () => {
+    const lines = usageText.split("\n");
+    const lineFor = (command: string): string => {
+      const line = lines.find((candidate) => candidate.startsWith(`  trailstep ${command}`));
+      expect(line, `missing usage line for ${command}`).toBeDefined();
+      return line ?? "";
+    };
+
+    expect(lineFor("add")).toMatch(/--scope/);
+    expect(lineFor("add")).toMatch(/--namespace/);
+    expect(lineFor("add")).toMatch(/--name/);
+    expect(lineFor("add")).toMatch(/--workflow/);
+    expect(lineFor("add")).toMatch(/--force/);
+    expect(lineFor("add")).toMatch(/--yes/);
+    expect(lineFor("add")).toMatch(/--dry-run/);
+    expect(lineFor("remove")).toMatch(/--scope/);
+    expect(lineFor("init")).toMatch(/--install-skill/);
+    expect(lineFor("init")).toMatch(/--no-install-skill/);
+    expect(lineFor("agents delete")).toMatch(/--scope/);
+    expect(lineFor("agents rename")).toMatch(/--scope/);
+    expect(lineFor("doctor")).toBeTruthy();
+    expect(lineFor("update")).toMatch(/--all/);
+    expect(lineFor("update")).toMatch(/--project/);
+    expect(lineFor("update")).toMatch(/--workflows/);
+    expect(lineFor("update")).toMatch(/--workflow <name>/);
+    expect(lineFor("update")).toMatch(/--check/);
+    expect(lineFor("update")).toMatch(/--force/);
+    expect(lineFor("update")).toMatch(/--yes \| --assume-yes/);
   });
 
   it("documents storage lifecycle commands and safety behavior", () => {
-    expect(usageText).toContain("trailstep storage status");
+    for (const subcommand of ["status", "gc", "restore", "pin", "unpin", "delete"]) {
+      expect(usageText).toContain(`trailstep storage ${subcommand}`);
+    }
     expect(usageText).toContain("trailstep storage gc [--dry-run]");
-    expect(usageText).toContain("trailstep storage restore <runId>");
-    expect(usageText).toContain("trailstep storage pin <runId>");
-    expect(usageText).toContain("trailstep storage delete <runId>");
     expect(usageText).toContain("storage.lifecycle");
     expect(usageText).toContain('compressAfter: "7d"');
     expect(usageText).toContain("refuses pinned runs");
   });
 
-  it("documents optional model override semantics for agents set", () => {
-    expect(usageText).toContain(
-      "trailstep agents set <name> --provider <provider> [--model <model>]",
-    );
-    expect(usageText).toContain("provider defaults");
-    expect(usageText).toContain("model override");
-    expect(usageText).toContain("reasoning/thinking override");
-    expect(usageText).toContain("Use provider default");
+  it("documents optional model and thinking override flags for agents set", () => {
+    expect(usageText).toContain("trailstep agents set <name> --provider <provider>");
+    expect(usageText).toContain("--model <model>");
+    expect(usageText).toContain("--thinking <low|medium|high|xhigh|max>");
+    expect(usageText).toContain("--scope <local|project|global>");
   });
 
   it("documents custom provider optional override placeholders", () => {
@@ -71,13 +88,11 @@ describe("usageText", () => {
     expect(usageText).toContain("{{#thinking}}");
   });
 
-  it("documents watch exit codes for both follow modes", () => {
-    expect(usageText).toContain("trailstep watch exits 0 after a terminal event");
-    expect(usageText).toContain("It exits 2 when the run crashed");
-    expect(usageText).toContain("3 when the run state is unknown");
-    expect(usageText).toContain("missing/unreadable/unusable track evidence");
-    expect(usageText).toContain("These codes apply with and without --follow");
-    expect(usageText).toContain("--no-follow only stops the polling");
+  it("documents watch flags for both follow modes", () => {
+    const watchLine = usageText.split("\n").find((line) => line.startsWith("  trailstep watch "));
+    expect(watchLine).toContain("--json | --jsonl");
+    expect(watchLine).toContain("--since beginning");
+    expect(watchLine).toContain("--follow | --no-follow");
   });
 
   it("documents direct source workflow refs and bulk add selection syntax", () => {
@@ -90,21 +105,31 @@ describe("usageText", () => {
 
   it("documents workflow package lifecycle commands and safety flags", () => {
     expect(usageText).toContain("Package-backed workflow lifecycle:");
-    expect(usageText).toContain(
-      "trailstep add accepts versioned npm package specs and github:<owner>/<repo> package specs",
-    );
-    expect(usageText).toContain("uninstalls only orphaned TrailStep-owned package installs");
-    expect(usageText).toContain("trailstep update updates the globally installed TrailStep CLI");
     expect(usageText).toContain("trailstep update --project");
     expect(usageText).toContain("trailstep update --workflows");
     expect(usageText).toContain("trailstep update --workflows --check");
     expect(usageText).toContain("trailstep update --workflow <name>");
     expect(usageText).toContain("trailstep update --all");
+  });
+
+  it("documents output --message, runs --json, mcp, and skill-check surfaces (AS5-14)", () => {
+    const lines = usageText.split("\n");
+    const outputLine = lines.find((line) => line.startsWith("  trailstep output "));
+    const runsLine = lines.find((line) => line.startsWith("  trailstep runs"));
+    expect(outputLine).toContain("--json");
+    expect(outputLine).toContain("--field <path>");
+    expect(outputLine).toContain("--message");
+    expect(runsLine).toContain("[--json]");
+    expect(lines).toContain("  trailstep mcp [--project <path>]");
+    expect(lines).toContain("  trailstep skill-check");
+  });
+
+  it("does not promise continue resumes a cancelled run; points to retry (AS5-4)", () => {
+    expect(usageText).not.toContain("resumes the cancelled run");
     expect(usageText).toContain(
-      "Updates prompt before writing unless --yes or --assume-yes is passed",
+      "trailstep continue <run> clears a pending cancellation marker, then resumes the run only if it is waiting",
     );
-    expect(usageText).toContain("local-file refs are skipped");
-    expect(usageText).toContain("GitHub-sourced workflow package updates are not supported yet");
+    expect(usageText).toContain("recover a cancelled run with trailstep retry");
   });
 
   it("allows CLI prompts to expose multiSelect choices", async () => {

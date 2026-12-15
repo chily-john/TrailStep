@@ -87,7 +87,7 @@ export function renameAgentRefsInConfig(
   }
 
   if (isRecord(config.workflows)) {
-    const workflows: Record<string, unknown> = {};
+    const workflows: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (const [workflowName, workflowConfig] of Object.entries(config.workflows)) {
       if (!isRecord(workflowConfig)) {
         workflows[workflowName] = workflowConfig;
@@ -109,7 +109,10 @@ function renameWorkflowRefs(
   newRef: string,
 ): { readonly value: Record<string, unknown>; readonly changed: boolean } {
   let changed = false;
-  const next: Record<string, unknown> = { ...workflowConfig };
+  const next: Record<string, unknown> = Object.assign(
+    Object.create(null) as Record<string, unknown>,
+    workflowConfig,
+  );
   for (const [roleName, roleValue] of Object.entries(workflowConfig)) {
     if (roleName === "agents") {
       continue;
@@ -132,7 +135,7 @@ function renameAgentMapRefs(
   newRef: string,
 ): { readonly value: Record<string, unknown>; readonly changed: boolean } {
   let changed = false;
-  const next: Record<string, unknown> = {};
+  const next: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const [agentName, entry] of Object.entries(agents)) {
     const renamed = renameEntryArrayRefs(entry, oldRef, newRef);
     changed ||= renamed.changed;

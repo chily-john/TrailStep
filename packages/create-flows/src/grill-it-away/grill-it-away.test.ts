@@ -47,20 +47,6 @@ async function handleNonGreenStoryPhase(request: {
     return { exitCode: 0 };
   }
 
-  if (request.outputFile.includes("validate-story")) {
-    await writeFile(
-      request.outputFile,
-      JSON.stringify({
-        blocked: false,
-        summary: "Focused validation passed.",
-        commands: [{ command: "pnpm --filter @trailstep/create-flows test", result: "passed" }],
-        validationPassed: true,
-      }),
-      "utf8",
-    );
-    return { exitCode: 0 };
-  }
-
   return undefined;
 }
 

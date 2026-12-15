@@ -25,6 +25,7 @@ export const spawnWorkingAgentProcess: WorkingAgentProcessRunner = async ({
   cwd,
   stdio,
   signal,
+  env,
   progress,
 }) => {
   return await new Promise((resolve, reject) => {
@@ -33,6 +34,7 @@ export const spawnWorkingAgentProcess: WorkingAgentProcessRunner = async ({
     const capture = stdio === "pipe";
     const child = spawn(command, args, {
       cwd,
+      ...(env === undefined ? {} : { env }),
       shell: false,
       // Stderr is always captured for failure artifacts while stdout keeps
       // the caller's requested behavior (live inherit vs. captured pipe).

@@ -181,4 +181,205 @@ describe("openPullRequestStep", () => {
       process.env.PATH = originalPath;
     }
   });
+
+  it("pushes a clean feature branch and creates a pull request with the configured options", async () => {
+    const { repo, bare } = await createRepoWithBareOrigin();
+    await git(repo, ["checkout", "-b", "feature"]);
+    await writeFile(join(repo, "widget.txt"), "exported widget\n", "utf8");
+    await git(repo, ["add", "widget.txt"]);
+    await git(repo, ["commit", "-m", "story 001"]);
+    const localHead = await git(repo, ["rev-parse", "HEAD"]);
+
+    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const logPath = await writeFakeGh(
+      binDir,
+      [
+        'if [ "$1" = "pr" ] && [ "$2" = "list" ]; then',
+        "  exit 0",
+        "fi",
+        'if [ "$1" = "pr" ] && [ "$2" = "create" ]; then',
+        '  echo "https://example.test/pr/42"',
+        "  exit 0",
+        "fi",
+        'echo "unexpected gh call: $*" >&2',
+        "exit 1",
+      ].join("\n"),
+    );
+    const originalPath = process.env.PATH;
+    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
+    try {
+      const result = await runPullRequestStep({
+        cwd: repo,
+        takeItAwayInput: {
+          pullRequest: {
+            enabled: true,
+            base: "main",
+            remote: "origin",
+            draft: true,
+            title: "Widget exporter PR",
+            body: "Widget exporter body",
+          },
+        },
+        runName: "open-pr-create-run",
+      });
+
+      expect(result.status).toBe("success");
+      if (result.status !== "success") {
+        throw new Error(result.failure.message);
+      }
+      expect(result.output.pullRequest).toEqual({
+        status: "created",
+        url: "https://example.test/pr/42",
+      });
+      expect(await git(bare, ["rev-parse", "refs/heads/feature"])).toBe(localHead);
+      const log = await readFile(logPath, "utf8");
+      expect(log).toContain("pr list --head feature");
+      expect(log).toContain(
+        "pr create --base main --head feature --title Widget exporter PR --body Widget exporter body --draft",
+      );
+    } finally {
+      process.env.PATH = originalPath;
+    }
+  });
+
+  it("reports disabled without touching git or gh", async () => {
+    const repo = await mkdtemp(join(tmpdir(), "trailstep-open-pr-disabled-"));
+    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
+    const originalPath = process.env.PATH;
+    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
+    try {
+      const result = await runPullRequestStep({
+        cwd: repo,
+        takeItAwayInput: { pullRequest: { enabled: false } },
+        runName: "open-pr-disabled-run",
+      });
+
+      expect(result.status).toBe("success");
+      if (result.status !== "success") {
+        throw new Error(result.failure.message);
+      }
+      expect(result.output.pullRequest).toEqual({ status: "disabled" });
+      await expect(readFile(logPath, "utf8")).rejects.toThrow();
+    } finally {
+      process.env.PATH = originalPath;
+    }
+  });
+
+  it("skips before pushing when the configured remote is not configured", async () => {
+    const { repo, bare } = await createRepoWithBareOrigin();
+    await git(repo, ["checkout", "-b", "feature"]);
+    await writeFile(join(repo, "widget.txt"), "exported widget\n", "utf8");
+    await git(repo, ["add", "widget.txt"]);
+    await git(repo, ["commit", "-m", "story 001"]);
+
+    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
+    const originalPath = process.env.PATH;
+    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
+    try {
+      const result = await runPullRequestStep({
+        cwd: repo,
+        takeItAwayInput: { pullRequest: { enabled: true, base: "main", remote: "upstream" } },
+        runName: "open-pr-missing-remote-run",
+      });
+
+      expect(result.status).toBe("success");
+      if (result.status !== "success") {
+        throw new Error(result.failure.message);
+      }
+      expect(result.output.pullRequest).toMatchObject({
+        status: "skipped",
+        warning: expect.stringContaining("Git remote `upstream` is not configured"),
+      });
+      expect((await git(bare, ["for-each-ref", "--format=%(refname)"])).trim()).toBe("");
+      await expect(readFile(logPath, "utf8")).rejects.toThrow();
+    } finally {
+      process.env.PATH = originalPath;
+    }
+  });
+
+  it("skips without calling gh when pushing to the remote fails", async () => {
+    const { repo, bare } = await createRepoWithBareOrigin();
+    await git(repo, ["checkout", "-b", "feature"]);
+    await writeFile(join(repo, "widget.txt"), "exported widget\n", "utf8");
+    await git(repo, ["add", "widget.txt"]);
+    await git(repo, ["commit", "-m", "story 001"]);
+    await git(repo, ["remote", "set-url", "origin", `${bare}-missing`]);
+
+    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
+    const originalPath = process.env.PATH;
+    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
+    try {
+      const result = await runPullRequestStep({
+        cwd: repo,
+        takeItAwayInput: { pullRequest: { enabled: true, base: "main", remote: "origin" } },
+        runName: "open-pr-push-failure-run",
+      });
+
+      expect(result.status).toBe("success");
+      if (result.status !== "success") {
+        throw new Error(result.failure.message);
+      }
+      expect(result.output.pullRequest).toMatchObject({
+        status: "skipped",
+        warning: expect.stringContaining("could not push `feature`"),
+        commands: expect.arrayContaining(["git status --short"]),
+      });
+      await expect(readFile(logPath, "utf8")).rejects.toThrow();
+    } finally {
+      process.env.PATH = originalPath;
+    }
+  });
+
+  it("pushes the branch before skipping when gh cannot create the pull request", async () => {
+    const { repo, bare } = await createRepoWithBareOrigin();
+    await git(repo, ["checkout", "-b", "feature"]);
+    await writeFile(join(repo, "widget.txt"), "exported widget\n", "utf8");
+    await git(repo, ["add", "widget.txt"]);
+    await git(repo, ["commit", "-m", "story 001"]);
+    const localHead = await git(repo, ["rev-parse", "HEAD"]);
+
+    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const logPath = await writeFakeGh(
+      binDir,
+      [
+        'if [ "$1" = "pr" ] && [ "$2" = "list" ]; then',
+        "  exit 0",
+        "fi",
+        'if [ "$1" = "pr" ] && [ "$2" = "create" ]; then',
+        '  echo "gh create failed" >&2',
+        "  exit 1",
+        "fi",
+        'echo "unexpected gh call: $*" >&2',
+        "exit 1",
+      ].join("\n"),
+    );
+    const originalPath = process.env.PATH;
+    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
+    try {
+      const result = await runPullRequestStep({
+        cwd: repo,
+        takeItAwayInput: { pullRequest: { enabled: true, base: "main", remote: "origin" } },
+        runName: "open-pr-create-failure-run",
+      });
+
+      expect(result.status).toBe("success");
+      if (result.status !== "success") {
+        throw new Error(result.failure.message);
+      }
+      expect(result.output.pullRequest).toMatchObject({
+        status: "skipped",
+        warning: expect.stringContaining("pushed `feature` but could not create a PR"),
+        commands: expect.arrayContaining(["git status --short"]),
+      });
+      expect(await git(bare, ["rev-parse", "refs/heads/feature"])).toBe(localHead);
+      const log = await readFile(logPath, "utf8");
+      expect(log).toContain("pr list --head feature");
+      expect(log).toContain("pr create --base main --head feature");
+    } finally {
+      process.env.PATH = originalPath;
+    }
+  });
 });

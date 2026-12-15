@@ -52,6 +52,38 @@ export interface LoadPerWorkflowToolsOptions {
 /** Config `mcp.perWorkflowTools` default: per-workflow tools are exposed. */
 const DEFAULT_PER_WORKFLOW_TOOLS = true;
 
+export const MCP_TOOL_NAMES = {
+  runWorkflow: "trst_run_workflow",
+  watch: "trst_watch",
+  answer: "trst_answer",
+  resume: "trst_resume",
+  list: "trst_list",
+} as const;
+export const TRST_LIST_TOOL_NAME = MCP_TOOL_NAMES.list;
+
+/**
+ * Canonical names of the generic MCP tools registered by `server.ts` (its
+ * tool registry uses these same constants, so the list is the single source).
+ */
+export const GENERIC_MCP_TOOL_NAMES = [
+  MCP_TOOL_NAMES.runWorkflow,
+  MCP_TOOL_NAMES.watch,
+  MCP_TOOL_NAMES.answer,
+  MCP_TOOL_NAMES.resume,
+] as const;
+
+/**
+ * Names owned by the generic MCP registry and the list-mode discovery tool.
+ * Every discovery surface (ListTools, dispatch lookup, and `trst_list`) filters
+ * per-workflow tool JSONs with this one set so a hidden JSON cannot shadow a
+ * generic tool name. It is derived from the generic tool name list above so a
+ * new generic tool cannot silently reopen shadowing.
+ */
+export const RESERVED_MCP_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ...GENERIC_MCP_TOOL_NAMES,
+  TRST_LIST_TOOL_NAME,
+]);
+
 /**
  * Loads and validates every layered per-workflow tool JSON. Duplicate tool
  * names keep the first occurrence (layering order). Entries whose

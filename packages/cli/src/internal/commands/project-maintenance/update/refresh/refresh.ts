@@ -8,6 +8,7 @@ export {
   applyRecommendedConfigApplications,
   confirmRecommendedConfigAdditions,
   planRecommendedConfigApplications,
+  type RecommendedConfigApplication,
   recommendedConfigPackagesWithAdditions,
 } from "./recommended-config.js";
 export { refreshTrailStepSkillsAfterUpdate } from "./skill.js";

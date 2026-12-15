@@ -28,6 +28,14 @@ describe("parseRunInvocation", () => {
     expect(invocation).not.toHaveProperty("workflow");
   });
 
+  it("does not retain a discarded workflow reference or pre-validate package ids at parse time (AS5-12)", () => {
+    const invocation = parseRunInvocation(["@acme/trailstep-workflows:reviewFeature"]);
+    expect(invocation).toEqual({ workflowId: "@acme/trailstep-workflows:reviewFeature" });
+    expect(() =>
+      parseRunInvocation(["@acme/trailstep-workflows:not a valid export"]),
+    ).not.toThrow();
+  });
+
   it("parses a workflow ref with an explicit run name and input file", () => {
     expect(
       parseRunInvocation([

@@ -471,6 +471,45 @@ ARCH_TOKEN: run continuity is a disk read.`;
     ).toMatchObject({ message: expect.stringContaining("Worktree cleanup: removed (auto)") });
   });
 
+  it("retains a run-created branch with unmerged commits without reporting failure", async () => {
+    const cwd = await initGitRepo();
+    const runName = "delegate-managed-commits-run";
+    const worktreePath = join(cwd, ".trailstep", "worktrees", runName);
+    const branch = `trailstep/delegate/${runName}`;
+
+    const result = await runWorkflow({
+      workflow: delegate,
+      input: { task: "Commit inside managed worktree", worktree: { enabled: true } },
+      runName,
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        await writeFile(join(request.cwd, "committed.txt"), "work\n", "utf8");
+        await git(request.cwd, ["add", "committed.txt"]);
+        await git(request.cwd, ["commit", "-m", "delegate work"]);
+        await writeFile(
+          request.outputFile,
+          JSON.stringify({ status: "completed", summary: "Committed work in worktree." }),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output.worktreeCleanup).toMatchObject({
+      requested: "auto",
+      status: "removed",
+      reason: `managed branch ${branch} retained with 1 unmerged commit after worktree removal`,
+    });
+    expect(await pathExists(worktreePath)).toBe(false);
+    expect(await branchExists(cwd, branch)).toBe(true);
+    expect((await git(cwd, ["rev-list", "--count", `main..${branch}`])).trim()).toBe("1");
+  });
+
   it("keeps clean managed worktrees when cleanup is never", async () => {
     const cwd = await initGitRepo();
     const runName = "delegate-managed-never-run";

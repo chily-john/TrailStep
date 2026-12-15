@@ -3,16 +3,21 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readFailureCode } from "@trailstep/core";
-
+import { resolveAgentSessionTarget } from "../internal/agents/sessions/sessions.js";
 import {
   type CliCommandContext,
   CliUsageError,
   type TrailStepCliPrompts,
+  usageText,
 } from "../internal/command-contract/command-contract.js";
 import { CliInputError } from "../internal/commands/input/input.js";
 import { resolveCommand } from "../internal/commands/registry/registry.js";
-import { CliConfigError } from "../internal/project/config/config.js";
-import { WorkflowResolutionError } from "../internal/workflows/resolution/resolution.js";
+import { CliConfigError, loadTrailStepConfig } from "../internal/project/config/config.js";
+import { projectScope } from "../internal/project/scope/scope.js";
+import {
+  resolveWorkflowReference,
+  WorkflowResolutionError,
+} from "../internal/workflows/resolution/resolution.js";
 import { ambientArgv, ambientCwd, ambientEnv } from "./ambient.js";
 import type { TrailStepCliIo, TrailStepMainOptions } from "./invocation.types.js";
 
@@ -52,6 +57,15 @@ export async function main(options: TrailStepMainOptions = {}): Promise<number> 
       return 0;
     }
 
+    if (isHelpRequest(argv)) {
+      // `help` is only a help spelling when no workflow/agent/provider claims
+      // that name; a registered target named `help` must stay reachable.
+      if (argv[0] !== "help" || !(await hasNamedTarget("help", context))) {
+        io.writeLine(usageText);
+        return 0;
+      }
+    }
+
     const command = resolveCommand(argv);
     const args = command.parseArgs(argv);
     return await command.run(args, context);
@@ -71,16 +85,85 @@ export async function main(options: TrailStepMainOptions = {}): Promise<number> 
       return 1;
     }
 
-    // A rejected run identifier is an expected user error, not a bug. Render
-    // the typed failure message without a stack trace or raw error dump.
+    // A rejected run identifier or an unreadable run trail is an expected
+    // user error, not a bug. Render the typed failure message without a stack
+    // trace or raw error dump.
     const failureCode = readFailureCode(error);
-    if (failureCode === "run_name_reserved" || failureCode === "run_name_invalid") {
+    if (
+      failureCode === "run_name_reserved" ||
+      failureCode === "run_name_invalid" ||
+      failureCode === "resume_target_not_found"
+    ) {
       io.writeError(error instanceof Error ? error.message : String(error));
+      return 1;
+    }
+
+    if (error instanceof SyntaxError) {
+      io.writeError(`Invalid JSON input: ${error.message}`);
+      return 1;
+    }
+
+    const operationalMessage = formatNodeOperationalError(error);
+    if (operationalMessage !== undefined) {
+      io.writeError(operationalMessage);
       return 1;
     }
 
     throw error;
   }
+}
+
+function isHelpRequest(argv: readonly string[]): boolean {
+  const first = argv[0];
+  return first === "help" || first === "--help" || first === "-h";
+}
+
+async function hasNamedTarget(token: string, context: CliCommandContext): Promise<boolean> {
+  try {
+    const scope = await projectScope(context);
+    const workflow = await resolveWorkflowReference(token, {
+      cwd: context.cwd,
+      projectRoot: scope.projectRoot,
+      homeDir: context.homeDir,
+    });
+    if (workflow !== undefined) {
+      return true;
+    }
+    const config = await loadTrailStepConfig(scope.projectRoot, { homeDir: context.homeDir });
+    try {
+      resolveAgentSessionTarget({ config, requestedName: token });
+      return true;
+    } catch {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+}
+
+const NODE_OPERATIONAL_ERROR_CODES = new Set([
+  "EACCES",
+  "EBUSY",
+  "EEXIST",
+  "EISDIR",
+  "EMFILE",
+  "ENFILE",
+  "ENOENT",
+  "ENOSPC",
+  "ENOTDIR",
+  "EPERM",
+  "EROFS",
+]);
+
+function formatNodeOperationalError(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return undefined;
+  }
+  const code = (error as { readonly code?: unknown }).code;
+  if (typeof code !== "string" || !NODE_OPERATIONAL_ERROR_CODES.has(code)) {
+    return undefined;
+  }
+  return error instanceof Error ? error.message : String(error);
 }
 
 export function runTrailStepCli(writeLine: (line: string) => void = console.log): Promise<number> {

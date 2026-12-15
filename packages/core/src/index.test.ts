@@ -67,6 +67,22 @@ describe("@trailstep/core public API", () => {
     expect(publicRequest).toBe(request);
   });
 
+  it("exports named types for exported functions and referenced public contracts", () => {
+    type PublicStartAgentHeartbeatOptions = import("./index.js").StartAgentHeartbeatOptions;
+    type PublicAgentStepRequestConfig = import("./index.js").AgentStepRequestConfig;
+    type PublicFollowUpManifest = import("./index.js").TrailStepProviderFollowUpManifest;
+    type PublicPolicyTierBag = import("./index.js").PolicyTierBag<unknown>;
+    type PublicStorageConfig = import("./index.js").TrailStepStorageConfig;
+    type PublicValidationDiagnostic = import("./index.js").ValidationDiagnostic;
+
+    expectTypeOnly<PublicStartAgentHeartbeatOptions>();
+    expectTypeOnly<PublicAgentStepRequestConfig>();
+    expectTypeOnly<PublicFollowUpManifest>();
+    expectTypeOnly<PublicPolicyTierBag>();
+    expectTypeOnly<PublicStorageConfig>();
+    expectTypeOnly<PublicValidationDiagnostic>();
+  });
+
   it("exports callable workflow authoring and continuation node APIs", () => {
     expect(defineWorkflow).toBeTypeOf("function");
     expect(absoluteDone).toBeTypeOf("function");

@@ -210,6 +210,10 @@ export function executeRatchet(
 ): RatchetExecution {
   const outcome = runRatchet(baseRef, seams);
   if (outcome.kind === "no-delta") {
+    if (format === "json") {
+      const empty = compareRatchet([], []);
+      return { output: `${ratchetJson(outcome.base, empty)}\n`, exitCode: 0 };
+    }
     return { output: "no architecture delta (base is HEAD)\n", exitCode: 0 };
   }
   const output =

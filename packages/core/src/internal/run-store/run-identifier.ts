@@ -241,6 +241,45 @@ export async function validateRunIdentifier(
 }
 
 /**
+ * Resolve a relative artifact path inside a run directory and confine the
+ * artifact's realpath to the canonical run directory.
+ *
+ * Validating the run directory alone does not confine files inside it: a
+ * legitimate run directory can still contain a symlinked `events.jsonl` that
+ * points outside the runs root. Every reader/writer that opens a run artifact
+ * through this helper gets the same realpath containment rule (a symlink
+ * whose target escapes the run directory is rejected with
+ * `run_name_reserved`), so the CLI, dashboard and MCP surfaces cannot drift.
+ */
+export async function resolveContainedRunArtifactPath(
+  runDir: string,
+  relativePath: string,
+): Promise<string> {
+  const lexicalRunDir = resolve(runDir);
+  const lexicalFilePath = resolve(lexicalRunDir, relativePath);
+  const canonicalRunDir = await canonicalizePath(lexicalRunDir);
+  const canonicalFilePath = await canonicalizePath(lexicalFilePath);
+  const relation = relative(canonicalRunDir.path, canonicalFilePath.path);
+  const insideRunDir =
+    relation.length > 0 &&
+    relation !== ".." &&
+    !relation.startsWith(`..${sep}`) &&
+    !isAbsolute(relation);
+  if (!insideRunDir) {
+    throw new TrailStepFailureError({
+      code: "run_name_reserved",
+      message: `Run artifact "${relativePath}" resolves outside the run directory.`,
+      details: {
+        runDir: lexicalRunDir,
+        relativePath,
+        reason: "resolves outside the run directory",
+      },
+    });
+  }
+  return lexicalFilePath;
+}
+
+/**
  * Resolve an explicit run path against the caller's cwd.
  *
  * A relative identifier is normally cwd-relative. Tests and embedded callers

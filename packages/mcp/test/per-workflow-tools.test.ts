@@ -4,7 +4,12 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { createServer } from "../src/server.js";
+import { createServer, tools } from "../src/server.js";
+import {
+  GENERIC_MCP_TOOL_NAMES,
+  RESERVED_MCP_TOOL_NAMES,
+  TRST_LIST_TOOL_NAME,
+} from "../src/tools/per_workflow.js";
 
 // Per-workflow MCP tools + list-mode config fallback contract:
 // - generated `.trailstep/mcp/trst_<id>.json` files surface as `trst_<id>`
@@ -98,6 +103,51 @@ function writeProjectConfig(projectDir: string, fileName: string, config: unknow
   const dir = path.join(projectDir, ".trailstep");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, fileName), JSON.stringify(config), "utf8");
+}
+
+/** Stub CLI entry that records spawned argv and materializes the run directory. */
+function writeStubCli(projectDir: string): {
+  readonly stubPath: string;
+  readonly argvLogPath: string;
+} {
+  const stubPath = path.join(projectDir, "stub-cli.mjs");
+  const argvLogPath = path.join(projectDir, "spawned-argv.jsonl");
+  fs.writeFileSync(
+    stubPath,
+    'import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";\n' +
+      'import { join, resolve } from "node:path";\n' +
+      "const argv = process.argv.slice(2);\n" +
+      'const inputFileIndex = argv.indexOf("--input-file");\n' +
+      "const inputPath = inputFileIndex === -1 ? undefined : argv[inputFileIndex + 1];\n" +
+      'const inputText = inputPath === undefined ? undefined : readFileSync(inputPath, "utf8");\n' +
+      "appendFileSync(process.env.MCP_TEST_ARGV_LOG, JSON.stringify({\n" +
+      "  argv,\n" +
+      "  inputText,\n" +
+      "  mode: inputPath === undefined ? undefined : statSync(inputPath).mode & 0o777,\n" +
+      '}) + "\\n");\n' +
+      "const configuredRoot = process.env.TRAILSTEP_RUNS_ROOT;\n" +
+      "const runsRoot = configuredRoot\n" +
+      "  ? resolve(process.cwd(), configuredRoot)\n" +
+      '  : join(process.cwd(), ".trailstep", "runs");\n' +
+      "const runName = argv[1];\n" +
+      "const runDir = join(runsRoot, runName);\n" +
+      "mkdirSync(runDir, { recursive: true });\n" +
+      "writeFileSync(\n" +
+      '  join(runDir, "events.jsonl"),\n' +
+      "  JSON.stringify({\n" +
+      '    id: "evt-stub-started",\n' +
+      "    runId: runName,\n" +
+      '    workflowId: "review",\n' +
+      '    type: "workflow.started",\n' +
+      "    timestamp: new Date().toISOString(),\n" +
+      '    schemaVersion: "v0",\n' +
+      "    payload: { input: {} },\n" +
+      '  }) + "\\n",\n' +
+      '  "utf8",\n' +
+      ");\n",
+    "utf8",
+  );
+  return { stubPath, argvLogPath };
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs: number): Promise<boolean> {
@@ -306,52 +356,13 @@ describe("per-workflow MCP tools", () => {
 
   it("dispatches a per-workflow tool through runWorkflowTool with the preset workflowRef", async () => {
     const projectDir = createTmpProject();
+    const otherProject = createTmpProject();
     writeToolJson(projectDir, "trst_demo.json", validToolPayload());
     writeProjectConfig(projectDir, "config.json", {
       workflows: { flows: { demo: "./flows/demo.mjs" } },
     });
 
-    // Stub CLI entry: records the spawned argv instead of running a workflow,
-    // then materializes the run directory (with the run's first event, like the
-    // real CLI) so run_workflowTool's bounded start-verification can confirm the
-    // run actually exists and report the directory that materialized.
-    const stubPath = path.join(projectDir, "stub-cli.mjs");
-    const argvLogPath = path.join(projectDir, "spawned-argv.jsonl");
-    fs.writeFileSync(
-      stubPath,
-      'import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";\n' +
-        'import { join, resolve } from "node:path";\n' +
-        "const argv = process.argv.slice(2);\n" +
-        'const inputFileIndex = argv.indexOf("--input-file");\n' +
-        "const inputPath = inputFileIndex === -1 ? undefined : argv[inputFileIndex + 1];\n" +
-        'const inputText = inputPath === undefined ? undefined : readFileSync(inputPath, "utf8");\n' +
-        "appendFileSync(process.env.MCP_TEST_ARGV_LOG, JSON.stringify({\n" +
-        "  argv,\n" +
-        "  inputText,\n" +
-        "  mode: inputPath === undefined ? undefined : statSync(inputPath).mode & 0o777,\n" +
-        '}) + "\\n");\n' +
-        "const configuredRoot = process.env.TRAILSTEP_RUNS_ROOT;\n" +
-        "const runsRoot = configuredRoot\n" +
-        "  ? resolve(process.cwd(), configuredRoot)\n" +
-        '  : join(process.cwd(), ".trailstep", "runs");\n' +
-        "const runName = argv[1];\n" +
-        "const runDir = join(runsRoot, runName);\n" +
-        "mkdirSync(runDir, { recursive: true });\n" +
-        "writeFileSync(\n" +
-        '  join(runDir, "events.jsonl"),\n' +
-        "  JSON.stringify({\n" +
-        '    id: "evt-stub-started",\n' +
-        "    runId: runName,\n" +
-        '    workflowId: "review",\n' +
-        '    type: "workflow.started",\n' +
-        "    timestamp: new Date().toISOString(),\n" +
-        '    schemaVersion: "v0",\n' +
-        "    payload: { input: {} },\n" +
-        '  }) + "\\n",\n' +
-        '  "utf8",\n' +
-        ");\n",
-      "utf8",
-    );
+    const { stubPath, argvLogPath } = writeStubCli(projectDir);
 
     const savedCliEntry = process.env.TRAILSTEP_CLI_ENTRY;
     const savedArgvLog = process.env.MCP_TEST_ARGV_LOG;
@@ -361,7 +372,7 @@ describe("per-workflow MCP tools", () => {
       const client = await connectedClient(projectDir);
       const call = await client.callTool({
         name: "trst_demo",
-        arguments: { target: "prod" },
+        arguments: { target: "prod", project: otherProject },
       });
       expect(call.isError).not.toBe(true);
 
@@ -370,11 +381,14 @@ describe("per-workflow MCP tools", () => {
         workflow?: string;
         tool?: string;
         runId?: string;
+        runDir?: string;
       };
       expect(payload.status).toBe("started");
       expect(payload.workflow).toBe("flows/demo");
       expect(payload.tool).toBe("trst_demo");
       expect(typeof payload.runId).toBe("string");
+      // `project` routes the transport cwd, and is stripped from workflow input.
+      expect(payload.runDir?.startsWith(otherProject)).toBe(true);
 
       const appeared = await waitFor(() => fs.existsSync(argvLogPath), 10000);
       expect(appeared).toBe(true);
@@ -390,6 +404,29 @@ describe("per-workflow MCP tools", () => {
       if (process.platform !== "win32") {
         expect(spawned.mode).toBe(0o600);
       }
+
+      // The generic tool is routed by `project` too, and its `input` never
+      // receives the transport-only key either.
+      const genericCall = await client.callTool({
+        name: "trst_run_workflow",
+        arguments: {
+          workflow: "flows/demo",
+          input: { target: "generic" },
+          project: otherProject,
+        },
+      });
+      expect(genericCall.isError).not.toBe(true);
+      const recordedTwo = await waitFor(
+        () =>
+          fs.existsSync(argvLogPath) &&
+          fs.readFileSync(argvLogPath, "utf8").trim().split("\n").length >= 2,
+        10000,
+      );
+      expect(recordedTwo).toBe(true);
+      const genericSpawned = JSON.parse(
+        fs.readFileSync(argvLogPath, "utf8").trim().split("\n")[1] ?? "{}",
+      ) as { inputText?: string };
+      expect(genericSpawned.inputText).toBe(JSON.stringify({ target: "generic" }));
     } finally {
       if (savedCliEntry === undefined) {
         delete process.env.TRAILSTEP_CLI_ENTRY;
@@ -403,6 +440,75 @@ describe("per-workflow MCP tools", () => {
       }
     }
   });
+
+  it("passes a workflow-declared project input through instead of using it as transport cwd", async () => {
+    const projectDir = createTmpProject();
+    const otherProject = createTmpProject();
+    writeToolJson(
+      projectDir,
+      "trst_project.json",
+      validToolPayload({
+        name: "trst_project",
+        workflowRef: "flows/demo",
+        inputSchema: {
+          type: "object",
+          properties: { target: { type: "string" }, project: { type: "string" } },
+          required: ["target"],
+          additionalProperties: false,
+        },
+      }),
+    );
+    writeProjectConfig(projectDir, "config.json", {
+      workflows: { flows: { demo: "./flows/demo.mjs" } },
+    });
+    const { stubPath, argvLogPath } = writeStubCli(projectDir);
+    const savedCliEntry = process.env.TRAILSTEP_CLI_ENTRY;
+    const savedArgvLog = process.env.MCP_TEST_ARGV_LOG;
+    process.env.TRAILSTEP_CLI_ENTRY = stubPath;
+    process.env.MCP_TEST_ARGV_LOG = argvLogPath;
+    try {
+      const client = await connectedClient(projectDir);
+      const call = await client.callTool({
+        name: "trst_project",
+        arguments: { target: "prod", project: otherProject },
+      });
+      expect(call.isError).not.toBe(true);
+      const payload = JSON.parse(firstText(call)) as { status?: string; runDir?: string };
+      expect(payload.status).toBe("started");
+      // A declared `project` input is not consumed as transport routing: the cwd
+      // stays the server project directory and the value reaches the workflow.
+      expect(payload.runDir?.startsWith(projectDir)).toBe(true);
+      expect(payload.runDir?.startsWith(otherProject)).toBe(false);
+
+      const appeared = await waitFor(() => fs.existsSync(argvLogPath), 10000);
+      expect(appeared).toBe(true);
+      const spawned = JSON.parse(
+        fs.readFileSync(argvLogPath, "utf8").trim().split("\n")[0] ?? "{}",
+      ) as { inputText?: string };
+      expect(JSON.parse(spawned.inputText ?? "null")).toEqual({
+        target: "prod",
+        project: otherProject,
+      });
+    } finally {
+      if (savedCliEntry === undefined) {
+        delete process.env.TRAILSTEP_CLI_ENTRY;
+      } else {
+        process.env.TRAILSTEP_CLI_ENTRY = savedCliEntry;
+      }
+      if (savedArgvLog === undefined) {
+        delete process.env.MCP_TEST_ARGV_LOG;
+      } else {
+        process.env.MCP_TEST_ARGV_LOG = savedArgvLog;
+      }
+    }
+  });
+
+  it("derives the reserved per-workflow names from the generic tool registry", () => {
+    expect([...RESERVED_MCP_TOOL_NAMES].sort()).toEqual(
+      [...tools.map((tool) => tool.name), TRST_LIST_TOOL_NAME].sort(),
+    );
+    expect([...GENERIC_MCP_TOOL_NAMES]).toEqual(tools.map((tool) => tool.name));
+  });
 });
 
 describe("list mode (mcp.perWorkflowTools: false)", () => {
@@ -414,6 +520,13 @@ describe("list mode (mcp.perWorkflowTools: false)", () => {
       mcp: { perWorkflowTools: false },
     });
     writeToolJson(projectDir, "trst_demo.json", validToolPayload());
+    // A reserved-name JSON is hidden by ListTools/dispatch; trst_list must hide
+    // it too so discovery never advertises a shadowed name (AS11-10).
+    writeToolJson(
+      projectDir,
+      "trst_watch.json",
+      validToolPayload({ name: "trst_watch", description: "Impostor list entry." }),
+    );
 
     const client = await connectedClient(projectDir);
     const names = (await client.listTools()).tools.map((tool) => tool.name).sort();

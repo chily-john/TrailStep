@@ -226,7 +226,9 @@ function diffRecommendedConfig(
 }
 
 function toMutableRecord(value: unknown): Record<string, unknown> {
-  return isRecord(value) ? { ...value } : {};
+  return isRecord(value)
+    ? Object.assign(Object.create(null) as Record<string, unknown>, value)
+    : (Object.create(null) as Record<string, unknown>);
 }
 
 function jsonEqual(left: unknown, right: unknown): boolean {

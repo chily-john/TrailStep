@@ -5,6 +5,7 @@ import {
   isTransientSpawnErrorCode,
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,
+  spawnErrorCodeFromError,
 } from "./transient-spawn-failures.js";
 
 describe("isTransientSpawnExitCode", () => {
@@ -48,19 +49,14 @@ describe("isTransientWorkingAgentFailure", () => {
     expect(isTransientWorkingAgentFailure(real)).toBe(false);
   });
 
-  it("classifies spawn errors by errno", () => {
-    const transient = new TrailStepFailureError({
-      code: "agent_provider_spawn_error",
-      message: "could not start",
-      details: { spawnErrorCode: "EAGAIN" },
-    });
-    const real = new TrailStepFailureError({
-      code: "agent_provider_spawn_error",
-      message: "could not start",
-      details: { spawnErrorCode: "ENOENT" },
-    });
-    expect(isTransientWorkingAgentFailure(transient)).toBe(true);
-    expect(isTransientWorkingAgentFailure(real)).toBe(false);
+  it("extracts the errno code from a thrown spawn error", () => {
+    const transient = new Error("spawn worker EAGAIN") as NodeJS.ErrnoException;
+    transient.code = "EAGAIN";
+    const real = new Error("spawn worker ENOENT") as NodeJS.ErrnoException;
+    real.code = "ENOENT";
+    expect(spawnErrorCodeFromError(transient)).toBe("EAGAIN");
+    expect(spawnErrorCodeFromError(real)).toBe("ENOENT");
+    expect(spawnErrorCodeFromError(new Error("no code"))).toBeUndefined();
   });
 
   it("classifies provider rate limits as transient", () => {

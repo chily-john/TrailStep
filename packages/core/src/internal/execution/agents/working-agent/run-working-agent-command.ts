@@ -66,7 +66,6 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
   readonly dispatchProvenance?: DispatchProvenanceContext;
   readonly files?: WorkingAgentFiles;
   readonly signal?: AbortSignal;
-  // Story 05 replaces the signal wiring in this file.
   /** Optional live liveness probe shared with the attempt heartbeat. */
   readonly progress?: AgentProgressTracker;
   readonly emit: (event: Event) => Promise<void>;
@@ -264,7 +263,11 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
  * use the canonical transient-code allowlist.
  */
 function isTransientStepProviderFailure(code: string, transient: boolean): boolean {
-  if (code === "agent_provider_failed") {
+  // Provider failures and spawn errors are ambiguous by code alone: an exit
+  // code 1 or an ENOENT spawn is deterministic while a rate limit, NTSTATUS
+  // death, or EAGAIN spawn is transient. Use the per-attempt classification
+  // so a deterministic failure never buys an automatic step retry.
+  if (code === "agent_provider_failed" || code === "agent_provider_spawn_error") {
     return transient;
   }
   return TRANSIENT_FAILURE_CODES.includes(code);

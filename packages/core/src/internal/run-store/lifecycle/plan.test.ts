@@ -1,9 +1,10 @@
-import { readFile, rm, stat } from "node:fs/promises";
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { listRunSummaries } from "../summaries/summaries.js";
+import { readArchiveManifests } from "./archive.js";
 import {
   applyStorageLifecycle,
   pinRun,
@@ -122,6 +123,44 @@ describe("storage lifecycle planning", () => {
     });
     expect(actions.map((action) => `${action.action}:${action.runId}`)).toEqual([
       "archive:old-terminal",
+    ]);
+  });
+
+  it("skips a corrupt archive manifest with a report instead of failing status and plan", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    await writeTerminalRun(runsRoot, "old-terminal", "workflow-a", "2026-01-01T00:00:00.000Z");
+    await applyStorageLifecycle({
+      cwd,
+      runsRoot,
+      policy: { enabled: true, archiveAfterDays: 1 },
+      now: new Date("2026-01-03T00:00:00.000Z"),
+    });
+    await writeFile(join(runsRoot, ".archive", "broken.manifest.json"), "{not json\n", "utf8");
+
+    const scan = await readArchiveManifests(runsRoot);
+    expect(scan.manifests.map((manifest) => manifest.runId)).toEqual(["old-terminal"]);
+    expect(scan.problems).toHaveLength(1);
+    expect(scan.problems[0]?.entry).toBe("broken.manifest.json");
+    expect(scan.problems[0]?.message).toMatch(/not valid JSON/u);
+
+    const status = await readStorageLifecycleStatus({ cwd, runsRoot });
+    expect(status.archivedRuns).toBe(1);
+    expect(status.warnings).toEqual([
+      expect.stringContaining("Could not read archived manifest broken.manifest.json"),
+    ]);
+
+    const actions = await planStorageLifecycle({
+      cwd,
+      runsRoot,
+      policy: { enabled: true, archiveAfterDays: 1, deleteAfterDays: 1 },
+      now: new Date("2026-01-10T00:00:00.000Z"),
+    });
+    expect(actions.map((action) => `${action.action}:${action.runId}`)).toEqual([
+      "delete-archive:old-terminal",
     ]);
   });
 });

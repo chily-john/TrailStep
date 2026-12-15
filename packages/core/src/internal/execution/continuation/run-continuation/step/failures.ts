@@ -53,7 +53,7 @@ export function unsupportedContinuationFailure(node: unknown, source: string): F
 
   return {
     code: "unsupported_continuation",
-    message: `${source} returned ${form}, but parallel tracks/workflow invocation execution is not implemented yet.`,
+    message: `${source} returned ${form}, a continuation form that must be scheduled by the workflow scheduler rather than returned from a step result.`,
   };
 }
 

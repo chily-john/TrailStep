@@ -25,6 +25,7 @@ import {
   checkRegisteredWorkflowMcpToolsAndReport,
   confirmRecommendedConfigAdditions,
   planRecommendedConfigApplications,
+  type RecommendedConfigApplication,
   recommendedConfigPackagesWithAdditions,
   refreshRegisteredWorkflowMcpToolsAndReport,
   refreshTrailStepSkillsAfterUpdate,
@@ -102,13 +103,12 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
         context.io.writeLine(skip.message);
       }
 
-      const recommendedConfigApplications = await planRecommendedConfigApplications(
+      let recommendedConfigApplications = await planRecommendedConfigApplications(
         context,
         args.scope,
       );
-      const hasRecommendedConfigAdditions = recommendedConfigApplications.some(
-        (application) =>
-          application.addedAgents.length > 0 || application.addedWorkflowRoles.length > 0,
+      const hasRecommendedConfigAdditions = recommendedConfigApplicationsHaveAdditions(
+        recommendedConfigApplications,
       );
       for (const application of recommendedConfigApplications) {
         if (application.addedAgents.length > 0 || application.addedWorkflowRoles.length > 0) {
@@ -127,13 +127,8 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
       const hasSelfChanges = (selfPlan?.targets.length ?? 0) > 0;
       const hasWorkflowChanges = workflowTargetsToApply.length > 0;
       const hasSkillChanges = staleSkillInstallations.length > 0;
-      if (
-        !hasGlobalCliChanges &&
-        !hasSelfChanges &&
-        !hasWorkflowChanges &&
-        !hasSkillChanges &&
-        !hasRecommendedConfigAdditions
-      ) {
+      const hasPackageChanges = hasGlobalCliChanges || hasSelfChanges || hasWorkflowChanges;
+      if (!hasPackageChanges && !hasSkillChanges && !hasRecommendedConfigAdditions) {
         if (workflowPlan !== undefined) {
           await refreshRegisteredWorkflowMcpToolsAndReport(context);
         }
@@ -180,10 +175,9 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
         selfUpdates: selfPlan?.targets ?? [],
         workflowUpdates: workflowTargetsToApply,
       });
-      const hasOtherChanges =
-        hasGlobalCliChanges || hasSelfChanges || hasWorkflowChanges || hasSkillChanges;
+      const hasOtherChanges = hasPackageChanges || hasSkillChanges;
       const confirmed = await confirmUpdate(args, context, {
-        hasPackageChanges: hasGlobalCliChanges || hasSelfChanges || hasWorkflowChanges,
+        hasPackageChanges,
         hasSkillChanges,
         hasRecommendedConfigAdditions,
       });
@@ -255,6 +249,36 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
       if (hasSkillChanges || hasGlobalCliChanges) {
         await refreshTrailStepSkillsAfterUpdate(context);
       }
+      if (hasPackageChanges) {
+        // Package installs may have changed each workflow package's
+        // `trailstep.recommendedConfig`; re-read it now so newly published
+        // recommendations drive the prompt/apply decision instead of the
+        // pre-update version's plan. This also covers a package gaining its
+        // first-ever recommendation in the updated version.
+        const refreshedApplications = await planRecommendedConfigApplications(context, args.scope);
+        if (
+          !applyRecommendedConfig &&
+          !hasRecommendedConfigAdditions &&
+          recommendedConfigApplicationsHaveAdditions(refreshedApplications)
+        ) {
+          if (args.assumeYes) {
+            applyRecommendedConfig = true;
+          } else if (context.prompts?.confirm !== undefined) {
+            applyRecommendedConfig = await confirmRecommendedConfigAdditions(
+              context.prompts.confirm,
+              refreshedApplications,
+            );
+            if (!applyRecommendedConfig) {
+              context.io.writeLine(
+                `Skipped recommended config additions from ${recommendedConfigPackagesWithAdditions(
+                  refreshedApplications,
+                ).join(", ")} (declined); applying the remaining updates.`,
+              );
+            }
+          }
+        }
+        recommendedConfigApplications = refreshedApplications;
+      }
       if (applyRecommendedConfig) {
         await applyRecommendedConfigApplications(recommendedConfigApplications, context);
       }
@@ -274,6 +298,15 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
     }
   },
 };
+
+function recommendedConfigApplicationsHaveAdditions(
+  applications: readonly RecommendedConfigApplication[],
+): boolean {
+  return applications.some(
+    (application) =>
+      application.addedAgents.length > 0 || application.addedWorkflowRoles.length > 0,
+  );
+}
 
 function noChangesMessage(
   args: UpdateCommandArgs,

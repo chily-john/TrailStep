@@ -8,7 +8,8 @@
  * passed in here, so this module stays a pure renderer.
  */
 
-import type { ArchManifest, ArchRegistry, RuleId } from "../arch/arch.js";
+import type { ArchManifest, ArchRegistry, ArchTree, RuleId } from "../arch/arch.js";
+import { treeManifest } from "../arch/arch.js";
 import {
   bandRootsOf,
   type Diagnostic,
@@ -32,52 +33,125 @@ export function knownRuleIds(manifest: ArchManifest): readonly RuleId[] {
   return manifest.ruleOrder;
 }
 
+function treePolicyBlocks(
+  registry: ArchRegistry,
+  render: (policy: ArchManifest, tree: ArchTree) => readonly string[],
+): string[] {
+  if (registry.trees.length === 0) {
+    return [];
+  }
+  return [
+    "  Per-tree policy:",
+    ...registry.trees.flatMap((tree) => {
+      const lines = render(treeManifest(registry, tree), tree);
+      return [`    ${tree.id}:`, ...lines.map((line) => `      ${line}`)];
+    }),
+  ];
+}
+
+function rankScopeLines(policy: ArchManifest): string[] {
+  const layers = policy.ranks.flatMap((rank) => rank.docGroups);
+  const unranked = policy.unrankedGroups.map(
+    (group) =>
+      `${group.name} (${group.root}; allowed import ranks: ${group.allowedImportRanks.length === 0 ? "none" : group.allowedImportRanks.join(", ")})`,
+  );
+  const unrankedLine = unranked.length === 0 ? [] : [`Unranked groups: ${unranked.join(", ")}`];
+  if (layers.length === 0) {
+    return [
+      `No ranked groups declared; unranked groups: ${unranked.length === 0 ? "none" : unranked.join(", ")}`,
+    ];
+  }
+  const ranks = policy.ranks.map((rank) => `rank ${rank.rank}: ${rank.docGroups.join(" → ")}`);
+  const peers = policy.ranks.flatMap((rank) =>
+    rank.forbiddenPeers.map((pair) => `${pair.from} ↮ ${pair.to}`),
+  );
+  return [
+    `Layer order (first is lowest; imports point toward it): ${layers.join(", ")}`,
+    ...ranks,
+    `Forbidden same-rank pairs: ${peers.length === 0 ? "none" : peers.join(", ")}`,
+    ...unrankedLine,
+  ];
+}
+
+function declaredFamiliesLine(policy: ArchManifest): string {
+  const families = [...policy.typeOnlyFamilies, ...policy.contractFamilyRoots];
+  return `Declared type-only families: ${families.length === 0 ? "none" : families.join(", ")}`;
+}
+
+function conceptRosterLines(policy: ArchManifest): string[] {
+  const roster = policy.concepts;
+  const unowned = roster.filter((entry) => entry.status === "unowned").length;
+  const moving = roster.filter((entry) => entry.status === "needs-move").length;
+  const distinct = roster.flatMap((entry) => entry.distinctFrom ?? []);
+  return [
+    `Concept roster: ${roster.length} concept(s) in this tree (${unowned} unowned, ${moving} needs-move)`,
+    ...roster.map(
+      (entry) =>
+        `  ${entry.concept}: ${entry.status} — ${entry.ownerPath ?? "no owner module"}${entry.targetPath === undefined ? "" : ` -> ${entry.targetPath}`}`,
+    ),
+    ...distinct.map((pair) => `  declared distinct: ${pair.types.join(" / ")} — ${pair.reason}`),
+    `Overlap: shared member names / the larger type, report at >= ${policy.conventions.conceptOverlap.threshold.toFixed(2)} with at least ${policy.conventions.conceptOverlap.minimumMembers} members per type (same-module variants are not compared)`,
+  ];
+}
+
+function lexiconLines(policy: ArchManifest): string[] {
+  const lexicon = policy.folderLexicon;
+  if (lexicon === undefined) {
+    return ["N-4 is inert for this tree (no folder lexicon declared)"];
+  }
+  const conceptTerms = lexicon.terms.filter((entry) => entry.concept !== null);
+  const capabilities = lexicon.terms.flatMap((entry) =>
+    entry.concept === null ? entry.names : [],
+  );
+  const names = lexicon.terms.flatMap((entry) => entry.names);
+  const mechanisms = [...policy.conventions.bannedFolderNames, ...lexicon.extraMechanismNames];
+  return [
+    `Lexicon: ${names.length} folder name(s) — ${conceptTerms.length} concept term(s), ${capabilities.length} capability noun(s); reviewed ${lexicon.reviewedOn}`,
+    ...conceptTerms.map((entry) => `  ${entry.concept}: ${entry.names.join(", ")}`),
+    `  capabilities: ${capabilities.join(", ")}`,
+    `Scope: every folder under ${policy.conventions.internalFolder}/ in this tree`,
+    `Mechanism words: ${mechanisms.join(", ")}`,
+    `Per-folder declarations: ${lexicon.declarations.length === 0 ? "none" : lexicon.declarations.map((entry) => `${entry.path} (expires ${entry.expires})`).join(", ")}`,
+  ];
+}
+
 function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
   switch (ruleId) {
     case "G1":
     case "G2": {
-      const layers = manifest.ranks.flatMap((rank) => rank.docGroups);
-      const ranks = manifest.ranks.map(
-        (rank) => `  rank ${rank.rank}: ${rank.docGroups.join(" → ")}`,
-      );
-      const peers = manifest.ranks.flatMap((rank) =>
-        rank.forbiddenPeers.map((pair) => `${pair.from} ↮ ${pair.to}`),
-      );
       const shared = [
-        `Layer order (first is lowest; imports point toward it): ${layers.join(", ")}`,
-        ...ranks,
-        `Forbidden same-rank pairs: ${peers.length === 0 ? "none" : peers.join(", ")}`,
+        "Layer order is each tree's own flattened docGroups; an import must point to an earlier group",
+        "Forbidden same-rank pairs close a rank's band in both directions",
+        ...(ruleId === "G1"
+          ? [
+              "Cycle scope: top-level group SCCs plus owner-folder SCCs computed per group",
+              "A cross-group cycle is a group SCC only; it is never repeated as an owner-folder cycle",
+              "Edge kinds that count: value and type-only; test files are excluded",
+            ]
+          : []),
       ];
-      return ruleId === "G1"
-        ? [
-            ...shared,
-            "Cycle scope: top-level group SCCs plus owner-folder SCCs computed per group",
-            "A cross-group cycle is a group SCC only; it is never repeated as an owner-folder cycle",
-            "Edge kinds that count: value and type-only; test files are excluded",
-          ]
-        : shared;
+      return [...shared, ...treePolicyBlocks(manifest, (policy) => rankScopeLines(policy))];
     }
-    case "G4": {
-      const families = [...manifest.typeOnlyFamilies, ...manifest.contractFamilyRoots];
+    case "G4":
       return [
         "Scope: the owner's parent is a group root or a folder below one; top-level groups are never G4 cases",
         "Qualifying importer: a non-front-door import into the owner folder from outside it",
         `Value front door: <owner>/<owner>.ts`,
         `Type-only front door: <owner>/<owner>${manifest.conventions.typeOnlySuffix}`,
-        `Declared type-only families: ${families.length === 0 ? "none" : families.join(", ")}`,
         "No rank-0 exemption inside a group; an intra-owner import or a front-door import is composition, not a reach-in",
+        ...treePolicyBlocks(manifest, (policy) => [declaredFamiliesLine(policy)]),
       ];
-    }
     case "G5": {
       const ownerGate = manifest.budgets.folderWidth.owner.gate;
       const bandRootGate = manifest.budgets.folderWidth.bandRoot.gate;
-      const bandRoots = [...bandRootsOf(manifest)].sort();
       return [
         `Logical child: a production file or subfolder; colocated <stem>${manifest.conventions.testSuffix} files never add a child`,
         "Tests are reported as a separate scorecard count; fixture subtrees are excluded",
         `Owner folder: gate ${ownerGate} logical children (fixture: ${ownerGate} passes, ${ownerGate + 1} fails)`,
         `Band root: gate ${bandRootGate} logical children (fixture: ${bandRootGate} passes, ${bandRootGate + 1} fails)`,
-        `Band roots (declared group roots): ${bandRoots.join(", ")}`,
+        ...treePolicyBlocks(manifest, (policy) => [
+          `Band roots (declared group roots): ${[...bandRootsOf(policy)].sort().join(", ") || "none"}`,
+        ]),
       ];
     }
     case "G6":
@@ -86,12 +160,11 @@ function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
       ];
     case "G8":
     case "V-6": {
-      const families = [...manifest.typeOnlyFamilies, ...manifest.contractFamilyRoots];
       return [
         `Value front door: <owner>/<owner>.ts`,
         `Type-only front door: <owner>/<owner>${manifest.conventions.typeOnlySuffix}`,
-        `Declared type-only families: ${families.length === 0 ? "none" : families.join(", ")}`,
         `Public surface folder (not an owner folder): ${manifest.conventions.publicSurfaceFolder}`,
+        ...treePolicyBlocks(manifest, (policy) => [declaredFamiliesLine(policy)]),
       ];
     }
     case "V-6b": {
@@ -119,46 +192,20 @@ function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
         `Reserved basenames below the package root: ${manifest.conventions.reservedFilenames.join(", ")}`,
       ];
     case "N-3": {
-      const roster = manifest.concepts;
-      const unowned = roster.filter((entry) => entry.status === "unowned").length;
-      const moving = roster.filter((entry) => entry.status === "needs-move").length;
-      const distinct = roster.flatMap((entry) => entry.distinctFrom ?? []);
       return [
-        `Concept roster: ${roster.length} concept(s) in this tree (${unowned} unowned, ${moving} needs-move)`,
-        ...roster.map(
-          (entry) =>
-            `  ${entry.concept}: ${entry.status} — ${entry.ownerPath ?? "no owner module"}${entry.targetPath === undefined ? "" : ` -> ${entry.targetPath}`}`,
-        ),
-        ...distinct.map(
-          (pair) => `  declared distinct: ${pair.types.join(" / ")} — ${pair.reason}`,
-        ),
-        `Overlap: shared member names / the larger type, report at >= ${manifest.conventions.conceptOverlap.threshold.toFixed(2)} with at least ${manifest.conventions.conceptOverlap.minimumMembers} members per type (same-module variants are not compared)`,
+        ...treePolicyBlocks(manifest, (policy) => conceptRosterLines(policy)),
         "A declared distinction silences one measured pair and is reported stale once either type is gone or the pair stops overlapping",
         "Inline restatement is not checked: it needs a type checker, and a property-name match would be a word match",
         "Strict: a duplicate shape blocks its tree, and `--changed` blocks when the touched file is the second declaration",
       ];
     }
     case "N-4": {
-      const lexicon = manifest.folderLexicon;
-      if (lexicon === undefined) {
-        return ["This registry declares no folder lexicon; N-4 is inert (no tree has opted in)."];
-      }
-      const conceptTerms = lexicon.terms.filter((entry) => entry.concept !== null);
-      const capabilities = lexicon.terms.flatMap((entry) =>
-        entry.concept === null ? entry.names : [],
-      );
-      const names = lexicon.terms.flatMap((entry) => entry.names);
-      const mechanisms = [
-        ...manifest.conventions.bannedFolderNames,
-        ...lexicon.extraMechanismNames,
-      ];
+      const lexiconTrees = manifest.trees
+        .filter((tree) => tree.folderLexicon !== undefined)
+        .map((tree) => tree.id);
       return [
-        `Lexicon: ${names.length} folder name(s) — ${conceptTerms.length} concept term(s), ${capabilities.length} capability noun(s); reviewed ${lexicon.reviewedOn}`,
-        ...conceptTerms.map((entry) => `  ${entry.concept}: ${entry.names.join(", ")}`),
-        `  capabilities: ${capabilities.join(", ")}`,
-        `Scope: every folder under ${manifest.conventions.internalFolder}/ in a tree that declares a lexicon (the core pilot; the extension is a separate order)`,
-        `Mechanism words: ${mechanisms.join(", ")}`,
-        `Per-folder declarations: ${lexicon.declarations.length === 0 ? "none" : lexicon.declarations.map((entry) => `${entry.path} (expires ${entry.expires})`).join(", ")}`,
+        `Lexicon scope: trees declaring a folder lexicon (${lexiconTrees.length === 0 ? "none" : lexiconTrees.join(", ")}); N-4 is inert for the others`,
+        ...treePolicyBlocks(manifest, (policy) => lexiconLines(policy)),
         "Passes when the basename is a lexicon term, a direct child folder is a lexicon term (a band/group name), or a declaration licenses it",
         "A mechanism word is silenced only by a declaration that carries a finding id; an expired declaration stops licensing",
         "Hint: a case/prefix/substring match names a candidate; it is a hint, not a decision",

@@ -197,7 +197,10 @@ export function readResearchResults(
       continue;
     }
     if (isResearchResult(output)) {
-      results.push(output);
+      // Bind the answer to the question this branch was dispatched for. A
+      // mislabeled `questionId` from the agent must never resolve a different
+      // (possibly human-only) question during compilation.
+      results.push({ ...output, questionId });
       continue;
     }
     failures.push({

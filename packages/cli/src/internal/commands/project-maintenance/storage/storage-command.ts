@@ -83,11 +83,18 @@ export const storageCommand: CliCommand<StorageArgs> = {
       context.io.writeLine(
         `Pinned runs: ${status.pinnedRuns.length ? status.pinnedRuns.join(", ") : "(none)"}`,
       );
+      writeStorageWarnings(context, status.warnings ?? []);
       return 0;
     }
 
     if (selected === "gc") {
       const dryRun = args.dryRun ?? true;
+      const status = await readStorageLifecycleStatus({
+        cwd: scope.projectRoot,
+        runsRoot,
+        policy,
+      });
+      writeStorageWarnings(context, status.warnings ?? []);
       const actions = await applyStorageLifecycle({
         cwd: scope.projectRoot,
         runsRoot,
@@ -108,18 +115,26 @@ export const storageCommand: CliCommand<StorageArgs> = {
       throw new CliUsageError(`trailstep storage ${selected} requires a run id.`);
     }
 
-    if (selected === "restore") {
-      await restoreArchivedRun({ runsRoot, runId });
-      context.io.writeLine(`Restored archived run ${runId}.`);
-    } else if (selected === "pin") {
-      await pinRun({ runsRoot, runId });
-      context.io.writeLine(`Pinned run ${runId}.`);
-    } else if (selected === "unpin") {
-      await unpinRun({ runsRoot, runId });
-      context.io.writeLine(`Unpinned run ${runId}.`);
-    } else if (selected === "delete") {
-      await deleteRun({ runsRoot, runId });
-      context.io.writeLine(`Deleted run ${runId}.`);
+    try {
+      if (selected === "restore") {
+        await restoreArchivedRun({ runsRoot, runId });
+        context.io.writeLine(`Restored archived run ${runId}.`);
+      } else if (selected === "pin") {
+        await pinRun({ runsRoot, runId });
+        context.io.writeLine(`Pinned run ${runId}.`);
+      } else if (selected === "unpin") {
+        await unpinRun({ runsRoot, runId });
+        context.io.writeLine(`Unpinned run ${runId}.`);
+      } else if (selected === "delete") {
+        await deleteRun({ runsRoot, runId });
+        context.io.writeLine(`Deleted run ${runId}.`);
+      }
+    } catch (error) {
+      const refusal = classifyStorageRefusal(error);
+      if (refusal !== undefined) {
+        throw refusal;
+      }
+      throw error;
     }
     return 0;
   },
@@ -197,6 +212,27 @@ function durationDays(value: string): number | undefined {
     w: 7,
   };
   return amount * daysByUnit[unit];
+}
+
+function writeStorageWarnings(context: CliCommandContext, warnings: readonly string[]): void {
+  for (const warning of warnings) {
+    context.io.writeError(warning);
+  }
+}
+
+function classifyStorageRefusal(error: unknown): CliUsageError | undefined {
+  if (!(error instanceof Error)) {
+    return undefined;
+  }
+  if (error instanceof CliUsageError || error instanceof SyntaxError) {
+    return undefined;
+  }
+  // Core storage safety refusals are plain Errors; Node operational errors and
+  // typed core failures carry their own code and are already handled by main.
+  if (typeof (error as { readonly code?: unknown }).code === "string") {
+    return undefined;
+  }
+  return new CliUsageError(error.message);
 }
 
 function writeActions(

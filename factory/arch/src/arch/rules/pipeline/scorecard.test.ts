@@ -179,7 +179,11 @@ describe("golden scorecard over packages/core/src", () => {
     // Drain waves D1..D6 re-anchor 1172/668/504 -> 1173/669/504 production
     // edges: D4 core waits/agent retry/provider lookup adds one value import
     // (TRANSIENT_FAILURE_CODES) for transient failure classification.
-    expect(first.edges.production).toEqual({ total: 1173, value: 669, type: 504 });
+    // Drain2 fix-now batch C1..C9 re-anchors 1173/669/504 -> 1174/670/504
+    // production edges (one value edge). Drain2 run-store containment hardening
+    // re-anchors 1174/670/504 -> 1175/671/504: event-log.ts imports
+    // resolveContainedRunArtifactPath.
+    expect(first.edges.production).toEqual({ total: 1175, value: 671, type: 504 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -207,6 +211,8 @@ describe("golden scorecard over packages/core/src", () => {
     // 91 -> 92, and one band-root test child: 11 -> 12.
     // W6-A/W6-B add two owner test children (wait-artifacts.test.ts and
     // project-scope.test.ts): 92 -> 94.
+    // Drain2 C1..C9 adds `json/ajv-schema.test.ts` as one band-root test child:
+    // 12 -> 13 (owner test children stay 94).
     expect(first.metrics.folderWidth.owner.folders).toBe(83);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("packages/core/src/api");
@@ -219,7 +225,7 @@ describe("golden scorecard over packages/core/src", () => {
       "packages/core/src/internal/execution",
     );
     expect(first.metrics.folderWidth.bandRoot.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(12);
+    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(13);
     expect(
       first.metrics.folderWidth.owner.testChildren +
         first.metrics.folderWidth.bandRoot.testChildren,

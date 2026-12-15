@@ -352,7 +352,9 @@ async function registerOfficialProviderPackage(
 }
 
 function toMutableRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? { ...value } : {};
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.assign(Object.create(null) as Record<string, unknown>, value)
+    : (Object.create(null) as Record<string, unknown>);
 }
 
 async function shouldConfigureAnotherAgent(context: CliCommandContext): Promise<boolean> {

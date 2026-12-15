@@ -2,6 +2,7 @@ import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promise
 import { dirname, join } from "node:path";
 import type { Event } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
+import { main } from "../../../../index.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import type {
   CliCommandContext,
@@ -450,6 +451,42 @@ describe("answer command validation seam", () => {
     expect(exitCode).toBe(1);
     expect(io.errors.join("\n")).toContain("outside the run directory");
     await expect(pathExists(escapedPath)).resolves.toBe(false);
+  });
+});
+
+describe("answer command input errors (AS5-3)", () => {
+  it("reports an unreadable --json-file as a clean CLI error without a fatal stack", async () => {
+    const runDir = tmpRunDir("missing-json-file");
+    await writeRunEvents(runDir, [
+      waitEvent({ type: "workflow.started" }),
+      waitEvent({
+        type: "wait.started",
+        stepId: "ask",
+        waitId: "ask",
+        requestFile: "steps/0001-ask/waits/ask/request.json",
+        answerFile: "steps/0001-ask/waits/ask/answer.json",
+      }),
+    ]);
+    await writeWaitRequestFixture(runDir, "steps/0001-ask/waits/ask/request.json");
+    const errors: string[] = [];
+    const lines: string[] = [];
+
+    await expect(
+      main({
+        argv: ["answer", runDir, "ask", "--json-file", "does-not-exist.json"],
+        cwd: process.cwd(),
+        env: {},
+        io: {
+          writeLine: (line) => lines.push(line),
+          writeError: (line) => errors.push(line),
+        },
+      }),
+    ).resolves.toBe(1);
+
+    const output = errors.join("\n");
+    expect(output).toContain("Unable to read wait answer JSON file: does-not-exist.json");
+    expect(output).not.toContain("fatal error");
+    expect(lines).toEqual([]);
   });
 });
 

@@ -1,9 +1,9 @@
 import { defaultRunsRoot } from "../artifacts/artifacts.js";
 import { listRunSummaries } from "../summaries/summaries.js";
-import { archiveRun, listArchivedRunIds, readArchiveManifests } from "./archive.js";
+import { archiveRun, readArchiveManifests } from "./archive.js";
 import { assessStorageEligibility } from "./eligibility.js";
 import { deleteArchivedRun, deleteEligibleHotRun } from "./mutations.js";
-import { archivePayloadPath } from "./paths.js";
+import { archivePayloadPath, isStorageArchivePath } from "./paths.js";
 import { listPinnedRunIds } from "./pin.js";
 
 export interface StorageLifecyclePolicy {
@@ -31,6 +31,8 @@ export interface StorageLifecycleStatus {
   readonly hotRuns: number;
   readonly archivedRuns: number;
   readonly pinnedRuns: readonly string[];
+  /** Warnings for archive manifest entries skipped because they could not be read. */
+  readonly warnings?: readonly string[];
 }
 
 export async function readStorageLifecycleStatus(options: {
@@ -39,18 +41,24 @@ export async function readStorageLifecycleStatus(options: {
   readonly policy?: StorageLifecyclePolicy;
 }): Promise<StorageLifecycleStatus> {
   const runsRoot = options.runsRoot ?? defaultRunsRoot(options.cwd);
-  const [runSummaries, archivedRuns, pinnedRuns] = await Promise.all([
+  const [runSummaries, archiveScan, pinnedRuns] = await Promise.all([
     listRunSummaries({ cwd: options.cwd, runsRoot }),
-    listArchivedRunIds(runsRoot),
+    readArchiveManifests(runsRoot),
     listPinnedRunIds({ cwd: options.cwd, runsRoot }),
   ]);
-  const hotRuns = runSummaries.filter((summary) => summary.status !== "archived");
+  const hotRuns = runSummaries.filter(
+    (summary) => summary.status !== "archived" && !isStorageArchivePath(runsRoot, summary.runDir),
+  );
+  const warnings = archiveScan.problems.map(
+    (problem) => `Warning: Could not read archived manifest ${problem.entry}: ${problem.message}`,
+  );
   return {
     runsRoot,
     enabled: options.policy?.enabled === true,
     hotRuns: hotRuns.length,
-    archivedRuns: archivedRuns.length,
+    archivedRuns: archiveScan.manifests.length,
     pinnedRuns,
+    ...(warnings.length === 0 ? {} : { warnings }),
   };
 }
 
@@ -71,8 +79,10 @@ export async function planStorageLifecycle(options: {
   const actions: StorageLifecycleAction[] = [];
 
   for (const summary of summaries) {
-    // Archived entries have no hot run directory to assess.
-    if (summary.status === "archived") {
+    // Archived entries have no hot run directory to assess. A corrupt archive
+    // manifest surfaces as an unknown summary whose runDir is still inside the
+    // archive directory, so check the location as well as the status.
+    if (summary.status === "archived" || isStorageArchivePath(runsRoot, summary.runDir)) {
       continue;
     }
 
@@ -121,7 +131,7 @@ export async function planStorageLifecycle(options: {
     }
   }
 
-  for (const manifest of await readArchiveManifests(runsRoot)) {
+  for (const manifest of (await readArchiveManifests(runsRoot)).manifests) {
     const workflowPolicy = manifest.workflowId
       ? policy.workflows?.[manifest.workflowId]
       : undefined;

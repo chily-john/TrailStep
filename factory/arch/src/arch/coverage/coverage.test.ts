@@ -270,6 +270,30 @@ describe("coverage guard", () => {
     );
   });
 
+  it("excludes tsconfig-derived files from both analysis and coverage", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writeFile(root, "packages/a/src/generated/schema.ts", "export const schema = 1;\n");
+    const excluded: ArchTree = {
+      ...tree("packages/a"),
+      exclude: [{ glob: "src/generated/**", reason: "generated source is not hand-authored" }],
+    };
+    const registryWithExclusion = registry([excluded]);
+
+    expect(analyzedTreeFiles(excluded, root)).toEqual(["packages/a/src/a.ts"]);
+    expect(coverageProblems(registryWithExclusion, root)).toEqual([]);
+
+    const graph = buildRuleGraph({
+      projectRoot: root,
+      tsconfig: treeTsconfigPath(root, excluded),
+      manifest: treeManifest(registryWithExclusion, excluded),
+      include: treeIncludeGlobs(excluded),
+      exclude: treeExcludeGlobs(excluded),
+      sourceExtensions: treeSourceExtensions(excluded),
+    });
+    expect(graph.files.map((file) => file.path)).toEqual(["packages/a/src/a.ts"]);
+  });
+
   it("fails a source file outside the analyzed set and clears it three ways", () => {
     const root = tempRepo();
     coveredPackage(root);

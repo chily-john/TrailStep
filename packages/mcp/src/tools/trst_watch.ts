@@ -65,6 +65,7 @@ import {
   readRunEventsSince,
   readWaitAnswerFile,
   readWaitQuestion,
+  resolveContainedRunArtifactPath,
   resolveProjectScope,
   toPublicWatchRunState,
   validateRunIdentifier,
@@ -444,7 +445,7 @@ async function resolveEventsFile(
     runsRoot,
     access: "inspect",
   });
-  return path.join(validated.runDir, "events.jsonl");
+  return await resolveContainedRunArtifactPath(validated.runDir, "events.jsonl");
 }
 
 async function requireRunDirectory(

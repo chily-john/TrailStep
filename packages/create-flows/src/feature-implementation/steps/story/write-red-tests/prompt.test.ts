@@ -75,6 +75,8 @@ describe("writeRedTestsPrompt", () => {
     expect(prompt).toContain("Red Phase");
     expect(prompt).toContain("widget-exporter.test.ts");
     expect(prompt).toContain("must fail for the intended");
+    expect(prompt).not.toContain("96000ms");
+    expect(prompt).not.toContain("NOTE: If you experience a timeout");
     expect(prompt).not.toContain("Story 002");
     expect(prompt).not.toContain("Green Phase");
     expect(prompt).not.toContain("Implement the exporter");

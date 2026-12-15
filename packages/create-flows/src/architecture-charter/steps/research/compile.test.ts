@@ -7,6 +7,7 @@ import type {
 } from "../../shared/schemas.js";
 import { researchableQuestions } from "../recon/step.js";
 import { compileResearch, decideDiscovery, hasCoveredRepositorySource } from "./compile.js";
+import { readResearchResults, researchBranchId } from "./step.js";
 
 function question(
   id: string,
@@ -202,6 +203,82 @@ describe("deterministic research compilation", () => {
       expect.objectContaining({ id: "ARCH-Q-001", blocksAcceptance: false }),
     ]);
     expect(compiled.discoveryDecision.route).toBe("skip");
+  });
+
+  it("binds each research result to its dispatched branch question despite out-of-order completions and mislabeled ids", () => {
+    const questions = [question("ARCH-Q-001"), question("ARCH-Q-002")];
+    const settlement = readResearchResults(
+      {
+        [researchBranchId("ARCH-Q-002")]: {
+          status: "completed",
+          output: research("ARCH-Q-001", {
+            proposedResolution: "The branch for ARCH-Q-002 found queue semantics.",
+          }),
+        },
+        [researchBranchId("ARCH-Q-001")]: {
+          status: "completed",
+          output: research("ARCH-Q-002", {
+            proposedResolution: "The branch for ARCH-Q-001 found the store boundary.",
+          }),
+        },
+      },
+      questions,
+    );
+
+    expect(settlement.failures).toEqual([]);
+    expect(settlement.results.map((result) => result.questionId)).toEqual([
+      "ARCH-Q-002",
+      "ARCH-Q-001",
+    ]);
+
+    const compiled = compileResearch({
+      recon: recon(questions),
+      research: settlement.results,
+      coverage: covered,
+      context: "A durable task log.",
+    });
+    expect(
+      compiled.resolutions.map((resolution) => [
+        resolution.questionId,
+        resolution.proposedResolution,
+      ]),
+    ).toEqual([
+      ["ARCH-Q-002", "The branch for ARCH-Q-002 found queue semantics."],
+      ["ARCH-Q-001", "The branch for ARCH-Q-001 found the store boundary."],
+    ]);
+  });
+
+  it("does not let a mislabeled research result resolve a human-only question", () => {
+    const questions = [
+      question("ARCH-Q-001"),
+      question("ARCH-Q-002", {
+        answerability: "human",
+        evidenceRefs: [],
+        evidenceGap: "Only the owner can choose the storage product.",
+      }),
+    ];
+    const settlement = readResearchResults(
+      {
+        [researchBranchId("ARCH-Q-001")]: {
+          status: "completed",
+          output: research("ARCH-Q-002", {
+            proposedResolution: "The owner wants Postgres.",
+          }),
+        },
+      },
+      questions,
+    );
+
+    expect(settlement.results).toEqual([expect.objectContaining({ questionId: "ARCH-Q-001" })]);
+    const compiled = compileResearch({
+      recon: recon(questions),
+      research: settlement.results,
+      coverage: covered,
+      context: "A durable task log.",
+    });
+    expect(compiled.resolutions.map((resolution) => resolution.questionId)).toEqual(["ARCH-Q-001"]);
+    expect(compiled.unresolvedQuestions.map((entry) => entry.id)).toEqual(["ARCH-Q-002"]);
+    expect(compiled.discoveryDecision.route).toBe("run");
   });
 
   it("researches only blocking evidence-answerable questions", () => {

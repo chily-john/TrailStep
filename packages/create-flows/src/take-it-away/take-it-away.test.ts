@@ -154,20 +154,6 @@ async function handleNonGreenStoryPhase(request: {
     return { exitCode: 0 };
   }
 
-  if (request.outputFile.includes("validate-story")) {
-    await writeFile(
-      request.outputFile,
-      JSON.stringify({
-        blocked: false,
-        summary: "Focused validation passed.",
-        commands: [{ command: "pnpm --filter @trailstep/create-flows test", result: "passed" }],
-        validationPassed: true,
-      }),
-      "utf8",
-    );
-    return { exitCode: 0 };
-  }
-
   return undefined;
 }
 
@@ -1487,22 +1473,6 @@ describe("take-it-away", () => {
           return { exitCode: 0 };
         }
 
-        if (request.outputFile.includes("validate-story")) {
-          await writeFile(
-            request.outputFile,
-            JSON.stringify({
-              blocked: false,
-              summary: storyOneValidationToken,
-              commands: [
-                { command: "pnpm --filter @trailstep/create-flows test", result: "passed" },
-              ],
-              validationPassed: true,
-            }),
-            "utf8",
-          );
-          return { exitCode: 0 };
-        }
-
         if (request.outputFile.includes("review-story-implementation")) {
           if (storyLabel !== "Story 001") {
             throw new Error("Story 002 should stop before review in this test.");
@@ -1912,7 +1882,7 @@ describe("take-it-away", () => {
         }
 
         const splitPhaseResult = await handleNonGreenStoryPhase(request);
-        if (splitPhaseResult && !request.outputFile.includes("validate-story")) {
+        if (splitPhaseResult) {
           return splitPhaseResult;
         }
 
@@ -2719,7 +2689,7 @@ describe("take-it-away", () => {
         }
 
         const splitPhaseResult = await handleNonGreenStoryPhase(request);
-        if (splitPhaseResult && !request.outputFile.includes("validate-story")) {
+        if (splitPhaseResult) {
           return splitPhaseResult;
         }
 
@@ -2824,13 +2794,9 @@ describe("take-it-away", () => {
       requiredImprovements: [],
       testAudit: REVIEW_TEST_AUDIT,
     };
-    const storyTwoValidationSummaries: string[] = [];
-    const storyTwoValidationResults: string[] = [];
     let storyOneImplementAttempts = 0;
-    let storyOneValidationAttempts = 0;
     let storyTwoDoctorAttempts = 0;
     let storyTwoImplementAttempts = 0;
-    let storyTwoValidationAttempts = 0;
 
     const result = await runWorkflow({
       workflow: takeItAway,
@@ -2906,11 +2872,7 @@ describe("take-it-away", () => {
         }
 
         const splitPhaseResult = await handleNonGreenStoryPhase(request);
-        if (
-          splitPhaseResult &&
-          !request.outputFile.includes("implement-green") &&
-          !request.outputFile.includes("validate-story")
-        ) {
+        if (splitPhaseResult && !request.outputFile.includes("implement-green")) {
           return splitPhaseResult;
         }
 
@@ -2940,57 +2902,6 @@ describe("take-it-away", () => {
               blocked: false,
               summary: "Implemented the green story slice.",
               changedFiles: ["widget.txt"],
-            }),
-            "utf8",
-          );
-          return { exitCode: 0 };
-        }
-
-        if (request.outputFile.includes("validate-story")) {
-          const prompt = await readFile(request.promptFile, "utf8");
-          if (prompt.includes("Story 001: Build the widget exporter core")) {
-            storyOneValidationAttempts += 1;
-            await writeFile(
-              request.outputFile,
-              JSON.stringify({
-                blocked: false,
-                summary:
-                  storyOneValidationAttempts === 1
-                    ? "Story 001 validation failed before the story eventually passed."
-                    : "Story 001 validation passed.",
-                commands: [
-                  {
-                    command: "pnpm --filter @trailstep/create-flows test -- take-it-away",
-                    result:
-                      storyOneValidationAttempts === 1
-                        ? "failed: expected Story 001 metadata"
-                        : "passed",
-                  },
-                ],
-                validationPassed: storyOneValidationAttempts !== 1,
-              }),
-              "utf8",
-            );
-            return { exitCode: 0 };
-          }
-
-          storyTwoValidationAttempts += 1;
-          const summary = `Story 002 validation failed attempt ${storyTwoValidationAttempts}.`;
-          const resultText = `failed: Story 002 validation failure ${storyTwoValidationAttempts}`;
-          storyTwoValidationSummaries.push(summary);
-          storyTwoValidationResults.push(resultText);
-          await writeFile(
-            request.outputFile,
-            JSON.stringify({
-              blocked: false,
-              summary,
-              commands: [
-                {
-                  command: "pnpm --filter @trailstep/create-flows test -- take-it-away",
-                  result: resultText,
-                },
-              ],
-              validationPassed: false,
             }),
             "utf8",
           );
@@ -3102,8 +3013,6 @@ describe("take-it-away", () => {
       requiredImprovements: [],
       testAudit: REVIEW_TEST_AUDIT,
     };
-    const blockedReason =
-      "Validation is blocked until the widget exporter fixture can be generated deterministically.";
     const workingAgentRequests: string[] = [];
 
     const failed = await runWorkflow({
@@ -3201,26 +3110,6 @@ describe("take-it-away", () => {
               blocked: false,
               summary: "Implemented the green story slice.",
               changedFiles: ["widget.txt"],
-            }),
-            "utf8",
-          );
-          return { exitCode: 0 };
-        }
-
-        if (request.outputFile.includes("validate-story")) {
-          await writeFile(
-            request.outputFile,
-            JSON.stringify({
-              blocked: true,
-              blockedReason,
-              summary: "Validation could not run to completion.",
-              commands: [
-                {
-                  command: "pnpm --filter @trailstep/create-flows test -- take-it-away",
-                  result: "blocked: deterministic fixture generation is unavailable",
-                },
-              ],
-              validationPassed: false,
             }),
             "utf8",
           );
@@ -4077,7 +3966,6 @@ describe("take-it-away", () => {
     ] as const;
     const storyTwoRedToken = "STORY_002_RED_TOKEN";
     const storyTwoImplementationToken = "STORY_002_IMPLEMENTATION_TOKEN";
-    const storyTwoValidationToken = "STORY_002_VALIDATION_TOKEN";
 
     const passingImplementationDocReview = {
       score: 5,
@@ -4232,27 +4120,6 @@ describe("take-it-away", () => {
               blocked: false,
               summary: storyTwoImplementationToken,
               changedFiles: ["observability.txt"],
-            }),
-            "utf8",
-          );
-          return { exitCode: 0 };
-        }
-
-        if (request.outputFile.includes("validate-story")) {
-          const validationToken =
-            storyLabel === "Story 001" ? priorStoryTokens[3] : storyTwoValidationToken;
-          await writeFile(
-            request.outputFile,
-            JSON.stringify({
-              blocked: false,
-              summary: validationToken,
-              commands: [
-                {
-                  command: "pnpm --filter @trailstep/create-flows test",
-                  result: `${validationToken} passed`,
-                },
-              ],
-              validationPassed: true,
             }),
             "utf8",
           );
@@ -4837,28 +4704,15 @@ describe("take-it-away", () => {
       },
     });
 
-    if (retried.status === "success") {
-      expect(implementedStoryPrompts.length).toBeGreaterThanOrEqual(1);
-      expect(implementedStoryPrompts[0]).toContain("Story 001: Build the widget exporter core");
-      expect(implementedStoryPrompts[0]).not.toContain("Story 002: Add exporter observability");
-      if (implementedStoryPrompts[1]) {
-        expect(implementedStoryPrompts[1]).toContain("Story 002: Add exporter observability");
-        expect(implementedStoryPrompts[1]).not.toContain(
-          "Story 001: Build the widget exporter core",
-        );
-      }
-    } else if (
-      retried.failure.message.includes(
-        "Completed history continues after the current workflow reaches done.",
-      )
-    ) {
-      expect(implementedStoryPrompts).toHaveLength(0);
-    } else {
-      expect(retried.failure.message).toContain("Cannot commit reviewed story");
-      expect(implementedStoryPrompts.length).toBeGreaterThanOrEqual(1);
-      expect(implementedStoryPrompts[0]).toContain("Story 001: Build the widget exporter core");
-      expect(implementedStoryPrompts[0]).not.toContain("Story 002: Add exporter observability");
+    expect(retried.status).toBe("success");
+    if (retried.status !== "success") {
+      throw new Error(retried.failure.message);
     }
+    expect(implementedStoryPrompts).toHaveLength(2);
+    expect(implementedStoryPrompts[0]).toContain("Story 001: Build the widget exporter core");
+    expect(implementedStoryPrompts[0]).not.toContain("Story 002: Add exporter observability");
+    expect(implementedStoryPrompts[1]).toContain("Story 002: Add exporter observability");
+    expect(implementedStoryPrompts[1]).not.toContain("Story 001: Build the widget exporter core");
   });
 
   it("wires straight into feature-implementation's create-feature-doc with the supplied conversation and completes the full reviewed pipeline", async () => {

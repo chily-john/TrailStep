@@ -153,6 +153,8 @@ interface HarnessOptions {
   readonly testSuffix?: string;
   /** Tree-declared adapters (PF9); absent keeps the fixture TS-only. */
   readonly adapters?: readonly EngineLanguageAdapter[];
+  /** Tree-relative reasoned exclusions. */
+  readonly exclude?: ArchTree["exclude"];
 }
 
 function harness(files: Readonly<Record<string, string>>, options: HarnessOptions = {}): Harness {
@@ -177,7 +179,7 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
     ...info,
     tsconfig: "tsconfig.json",
     include: [],
-    exclude: [],
+    exclude: options.exclude ?? [],
     ...(options.adapters === undefined ? {} : { adapters: options.adapters }),
     conventions:
       options.testSuffix === undefined
@@ -915,6 +917,130 @@ describe("architecture CLI", () => {
     expect(runCli(["--ratchet", "--base", "HEAD"], test.deps({ git }))).toBe(0);
     expect(test.stdout()).toBe("no architecture delta (base is HEAD)\n");
     expect(test.stderr()).toBe("");
+  });
+
+  it("ratchet --base HEAD --json emits the comparison JSON object", () => {
+    const test = harness(BASE_TREE);
+    const git = fakeGit((command) => {
+      if (command.startsWith("rev-parse --verify --quiet ")) {
+        return gitResult(`${RATCHET_HEAD_SHA}\n`);
+      }
+      if (command === `merge-base HEAD ${RATCHET_HEAD_SHA}`) {
+        return gitResult(`${RATCHET_HEAD_SHA}\n`);
+      }
+      if (command === "rev-parse HEAD") {
+        return gitResult(`${RATCHET_HEAD_SHA}\n`);
+      }
+      return gitResult(`unexpected: ${command}`, false);
+    });
+
+    expect(runCli(["--ratchet", "--base", "HEAD", "--json"], test.deps({ git }))).toBe(0);
+    expect(JSON.parse(test.stdout())).toEqual({
+      base: `merge-base HEAD HEAD (${RATCHET_HEAD_SHA.slice(0, 12)})`,
+      compared: 0,
+      clean: true,
+      changes: [],
+      failures: [],
+    });
+    expect(test.stderr()).toBe("");
+  });
+
+  it("check mode blocks an unresolved import and renders the operational finding", () => {
+    const test = harness(MISSING_IMPORT_TREE);
+    const out = `${test.repoRoot}/check-missing-import.json`;
+
+    expect(runCli(["--check", "--out", out], test.deps({}))).toBe(1);
+    expect(test.stdout()).toContain("ARCH-RESOLVE  src/authoring/broken.ts:1");
+    expect(test.stdout()).toContain("operational finding, not a manifest rule");
+    expect(test.stdout()).toContain(
+      "Verdict: 1 operational finding(s) in blocking tree(s) (fixture) — blocking.",
+    );
+  });
+
+  it("check --json and --sarif include operational resolution findings", () => {
+    const jsonTest = harness(MISSING_IMPORT_TREE);
+    expect(runCli(["--check", "--json"], jsonTest.deps({}))).toBe(1);
+    const parsed = JSON.parse(jsonTest.stdout()) as {
+      diagnostics: Record<string, unknown>[];
+    };
+    expect(parsed.diagnostics).toEqual([
+      expect.objectContaining({
+        kind: "operational",
+        code: "ARCH-RESOLVE",
+        file: "src/authoring/broken.ts",
+        set: "error",
+        treeId: "fixture",
+      }),
+    ]);
+
+    const sarifTest = harness(MISSING_IMPORT_TREE);
+    expect(runCli(["--check", "--sarif"], sarifTest.deps({}))).toBe(1);
+    const sarif = JSON.parse(sarifTest.stdout()) as {
+      runs: {
+        tool: { driver: { rules: { id: string }[] } };
+        results: { ruleId: string; level: string; properties?: { treeId?: string } }[];
+      }[];
+    };
+    expect(sarif.runs[0]?.tool.driver.rules).toEqual([
+      expect.objectContaining({ id: "ARCH-RESOLVE" }),
+    ]);
+    expect(sarif.runs[0]?.results).toEqual([
+      expect.objectContaining({
+        ruleId: "ARCH-RESOLVE",
+        level: "error",
+        properties: { treeId: "fixture" },
+      }),
+    ]);
+  });
+
+  it("check mode includes a component parse error as an operational finding", () => {
+    const test = harness(
+      {
+        ...COMPONENT_TREE,
+        "src/guard/guard.ts": "export const guard = 1;\n",
+        "src/guard/App.svelte":
+          '<script lang="ts">\nimport { owner } from "../contracts/owner/owner.js";\n',
+      },
+      { adapters: SVELTE_COMPONENT_ADAPTERS },
+    );
+
+    expect(runCli(["--check"], test.deps({}))).toBe(1);
+    expect(test.stdout()).toContain("ARCH-PARSE  src/guard/App.svelte:1");
+    expect(test.stdout()).toContain(
+      "Verdict: 1 operational finding(s) in blocking tree(s) (fixture) — blocking.",
+    );
+  });
+
+  it("keeps a check-mode operational finding in a report tree visible but non-blocking", () => {
+    const test = harness(MISSING_IMPORT_TREE, { gate: "report" });
+
+    expect(runCli(["--check"], test.deps({}))).toBe(0);
+    expect(test.stdout()).toContain("ARCH-RESOLVE  src/authoring/broken.ts:1");
+    expect(test.stdout()).toContain(
+      "Report trees: 1 operational finding(s), visible but not blocking.",
+    );
+    expect(test.stdout()).toContain("Verdict: no blocking tree is declared — clean.");
+  });
+
+  it("changed mode clears a touched file excluded by its tree", () => {
+    const test = harness(
+      {
+        ...BASE_TREE,
+        "src/authoring/generated.ts": "export const generated = 1;\n",
+      },
+      {
+        exclude: [{ glob: "src/authoring/generated.ts", reason: "generated fixture source" }],
+      },
+    );
+
+    const code = runCli(
+      ["--changed"],
+      test.deps({ git: dirtyGit(["src/authoring/generated.ts"]) }),
+    );
+    expect(code).toBe(0);
+    expect(test.stdout()).toContain("analyzed by tree: 0 in none");
+    expect(test.stdout()).toContain("recorded out of scope: 1");
+    expect(test.stdout()).toContain("No strict violations in touched files.");
   });
 
   it("ratchet compares the base report with HEAD and fails on a strict rise", () => {

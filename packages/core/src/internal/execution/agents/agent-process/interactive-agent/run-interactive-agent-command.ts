@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
@@ -250,10 +250,14 @@ async function runInteractiveAgentTarget(options: {
       await (options.runner ?? spawnInteractiveProcess)({
         command: agentConfig.binary,
         args,
-        cwd: executionCwd,
+        cwd: agentConfig.cwd === undefined ? executionCwd : resolve(executionCwd, agentConfig.cwd),
         shell: false,
         stdio: "inherit",
-        env,
+        env: {
+          ...env,
+          ...(agentConfig.env ?? {}),
+          TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile,
+        },
         signal: abortController.signal,
       }),
   });

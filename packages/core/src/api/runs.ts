@@ -137,6 +137,7 @@ export type {
 export {
   deriveWorkflowExportName,
   generateRunName,
+  resolveContainedRunArtifactPath,
   slugifyRunNamePart,
   validateRunIdentifier,
 } from "../internal/run-store/run-store.js";

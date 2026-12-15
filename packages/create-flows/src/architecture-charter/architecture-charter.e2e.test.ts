@@ -578,7 +578,7 @@ function expectPathInsideRunDir(runDir: string, path: string): void {
 }
 
 describe("architecture-charter end-to-end", () => {
-  it("accepts a greenfield charter and leaves the target project untouched", async () => {
+  it("accepts a greenfield charter and publishes only architecture into the target project", async () => {
     const cwd = await createProject();
     const before = await snapshotProject(cwd);
     const openAssumption = assumption(

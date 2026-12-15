@@ -28,6 +28,19 @@ describe("resolveDeprecationScanTargets", () => {
     expect(targets).toEqual([{ sourceFile: resolve(cwd, "workflows", "local.mjs") }]);
   });
 
+  it("includes directly registered path#export workflows for doctor scans", async ({ task }) => {
+    const cwd = tmpDir(task, "direct-export-doctor");
+    await mkdir(join(cwd, "workflows"), { recursive: true });
+    await writeFile(join(cwd, "workflows", "multi.mjs"), "export const one = {};\n", "utf8");
+    await writeJson(join(cwd, ".trailstep", "config.json"), {
+      workflows: { project: { one: "./workflows/multi.mjs#one" } },
+    });
+
+    const targets = await resolveDeprecationScanTargets({ cwd });
+
+    expect(targets).toEqual([{ sourceFile: resolve(cwd, "workflows", "multi.mjs") }]);
+  });
+
   it("skips direct-file workflows for workflow package update scans", async ({ task }) => {
     const cwd = tmpDir(task, "direct-workflow-update");
     await mkdir(join(cwd, "workflows"), { recursive: true });

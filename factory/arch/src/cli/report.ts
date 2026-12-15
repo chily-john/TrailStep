@@ -26,12 +26,15 @@ import {
   buildRuleGraph,
   buildScorecard,
   buildTreeScorecard,
+  type CheckFinding,
   type Diagnostic,
   measurePlacement,
   type PackageRuleResult,
   type PlacementCounters,
+  parseErrorDiagnostics,
   REPO_LEVEL_RULE_IDS,
   type RuleCount,
+  resolutionErrorDiagnostics,
   runPackageRule,
   runRules,
   type Scorecard,
@@ -62,6 +65,20 @@ export interface TreeReport {
   readonly scorecard: TreeScorecard;
   /** Amendment §6's countable placement targets; a report block, never a rule. */
   readonly placement: PlacementCounters;
+}
+
+/**
+ * One tree's check-mode findings: its manifest-rule diagnostics plus the
+ * operational resolution and parse errors its graph recorded. Sharing this
+ * list keeps report SARIF, check JSON/SARIF/verdict and the rendered list in
+ * agreement about which findings exist.
+ */
+export function treeFindings(tree: TreeReport): readonly CheckFinding[] {
+  return [
+    ...tree.diagnostics,
+    ...resolutionErrorDiagnostics(tree.graph.resolutionErrors),
+    ...parseErrorDiagnostics(tree.graph.parseErrors),
+  ];
 }
 
 export interface ArchReport {

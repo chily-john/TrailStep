@@ -1,3 +1,4 @@
+import { refreshRegisteredWorkflowMcpTools } from "../../../agents/mcp/registration/registration.js";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
 import type { ConfigScopeLocation } from "../../../project/config/config.js";
@@ -281,6 +282,7 @@ async function removeSelectedEntry(
     context.io,
   );
   await warnIfGeneratedSkillDirectoryExists(context, selected.namespace, selected.name);
+  await refreshMcpToolJsonForRegistryChange(context, registryContext);
   return true;
 }
 
@@ -366,6 +368,7 @@ async function applyRename(
   context.io.writeLine(
     `Renamed ${selected.scope}: ${selected.namespace}/${selected.name} -> ${newNamespace}/${newName}`,
   );
+  await refreshMcpToolJsonForRegistryChange(context, registryContext);
 
   return selected.packageMetadata === undefined
     ? {
@@ -381,4 +384,35 @@ async function applyRename(
         targetRef: selected.targetRef,
         packageMetadata: selected.packageMetadata,
       };
+}
+
+/**
+ * Regenerates generated MCP tool JSON for the current registry and prunes
+ * orphaned TrailStep-owned files after an interactive rename/remove, matching
+ * the refresh/prune pass used by `trailstep update --workflows` and MCP startup.
+ * Failures are reported as warnings and never fail the edit.
+ */
+async function refreshMcpToolJsonForRegistryChange(
+  context: CliCommandContext,
+  registryContext: WorkflowRegistryContext,
+): Promise<void> {
+  const result = await refreshRegisteredWorkflowMcpTools({
+    cwd: registryContext.projectRoot,
+    ...(registryContext.homeDir === undefined ? {} : { homeDir: registryContext.homeDir }),
+  });
+  for (const failure of result.failures) {
+    context.io.writeError(
+      `Warning: could not refresh MCP tool JSON for ${failure.registeredRef}: ${failure.message}`,
+    );
+  }
+  if (result.generated.length > 0) {
+    context.io.writeLine(
+      `Refreshed MCP tool JSON for ${result.generated.length} registered workflow(s).`,
+    );
+  }
+  if (result.pruned.length > 0) {
+    context.io.writeLine(
+      `Pruned ${result.pruned.length} orphaned TrailStep MCP tool JSON file(s).`,
+    );
+  }
 }

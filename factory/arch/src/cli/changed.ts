@@ -1,6 +1,5 @@
 /**
- * The `--changed` seam: which files a working tree or branch touches, and
- * which diagnostics belong to them.
+ * The `--changed` seam: which files a working tree or branch touches, and their diagnostics.
  *
  * The git subprocess is injectable so the CLI tests never mutate the repo. The
  * base rule (explicit --base → verified merge base; dirty → HEAD; clean →
@@ -19,6 +18,7 @@ import {
   manifest,
   matchesAnyGlob,
   sourceOutOfScopeProblem,
+  treeExcludeGlobs,
   treeManifest,
 } from "../arch/arch.js";
 import type { ArchGraph } from "../arch/engine/engine.js";
@@ -357,7 +357,7 @@ interface TouchedTree {
 /** The changed-mode mapping: analyzed trees, cleared paths, and coverage errors. */
 export interface ChangedTreeMapping {
   readonly trees: readonly TouchedTree[];
-  /** Touched source paths cleared by a reasoned `sourceOutOfScope` entry. */
+  /** Touched source paths cleared by sourceOutOfScope or a tree exclude entry. */
   readonly outOfScope: readonly string[];
   /** Touched packages cleared by a pinned coverage deferral; reported, never silent. */
   readonly exempt: readonly Pick<CoverageExemption, "root" | "deferredTo">[];
@@ -445,11 +445,10 @@ export function mapTouchedToTrees(
       continue;
     }
 
-    const files = byTree.get(tree.id);
-    if (files === undefined) {
-      byTree.set(tree.id, [filePath]);
+    if (matchesAnyGlob(treeExcludeGlobs(tree), filePath)) {
+      outOfScope.push(filePath);
     } else {
-      files.push(filePath);
+      byTree.set(tree.id, [...(byTree.get(tree.id) ?? []), filePath]);
     }
   }
 

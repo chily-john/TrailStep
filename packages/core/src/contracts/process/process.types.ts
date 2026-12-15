@@ -89,6 +89,8 @@ export interface WorkingAgentProcessRequest {
   readonly outputFile: string;
   readonly model?: string;
   readonly signal?: AbortSignal;
+  /** Child environment override (already merged with the inherited values). */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   /** Optional live liveness probe the spawn primitive updates as the child runs. */
   readonly progress?: AgentProgressTracker;
 }

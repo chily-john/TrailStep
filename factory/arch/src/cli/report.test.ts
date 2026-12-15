@@ -423,10 +423,16 @@ describe("real registry", () => {
     // 392/277/115).
     // FX4 (R5 review fixes: stale-reclaim retry + retry arithmetic) re-anchors
     // 1482 -> 1483 (one production edge; files stay 392/277/115).
+    // Drain2 fix-now batch C1..C9 re-anchors files 392/277/115 ->
+    // 393/277/116 (new `json/ajv-schema.test.ts`) and edges 1483 -> 1495 (one
+    // production value edge plus test edges from the new and modified tests).
+    // FX6/FX7 review fixes (D2 events-file containment edge) re-anchor 1495 ->
+    // 1496 (one production value edge: `event-log.ts` imports
+    // `resolveContainedRunArtifactPath`); files hold at 393/277/116.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
-    expect(core.files).toEqual({ total: 392, production: 277, tests: 115, components: 0 });
-    expect(core.edges.total).toBe(1483);
+    expect(core.files).toEqual({ total: 393, production: 277, tests: 116, components: 0 });
+    expect(core.edges.total).toBe(1496);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -529,7 +535,9 @@ describe("real registry", () => {
     // W6-B (single inventory reader / test kit) re-anchors 406 -> 407.
     // Drain waves D1..D6 re-anchor 407 -> 408 (one test edge: D3 arch checker
     // ratchet/G1 test coverage imports the manifest/G1 policy helpers).
-    expect(factory.edges.total).toBe(408);
+    // Drain2 fix-now batch C3 (arch checker) re-anchors 408 -> 410 (two edges
+    // from the checker's modified modules and tests); files hold at 148/99/49.
+    expect(factory.edges.total).toBe(410);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -822,9 +830,13 @@ describe("real registry", () => {
     // changes: 821 -> 824 edges (three import edges; files stay 291).
     // Drain waves D1..D6 re-anchor cli 824 -> 825 (D6 CLI open/update adds one
     // import edge; files stay 291).
+    // Drain2 fix-now batch C2/C5 (CLI parts A/B) re-anchor cli 825 -> 830 (five
+    // import edges; files stay 291, strict stays 0). FX6/FX7 review fixes (CLI
+    // update/agents/storage fixes) re-anchor cli 830 -> 832 (two import edges;
+    // files stay 291, strict stays 0).
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 291, edges: 825, strict: 0 },
+      { id: "cli", files: 291, edges: 832, strict: 0 },
       // PB13 aliases the publish step's result to the shared workflow-output
       // contract, so `steps/approval/publish.ts` imports the shared door:
       // 428 -> 429. Files stay 169.
@@ -836,7 +848,10 @@ describe("real registry", () => {
       // and D5 feature flows blocked-story recovery + validation + PR step add
       // the PR-step test file and eight test/production edges: 170/432 ->
       // 171/440. FX5 (R6 review fixes) adds two test edges: 440 -> 442.
-      { id: "create-flows", files: 171, edges: 442, strict: 0 },
+      // Drain2 fix-now batch C6/C7 (create-flows) deletes
+      // `shared/story/story-contract.test.ts` and adjusts imports: files
+      // 171 -> 170, edges 442 -> 443; strict stays 0.
+      { id: "create-flows", files: 170, edges: 443, strict: 0 },
       // PF9 S2 makes the dashboard's `.svelte` SFC a component node: files
       // 19 -> 20 (one component) and edges 20 -> 23 (main.ts -> App.svelte,
       // App.svelte -> events/events, App.svelte -> server/server). Production
@@ -847,8 +862,10 @@ describe("real registry", () => {
       // (trailstepDashboardPlugin) stay.
       { id: "dashboard", files: 20, edges: 22, strict: 0 },
       // pb2 adds the MCP input-transport test: files 19 -> 20 and edges
-      // 27 -> 28 (its import of the run-workflow tool).
-      { id: "mcp", files: 20, edges: 28, strict: 0 },
+      // 27 -> 28 (its import of the run-workflow tool). FX6/FX7 review fixes
+      // (MCP reserved-name constants) re-anchor mcp 28 -> 29 (one production
+      // import edge; files stay 20, strict stays 0).
+      { id: "mcp", files: 20, edges: 29, strict: 0 },
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
       { id: "provider-codex", files: 2, edges: 1, strict: 0 },
       { id: "provider-gemini", files: 2, edges: 1, strict: 0 },
@@ -884,8 +901,10 @@ describe("real registry", () => {
         // W4-B (P1-C: track.json/branches snapshots and their readers deleted;
         // run-state/tail module added): 386/275/111 -> 389/276/113 files.
         // W6-A/W6-B add two production files and two tests: 392/277/115.
+        // Drain2 fix-now batch C1..C9 adds `json/ajv-schema.test.ts`:
+        // 393/277/116 files.
         id: "core",
-        files: { total: 392, production: 277, tests: 115, components: 0 },
+        files: { total: 393, production: 277, tests: 116, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -918,8 +937,10 @@ describe("real registry", () => {
       {
         // Drain waves D2/D5 add the PR-step test file: 170/127/43 ->
         // 171/127/44 files.
+        // Drain2 fix-now batch C6/C7 deletes `story-contract.test.ts`:
+        // 170/127/43 files.
         id: "create-flows",
-        files: { total: 171, production: 127, tests: 44, components: 0 },
+        files: { total: 170, production: 127, tests: 43, components: 0 },
         recordedImports: { total: 10, asset: 10, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1216,8 +1237,14 @@ describe("real registry", () => {
     // edges (D5/D2 add the create-flows PR-step test file and eight edges;
     // D4/D3/D6 add one core, one factory-arch and one cli edge; FX4 adds one
     // core edge and FX5 adds two create-flows edges: 3271 -> 3274).
+    // Drain2 fix-now batch C1..C9 re-anchors aggregate edges 3274 -> 3294
+    // (core +12, factory-arch +2, cli +5, create-flows +1) while files hold at
+    // 1088 (core +1 testfile, create-flows -1 test file). FX6/FX7 review fixes
+    // (D2 events-file containment edge, MCP reserved-name constants, CLI
+    // update/agents/storage fixes) re-anchor aggregate edges 3294 -> 3298
+    // (core +1, cli +2, mcp +1); files hold at 1088.
     expect(report.scorecard.files.total).toBe(1088);
-    expect(report.scorecard.edges.total).toBe(3274);
+    expect(report.scorecard.edges.total).toBe(3298);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

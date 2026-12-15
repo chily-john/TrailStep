@@ -706,6 +706,51 @@ describe("Pi evidence adapter: budgets, read-only behavior and the A3a bridge", 
     }
   });
 
+  it("treats a header-only session as complete when maxEntries is 1 (AS11-9)", async () => {
+    const root = await makeRoot();
+    const fixtureHeader = (await fixture("session-v3-full.jsonl")).trimEnd().split("\n")[0] ?? "{}";
+    const headerOnly = await writeSession(
+      root,
+      "header-only.jsonl",
+      `${setHeaderId(fixtureHeader, "session-probe")}\n`,
+    );
+    const read = await readPiSessionFile(
+      headerOnly,
+      createPiSessionReadBudget({
+        maxTotalBytes: 65536,
+        maxLineBytes: 4096,
+        maxEntries: 1,
+        deadlineMs: 5000,
+      }),
+    );
+    expect(read.status).toBe("supported");
+    expect(read.complete).toBe(true);
+    expect(read.headerId).toBe("session-probe");
+    expect(read.records).toEqual([]);
+    expect(read.diagnostics.some((entry) => entry.code === "budget-exceeded")).toBe(false);
+
+    const withRecord = await writeSession(
+      root,
+      "header-plus-record.jsonl",
+      `${setHeaderId(fixtureHeader, "session-probe-2")}\n${JSON.stringify({
+        type: "message",
+        id: "entry-1",
+      })}\n`,
+    );
+    const limited = await readPiSessionFile(
+      withRecord,
+      createPiSessionReadBudget({
+        maxTotalBytes: 65536,
+        maxLineBytes: 4096,
+        maxEntries: 1,
+        deadlineMs: 5000,
+      }),
+    );
+    expect(limited.status).toBe("budget");
+    expect(limited.complete).toBe(false);
+    expect(limited.diagnostics.some((entry) => entry.code === "budget-exceeded")).toBe(true);
+  });
+
   it("validates shared, ambiguous and unattributed responses through the A3a bridge", async () => {
     const root = await makeRoot();
     await writeFixture(root, "full.jsonl", "session-v3-full.jsonl");

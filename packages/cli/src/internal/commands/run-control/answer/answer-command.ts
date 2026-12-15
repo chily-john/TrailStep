@@ -9,6 +9,7 @@ import {
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
 import { runDirectoryFor } from "../../../project/scope/scope.js";
+import { CliInputError } from "../../input/input.js";
 import { readEventsForRun } from "../../observe/observe.js";
 import { continueCommand } from "../continue/continue.js";
 
@@ -129,7 +130,16 @@ function parseAnswerInvocation(argv: readonly string[]): AnswerCommandArgs {
 }
 
 async function loadAnswerJson(args: AnswerCommandArgs, cwd: string): Promise<unknown> {
-  const text = args.json ?? (await readFile(join(cwd, args.jsonFile ?? ""), "utf8"));
+  let text = args.json;
+  if (text === undefined) {
+    try {
+      text = await readFile(join(cwd, args.jsonFile ?? ""), "utf8");
+    } catch (error) {
+      throw new CliInputError(`Unable to read wait answer JSON file: ${args.jsonFile ?? ""}`, {
+        cause: error,
+      });
+    }
+  }
   let answer: unknown;
   try {
     answer = JSON.parse(text);

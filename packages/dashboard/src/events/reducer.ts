@@ -20,6 +20,9 @@ export function reduceDashboardEvents(
   state: DashboardEventsState,
   action: DashboardEventsAction,
 ): DashboardEventsState {
+  // Map preserves insertion order, which is the durable trail append order the
+  // SSE stream delivers. Never re-sort by timestamp or random event id: two
+  // events can share a millisecond, and their trail order is authoritative.
   const rowsById = new Map(state.rows.map((row) => [row.id, row]));
 
   for (const event of action.events) {
@@ -36,11 +39,6 @@ export function reduceDashboardEvents(
   }
 
   return {
-    rows: [...rowsById.values()].sort(compareRowsByTimestampThenId),
+    rows: [...rowsById.values()],
   };
-}
-
-function compareRowsByTimestampThenId(left: DashboardEventRow, right: DashboardEventRow): number {
-  const timestampOrder = left.timestamp.localeCompare(right.timestamp);
-  return timestampOrder === 0 ? left.id.localeCompare(right.id) : timestampOrder;
 }

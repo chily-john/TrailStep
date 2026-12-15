@@ -30,11 +30,16 @@ export async function deleteRun(options: {
     await rm(runDir, { recursive: true, force: true });
     return;
   }
-  const manifest = await readArchiveManifest(options.runsRoot, options.runId);
-  if (manifest === undefined) {
+  const manifestRead = await readArchiveManifest(options.runsRoot, options.runId);
+  if (manifestRead.problem !== undefined) {
+    throw new Error(
+      `Run ${options.runId} has an unreadable archive manifest and cannot be deleted: ${manifestRead.problem.message}`,
+    );
+  }
+  if (manifestRead.manifest === undefined) {
     throw new Error(`Run ${options.runId} does not exist.`);
   }
-  if (manifest.pinned === true) {
+  if (manifestRead.manifest.pinned === true) {
     throw new Error(`Run ${options.runId} is pinned and cannot be deleted.`);
   }
   await deleteArchivedRun(options);

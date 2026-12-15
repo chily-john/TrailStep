@@ -50,7 +50,6 @@ import { type CliOptions, CliUsageError, helpText, parseCliArgs } from "./args.j
 import {
   exemptSummaryLines,
   type GitRunner,
-  hasStrictViolations,
   listChangedFiles,
   mapTouchedToTrees,
   renderChangedHeader,
@@ -66,6 +65,7 @@ import {
   renderReport,
   runArchReport,
   type TreeReport,
+  treeFindings,
   writeScorecard,
 } from "./report.js";
 import { renderSarifGroups } from "./sarif.js";
@@ -117,14 +117,14 @@ function explainExample(rule: RuleId): ExplainExample | null {
   };
 }
 
-function explainRule(rule: string, deps: CliDeps): number {
-  if (!isKnownRule(manifest, rule)) {
+function explainRule(rule: string, deps: CliDeps, registry: ArchRegistry): number {
+  if (!isKnownRule(registry, rule)) {
     deps.io.stderr(
-      `arch:explain: unknown rule "${rule}". Known rules: ${knownRuleIds(manifest).join(", ")}\n`,
+      `arch:explain: unknown rule "${rule}". Known rules: ${knownRuleIds(registry).join(", ")}\n`,
     );
     return 1;
   }
-  deps.io.stdout(renderExplain(manifest, rule, explainExample(rule)));
+  deps.io.stdout(renderExplain(registry, rule, explainExample(rule)));
   return 0;
 }
 
@@ -158,11 +158,7 @@ function runReportMode(options: CliOptions, deps: CliDeps, paths: ArchReportPath
       `${renderSarifGroups(manifest, [
         ...report.trees.map((tree) => ({
           treeId: tree.tree.id,
-          findings: [
-            ...tree.diagnostics,
-            ...resolutionErrorDiagnostics(tree.graph.resolutionErrors),
-            ...parseErrorDiagnostics(tree.graph.parseErrors),
-          ],
+          findings: treeFindings(tree),
         })),
         // Repo-level findings are their own SARIF group: `packages` is a
         // namespace, never a fourteenth tree.
@@ -188,21 +184,28 @@ function runCheckMode(options: CliOptions, deps: CliDeps, paths: ArchReportPaths
   writeScorecard(report.scorecard, scorecardPath);
 
   const blockingTrees = report.trees.filter((tree) => tree.tree.gate === "block");
+  const reportTrees = report.trees.filter((tree) => tree.tree.gate !== "block");
   // G9 is repo-level and strict: it blocks regardless of a tree's rollout gate.
   const packageDiagnostics = report.packages.diagnostics;
   const packageBlocking = packageDiagnostics.filter(
     (diagnostic) => diagnostic.set === "hard",
   ).length;
-  const blocking =
-    blockingTrees.some((tree) => hasStrictViolations(tree.diagnostics)) || packageBlocking > 0;
   const strictCount = (trees: readonly TreeReport[]): number =>
     trees.reduce(
       (total, tree) =>
         total + tree.diagnostics.filter((diagnostic) => diagnostic.set === "hard").length,
       0,
     );
+  const operationalCount = (trees: readonly TreeReport[]): number =>
+    trees.reduce(
+      (total, tree) => total + tree.graph.resolutionErrors.length + tree.graph.parseErrors.length,
+      0,
+    );
   const blockingViolations = strictCount(blockingTrees);
-  const reportViolations = strictCount(report.trees.filter((tree) => tree.tree.gate !== "block"));
+  const operationalBlocking = operationalCount(blockingTrees);
+  const blocking = blockingViolations > 0 || operationalBlocking > 0 || packageBlocking > 0;
+  const reportViolations = strictCount(reportTrees);
+  const reportOperational = operationalCount(reportTrees);
 
   if (options.format === "json") {
     deps.io.stdout(
@@ -211,8 +214,8 @@ function runCheckMode(options: CliOptions, deps: CliDeps, paths: ArchReportPaths
           scorecard: report.scorecard,
           diagnostics: [
             ...report.trees.flatMap((tree) =>
-              tree.diagnostics.map((diagnostic) => ({
-                ...diagnosticJson(diagnostic),
+              treeFindings(tree).map((finding) => ({
+                ...findingJson(finding),
                 treeId: tree.tree.id,
               })),
             ),
@@ -229,7 +232,7 @@ function runCheckMode(options: CliOptions, deps: CliDeps, paths: ArchReportPaths
   } else if (options.format === "sarif") {
     deps.io.stdout(
       `${renderSarifGroups(manifest, [
-        ...report.trees.map((tree) => ({ treeId: tree.tree.id, findings: tree.diagnostics })),
+        ...report.trees.map((tree) => ({ treeId: tree.tree.id, findings: treeFindings(tree) })),
         { treeId: "packages", findings: packageDiagnostics },
       ])}\n`,
     );
@@ -241,7 +244,9 @@ function runCheckMode(options: CliOptions, deps: CliDeps, paths: ArchReportPaths
       renderCheckDiagnostics(report, {
         blocking,
         blockingViolations,
+        operationalViolations: operationalBlocking,
         reportViolations,
+        reportOperationalViolations: reportOperational,
         packageViolations: packageBlocking,
       }),
     );
@@ -529,7 +534,7 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
     }
 
     if (options.mode === "explain") {
-      return explainRule(options.rule ?? "", deps);
+      return explainRule(options.rule ?? "", deps, registry);
     }
     if (options.mode === "emit-skill") {
       return runEmitSkillMode(options, deps);

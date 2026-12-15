@@ -8,9 +8,8 @@ import { isRecord } from "../../../../../json/json.js";
 import {
   parseOptionalStringArray,
   parseOptionalStringRecord,
+  THINKING_LEVELS,
 } from "../../../manifests/manifests.js";
-
-const THINKING_LEVELS = new Set<WorkflowAgentThinking>(["low", "medium", "high", "xhigh", "max"]);
 
 export function parseCustomProviders(
   value: unknown,

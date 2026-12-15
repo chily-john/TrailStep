@@ -49,15 +49,13 @@ export function runIfMain(): void {
     // orchestrating agent stop waiting.
     nodeProcess.on("unhandledRejection", (reason: unknown) => {
       nodeProcess.stderr.write(
-        `trailstep: fatal unhandled rejection: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}\n`,
+        `trailstep: fatal unhandled rejection: ${formatFatalError(reason)}\n`,
       );
       nodeProcess.exitCode = 1;
     });
 
     nodeProcess.on("uncaughtException", (error: Error) => {
-      nodeProcess.stderr.write(
-        `trailstep: fatal uncaught exception: ${error.stack ?? error.message}\n`,
-      );
+      nodeProcess.stderr.write(`trailstep: fatal uncaught exception: ${formatFatalError(error)}\n`);
       nodeProcess.exit(1);
     });
 
@@ -68,10 +66,22 @@ export function runIfMain(): void {
         }
       })
       .catch((error: unknown) => {
-        // `main()` handles CliUsageError/CliConfigError itself; anything reaching here is a bug.
-        const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
-        nodeProcess.stderr.write(`trailstep: fatal error: ${message}\n`);
+        // `main()` handles expected operational errors itself; anything reaching here is a bug.
+        nodeProcess.stderr.write(`trailstep: fatal error: ${formatFatalError(error)}\n`);
         nodeProcess.exitCode = 1;
       });
   }
+}
+
+function formatFatalError(error: unknown): string {
+  const primary = error instanceof Error ? (error.stack ?? error.message) : String(error);
+  const causes: string[] = [];
+  let cause = error instanceof Error ? error.cause : undefined;
+  const seen = new Set<unknown>();
+  while (cause !== undefined && !seen.has(cause)) {
+    seen.add(cause);
+    causes.push(cause instanceof Error ? cause.message : String(cause));
+    cause = cause instanceof Error ? cause.cause : undefined;
+  }
+  return [primary, ...causes.map((message) => `Caused by: ${message}`)].join("\n");
 }

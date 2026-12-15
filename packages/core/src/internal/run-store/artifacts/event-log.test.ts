@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -144,6 +144,30 @@ describe("run event log", () => {
       },
     });
   });
+
+  it.skipIf(process.platform === "win32")(
+    "rejects a symlinked events.jsonl that escapes the run directory",
+    async () => {
+      const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+      const { runDir } = await createRunDirectory({ cwd, runName: "symlink-events-run" });
+      const outside = join(cwd, "outside-events.jsonl");
+      await writeFile(
+        outside,
+        `${JSON.stringify({ ...makeEvent("workflow.started"), payload: { marker: "OUTSIDE" } })}\n`,
+        "utf8",
+      );
+      const eventsPath = join(runDir, "events.jsonl");
+      await rm(eventsPath, { force: true });
+      await symlink(outside, eventsPath, "file");
+
+      await expect(readRunEvents(runDir)).rejects.toMatchObject({
+        failure: { code: "run_name_reserved" },
+      });
+      await expect(readRunEventsSince(eventsPath, 0)).rejects.toMatchObject({
+        failure: { code: "run_name_reserved" },
+      });
+    },
+  );
 
   it("readRunEvents works with no options argument", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));

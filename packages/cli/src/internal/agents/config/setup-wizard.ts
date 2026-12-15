@@ -50,7 +50,7 @@ export function hasConfiguredAgentEntries(config: Record<string, unknown>): bool
 
 function toMutableRecord(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) {
-    return {};
+    return Object.create(null) as Record<string, unknown>;
   }
-  return { ...value };
+  return Object.assign(Object.create(null) as Record<string, unknown>, value);
 }

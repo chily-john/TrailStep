@@ -13,11 +13,13 @@ import {
 } from "../../workflows/discovery/discovery.js";
 import { workflowPackageInstallRootForMetadata } from "../../workflows/packages/packages.js";
 import {
+  type BundleWorkflowReference,
   isDirectWorkflowFileReference,
   parseBundleWorkflowId,
 } from "../../workflows/reference/reference.js";
 import { listRegisteredWorkflowEntries } from "../../workflows/registry/registry.js";
 import {
+  hasBundleWorkflowManifest,
   parseManifestTarget,
   readBundleWorkflowManifest,
 } from "../../workflows/resolution/resolution.js";
@@ -97,25 +99,47 @@ async function addSourceFilesForTarget(
   }
 
   const normalizedTargetRef = normalizeRegistryTargetRef(options.targetRef, options.baseDir);
-  const target = parseRegisteredPackageTarget(normalizedTargetRef, options.workflowName);
-  if (target !== undefined) {
-    if (options.packageNames && !options.packageNames.includes(target.packageName)) {
+  if (isDirectWorkflowFileReference(normalizedTargetRef)) {
+    const bundleRef = tryParseBundleWorkflowId(normalizedTargetRef);
+    if (
+      bundleRef !== undefined &&
+      (await hasBundleWorkflowManifest(bundleRef.packageName, { cwd: options.baseDir }))
+    ) {
+      if (options.packageNames && !options.packageNames.includes(bundleRef.packageName)) {
+        return;
+      }
+      await addPackageSourceFile(
+        sourceFiles,
+        bundleRef.packageName,
+        bundleRef.workflowName,
+        options.cwd,
+        options.scanMode,
+      );
       return;
     }
-    await addPackageSourceFile(
-      sourceFiles,
-      target.packageName,
-      target.workflowName,
-      options.cwd,
-      options.scanMode,
-    );
+    if (options.scanMode === "workflow-source") {
+      const directSourceFile = resolveDirectSourceFile(normalizedTargetRef);
+      if (directSourceFile !== undefined) {
+        sourceFiles.add(directSourceFile);
+      }
+    }
     return;
   }
 
-  const directSourceFile = resolveDirectSourceFile(normalizedTargetRef);
-  if (directSourceFile !== undefined && options.scanMode === "workflow-source") {
-    sourceFiles.add(directSourceFile);
+  const target = parseRegisteredPackageTarget(normalizedTargetRef, options.workflowName);
+  if (target === undefined) {
+    return;
   }
+  if (options.packageNames && !options.packageNames.includes(target.packageName)) {
+    return;
+  }
+  await addPackageSourceFile(
+    sourceFiles,
+    target.packageName,
+    target.workflowName,
+    options.cwd,
+    options.scanMode,
+  );
 }
 
 async function addSourceFilesForPackageMetadata(
@@ -170,7 +194,17 @@ function resolveDirectSourceFile(targetRef: string): string | undefined {
   if (!isDirectWorkflowFileReference(targetRef)) {
     return undefined;
   }
-  return resolve(targetRef);
+  const hashIndex = targetRef.lastIndexOf("#");
+  const pathRef = hashIndex > 0 ? targetRef.slice(0, hashIndex) : targetRef;
+  return resolve(pathRef);
+}
+
+function tryParseBundleWorkflowId(targetRef: string): BundleWorkflowReference | undefined {
+  try {
+    return parseBundleWorkflowId(targetRef);
+  } catch {
+    return undefined;
+  }
 }
 
 interface RegisteredPackageTarget {
@@ -182,6 +216,10 @@ function parseRegisteredPackageTarget(
   targetRef: string,
   defaultWorkflowName: string,
 ): RegisteredPackageTarget | undefined {
+  if (isDirectWorkflowFileReference(targetRef)) {
+    return undefined;
+  }
+
   const bundleRef = parseBundleWorkflowId(targetRef);
   if (bundleRef !== undefined) {
     return { packageName: bundleRef.packageName, workflowName: bundleRef.workflowName };
@@ -190,10 +228,6 @@ function parseRegisteredPackageTarget(
   const legacyIndex = targetRef.lastIndexOf(":");
   if (legacyIndex > 0 && !isAbsolute(targetRef)) {
     return { packageName: targetRef.slice(0, legacyIndex), workflowName: defaultWorkflowName };
-  }
-
-  if (isDirectWorkflowFileReference(targetRef)) {
-    return undefined;
   }
 
   return { packageName: targetRef };
@@ -211,7 +245,7 @@ async function addPackageSourceFile(
     return;
   }
 
-  if (hasBundleWorkflowManifest(manifest.packageJson)) {
+  if (hasBundleWorkflowManifestInPackageJson(manifest.packageJson)) {
     for (const sourceFile of resolveBundleManifestSourceFilesForMode({
       packageJson: manifest.packageJson,
       packageDir: manifest.packageDir,
@@ -291,7 +325,7 @@ export async function resolveBundleWorkflowScanTargets(
   cwd: string,
 ): Promise<readonly DeprecationScanTarget[]> {
   const manifest = await resolvePackageManifest(packageName, cwd);
-  if (manifest === undefined || !hasBundleWorkflowManifest(manifest.packageJson)) {
+  if (manifest === undefined || !hasBundleWorkflowManifestInPackageJson(manifest.packageJson)) {
     return [];
   }
   return resolveBundleManifestSourceFiles(
@@ -340,7 +374,7 @@ function resolveBundleManifestSourceFile(
   }
 }
 
-function hasBundleWorkflowManifest(packageJson: Record<string, unknown>): boolean {
+function hasBundleWorkflowManifestInPackageJson(packageJson: Record<string, unknown>): boolean {
   const trailstep = packageJson.trailstep;
   return isRecord(trailstep) && "workflows" in trailstep;
 }

@@ -1,10 +1,11 @@
 import { createReadStream } from "node:fs";
 import { appendFile, open, readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 
 import type { Event } from "../../../contracts/events/events.types.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import { isNodeError } from "../../../json/json.js";
+import { resolveContainedRunArtifactPath } from "../run-identifier.js";
 
 /**
  * Serialize appends per events file in-process. Parallel branches, the agent heartbeat and
@@ -30,8 +31,13 @@ function enqueueAppend(path: string, task: () => Promise<void>): Promise<void> {
 }
 
 export async function appendEvent(runDir: string, event: Event): Promise<void> {
-  const eventsPath = join(runDir, "events.jsonl");
-  await enqueueAppend(eventsPath, async () => {
+  // Enqueue on the synchronous lexical path so concurrent callers keep their
+  // call order; the containment check is awaited inside the queued task. If the
+  // check ran before enqueueing, its async canonicalization could complete out
+  // of order and reorder concurrent appends.
+  const queueKey = resolve(runDir, "events.jsonl");
+  await enqueueAppend(queueKey, async () => {
+    const eventsPath = await resolveContainedRunArtifactPath(runDir, "events.jsonl");
     // A crash can leave a torn (or complete-but-unterminated) trailing line.
     // Appending after it would merge the next event into that fragment and lose
     // it. Isolate the fragment on its own line by prepending a newline; the
@@ -79,7 +85,7 @@ export async function readRunEvents(
   runDir: string,
   options: { readonly report?: (message: string) => void } = {},
 ): Promise<Event[]> {
-  const eventsPath = join(runDir, "events.jsonl");
+  const eventsPath = await resolveContainedRunArtifactPath(runDir, "events.jsonl");
   let contents: string;
   try {
     contents = await readFile(eventsPath, "utf8");
@@ -187,6 +193,7 @@ export async function readRunEventsSince(
   startCursor: number,
   options: { readonly report?: (message: string) => void } = {},
 ): Promise<RunEventsReadState> {
+  await resolveContainedRunArtifactPath(dirname(eventsFile), basename(eventsFile));
   const { size } = await stat(eventsFile);
   if (size < startCursor) {
     // The file shrank (truncated or recreated): restart from the beginning.

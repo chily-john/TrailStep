@@ -1529,6 +1529,70 @@ describe("continuation interactive agent roles", () => {
     expect(runnerCalls).toHaveLength(1);
     expect(runnerCalls[0]).toMatchObject({ command: "local-agent", cwd });
   });
+
+  it("applies legacy custom provider env and cwd to interactive steps", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-interactive-legacy-env-"));
+    const providerCwd = await mkdtemp(join(tmpdir(), "trailstep-core-interactive-provider-cwd-"));
+    const runDir = join(cwd, ".trailstep", "runs", "interactive-legacy-env-run");
+    const artifactPaths = resolveStepArtifactPaths({ runDir, stepId: "review", stepIndex: 1 });
+    const calls: Parameters<InteractiveProcessRunner>[0][] = [];
+    const result = await runInteractiveAgentCommand({
+      config: {
+        version: 1,
+        customProviders: {
+          terminalAgent: {
+            binary: "terminal-agent",
+            interactiveArgs: ["{{promptFile}}"],
+            cwd: providerCwd,
+            env: { CUSTOM_PROVIDER_FLAG: "set", OVERRIDE_FLAG: "from-provider" },
+          },
+        },
+        agents: { small: [{ provider: "terminalAgent" }] },
+      },
+      workflowId: "interactive-legacy-env-workflow",
+      roleName: "reviewer",
+      role: { size: "small" },
+      stepId: "review",
+      renderedPrompt: "Review provider env.",
+      runDir,
+      cwd,
+      outputSchema: jsonSchema({
+        type: "object",
+        properties: { notes: { type: "string" } },
+        required: ["notes"],
+        additionalProperties: false,
+      }),
+      artifactPaths,
+      outputMode: "json",
+      env: { INHERITED_FLAG: "inherited", OVERRIDE_FLAG: "from-env" },
+      runner: async (call) => {
+        calls.push(call);
+        const interactiveFile = call.env?.TRAILSTEP_INTERACTIVE_FILE;
+        const protocol = JSON.parse(await readFile(interactiveFile ?? "", "utf8"));
+        await writeFile(
+          protocol.outputFile,
+          `${JSON.stringify({ notes: "provider config applied" }, null, 2)}\n`,
+          "utf8",
+        );
+        await writeFile(
+          artifactPaths.interactiveFile,
+          `${JSON.stringify({ ...protocol, status: "completed" }, null, 2)}\n`,
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.output).toEqual({ notes: "provider config applied" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.cwd).toBe(providerCwd);
+    expect(calls[0]?.env).toMatchObject({
+      INHERITED_FLAG: "inherited",
+      CUSTOM_PROVIDER_FLAG: "set",
+      OVERRIDE_FLAG: "from-provider",
+      TRAILSTEP_INTERACTIVE_FILE: artifactPaths.interactiveFile,
+    });
+  });
 });
 
 async function completeInteractiveWithSessionFile(

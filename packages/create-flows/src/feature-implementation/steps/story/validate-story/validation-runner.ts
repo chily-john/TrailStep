@@ -5,7 +5,7 @@ import type { ValidateStoryInput } from "./prompt.js";
 
 const execFileAsync = promisify(execFile);
 const MAX_COMMANDS = 5;
-const COMMAND_TIMEOUT_MS: number | undefined = undefined;
+const COMMAND_TIMEOUT_MS = 120_000;
 const OUTPUT_LIMIT = 4_000;
 const MAX_BUFFER = 256 * 1024;
 
@@ -22,7 +22,9 @@ export async function runFocusedStoryValidation(input: {
   readonly validationInput: ValidateStoryInput;
   readonly cwd?: string;
   readonly implementationContext?: string;
+  readonly commandTimeoutMs?: number;
 }): Promise<ValidateStoryOutput> {
+  const commandTimeoutMs = input.commandTimeoutMs ?? COMMAND_TIMEOUT_MS;
   const commands = collectValidationCommands(input.validationInput, input.implementationContext);
   if (commands.length === 0) {
     return {
@@ -37,7 +39,7 @@ export async function runFocusedStoryValidation(input: {
 
   const results: ValidationCommandResult[] = [];
   for (const command of commands.slice(0, MAX_COMMANDS)) {
-    results.push(await runValidationCommand(command, input.cwd));
+    results.push(await runValidationCommand(command, input.cwd, commandTimeoutMs));
   }
 
   const skipped = results.filter((result) => isSkippedResult(result.result));
@@ -90,7 +92,8 @@ export function collectValidationCommands(
 
 async function runValidationCommand(
   command: string,
-  cwd?: string,
+  cwd: string | undefined,
+  timeoutMs: number,
 ): Promise<ValidationCommandResult> {
   const parsed = parseCommand(command);
   if (parsed.ok === false) {
@@ -110,7 +113,7 @@ async function runValidationCommand(
     const executable = executableForPlatform(parsed.argv[0] ?? "");
     const { stdout, stderr } = await execFileAsync(executable, parsed.argv.slice(1), {
       cwd,
-      ...(COMMAND_TIMEOUT_MS === undefined ? {} : { timeout: COMMAND_TIMEOUT_MS }),
+      timeout: timeoutMs,
       maxBuffer: MAX_BUFFER,
       shell: requiresWindowsCommandShell(executable),
       windowsHide: true,
@@ -118,7 +121,7 @@ async function runValidationCommand(
     const output = formatCommandOutput(stdout, stderr);
     return { command, result: `passed${output ? `: ${output}` : ""}` };
   } catch (error) {
-    return { command, result: `failed: ${formatExecutionError(error)}` };
+    return { command, result: `failed: ${formatExecutionError(error, timeoutMs)}` };
   }
 }
 
@@ -319,7 +322,7 @@ function formatCommandOutput(stdout: string, stderr: string): string {
   return truncate([stdout.trim(), stderr.trim()].filter(Boolean).join("\n"));
 }
 
-function formatExecutionError(error: unknown): string {
+function formatExecutionError(error: unknown, timeoutMs: number): string {
   if (typeof error !== "object" || error === null) {
     return truncate(String(error));
   }
@@ -332,9 +335,7 @@ function formatExecutionError(error: unknown): string {
     readonly killed?: boolean;
   };
   const prefix = maybeError.killed
-    ? COMMAND_TIMEOUT_MS === undefined
-      ? "timed out"
-      : `timed out after ${COMMAND_TIMEOUT_MS}ms`
+    ? `timed out after ${timeoutMs}ms`
     : `exit ${maybeError.code ?? maybeError.signal ?? "unknown"}`;
   const output = formatCommandOutput(maybeError.stdout ?? "", maybeError.stderr ?? "");
   return truncate(

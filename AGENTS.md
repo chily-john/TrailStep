@@ -9,7 +9,7 @@ This root context file contains a map of the codebase. **OpenViking is the canon
 - Use OpenViking `read` / `tree` to verify local style, existing APIs, or implementation details in both cases.
 - For architecture-charter work: the `architectureCharter` workflow (`architecture-charter`) lives in `@trailstep/create-flows`; its canonical contract is `viking://resources/trailstep/docs/architecture/architecture-charter-workflow-orchestration.md`.
 - Do not author new documentation in the repo — write it into the OpenViking doc store (`viking://resources/trailstep/docs/`). The only in-repo documentation files are `OPENVIKING.md` (the setup guide, kept outside the store so the rebuild instructions survive) and package-level READMEs (`packages/*/README.md`), which stay in the repo because they ship to npm; they are not documentation duplication.
-- **Never write to `viking://resources/trailstep/docs` from a local import or restore path.** OpenViking's sync-to-existing deletes entries missing from the source, and the canonical docs exist nowhere else. Refresh the index with `scripts/refresh-openviking-index.sh` (code trees only; every write target is guarded and partial syncs exit non-zero) and snapshot the docs read-only with `scripts/refresh-openviking-index.sh --export-docs [path]` (`ov export`). Repo-root imports must keep `.claude`, `.agents` and `.pi` in `--ignore-dirs` or they fail with an `IO Error` on those symlinks.
+- **Never write to `viking://resources/trailstep/docs` from a local import or restore path.** OpenViking's sync-to-existing deletes entries missing from the source, and the canonical docs exist nowhere else. Refresh the index with `scripts/refresh-openviking-index.sh` (code trees only; every write target is guarded and partial syncs exit non-zero) and snapshot the docs read-only with `scripts/refresh-openviking-index.sh --export-docs [path]` (`ov export`). Repo-root imports must keep `.claude`, `.agents` and `.pi` in `--ignore-dirs` (agent-config directories that can be symlinks in other checkouts; in this checkout `.agents` and `.pi` are ordinary directories and `.claude` is absent).
 
 ## Program order (owner-stated, official)
 
@@ -46,6 +46,7 @@ Current phase status and open ordering amendments live in that doc, not here.
 │   ├── provider-codex/   # Codex provider adapter package (`@trailstep/provider-codex`)
 │   ├── provider-gemini/  # Gemini provider adapter package (`@trailstep/provider-gemini`)
 │   └── provider-pi/      # Pi provider adapter package (`@trailstep/provider-pi`)
+├── architecture/         # Accepted architecture charter, decisions, coverage, limits (`architecture/README.md`)
 ├── factory/              # Private maintenance workspace packages (never published)
 │   └── arch/             # Repo-shape guards and the future architecture checker (`@trailstep/factory-arch`)
 ├── scripts/              # Single-file, dependency-free pre-install entry points (run before `pnpm install`; `node:` imports only)
@@ -73,13 +74,13 @@ Current phase status and open ordering amendments live in that doc, not here.
 
 - Use Node 24 or newer.
 - Use pnpm workspaces; packages live under `packages/*`.
-- The intended remote documented by the project is `git@github-personal:chily-john/trailstep.git`.
+- The intended remote documented by the project is `git@github.com:chily-john/TrailStep.git`.
 
 ## Gotchas
 
 - Generated output (`dist/`, `.turbo/`, coverage, package `node_modules/`, `.trailstep/runs/`) is not source of truth.
-- Search with `rg` (it respects `.gitignore`); never run `grep -r` / `find` from the repository root — that walks ~150k files in `node_modules/`, `data/` and `.trailstep/`, while `rg` sees ~579 in under a second. Scope searches to `packages/<pkg>/src`.
-- The OpenViking vector store lives in `data/vectordb/context` and is rebuildable; the sibling `data/viking` tree is **not** — it holds the canonical documentation, which exists only in OpenViking at `viking://resources/trailstep/docs/`. Never delete `data/viking`. Changing the embedding model or dimension means deleting `data/vectordb/context` and re-running the reindex (see `OPENVIKING.md`).
+- Search with `rg` (it respects `.gitignore`); never run `grep -r` / `find` from the repository root — that walks ~150k files in `node_modules/`, `.trailstep/` and generated output, while `rg` sees ~1.2k in under a second. Scope searches to `packages/<pkg>/src`.
+- The OpenViking workspace is outside the repo at `~/.openviking/data` (configured by `storage.workspace` in `~/.openviking/ov.conf`; there is no repo-relative `data/` directory in this checkout). Its vector collection `~/.openviking/data/vectordb/context` is rebuildable; the sibling `~/.openviking/data/viking` tree is **not** — it holds the file contents and the canonical documentation, which exists only in OpenViking at `viking://resources/trailstep/docs/`. Never delete `<workspace>/viking`. Changing the embedding model or dimension means deleting `<workspace>/vectordb/context` and re-running the reindex (see `OPENVIKING.md`).
 - Internal `@trailstep/*` cross-links must use `workspace:*` (enforced by `pnpm check:public-packages`); never pin them to `^x.y.z` in `package.json`, or version bumps will desync `pnpm-lock.yaml` and fail CI `pnpm install --frozen-lockfile` with `ERR_PNPM_OUTDATED_LOCKFILE`.
 - After editing any `package.json`, run `pnpm install` and commit the updated `pnpm-lock.yaml` — but only regenerate the lockfile on a CLEAN tree (uncommitted manifest edits get baked into it and fail CI `--frozen-lockfile` with `ERR_PNPM_OUTDATED_LOCKFILE`). Verify with `node scripts/check-lockfile-sync.ts` before pushing.
 - New workflows should use the continuation model: `defineWorkflow({ ... start })`, `step(...)`, and `done(...)`; do not expand the older static `steps: []` path.

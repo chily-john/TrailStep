@@ -36,6 +36,8 @@ describe("implementGreenPrompt", () => {
     expect(prompt).toContain("Before adding a second implementation of any rule");
     expect(prompt).toContain("Keep the caller's path one call");
     expect(prompt).toContain("Red evidence");
+    expect(prompt).not.toContain("96000ms");
+    expect(prompt).not.toContain("NOTE: If you experience a timeout");
     expect(prompt).not.toContain("Story 002");
     expect(prompt).not.toContain("Red Phase");
     expect(prompt).not.toContain("widget-exporter.test.ts");

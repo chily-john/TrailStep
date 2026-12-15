@@ -14,7 +14,9 @@ export type {
   AgentMessage,
   AgentModelTarget,
   AgentPrompt,
+  AgentStepRequestConfig,
   AgentTool,
+  PolicyTierBag,
   ProviderHygieneArgs,
   ResolveAgentTargetsOptions,
   ResolvedAgentExecutionConfig,
@@ -30,6 +32,7 @@ export type {
   TrailStepEvidenceSettings,
   TrailStepMcpConfig,
   TrailStepProviderEnvironmentManifest,
+  TrailStepProviderFollowUpManifest,
   TrailStepProviderHygieneCapability,
   TrailStepProviderHygieneManifest,
   TrailStepProviderInteractiveManifest,
@@ -47,6 +50,7 @@ export type {
   TrailStepProviderThinkingManifest,
   TrailStepProviderWorkingManifest,
   TrailStepSettings,
+  TrailStepStorageConfig,
   TrailStepWorkflowConfig,
   WorkflowAgentRole,
   WorkflowAgentSize,
@@ -164,6 +168,7 @@ export type {
   ShapeInput,
   ShapeObject,
   ShapePrimitive,
+  ValidationDiagnostic,
 } from "../contracts/shapes/shapes.types.js";
 export {
   parseStorageLifecycleDurationDays,

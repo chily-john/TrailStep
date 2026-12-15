@@ -335,22 +335,27 @@ async function cleanupManagedWorktree(
     return keep("failed", `git worktree remove failed: ${errorMessage(error)}`);
   }
 
-  const branchCleanupReason = await cleanupManagedWorktreeBranch({
+  const branchCleanup = await cleanupManagedWorktreeBranch({
     repoCwd,
     branch: worktreeBranch,
     createdByRun: input.worktree.branch === undefined,
   });
   const details = {
     requested,
-    status: branchCleanupReason?.startsWith("managed branch cleanup failed") ? "failed" : "removed",
-    ...(branchCleanupReason === undefined ? {} : { reason: branchCleanupReason }),
+    status: branchCleanup.status === "failed" ? "failed" : "removed",
+    ...(branchCleanup.reason === undefined ? {} : { reason: branchCleanup.reason }),
   } satisfies DelegateWorktreeCleanupDetails;
   await state.set(DELEGATE_STATE_KEYS.worktreeCleanup, details);
   await notify.progress("Removed delegate worktree", {
     path: worktreePath,
-    reason: branchCleanupReason,
+    reason: branchCleanup.reason,
   });
   return details;
+}
+
+interface ManagedBranchCleanup {
+  readonly status: "removed" | "retained" | "failed";
+  readonly reason?: string;
 }
 
 async function cleanupManagedWorktreeBranch({
@@ -361,29 +366,61 @@ async function cleanupManagedWorktreeBranch({
   readonly repoCwd: string;
   readonly branch: string | null | undefined;
   readonly createdByRun: boolean;
-}): Promise<string | undefined> {
+}): Promise<ManagedBranchCleanup> {
   if (branch === undefined || branch === null) {
-    return undefined;
+    return { status: "removed" };
   }
   if (!createdByRun) {
-    return "user-supplied branch retained";
+    return { status: "retained", reason: "user-supplied branch retained" };
   }
 
   let currentBranch: string;
   try {
     currentBranch = (await git(repoCwd, ["branch", "--show-current"])).trim();
   } catch (error) {
-    return `managed branch cleanup failed after worktree removal: could not determine current branch: ${errorMessage(error)}`;
+    return {
+      status: "failed",
+      reason: `managed branch cleanup failed after worktree removal: could not determine current branch: ${errorMessage(error)}`,
+    };
   }
   if (currentBranch === branch) {
-    return "managed branch retained because it is currently checked out";
+    return {
+      status: "retained",
+      reason: "managed branch retained because it is currently checked out",
+    };
   }
 
   try {
     await git(repoCwd, ["branch", "-d", branch]);
-    return undefined;
+    return { status: "removed" };
   } catch (error) {
-    return `managed branch cleanup failed after worktree removal: ${errorMessage(error)}`;
+    // `git branch -d` refuses to delete a branch with commits not merged into
+    // HEAD. That is retention by git policy, not a cleanup failure: the
+    // worktree was already removed, so report the retained commits instead of
+    // failing the cleanup.
+    const unmergedCommits = await countUnmergedCommits(repoCwd, branch);
+    if (unmergedCommits !== undefined && unmergedCommits > 0) {
+      return {
+        status: "retained",
+        reason: `managed branch ${branch} retained with ${unmergedCommits} unmerged commit${
+          unmergedCommits === 1 ? "" : "s"
+        } after worktree removal`,
+      };
+    }
+    return {
+      status: "failed",
+      reason: `managed branch cleanup failed after worktree removal: ${errorMessage(error)}`,
+    };
+  }
+}
+
+async function countUnmergedCommits(repoCwd: string, branch: string): Promise<number | undefined> {
+  try {
+    const output = (await git(repoCwd, ["rev-list", "--count", `HEAD..${branch}`])).trim();
+    const count = Number(output);
+    return Number.isInteger(count) && count >= 0 ? count : undefined;
+  } catch {
+    return undefined;
   }
 }
 

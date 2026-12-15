@@ -53,12 +53,12 @@ export async function explainAgent(
   for (const scope of scopes) {
     const config = (await loadConfigScope(scope, location)).value ?? {};
     scopeConfigs.push(config);
-    if (args.name in toMutableRecord(config.agents)) {
+    if (Object.hasOwn(toMutableRecord(config.agents), args.name)) {
       configuredIn.push(scope);
     }
   }
   const agents = toMutableRecord(mergeConfigScopes(scopeConfigs).agents);
-  if (!(args.name in agents)) {
+  if (!Object.hasOwn(agents, args.name)) {
     throw new CliUsageError(
       args.scope === undefined
         ? `Agent ${args.name} does not exist in global, project, or local config.`
@@ -368,7 +368,7 @@ function explainAgentItem(
     if (seenRefs.has(item.ref)) {
       return `ref ${item.ref} (cycle)`;
     }
-    if (!(item.ref in agents)) {
+    if (!Object.hasOwn(agents, item.ref)) {
       return `ref ${item.ref} (missing)`;
     }
     const nested = explainAgentEntry(agents[item.ref], agents, new Set([...seenRefs, item.ref]));

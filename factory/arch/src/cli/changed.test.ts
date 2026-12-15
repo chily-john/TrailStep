@@ -711,6 +711,22 @@ describe("changed-file tree mapping", () => {
     expect(mapping.problems[0]?.message).toContain('"docs/outside.ts"');
   });
 
+  it("clears a touched file excluded by its own tree with a reason", () => {
+    const excluded = {
+      ...fixtureTree("packages/a", "a"),
+      exclude: [{ glob: "src/generated/**", reason: "generated source is not hand-authored" }],
+    };
+    const mapping = mapTouchedToTrees(registryFor([excluded]), [
+      "packages/a/src/generated/schema.ts",
+      "packages/a/src/a.ts",
+    ]);
+
+    expect(mapping.problems).toEqual([]);
+    expect(mapping.outOfScope).toEqual(["packages/a/src/generated/schema.ts"]);
+    expect(mapping.trees.map((entry) => entry.tree.id)).toEqual(["a"]);
+    expect(mapping.trees.map((entry) => entry.files)).toEqual([["packages/a/src/a.ts"]]);
+  });
+
   it("clears an outside-tree path only with a reasoned sourceOutOfScope entry", () => {
     const registry = registryFor(
       [fixtureTree("packages/a", "a")],

@@ -150,6 +150,9 @@ function entriesForWorkflow(
         .join(", ")}.`,
     );
   }
+  if (bareNameMatches.length === 0) {
+    throw new UpdateTargetResolutionError(`Unknown workflow "${workflowName}".`);
+  }
   return bareNameMatches;
 }
 

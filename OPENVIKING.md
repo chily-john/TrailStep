@@ -78,7 +78,9 @@ Prereqs: Python 3.10+, Node.js 22.19+, the `pi` agent.
    `storage.workspace` is resolved relative to the server's working directory:
    the example uses `./data`, so start the server from the repo root (or set
    `storage.workspace` to an absolute path) — a relative value silently creates
-   a second, empty workspace when the server is started from elsewhere.
+   a second, empty workspace when the server is started from elsewhere. This
+   checkout's `~/.openviking/ov.conf` sets the workspace to the absolute path
+   `~/.openviking/data`, and there is no repo-relative `data/` directory.
 4. Validate, then start:
    ```powershell
    openviking-server doctor
@@ -116,9 +118,11 @@ Prereqs: Python 3.10+, Node.js 22.19+, the `pi` agent.
    scripts/refresh-openviking-index.sh
    ```
    **Do not import the repo root as a single unit.** The trap:
-   - The `.claude` / `.agents` / `.pi` directories can be symlinks into your
-     agent configuration, and a repo-root import then fails with an
-     `IO Error`. They must stay in `--ignore-dirs`.
+   - The `.claude` / `.agents` / `.pi` directories are excluded in
+     `--ignore-dirs` because in some checkouts they can be symlinks into your
+     agent configuration and a repo-root import then fails with an `IO Error`.
+     In this checkout `.agents` and `.pi` are ordinary directories and
+     `.claude` is absent, but keep them excluded for portability.
 
    The canonical documentation lives only in OpenViking at
    `viking://resources/trailstep/docs/`; there is no in-repo `docs/`

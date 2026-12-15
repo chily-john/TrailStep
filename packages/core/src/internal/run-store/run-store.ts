@@ -11,6 +11,7 @@ export {
   type RunIdentifierAccess,
   type RunIdentifierCanonicalization,
   type RunIdentifierForm,
+  resolveContainedRunArtifactPath,
   type ValidatedRunIdentifier,
   type ValidateRunIdentifierOptions,
   validateRunIdentifier,

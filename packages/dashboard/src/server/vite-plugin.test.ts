@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ViteDevServer } from "vite";
 import { describe, expect, vi } from "vitest";
@@ -137,6 +138,63 @@ describe("TrailStep dashboard Vite plugin", () => {
     await middleware({ method: "GET", url: oldProductRoute }, legacyResponse, legacyNext);
     expect(legacyNext).toHaveBeenCalled();
   });
+
+  it("rejects a symlinked run directory that escapes the runs root (AS11-5)", async ({ cwd }) => {
+    const outside = await mkdtemp(join(tmpdir(), "trailstep-dashboard-outside-"));
+    try {
+      await writeFile(
+        join(outside, "events.jsonl"),
+        `${JSON.stringify({ ...workflowStartedEvent, payload: { marker: "OUTSIDE-ROOT" } })}\n`,
+        "utf8",
+      );
+      const runsRoot = join(cwd, ".trailstep", "runs");
+      await mkdir(runsRoot, { recursive: true });
+      await symlink(outside, join(runsRoot, "escaped"));
+
+      const middleware = installMiddleware(cwd);
+      const response = createResponse();
+      await middleware(
+        { method: "GET", url: "/api/trailstep/runs/escaped/events/stream" },
+        response,
+        vi.fn(),
+      );
+
+      expect(response.statusCode).toBe(400);
+      expect(response.body).not.toContain("OUTSIDE-ROOT");
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "rejects a symlinked events.jsonl inside a legitimate run directory (AS11-5)",
+    async ({ cwd }) => {
+      const outside = await mkdtemp(join(tmpdir(), "trailstep-dashboard-outside-events-"));
+      try {
+        await writeFile(
+          join(outside, "events.jsonl"),
+          `${JSON.stringify({ ...workflowStartedEvent, payload: { marker: "OUTSIDE-FILE" } })}\n`,
+          "utf8",
+        );
+        const runDir = join(cwd, ".trailstep", "runs", "run-legit");
+        await mkdir(runDir, { recursive: true });
+        await symlink(join(outside, "events.jsonl"), join(runDir, "events.jsonl"));
+
+        const middleware = installMiddleware(cwd);
+        const response = createResponse();
+        await middleware(
+          { method: "GET", url: "/api/trailstep/runs/run-legit/events/stream" },
+          response,
+          vi.fn(),
+        );
+
+        expect(response.statusCode).toBe(400);
+        expect(response.body).not.toContain("OUTSIDE-FILE");
+      } finally {
+        await rm(outside, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("handles the TrailStep run event stream route", async ({ cwd }) => {
     vi.useFakeTimers();

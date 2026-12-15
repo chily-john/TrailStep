@@ -116,7 +116,7 @@ Parent-agent tips:
 - For one-shot JSON, pipe it to `--input-file -`; for long/reusable context, write JSON and use a named `--input-file` instead of stuffing the CLI command.
 - Use unique run names for parallel delegates so run-local state does not collide.
 - Use `cwd` for an existing worktree or subdirectory TrailStep should not manage. Use `worktree.enabled=true` to let the delegate create a managed git worktree.
-- Managed worktrees default to `.trailstep/worktrees/<runName>`, branch `trailstep/delegate/<runName>`, and `cleanup="auto"`: clean completed worktrees are removed, while dirty/blocked/unsafe worktrees are kept and reported.
+- Managed worktrees default to `.trailstep/worktrees/<runName>`, branch `trailstep/delegate/<runName>`, and `cleanup="auto"`: clean completed worktrees are removed, while dirty/blocked/unsafe worktrees are kept and reported. A run-created branch with unmerged commits is retained and reported instead of failing cleanup.
 - The delegate can ask parent/human questions through TrailStep waits. Answer with `trailstep answer <runName> parent-answer --json '{"answer":"..."}'`, then resume with `trailstep continue <runName>`.
 - Watch progress with `trailstep watch`, retry failed turns with `trailstep retry <workflowRef> <runName>`, read typed results with `trailstep output <runName>`, and read the final terminal summary with `trailstep output <runName> --message`.
 
@@ -167,7 +167,7 @@ Cleanup behavior:
 - `never`: keep the worktree.
 - `always`: remove clean worktrees; dirty worktrees require `forceCleanup=true`.
 
-Default run-created branches are deleted after safe worktree removal. User-supplied branches are retained and reported.
+Default run-created branches are deleted after safe worktree removal. A run-created branch that has commits not merged into the current checkout is retained (git refuses to delete unmerged branches), and the cleanup still reports `status: "removed"` with a `reason` naming the retained branch and its unmerged commit count instead of reporting `failed`. User-supplied branches are retained and reported with `reason: "user-supplied branch retained"` (no commit count, since the run did not create them).
 
 ## Direct package install
 

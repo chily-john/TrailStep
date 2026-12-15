@@ -707,6 +707,190 @@ describe("updateCommand", () => {
     expect(lines.join("\n")).not.toContain("@acme/other-workflows");
   });
 
+  it("re-reads recommendedConfig after install so a newly published recommendation is applied", async ({
+    task,
+  }) => {
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-fresh-config`),
+    );
+    const homeDir = join(
+      "node_modules",
+      ".tmp-trailstep-update-command-tests",
+      `${task.id}-fresh-config-home`,
+    );
+    const packageDir = join(cwd, "node_modules", "@acme", "workflows");
+    await mkdir(join(cwd, ".git"), { recursive: true });
+    await mkdir(join(cwd, ".trailstep"), { recursive: true });
+    await mkdir(homeDir, { recursive: true });
+    await mkdir(packageDir, { recursive: true });
+    await writeFile(
+      join(cwd, "package.json"),
+      JSON.stringify({ dependencies: { "@acme/workflows": "^1.0.0" } }),
+      "utf8",
+    );
+    await writeFile(
+      join(cwd, ".trailstep", "config.json"),
+      JSON.stringify({
+        customProviders: TEST_CUSTOM_PROVIDERS,
+        agents: {},
+        workflows: { project: { release: "@acme/workflows#release" } },
+        workflowMetadata: {
+          project: {
+            release: workflowPackageMetadata({
+              workflowName: "release",
+              exportName: "releaseWorkflow",
+            }),
+          },
+        },
+      }),
+      "utf8",
+    );
+    await writeFile(
+      join(packageDir, "package.json"),
+      JSON.stringify({
+        name: "@acme/workflows",
+        version: "1.0.0",
+        trailstep: {
+          workflows: { release: "./dist/release.mjs#releaseWorkflow" },
+          recommendedConfig: { agents: { oldPlanner: [{ provider: "pi", model: "mimo" }] } },
+        },
+      }),
+      "utf8",
+    );
+    const lines: string[] = [];
+
+    const exitCode = await main({
+      argv: ["update", "--workflows", "--assume-yes"],
+      cwd,
+      homeDir,
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      packageCommandRunner: async (request) => {
+        if (request.args[0] === "install") {
+          await writeFile(
+            join(packageDir, "package.json"),
+            JSON.stringify({
+              name: "@acme/workflows",
+              version: "1.1.0",
+              trailstep: {
+                workflows: { release: "./dist/release.mjs#releaseWorkflow" },
+                recommendedConfig: { agents: { newPlanner: [{ provider: "pi", model: "mimo" }] } },
+              },
+            }),
+            "utf8",
+          );
+          return { exitCode: 0 };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify([{ version: "1.0.0" }, { version: "1.1.0" }]),
+        };
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    const config = JSON.parse(await readFile(join(cwd, ".trailstep", "config.json"), "utf8")) as {
+      agents?: Record<string, unknown>;
+    };
+    expect(config.agents?.newPlanner).toEqual([{ provider: "pi", model: "mimo" }]);
+    expect(config.agents?.oldPlanner).toBeUndefined();
+    expect(lines.join("\n")).toContain(
+      "Applied recommended config from @acme/workflows: added 1 agent(s), 0 workflow role mapping(s).",
+    );
+  });
+
+  it("applies a package's first-ever recommendation published during update (AS7-4)", async ({
+    task,
+  }) => {
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-first-config`),
+    );
+    const homeDir = join(
+      "node_modules",
+      ".tmp-trailstep-update-command-tests",
+      `${task.id}-first-config-home`,
+    );
+    const packageDir = join(cwd, "node_modules", "@acme", "workflows");
+    await mkdir(join(cwd, ".git"), { recursive: true });
+    await mkdir(join(cwd, ".trailstep"), { recursive: true });
+    await mkdir(homeDir, { recursive: true });
+    await mkdir(packageDir, { recursive: true });
+    await writeFile(
+      join(cwd, "package.json"),
+      JSON.stringify({ dependencies: { "@acme/workflows": "^1.0.0" } }),
+      "utf8",
+    );
+    await writeFile(
+      join(cwd, ".trailstep", "config.json"),
+      JSON.stringify({
+        customProviders: TEST_CUSTOM_PROVIDERS,
+        agents: {},
+        workflows: { project: { release: "@acme/workflows#release" } },
+        workflowMetadata: {
+          project: {
+            release: workflowPackageMetadata({
+              workflowName: "release",
+              exportName: "releaseWorkflow",
+            }),
+          },
+        },
+      }),
+      "utf8",
+    );
+    await writeFile(
+      join(packageDir, "package.json"),
+      JSON.stringify({
+        name: "@acme/workflows",
+        version: "1.0.0",
+        trailstep: {
+          workflows: { release: "./dist/release.mjs#releaseWorkflow" },
+        },
+      }),
+      "utf8",
+    );
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["update", "--workflows", "--assume-yes"],
+      cwd,
+      homeDir,
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      packageCommandRunner: async (request) => {
+        if (request.args[0] === "install") {
+          await writeFile(
+            join(packageDir, "package.json"),
+            JSON.stringify({
+              name: "@acme/workflows",
+              version: "1.1.0",
+              trailstep: {
+                workflows: { release: "./dist/release.mjs#releaseWorkflow" },
+                recommendedConfig: {
+                  agents: { firstPlanner: [{ provider: "pi", model: "mimo" }] },
+                },
+              },
+            }),
+            "utf8",
+          );
+          return { exitCode: 0 };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify([{ version: "1.0.0" }, { version: "1.1.0" }]),
+        };
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(errors.join("\n")).not.toContain("fatal error");
+    const config = JSON.parse(await readFile(join(cwd, ".trailstep", "config.json"), "utf8")) as {
+      agents?: Record<string, unknown>;
+    };
+    expect(config.agents?.firstPlanner).toEqual([{ provider: "pi", model: "mimo" }]);
+    expect(lines.join("\n")).toContain(
+      "Applied recommended config from @acme/workflows: added 1 agent(s), 0 workflow role mapping(s).",
+    );
+  });
+
   it("warns about recommended config conflicts without rewriting config when nothing is missing", async ({
     task,
   }) => {
@@ -2115,6 +2299,41 @@ describe("updateCommand", () => {
       "No TrailStep package dependencies found in package.json; add @trailstep/cli to this project or update a global CLI install with your package manager.",
     );
     expect(packageRequests).toEqual([]);
+  });
+
+  it("fails non-zero naming an unknown --workflow target", async ({ task }) => {
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-unknown-workflow`),
+    );
+    const homeDir = join(
+      "node_modules",
+      ".tmp-trailstep-update-command-tests",
+      `${task.id}-unknown-workflow-home`,
+    );
+    await mkdir(join(cwd, ".git"), { recursive: true });
+    await mkdir(join(cwd, ".trailstep"), { recursive: true });
+    await mkdir(homeDir, { recursive: true });
+    await writeFile(
+      join(cwd, "package.json"),
+      JSON.stringify({ dependencies: { "@trailstep/core": "^1.0.0" } }),
+      "utf8",
+    );
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["update", "--workflow=does-not-exist", "--assume-yes"],
+      cwd,
+      homeDir,
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      packageCommandRunner: async () => {
+        throw new Error("should not resolve package metadata for an unknown workflow");
+      },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toContain('Unknown workflow "does-not-exist".');
+    expect(lines.join("\n")).not.toContain("No workflow package updates");
   });
 
   it("reports registry resolution failures as CLI errors", async ({ task }) => {

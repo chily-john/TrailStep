@@ -1,6 +1,10 @@
-import { resolve, sep } from "node:path";
+import { resolve } from "node:path";
 
-import { resolveProjectScope } from "@trailstep/core";
+import {
+  resolveContainedRunArtifactPath,
+  resolveProjectScope,
+  validateRunIdentifier,
+} from "@trailstep/core";
 import type { Plugin } from "vite";
 
 import { streamRunEvents } from "./events";
@@ -34,9 +38,22 @@ export function trailstepDashboardPlugin(options: { readonly cwd?: string } = {}
           const runId = decodeURIComponent(match[1]);
           const scope = await resolveProjectScope({ cwd, env: process.env });
           const runsRoot = resolve(scope.runsRoot);
-          const runDir = resolve(runsRoot, runId);
-
-          if (!runDir.startsWith(`${runsRoot}${sep}`) && runDir !== runsRoot) {
+          let runDir: string;
+          try {
+            // Same canonical containment rule as the core run-identifier
+            // validator: realpath-confine the run inside the runs root so a
+            // symlinked run directory cannot escape it.
+            const validated = await validateRunIdentifier(runId, {
+              cwd,
+              runsRoot,
+              access: "inspect",
+              form: "name",
+            });
+            // Confine the events file itself too: a legitimate run directory
+            // can contain a symlinked events.jsonl pointing outside it.
+            await resolveContainedRunArtifactPath(validated.runDir, "events.jsonl");
+            runDir = validated.runDir;
+          } catch {
             response.statusCode = 400;
             response.end("Invalid run id");
             return;

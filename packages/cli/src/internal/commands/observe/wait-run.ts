@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isPlainObject } from "@trailstep/core";
+import { CliInputError } from "../input/input.js";
 
 export {
   findLatestPendingWait,
@@ -17,15 +18,25 @@ export async function writeRunWorkflowRef(runDir: string, workflowRef: string): 
 }
 
 export async function readRunWorkflowRef(runDir: string): Promise<string | undefined> {
+  const path = join(runDir, "workflow-ref.json");
+  let contents: string;
   try {
-    const parsed: unknown = JSON.parse(await readFile(join(runDir, "workflow-ref.json"), "utf8"));
-    if (isPlainObject(parsed) && typeof parsed.workflowRef === "string") {
-      return parsed.workflowRef;
-    }
+    contents = await readFile(path, "utf8");
   } catch (error) {
-    if (!isNodeError(error) || error.code !== "ENOENT") {
-      throw error;
+    if (isNodeError(error) && error.code === "ENOENT") {
+      return undefined;
     }
+    throw new CliInputError(`Unable to read run workflow reference: ${path}`, { cause: error });
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(contents);
+  } catch (error) {
+    throw new CliInputError(`Invalid JSON in run workflow reference: ${path}`, { cause: error });
+  }
+  if (isPlainObject(parsed) && typeof parsed.workflowRef === "string") {
+    return parsed.workflowRef;
   }
 
   return undefined;

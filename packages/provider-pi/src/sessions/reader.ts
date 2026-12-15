@@ -299,14 +299,11 @@ export async function readPiSessionFile(
         formatVersion = header.formatVersion;
         entriesRead += 1;
         budget.usedEntries += 1;
-        if (budget.usedEntries >= budget.maxEntries) {
-          diagnostics.push(
-            diagnostic("budget-exceeded", "session entry limit reached before the file ended"),
-          );
-          sourceComplete = false;
-          stoppedForBudget = true;
-          break;
-        }
+        // Do not reject the header as exceeding the entry limit here: the
+        // header is the first entry, and a header-only file read with
+        // maxEntries=1 is complete. The next non-empty record line checks the
+        // limit before parsing, so a file with another entry still stops as
+        // budget-exceeded.
         continue;
       }
 

@@ -1,11 +1,16 @@
 import { stat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import { isNodeError } from "../../../json/json.js";
 import { validateRunIdentifier } from "../run-store.js";
 
 export function storageArchiveDir(runsRoot: string): string {
   return join(runsRoot, ".archive");
+}
+
+export function isStorageArchivePath(runsRoot: string, runDir: string): boolean {
+  const archiveDir = storageArchiveDir(runsRoot);
+  return runDir === archiveDir || runDir.startsWith(`${archiveDir}${sep}`);
 }
 
 export function storagePinPath(runDir: string): string {

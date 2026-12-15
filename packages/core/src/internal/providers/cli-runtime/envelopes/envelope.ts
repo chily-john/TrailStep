@@ -104,7 +104,7 @@ export function extractEnvelopeOutput(rawStdout: string, options: EnvelopeOption
 /**
  * Text-only counterpart to `extractEnvelopeOutput`, for steps whose
  * `captureMode` is `"raw-text"` (see `Document.captureMode` in
- * `authoring/document/document.ts`): the agent's final answer is a plain-text
+ * `internal/execution/built-in-steps/document.ts`): the agent's final answer is a plain-text
  * document, not JSON, so the `resultField` value must be taken verbatim
  * rather than JSON-parsed. Mirrors the same four documented stdout shapes as
  * `extractEnvelopeOutput` — single JSON envelope, JSON-lines transcript,

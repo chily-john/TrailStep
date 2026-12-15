@@ -3,10 +3,12 @@ import { isRecord } from "@trailstep/core";
 export { isRecord };
 
 export function toMutableRecord(value: unknown): Record<string, unknown> {
+  // Null-prototype maps make config keys such as `__proto__` safe own keys
+  // instead of inherited Object.prototype lookups or prototype mutations.
   if (!isRecord(value)) {
-    return {};
+    return Object.create(null) as Record<string, unknown>;
   }
-  return { ...value };
+  return Object.assign(Object.create(null) as Record<string, unknown>, value);
 }
 
 /**

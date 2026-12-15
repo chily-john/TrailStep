@@ -338,13 +338,16 @@ TASK_ARCH_TOKEN: only this task sees these rulings.`;
         "exhausted 1 target(s); last failure: agent_provider_failed",
       ),
     });
-    // The delegate turn is a working-agent step, so the automatic step retry
-    // may re-run it once before the failure is reported (the provider exited
-    // with a failure that is classified as transient). The delegate contract
-    // itself is unchanged: the failing branch fails fast, the queued branch is
-    // never started, and the run fails immediately.
-    expect(attempts.length).toBeGreaterThanOrEqual(1);
-    expect(attempts.length).toBeLessThanOrEqual(2);
+    // The provider exited with a deterministic failure (exit code 1), so the
+    // automatic step retry must not re-run the delegate turn: exactly one
+    // dispatch happens and no step.attemptFailed event is emitted. If retry
+    // semantics change for deterministic provider failures, this assertion
+    // fails rather than silently accepting either count.
+    expect(attempts).toHaveLength(1);
+    const stepAttemptFailed = result.events.filter((event) => event.type === "step.attemptFailed");
+    expect(stepAttemptFailed).toHaveLength(0);
+    // The failing branch fails fast, the queued branch is never started, and
+    // the run fails immediately.
     expect(requestedBranches).toEqual(expect.arrayContaining(["delegate-bad"]));
     expect(requestedBranches).not.toContain("delegate-queued");
 

@@ -2,7 +2,13 @@ import { rm, stat, writeFile } from "node:fs/promises";
 
 import { isNodeError } from "../../../json/json.js";
 import { listRunSummaries } from "../summaries/summaries.js";
-import { archiveManifestPath, pathExists, storagePinPath, validateStorageRunId } from "./paths.js";
+import {
+  archiveManifestPath,
+  isStorageArchivePath,
+  pathExists,
+  storagePinPath,
+  validateStorageRunId,
+} from "./paths.js";
 
 export async function pinRun(options: {
   readonly runsRoot: string;
@@ -55,7 +61,8 @@ export async function listPinnedRunIds(options: {
   readonly runsRoot: string;
 }): Promise<string[]> {
   const summaries = (await listRunSummaries(options)).filter(
-    (summary) => summary.status !== "archived",
+    (summary) =>
+      summary.status !== "archived" && !isStorageArchivePath(options.runsRoot, summary.runDir),
   );
   const pinned: string[] = [];
   for (const summary of summaries) {

@@ -5,6 +5,7 @@ import { isRecord } from "@trailstep/core";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { main } from "./index.js";
+import { markProjectRoot } from "./test-support/project-root-fixture.js";
 import { withTestCustomProviders } from "./test-support/provider-fixtures.js";
 
 async function writeJson(path: string, value: unknown): Promise<void> {
@@ -38,6 +39,104 @@ describe("main", () => {
 
   beforeAll(async () => {
     await rm(MAIN_TEST_ROOT, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+
+  it("handles help spellings as a successful help request (AS5-13)", async () => {
+    for (const spelling of ["help", "--help", "-h"]) {
+      const lines: string[] = [];
+      const errors: string[] = [];
+      await expect(
+        main({
+          argv: [spelling],
+          io: {
+            writeLine: (line) => lines.push(line),
+            writeError: (line) => errors.push(line),
+          },
+        }),
+      ).resolves.toBe(0);
+      expect(lines.join("\n")).toContain("Usage:");
+      expect(lines.join("\n")).toContain("trailstep skill-check");
+      expect(lines.join("\n")).not.toContain("Workflow id must include");
+      expect(errors).toEqual([]);
+    }
+  });
+
+  it("reports unknown runs and unreadable run artifacts as clean CLI errors (AS5-3)", async ({
+    task,
+  }) => {
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-clean-operational-errors`);
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(cwd);
+    const homeDir = join(cwd, "home");
+
+    for (const argv of [
+      ["output", "nope"],
+      ["cancel", "nope"],
+      ["answer", "nope", "w1", "--json", "{}"],
+      ["continue", "nope"],
+    ]) {
+      const errors: string[] = [];
+      await expect(
+        main({
+          argv,
+          cwd,
+          homeDir,
+          env: {},
+          io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+        }),
+      ).resolves.toBe(1);
+      const output = errors.join("\n");
+      expect(output).toContain("Run not found or unreadable");
+      expect(output).not.toContain("fatal error");
+      expect(output).not.toMatch(/\n\s+at /u);
+    }
+
+    await mkdir(join(cwd, ".trailstep", "runs", "candidate-without-events"), {
+      recursive: true,
+    });
+    const errors: string[] = [];
+    await expect(
+      main({
+        argv: ["output", "candidate-without-events"],
+        cwd,
+        homeDir,
+        env: {},
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+      }),
+    ).resolves.toBe(1);
+    const output = errors.join("\n");
+    expect(output).toContain("Resume target not found or unreadable");
+    expect(output).not.toContain("fatal error");
+    expect(output).not.toMatch(/\n\s+at /u);
+  });
+
+  it("open does not treat Object.prototype members as configured agents/providers (AS6-5)", async ({
+    task,
+  }) => {
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-open-prototype-names`);
+    await mkdir(join(cwd, ".trailstep"), { recursive: true });
+    await writeJson(join(cwd, ".trailstep", "config.json"), {
+      version: 1,
+      customProviders: {},
+      providers: {},
+      agents: { existing: [{ provider: "claude" }] },
+    });
+
+    for (const name of ["toString", "constructor", "valueOf"]) {
+      const errors: string[] = [];
+      await expect(
+        main({
+          argv: ["open", name],
+          cwd,
+          io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+          agentSessionTerminalRunner: async () => ({ exitCode: 0 }),
+        }),
+      ).resolves.toBe(1);
+      const output = errors.join("\n");
+      expect(output).toContain(`No openable agent or provider named '${name}'`);
+      expect(output).not.toContain("has no targets");
+    }
   });
 
   it("open creates a managed standalone session for the default configured agent", async ({
@@ -478,6 +577,38 @@ describe("main", () => {
 
     expect(requests).toEqual([]);
     expect(lines.join("\n")).toContain("Workflow completed: project/review");
+  });
+
+  it("runs a registered workflow named help instead of printing usage (AS5-13)", async ({
+    task,
+  }) => {
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-help-workflow`);
+    await mkdir(join(cwd, "workflows"), { recursive: true });
+    await writeJson(join(cwd, ".trailstep", "config.json"), {
+      version: 1,
+      customProviders: {},
+      agents: {},
+      workflows: { project: { help: "./workflows/help.mjs" } },
+    });
+    await writeFile(
+      join(cwd, "workflows", "help.mjs"),
+      "export const help = { id: 'help', inputShape: {}, start: () => ({ kind: 'done', output: {} }) };\n",
+      "utf8",
+    );
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["help"],
+        cwd,
+        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+        agentSessionTerminalRunner: async () => ({ exitCode: 0 }),
+      }),
+    ).resolves.toBe(0);
+
+    expect(errors).toEqual([]);
+    expect(lines.join("\n")).toContain("Workflow completed: project/help");
   });
 
   it("bare workflow-only registered name still runs the workflow", async ({ task }) => {

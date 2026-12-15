@@ -16,6 +16,7 @@ export {
 export {
   parseOptionalStringArray,
   parseOptionalStringRecord,
+  THINKING_LEVELS,
   throwValidationFailure,
 } from "./manifest.parse-utils.js";
 export type {

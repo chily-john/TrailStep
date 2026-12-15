@@ -183,7 +183,7 @@ function withLegacyCustomProviderLaunchConfig(
   for (const [providerId, registration] of Object.entries(config.providers)) {
     if (
       registration.source.type !== "legacy-custom-provider" ||
-      customProviders[providerId] !== undefined
+      Object.hasOwn(customProviders, providerId)
     ) {
       continue;
     }

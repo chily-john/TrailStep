@@ -331,6 +331,52 @@ describe("continue command", () => {
     expect(lines.join("\n")).toMatch(/still waiting|missing answer/i);
   });
 
+  it("reports a malformed workflow-ref.json as a clean CLI error instead of a fatal stack (AS5-3)", async ({
+    task,
+  }) => {
+    const cwd = join(nodeTmpContinueTestsDir(task.id), "wait-malformed-workflow-ref");
+    await writeWaitingWorkflowFile(cwd);
+    await main({
+      argv: ["./workflows/waiting.mjs", "wait-run", "--input", JSON.stringify({ cwd })],
+      cwd,
+      env: {},
+      io: { writeLine: () => undefined, writeError: () => undefined },
+    });
+    await writeJson(
+      join(
+        cwd,
+        ".trailstep",
+        "runs",
+        "wait-run",
+        "steps",
+        "0001-publish",
+        "waits",
+        "approval",
+        "answer.json",
+      ),
+      { approved: true },
+    );
+    await writeFile(
+      join(cwd, ".trailstep", "runs", "wait-run", "workflow-ref.json"),
+      "{ not json",
+      "utf8",
+    );
+    const errors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["continue", "wait-run"],
+        cwd,
+        env: {},
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+      }),
+    ).resolves.toBe(1);
+
+    const output = errors.join("\n");
+    expect(output).toContain("Invalid JSON in run workflow reference");
+    expect(output).not.toContain("fatal error");
+  });
+
   it("clears the pending cancellation but refuses to answer or continue the cancelled wait", async ({
     task,
   }) => {

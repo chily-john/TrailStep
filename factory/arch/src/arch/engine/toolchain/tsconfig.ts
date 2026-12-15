@@ -1,6 +1,6 @@
 import path from "node:path";
 import ts from "typescript";
-import { compareStrings, isInside } from "./path-utils.js";
+import { compareStrings, isInside, matchesAnyGlob, relativePosixPath } from "./path-utils.js";
 
 /** The compiler options and file list parsed from one package tsconfig. */
 export interface LoadedTsconfig {
@@ -82,12 +82,16 @@ export function collectSourceFiles(
   selection: SourceFileSelection = {},
 ): readonly string[] {
   const files = new Set<string>();
+  const excluded = selection.exclude ?? [];
 
   const accept = (fileName: string): void => {
     if (!isInside(projectRoot, fileName)) {
       return;
     }
     if (!includeTests && isTestFile(fileName)) {
+      return;
+    }
+    if (matchesAnyGlob(excluded, relativePosixPath(projectRoot, fileName))) {
       return;
     }
     files.add(path.resolve(fileName));
@@ -99,7 +103,6 @@ export function collectSourceFiles(
 
   const include = selection.include ?? [];
   if (include.length > 0) {
-    const excluded = selection.exclude ?? [];
     const matched = ts.sys.readDirectory(
       projectRoot,
       selection.sourceExtensions,

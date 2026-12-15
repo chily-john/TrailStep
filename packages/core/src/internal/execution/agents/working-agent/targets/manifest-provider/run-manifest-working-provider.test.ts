@@ -12,6 +12,7 @@ import type {
 import type { PlainObject } from "../../../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
+import { isTransientWorkingAgentFailure } from "../../failures/failures.js";
 import { spawnManifestPhase } from "./manifest-working-spawn.js";
 import { runManifestWorkingProvider } from "./run-manifest-working-provider.js";
 
@@ -1200,7 +1201,40 @@ describe("spawnManifestPhase failure shapes", () => {
     const failure = (caught as TrailStepFailureError).failure;
     expect(failure.code).toBe("agent_provider_spawn_error");
     expect(failure.message).toBe("Working agent step step-1 could not start target 'worker'.");
-    expect(Object.keys(failure.details ?? {}).sort()).toEqual(["cause", "phase", "target"]);
-    expect((failure.details as Record<string, unknown>).cause).toContain("ENOENT");
+    expect(failure.details).toEqual({
+      cause: expect.stringContaining("ENOENT"),
+      phase: "work",
+      spawnErrorCode: "ENOENT",
+      target: "worker",
+    });
+    expect(isTransientWorkingAgentFailure(caught)).toBe(false);
+  });
+
+  it("classifies a resource-exhausted spawn error from the real producer shape as transient", async () => {
+    let caught: unknown;
+    try {
+      await spawnManifestPhase({
+        ...base,
+        args: [],
+        runner: async () => {
+          const error = new Error("spawn worker EAGAIN") as NodeJS.ErrnoException;
+          error.code = "EAGAIN";
+          throw error;
+        },
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(TrailStepFailureError);
+    const failure = (caught as TrailStepFailureError).failure;
+    expect(failure.code).toBe("agent_provider_spawn_error");
+    expect(failure.details).toEqual({
+      cause: "spawn worker EAGAIN",
+      phase: "work",
+      spawnErrorCode: "EAGAIN",
+      target: "worker",
+    });
+    expect(isTransientWorkingAgentFailure(caught)).toBe(true);
   });
 });

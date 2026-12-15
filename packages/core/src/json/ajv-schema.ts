@@ -58,7 +58,10 @@ export function compileSchema<T extends Record<string, unknown> = Record<string,
 
   return {
     validate(value: unknown): value is T {
-      return validateWithAjv(value);
+      // Keep the predicate in lockstep with diagnostics/assert: AJV's own
+      // `type: "object"` accepts arrays, Date and class instances, while this
+      // surface's contract is plain-object JSON validation.
+      return diagnostics(value).length === 0;
     },
     diagnostics,
     assert(value: unknown, label = "value"): T {

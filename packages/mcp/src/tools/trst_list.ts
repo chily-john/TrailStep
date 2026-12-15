@@ -5,7 +5,11 @@
  * (`mcp.perWorkflowTools: false`) so agents can discover workflow tools
  * without one tool per workflow in the tool list.
  */
-import { type LoadPerWorkflowToolsOptions, loadPerWorkflowTools } from "./per_workflow.js";
+import {
+  type LoadPerWorkflowToolsOptions,
+  loadPerWorkflowTools,
+  RESERVED_MCP_TOOL_NAMES,
+} from "./per_workflow.js";
 
 export type TrstListOptions = LoadPerWorkflowToolsOptions;
 
@@ -20,9 +24,11 @@ export interface TrstListResult {
 
 export async function trstList(options: TrstListOptions = {}): Promise<TrstListResult> {
   return {
-    workflows: loadPerWorkflowTools(options).map(({ name, description }) => ({
-      name,
-      description,
-    })),
+    workflows: loadPerWorkflowTools(options)
+      .filter(({ name }) => !RESERVED_MCP_TOOL_NAMES.has(name))
+      .map(({ name, description }) => ({
+        name,
+        description,
+      })),
   };
 }

@@ -1890,4 +1890,127 @@ describe("runWorkingAgentCommand transient spawn retry", () => {
     expect(result.status).toBe("failure");
     expect(requests).toHaveLength(5);
   });
+
+  it("retries a resource-exhausted EAGAIN spawn error on the same target", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-eagain-"));
+    let calls = 0;
+
+    const result = await runWorkflow({
+      workflow: retryWorkflow(),
+      input: { task: "resource exhausted" },
+      runName: "working-agent-eagain-run",
+      cwd,
+      trailstepConfig: parseTrailStepConfig({
+        version: 1,
+        customProviders: { worker: { binary: "worker-agent" } },
+        agents: { medium: [{ provider: "worker" }] },
+        settings: { spawnRetry: { maxAttempts: 3, baseDelayMs: 0, factor: 1, maxDelayMs: 0 } },
+      }),
+      workingAgentProcessRunner: async (request) => {
+        calls += 1;
+        if (calls === 1) {
+          const error = new Error("spawn worker EAGAIN") as NodeJS.ErrnoException;
+          error.code = "EAGAIN";
+          throw error;
+        }
+        await writeFile(request.outputFile, JSON.stringify({ answer: "recovered" }), "utf8");
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(calls).toBe(2);
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({ answer: "recovered" });
+    const attemptFailure = result.events.find((event) => event.type === "agent.attemptFailed");
+    expect(attemptFailure?.payload).toMatchObject({
+      failureCode: "agent_provider_spawn_error",
+      transient: true,
+      decision: "retry",
+    });
+  });
+
+  it("does not retry a deterministic ENOENT spawn error", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-enoent-"));
+    let calls = 0;
+
+    const result = await runWorkflow({
+      workflow: retryWorkflow(),
+      input: { task: "missing binary" },
+      runName: "working-agent-enoent-run",
+      cwd,
+      trailstepConfig: parseTrailStepConfig({
+        version: 1,
+        customProviders: { worker: { binary: "worker-agent" } },
+        agents: { medium: [{ provider: "worker" }] },
+        settings: { spawnRetry: { maxAttempts: 3, baseDelayMs: 0, factor: 1, maxDelayMs: 0 } },
+      }),
+      workingAgentProcessRunner: async () => {
+        calls += 1;
+        const error = new Error("spawn worker ENOENT") as NodeJS.ErrnoException;
+        error.code = "ENOENT";
+        throw error;
+      },
+    });
+
+    expect(calls).toBe(1);
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("Expected the deterministic spawn error to fail the step");
+    }
+    expect(result.failure.code).toBe("agent_target_exhausted");
+    expect(result.failure.details).toMatchObject({
+      attempts: [
+        {
+          target: "worker",
+          code: "agent_provider_spawn_error",
+          details: { spawnErrorCode: "ENOENT" },
+        },
+      ],
+    });
+  });
+
+  it("applies legacy custom provider env and cwd to working steps", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-legacy-env-"));
+    const providerCwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-provider-cwd-"));
+    const requests: WorkingAgentProcessRequest[] = [];
+
+    const result = await runWorkflow({
+      workflow: retryWorkflow(),
+      input: { task: "legacy env" },
+      runName: "working-agent-legacy-env-run",
+      cwd,
+      env: { INHERITED_FLAG: "inherited", OVERRIDE_FLAG: "from-env" },
+      trailstepConfig: parseTrailStepConfig({
+        version: 1,
+        customProviders: {
+          worker: {
+            binary: "worker-agent",
+            cwd: providerCwd,
+            env: { WORKER_TOKEN: "secret", OVERRIDE_FLAG: "from-provider" },
+          },
+        },
+        agents: { medium: [{ provider: "worker" }] },
+      }),
+      workingAgentProcessRunner: async (request) => {
+        requests.push(request);
+        await writeFile(request.outputFile, JSON.stringify({ answer: "env-applied" }), "utf8");
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.cwd).toBe(providerCwd);
+    expect(requests[0]?.env).toMatchObject({
+      INHERITED_FLAG: "inherited",
+      WORKER_TOKEN: "secret",
+      OVERRIDE_FLAG: "from-provider",
+    });
+  });
 });

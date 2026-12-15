@@ -17,6 +17,7 @@ import {
   setAgent,
   writeNamedAgent,
 } from "./agents-config.js";
+import { explainAgent } from "./agents-listing.js";
 
 function tmpDir(task: { readonly id: string }): string {
   const dir = resolve(
@@ -196,5 +197,68 @@ describe("agents config project scope", () => {
       agents: { nestedAgent: [{ provider: "claude" }] },
     });
     await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
+describe("Object.prototype agent names (AS6-5)", () => {
+  it("refuses deleting a missing or inherited-name agent instead of reporting false success", async ({
+    task,
+  }) => {
+    const cwd = tmpDir(task);
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    await writeJson(configPath, {
+      agents: { existing: [{ provider: "claude" }] },
+    });
+    const originalRaw = await readFile(configPath, "utf8");
+
+    for (const name of ["ghost", "toString", "__proto__"]) {
+      await expect(deleteAgent({ name, scope: "project" }, contextFor(cwd))).rejects.toThrow(
+        /does not exist in project config/,
+      );
+    }
+    await expect(readFile(configPath, "utf8")).resolves.toBe(originalRaw);
+  });
+
+  it("writes Object.prototype names as own agent keys instead of mutating the prototype", async ({
+    task,
+  }) => {
+    const cwd = tmpDir(task);
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    await writeJson(configPath, { agents: {} });
+
+    await expect(
+      setAgent({ name: "__proto__", provider: "claude", scope: "project" }, contextFor(cwd)),
+    ).resolves.toBe(0);
+
+    const parsed = JSON.parse(await readFile(configPath, "utf8")) as {
+      readonly agents?: Record<string, unknown>;
+    };
+    expect(Object.entries(parsed.agents ?? {})).toEqual([["__proto__", [{ provider: "claude" }]]]);
+    expect(Object.getPrototypeOf(parsed.agents)).toBe(Object.prototype);
+  });
+
+  it("renames to and explains a prototype-colliding name using own-property lookups", async ({
+    task,
+  }) => {
+    const cwd = tmpDir(task);
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    await writeJson(configPath, {
+      agents: { existing: [{ provider: "claude" }] },
+    });
+
+    // Inherited names are not reported as existing agents.
+    await expect(
+      explainAgent({ name: "toString", scope: "project" }, contextFor(cwd)),
+    ).rejects.toThrow(/does not exist in project config/);
+
+    await expect(
+      renameAgent({ oldName: "existing", newName: "toString", scope: "project" }, contextFor(cwd)),
+    ).resolves.toBe(0);
+
+    const lines: string[] = [];
+    await expect(
+      explainAgent({ name: "toString", scope: "project" }, contextFor(cwd, lines)),
+    ).resolves.toBe(0);
+    expect(lines.join("\n")).toContain("Agent toString (project)");
   });
 });

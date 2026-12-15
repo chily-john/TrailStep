@@ -46,3 +46,39 @@ export function compareStrings(a: string, b: string): number {
   }
   return 0;
 }
+
+/**
+ * Escapes one glob into a regular expression. `**` spans path segments, `*`
+ * and `?` stay inside one segment. Patterns are repo-relative and anchored, so
+ * `scripts/**` never matches `packages/scripts/...` and `*.config.ts` never
+ * matches a nested config.
+ */
+function globToRegExp(glob: string): RegExp {
+  let pattern = "";
+  for (let index = 0; index < glob.length; index += 1) {
+    const character = glob[index];
+    if (character === "*") {
+      if (glob[index + 1] === "*") {
+        index += 1;
+        if (glob[index + 1] === "/") {
+          index += 1;
+          pattern += "(?:.*/)?";
+        } else {
+          pattern += ".*";
+        }
+      } else {
+        pattern += "[^/]*";
+      }
+    } else if (character === "?") {
+      pattern += "[^/]";
+    } else if (character !== undefined) {
+      pattern += character.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  return new RegExp(`^${pattern}$`);
+}
+
+/** True when the repo-relative path matches any of the globs. */
+export function matchesAnyGlob(globs: readonly string[], filePath: string): boolean {
+  return globs.some((glob) => globToRegExp(glob).test(filePath));
+}

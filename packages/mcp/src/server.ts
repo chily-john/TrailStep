@@ -33,7 +33,9 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import {
   loadPerWorkflowTools,
+  MCP_TOOL_NAMES,
   type PerWorkflowToolDefinition,
+  RESERVED_MCP_TOOL_NAMES,
   resolvePerWorkflowToolsEnabled,
   runWorkflowTool,
   type TrstWatchProgressEvent,
@@ -63,7 +65,7 @@ const projectDirProperty = {
 /** Tool registry: every MCP tool with its plain JSON Schema input contract. */
 export const tools: readonly McpToolDefinition[] = [
   {
-    name: "trst_run_workflow",
+    name: MCP_TOOL_NAMES.runWorkflow,
     description:
       'Start a TrailStep workflow run in the background and return immediately with {runId, runDir, status, workflow}. The workflow input is staged to a private temporary file and passed to the CLI via --input-file, so it never enters argv and there is no practical input-size ceiling. status is "started" only once the background run\'s directory actually materializes (bounded verification); when the run never starts (missing or refused CLI entry, spawn failure, or a run directory that never appears), status is "failed" with an "error" object carrying "code" and "message", and the result is reported as an isError tool result — never a false "started". A synchronous spawn failure is reported the same way instead of rejecting. When a per-workflow tool exists for the workflow you want (for example trst_delegate or trst_take-it-away), prefer it: it already knows the workflow reference and its input schema. Use this generic tool only when no per-workflow tool covers the workflow. Follow it with trst_watch, which blocks until the run settles, needs an answer, new events arrive, or the budget expires.',
     inputSchema: {
@@ -84,7 +86,7 @@ export const tools: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: "trst_watch",
+    name: MCP_TOOL_NAMES.watch,
     description:
       "Blocking wait-for-attention call on a TrailStep run: instead of tailing events, one call blocks until one of four things happens — the run settles (terminal or crashed), it needs an answer (waiting), new events arrive, or the budget expires. Use it after trst_run_workflow (or a per-workflow tool) and after trst_resume. Required: runId. Optional: cursor (byte offset, overrides the persisted per-run cursor), maxWaitMs (default 300000 = 5 min, 0 = single-shot), waitFor (attention default | terminal), verbosity (brief / normal default / full raw-event escape hatch). Read state and act: started (a live, event-less run) — call again; in-progress (a live process holds the run) — call again with the same params; waiting (the run is parked on durable waits) — answer every waits[] entry with trst_answer (branchId disambiguates parallel branches), continue with trst_resume, then call again; terminal — read output, or failure with code/message/details (a cancelled run may carry neither), then stop; crashed — either the run is stale or its state cannot be established, so stop. Crashed means the watch will not observe further progress, and a lock file left by a dead process whose pid was reused can still read as alive. State comes from the shared core classifier, where a live run lock outranks absent or unusable track evidence; crash.code preserves the distinction: no-live-process means a stale run, unknown-run-state means its state could not be established (for example missing or unreadable track metadata with no live lock). One call blocks for at most maxWaitMs: do not poll in a loop and do not sleep between calls. Capability degradation: with a progress token the call may use the full budget and the client may treat progress notifications as a keep-alive (whether they reset the client's request timeout is client-specific); without a token it caps at 25 s, sends no progress notifications, and when the budget expires returns a snapshot whose state depends on the run, so you can call again — effectiveWaitMs reports which budget was used. The compact result carries whichever of output, waits[], failure, crash or progress applies; verbosity full adds raw JSONL lines.",
     inputSchema: {
@@ -122,7 +124,7 @@ export const tools: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: "trst_answer",
+    name: MCP_TOOL_NAMES.answer,
     description:
       "Answer a pending TrailStep wait by persisting the answer into the run's real wait answer file (optionally continuing the run). Required: runId and waitId identify the pending wait; answer must be a plain JSON object persisted verbatim as the recommendation. Optional: branchId disambiguates same-id waits pending on parallel branches; continueAfterAnswer runs the same continue path trst_resume uses after persisting.",
     inputSchema: {
@@ -155,7 +157,7 @@ export const tools: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: "trst_resume",
+    name: MCP_TOOL_NAMES.resume,
     description:
       "Start (or continue) a run's `continue` in the background and return as soon as it has begun. Does not wait for the run to finish — follow it with `trst_watch`, which blocks until the run settles, needs an answer, new events arrive, or the budget expires. Required: runId. The result reports the continue status (completed / waiting / cancelled / failed / running) derived from the run's event trail, background: true while the continue is still executing, and an error when the continue did not start.",
     inputSchema: {
@@ -224,7 +226,7 @@ export const INSTRUCTIONS_RESOURCE_URI = "trailstep://instructions";
  * `mcp.perWorkflowTools: false` lists this instead of the per-workflow tools.
  */
 const TRST_LIST_TOOL: McpToolDefinition = {
-  name: "trst_list",
+  name: MCP_TOOL_NAMES.list,
   description:
     "List the available per-workflow TrailStep tools ({name, description}) from the generated .trailstep/mcp tool JSONs.",
   inputSchema: {
@@ -232,12 +234,6 @@ const TRST_LIST_TOOL: McpToolDefinition = {
     properties: {},
   },
 };
-
-/** Names owned by the generic registry; per-workflow JSONs cannot shadow them. */
-const RESERVED_TOOL_NAMES = new Set<string>([
-  ...tools.map((tool) => tool.name),
-  TRST_LIST_TOOL.name,
-]);
 
 /**
  * Tools exposed on ListTools for the current mode: generic registry plus
@@ -250,7 +246,7 @@ function listedToolDefinitions(projectDir: string, homeDir?: string): readonly M
     ...(homeDir === undefined ? {} : { homeDir }),
   };
   const perWorkflowTools = loadPerWorkflowTools(options).filter(
-    (tool) => !RESERVED_TOOL_NAMES.has(tool.name),
+    (tool) => !RESERVED_MCP_TOOL_NAMES.has(tool.name),
   );
   if (resolvePerWorkflowToolsEnabled(options)) {
     return [...tools, ...perWorkflowTools];
@@ -445,21 +441,21 @@ async function dispatchTool(
   extra: CallToolExtra,
   progressIntervalMs: number | undefined,
 ): Promise<unknown> {
+  if (!tools.some((candidate) => candidate.name === name) && name !== TRST_LIST_TOOL.name) {
+    const perWorkflowTool = findPerWorkflowTool(name, projectDir, homeDir);
+    if (perWorkflowTool !== undefined) {
+      return await dispatchPerWorkflowTool(perWorkflowTool, args, projectDir);
+    }
+    throw new Error(`Unknown tool: ${name}`);
+  }
+
   const cwd =
     typeof args.project === "string" && args.project.trim() !== ""
       ? path.resolve(args.project)
       : projectDir;
 
-  if (!tools.some((candidate) => candidate.name === name) && name !== TRST_LIST_TOOL.name) {
-    const perWorkflowTool = findPerWorkflowTool(name, projectDir, homeDir);
-    if (perWorkflowTool !== undefined) {
-      return await dispatchPerWorkflowTool(perWorkflowTool, args, cwd);
-    }
-    throw new Error(`Unknown tool: ${name}`);
-  }
-
   switch (name) {
-    case "trst_run_workflow": {
+    case MCP_TOOL_NAMES.runWorkflow: {
       const workflow = readOptionalString(args.workflow) ?? readOptionalString(args.workflowRef);
       if (workflow === undefined) {
         throw new Error("`workflow` must be a non-empty string.");
@@ -475,7 +471,7 @@ async function dispatchTool(
       }
       return payload;
     }
-    case "trst_watch": {
+    case MCP_TOOL_NAMES.watch: {
       const runId = readOptionalString(args.runId);
       if (runId === undefined) {
         throw new Error("trst_watch: `runId` must be a non-empty string.");
@@ -507,7 +503,7 @@ async function dispatchTool(
         },
       );
     }
-    case "trst_answer": {
+    case MCP_TOOL_NAMES.answer: {
       const runId = readOptionalString(args.runId);
       const waitId = readOptionalString(args.waitId);
       if (runId === undefined || waitId === undefined) {
@@ -538,7 +534,7 @@ async function dispatchTool(
       }
       return result;
     }
-    case "trst_resume": {
+    case MCP_TOOL_NAMES.resume: {
       const runId = readOptionalString(args.runId);
       if (runId === undefined) {
         throw new Error("`runId` must be a non-empty string.");
@@ -555,7 +551,7 @@ async function dispatchTool(
       }
       return result;
     }
-    case "trst_list": {
+    case MCP_TOOL_NAMES.list: {
       return await trstList({
         projectDir: cwd,
         ...(homeDir === undefined ? {} : { homeDir }),
@@ -577,7 +573,7 @@ function findPerWorkflowTool(
     ...(homeDir === undefined ? {} : { homeDir }),
   };
   return loadPerWorkflowTools(options).find(
-    (tool) => tool.name === name && !RESERVED_TOOL_NAMES.has(tool.name),
+    (tool) => tool.name === name && !RESERVED_MCP_TOOL_NAMES.has(tool.name),
   );
 }
 
@@ -588,11 +584,22 @@ function findPerWorkflowTool(
 async function dispatchPerWorkflowTool(
   tool: PerWorkflowToolDefinition,
   args: Record<string, unknown>,
-  cwd: string,
+  projectDir: string,
 ): Promise<unknown> {
+  // `project` routes cwd only when the tool schema does not declare it; a
+  // declared `project` is workflow input and cwd stays the server project.
+  const declaresProject = Object.hasOwn(tool.inputSchema.properties, "project");
+  const input = { ...args };
+  let cwd = projectDir;
+  if (!declaresProject) {
+    delete input.project;
+    if (typeof args.project === "string" && args.project.trim() !== "") {
+      cwd = path.resolve(args.project);
+    }
+  }
   const result = await runWorkflowTool({
     workflowRef: tool.workflowRef,
-    input: args,
+    input,
     cwd,
   });
   const payload = { ...result, workflow: tool.workflowRef, tool: tool.name };

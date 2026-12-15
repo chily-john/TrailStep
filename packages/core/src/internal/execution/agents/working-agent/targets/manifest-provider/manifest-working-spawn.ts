@@ -27,7 +27,7 @@ import {
 } from "../../../agent-process/agent-process.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { appendAttemptLog, appendStderrArtifact } from "../../attempts/attempts.js";
-import { isTransientSpawnExitCode } from "../../failures/failures.js";
+import { isTransientSpawnExitCode, spawnErrorCodeFromError } from "../../failures/failures.js";
 
 const STDERR_TAIL_LIMIT = 2000;
 
@@ -356,6 +356,9 @@ export async function spawnManifestPhase(options: {
         target: options.provider,
         ...(options.model === undefined ? {} : { model: options.model }),
         cause: errorMessage(error),
+        ...(spawnErrorCodeFromError(error) === undefined
+          ? {}
+          : { spawnErrorCode: spawnErrorCodeFromError(error) }),
       },
     });
   } finally {

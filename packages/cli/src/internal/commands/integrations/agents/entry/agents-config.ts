@@ -79,6 +79,9 @@ export async function deleteAgent(
   const configPath = configScopePath(args.scope, location);
   const result = await mutateConfigScope(args.scope, location, (config) => {
     const agents = toMutableRecord(config.agents);
+    if (!Object.hasOwn(agents, args.name)) {
+      throw new CliUsageError(`Agent ${args.name} does not exist in ${args.scope} config.`);
+    }
     delete agents[args.name];
     return { ...config, agents };
   });
@@ -113,7 +116,7 @@ export async function renameAgent(
         if (Object.hasOwn(agents, args.newName)) {
           throw new CliUsageError(`Agent ${args.newName} already exists in ${args.scope} config.`);
         }
-        const renamedAgents = { ...agents };
+        const renamedAgents = toMutableRecord(agents);
         const entry = renamedAgents[args.oldName];
         delete renamedAgents[args.oldName];
         renamedAgents[args.newName] = entry;

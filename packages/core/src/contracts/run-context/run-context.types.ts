@@ -14,9 +14,10 @@ export type RunContextWorkingAgentProcessRunner = WorkingAgentProcessRunner;
 
 /**
  * Request shape for a built-in provider's non-interactive ("working") invocation,
- * as seen from the run context. Distinct from
- * `ProviderWorkingProcessRequest` (providers band): this one carries the written
- * prompt/output files and the model override the run context resolves.
+ * as seen from the run context. It is the narrower structural working-process
+ * request: `command`, `args`, `cwd` and the optional abort signal. Unlike
+ * `ProviderWorkingProcessRequest` it has no `stdin` seam, and it carries no
+ * prompt/output files or model override.
  */
 export interface RunContextProviderWorkingProcessRequest {
   readonly command: string;

@@ -221,6 +221,7 @@ export async function dispatchAgentStep(options: {
       input: config.input,
       runDir: options.runDir,
       stepIndex: options.stepIndex,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
       onToolCall: async (toolCall) => {
         await options.emit(
           createEvent({

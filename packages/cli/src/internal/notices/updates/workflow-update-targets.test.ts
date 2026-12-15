@@ -476,7 +476,7 @@ describe("resolveWorkflowPackageUpdateTargets", () => {
     ).rejects.toThrow('Ambiguous workflow name "review" matches project/review, other/review.');
   });
 
-  it("returns no workflow package targets when no registration matches", async ({ task }) => {
+  it("errors on an unknown workflow name instead of returning an empty plan", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-workflow-update-target-tests", task.id);
     await writeJson(join(cwd, "package.json"), {
       peerDependencies: { "@acme/workflows": "~2.0.0" },
@@ -485,14 +485,13 @@ describe("resolveWorkflowPackageUpdateTargets", () => {
       "@acme/workflows": ["2.0.1", "2.1.0"],
     });
 
-    const plan = await resolveWorkflowPackageUpdateTargets({
-      cwd,
-      scope: { kind: "workflow", name: "@acme/workflows" },
-      packageCommandRunner: runner,
-    });
-
-    expect(plan.targets).toEqual([]);
-    expect(plan.skips).toEqual([]);
+    await expect(
+      resolveWorkflowPackageUpdateTargets({
+        cwd,
+        scope: { kind: "workflow", name: "@acme/workflows" },
+        packageCommandRunner: runner,
+      }),
+    ).rejects.toThrow('Unknown workflow "@acme/workflows".');
     expect(viewedPackages).toEqual([]);
   });
 

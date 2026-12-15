@@ -11,5 +11,6 @@ export {
   exitCodeFromDetails,
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,
+  spawnErrorCodeFromError,
   stderrTailFromDetails,
 } from "./transient-spawn-failures.js";

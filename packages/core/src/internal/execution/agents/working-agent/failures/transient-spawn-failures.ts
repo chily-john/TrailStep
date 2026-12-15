@@ -32,6 +32,19 @@ export function isTransientSpawnErrorCode(errorCode: unknown): boolean {
   return typeof errorCode === "string" && RESOURCE_SPAWN_ERROR_PATTERN.test(errorCode);
 }
 
+/**
+ * Extracts the OS errno code (`EAGAIN`, `EMFILE`, `ENOENT`, ...) from a spawn
+ * failure so producers can record it on `agent_provider_spawn_error` details
+ * and the retry classifier can see the real error instead of a dropped code.
+ */
+export function spawnErrorCodeFromError(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) {
+    return undefined;
+  }
+  const code = (error as { readonly code?: unknown }).code;
+  return typeof code === "string" && code.length > 0 ? code : undefined;
+}
+
 /** Whether a thrown working-agent failure is a transient spawn failure. */
 export function isTransientWorkingAgentFailure(error: unknown): boolean {
   if (!(error instanceof TrailStepFailureError)) {

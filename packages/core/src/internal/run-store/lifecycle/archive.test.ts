@@ -1,9 +1,10 @@
-import { readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import { readRunEvents } from "../artifacts/artifacts.js";
 import { classifyRunState } from "../summaries/summaries.js";
+import { readArchiveManifest } from "./archive.js";
 import { applyStorageLifecycle, archiveRun, deleteRun, restoreArchivedRun } from "./lifecycle.js";
 import {
   gunzipAsync,
@@ -158,5 +159,45 @@ describe("storage archive and restore", () => {
     await expect(stat(join(runsRoot, ".archive", "payload-failure.json.gz"))).rejects.toMatchObject(
       { code: "ENOENT" },
     );
+  });
+
+  it("writes archive payload and manifest atomically without leaving temporary files", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    await writeTerminalRun(runsRoot, "atomic-write", "workflow-a", "2026-01-01T00:00:00.000Z");
+
+    await archiveRun({
+      runsRoot,
+      runId: "atomic-write",
+      now: new Date("2026-01-03T00:00:00.000Z"),
+    });
+
+    const entries = await readdir(join(runsRoot, ".archive"));
+    expect(entries.filter((entry) => entry.endsWith(".tmp"))).toEqual([]);
+    expect(entries.sort()).toEqual(["atomic-write.json.gz", "atomic-write.manifest.json"]);
+  });
+
+  it("removes its temporary manifest file and preserves the hot run when the rename fails", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    await writeTerminalRun(runsRoot, "rename-failure", "workflow-a", "2026-01-01T00:00:00.000Z");
+    await mkdir(join(runsRoot, ".archive", "rename-failure.manifest.json"), { recursive: true });
+
+    await expect(
+      archiveRun({ runsRoot, runId: "rename-failure", now: new Date("2026-01-03T00:00:00.000Z") }),
+    ).rejects.toThrow();
+
+    const entries = await readdir(join(runsRoot, ".archive"));
+    expect(entries.filter((entry) => entry.endsWith(".tmp"))).toEqual([]);
+    await expect(stat(join(runsRoot, "rename-failure"))).resolves.toBeDefined();
+    const read = await readArchiveManifest(runsRoot, "rename-failure");
+    expect(read.manifest).toBeUndefined();
+    expect(read.problem?.message).toMatch(/could not be read/u);
   });
 });

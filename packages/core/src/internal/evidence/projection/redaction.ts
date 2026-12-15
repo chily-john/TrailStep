@@ -3,11 +3,7 @@ import { isPlainObject } from "../../../json/json.js";
 export type ArtifactAccess = "json" | "text" | "denied";
 
 export function artifactAccess(artifactPath: string): ArtifactAccess {
-  if (
-    artifactPath === "state.json" ||
-    artifactPath === "global-state.json" ||
-    artifactPath === "track.json"
-  ) {
+  if (artifactPath === "state.json" || artifactPath === "global-state.json") {
     return "json";
   }
   if (/^branches\/[A-Za-z0-9._-]+\.state\.json$/u.test(artifactPath)) {
@@ -23,7 +19,7 @@ export function artifactAccess(artifactPath: string): ArtifactAccess {
 }
 
 export function sanitizeArtifactContent(
-  artifactPath: string,
+  _artifactPath: string,
   access: Exclude<ArtifactAccess, "denied">,
   content: string,
   options: { readonly maxBytes: number; readonly sourceTruncated: boolean },
@@ -36,16 +32,6 @@ export function sanitizeArtifactContent(
     const structurallyRedacted = redactDeniedJsonKeys(content);
     try {
       const parsed: unknown = JSON.parse(structurallyRedacted);
-      if (artifactPath === "track.json" && isPlainObject(parsed)) {
-        const picked = pickTrackSummary(parsed);
-        const json = JSON.stringify(picked, null, 2);
-        const text = truncateUtf8(json, options.maxBytes);
-        return {
-          text,
-          truncated: options.sourceTruncated || text !== json,
-          redacted: true,
-        };
-      }
       const sanitized = sanitizeJsonValue(parsed, 0);
       const json = JSON.stringify(sanitized.value, null, 2);
       const text = truncateUtf8(redactSecrets(json), options.maxBytes);
@@ -74,50 +60,6 @@ export function sanitizeArtifactContent(
     truncated: options.sourceTruncated || text !== redacted,
     redacted: redacted !== content,
   };
-}
-
-function pickTrackSummary(track: Record<string, unknown>): Record<string, unknown> {
-  const picked: Record<string, unknown> = {};
-  for (const key of [
-    "runId",
-    "status",
-    "workers",
-    "ownerPid",
-    "failurePolicy",
-    "rootBranchId",
-    "terminalBranchId",
-    "terminalKind",
-    "splitOccurred",
-  ]) {
-    const value = track[key];
-    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      picked[key] = value;
-    }
-  }
-  if (Array.isArray(track.branches)) {
-    picked.branches = track.branches.slice(0, 32).map((branch) => {
-      if (isPlainObject(branch) === false) {
-        return {};
-      }
-      const summary: Record<string, unknown> = {};
-      for (const key of [
-        "branchId",
-        "requestedBranchId",
-        "parentBranchId",
-        "status",
-        "workflowId",
-        "latestStepIndex",
-        "latestStepId",
-      ]) {
-        const value = branch[key];
-        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-          summary[key] = value;
-        }
-      }
-      return summary;
-    });
-  }
-  return picked;
 }
 
 const DENIED_JSON_KEYS: ReadonlySet<string> = new Set([

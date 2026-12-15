@@ -2,7 +2,6 @@
 // needs. The phase loop and its control/cwd/display helpers own their own
 // `step-phases` folder; the sibling wait flow stays outside this module.
 export { runStepAttempt, type StepAttemptOutcome } from "./attempt.js";
-export { readRecordedStepAttempts } from "./attempt-history.js";
 export {
   continuationFailure,
   errorMessage,

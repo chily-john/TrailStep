@@ -31,6 +31,7 @@ apply here and its gate commands, when they differ from the TrailStep examples b
 - `M-6` — Pass the filesystem, clock, cwd, env, spawn, exit, or stdio in as a parameter instead of reading it ambiently.
 - `T-1` — Move the test beside its unit as `foo.test.ts`, or move a cross-cutting test to `packages/<pkg>/test/` per T-2.
 - `T-2` — Move CLI/MCP/end-to-end tests to `packages/<pkg>/test/`; there is no third location.
+- `T-3` — Assert the production behavior the test claims to prove (or delete the placeholder and cite the test that does), and exercise a production module.
 
 ### Budgets
 

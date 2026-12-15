@@ -56,7 +56,7 @@ export function reviewImplementationStrategyPrompt({
     section("Implementation strategy under review", input.implementationStrategy.content),
     section(
       "Task",
-      `Critically review the implementation strategy above against the feature doc, the methodology, and the architecture rulings. Cite the guarantee and boundary headings by name when you judge the plan against them instead of restating their text. Review for:\n\n${reviewCriteria}\n\nDo not edit the strategy. Respond only with the structured review.`,
+      `Critically review the implementation strategy above against the feature doc, the methodology, and the architecture rulings. Cite the guarantee and boundary headings by name when you judge the plan against them instead of restating their text. Review for:\n\n${reviewCriteria}\n\nReturn the structured review including \`testAudit\`: \`redToGreen\` names the focused command the plan relies on and how its red-then-green observations will be captured, \`callerUsability\` names the caller path the plan creates, and \`vacuousTests\` / \`duplicateImplementations\` list what you found at plan level (empty only when you found none).\n\nDo not edit the strategy. Respond only with the structured review.`,
     ),
   );
 }

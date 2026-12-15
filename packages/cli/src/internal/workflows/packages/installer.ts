@@ -52,11 +52,11 @@ export class WorkflowPackageInstallError extends Error {
 export async function installNpmWorkflowPackage({
   packageRef,
   scope,
-  cwd,
+  projectRoot,
   homeDir,
   packageCommandRunner = defaultPackageCommandRunner,
 }: InstallNpmWorkflowPackageOptions): Promise<InstalledNpmWorkflowPackage> {
-  const installRoot = workflowPackageInstallRootForScope(scope, { cwd, homeDir });
+  const installRoot = workflowPackageInstallRootForScope(scope, { projectRoot, homeDir });
   await ensurePackageJsonExists(installRoot);
   const previousPackageNames =
     packageRef.sourceType === "github"

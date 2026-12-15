@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { trstAnswer } from "../src/tools/trst_answer.js";
@@ -21,6 +21,7 @@ interface WaitRunSpec {
   readonly branchId?: string;
   readonly answerFile: string;
   readonly requestFile?: string;
+  readonly outputSchema?: Record<string, unknown>;
   readonly satisfied?: boolean;
   /** Append a step.cancelled for the wait's step; `branchId` omitted means legacy unscoped. */
   readonly cancelled?: { readonly branchId?: string };
@@ -76,6 +77,17 @@ async function writeWaitRun(spec: WaitRunSpec): Promise<void> {
 
   await mkdir(spec.runDir, { recursive: true });
   await writeFile(join(spec.runDir, "events.jsonl"), `${lines.join("\n")}\n`, "utf8");
+  await writeRequestFile(spec.runDir, spec.requestFile ?? "waits/req.json", spec.outputSchema);
+}
+
+async function writeRequestFile(
+  runDir: string,
+  requestFile: string,
+  outputSchema: Record<string, unknown> = { type: "object" },
+): Promise<void> {
+  const requestPath = join(runDir, ...requestFile.split("/"));
+  await mkdir(dirname(requestPath), { recursive: true });
+  await writeFile(requestPath, `${JSON.stringify({ outputSchema }, null, 2)}\n`, "utf8");
 }
 
 afterAll(async () => {
@@ -154,6 +166,36 @@ describe("trst_answer tool adapters over the real wait answer files", () => {
 
     expect(result.persisted).toBe(true);
     expect(result.runDir).toBe(runDir);
+  });
+
+  it("defaults env to process.env so TRAILSTEP_RUNS_ROOT is honored without explicit env", async () => {
+    const cwd = await makeTempDir("trst-answer-process-env");
+    const runsRoot = join(cwd, "custom-runs");
+    const runDir = join(runsRoot, "process-env-run");
+    await writeWaitRun({
+      runDir,
+      waitId: "wait-1",
+      message: "Process env question",
+      answerFile: "waits/wait-1.answer.json",
+    });
+    const previous = process.env.TRAILSTEP_RUNS_ROOT;
+    process.env.TRAILSTEP_RUNS_ROOT = runsRoot;
+    try {
+      const result = await trstAnswer({
+        runId: "process-env-run",
+        waitId: "wait-1",
+        answer: { ok: 3 },
+        cwd,
+      });
+      expect(result.persisted).toBe(true);
+      expect(result.runDir).toBe(runDir);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.TRAILSTEP_RUNS_ROOT;
+      } else {
+        process.env.TRAILSTEP_RUNS_ROOT = previous;
+      }
+    }
   });
 
   it("requires a branchId when the same waitId is pending on parallel branches", async () => {
@@ -240,6 +282,8 @@ describe("trst_answer tool adapters over the real wait answer files", () => {
     }
     await mkdir(runDir, { recursive: true });
     await writeFile(join(runDir, "events.jsonl"), `${events.join("\n")}\n`, "utf8");
+    await writeRequestFile(runDir, "waits/track-a.req.json");
+    await writeRequestFile(runDir, "waits/track-b.req.json");
 
     const result = await trstAnswer({
       runId: runDir,
@@ -345,6 +389,55 @@ describe("trst_answer tool adapters over the real wait answer files", () => {
 
     expect(result.persisted).toBe(false);
     expect(result.error).toContain("no answer artifact");
+  });
+
+  it("rejects a schema-invalid answer before writing with the shared schema error (AS5-2/AS2-3)", async () => {
+    const runDir = await makeTempDir("trst-answer-invalid-schema");
+    await writeWaitRun({
+      runDir,
+      waitId: "approval",
+      message: "Approve?",
+      answerFile: "waits/approval.answer.json",
+      requestFile: "waits/approval.request.json",
+      outputSchema: {
+        type: "object",
+        properties: { approved: { type: "boolean" } },
+        required: ["approved"],
+        additionalProperties: false,
+      },
+    });
+
+    const result = await trstAnswer({
+      runId: runDir,
+      waitId: "approval",
+      answer: { approved: "yes" },
+    });
+
+    expect(result.persisted).toBe(false);
+    expect(result.error).toBe("Wait answer failed schema validation: /approved must be boolean");
+    expect(existsSync(join(runDir, "waits", "approval.answer.json"))).toBe(false);
+  });
+
+  it("rejects an answer path outside the run directory without writing (AS11-7)", async () => {
+    const root = await makeTempDir("trst-answer-escape");
+    const runDir = join(root, "run");
+    await writeWaitRun({
+      runDir,
+      waitId: "approval",
+      message: "Approve?",
+      answerFile: "../escaped-answer.json",
+      requestFile: "waits/approval.request.json",
+    });
+
+    const result = await trstAnswer({
+      runId: runDir,
+      waitId: "approval",
+      answer: { approved: true },
+    });
+
+    expect(result.persisted).toBe(false);
+    expect(result.error).toContain("outside the run directory");
+    expect(existsSync(join(root, "escaped-answer.json"))).toBe(false);
   });
 
   it("rejects non-object answers like the CLI does", async () => {

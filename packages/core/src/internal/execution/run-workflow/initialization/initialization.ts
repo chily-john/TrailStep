@@ -2,18 +2,19 @@ import { readFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { TrailStepConfig } from "../../../../contracts/agents/agents.types.js";
 import type { Event } from "../../../../contracts/events/events.types.js";
-import type { Failure } from "../../../../contracts/failures/failures.js";
+import { type Failure, TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { ProviderWorkingRunner } from "../../../../contracts/process/process.types.js";
 import type {
   RunContext,
   RunContextWorkingAgentProcessRunner,
 } from "../../../../contracts/run-context/run-context.types.js";
+import type { RunState } from "../../../../contracts/run-state/run-state.types.js";
 import type { PlainObject } from "../../../../json/json.js";
-import { errorMessage, isNodeError } from "../../../../json/json.js";
+import { errorMessage, isNodeError, isPlainObject } from "../../../../json/json.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
-import { appendEvent } from "../../../run-store/artifacts/artifacts.js";
 import { createRunContext } from "../../../run-store/run-context/run-context.js";
 import { acquireRunLock } from "../../../run-store/run-lock/run-lock.js";
+import { emptyRunState, type RunStateWriter } from "../../../run-store/run-state/run-state.js";
 import { isFailureLikeError, workflowFailure } from "../../failures/failures.js";
 import { resolveAndValidateRunCwds } from "./cwd.js";
 import { initializeRun } from "./initialize-run.js";
@@ -54,6 +55,14 @@ export interface RunSession {
   readonly events: Event[];
   readonly emit: (event: Event) => Promise<void>;
   readonly emitBestEffort: (event: Event) => Promise<void>;
+  /** Install the lock-gated writer as the sole emit target after lock acquisition. */
+  readonly attachWriter: (writer: RunStateWriter) => void;
+  /** The current fold snapshot (empty before the writer is attached). */
+  readonly runState: () => RunState;
+  /** Append a branch-record event through the same emit seam (writer, Result.events, sink). */
+  readonly emitBranchEvent: (event: Event) => Promise<void>;
+  /** Deliver the staged creation event to the event sink after the writer is attached. */
+  readonly publishStagedEvents: () => Promise<void>;
   readonly trailstepConfig: TrailStepConfig | undefined;
   readonly projectCwd: string;
   readonly cwd: string;
@@ -104,10 +113,23 @@ export async function initializeRunSession<TInput extends PlainObject, TOutput e
     options.resume !== undefined || options.retry !== undefined || options.continue !== undefined;
   const createdRunDir = isContinuationInvocation ? undefined : runDir;
   const events: Event[] = [...previousEvents];
+  // A freshly created directory publishes its first event (the staged
+  // workflow.started) before the lock is acquired. Those events are already in
+  // the trail and Result.events, and are handed to the event sink once the
+  // writer is attached.
+  const stagedEvents: readonly Event[] = createdRunDir === undefined ? [] : previousEvents;
+  let activeWriter: RunStateWriter | undefined;
 
   const emit = async (event: Event): Promise<void> => {
+    if (activeWriter === undefined) {
+      throw new TrailStepFailureError({
+        code: "run_state_writer_unavailable",
+        message: `Cannot emit event ${event.type}: the run-state writer has not been attached.`,
+        details: { runDir },
+      });
+    }
+    await activeWriter.apply(event);
     events.push(event);
-    await appendEvent(runDir, event);
     await options.eventSink?.(event);
   };
 
@@ -150,7 +172,7 @@ export async function initializeRunSession<TInput extends PlainObject, TOutput e
     });
   } catch (error) {
     if (createdRunDir !== undefined) {
-      await removeFreshRunDirectoryIfEventless(createdRunDir);
+      await removeFreshRunDirectoryIfOnlyStagedStart(createdRunDir);
     }
     throw error;
   }
@@ -165,6 +187,23 @@ export async function initializeRunSession<TInput extends PlainObject, TOutput e
       events,
       emit,
       emitBestEffort,
+      attachWriter: (writer) => {
+        activeWriter = writer;
+      },
+      runState: () =>
+        activeWriter?.snapshot() ??
+        emptyRunState({
+          runId,
+          workflowId: options.workflow.id,
+        }),
+      emitBranchEvent: async (event) => {
+        await emit(event);
+      },
+      publishStagedEvents: async () => {
+        for (const event of stagedEvents) {
+          await options.eventSink?.(event);
+        }
+      },
       trailstepConfig,
       projectCwd,
       cwd,
@@ -188,25 +227,40 @@ export async function acquireRunLockForCreatedRun(options: {
     return await acquireRunLock({ runDir: options.runDir, runId: options.runId });
   } catch (error) {
     if (options.createdRunDir !== undefined) {
-      await removeFreshRunDirectoryIfEventless(options.createdRunDir);
+      await removeFreshRunDirectoryIfOnlyStagedStart(options.createdRunDir);
     }
     throw error;
   }
 }
 
 /**
- * A new run directory is only removed before the lock if it still has no
- * event trail. After the lock, failures must leave their evidence in place.
- * Best effort: the original setup error is what the caller must receive.
+ * A new run directory is only removed before the lock while its trail is
+ * exactly the staged `workflow.started` line (or empty/absent). Once any
+ * additional event has been appended, failures must leave their evidence in
+ * place. Best effort: the original setup error is what the caller must receive.
  */
-async function removeFreshRunDirectoryIfEventless(runDir: string): Promise<void> {
+async function removeFreshRunDirectoryIfOnlyStagedStart(runDir: string): Promise<void> {
+  let contents: string;
   try {
-    const contents = await readFile(join(runDir, "events.jsonl"), "utf8");
-    if (contents.trim().length > 0) {
+    contents = await readFile(join(runDir, "events.jsonl"), "utf8");
+  } catch (error) {
+    if (!isNodeError(error) || error.code !== "ENOENT") {
       return;
     }
-  } catch (error) {
-    if (!(isNodeError(error) && error.code === "ENOENT")) {
+    contents = "";
+  }
+  const lines = contents.split("\n").filter((line) => line.trim().length > 0);
+  if (lines.length > 1) {
+    return;
+  }
+  if (lines.length === 1) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(lines[0] as string);
+    } catch {
+      return;
+    }
+    if (!isPlainObject(parsed) || parsed.type !== "workflow.started") {
       return;
     }
   }

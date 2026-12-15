@@ -89,11 +89,9 @@ export async function archiveRun(options: {
 }
 
 /**
- * Restores an archived run's historical files without creating a new run
- * track. This is an intentional exception to the creation invariant that a
- * new run directory always owns a track: a restored run is historical, so a
- * legacy archive without `track.json` must stay classifiable as unknown
- * instead of being given a synthetic current track.
+ * Restores an archived run's historical files verbatim without creating any
+ * new run artifact. A restored run is historical: a legacy archive must stay
+ * classifiable from its own trail instead of being given synthetic state.
  */
 export async function restoreArchivedRun(options: {
   readonly runsRoot: string;

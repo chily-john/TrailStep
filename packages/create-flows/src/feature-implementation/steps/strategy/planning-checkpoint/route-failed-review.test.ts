@@ -44,6 +44,12 @@ const FAILING_REVIEW = {
     architecture: 2,
   },
   requiredImprovements: ["Name the guarantee each risky part preserves."],
+  testAudit: {
+    redToGreen: "The plan names no focused command that would first fail.",
+    callerUsability: "The plan never names the caller path it creates.",
+    vacuousTests: [],
+    duplicateImplementations: [],
+  },
 };
 
 const PASSING_REVIEW = {
@@ -57,6 +63,13 @@ const PASSING_REVIEW = {
     architecture: 5,
   },
   requiredImprovements: [],
+  testAudit: {
+    redToGreen:
+      "The plan names a focused command per story and how its red then green observation is captured.",
+    callerUsability: "Each story's seam is one call from the documented entry point.",
+    vacuousTests: [],
+    duplicateImplementations: [],
+  },
 };
 
 /** One fake worker provider per role size, so no real agent binary is resolved. */

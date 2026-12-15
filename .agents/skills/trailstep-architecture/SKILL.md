@@ -81,8 +81,9 @@ command; `report` findings are printed and never fail. Gate never changes a rule
 - `M-6` — Pass the filesystem, clock, cwd, env, spawn, exit, or stdio in as a parameter instead of reading it ambiently.
 - `T-1` — Move the test beside its unit as `foo.test.ts`, or move a cross-cutting test to `packages/<pkg>/test/` per T-2.
 - `T-2` — Move CLI/MCP/end-to-end tests to `packages/<pkg>/test/`; there is no third location.
+- `T-3` — Assert the production behavior the test claims to prove (or delete the placeholder and cite the test that does), and exercise a production module.
 
-Report-only (visible, never blocking): `G3`, `G6`.
+Report-only (visible, never blocking): `G3`, `G6`, `N-5`, `T-4`.
 Review set (no checker): `S-3`, `M-2`, `M-7`.
 Budgets: folder width owner gate 8 / band root gate 12 logical children (colocated tests never count);
 file lines 600 (style/noExcessiveLinesPerFile, biome-owned).

@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -18,30 +19,25 @@ const DASHBOARD_EXEMPTION = new Map([
   ["packages/dashboard", "Svelte/Vite app needs moduleResolution: Bundler and Svelte types."],
 ]);
 
-const WORKSPACE_ROOTS = ["packages", "factory"];
-
 const repoRoot = findRepoRoot();
 
-/** Directories under `packages/` and `factory/` that hold a package manifest. */
+interface InventoryModule {
+  readonly discoverProjectRoots: (root: string) => {
+    readonly packages: readonly { readonly path: string }[];
+  };
+}
+
+const inventoryModule = (await import(
+  pathToFileURL(join(repoRoot, "scripts", "arch-inventory.ts")).href
+)) as InventoryModule;
+
+/** Every workspace package directory discovered by the single inventory reader. */
 function workspacePackageDirectories(): string[] {
-  const directories: string[] = [];
-
-  for (const workspaceRoot of WORKSPACE_ROOTS) {
-    for (const entry of readdirSync(join(repoRoot, workspaceRoot), { withFileTypes: true })) {
-      if (!entry.isDirectory()) {
-        continue;
-      }
-      const directory = `${workspaceRoot}/${entry.name}`;
-      try {
-        readFileSync(join(repoRoot, directory, "package.json"));
-      } catch {
-        continue;
-      }
-      directories.push(directory);
-    }
-  }
-
-  return directories.sort();
+  return inventoryModule
+    .discoverProjectRoots(repoRoot)
+    .packages.map((pkg) => pkg.path)
+    .filter((path) => path !== ".")
+    .sort();
 }
 
 /**

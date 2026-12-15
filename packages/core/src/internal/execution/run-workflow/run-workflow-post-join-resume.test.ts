@@ -14,6 +14,7 @@ import {
   step,
   type Workflow,
 } from "../../../index.js";
+import { readDerivedBranch, readDerivedRunState } from "./run-workflow.test-support.js";
 
 async function readRunEvents(runDir: string): Promise<readonly Event[]> {
   const contents = await readFile(join(runDir, "events.jsonl"), "utf8");
@@ -23,27 +24,13 @@ async function readRunEvents(runDir: string): Promise<readonly Event[]> {
     .map((line) => JSON.parse(line) as Event);
 }
 
-async function readJsonObject(path: string): Promise<Record<string, unknown>> {
-  return JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-}
-
-async function writeJsonObject(path: string, value: unknown): Promise<void> {
-  await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-}
-
 async function readPostJoinBranchId(runDir: string): Promise<string> {
-  const track = await readJsonObject(join(runDir, "track.json"));
-  const branchIds = Array.isArray(track.branches) ? track.branches : [];
-  for (const branchId of branchIds) {
-    if (typeof branchId !== "string") {
-      continue;
-    }
-    const branch = await readJsonObject(join(runDir, "branches", `${branchId}.json`));
-    if (branch.joinContinuation === true) {
-      return branchId;
-    }
+  const state = await readDerivedRunState(runDir);
+  const branch = state.branches.find((candidate) => candidate.joinContinuation === true);
+  if (branch === undefined) {
+    throw new Error("expected a persisted post-join branch");
   }
-  throw new Error("expected a persisted post-join branch");
+  return branch.branchId;
 }
 
 function postJoinWaitWorkflow(): Workflow<Record<string, never>, PlainObject> {
@@ -93,7 +80,7 @@ async function runToPostJoinWait(cwd: string) {
  * wait event has no branch identity and the post-join branch's persisted wait
  * still points at an earlier step.
  */
-async function makePostJoinWaitLegacy(runDir: string, branchId: string): Promise<void> {
+async function makePostJoinWaitLegacy(runDir: string): Promise<void> {
   const eventsPath = join(runDir, "events.jsonl");
   const events = (await readRunEvents(runDir)) as readonly Event[];
   const waitIndex = events.reduce(
@@ -131,24 +118,6 @@ async function makePostJoinWaitLegacy(runDir: string, branchId: string): Promise
     `${[...legacyEvents, failedEvent].map((event) => JSON.stringify(event)).join("\n")}\n`,
     "utf8",
   );
-
-  const branchPath = join(runDir, "branches", `${branchId}.json`);
-  const branch = await readJsonObject(branchPath);
-  const staleWait = branch.wait;
-  if (typeof staleWait !== "object" || staleWait === null) {
-    throw new Error("expected the post-join branch to have a recorded wait");
-  }
-  await writeJsonObject(branchPath, {
-    ...branch,
-    latestStepIndex: 1,
-    wait: {
-      ...staleWait,
-      artifactPaths: {
-        requestFile: "steps/0001-stale/waits/approval/request.json",
-        answerFile: "steps/0001-stale/waits/approval/answer.json",
-      },
-    },
-  });
 }
 
 function resumedBranchEvents(events: readonly Event[], stepId: string): readonly Event[] {
@@ -198,25 +167,30 @@ describe("runWorkflow post-join resume", () => {
     expect(resumedEvents.length).toBeGreaterThan(0);
     expect(resumedEvents.every((event) => event.payload.branchId === branchId)).toBe(true);
 
-    // The branch record describes the wait this continue consumed, not a
-    // stale earlier wait artifact path.
-    const branch = await readJsonObject(join(waiting.runDir, "branches", `${branchId}.json`));
+    // The branch trail records the wait this continue consumed, not a
+    // stale earlier wait artifact path; satisfying it clears the branch wait.
+    const branch = await readDerivedBranch(waiting.runDir, branchId);
     expect(branch).toMatchObject({
       branchId,
-      status: "waiting",
+      status: "done",
       latestStepId: "post-join-resume-approval",
-      wait: {
-        stepId: "post-join-resume-approval",
-        waitId: "approval",
-        artifactPaths: waiting.wait.artifactPaths,
-      },
     });
+    const consumedWait = events
+      .filter(
+        (event) =>
+          event.type === "branch.statusChanged" &&
+          event.payload.branchId === branchId &&
+          typeof event.payload.wait === "object" &&
+          event.payload.wait !== null,
+      )
+      .at(-1)?.payload.wait as { readonly artifactPaths?: unknown } | undefined;
+    expect(consumedWait?.artifactPaths).toEqual(waiting.wait.artifactPaths);
   });
 
   it("resumes a legacy post-join wait without branch identity or fresh branch metadata", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-post-join-legacy-wait-"));
     const { workflow, waiting, branchId } = await runToPostJoinWait(cwd);
-    await makePostJoinWaitLegacy(waiting.runDir, branchId);
+    await makePostJoinWaitLegacy(waiting.runDir);
 
     await writeFile(
       join(waiting.runDir, waiting.wait.artifactPaths.answerFile),
@@ -247,17 +221,25 @@ describe("runWorkflow post-join resume", () => {
     expect(resumedEvents.length).toBeGreaterThan(0);
     expect(resumedEvents.every((event) => event.payload.branchId === branchId)).toBe(true);
 
-    // The stale branch wait is refreshed from the wait the continue consumed.
-    const branch = await readJsonObject(join(waiting.runDir, "branches", `${branchId}.json`));
+    // The branch trail records the wait the continue consumed rather than a
+    // stale earlier wait path; satisfying it clears the branch wait.
+    const branch = await readDerivedBranch(waiting.runDir, branchId);
     expect(branch).toMatchObject({
-      status: "waiting",
+      status: "done",
       latestStepId: "post-join-resume-approval",
-      wait: {
-        stepId: "post-join-resume-approval",
-        artifactPaths: waiting.wait.artifactPaths,
-      },
     });
+    expect(branch.wait).toBeUndefined();
     expect(branch.latestStepIndex).toBeGreaterThan(1);
+    const consumedWait = events
+      .filter(
+        (event) =>
+          event.type === "branch.statusChanged" &&
+          event.payload.branchId === branchId &&
+          typeof event.payload.wait === "object" &&
+          event.payload.wait !== null,
+      )
+      .at(-1)?.payload.wait as { readonly artifactPaths?: unknown } | undefined;
+    expect(consumedWait?.artifactPaths).toEqual(waiting.wait.artifactPaths);
   });
 
   it("still rejects retrying a failed post-join branch", async () => {

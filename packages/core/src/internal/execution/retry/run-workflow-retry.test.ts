@@ -18,8 +18,20 @@ import {
   type Workflow,
 } from "../../../index.js";
 
+function isBranchStateEvent(event: Event): boolean {
+  return event.type === "branch.created" || event.type === "branch.statusChanged";
+}
+
+function withoutBranchStateEvents(events: readonly Event[]): readonly Event[] {
+  return events.filter((event) => !isBranchStateEvent(event));
+}
+
+function eventOfType(events: readonly Event[], type: Event["type"]): Event | undefined {
+  return events.find((event) => event.type === type);
+}
+
 function eventTypes(events: readonly Event[]): readonly string[] {
-  return events.map((event) => event.type);
+  return withoutBranchStateEvents(events).map((event) => event.type);
 }
 
 function event(input: {
@@ -209,12 +221,12 @@ describe("runWorkflow retry", () => {
       "step.failed",
       "workflow.failed",
     ]);
-    expect(failed.events[2]).toMatchObject({
+    expect(withoutBranchStateEvents(failed.events)[2]).toMatchObject({
       type: "step.failed",
       stepId: "review",
       payload: { failure: { code: "review_rejected", message: "review rejected" } },
     });
-    expect(failed.events[3]).toMatchObject({ type: "workflow.failed" });
+    expect(withoutBranchStateEvents(failed.events)[3]).toMatchObject({ type: "workflow.failed" });
 
     shouldFail = false;
     const retried = await runWorkflow({
@@ -228,13 +240,13 @@ describe("runWorkflow retry", () => {
     }
 
     expect(retried.output).toEqual({ reviewed: true });
-    expect(retried.events[4]).toMatchObject({
+    expect(eventOfType(retried.events, "workflow.retryStarted")).toMatchObject({
       type: "workflow.retryStarted",
       payload: {
         retryKind: "manual",
         retriedStepId: "review",
-        sourceFailureEventId: failed.events[2]?.id,
-        sourceFailureReplayPosition: 2,
+        sourceFailureEventId: withoutBranchStateEvents(failed.events)[2]?.id,
+        sourceFailureReplayPosition: 4,
       },
     });
   });
@@ -297,12 +309,12 @@ describe("runWorkflow retry", () => {
       "step.failed",
       "workflow.failed",
     ]);
-    expect(failed.events[8]).toMatchObject({
+    expect(withoutBranchStateEvents(failed.events)[8]).toMatchObject({
       type: "step.failed",
       stepId: "review",
       payload: { failure: { code: "review_rejected", message: "review rejected" } },
     });
-    expect(failed.events[9]).toMatchObject({ type: "workflow.failed" });
+    expect(withoutBranchStateEvents(failed.events)[9]).toMatchObject({ type: "workflow.failed" });
 
     shouldFail = false;
     const retried = await runWorkflow({
@@ -344,13 +356,13 @@ describe("runWorkflow retry", () => {
       "step.completed",
       "workflow.completed",
     ]);
-    expect(retried.events[10]).toMatchObject({
+    expect(eventOfType(retried.events, "workflow.retryStarted")).toMatchObject({
       type: "workflow.retryStarted",
       payload: {
         retryKind: "manual",
         retriedStepId: "review",
-        sourceFailureEventId: failed.events[8]?.id,
-        sourceFailureReplayPosition: 8,
+        sourceFailureEventId: withoutBranchStateEvents(failed.events)[8]?.id,
+        sourceFailureReplayPosition: 10,
       },
     });
   });
@@ -689,7 +701,7 @@ describe("runWorkflow retry", () => {
       "step.completed",
       "workflow.completed",
     ]);
-    expect(retried.events[2]).toMatchObject({
+    expect(eventOfType(retried.events, "workflow.retryStarted")).toMatchObject({
       type: "workflow.retryStarted",
       payload: {
         retryKind: "manual",
@@ -698,7 +710,10 @@ describe("runWorkflow retry", () => {
         sourceFailureReplayPosition: 1,
       },
     });
-    expect(retried.events[3]).toMatchObject({ type: "step.started", stepId: "review" });
+    expect(withoutBranchStateEvents(retried.events)[3]).toMatchObject({
+      type: "step.started",
+      stepId: "review",
+    });
   });
 
   it("manual retry targets dangling second implement-story with paired repeated-id replay", async () => {
@@ -843,7 +858,7 @@ describe("runWorkflow retry", () => {
     }
     expect(retried.output).toEqual({ story: 2 });
     expect(seenWaitStories).toEqual([1, 2]);
-    expect(retried.events[13]).toMatchObject({
+    expect(eventOfType(retried.events, "workflow.retryStarted")).toMatchObject({
       type: "workflow.retryStarted",
       payload: {
         retriedStepId: "implement-story",
@@ -1054,7 +1069,7 @@ describe("runWorkflow retry", () => {
       throw new Error(retried.failure.message);
     }
     expect(retried.output).toEqual({ attempt: 3 });
-    expect(retried.events[12]).toMatchObject({
+    expect(eventOfType(retried.events, "workflow.retryStarted")).toMatchObject({
       type: "workflow.retryStarted",
       payload: {
         retriedStepId: "implement-green",
@@ -1062,7 +1077,7 @@ describe("runWorkflow retry", () => {
         sourceFailureReplayPosition: 11,
       },
     });
-    expect(retried.events.at(-3)).toMatchObject({
+    expect(withoutBranchStateEvents(retried.events).at(-3)).toMatchObject({
       type: "step.started",
       stepId: "implement-green",
     });
@@ -1122,13 +1137,13 @@ describe("runWorkflow retry", () => {
       "step.completed",
       "workflow.completed",
     ]);
-    expect(retried.events[4]).toMatchObject({
+    expect(eventOfType(retried.events, "workflow.retryStarted")).toMatchObject({
       type: "workflow.retryStarted",
       payload: {
         retryKind: "manual",
         retriedStepId: "review",
-        sourceFailureEventId: failed.events[2]?.id,
-        sourceFailureReplayPosition: 2,
+        sourceFailureEventId: withoutBranchStateEvents(failed.events)[2]?.id,
+        sourceFailureReplayPosition: 4,
       },
     });
   });

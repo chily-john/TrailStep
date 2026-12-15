@@ -1,20 +1,15 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  atomicWriteJson,
   isPlainObject,
-  listWaitCancellationAmbiguities,
-  selectCurrentLifecycleCycle,
+  persistWaitAnswer,
+  resolveWaitAnswerTarget,
+  type WaitAnswerTargetResolution,
 } from "@trailstep/core";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { CliUsageError } from "../../../command-contract/command-contract.js";
-import {
-  findPendingWaitsById,
-  readEventsForRun,
-  readWaitAnswerFile,
-  resolveRunDirectory,
-  waitEventBranchId,
-} from "../../observe/observe.js";
+import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
+import { runDirectoryFor } from "../../../project/scope/scope.js";
+import { readEventsForRun } from "../../observe/observe.js";
 import { continueCommand } from "../continue/continue.js";
 
 export interface AnswerCommandArgs {
@@ -32,72 +27,30 @@ export const answerCommand: CliCommand<AnswerCommandArgs> = {
     return parseAnswerInvocation(argv);
   },
   async run(args: AnswerCommandArgs, context: CliCommandContext): Promise<number> {
-    const resolvedRun = await resolveRunDirectory(args.runNameOrRunDir, context);
+    const resolvedRun = await runDirectoryFor(args.runNameOrRunDir, context);
     const events = await readEventsForRun(resolvedRun.runDir);
-    const cycleEvents = selectCurrentLifecycleCycle(events);
-    const pendingWaits = findPendingWaitsById(cycleEvents, args.waitId);
-    const candidates =
-      args.branchId === undefined
-        ? pendingWaits
-        : pendingWaits.filter((event) => waitEventBranchId(event) === args.branchId);
-
-    if (candidates.length === 0) {
-      const ambiguities = listWaitCancellationAmbiguities(cycleEvents).filter(
-        (ambiguity) =>
-          ambiguity.wait.payload.waitId === args.waitId &&
-          (args.branchId === undefined || waitEventBranchId(ambiguity.wait) === args.branchId),
-      );
-      if (ambiguities.length > 0) {
-        const branchIds = [
-          ...new Set(ambiguities.map((ambiguity) => waitEventBranchId(ambiguity.wait))),
-        ];
-        context.io.writeError(
-          `Wait ${args.waitId} in run ${args.runNameOrRunDir} may have been cancelled by a legacy step.cancelled event without branch identity (branches: ${branchIds.join(
-            ", ",
-          )}). Refusing to guess which branch it terminated; the trail is preserved for recovery.`,
-        );
-        return 1;
-      }
-      context.io.writeError(
-        args.branchId === undefined
-          ? `Pending wait not found: ${args.waitId} in run ${args.runNameOrRunDir}.`
-          : `Pending wait not found: ${args.waitId} on branch ${args.branchId} in run ${args.runNameOrRunDir}.`,
-      );
-      return 1;
-    }
-
-    if (candidates.length > 1) {
-      // Addressing a wait by id alone must never guess: on parallel tracks the
-      // same waitId can be pending on several branches at once.
-      const branchIds = [...new Set(candidates.map(waitEventBranchId))];
-      context.io.writeError(
-        `Ambiguous wait id ${args.waitId} is pending on ${candidates.length} waits across branches: ${branchIds.join(
-          ", ",
-        )}. Re-run with --branch <branchId>.`,
-      );
-      return 1;
-    }
-
-    const waitStarted = candidates[0];
-    if (!waitStarted) {
-      context.io.writeError(
-        `Pending wait not found: ${args.waitId} in run ${args.runNameOrRunDir}.`,
-      );
-      return 1;
-    }
-
-    const answerFile = readWaitAnswerFile(waitStarted);
-    if (!answerFile) {
-      context.io.writeError(
-        `Wait ${args.waitId} in run ${args.runNameOrRunDir} has no answer artifact.`,
-      );
+    const target = resolveWaitAnswerTarget({
+      events,
+      waitId: args.waitId,
+      ...(args.branchId === undefined ? {} : { branchId: args.branchId }),
+    });
+    if (target.status !== "found") {
+      context.io.writeError(renderTargetError(target, args.runNameOrRunDir));
       return 1;
     }
 
     const answer = await loadAnswerJson(args, context.cwd);
-    const outputPath = join(resolvedRun.runDir, answerFile);
-    await atomicWriteJson(outputPath, answer);
-    context.io.writeLine(`Wrote wait answer: ${outputPath}`);
+    const persisted = await persistWaitAnswer({
+      runDir: resolvedRun.runDir,
+      answerFile: target.answerFile,
+      ...(target.requestFile === undefined ? {} : { requestFile: target.requestFile }),
+      answer,
+    });
+    if (persisted.status !== "persisted") {
+      context.io.writeError(persisted.message);
+      return 1;
+    }
+    context.io.writeLine(`Wrote wait answer: ${persisted.answerPath}`);
 
     if (args.continueAfterAnswer) {
       return await continueCommand.run(
@@ -110,39 +63,53 @@ export const answerCommand: CliCommand<AnswerCommandArgs> = {
   },
 };
 
+function renderTargetError(
+  target: Exclude<WaitAnswerTargetResolution, { status: "found" }>,
+  displayName: string,
+): string {
+  switch (target.status) {
+    case "legacy-cancel-ambiguous":
+      return `Wait ${target.waitId} in run ${displayName} may have been cancelled by a legacy step.cancelled event without branch identity (branches: ${target.branchIds.join(
+        ", ",
+      )}). Refusing to guess which branch it terminated; the trail is preserved for recovery.`;
+    case "not-found":
+      return target.branchId === undefined
+        ? `Pending wait not found: ${target.waitId} in run ${displayName}.`
+        : `Pending wait not found: ${target.waitId} on branch ${target.branchId} in run ${displayName}.`;
+    case "ambiguous":
+      return `Ambiguous wait id ${target.waitId} is pending on ${target.count} waits across branches: ${target.branchIds.join(
+        ", ",
+      )}. Re-run with --branch <branchId>.`;
+    case "no-answer-artifact":
+      return `Wait ${target.waitId} in run ${displayName} has no answer artifact.`;
+  }
+}
+
 function parseAnswerInvocation(argv: readonly string[]): AnswerCommandArgs {
-  const [, runNameOrRunDir, waitId, ...rest] = argv;
+  if (argv[0] !== "answer") {
+    throw new CliUsageError("Expected answer command.");
+  }
+
+  const positionals: string[] = [];
+  const flags = parseCommandFlags(argv.slice(1), {
+    commandLabel: "trailstep answer",
+    booleanFlags: ["--continue"],
+    valueFlags: ["--branch", "--json", "--json-file"],
+    positionals,
+    formatMissingValue: (option) => `${option} requires a value.`,
+  });
+  const [runNameOrRunDir, waitId, ...extra] = positionals;
   if (!runNameOrRunDir || !waitId) {
     throw new CliUsageError("trailstep answer requires <runNameOrRunDir> <waitId>.");
   }
-
-  let branchId: string | undefined;
-  let json: string | undefined;
-  let jsonFile: string | undefined;
-  let continueAfterAnswer = false;
-  for (let index = 0; index < rest.length; index += 1) {
-    const arg = rest[index];
-    if (arg === "--branch") {
-      branchId = requireValue(rest, index, "--branch");
-      index += 1;
-      continue;
-    }
-    if (arg === "--json") {
-      json = requireValue(rest, index, "--json");
-      index += 1;
-      continue;
-    }
-    if (arg === "--json-file") {
-      jsonFile = requireValue(rest, index, "--json-file");
-      index += 1;
-      continue;
-    }
-    if (arg === "--continue") {
-      continueAfterAnswer = true;
-      continue;
-    }
-    throw new CliUsageError(`Unknown trailstep answer option: ${arg}`);
+  if (extra.length > 0) {
+    throw new CliUsageError(`Unknown option for trailstep answer: ${extra[0]}`);
   }
+
+  const branchId = flags.branch;
+  const json = flags.json;
+  const jsonFile = flags["json-file"];
+  const continueAfterAnswer = flags.continue === "true";
 
   if (
     (json === undefined && jsonFile === undefined) ||
@@ -159,14 +126,6 @@ function parseAnswerInvocation(argv: readonly string[]): AnswerCommandArgs {
     ...(jsonFile === undefined ? {} : { jsonFile }),
     ...(continueAfterAnswer ? { continueAfterAnswer } : {}),
   };
-}
-
-function requireValue(args: readonly string[], index: number, flag: string): string {
-  const value = args[index + 1];
-  if (!value) {
-    throw new CliUsageError(`${flag} requires a value.`);
-  }
-  return value;
 }
 
 async function loadAnswerJson(args: AnswerCommandArgs, cwd: string): Promise<unknown> {

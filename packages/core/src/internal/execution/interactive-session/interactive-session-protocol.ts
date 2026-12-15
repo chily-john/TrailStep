@@ -1,10 +1,104 @@
 import { readFile } from "node:fs/promises";
+import { isAbsolute, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { Schema } from "../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../json/json.js";
-import { errorMessage } from "../../../json/json.js";
+import { errorMessage, isPlainObject } from "../../../json/json.js";
+
+/**
+ * Read an interactive.json protocol file and enforce path containment.
+ *
+ * This is the one reader shared by CLI session completion/cancellation and
+ * tolerant active-session discovery. It returns the parsed object only when
+ * the protocol is a JSON object and every recorded path stays inside its
+ * declared step and run directories; readers with stricter field
+ * requirements validate them on the returned object.
+ */
+export async function readInteractiveSessionProtocol(interactiveFile: string): Promise<
+  | { readonly status: "ok"; readonly protocol: PlainObject }
+  | {
+      readonly status: "invalid";
+      readonly reason: "unreadable" | "invalid-json" | "not-object" | "unsafe-path";
+      readonly message: string;
+    }
+> {
+  let contents: string;
+  try {
+    contents = await readFile(interactiveFile, "utf8");
+  } catch {
+    return {
+      status: "invalid",
+      reason: "unreadable",
+      message: `Unable to read active interactive session: ${interactiveFile}`,
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(contents);
+  } catch {
+    return {
+      status: "invalid",
+      reason: "invalid-json",
+      message: `Unable to read active interactive session: ${interactiveFile}`,
+    };
+  }
+
+  if (!isPlainObject(parsed)) {
+    return {
+      status: "invalid",
+      reason: "not-object",
+      message: "Active interactive session file must contain a JSON object.",
+    };
+  }
+
+  const containmentError = validateInteractiveSessionContainment(interactiveFile, parsed);
+  if (containmentError !== undefined) {
+    return { status: "invalid", reason: "unsafe-path", message: containmentError };
+  }
+
+  return { status: "ok", protocol: parsed };
+}
+
+function validateInteractiveSessionContainment(
+  interactiveFile: string,
+  protocol: PlainObject,
+): string | undefined {
+  const protocolInteractiveFile = protocol.interactiveFile;
+  if (typeof protocolInteractiveFile === "string" && protocolInteractiveFile.length > 0) {
+    if (resolve(interactiveFile) !== resolve(protocolInteractiveFile)) {
+      return "Active interactive session path does not match interactiveFile.";
+    }
+  }
+
+  const stepDir = protocol.stepDir;
+  if (typeof stepDir !== "string" || stepDir.length === 0) {
+    return undefined;
+  }
+
+  for (const field of ["interactiveFile", "outputFile", "sessionDescriptionFile"] as const) {
+    const value = protocol[field];
+    if (typeof value === "string" && value.length > 0 && !isPathInside(stepDir, value)) {
+      return `Active interactive session has unsafe ${field}.`;
+    }
+  }
+
+  const runDir = protocol.runDir;
+  if (typeof runDir === "string" && runDir.length > 0 && !isPathInside(runDir, stepDir)) {
+    return "Active interactive session has unsafe stepDir.";
+  }
+
+  return undefined;
+}
+
+function isPathInside(parent: string, child: string): boolean {
+  const normalizedParent = resolve(parent);
+  const normalizedChild = resolve(child);
+  const relativePath = relative(normalizedParent, normalizedChild);
+  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
+}
 
 export async function waitForInteractiveCompletion(
   interactiveFile: string,

@@ -1,10 +1,11 @@
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { promptSelect, promptText, promptYesNo } from "../../../../project/prompts/prompts.js";
+import { projectScope } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
-import { isDirectWorkflowFileReference } from "../../../../workflows/reference/reference.js";
 import {
   assertNamespaceMatchesScope,
+  assertValidRegistrationName,
   findExistingRegistrationScope,
 } from "../../../../workflows/registry/registry.js";
 
@@ -73,12 +74,16 @@ export async function buildAddRegistrationPlan({
   const namespace = await resolveNamespace(args.namespace, scope, context.prompts, {
     headless: args.yes,
   });
+  assertValidRegistrationName(namespace);
   assertNamespaceMatchesScope(namespace, scope);
 
   const registrations = registryTargets.map((registryTarget) => ({
     registryTarget,
     name: args.name ?? deriveDefaultWorkflowName(registryTarget),
   }));
+  for (const registration of registrations) {
+    assertValidRegistrationName(registration.name);
+  }
 
   const registrationConflicts = await findRegistrationConflicts(
     namespace,
@@ -140,7 +145,7 @@ async function findRegistrationConflicts(
 
   for (const registration of registrations) {
     const existingScope = await findExistingRegistrationScope(namespace, registration.name, scope, {
-      cwd: context.cwd,
+      projectRoot: (await projectScope(context)).projectRoot,
       homeDir: context.homeDir,
     });
     if (existingScope !== undefined) {
@@ -268,18 +273,6 @@ function deriveDefaultWorkflowName(registryTarget: AddRegistryTarget): string {
   const id = registryTarget.workflow?.id ?? registryTarget.bundleSpecifier?.workflowName;
   if (id === undefined) {
     throw new CliUsageError("trailstep add requires --name <name> for this source.");
-  }
-  if (/[/#:]/u.test(id)) {
-    throw new CliUsageError(
-      `Workflow id "${id}" contains a reserved character (/, #, or :) and can't be used as a ` +
-        "default registration name. Pass --name <name> explicitly.",
-    );
-  }
-  if (isDirectWorkflowFileReference(id)) {
-    throw new CliUsageError(
-      `Workflow id "${id}" looks like a file path and can't be used as a default registration ` +
-        "name. Pass --name <name> explicitly.",
-    );
   }
   return id;
 }

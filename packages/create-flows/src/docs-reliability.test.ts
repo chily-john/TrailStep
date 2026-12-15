@@ -7,22 +7,15 @@ import {
   STORY_DOCTOR_VALIDATION_FAILURE_THRESHOLD,
 } from "./shared/review-limits.js";
 
-const createFlowsDiscussion = (readme: string) => {
-  const marker = "`@trailstep/create-flows` currently publishes";
-  const index = readme.indexOf(marker);
-  expect(index).toBeGreaterThanOrEqual(0);
-  return readme.slice(index, index + 1_500);
-};
-
 describe("create-flows reliability documentation", () => {
   it("documents create-flows retry, resume, reset, and prompt hygiene behavior", async () => {
     const rootReadme = await readFile(new URL("../../../README.md", import.meta.url), "utf8");
     const packageReadme = await readFile(new URL("../README.md", import.meta.url), "utf8");
 
-    expect(createFlowsDiscussion(rootReadme)).toMatch(/durable|retry-aware|resumable/i);
-    expect(rootReadme).toMatch(/\.trailstep\/runs|trailstep retry|trailstep continue/i);
+    expect(rootReadme).toContain("`@trailstep/create-flows` currently publishes");
 
     const requiredPackagePatterns = [
+      /durable|retry-aware|resumable/i,
       /story router/i,
       /blocked/i,
       /review retry/i,

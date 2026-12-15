@@ -20,14 +20,9 @@ describe("usageText", () => {
   });
 
   it("keeps managed session docs on TrailStep naming", async () => {
-    // The canonical docs live in the OpenViking store (see docs/README.md), so
-    // only the docs that remain in-repo are checked here.
-    const paths = [
-      "../../README.md",
-      "../../docs/README.md",
-      "../../docs/openviking-setup.md",
-      "README.md",
-    ];
+    // The canonical docs live in the OpenViking store; only the docs that
+    // remain in-repo are checked here.
+    const paths = ["../../README.md", "../../OPENVIKING.md", "README.md"];
     const docs = await Promise.all(paths.map((path) => readFile(path, "utf8")));
 
     for (const doc of docs) {
@@ -45,7 +40,7 @@ describe("usageText", () => {
     expect(usageText).toContain("trailstep agents rename <old> <new>");
     expect(usageText).toContain("trailstep doctor");
     expect(usageText).toContain(
-      "trailstep update [--all | --project | --workflows | --workflow <name>] [--force] [--yes | --assume-yes]",
+      "trailstep update [--all | --project | --workflows | --workflow <name>] [--check] [--force] [--yes | --assume-yes]",
     );
   });
 
@@ -102,6 +97,7 @@ describe("usageText", () => {
     expect(usageText).toContain("trailstep update updates the globally installed TrailStep CLI");
     expect(usageText).toContain("trailstep update --project");
     expect(usageText).toContain("trailstep update --workflows");
+    expect(usageText).toContain("trailstep update --workflows --check");
     expect(usageText).toContain("trailstep update --workflow <name>");
     expect(usageText).toContain("trailstep update --all");
     expect(usageText).toContain(

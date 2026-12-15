@@ -1,13 +1,18 @@
 import { availableParallelism } from "node:os";
+import type { Failure } from "../../../../contracts/failures/failures.js";
 import type { ParallelOptions } from "../../../authoring/step/step.js";
 import type { RunContinuationResult } from "../../continuation/continuation.js";
 import type { NormalizedParallelOptions, QueuedBranch } from "./scheduler.types.js";
 
-export function resolveSchedulerWorkerCount(
-  workers: number | undefined,
-):
+export function resolveSchedulerWorkerCount(workers: number | undefined):
   | { readonly ok: true; readonly workers: number }
-  | { readonly ok: false; readonly failure: RunContinuationResult } {
+  | {
+      readonly ok: false;
+      readonly failure: RunContinuationResult & {
+        readonly status: "failure";
+        readonly failure: Failure;
+      };
+    } {
   if (workers === undefined) {
     return {
       ok: true,
@@ -31,13 +36,38 @@ export function resolveSchedulerWorkerCount(
   return { ok: true, workers };
 }
 
-export function normalizeParallelOptions(
-  options: ParallelOptions | undefined,
-): NormalizedParallelOptions {
+export function normalizeParallelOptions(options: ParallelOptions | undefined):
+  | { readonly ok: true; readonly options: NormalizedParallelOptions }
+  | {
+      readonly ok: false;
+      readonly failure: RunContinuationResult & {
+        readonly status: "failure";
+        readonly failure: Failure;
+      };
+    } {
   const concurrency = options?.concurrency;
+  if (
+    concurrency !== undefined &&
+    (!Number.isFinite(concurrency) || !Number.isInteger(concurrency) || concurrency < 1)
+  ) {
+    return {
+      ok: false,
+      failure: {
+        status: "failure",
+        failure: {
+          code: "invalid_parallel_concurrency",
+          message: "parallel concurrency must be an integer greater than or equal to 1.",
+          details: { concurrency },
+        },
+      },
+    };
+  }
   return {
-    ...(concurrency === undefined ? {} : { concurrency }),
-    failurePolicy: options?.failurePolicy ?? "fail-fast",
+    ok: true,
+    options: {
+      ...(concurrency === undefined ? {} : { concurrency }),
+      failurePolicy: options?.failurePolicy ?? "fail-fast",
+    },
   };
 }
 

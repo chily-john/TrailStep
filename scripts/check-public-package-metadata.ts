@@ -1,36 +1,25 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
-const root = process.cwd();
+interface InventoryPackage {
+  readonly name: string;
+  readonly path: string;
+  readonly private: boolean;
+}
 
-const packageDirectories = [
-  "core",
-  "authoring",
-  "cli",
-  "mcp",
-  "create-flows",
-  "sub-agents",
-  "provider-claude",
-  "provider-codex",
-  "provider-gemini",
-  "provider-pi",
-  "trailtest",
-  "dashboard",
-];
-const publishablePackageNames = [
-  "@trailstep/core",
-  "@trailstep/authoring",
-  "@trailstep/cli",
-  "@trailstep/mcp",
-  "@trailstep/create-flows",
-  "@trailstep/sub-agents",
-  "@trailstep/provider-claude",
-  "@trailstep/provider-codex",
-  "@trailstep/provider-gemini",
-  "@trailstep/provider-pi",
-];
-const unpublishedPackageNames = ["@trailstep/trailtest", "@trailstep/dashboard"];
+interface InventoryModule {
+  readonly discoverProjectRoots: (root: string) => {
+    readonly packages: readonly InventoryPackage[];
+    readonly unavailableRoots: readonly { readonly path: string; readonly reason: string }[];
+  };
+}
+
+const inventoryModule = (await import(
+  new URL("./arch-inventory.ts", import.meta.url).href
+)) as InventoryModule;
+
 const expectedRepository = {
   type: "git",
   url: "git+ssh://git@github.com/chily-john/trailstep.git",
@@ -57,11 +46,11 @@ type Manifest = {
   peerDependencies?: Record<string, string>;
 };
 
-function readJson<T = Manifest>(path: string): T {
+function readJson<T = Manifest>(root: string, path: string): T {
   return JSON.parse(readFileSync(join(root, path), "utf8")) as T;
 }
 
-function assertFile(path: string): void {
+function assertFile(root: string, path: string): void {
   assert.ok(existsSync(join(root, path)), `Expected ${path} to exist`);
 }
 
@@ -91,7 +80,7 @@ function assertNoPostinstallScripts(packageManifests: Manifest[]): void {
   }
 }
 
-function assertPublicNpmMetadata(manifest: Manifest): void {
+function assertPublicNpmMetadata(root: string, manifest: Manifest): void {
   assertPublicPackageVersion(manifest);
   assert.equal(manifest.license, "Apache-2.0", `${manifest.name} must use Apache-2.0`);
   assert.deepEqual(
@@ -133,8 +122,8 @@ function assertPublicNpmMetadata(manifest: Manifest): void {
   );
 
   const directory = packageDirectoryFor(manifest.name);
-  assertFile(`packages/${directory}/README.md`);
-  assertFile(`packages/${directory}/LICENSE`);
+  assertFile(root, `packages/${directory}/README.md`);
+  assertFile(root, `packages/${directory}/LICENSE`);
 }
 
 function assertPublicPackageVersion(manifest: Manifest): void {
@@ -149,30 +138,53 @@ function assertPublicPackageVersion(manifest: Manifest): void {
   assert.notEqual(declaredVersion, "0.0.0", `${manifest.name} must not publish as 0.0.0`);
 }
 
-function verifyPublicPackageMetadata(): void {
-  const rootPackage = readJson("package.json");
-  const changesetConfig = readJson<{ ignore?: string[] }>(".changeset/config.json");
-  const packageManifests = packageDirectories.map((directory) =>
-    readJson(`packages/${directory}/package.json`),
+function verifyPublicPackageMetadata(root: string): void {
+  const rootPackage = readJson<Manifest>(root, "package.json");
+  const changesetConfig = readJson<{ ignore?: string[] }>(root, ".changeset/config.json");
+  const discovered = inventoryModule.discoverProjectRoots(root);
+
+  // A workspace member that cannot be enumerated is an unlisted package, not a
+  // silently skipped one: the inventory reader is the only package list.
+  assert.deepEqual(
+    discovered.unavailableRoots,
+    [],
+    `workspace roots must be enumerable: ${JSON.stringify(discovered.unavailableRoots)}`,
+  );
+
+  const packageEntries = discovered.packages.filter((pkg) => pkg.path.startsWith("packages/"));
+  assert.ok(packageEntries.length > 0, "workspace must contain at least one packages/* package");
+
+  const packageManifests = packageEntries.map((pkg) =>
+    readJson<Manifest>(root, `${pkg.path}/package.json`),
   );
   const manifestByName = new Map(packageManifests.map((manifest) => [manifest.name, manifest]));
 
+  for (const pkg of packageEntries) {
+    const manifest = readJson<Manifest>(root, `${pkg.path}/package.json`);
+    assert.equal(
+      manifest.name,
+      `@trailstep/${pkg.path.slice("packages/".length)}`,
+      `${pkg.path}/package.json must name @trailstep/<directory>`,
+    );
+  }
+
   assertNoPostinstallScripts([rootPackage, ...packageManifests]);
 
-  const actualPublishablePackageNames = packageManifests
+  const publishablePackageNames = packageManifests
     .filter((manifest) => manifest.private !== true)
     .map((manifest) => manifest.name)
     .sort();
-  assert.deepEqual(
-    actualPublishablePackageNames,
-    [...publishablePackageNames].sort(),
-    "publishable package set must match the public package set",
-  );
+  const unpublishedPackageNames = packageManifests
+    .filter((manifest) => manifest.private === true)
+    .map((manifest) => manifest.name)
+    .sort();
+
+  assert.ok(publishablePackageNames.length > 0, "workspace must contain a publishable package");
 
   for (const packageName of publishablePackageNames) {
     const manifest = manifestByName.get(packageName);
     assert.ok(manifest, `${packageName} manifest must exist`);
-    assertPublicNpmMetadata(manifest);
+    assertPublicNpmMetadata(root, manifest);
   }
 
   for (const packageName of unpublishedPackageNames) {
@@ -245,5 +257,12 @@ function verifyPublicPackageMetadata(): void {
   }
 }
 
-verifyPublicPackageMetadata();
-console.log("Public package metadata verified.");
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  return entry !== undefined && pathToFileURL(resolve(entry)).href === import.meta.url;
+}
+
+if (isMainModule()) {
+  verifyPublicPackageMetadata(process.cwd());
+  console.log("Public package metadata verified.");
+}

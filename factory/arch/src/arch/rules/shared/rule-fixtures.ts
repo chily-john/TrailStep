@@ -7,8 +7,15 @@ import {
   type RuleContext,
   type RuleIndex,
 } from "../kernel/kernel.js";
-import { type PerTreeRuleId, STRICT_RULE_IMPLEMENTATIONS } from "../pipeline/pipeline.js";
+import {
+  isStrictRuleId,
+  type PerTreeRuleId,
+  REPORT_RULE_IMPLEMENTATIONS,
+  STRICT_RULE_IMPLEMENTATIONS,
+} from "../pipeline/pipeline.js";
+import { FACTS_FIXTURES } from "./facts-fixtures.js";
 import { FIXTURE_FOLDER_LEXICON, N4_FOLDER_FIXTURES } from "./rule-lexicon-fixtures.js";
+import { TEST_QUALITY_FIXTURES } from "./test-quality-fixtures.js";
 
 /**
  * N-3's fixture roster. It describes the shared fixture owner so every other
@@ -74,6 +81,15 @@ export const FIXTURE_MANIFEST: ArchManifest = {
   typeOnlyFamilies: ["src/contracts/typed-family"],
   contractFamilyRoots: ["src/contracts/pending-family"],
   concepts: N3_FIXTURE_CONCEPTS,
+  facts: [
+    {
+      name: "owner record",
+      artifact: "owner.json",
+      writers: ["src/contracts/owner/owner.ts"],
+      readers: ["src/contracts/owner/owner.ts"],
+    },
+  ],
+  ruleHomes: [],
   folderLexicon: FIXTURE_FOLDER_LEXICON,
   exemptions: [],
   demotions: [],
@@ -508,6 +524,8 @@ export const RULE_FIXTURES: Readonly<Record<PerTreeRuleId, RuleFixture>> = {
       },
     },
   },
+  ...TEST_QUALITY_FIXTURES,
+  ...FACTS_FIXTURES,
 };
 
 /** The in-memory read seam: fixture rules never read the real filesystem. */
@@ -567,7 +585,9 @@ export function runRuleOnFixture(
             includeTests: true,
           })
         : materialized.graph;
-    const implementation = STRICT_RULE_IMPLEMENTATIONS[rule];
+    const implementation = isStrictRuleId(rule)
+      ? STRICT_RULE_IMPLEMENTATIONS[rule]
+      : REPORT_RULE_IMPLEMENTATIONS[rule];
     return implementation(graph, manifestOverride, context);
   } finally {
     materialized.cleanup();

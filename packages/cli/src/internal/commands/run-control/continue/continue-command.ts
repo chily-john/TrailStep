@@ -1,7 +1,8 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { basename, isAbsolute, relative, resolve } from "node:path";
 
 import {
+  atomicWriteJson,
   clearCancellationMarker,
   type Event,
   findAnsweredParallelBranches,
@@ -9,6 +10,7 @@ import {
   jsonSchema,
   type PlainObject,
   readCancellationMarker,
+  readInteractiveSessionProtocol,
   runWorkflow,
 } from "@trailstep/core";
 
@@ -17,7 +19,7 @@ import {
   loadTrailStepProjectConfig,
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
-import { resolveProjectRoot } from "../../../project/root/root.js";
+import { projectScope, runDirectoryFor } from "../../../project/scope/scope.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
 import { CliInputError } from "../../input/input.js";
 import {
@@ -26,7 +28,6 @@ import {
   readEventsForRun,
   readRunWorkflowRef,
   readWaitAnswerFile,
-  resolveRunDirectory,
 } from "../../observe/observe.js";
 import { findActiveInteractiveSessions } from "./active-interactive-sessions.js";
 import type { ContinueCommandArgs } from "./continue-command.types.js";
@@ -68,14 +69,13 @@ export const continueCommand: CliCommand<ContinueCommandArgs> = {
 
     const target = await resolveContinueTarget(args, context);
     const interactive = await loadInteractiveSession(target.interactiveFile);
-    validateInteractiveSessionPaths(target.interactiveFile, interactive);
     const humanTurns = args.humanTurns;
     enforceHumanTurnRequirement(interactive, humanTurns);
     const output = await loadSubmittedOutput(target.outputArgs, interactive, context);
     validateOutput(output, interactive.outputSchema);
 
-    await safeWriteJson(interactive.outputFile, output);
-    await safeWriteJson(target.interactiveFile, {
+    await atomicWriteJson(interactive.outputFile, output);
+    await atomicWriteJson(target.interactiveFile, {
       ...interactive.raw,
       status: "completed",
       humanTurns: humanTurns ?? 0,
@@ -95,11 +95,9 @@ async function continueWaitingRun(
 ): Promise<number> {
   // Config, the workflow registry and run artifacts are project-root concerns; the agents keep
   // running in the invocation directory.
-  const projectRoot = await resolveProjectRoot({ cwd: context.cwd, env: context.env });
-  const resolvedRun = await resolveRunDirectory(runNameOrRunDir, {
-    cwd: projectRoot,
-    env: context.env,
-  });
+  const scope = await projectScope(context);
+  const projectRoot = scope.projectRoot;
+  const resolvedRun = await runDirectoryFor(runNameOrRunDir, context);
   // Continuing a cancelled run consumes its pending cancellation: the marker is
   // cleared here (and again defensively inside runWorkflow) so the run resumes
   // from where it stopped instead of staying permanently bricked.
@@ -114,7 +112,7 @@ async function continueWaitingRun(
     return 1;
   }
 
-  const answeredBranches = await findAnsweredParallelBranches(resolvedRun.runDir);
+  const answeredBranches = await findAnsweredParallelBranches(resolvedRun.runDir, events);
   // Parallel tracks gate on answered branches (branch-aware), mirroring the
   // runtime's wait-continue handling: once a branch of a split track has its
   // answer artifact in place, the run resumes that branch. Runs without an
@@ -272,10 +270,11 @@ async function promptForInteractiveSession(context: CliCommandContext): Promise<
     );
   }
 
-  const sessions = await findActiveInteractiveSessions(context.cwd);
+  const scope = await projectScope(context);
+  const sessions = await findActiveInteractiveSessions(scope.runsRoot);
   if (sessions.length === 0) {
     throw new CliInputError(
-      "No active interactive TrailStep sessions found under .trailstep/runs.",
+      `No active interactive TrailStep sessions found under ${scope.runsRoot}.`,
     );
   }
 
@@ -306,20 +305,12 @@ async function promptForInteractiveSession(context: CliCommandContext): Promise<
 async function loadInteractiveSession(
   interactiveFile: string,
 ): Promise<InteractiveSessionProtocol> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(await readFile(interactiveFile, "utf8"));
-  } catch (error) {
-    throw new CliInputError(`Unable to read active interactive session: ${interactiveFile}`, {
-      cause: error,
-    });
+  const read = await readInteractiveSessionProtocol(interactiveFile);
+  if (read.status === "invalid") {
+    throw new CliInputError(read.message);
   }
 
-  if (!isPlainObject(parsed)) {
-    throw new CliInputError("Active interactive session file must contain a JSON object.");
-  }
-
-  const protocol = parsed as Record<string, unknown>;
+  const protocol = read.protocol;
   if (protocol.status !== "active") {
     throw new CliInputError("Active interactive session is not active.");
   }
@@ -526,46 +517,6 @@ function inferRunDir(interactive: InteractiveSessionProtocol): string {
 
 function toRunRelativePath(runDir: string, absolutePath: string): string {
   return relative(runDir, absolutePath).replaceAll("\\", "/");
-}
-
-function validateInteractiveSessionPaths(
-  targetInteractiveFile: string,
-  interactive: InteractiveSessionProtocol,
-): void {
-  if (resolve(targetInteractiveFile) !== resolve(interactive.interactiveFile)) {
-    throw new CliInputError("Active interactive session path does not match interactiveFile.");
-  }
-
-  assertPathInside(interactive.stepDir, targetInteractiveFile, "interactiveFile");
-  assertPathInside(interactive.stepDir, interactive.outputFile, "outputFile");
-  if (interactive.sessionDescriptionFile !== undefined) {
-    assertPathInside(
-      interactive.stepDir,
-      interactive.sessionDescriptionFile,
-      "sessionDescriptionFile",
-    );
-  }
-  if (interactive.runDir !== undefined) {
-    assertPathInside(interactive.runDir, interactive.stepDir, "stepDir");
-  }
-}
-
-function assertPathInside(parent: string, child: string, field: string): void {
-  const normalizedParent = resolve(parent);
-  const normalizedChild = resolve(child);
-  const relativePath = relative(normalizedParent, normalizedChild);
-  if (relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath))) {
-    return;
-  }
-
-  throw new CliInputError(`Active interactive session has unsafe ${field}.`);
-}
-
-async function safeWriteJson(path: string, value: unknown): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  const tempPath = `${path}.${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`;
-  await writeFile(tempPath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-  await rename(tempPath, path);
 }
 
 function isNodeError(error: unknown): error is NodeJS.ErrnoException {

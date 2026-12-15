@@ -7,10 +7,42 @@ import type {
   DeprecationTargetPackage,
 } from "./deprecations.types.js";
 
-// Scaffolding only — genuinely empty. No deprecation exists yet in this codebase. Real entries get
-// appended here the day a real breaking change to @trailstep/core or @trailstep/authoring's authoring API
-// actually happens. Do not add a fake/example entry to this array.
-export const deprecationManifest: DeprecationManifest = [];
+// Entries record real breaking changes to the published @trailstep/core or authoring surface.
+// P1-C removed the track.json snapshot and the public names that read it.
+export const deprecationManifest: DeprecationManifest = [
+  {
+    package: "@trailstep/core",
+    symbol: "TrackSummary",
+    deprecatedSince: "0.11.0",
+    removedIn: "0.11.0",
+    message:
+      "TrackSummary was removed: track.json is no longer written or read. Use RunSummary.track, which is rebuilt from the event trail fold.",
+  },
+  {
+    package: "@trailstep/core",
+    symbol: "BranchSummary",
+    deprecatedSince: "0.11.0",
+    removedIn: "0.11.0",
+    message:
+      "BranchSummary was removed: branches/<id>.json is no longer written or read. Branch state is folded from branch.created/branch.statusChanged events.",
+  },
+  {
+    package: "@trailstep/core",
+    symbol: "TrackStateSignal",
+    deprecatedSince: "0.11.0",
+    removedIn: "0.11.0",
+    message:
+      "TrackStateSignal was removed: track.json is no longer read. Use classifyRunState, which folds the trail and run.lock.",
+  },
+  {
+    package: "@trailstep/core",
+    symbol: "readTrackStateSignal",
+    deprecatedSince: "0.11.0",
+    removedIn: "0.11.0",
+    message:
+      "readTrackStateSignal was removed: track.json is no longer read. Use classifyRunState, which folds the trail and run.lock.",
+  },
+];
 
 export interface FindDeprecationsAsOfQuery {
   readonly package: DeprecationTargetPackage;

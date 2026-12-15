@@ -113,7 +113,14 @@ describe("golden scorecard over packages/core/src", () => {
     const first = firstBuild.scorecard;
     const firstAggregate = buildScorecard(manifest, [first]);
 
-    expect(first.files.production).toBe(270);
+    // W2-A (run-state consolidation) adds five net production files:
+    // contracts/run-state/run-state.types.ts, the internal/run-store/run-state/
+    // fold and writer family, and deletes attempt-history.ts; 270 -> 275.
+    // W4-B (P1-C: track.json/branches snapshots and their readers deleted;
+    // run-state/tail module added) re-anchors 275 -> 276 production files.
+    // W6-A (wait-artifacts seam + wait request writer) adds one production
+    // file: 276 -> 277.
+    expect(first.files.production).toBe(277);
     expect(first.files.components).toBe(0);
     // PD2 batch 2 (commit bcb5782) removed four redundant `export ... from`
     // lines from `internal/authoring/authoring.ts` (three type, one value):
@@ -150,7 +157,26 @@ describe("golden scorecard over packages/core/src", () => {
     // `run-continuation/run-continuation.types.ts` (its duplicate type edge to
     // `step/step.js`). Every removed name is still declared where it lives and
     // still imported there by its real consumer; files stay 270.
-    expect(first.edges.production).toEqual({ total: 1115, value: 634, type: 481 });
+    // W2-A (run-state consolidation) re-anchors 1115 -> 1154 edges
+    // (634 -> 657 value / 481 -> 497 type): the new run-state contract, fold,
+    // reducer, writer, attempts and branch-identity modules add their imports
+    // while the removed attempt-history.ts drops its edges.
+    // W3-B (P1-B: scheduler truth / branch identity / wait-answer / lock-recheck)
+    // re-anchors 1154 -> 1158 edges (657 -> 658 value / 497 -> 500 type): one
+    // value and three type edges added in the core run-state/replay family; no
+    // file move.
+    // W4-B (P1-C: track.json/branches snapshots and their readers deleted;
+    // run-state/tail module added) re-anchors 1158 -> 1165 edges (658 -> 662
+    // value / 500 -> 503 type).
+    // W6-A (wait-artifacts seam + wait request writer) re-anchors
+    // 1165/662/503 -> 1174/669/505 production edges (seven value, two type).
+    // W8-A (CLI command helpers) and W8-B (T-3 strict promotion + T-3 test
+    // repairs + N-5 fact declarations) re-anchor 1174/669/505 ->
+    // 1175/670/505 production edges (one value edge).
+    // FX1 (R1 run-state review fixes) re-anchors 1175/670/505 ->
+    // 1172/668/504 production edges (two value, one type removed when the
+    // dead commitBranch/readRunStateEventTail imports went away).
+    expect(first.edges.production).toEqual({ total: 1172, value: 668, type: 504 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -158,7 +184,9 @@ describe("golden scorecard over packages/core/src", () => {
     expect(first.metrics.scc.all).toEqual({ count: 0, groups: 0 });
     expect(first.metrics.scc.owners.value).toEqual({ count: 0, folders: 0 });
     expect(first.metrics.scc.owners.all).toEqual({ count: 0, folders: 0 });
-    expect(first.metrics.nca.candidates).toBe(11);
+    // W2-A adds two candidate folders (contracts/run-state and the new
+    // run-store/run-state modules), so 11 -> 13.
+    expect(first.metrics.nca.candidates).toBe(13);
     // The per-class folder counts are the drift guard: a future manifest edit
     // that declares a new group root silently moves owner folders into the
     // looser band-root class, and these two pins catch that without waiting
@@ -167,11 +195,20 @@ describe("golden scorecard over packages/core/src", () => {
     // PB16 (287322e) deletes the dead `providers/cli-runtime/catalog` folder, so
     // the owner class is 82 -> 81 folders; its two modules carried no tests, so
     // the test-children split is unchanged.
-    expect(first.metrics.folderWidth.owner.folders).toBe(81);
+    // W2-A moves attempt-history.ts into the run-store/run-state folder family,
+    // adding two owner folders (contracts/run-state and run-store/run-state):
+    // 81 -> 83 folders. The one new run-state test file is a test child, so the
+    // owner test-children count moves 90 -> 91.
+    // W4-B (P1-C: track.json/branches snapshots and their readers deleted;
+    // run-state/tail module added) adds one owner test child (events/tail.test.ts):
+    // 91 -> 92, and one band-root test child: 11 -> 12.
+    // W6-A/W6-B add two owner test children (wait-artifacts.test.ts and
+    // project-scope.test.ts): 92 -> 94.
+    expect(first.metrics.folderWidth.owner.folders).toBe(83);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("packages/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(90);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(94);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);
@@ -179,7 +216,7 @@ describe("golden scorecard over packages/core/src", () => {
       "packages/core/src/internal/execution",
     );
     expect(first.metrics.folderWidth.bandRoot.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(11);
+    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(12);
     expect(
       first.metrics.folderWidth.owner.testChildren +
         first.metrics.folderWidth.bandRoot.testChildren,

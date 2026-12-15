@@ -1,4 +1,3 @@
-import { mkdir, writeFile } from "node:fs/promises";
 import type { Event } from "../../../../../contracts/events/events.types.js";
 import type { PlainObject } from "../../../../../json/json.js";
 import { normalizeShape } from "../../../../authoring/shape/shape.js";
@@ -7,7 +6,10 @@ import type {
   WaitCheckResult,
   WaitPhase,
 } from "../../../../authoring/step/step.js";
-import { resolveWaitArtifactPaths } from "../../../../run-store/artifacts/artifacts.js";
+import {
+  resolveWaitArtifactPaths,
+  writeWaitRequest,
+} from "../../../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../../../run-store/events/events.js";
 import { stepExecutionFailure } from "../../../failures/failures.js";
 import {
@@ -85,8 +87,7 @@ export async function handleCheckWaitPhase(options: {
         outputSchema: outputSchema.jsonSchema,
       };
 
-      await mkdir(artifactPaths.waitDir, { recursive: true });
-      await writeFile(artifactPaths.requestFile, `${JSON.stringify(request, null, 2)}\n`, "utf8");
+      await writeWaitRequest(artifactPaths.requestFile, request);
 
       await options.emit(
         createEvent({
@@ -131,22 +132,13 @@ export async function handleCheckWaitPhase(options: {
       stepArtifactId: options.stepArtifactId,
       waitId,
     });
-    await mkdir(artifactPaths.waitDir, { recursive: true });
-    await writeFile(
-      artifactPaths.requestFile,
-      `${JSON.stringify(
-        {
-          stepId: options.stepId,
-          waitId,
-          kind: "check",
-          phaseIndex: options.phaseIndex,
-          outputSchema: outputSchema.jsonSchema,
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
+    await writeWaitRequest(artifactPaths.requestFile, {
+      stepId: options.stepId,
+      waitId,
+      kind: "check",
+      phaseIndex: options.phaseIndex,
+      outputSchema: outputSchema.jsonSchema,
+    });
 
     await options.emit(
       createEvent({

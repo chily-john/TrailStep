@@ -5,13 +5,14 @@ import {
 } from "../../../../agents/config/config.js";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
-import { toMutableRecord } from "../../../../project/config/config.js";
-import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
+import type { ConfigScopeLocation } from "../../../../project/config/config.js";
 import {
-  configPathForScope,
-  readRawTrailStepConfigFile,
-  writeRawTrailStepConfigFile,
-} from "../../../../workflows/registry/registry.js";
+  mutateConfigScope,
+  toMutableRecord,
+  writeConfigScopeErrors,
+} from "../../../../project/config/config.js";
+import { projectScope } from "../../../../project/scope/scope.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   assertAgentName,
   findNamedAgentScope,
@@ -256,14 +257,19 @@ async function removeWorkflowRoleOverride(
   if (outcome !== "save-original") {
     return;
   }
-  const configPath = configPathForScope(scope, context);
-  const config = await readRawTrailStepConfigFile(configPath);
-  const workflows = toMutableRecord(config.workflows);
-  const workflowConfig = toMutableRecord(workflows[row.workflowId]);
-  const workflowAgents = toMutableRecord(workflowConfig.agents);
-  delete workflowAgents[row.roleName];
-  workflows[row.workflowId] = { ...workflowConfig, agents: workflowAgents };
-  await writeRawTrailStepConfigFile(configPath, { ...config, workflows });
+  const location: ConfigScopeLocation = {
+    projectRoot: (await projectScope(context)).projectRoot,
+    homeDir: context.homeDir,
+  };
+  const result = await mutateConfigScope(scope, location, (config) => {
+    const workflows = toMutableRecord(config.workflows);
+    const workflowConfig = toMutableRecord(workflows[row.workflowId]);
+    const workflowAgents = toMutableRecord(workflowConfig.agents);
+    delete workflowAgents[row.roleName];
+    workflows[row.workflowId] = { ...workflowConfig, agents: workflowAgents };
+    return { ...config, workflows };
+  });
+  writeConfigScopeErrors(context.io, result.errors);
 }
 
 async function editReferencedNamedAgent(

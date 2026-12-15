@@ -10,7 +10,8 @@
 export type WorkflowRegistryScope = "local" | "project" | "global";
 
 export interface WorkflowRegistryContext {
-  readonly cwd: string;
+  /** Project root that owns config and installed workflow packages (never the invocation cwd). */
+  readonly projectRoot: string;
   readonly homeDir?: string;
 }
 

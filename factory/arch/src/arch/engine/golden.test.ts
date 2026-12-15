@@ -86,11 +86,26 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
  * count is PB16's catalog deletion and PB17's seven dead re-export edges are
  * recorded against `MEASURED` below; the window keeps its original widths.
  */
+// W3-B (P1-B: scheduler truth / branch identity / wait-answer / lock-recheck)
+// moves the measurement to 1158 edges (658 value / 500 type); the tolerance
+// windows keep their original widths and follow the measurement.
+// W4-B (P1-C: track.json/branches snapshots and their readers deleted;
+// run-state/tail module added) re-anchors 275/1158/658/500 ->
+// 276/1165/662/503; windows keep their original widths.
+// W6-A (wait-artifacts seam + wait request writer) re-anchors
+// 276/1165/662/503 -> 277/1174/669/505: one new production file and nine
+// edges (seven value, two type).
+// W8-A (CLI command helpers) and W8-B (T-3 strict promotion + T-3 test
+// repairs + N-5 fact declarations) re-anchor 277/1174/669/505 ->
+// 277/1175/670/505: one production value edge; no file move.
+// FX1 (R1 run-state review fixes) re-anchors 277/1175/670/505 ->
+// 277/1172/668/504: run-state writer/test-support imports removed and the
+// continue-retry recovery helper adds no new module edges; no file move.
 const GOLDEN = {
-  files: { expected: 270, delta: 5 },
-  edges: { expected: 1115, delta: 15 },
-  valueEdges: { expected: 634, delta: 10 },
-  typeEdges: { expected: 481, delta: 10 },
+  files: { expected: 277, delta: 5 },
+  edges: { expected: 1172, delta: 15 },
+  valueEdges: { expected: 668, delta: 10 },
+  typeEdges: { expected: 504, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -139,11 +154,33 @@ const GOLDEN = {
 // it there), and `run-continuation/run-continuation.types.ts` loses its one
 // duplicate type edge to `step/step.js` (the door still imports the handler
 // type for `WorkflowInvocationFrame`). Files stay 270.
+// W2-A (run-state consolidation) re-anchors 270/1115/634/481 ->
+// 275/1154/657/497: the new `contracts/run-state` contract and the
+// `internal/run-store/run-state/` fold, reducer, writer, attempts and
+// branch-identity modules add five net production files and their import
+// edges while the removed attempt-history.ts drops its edges. The GOLDEN
+// tolerance windows keep their original widths and follow the measurement.
+// W3-B (P1-B: scheduler truth / branch identity / wait-answer / lock-recheck)
+// re-anchors 275/1154/657/497 -> 275/1158/658/500: one value and three type
+// edges added in the core run-state/replay family; no file move.
+// W4-B (P1-C: track.json/branches snapshots and their readers deleted;
+// run-state/tail module added) re-anchors 275/1158/658/500 ->
+// 276/1165/662/503: one net production file and seven edges (four value, three
+// type) in the core run-state/tail family.
+// W6-A (wait-artifacts seam + wait request writer) re-anchors
+// 276/1165/662/503 -> 277/1174/669/505: one new production file and nine
+// edges (seven value, two type).
+// W8-A (CLI command helpers) and W8-B (T-3 strict promotion + T-3 test
+// repairs + N-5 fact declarations) re-anchor 277/1174/669/505 ->
+// 277/1175/670/505: one production value edge; no file move.
+// FX1 (R1 run-state review fixes) re-anchors 277/1175/670/505 ->
+// 277/1172/668/504: run-state writer/test-support imports removed and the
+// continue-retry recovery helper adds no new module edges; no file move.
 const MEASURED = {
-  files: 270,
-  edges: 1115,
-  valueEdges: 634,
-  typeEdges: 481,
+  files: 277,
+  edges: 1172,
+  valueEdges: 668,
+  typeEdges: 504,
 } as const;
 
 function expectWithin(

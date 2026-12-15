@@ -6,6 +6,14 @@ import { describe, expect, it } from "vitest";
 
 import { done, jsonSchema, runWorkflow, step, type Workflow } from "../../../../index.js";
 
+function withoutBranchStateEvents<T extends { readonly type: string }>(
+  events: readonly T[],
+): readonly T[] {
+  return events.filter(
+    (event) => event.type !== "branch.created" && event.type !== "branch.statusChanged",
+  );
+}
+
 describe("workflow step timeouts", () => {
   it("fails the workflow and aborts a working provider when the effective step timeout elapses", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-timeout-"));
@@ -98,7 +106,9 @@ describe("workflow step timeouts", () => {
     // attempt produces one working-agent attempt failure.
     expect(attemptFailures()).toHaveLength(2);
     expect(
-      result.events.map((event) => event.type).filter((type) => type !== "agent.attemptFailed"),
+      withoutBranchStateEvents(result.events)
+        .map((event) => event.type)
+        .filter((type) => type !== "agent.attemptFailed"),
     ).toEqual([
       "workflow.started",
       "step.started",

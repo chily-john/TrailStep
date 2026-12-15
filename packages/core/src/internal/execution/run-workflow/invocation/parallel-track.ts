@@ -1,47 +1,59 @@
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
-
 import type { Event } from "../../../../contracts/events/events.types.js";
+import type { RunStateBranch } from "../../../../contracts/run-state/run-state.types.js";
 import { isPlainObject, type PlainObject } from "../../../../json/json.js";
+import { readRunEvents } from "../../../run-store/artifacts/artifacts.js";
 import { findLatestPendingWait, readEventBranchId } from "../../../run-store/events/events.js";
+import { deriveRunState, isWaitAnswered } from "../../../run-store/run-state/run-state.js";
+
+async function readTrailEvents(runDir: string): Promise<readonly Event[]> {
+  try {
+    return await readRunEvents(runDir);
+  } catch (error) {
+    const details =
+      error instanceof Error && "failure" in error
+        ? (error as { readonly failure?: { readonly details?: unknown } }).failure?.details
+        : undefined;
+    const causeCode =
+      isPlainObject(details) && typeof details.causeCode === "string"
+        ? details.causeCode
+        : undefined;
+    if (causeCode === "ENOENT") {
+      return [];
+    }
+    throw error;
+  }
+}
 
 /**
- * A parallel-track retry/resume target is only supported when `track.json`
- * describes a single root split of direct branch children. Anything else is
- * replayed through the ordinary single-run path.
+ * A parallel-track retry/resume target is only supported when the trail
+ * describes a single root split of direct branch children. Anything else —
+ * including a pre-P1b trail with no branch events — is replayed through the
+ * ordinary single-run path.
  */
-export async function hasSupportedRootParallelTrackRetryMetadata(runDir: string): Promise<boolean> {
+export async function hasSupportedRootParallelTrackRetryMetadata(
+  runDir: string,
+  events?: readonly Event[],
+): Promise<boolean> {
   try {
-    const track = JSON.parse(await readFile(join(runDir, "track.json"), "utf8")) as {
-      readonly rootBranchId?: unknown;
-      readonly splitOccurred?: unknown;
-      readonly branches?: unknown;
-    };
-    if (
-      track.splitOccurred !== true ||
-      typeof track.rootBranchId !== "string" ||
-      !Array.isArray(track.branches) ||
-      !track.branches.every((branchId): branchId is string => typeof branchId === "string")
-    ) {
+    const trail = events ?? (await readTrailEvents(runDir));
+    const state = deriveRunState(trail);
+    if (!state.splitOccurred || state.branches.length === 0) {
       return false;
     }
-
-    const branches = await Promise.all(
-      track.branches.map(async (branchId) => {
-        const branch = JSON.parse(
-          await readFile(join(runDir, "branches", `${branchId}.json`), "utf8"),
-        ) as { readonly branchId?: unknown; readonly parentBranchId?: unknown };
-        return branch;
-      }),
-    );
-
-    return branches.every((branch) =>
-      branch.branchId === track.rootBranchId
+    const rootBranchId =
+      state.branches.find((branch) => branch.parentBranchId === undefined)?.branchId ??
+      state.rootBranchId;
+    return state.branches.every((branch) =>
+      branch.branchId === rootBranchId
         ? branch.parentBranchId === undefined
-        : branch.parentBranchId === track.rootBranchId,
+        : branch.parentBranchId === rootBranchId,
     );
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+    const details =
+      error instanceof Error && "failure" in error
+        ? (error as { readonly failure?: { readonly details?: unknown } }).failure?.details
+        : undefined;
+    if (isPlainObject(details) && details.causeCode === "ENOENT") {
       return false;
     }
     throw error;
@@ -53,47 +65,21 @@ export async function hasSupportedRootParallelTrackRetryMetadata(runDir: string)
  * artifact. Continue resumes these branches; an answer-less human wait parks
  * the track again instead of failing.
  */
-export async function findAnsweredParallelBranches(runDir: string): Promise<string[]> {
+export async function findAnsweredParallelBranches(
+  runDir: string,
+  events?: readonly Event[],
+): Promise<string[]> {
   try {
-    const track = JSON.parse(await readFile(join(runDir, "track.json"), "utf8")) as {
-      readonly splitOccurred?: unknown;
-      readonly branches?: unknown;
-    };
-    if (track.splitOccurred !== true || !Array.isArray(track.branches)) {
+    const trail = events ?? (await readTrailEvents(runDir));
+    const state = deriveRunState(trail);
+    if (!state.splitOccurred) {
       return [];
     }
     const answered: string[] = [];
-    for (const branchId of track.branches as unknown[]) {
-      if (typeof branchId !== "string") continue;
-      let branchState: { readonly status?: unknown; readonly wait?: unknown } | undefined;
-      try {
-        branchState = JSON.parse(
-          await readFile(join(runDir, "branches", `${branchId}.json`), "utf8"),
-        ) as {
-          readonly status?: unknown;
-          readonly wait?: unknown;
-        };
-      } catch {
-        continue;
-      }
-      if (branchState?.status !== "waiting") continue;
-      if (
-        branchState.wait === undefined ||
-        typeof branchState.wait !== "object" ||
-        branchState.wait === null
-      ) {
-        continue;
-      }
-      const wait = branchState.wait as {
-        readonly artifactPaths?: { readonly answerFile?: unknown };
-      };
-      const answerFile = wait.artifactPaths?.answerFile;
-      if (typeof answerFile !== "string") continue;
-      try {
-        await readFile(join(runDir, answerFile), "utf8");
-        answered.push(branchId);
-      } catch {
-        // no recorded answer artifact
+    for (const branch of state.branches) {
+      if (branch.status !== "waiting") continue;
+      if (await isWaitAnswered(runDir, branch.wait)) {
+        answered.push(branch.branchId);
       }
     }
     return answered;
@@ -151,7 +137,6 @@ interface BranchWaitRecord {
  * rather than guessing a branch.
  */
 export async function findPostJoinPendingWait(
-  runDir: string,
   events: readonly Event[],
 ): Promise<PostJoinPendingWait | undefined> {
   const pendingWait = findLatestPendingWait(events);
@@ -159,7 +144,7 @@ export async function findPostJoinPendingWait(
     return undefined;
   }
 
-  const branches = await readPersistedBranches(runDir);
+  const branches = await readPersistedBranches(events);
   const explicitBranchId = readEventBranchId(pendingWait);
   if (explicitBranchId !== undefined) {
     // An explicit branch identity is authoritative: a wait on an ordinary
@@ -213,73 +198,31 @@ export async function findPostJoinPendingWait(
   };
 }
 
-async function readPersistedBranches(runDir: string): Promise<readonly BranchWaitRecord[]> {
-  const branchIds = await readPersistedBranchIds(runDir);
-  const branches: BranchWaitRecord[] = [];
-  for (const branchId of branchIds) {
-    try {
-      const branch = JSON.parse(
-        await readFile(join(runDir, "branches", `${branchId}.json`), "utf8"),
-      ) as Record<string, unknown>;
-      branches.push(toBranchWaitRecord(branchId, branch));
-    } catch {
-      // A missing/unreadable branch file cannot identify a post-join wait.
-    }
-  }
-  return branches;
+async function readPersistedBranches(
+  events: readonly Event[],
+): Promise<readonly BranchWaitRecord[]> {
+  const state = deriveRunState(events);
+  return state.branches.map(branchWaitRecordFromFold);
 }
 
-async function readPersistedBranchIds(runDir: string): Promise<readonly string[]> {
-  try {
-    const track = JSON.parse(await readFile(join(runDir, "track.json"), "utf8")) as {
-      readonly branches?: unknown;
-    };
-    if (Array.isArray(track.branches) && track.branches.length > 0) {
-      return track.branches.filter((branchId): branchId is string => typeof branchId === "string");
-    }
-  } catch {
-    // Fall through to the branch directory for a track-less recorded run.
-  }
-
-  try {
-    return (await readdir(join(runDir, "branches")))
-      .filter((name) => name.endsWith(".json") && !name.endsWith(".state.json"))
-      .map((name) => name.slice(0, -".json".length));
-  } catch {
-    return [];
-  }
-}
-
-function toBranchWaitRecord(branchId: string, branch: Record<string, unknown>): BranchWaitRecord {
-  const wait = isPlainObject(branch.wait) ? branch.wait : undefined;
-  const artifactPaths =
-    wait !== undefined && isPlainObject(wait.artifactPaths) ? wait.artifactPaths : undefined;
+function branchWaitRecordFromFold(branch: RunStateBranch): BranchWaitRecord {
+  const wait = branch.wait;
   return {
-    branchId,
-    ...(typeof branch.status === "string" ? { status: branch.status } : {}),
+    branchId: branch.branchId,
+    status: branch.status,
     ...(branch.joinContinuation === true ? { joinContinuation: true } : {}),
-    ...(typeof branch.latestStepId === "string" ? { latestStepId: branch.latestStepId } : {}),
-    ...(typeof branch.latestStepIndex === "number"
-      ? { latestStepIndex: branch.latestStepIndex }
-      : {}),
+    ...(branch.latestStepId === undefined ? {} : { latestStepId: branch.latestStepId }),
+    latestStepIndex: branch.latestStepIndex,
     ...(wait === undefined
       ? {}
       : {
           wait: {
-            ...(typeof wait.stepId === "string" ? { stepId: wait.stepId } : {}),
-            ...(typeof wait.waitId === "string" ? { waitId: wait.waitId } : {}),
-            ...(artifactPaths === undefined
-              ? {}
-              : {
-                  artifactPaths: {
-                    ...(typeof artifactPaths.requestFile === "string"
-                      ? { requestFile: artifactPaths.requestFile }
-                      : {}),
-                    ...(typeof artifactPaths.answerFile === "string"
-                      ? { answerFile: artifactPaths.answerFile }
-                      : {}),
-                  },
-                }),
+            stepId: wait.stepId,
+            waitId: wait.waitId,
+            artifactPaths: {
+              requestFile: wait.artifactPaths.requestFile,
+              answerFile: wait.artifactPaths.answerFile,
+            },
           },
         }),
   };

@@ -4,5 +4,6 @@ export { DEFAULT_INTERACTIVE_OUTPUT_SHAPE } from "./default-interactive-output-s
 export {
   isInteractiveCompleted,
   readCompletedInteractiveOutput,
+  readInteractiveSessionProtocol,
   waitForInteractiveCompletion,
 } from "./interactive-session-protocol.js";

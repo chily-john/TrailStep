@@ -5,12 +5,9 @@ import {
   selectCurrentLifecycleCycle,
 } from "@trailstep/core";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { CliUsageError } from "../../../command-contract/command-contract.js";
-import {
-  findLatestPendingWait,
-  readEventsForRun,
-  resolveRunDirectory,
-} from "../../observe/observe.js";
+import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
+import { runDirectoryFor } from "../../../project/scope/scope.js";
+import { findLatestPendingWait, readEventsForRun } from "../../observe/observe.js";
 
 interface OutputCommandArgs {
   readonly runNameOrRunDir: string;
@@ -22,51 +19,35 @@ interface OutputCommandArgs {
 export const outputCommand: CliCommand<OutputCommandArgs> = {
   name: "output",
   parseArgs(argv) {
-    if (argv.length < 2 || argv[0] !== "output") {
+    if (argv[0] !== "output") {
       throw new CliUsageError(
         "Usage: trailstep output <runNameOrRunDir> [--json] [--field <path>] [--message]",
       );
     }
 
-    const runNameOrRunDir = argv[1];
-    let json = false;
-    let message = false;
-    let field: string | undefined;
-
-    for (let index = 2; index < argv.length; index += 1) {
-      const option = argv[index];
-      if (option === "--json") {
-        json = true;
-        continue;
-      }
-
-      if (option === "--field") {
-        const value = argv[index + 1];
-        if (!value) {
-          throw new CliUsageError("Missing value for --field.");
-        }
-        field = value;
-        index += 1;
-        continue;
-      }
-
-      if (option === "--message") {
-        message = true;
-        continue;
-      }
-
-      throw new CliUsageError(`Unknown option: ${option ?? ""}`);
+    const positionals: string[] = [];
+    const flags = parseCommandFlags(argv.slice(1), {
+      commandLabel: "trailstep output",
+      booleanFlags: ["--json", "--message"],
+      valueFlags: ["--field"],
+      positionals,
+    });
+    if (positionals.length !== 1) {
+      throw new CliUsageError(
+        "Usage: trailstep output <runNameOrRunDir> [--json] [--field <path>] [--message]",
+      );
     }
 
+    const field = flags.field;
     return {
-      runNameOrRunDir: runNameOrRunDir as string,
-      json,
-      message,
+      runNameOrRunDir: positionals[0] as string,
+      json: flags.json === "true",
+      message: flags.message === "true",
       ...(field ? { field } : {}),
     };
   },
   async run(args: OutputCommandArgs, context: CliCommandContext): Promise<number> {
-    const resolved = await resolveRunDirectory(args.runNameOrRunDir, context, {
+    const resolved = await runDirectoryFor(args.runNameOrRunDir, context, {
       access: "inspect",
     });
     const events = await readEventsForRun(resolved.runDir);

@@ -1,10 +1,12 @@
-import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
-
-import { atomicWriteJson, isRecord } from "@trailstep/core";
+import { isRecord } from "@trailstep/core";
 
 import { CliUsageError } from "../../command-contract/command-contract.js";
+import {
+  type ConfigScopeLocation,
+  configScopePath,
+  loadConfigScope,
+  mutateConfigScope,
+} from "../../project/config/config.js";
 import type {
   WorkflowPackageInstallOwnership,
   WorkflowPackageRegistryMetadata,
@@ -14,91 +16,22 @@ import type {
 } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { isDirectWorkflowFileReference } from "../reference/reference.js";
 
+function registryLocation(context: WorkflowRegistryContext): ConfigScopeLocation {
+  return { projectRoot: context.projectRoot, homeDir: context.homeDir };
+}
+
 export function configPathForScope(
   scope: WorkflowRegistryScope,
   context: WorkflowRegistryContext,
 ): string {
-  if (scope === "local") {
-    return join(context.cwd, ".trailstep", "config-local.json");
-  }
-  const baseDir = scope === "project" ? context.cwd : (context.homeDir ?? homedir());
-  return join(baseDir, ".trailstep", "config.json");
+  return configScopePath(scope, registryLocation(context));
 }
 
-export async function readRawTrailStepConfigFile(path: string): Promise<Record<string, unknown>> {
-  try {
-    const parsed = JSON.parse(await readFile(path, "utf8")) as unknown;
-    if (!isRecord(parsed)) {
-      throw new CliUsageError(`Invalid TrailStep config at ${path}: expected a JSON object.`);
-    }
-    return parsed;
-  } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") {
-      return {};
-    }
-    throw error;
-  }
-}
-
-/**
- * Persist a scope config atomically.
- *
- * Every caller is a read-modify-write (`readRawTrailStepConfigFile` → mutate → this). A plain
- * `writeFile` loses one writer's update when two commands race, and a crash mid-write leaves
- * truncated JSON that broke every command in the project. `atomicWriteJson` writes a unique tmp
- * file and renames over the target, so readers never observe a partial file.
- */
-export async function writeRawTrailStepConfigFile(
-  path: string,
-  value: Record<string, unknown>,
-): Promise<void> {
-  await atomicWriteJson(path, value);
-}
-
-/**
- * Per-path queue for read-modify-write sequences.
- *
- * `atomicWriteJson` serializes the WRITE and renames atomically, but it takes an already-built
- * value: two callers that both read before either writes still lose one update, which is exactly
- * the concurrent `add` / `agents set` race. Enqueueing the whole read-modify-write keeps the two
- * halves in one ordered section. This is in-process only; cross-process locking is out of scope.
- */
-const pendingConfigUpdates = new Map<string, Promise<void>>();
-
-function enqueueConfigUpdate<T>(path: string, task: () => Promise<T>): Promise<T> {
-  const previous = pendingConfigUpdates.get(path) ?? Promise.resolve();
-  const result = previous.then(task);
-  const tail = result.then(
-    () => undefined,
-    () => undefined,
-  );
-  pendingConfigUpdates.set(path, tail);
-  void tail.then(() => {
-    if (pendingConfigUpdates.get(path) === tail) {
-      pendingConfigUpdates.delete(path);
-    }
-  });
-  return result;
-}
-
-/**
- * Read, mutate and atomically rewrite one scope config.
- *
- * The mutate callback receives the raw config object to modify in place (or replace inside
- * `apply`). Keeping read and write in one place is what makes concurrent `add` / `agents`
- * invocations safe: every writer goes through the same serialized atomic path. Throwing from
- * `mutate` aborts the write, which keeps a validation failure from half-applying a change.
- */
-export async function updateRawTrailStepConfigFile(
-  path: string,
-  mutate: (config: Record<string, unknown>) => Record<string, unknown>,
+async function readRegistryScopeConfig(
+  scope: WorkflowRegistryScope,
+  context: WorkflowRegistryContext,
 ): Promise<Record<string, unknown>> {
-  return await enqueueConfigUpdate(path, async () => {
-    const current = await readRawTrailStepConfigFile(path);
-    const next = mutate({ ...current });
-    await writeRawTrailStepConfigFile(path, next);
-    return next;
-  });
+  return (await loadConfigScope(scope, registryLocation(context))).value ?? {};
 }
 
 /**
@@ -178,8 +111,7 @@ export async function listRegisteredWorkflowEntries(
   const entries: RegisteredWorkflowEntry[] = [];
 
   for (const scope of scopes) {
-    const path = configPathForScope(scope, context);
-    const config = await readRawTrailStepConfigFile(path);
+    const config = await readRegistryScopeConfig(scope, context);
     const workflows = toMutableWorkflowRegistry(config.workflows);
     const workflowMetadata = toMutableWorkflowMetadataRegistry(config.workflowMetadata);
     const hasWorkflowMetadata = isRecord(config.workflowMetadata);
@@ -215,8 +147,7 @@ export async function findRegisteredWorkflowEntryInScopes(
   context: WorkflowRegistryContext,
 ): Promise<RegisteredWorkflowEntry | undefined> {
   for (const scope of scopes) {
-    const path = configPathForScope(scope, context);
-    const config = await readRawTrailStepConfigFile(path);
+    const config = await readRegistryScopeConfig(scope, context);
     const targetRef = toMutableWorkflowRegistry(config.workflows)[namespace]?.[name];
     if (typeof targetRef !== "string") {
       continue;
@@ -240,8 +171,11 @@ export async function writeWorkflowRegistryEntries(
   entries: readonly WorkflowRegistryWriteEntry[],
   context: WorkflowRegistryContext,
 ): Promise<void> {
-  const path = configPathForScope(scope, context);
-  await updateRawTrailStepConfigFile(path, (config) => {
+  for (const entry of entries) {
+    assertValidRegistrationName(entry.namespace);
+    assertValidRegistrationName(entry.name);
+  }
+  await mutateConfigScope(scope, registryLocation(context), (config) => {
     const workflows = toMutableWorkflowRegistry(config.workflows);
     let workflowMetadata = toMutableWorkflowMetadataRegistry(config.workflowMetadata);
     let shouldWriteMetadata = isRecord(config.workflowMetadata);
@@ -487,8 +421,7 @@ export async function findExistingRegistrationScope(
     scope === "global" ? ["global"] : ["project", "local"];
 
   for (const candidateScope of candidateScopes) {
-    const path = configPathForScope(candidateScope, context);
-    const config = await readRawTrailStepConfigFile(path);
+    const config = await readRegistryScopeConfig(candidateScope, context);
     const bucket = toMutableWorkflowRegistry(config.workflows)[namespace];
     if (bucket?.[name] !== undefined) {
       return candidateScope;
@@ -536,8 +469,4 @@ export function assertValidRegistrationName(name: string): void {
       `"${name}" looks like a file path and can't be used as a registration name.`,
     );
   }
-}
-
-function isNodeError(error: unknown): error is { readonly code: string } {
-  return isRecord(error) && typeof error.code === "string";
 }

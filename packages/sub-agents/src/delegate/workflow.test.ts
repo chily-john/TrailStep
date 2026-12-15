@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { runWorkflow } from "@trailstep/trailtest";
+import { initGitRepoInto, runWorkflow } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { delegate, delegateExplore, delegateImplement, delegateReview } from "./workflow.js";
@@ -28,13 +28,12 @@ async function git(cwd: string, args: readonly string[]): Promise<string> {
 
 async function initGitRepo(): Promise<string> {
   const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-git-"));
-  await git(cwd, ["init", "--initial-branch", "main"]);
-  await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-  await git(cwd, ["config", "user.name", "TrailStep Test"]);
-  await writeFile(join(cwd, "README.md"), "# test\n", "utf8");
-  await git(cwd, ["add", "README.md"]);
-  await git(cwd, ["commit", "-m", "initial"]);
-  return cwd;
+  return initGitRepoInto(cwd, {
+    initialBranch: "main",
+    gitignore: false,
+    readme: "# test\n",
+    commitMessage: "initial",
+  });
 }
 
 async function pathExists(path: string): Promise<boolean> {

@@ -24,15 +24,22 @@ export {
   selectCurrentLifecycleCycle,
 } from "./lifecycle-cycle.js";
 export { readPlainPayload } from "./read-plain-payload.js";
-export type { WaitCancellationAmbiguity } from "./wait-events.js";
+export type { EventTailRead, EventTailReadOptions } from "./tail.js";
+export { readEventTailBounded } from "./tail.js";
+export type {
+  WaitAnswerTargetResolution,
+  WaitCancellationAmbiguity,
+} from "./wait-events.js";
 export {
   findLatestPendingWait,
   findPendingWaitsById,
+  listCurrentPendingWaits,
   listPendingWaits,
   listWaitCancellationAmbiguities,
   readEventBranchId,
   readWaitAnswerFile,
   readWaitQuestion,
+  resolveWaitAnswerTarget,
   waitEventBranchId,
   waitEventKey,
 } from "./wait-events.js";

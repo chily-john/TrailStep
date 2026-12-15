@@ -7,20 +7,17 @@ import {
   resolveStepArtifactPaths,
   writeBranchRunState,
 } from "../../../run-store/artifacts/artifacts.js";
+import { createEvent } from "../../../run-store/events/events.js";
 import {
   createQueuedRunState,
   runContextStorage,
 } from "../../../run-store/run-context/run-context.js";
-import {
-  branchIdBaseForNode,
-  type RunContinuationResult,
-  runContinuation,
-} from "../../continuation/continuation.js";
+import { allocateBranchId, branchKeyOf } from "../../../run-store/run-state/run-state.js";
+import { type RunContinuationResult, runContinuation } from "../../continuation/continuation.js";
 import {
   explicitDuplicateBranchIdFailure,
   invalidArrayCandidateFailure,
   isRunnableBranchCandidate,
-  requestedBranchMetadata,
   workflowIdForBranchNode,
 } from "./branch-identity.js";
 import { decorateBranchEvent } from "./events.js";
@@ -33,11 +30,9 @@ import type {
 } from "./scheduler.types.js";
 import {
   branchSettlementForJoin,
-  cancelPreventableBranches,
   createBranchRecord,
+  emitBranchStatus,
   isBranchTerminalStatus,
-  persistBranch,
-  persistTrack,
 } from "./track-state.js";
 import { normalizeParallelOptions } from "./worker-pool.js";
 
@@ -59,22 +54,7 @@ function allocateStepIndex(runtime: SchedulerRuntime, branch: BranchState): numb
   return runtime.nextStepIndex;
 }
 
-function allocateBranchId(runtime: SchedulerRuntime, node: ContinuationResult): string {
-  const explicitBranchId = requestedBranchMetadata(node).requestedBranchId;
-  if (explicitBranchId !== undefined) {
-    return explicitBranchId;
-  }
-
-  const baseBranchId = branchIdBaseForNode(node);
-  let suffix = 1;
-  while (runtime.branches.some((branch) => branch.branchId === `${baseBranchId}-${suffix}`)) {
-    suffix += 1;
-  }
-  runtime.nextBranchId = Math.max(runtime.nextBranchId, suffix + 1);
-  return `${baseBranchId}-${suffix}`;
-}
-
-export function enqueueBranch(
+export async function enqueueBranch(
   runtime: SchedulerRuntime,
   node: ContinuationResult,
   parentBranchId: string | undefined,
@@ -82,18 +62,63 @@ export function enqueueBranch(
   requireRunnableBranchCandidate: boolean,
   joinContinuation = false,
   scheduling?: SchedulerBranchScheduling,
-): BranchState {
+): Promise<BranchState> {
+  const isRoot = parentBranchId === undefined && runtime.branches.length === 0;
+  const parent =
+    parentBranchId === undefined
+      ? undefined
+      : runtime.branches.find((branch) => branch.branchId === parentBranchId);
+  const parentPath = parent?.planPath ?? [0];
+  const siblingIndex =
+    parentBranchId === undefined
+      ? 0
+      : runtime.branches.filter((branch) => branch.parentBranchId === parentBranchId).length;
+  const planPath = isRoot ? [0] : [...parentPath, siblingIndex];
   const branch = createBranchRecord({
     node,
     parentBranchId,
     source,
     workflowId: workflowIdForBranchNode(node, runtime.options.workflowId),
-    branchId:
-      parentBranchId === undefined && runtime.branches.length === 0
-        ? runtime.rootBranchId
-        : allocateBranchId(runtime, node),
+    branchId: isRoot
+      ? runtime.rootBranchId
+      : allocateBranchId(
+          node,
+          runtime.branches.map((candidate) => candidate.branchId),
+        ),
     joinContinuation,
   });
+  branch.planPath = planPath;
+  branch.branchKey = branchKeyOf(node, planPath);
+  branch.failurePolicy = scheduling?.failurePolicy ?? "fail-fast";
+  branch.parallelGroupId = scheduling?.parallelGroupId;
+  branch.parallelConcurrency = scheduling?.parallelConcurrency;
+  const createdEvent = createEvent({
+    runId: runtime.options.runId,
+    workflowId: runtime.options.workflowId,
+    type: "branch.created",
+    payload: {
+      branchId: branch.branchId,
+      branchKey: branch.branchKey,
+      ...(branch.parentBranchId === undefined ? {} : { parentBranchId: branch.parentBranchId }),
+      ...(branch.requestedBranchId === undefined
+        ? {}
+        : { requestedBranchId: branch.requestedBranchId }),
+      ...(branch.joinContinuation === true ? { joinContinuation: true } : {}),
+      ...(branch.pendingPostJoin === true ? { pendingPostJoin: true } : {}),
+      workflowId: branch.workflowId,
+      source: branch.source,
+      ...(branch.splitSource === undefined ? {} : { splitSource: branch.splitSource }),
+      ...(scheduling?.parallelGroupId === undefined
+        ? {}
+        : { parallelGroupId: scheduling.parallelGroupId }),
+      ...(scheduling?.parallelConcurrency === undefined
+        ? {}
+        : { concurrency: scheduling.parallelConcurrency }),
+      failurePolicy: branch.failurePolicy,
+    },
+  });
+  branch.createdAt = createdEvent.timestamp;
+  branch.updatedAt = createdEvent.timestamp;
   runtime.branches.push(branch);
   if (runtime.terminalResult === undefined) {
     runtime.queue.push({
@@ -113,6 +138,8 @@ export function enqueueBranch(
     branch.status = "cancelled";
     branch.updatedAt = new Date().toISOString();
   }
+  const writeBranchEvent = runtime.options.emitBranchEvent ?? runtime.options.emit;
+  await writeBranchEvent(createdEvent);
   return branch;
 }
 
@@ -121,7 +148,17 @@ export async function cancelQueuedAndPreventableBranches(
   preservedBranchId?: string,
 ): Promise<void> {
   runtime.queue.length = 0;
-  await cancelPreventableBranches(runtime.branches, runtime.options.runDir, preservedBranchId);
+  const now = new Date().toISOString();
+  await Promise.all(
+    runtime.branches.map(async (branch) => {
+      if (branch.branchId !== preservedBranchId && !isBranchTerminalStatus(branch.status)) {
+        branch.status = "cancelled";
+        delete branch.wait;
+        branch.updatedAt = now;
+      }
+      await emitBranchStatus(runtime.options, branch);
+    }),
+  );
 }
 
 export async function terminalizeTrack(
@@ -133,11 +170,7 @@ export async function terminalizeTrack(
     runtime.terminalResult = result;
     runtime.terminalBranchId = terminal?.branchId;
     runtime.terminalKind = terminal?.kind;
-    // A branch parking into `waiting` is not a track terminal outcome: sibling
-    // branches must stay queued so they can park (or finish) on their own.
-    if (terminal?.kind !== "waiting") {
-      await cancelQueuedAndPreventableBranches(runtime, terminal?.branchId);
-    }
+    await cancelQueuedAndPreventableBranches(runtime, terminal?.branchId);
   }
 }
 
@@ -170,13 +203,14 @@ export async function runBranch(
   if (requireRunnableBranchCandidate && !isRunnableBranchCandidate(node)) {
     branch.status = "failed";
     branch.updatedAt = new Date().toISOString();
-    await persistBranch(options.runDir, branch);
+    await emitBranchStatus(options, branch);
     return invalidArrayCandidateFailure(source);
   }
 
   branch.status = "running";
+  delete branch.wait;
   branch.updatedAt = new Date().toISOString();
-  await persistBranch(options.runDir, branch);
+  await emitBranchStatus(options, branch);
 
   const resumeWait = options.waitResumeBranches?.[branch.branchId];
   const resumeNode = resumeWait?.startNode ?? node;
@@ -210,6 +244,7 @@ export async function runBranch(
       allocateStepIndex: () => allocateStepIndex(runtime, branch),
       branchId: branch.branchId,
       returnContinuationArrays: true,
+      ...(options.getRunState === undefined ? {} : { getRunState: options.getRunState }),
       workflowAgents: options.workflowAgents,
       workflowTimeout: options.workflowTimeout,
       ...(options.workflowRetry === undefined ? {} : { workflowRetry: options.workflowRetry }),
@@ -235,7 +270,7 @@ export async function runBranch(
       branch.status = "cancelled";
       branch.updatedAt = new Date().toISOString();
     }
-    await persistBranch(options.runDir, branch);
+    await emitBranchStatus(options, branch);
     return { status: "cancelled", cancellation: { requestedAt: branch.updatedAt } };
   }
 
@@ -248,7 +283,7 @@ export async function runBranch(
       branchId: branch.branchId,
       kind: "absoluteDone",
     });
-    await persistBranch(options.runDir, branch);
+    await emitBranchStatus(options, branch);
     return branchResult;
   }
 
@@ -261,7 +296,7 @@ export async function runBranch(
       branchId: branch.branchId,
       kind: "absoluteFail",
     });
-    await persistBranch(options.runDir, branch);
+    await emitBranchStatus(options, branch);
     return branchResult;
   }
 
@@ -271,34 +306,25 @@ export async function runBranch(
     branch.message = branchResult.message;
     if (failurePolicy === "all-settled") {
       await enqueueSatisfiedJoins(runtime, branch);
-      await persistBranch(options.runDir, branch);
-      await persistTrack(
-        options,
-        runtime.workers,
-        runtime.rootBranchId,
-        runtime.branches,
-        "running",
-        runtime.splitOccurred,
-      );
+      await emitBranchStatus(options, branch);
       return { status: "success", output: {} };
     }
     await terminalizeTrack(runtime, branchResult, { branchId: branch.branchId, kind: "failure" });
-    await persistBranch(options.runDir, branch);
+    await emitBranchStatus(options, branch);
     return branchResult;
   }
 
   if (branchResult.status === "waiting") {
     branch.status = "waiting";
     branch.wait = branchResult.wait;
-    await terminalizeTrack(runtime, branchResult, { branchId: branch.branchId, kind: "waiting" });
-    await persistBranch(options.runDir, branch);
+    await emitBranchStatus(options, branch);
     return branchResult;
   }
 
   if (branchResult.status === "cancelled") {
     branch.status = "cancelled";
     await terminalizeTrack(runtime, branchResult, { branchId: branch.branchId, kind: "cancelled" });
-    await persistBranch(options.runDir, branch);
+    await emitBranchStatus(options, branch);
     return branchResult;
   }
 
@@ -306,7 +332,7 @@ export async function runBranch(
     if (!branchResult.nodes.every(isRunnableBranchCandidate)) {
       branch.status = "failed";
       branch.failure = invalidArrayCandidateFailure(branchResult.source).failure;
-      await persistBranch(options.runDir, branch);
+      await emitBranchStatus(options, branch);
       return invalidArrayCandidateFailure(branchResult.source);
     }
     const duplicateBranchIdFailure = explicitDuplicateBranchIdFailure(
@@ -317,9 +343,19 @@ export async function runBranch(
     if (duplicateBranchIdFailure !== undefined) {
       branch.status = "failed";
       branch.failure = duplicateBranchIdFailure.failure;
-      await persistBranch(options.runDir, branch);
+      await emitBranchStatus(options, branch);
       return duplicateBranchIdFailure;
     }
+    const normalizedParallelOptions = normalizeParallelOptions(branchResult.parallelOptions);
+    if (!normalizedParallelOptions.ok) {
+      branch.status = "failed";
+      branch.failure = normalizedParallelOptions.failure.failure;
+      branch.message = normalizedParallelOptions.failure.failure?.message;
+      branch.updatedAt = new Date().toISOString();
+      await emitBranchStatus(options, branch);
+      return normalizedParallelOptions.failure;
+    }
+    const parallelOptions = normalizedParallelOptions.options;
     runtime.splitOccurred = true;
     branch.status = "split";
     branch.splitSource = branchResult.source;
@@ -334,19 +370,21 @@ export async function runBranch(
     if (runtime.terminalResult !== undefined) {
       branch.status = "cancelled";
       branch.updatedAt = new Date().toISOString();
-      await persistBranch(options.runDir, branch);
+      await emitBranchStatus(options, branch);
       return { status: "cancelled", cancellation: { requestedAt: branch.updatedAt } };
     }
-    const parallelOptions = normalizeParallelOptions(branchResult.parallelOptions);
-    const childBranches = branchResult.nodes.map((childNode) =>
-      enqueueBranch(runtime, childNode, branch.branchId, branchResult.source, true, false, {
-        parallelGroupId: branch.branchId,
-        ...(parallelOptions.concurrency === undefined
-          ? {}
-          : { parallelConcurrency: parallelOptions.concurrency }),
-        failurePolicy: parallelOptions.failurePolicy,
-      }),
-    );
+    const childBranches: BranchState[] = [];
+    for (const childNode of branchResult.nodes) {
+      childBranches.push(
+        await enqueueBranch(runtime, childNode, branch.branchId, branchResult.source, true, false, {
+          parallelGroupId: branch.branchId,
+          ...(parallelOptions.concurrency === undefined
+            ? {}
+            : { parallelConcurrency: parallelOptions.concurrency }),
+          failurePolicy: parallelOptions.failurePolicy,
+        }),
+      );
+    }
     if (branchResult.postContinuation !== undefined) {
       branch.pendingPostJoin = true;
       runtime.pendingJoins.push({
@@ -362,7 +400,7 @@ export async function runBranch(
       });
     }
     await Promise.all(
-      runtime.branches.map((persistedBranch) => persistBranch(options.runDir, persistedBranch)),
+      runtime.branches.map((persistedBranch) => emitBranchStatus(options, persistedBranch)),
     );
   } else if (branchResult.status === "success") {
     branch.status = "done";
@@ -370,15 +408,7 @@ export async function runBranch(
     branch.message = branchResult.message;
     await enqueueSatisfiedJoins(runtime, branch);
   }
-  await persistBranch(options.runDir, branch);
-  await persistTrack(
-    options,
-    runtime.workers,
-    runtime.rootBranchId,
-    runtime.branches,
-    "running",
-    runtime.splitOccurred,
-  );
+  await emitBranchStatus(options, branch);
   return branchResultWasSplit ? { status: "success", output: {} } : branchResult;
 }
 
@@ -412,7 +442,7 @@ async function enqueueSatisfiedJoins(
       });
       continue;
     }
-    const postBranch = enqueueBranch(
+    const postBranch = await enqueueBranch(
       runtime,
       nextNode,
       join.parentBranchId,

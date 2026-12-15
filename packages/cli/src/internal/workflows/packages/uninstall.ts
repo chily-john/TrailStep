@@ -54,7 +54,7 @@ interface UninstallWorkflowPackageInstallOptions extends WorkflowRegistryContext
 
 export async function cleanupRemovedWorkflowPackageInstall({
   removedEntry,
-  cwd,
+  projectRoot,
   homeDir,
   packageCommandRunner,
 }: CleanupRemovedWorkflowPackageInstallOptions): Promise<RemovedWorkflowPackageInstallCleanupResult> {
@@ -75,7 +75,7 @@ export async function cleanupRemovedWorkflowPackageInstall({
     };
   }
 
-  const remainingEntries = await listRegisteredWorkflowEntries({ cwd, homeDir });
+  const remainingEntries = await listRegisteredWorkflowEntries({ projectRoot, homeDir });
   const remainingPackageRefs = remainingEntries
     .filter((entry) =>
       entry.packageMetadata === undefined
@@ -101,12 +101,12 @@ export async function cleanupRemovedWorkflowPackageInstall({
     };
   }
 
-  const installRoot = workflowPackageInstallRootForMetadata(metadata, { cwd, homeDir });
+  const installRoot = workflowPackageInstallRootForMetadata(metadata, { projectRoot, homeDir });
   let result: PackageCommandResult;
   try {
     result = await uninstallWorkflowPackageInstall({
       metadata,
-      cwd,
+      projectRoot,
       homeDir,
       packageCommandRunner,
     });
@@ -143,11 +143,11 @@ export async function cleanupRemovedWorkflowPackageInstall({
 
 async function uninstallWorkflowPackageInstall({
   metadata,
-  cwd,
+  projectRoot,
   homeDir,
   packageCommandRunner = defaultPackageCommandRunner,
 }: UninstallWorkflowPackageInstallOptions): Promise<PackageCommandResult> {
-  const installRoot = workflowPackageInstallRootForMetadata(metadata, { cwd, homeDir });
+  const installRoot = workflowPackageInstallRootForMetadata(metadata, { projectRoot, homeDir });
   const packageManager = await detectPackageManager({ cwd: installRoot });
   const removeCommand = createPackageRemoveCommand({
     packageManager: packageManager.name,

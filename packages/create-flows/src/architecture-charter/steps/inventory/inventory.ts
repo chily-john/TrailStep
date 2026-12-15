@@ -83,6 +83,7 @@ export {
   findRuleRestatements,
   findUncitedCoveredCells,
   findUnlistedCoverage,
+  findUnownedFacts,
   findUnscopedGateClaims,
   hasZeroCoveredCells,
   validateCoverageReferences,

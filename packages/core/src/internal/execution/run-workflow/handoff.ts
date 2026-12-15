@@ -9,9 +9,11 @@ import type {
   RunContextProviderWorkingRunner,
   RunContextWorkingAgentProcessRunner,
 } from "../../../contracts/run-context/run-context.types.js";
+import type { RunState } from "../../../contracts/run-state/run-state.types.js";
 import type { PlainObject } from "../../../json/json.js";
 import type { ContinuationResult } from "../../authoring/step/step.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
+import { createEvent } from "../../run-store/events/events.js";
 import {
   type ResumeWaitOptions,
   type RunContinuationResult,
@@ -19,7 +21,6 @@ import {
 } from "../continuation/continuation.js";
 import {
   createResumedBranchEventDecorator,
-  persistBranchWait,
   type RunWorkflowTrackRetryOptions,
   runRootContinuationArrayScheduler,
 } from "./scheduler/scheduler.js";
@@ -37,6 +38,8 @@ export interface RunHandoffOptions<TInput extends PlainObject, TOutput extends P
   readonly isWaitContinueTrackResume: boolean;
   readonly runId: string;
   readonly emit: (event: Event) => Promise<void>;
+  readonly emitBranchEvent?: (event: Event) => Promise<void>;
+  readonly getRunState?: () => RunState;
   readonly maxSteps: number;
   readonly previousEvents: readonly Event[];
   readonly workers: number | undefined;
@@ -80,6 +83,11 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
       runId: options.runId,
       workflowId,
       emit: options.emit,
+      ...(options.emitBranchEvent === undefined
+        ? {}
+        : { emitBranchEvent: options.emitBranchEvent }),
+      ...(options.getRunState === undefined ? {} : { getRunState: options.getRunState }),
+      previousEvents: options.previousEvents,
       maxSteps: options.maxSteps,
       initialSource: `workflow.start for workflow ${workflowId}`,
       workers: options.workers,
@@ -125,21 +133,30 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
           initialStepId: resumeWait.stepId,
         });
   if (resumedBranchId !== undefined && resumeWait !== undefined) {
-    // A legacy branch record can still point at an earlier wait step. Refresh
-    // it from the wait this continue is actually consuming before resuming,
-    // so branch metadata and the live wait never disagree.
-    await persistBranchWait(options.runDir, {
-      branchId: resumedBranchId,
+    // Record the wait this continue is actually consuming before resuming, so
+    // branch metadata and the live wait never disagree.
+    const wait = {
       stepId: resumeWait.stepId,
-      stepIndex: resumeWait.stepIndex,
-      wait: {
-        stepId: resumeWait.stepId,
-        waitId: resumeWait.wait.waitId,
-        kind: resumeWait.wait.kind,
-        message: resumeWait.wait.message,
-        artifactPaths: resumeWait.wait.artifactPaths,
-      },
-    });
+      waitId: resumeWait.wait.waitId,
+      kind: resumeWait.wait.kind,
+      message: resumeWait.wait.message,
+      artifactPaths: resumeWait.wait.artifactPaths,
+    };
+    const writeBranchEvent = options.emitBranchEvent ?? options.emit;
+    await writeBranchEvent(
+      createEvent({
+        runId: options.runId,
+        workflowId,
+        type: "branch.statusChanged",
+        payload: {
+          branchId: resumedBranchId,
+          status: "waiting",
+          latestStepIndex: resumeWait.stepIndex,
+          latestStepId: resumeWait.stepId,
+          wait,
+        },
+      }),
+    );
   }
   const emit =
     branchDecorator === undefined
@@ -147,12 +164,18 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
       : async (event: Event) => {
           await options.emit(branchDecorator.decorate(event));
         };
+  const emittedEvents: Event[] = [];
+  const trackedEmit = async (event: Event): Promise<void> => {
+    emittedEvents.push(event);
+    await emit(event);
+  };
 
   const result = await runContinuation({
     node: rootNode,
     runId: options.runId,
     workflowId,
-    emit,
+    emit: trackedEmit,
+    ...(options.getRunState === undefined ? {} : { getRunState: options.getRunState }),
     maxSteps: options.maxSteps,
     initialSource: options.isRetry
       ? `retry for workflow ${workflowId}`
@@ -182,18 +205,85 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
     ...(resumedBranchId === undefined ? {} : { branchId: resumedBranchId }),
   });
 
-  if (
-    resumedBranchId !== undefined &&
-    branchDecorator !== undefined &&
-    result.status === "waiting"
-  ) {
-    await persistBranchWait(options.runDir, {
-      branchId: resumedBranchId,
-      stepId: branchDecorator.latestStepId ?? result.wait.stepId,
-      stepIndex: branchDecorator.latestStepIndex,
-      wait: result.wait,
-    });
+  // A single-continuation resume/retry/continue runs the branch itself (the
+  // scheduler is not running it), so this path must emit the branch's terminal
+  // or re-parked status too; otherwise the fold leaves the branch `waiting`
+  // even after the workflow completed.
+  const statusBranchId = resumedBranchId ?? "root";
+  const newStepStartedCount = emittedEvents.filter((event) => event.type === "step.started").length;
+  const latestStepId =
+    branchDecorator?.latestStepId ??
+    lastStepStarted(emittedEvents)?.stepId ??
+    resumeWait?.stepId ??
+    lastStepStarted(options.previousEvents)?.stepId;
+  const latestStepIndex =
+    branchDecorator?.latestStepIndex ??
+    (newStepStartedCount > 0
+      ? initialExecutedSteps + newStepStartedCount
+      : (resumeWait?.stepIndex ?? initialExecutedSteps));
+  const statusPayload = resumedBranchStatusPayload({
+    branchId: statusBranchId,
+    result,
+    latestStepIndex,
+    ...(latestStepId === undefined ? {} : { latestStepId }),
+  });
+  if (statusPayload !== undefined) {
+    const writeBranchEvent = options.emitBranchEvent ?? options.emit;
+    await writeBranchEvent(
+      createEvent({
+        runId: options.runId,
+        workflowId,
+        type: "branch.statusChanged",
+        payload: statusPayload,
+      }),
+    );
   }
 
   return result;
+}
+
+function lastStepStarted(events: readonly Event[]): Event | undefined {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event?.type === "step.started") return event;
+  }
+  return undefined;
+}
+
+function resumedBranchStatusPayload(options: {
+  readonly branchId: string;
+  readonly result: Awaited<ReturnType<typeof runContinuation>>;
+  readonly latestStepIndex: number;
+  readonly latestStepId?: string;
+}): Record<string, unknown> | undefined {
+  const base = {
+    branchId: options.branchId,
+    latestStepIndex: options.latestStepIndex,
+    ...(options.latestStepId === undefined ? {} : { latestStepId: options.latestStepId }),
+  };
+  const result = options.result;
+  switch (result.status) {
+    case "success":
+    case "absoluteSuccess":
+      return {
+        ...base,
+        status: "done",
+        output: result.output,
+        ...(result.message === undefined ? {} : { message: result.message }),
+      };
+    case "failure":
+    case "absoluteFailure":
+      return {
+        ...base,
+        status: "failed",
+        failure: result.failure,
+        ...(result.message === undefined ? {} : { message: result.message }),
+      };
+    case "cancelled":
+      return { ...base, status: "cancelled" };
+    case "waiting":
+      return { ...base, status: "waiting", wait: result.wait };
+    case "split":
+      return undefined;
+  }
 }

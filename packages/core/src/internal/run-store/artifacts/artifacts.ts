@@ -1,5 +1,5 @@
 // Front door for the run artifacts family: the run directory, the event log,
-// durable JSON state, step artifact layout, and the wait answer artifact.
+// durable JSON state, step artifact layout, and the wait request/answer seam.
 export type { Event } from "../../../contracts/events/events.types.js";
 export {
   isReservedRunsRootEntry,
@@ -12,7 +12,7 @@ export {
   readRunEvents,
   readRunEventsSince,
 } from "./event-log.js";
-export type { RunState } from "./json-store.js";
+export type { JsonStateDocument as RunState } from "./json-store.js";
 export {
   atomicWriteJson,
   readBranchRunState,
@@ -33,4 +33,14 @@ export type {
   WaitArtifactPaths,
 } from "./step-artifacts.js";
 export { resolveStepArtifactPaths, resolveWaitArtifactPaths } from "./step-artifacts.js";
-export { writeWaitAnswerFile } from "./wait-answer-file.js";
+export type {
+  WaitAnswerPersistence,
+  WaitAnswerRejectionReason,
+  WaitRequestArtifact,
+  WaitRequestReadResult,
+} from "./wait-artifacts.js";
+export {
+  persistWaitAnswer,
+  readWaitRequest,
+  writeWaitRequest,
+} from "./wait-artifacts.js";

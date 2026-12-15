@@ -1,4 +1,5 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -16,16 +17,16 @@ const tmpRoot = join("node_modules", ".tmp-trailstep-mcp-tests");
 // The CLI bin auto-run guard fires only for the built index.js entry, so the
 // test drives main() through a tiny wrapper module (run via tsx) that mimics
 // `trailstep mcp --project <dir>`.
-async function writeMcpEntry(projectDir: string): Promise<string> {
+async function writeMcpEntry(argv: readonly string[]): Promise<string> {
   await mkdir(tmpRoot, { recursive: true });
-  const entryPath = join(
+  const entryPath = resolve(
     tmpRoot,
     `mcp-entry-${Date.now()}-${Math.random().toString(36).slice(2)}.mjs`,
   );
   await writeFile(
     entryPath,
     `import { main } from ${JSON.stringify(cliEntry)};\n` +
-      `process.exitCode = await main({ argv: ["mcp", "--project", ${JSON.stringify(projectDir)}] });\n`,
+      `process.exitCode = await main({ argv: ${JSON.stringify(argv)} });\n`,
   );
   return entryPath;
 }
@@ -59,13 +60,28 @@ async function writeStubCliEntry(): Promise<string> {
   return stubPath;
 }
 
-async function spawnMcpClient(projectDir: string): Promise<Client> {
-  const entryPath = await writeMcpEntry(projectDir);
+async function spawnMcpClient(
+  projectDir: string,
+  options: {
+    readonly homeDir?: string;
+    readonly env?: Record<string, string>;
+    readonly cwd?: string;
+    readonly argv?: readonly string[];
+  } = {},
+): Promise<Client> {
+  const entryPath = await writeMcpEntry(options.argv ?? ["mcp", "--project", projectDir]);
   const stubCliEntry = await writeStubCliEntry();
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ["--import", "tsx", entryPath],
-    env: { TRAILSTEP_CLI_ENTRY: stubCliEntry },
+    ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+    env: {
+      TRAILSTEP_CLI_ENTRY: stubCliEntry,
+      ...(options.homeDir === undefined
+        ? {}
+        : { HOME: options.homeDir, USERPROFILE: options.homeDir }),
+      ...(options.env ?? {}),
+    },
   });
   const client = new Client({ name: "trailstep-mcp-test", version: "0.0.0" });
   await client.connect(transport);
@@ -81,8 +97,8 @@ afterAll(async () => {
 
 describe("mcp command (foreground stdio server)", () => {
   it("completes handshake, stays alive, and serves tools", async () => {
-    const projectDir = join(tmpRoot, "handshake");
-    await mkdir(projectDir, { recursive: true });
+    const projectDir = resolve(tmpRoot, "handshake");
+    await mkdir(join(projectDir, ".git"), { recursive: true });
 
     // Handshake (initialize) must succeed via the real MCP client.
     const client = await spawnMcpClient(projectDir);
@@ -112,6 +128,75 @@ describe("mcp command (foreground stdio server)", () => {
     } finally {
       await client.close();
     }
+  }, 30_000);
+
+  it("refreshes generated tool JSON at startup and honors the kill-switch", async () => {
+    const projectDir = join(tmpRoot, "startup-refresh");
+    const homeDir = join(tmpRoot, "startup-refresh-home");
+    await mkdir(join(projectDir, ".trailstep"), { recursive: true });
+    await mkdir(join(homeDir, ".trailstep"), { recursive: true });
+    await writeFile(
+      join(projectDir, ".trailstep", "config.json"),
+      JSON.stringify({ workflows: { project: { alpha: "./alpha.mjs" } } }),
+      "utf8",
+    );
+    await writeFile(
+      join(projectDir, "alpha.mjs"),
+      'export const alpha = { id: "alpha", description: "Alpha flow.", start: (input) => input };\n',
+      "utf8",
+    );
+    const artifactPath = join(projectDir, ".trailstep", "mcp", "trst_alpha.json");
+
+    const killed = await spawnMcpClient(projectDir, {
+      homeDir,
+      env: { TRAILSTEP_MCP_STARTUP_REFRESH: "0" },
+    });
+    try {
+      await killed.listTools();
+    } finally {
+      await killed.close();
+    }
+    expect(existsSync(artifactPath)).toBe(false);
+
+    const client = await spawnMcpClient(projectDir, { homeDir });
+    try {
+      const tools = (await client.listTools()).tools.map((tool) => tool.name);
+      expect(tools).toContain("trst_alpha");
+    } finally {
+      await client.close();
+    }
+    expect(existsSync(artifactPath)).toBe(true);
+  }, 30_000);
+
+  it("anchors startup refresh and server resources on the resolved project root from a nested cwd", async () => {
+    const projectDir = join(tmpRoot, "nested-project");
+    const nestedCwd = join(projectDir, "packages", "sub");
+    await mkdir(join(projectDir, ".git"), { recursive: true });
+    await mkdir(join(projectDir, ".trailstep"), { recursive: true });
+    await mkdir(nestedCwd, { recursive: true });
+    await writeFile(
+      join(projectDir, ".trailstep", "config.json"),
+      JSON.stringify({ workflows: { project: { alpha: "./alpha.mjs" } } }),
+      "utf8",
+    );
+    await writeFile(
+      join(projectDir, "alpha.mjs"),
+      'export const alpha = { id: "alpha", description: "Alpha flow.", start: (input) => input };\n',
+      "utf8",
+    );
+
+    const client = await spawnMcpClient(projectDir, { argv: ["mcp"], cwd: nestedCwd });
+    try {
+      const tools = (await client.listTools()).tools.map((tool) => tool.name);
+      expect(tools).toContain("trst_alpha");
+      const resource = await client.readResource({ uri: "trailstep://project" });
+      const text = (resource.contents as readonly { readonly text?: string }[])[0]?.text ?? "";
+      expect(JSON.parse(text)).toEqual({ projectDir: resolve(projectDir) });
+    } finally {
+      await client.close();
+    }
+    expect(existsSync(join(projectDir, ".trailstep", "mcp", "trst_alpha.json"))).toBe(true);
+    await expect(stat(join(nestedCwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
   }, 30_000);
 
   it("surfaces unknown-tool failures as MCP error results, not silent hangs", async () => {

@@ -130,6 +130,7 @@ const matrix: readonly CrossConsistencyRow[] = [
         eventLine("step.started", 4, {}, "work"),
       ]);
       writeTrack(sandbox);
+      writeLiveLockFile(sandbox);
     },
   },
   {
@@ -149,6 +150,7 @@ const matrix: readonly CrossConsistencyRow[] = [
         eventLine("step.started", 4, {}, "work"),
       ]);
       writeTrack(sandbox);
+      writeLiveLockFile(sandbox);
     },
   },
   {
@@ -163,6 +165,7 @@ const matrix: readonly CrossConsistencyRow[] = [
         eventLine("step.started", 4, {}, "work"),
       ]);
       writeTrack(sandbox);
+      writeLiveLockFile(sandbox);
     },
   },
   {
@@ -181,12 +184,12 @@ const matrix: readonly CrossConsistencyRow[] = [
   },
   {
     name: "bare cancel request with no terminal event",
-    canonical: "unknown",
+    canonical: "stale",
     expectedWatchState: "crashed",
     expectedCrash: {
-      code: "unknown-run-state",
+      code: "no-live-process",
       reason:
-        "Track metadata is missing and no terminal event was recorded, so the run state is unknown. A cancellation was requested but no terminal event has been recorded.",
+        "No live process holds the run lock and no terminal event was recorded. A cancellation was requested but no terminal event has been recorded.",
     },
     setup: (sandbox) =>
       appendLines(sandbox, [
@@ -235,8 +238,13 @@ const matrix: readonly CrossConsistencyRow[] = [
   },
   {
     name: "empty trail with no lock and a readable running track",
-    canonical: "active",
-    expectedWatchState: "started",
+    canonical: "unknown",
+    expectedWatchState: "crashed",
+    expectedCrash: {
+      code: "unknown-run-state",
+      reason:
+        "The event trail is empty and no live lock holds the run, so the run state is unknown.",
+    },
     setup: (sandbox) => {
       emptyTrail(sandbox);
       writeTrack(sandbox);
@@ -282,12 +290,11 @@ const matrix: readonly CrossConsistencyRow[] = [
   },
   {
     name: "no lock with a missing track",
-    canonical: "unknown",
+    canonical: "stale",
     expectedWatchState: "crashed",
     expectedCrash: {
-      code: "unknown-run-state",
-      reason:
-        "Track metadata is missing and no terminal event was recorded, so the run state is unknown.",
+      code: "no-live-process",
+      reason: "No live process holds the run lock and no terminal event was recorded.",
     },
     setup: (sandbox) =>
       appendLines(sandbox, [
@@ -297,12 +304,11 @@ const matrix: readonly CrossConsistencyRow[] = [
   },
   {
     name: "no lock with an unreadable track",
-    canonical: "unknown",
+    canonical: "stale",
     expectedWatchState: "crashed",
     expectedCrash: {
-      code: "unknown-run-state",
-      reason:
-        "Track metadata is unreadable and no terminal event was recorded, so the run state is unknown.",
+      code: "no-live-process",
+      reason: "No live process holds the run lock and no terminal event was recorded.",
     },
     setup: (sandbox) => {
       appendLines(sandbox, [
@@ -318,7 +324,7 @@ const matrix: readonly CrossConsistencyRow[] = [
     expectedWatchState: "crashed",
     expectedCrash: {
       code: "no-live-process",
-      reason: "The track still reports running but its owner process is no longer alive.",
+      reason: "No live process holds the run lock and no terminal event was recorded.",
     },
     setup: (sandbox) => {
       appendLines(sandbox, [
@@ -330,8 +336,12 @@ const matrix: readonly CrossConsistencyRow[] = [
   },
   {
     name: "waiting-status track with a dead owner",
-    canonical: "waiting",
-    expectedWatchState: "waiting",
+    canonical: "stale",
+    expectedWatchState: "crashed",
+    expectedCrash: {
+      code: "no-live-process",
+      reason: "No live process holds the run lock and no terminal event was recorded.",
+    },
     setup: (sandbox) => {
       appendLines(sandbox, [eventLine("workflow.started", 1)]);
       writeTrack(sandbox, "waiting", deadPid);
@@ -339,11 +349,11 @@ const matrix: readonly CrossConsistencyRow[] = [
   },
   {
     name: "statusless readable track",
-    canonical: "unknown",
+    canonical: "stale",
     expectedWatchState: "crashed",
     expectedCrash: {
-      code: "unknown-run-state",
-      reason: "Track metadata has no status and no terminal event was recorded.",
+      code: "no-live-process",
+      reason: "No live process holds the run lock and no terminal event was recorded.",
     },
     setup: (sandbox) => {
       appendLines(sandbox, [eventLine("workflow.started", 1)]);

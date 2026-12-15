@@ -10,8 +10,16 @@ import {
   readCancellationMarker,
   writeCancellationMarker,
 } from "../src/internal/execution/cancellation/cancellation.js";
-import { appendEvent } from "../src/internal/run-store/artifacts/artifacts.js";
+import { appendEvent, readRunEvents } from "../src/internal/run-store/artifacts/artifacts.js";
 import { createEvent } from "../src/internal/run-store/events/events.js";
+
+function withoutBranchStateEvents<T extends { readonly type: string }>(
+  events: readonly T[],
+): readonly T[] {
+  return events.filter(
+    (event) => event.type !== "branch.created" && event.type !== "branch.statusChanged",
+  );
+}
 
 describe("workflow cancellation", () => {
   it("recovers a cancelled run through retry and a fresh wait instead of continuing the terminated wait", async () => {
@@ -165,7 +173,9 @@ describe("workflow cancellation", () => {
     // cancellation machinery emits step.cancelled concurrently, so their
     // relative order is not deterministic; assert presence separately.
     expect(
-      result.events.map((event) => event.type).filter((type) => type !== "agent.attemptFailed"),
+      withoutBranchStateEvents(result.events)
+        .map((event) => event.type)
+        .filter((type) => type !== "agent.attemptFailed"),
     ).toEqual([
       "workflow.started",
       "step.started",
@@ -222,13 +232,12 @@ describe("workflow cancellation", () => {
     const result = await resultPromise;
 
     expect(result.status).toBe("cancelled");
-    const track = JSON.parse(await readFile(join(runDir, "track.json"), "utf8")) as {
-      readonly branches?: unknown;
-    };
+    const trail = await readRunEvents(runDir);
     const branchIds = new Set(
-      Array.isArray(track.branches)
-        ? track.branches.filter((branchId): branchId is string => typeof branchId === "string")
-        : [],
+      trail
+        .filter((event) => event.type === "branch.created")
+        .map((event) => event.payload.branchId)
+        .filter((branchId): branchId is string => typeof branchId === "string"),
     );
     const cancellations = result.events.filter((event) => event.type === "step.cancelled");
     expect(cancellations.length).toBeGreaterThan(0);

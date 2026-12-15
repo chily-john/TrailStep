@@ -63,10 +63,6 @@ import { summarizeRequestStep } from "./steps/summarize-request.step.js";
 export const featureSummary = defineWorkflow<FeatureSummaryInput, FeatureSummaryOutput>({
   id: "feature-summary",
   description: "Summarize a feature request and suggest one next step.",
-  skill: {
-    description: "Use when an agent needs to summarize a feature request.",
-    instructions: "Capture the user's request faithfully and recommend one concrete next step.",
-  },
   inputShape: featureSummaryInput,
   outputShape: featureSummaryOutput,
   agents: {
@@ -113,7 +109,7 @@ export const summarizeRequestStep = step({ id: "summarize-request" })
   .do((output) => done(output));
 ```
 
-The optional `skill` block customizes agent skill metadata for packaged workflow skills; TrailStep does not generate per-workflow skills anymore. For agent workflow discovery, use the TrailStep MCP server (`trst_*` tools) and the packaged skills.
+For agent workflow discovery, use the TrailStep MCP server (`trst_*` tools) and the packaged skills.
 
 Run direct refs while developing:
 
@@ -162,4 +158,3 @@ declare module "*.md?raw" {
 - [Authoring workflows](https://github.com/chily-john/trailstep/blob/main/packages/authoring/README.md)
 - [Workflow skills](https://github.com/chily-john/trailstep/blob/main/packages/cli/trailstep-authoring-skill/SKILL.md)
 - [CLI reference](https://github.com/chily-john/trailstep/blob/main/packages/cli/README.md)
-- [Documentation index in the repository](../../docs/README.md)

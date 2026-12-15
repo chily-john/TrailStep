@@ -1,6 +1,7 @@
 import { openAgentSession } from "../../../agents/sessions/sessions.js";
 import { type CliCommand, CliUsageError } from "../../../command-contract/command-contract.js";
 import { loadTrailStepConfig } from "../../../project/config/config.js";
+import { projectScope } from "../../../project/scope/scope.js";
 
 export interface OpenCommandArgs {
   readonly name?: string;
@@ -21,7 +22,8 @@ export const openCommand: CliCommand<OpenCommandArgs> = {
     return argv[1] === undefined ? {} : { name: argv[1] };
   },
   async run(args, context) {
-    const config = await loadTrailStepConfig(context.cwd, { homeDir: context.homeDir });
+    const scope = await projectScope(context);
+    const config = await loadTrailStepConfig(scope.projectRoot, { homeDir: context.homeDir });
     const result = await openAgentSession({
       cwd: context.cwd,
       config,

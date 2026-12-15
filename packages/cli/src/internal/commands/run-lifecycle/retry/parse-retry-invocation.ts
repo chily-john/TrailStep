@@ -1,28 +1,38 @@
-import { CliUsageError } from "../../../command-contract/command-contract.js";
+import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
 import type { RetryCommandArgs, RetryCommandTrackFilter } from "./retry-command.types.js";
 
 const retryUsage =
   "Expected trailstep retry <workflow-ref> <runName> [--failed | --branch <branchId> | --fresh].";
 
 export function parseRetryInvocation(argv: readonly string[]): RetryCommandArgs {
-  const [, workflowId, workflowRunName, ...rest] = argv;
   const unsupportedStepFlag = argv.find((arg) => arg === "--step" || arg.startsWith("--step="));
-
   if (unsupportedStepFlag) {
     throw new CliUsageError(
       `${unsupportedStepFlag} is not supported; use --failed to retry failed track branches, --branch <branchId> to retry one persisted branch, or omit filters to retry unresolved work. ${retryUsage}`,
     );
   }
 
-  if (!workflowId && !workflowRunName && rest.length === 0) {
+  if (argv.length <= 1) {
     return { mode: "interactive" };
   }
 
-  if (!workflowId || !workflowRunName) {
+  const positionals: string[] = [];
+  const flags = parseCommandFlags(argv.slice(1), {
+    commandLabel: "trailstep retry",
+    booleanFlags: ["--failed", "--fresh"],
+    valueFlags: ["--branch"],
+    equalsValueFlags: ["--branch"],
+    rejectOptionLikeValueFlags: ["--branch"],
+    positionals,
+    formatMissingValue: () => `Expected branch id after --branch. ${retryUsage}`,
+  });
+
+  const [workflowId, workflowRunName, ...extra] = positionals;
+  if (!workflowId || !workflowRunName || extra.length > 0) {
     throw new CliUsageError(retryUsage);
   }
 
-  const parsed = parseRetryOptions(rest);
+  const parsed = parseRetryOptions(flags);
   return {
     mode: "explicit",
     workflowId,
@@ -32,62 +42,30 @@ export function parseRetryInvocation(argv: readonly string[]): RetryCommandArgs 
   };
 }
 
-function parseRetryOptions(args: readonly string[]): {
+function parseRetryOptions(flags: Record<string, string | undefined>): {
   readonly filter: RetryCommandTrackFilter;
   readonly fresh: boolean;
 } {
-  let filter: RetryCommandTrackFilter = { mode: "default" };
-  let fresh = false;
+  const failed = flags.failed === "true";
+  const fresh = flags.fresh === "true";
+  const branchId = flags.branch;
 
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg === "--failed") {
-      if (filter.mode !== "default") {
-        throw new CliUsageError(`Cannot combine --failed with --branch. ${retryUsage}`);
-      }
-      filter = { mode: "failed-only" };
-      continue;
-    }
-
-    if (arg === "--branch") {
-      if (filter.mode !== "default") {
-        throw new CliUsageError(`Cannot combine --branch with --failed. ${retryUsage}`);
-      }
-      const branchId = args[index + 1];
-      if (!branchId || branchId.startsWith("--")) {
-        throw new CliUsageError(`Expected branch id after --branch. ${retryUsage}`);
-      }
-      filter = { mode: "branch", branchId };
-      index += 1;
-      continue;
-    }
-
-    if (arg?.startsWith("--branch=")) {
-      if (filter.mode !== "default") {
-        throw new CliUsageError(`Cannot combine --branch with --failed. ${retryUsage}`);
-      }
-      const branchId = arg.slice("--branch=".length);
-      if (!branchId) {
-        throw new CliUsageError(`Expected branch id after --branch. ${retryUsage}`);
-      }
-      filter = { mode: "branch", branchId };
-      continue;
-    }
-
-    if (arg === "--fresh") {
-      fresh = true;
-      continue;
-    }
-
-    if (arg?.startsWith("--")) {
-      throw new CliUsageError(`Unknown option: ${arg}. ${retryUsage}`);
-    }
-
-    throw new CliUsageError(retryUsage);
+  if (fresh && (failed || branchId !== undefined)) {
+    throw new CliUsageError("--fresh cannot be combined with --failed or --branch.");
   }
 
-  if (fresh && filter.mode !== "default") {
-    throw new CliUsageError("--fresh cannot be combined with --failed or --branch.");
+  if (failed && branchId !== undefined) {
+    throw new CliUsageError(`Cannot combine --failed with --branch. ${retryUsage}`);
+  }
+
+  let filter: RetryCommandTrackFilter = { mode: "default" };
+  if (failed) {
+    filter = { mode: "failed-only" };
+  } else if (branchId !== undefined) {
+    if (!branchId) {
+      throw new CliUsageError(`Expected branch id after --branch. ${retryUsage}`);
+    }
+    filter = { mode: "branch", branchId };
   }
 
   return { filter, fresh };

@@ -1,10 +1,11 @@
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
-import { toMutableRecord } from "../../../../project/config/config.js";
-import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
-  configPathForScope,
-  readRawTrailStepConfigFile,
-} from "../../../../workflows/registry/registry.js";
+  type ConfigScopeLocation,
+  loadConfigScope,
+  toMutableRecord,
+} from "../../../../project/config/config.js";
+import { projectScope } from "../../../../project/scope/scope.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   providerRegistrationHasHooks,
   resolveScope,
@@ -21,7 +22,11 @@ export async function testProvider(
   context: CliCommandContext,
 ): Promise<number> {
   const scope = await resolveScope(args.scope, context);
-  const config = await readRawTrailStepConfigFile(configPathForScope(scope, context));
+  const location: ConfigScopeLocation = {
+    projectRoot: (await projectScope(context)).projectRoot,
+    homeDir: context.homeDir,
+  };
+  const config = (await loadConfigScope(scope, location)).value ?? {};
   const rawRegistration = toMutableRecord(config.providers)[args.provider];
   const diagnostics: string[] = [];
   const registration = readRegistration(rawRegistration, diagnostics);

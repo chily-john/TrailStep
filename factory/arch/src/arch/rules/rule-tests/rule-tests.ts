@@ -11,6 +11,13 @@ import {
 } from "../kernel/kernel.js";
 
 /**
+ * T-3/T-4 read test bodies and fixture keys, so they are test-suite rules, not
+ * folder placement rules. They live behind this same door so `run-rules` has
+ * one import site per rule family.
+ */
+export { t3TestQuality, t4FixtureFieldProducer } from "./rule-quality.js";
+
+/**
  * Every unit kind a colocated test may sit beside (doc T-1: `foo.ts` +
  * `foo.test.ts`; N-2: `<family>.types.ts`; contract schemas `<stem>.schema.ts`).
  * The suffixes are manifest conventions, never repo names.

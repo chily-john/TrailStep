@@ -947,6 +947,9 @@ describe("main", () => {
   it("prints discovered workflow ids for the workflows command", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-main-tests", task.id);
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
+    // Own project root: an empty .trailstep dir stops the project-root walk here so the
+    // repository's local config is not discovered from a nested fixture directory.
+    await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(cwd, "package.json"), {
       name: "consumer",
@@ -1201,6 +1204,8 @@ describe("main", () => {
   it("workflows does not require .trailstep/config.json", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-list-without-config`);
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
+    // Own project root: an empty .trailstep dir (no config.json) stops the project-root walk.
+    await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(cwd, "package.json"), {
       name: "consumer",

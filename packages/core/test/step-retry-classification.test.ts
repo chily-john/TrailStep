@@ -19,8 +19,14 @@ import {
 } from "../src/internal/execution/failures/retryable-failures.js";
 import { appendEvent, createRunDirectory } from "../src/internal/run-store/artifacts/artifacts.js";
 
+function withoutBranchStateEvents(events: readonly Event[]): readonly Event[] {
+  return events.filter(
+    (event) => event.type !== "branch.created" && event.type !== "branch.statusChanged",
+  );
+}
+
 function eventTypes(events: readonly Event[]): readonly string[] {
-  return events.map((event) => event.type);
+  return withoutBranchStateEvents(events).map((event) => event.type);
 }
 
 function transientProviderFailure(): TrailStepFailureError {

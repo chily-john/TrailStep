@@ -1,4 +1,4 @@
-import { CliUsageError } from "../../../command-contract/command-contract.js";
+import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
 import type { CancelCommandArgs } from "./cancel-command.types.js";
 
 const CANCEL_USAGE =
@@ -9,37 +9,22 @@ export function parseCancelInvocation(argv: readonly string[]): CancelCommandArg
     throw new CliUsageError("Expected cancel command.");
   }
 
-  const [, ...args] = argv;
-  let runNameOrRunDir: string | undefined;
-  let reason: string | undefined;
-  let clear = false;
+  const positionals: string[] = [];
+  const flags = parseCommandFlags(argv.slice(1), {
+    commandLabel: "trailstep cancel",
+    booleanFlags: ["--clear"],
+    valueFlags: ["--reason"],
+    positionals,
+    formatMissingValue: () => "Expected a value after --reason.",
+  });
 
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg === "--reason") {
-      const value = args[index + 1];
-      if (!value) {
-        throw new CliUsageError("Expected a value after --reason.");
-      }
-      reason = value;
-      index += 1;
-      continue;
-    }
-
-    if (arg === "--clear") {
-      clear = true;
-      continue;
-    }
-
-    if (arg?.startsWith("--")) {
-      throw new CliUsageError(CANCEL_USAGE);
-    }
-
-    if (runNameOrRunDir !== undefined) {
-      throw new CliUsageError(CANCEL_USAGE);
-    }
-    runNameOrRunDir = arg;
+  if (positionals.length > 1) {
+    throw new CliUsageError(CANCEL_USAGE);
   }
+
+  const runNameOrRunDir = positionals[0];
+  const reason = flags.reason;
+  const clear = flags.clear === "true";
 
   if (clear) {
     if (reason !== undefined) {

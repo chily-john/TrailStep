@@ -509,6 +509,9 @@ const CHANGED_SCOPE: Readonly<Record<StrictRuleId, ChangedScope>> = {
   "M-6": "file",
   "T-1": "file",
   "T-2": "file",
+  // T-3's diagnostic names the offending test file itself, so touching that
+  // test is what blocks; the seeded tautology proof exercises exactly this.
+  "T-3": "file",
 };
 
 export interface ScopeOptions {

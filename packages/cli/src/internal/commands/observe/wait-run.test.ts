@@ -1,6 +1,6 @@
-import type { Event } from "@trailstep/core";
+import { type Event, findPendingWaitsById } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
-import { findLatestPendingWait, findPendingWaitById } from "./wait-run.js";
+import { findLatestPendingWait } from "./wait-run.js";
 
 function waitEvent(options: {
   readonly type: Event["type"];
@@ -49,8 +49,8 @@ describe("wait-run-helpers branch-aware wait identity", () => {
     });
 
     // Branch A's satisfaction must not resolve branch B's identical wait.
-    const pending = findPendingWaitById([startedA, startedB, satisfiedA], "ask");
-    expect(pending).toBe(startedB);
+    const pending = findPendingWaitsById([startedA, startedB, satisfiedA], "ask");
+    expect(pending).toEqual([startedB]);
   });
 
   it("keeps same-id waits with identical answer file paths independent across branches", () => {
@@ -77,8 +77,8 @@ describe("wait-run-helpers branch-aware wait identity", () => {
       answerFile,
     });
 
-    const pending = findPendingWaitById([startedA, startedB, satisfiedB], "ask");
-    expect(pending).toBe(startedA);
+    const pending = findPendingWaitsById([startedA, startedB, satisfiedB], "ask");
+    expect(pending).toEqual([startedA]);
   });
 
   it("resolves a wait against its own branch satisfaction", () => {
@@ -95,7 +95,7 @@ describe("wait-run-helpers branch-aware wait identity", () => {
       branchId: "branch-a",
     });
 
-    expect(findPendingWaitById([started, satisfied], "ask")).toBeUndefined();
+    expect(findPendingWaitsById([started, satisfied], "ask")).toEqual([]);
   });
 
   it("treats undecorated events as the implicit root branch", () => {
@@ -107,7 +107,7 @@ describe("wait-run-helpers branch-aware wait identity", () => {
       branchId: "root",
     });
 
-    expect(findPendingWaitById([started, satisfied], "ask")).toBeUndefined();
+    expect(findPendingWaitsById([started, satisfied], "ask")).toEqual([]);
     expect(findLatestPendingWait([started, satisfied])).toBeUndefined();
   });
 

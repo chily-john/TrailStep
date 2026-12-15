@@ -7,7 +7,22 @@ const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
   encoding: "utf8",
 }).trim();
 
-type PublicPackage = { name: string; directory: string; requiredFiles?: string[] };
+interface InventoryModule {
+  readonly discoverProjectRoots: (root: string) => {
+    readonly packages: readonly {
+      readonly name: string;
+      readonly path: string;
+      readonly private: boolean;
+    }[];
+    readonly unavailableRoots: readonly { readonly path: string; readonly reason: string }[];
+  };
+}
+
+const inventoryModule = (await import(
+  new URL("./arch-inventory.ts", import.meta.url).href
+)) as InventoryModule;
+
+type PublicPackage = { name: string; directory: string; requiredFiles?: readonly string[] };
 
 type Manifest = {
   name?: string;
@@ -26,23 +41,29 @@ const packCommand =
     ? { command: "cmd.exe", args: ["/d", "/s", "/c", "pnpm pack --dry-run --json"] }
     : { command: "pnpm", args: ["pack", "--dry-run", "--json"] };
 
-const publicPackages: PublicPackage[] = [
-  { name: "@trailstep/core", directory: "packages/core" },
-  { name: "@trailstep/authoring", directory: "packages/authoring" },
-  {
-    name: "@trailstep/cli",
-    directory: "packages/cli",
-    requiredFiles: ["trailstep-skill/SKILL.md", "trailstep-authoring-skill/SKILL.md"],
-  },
-  { name: "@trailstep/mcp", directory: "packages/mcp" },
-  { name: "@trailstep/create-flows", directory: "packages/create-flows" },
-  { name: "@trailstep/sub-agents", directory: "packages/sub-agents" },
-  { name: "@trailstep/provider-claude", directory: "packages/provider-claude" },
-  { name: "@trailstep/provider-codex", directory: "packages/provider-codex" },
-  { name: "@trailstep/provider-gemini", directory: "packages/provider-gemini" },
-  { name: "@trailstep/provider-pi", directory: "packages/provider-pi" },
-];
-const unpublishedPackageNames = ["@trailstep/trailtest", "@trailstep/dashboard"];
+const requiredFilesByPackage = new Map<string, readonly string[]>([
+  ["@trailstep/cli", ["trailstep-skill/SKILL.md", "trailstep-authoring-skill/SKILL.md"]],
+]);
+
+function discoverPublicPackages(): PublicPackage[] {
+  const discovered = inventoryModule.discoverProjectRoots(root);
+  assert.deepEqual(
+    discovered.unavailableRoots,
+    [],
+    `workspace roots must be enumerable: ${JSON.stringify(discovered.unavailableRoots)}`,
+  );
+  return discovered.packages
+    .filter((pkg) => pkg.path.startsWith("packages/") && !pkg.private)
+    .map((pkg) => {
+      const requiredFiles = requiredFilesByPackage.get(pkg.name);
+      return {
+        name: pkg.name,
+        directory: pkg.path,
+        ...(requiredFiles === undefined ? {} : { requiredFiles }),
+      };
+    })
+    .sort((left, right) => left.directory.localeCompare(right.directory));
+}
 const forbiddenPackedPathPatterns = [
   { label: ".trailstep", pattern: /^\.trailstep(?:\/|$)/u },
   { label: ".claude", pattern: /^\.claude(?:\/|$)/u },
@@ -66,28 +87,25 @@ function assertRootCommand(): void {
   );
 }
 
-function assertExplicitPackageSet(): void {
-  assert.deepEqual(
-    publicPackages.map((pkg) => pkg.directory),
-    [
-      "packages/core",
-      "packages/authoring",
-      "packages/cli",
-      "packages/mcp",
-      "packages/create-flows",
-      "packages/sub-agents",
-      "packages/provider-claude",
-      "packages/provider-codex",
-      "packages/provider-gemini",
-      "packages/provider-pi",
-    ],
-    "dry-run package directories must be the explicit public release set",
+function assertExplicitPackageSet(publicPackages: readonly PublicPackage[]): void {
+  assert.ok(publicPackages.length > 0, "workspace must contain a public package to pack");
+  assert.equal(
+    new Set(publicPackages.map((pkg) => pkg.name)).size,
+    publicPackages.length,
+    "public package names must be unique",
+  );
+  assert.equal(
+    new Set(publicPackages.map((pkg) => pkg.directory)).size,
+    publicPackages.length,
+    "public package directories must be unique",
   );
 
-  for (const packageName of unpublishedPackageNames) {
-    assert.ok(
-      !publicPackages.some((pkg) => pkg.name === packageName),
-      `${packageName} must not be included in public pack dry-runs`,
+  for (const pkg of publicPackages) {
+    assert.match(pkg.directory, /^packages\/[^/]+$/u, `${pkg.directory} must be a packages/* root`);
+    assert.notEqual(
+      readJson(`${pkg.directory}/package.json`).private,
+      true,
+      `${pkg.name} must be publishable, not private`,
     );
   }
 }
@@ -197,7 +215,8 @@ function normalizePackagePath(path: string | undefined): string | undefined {
 }
 
 assertRootCommand();
-assertExplicitPackageSet();
+const publicPackages = discoverPublicPackages();
+assertExplicitPackageSet(publicPackages);
 
 for (const pkg of publicPackages) {
   const manifest = assertPackageManifest(pkg);

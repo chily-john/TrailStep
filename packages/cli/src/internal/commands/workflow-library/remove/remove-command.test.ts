@@ -1,13 +1,18 @@
 import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { resolveCommand } from "../../registry/command-registry.js";
 
 function tmpDir(task: { readonly id: string }): string {
-  return join("node_modules", ".tmp-trailstep-remove-command-tests", `${task.id}-${randomUUID()}`);
+  const dir = resolve(
+    join("node_modules", ".tmp-trailstep-remove-command-tests", `${task.id}-${randomUUID()}`),
+  );
+  mkdirSync(join(dir, ".git"), { recursive: true });
+  return dir;
 }
 
 async function readJson(path: string): Promise<unknown> {

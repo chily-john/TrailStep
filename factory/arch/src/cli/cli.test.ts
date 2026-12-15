@@ -47,7 +47,7 @@ import { type CliDeps, type CliIo, isEntrypoint, runCli } from "./cli.js";
 import type { ArchReport, ArchReportPaths } from "./report.js";
 
 const OWNER_MODULE =
-  'export interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n\nexport function createOwner(): Owner {\n  return { id: "1", name: "owner", kind: "fixture" };\n}\n';
+  'import { writeFile } from "node:fs/promises";\nexport interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n\nexport function createOwner(): Owner {\n  void writeFile("owner.json", "{}");\n  return { id: "1", name: "owner", kind: "fixture" };\n}\n';
 
 const BASE_TREE = {
   "src/json/json.ts": "export const json = 1;\n",

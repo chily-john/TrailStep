@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { manifest, TREES, treeManifest } from "../arch/arch.js";
@@ -23,6 +24,17 @@ import { findRepoRoot } from "./repo.js";
  */
 
 const REPO_ROOT = findRepoRoot();
+
+interface InventoryModule {
+  readonly discoverProjectRoots: (root: string) => {
+    readonly packages: readonly { readonly path: string }[];
+  };
+}
+
+const inventoryModule = (await import(
+  pathToFileURL(path.join(REPO_ROOT, "scripts", "arch-inventory.ts")).href
+)) as InventoryModule;
+
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"] as const;
 /**
  * Script-block SFCs outside the analyzed TypeScript set. `.vue` is listed even
@@ -42,7 +54,6 @@ const IGNORED_FOLDERS = new Set(["node_modules", "dist", ".turbo"]);
 const GENERATED_ROOT_FOLDERS = new Set(["coverage"]);
 /** A test/spec source, whatever its extension: collection and import detection share it. */
 const TEST_SUFFIX = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
-const WORKSPACE_GLOBS = ["packages/*", "factory/*"] as const;
 
 interface SourceText {
   readonly path: string;
@@ -118,19 +129,13 @@ function walk(directory: string, accept: (name: string) => boolean, depth = 0): 
   return found;
 }
 
-/** Every workspace package root (`<owner>/<name>`), from the declared workspace globs. */
+/** Every workspace package root, from the single repository inventory reader. */
 function workspacePackageRoots(): readonly string[] {
-  const roots: string[] = [];
-  for (const glob of WORKSPACE_GLOBS) {
-    const owner = glob.replace("/*", "");
-    for (const entry of readdirSync(path.join(REPO_ROOT, owner), { withFileTypes: true })) {
-      if (!entry.isDirectory() || IGNORED_FOLDERS.has(entry.name)) continue;
-      if (existsSync(path.join(REPO_ROOT, owner, entry.name, "package.json"))) {
-        roots.push(`${owner}/${entry.name}`);
-      }
-    }
-  }
-  return roots.sort(compare);
+  return inventoryModule
+    .discoverProjectRoots(REPO_ROOT)
+    .packages.map((pkg) => pkg.path)
+    .filter((pkg) => pkg !== ".")
+    .sort(compare);
 }
 
 /** One package walk, partitioned into TypeScript sources and SFC importers. */
@@ -543,6 +548,25 @@ function testFileImports(refs: readonly ModuleRef[]): { file: string; specifier:
   );
 }
 
+/** Direct call sites of one function name across a set of parsed files. */
+function directCallSites(files: readonly ParsedFile[], functionName: string): string[] {
+  const sites = new Set<string>();
+  for (const file of files) {
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === functionName
+      ) {
+        sites.add(file.path);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file.ast);
+  }
+  return [...sites].sort(compare);
+}
+
 /** The registry is the source of truth for every tree's public-surface folder. */
 const PUBLIC_SURFACES: readonly PublicSurface[] = TREES.map((tree) => ({
   tree: tree.id,
@@ -717,6 +741,11 @@ const RE_EXPORT_ALLOWLIST: readonly { door: string; specifier: string; reason: s
     door: "packages/core/src/internal/run-store/artifacts/artifacts.ts",
     specifier: "../../../contracts/events/events.types.js",
     reason: "Rank-2 run-store surfaces the rank-0 contracts/events vocabulary.",
+  },
+  {
+    door: "packages/core/src/internal/run-store/run-state/run-state.ts",
+    specifier: "../../../contracts/run-state/run-state.types.js",
+    reason: "Rank-2 run-store run-state door surfaces the rank-0 contracts/run-state vocabulary.",
   },
 ];
 
@@ -1064,10 +1093,8 @@ describe("7. cross-package source imports", () => {
   });
 
   it("the real repo has no cross-package src import in production or test files", () => {
-    // The scan covers exactly the declared workspace globs; a new glob must
-    // widen this guard rather than silently escape it.
-    const workspace = readFileSync(path.join(REPO_ROOT, "pnpm-workspace.yaml"), "utf8");
-    for (const glob of WORKSPACE_GLOBS) expect(workspace).toContain(`"${glob}"`);
+    // The scan covers every package the inventory reader discovers from the
+    // workspace declaration, so a new workspace root cannot escape it.
     expect(PACKAGES).toContain("packages/mcp");
     expect(PACKAGES).toContain("factory/arch");
 
@@ -1081,5 +1108,122 @@ describe("7. cross-package source imports", () => {
     expect(productionFiles.length).toBeGreaterThan(0);
 
     expect(crossPackageSourceImports([...packageRefs, ...sfcImporters], PACKAGES)).toEqual([]);
+  });
+});
+
+describe("8. run-state single writer (INV-1)", () => {
+  it("production appendEvent has exactly one call site: the run-state writer", () => {
+    expect(directCallSites(productionFiles, "appendEvent")).toEqual([
+      "packages/core/src/internal/run-store/run-state/writer.ts",
+    ]);
+
+    const negativeFixture = parseSources([
+      {
+        path: "packages/core/src/internal/run-store/run-state/writer.ts",
+        source: 'export async function apply() { await appendEvent("run", event); }',
+      },
+      {
+        path: "packages/core/src/internal/run-store/other-writer.ts",
+        source: 'export async function secondWriter() { await appendEvent("run", event); }',
+      },
+    ]);
+    expect(directCallSites(negativeFixture, "appendEvent")).toEqual([
+      "packages/core/src/internal/run-store/other-writer.ts",
+      "packages/core/src/internal/run-store/run-state/writer.ts",
+    ]);
+  });
+
+  it("production track.json/branches/<id>.json writers are gone; fixture builders are the only legacy synthesizers", () => {
+    const fixtureWriters = new Set([
+      "packages/core/src/internal/evidence/archive/evidence-fixtures.ts",
+      "packages/core/src/internal/evidence/run-state-contract-fixtures.ts",
+      "packages/core/src/internal/run-store/lifecycle/lifecycle.test-support.ts",
+    ]);
+    const legacyTrackMentions = productionFiles
+      .filter((file) => /["'`]track\.json["'`]/.test(file.source))
+      .map((file) => file.path)
+      .filter((file) => !fixtureWriters.has(file) && !file.startsWith("packages/create-flows/"));
+    expect(legacyTrackMentions).toEqual([]);
+
+    // The run-state JSON store writes only state.json, global-state.json and
+    // branches/<id>.state.json; the branch snapshot suffix is not used.
+    const jsonStore = productionFiles.find(
+      (file) => file.path === "packages/core/src/internal/run-store/artifacts/json-store.ts",
+    );
+    expect(jsonStore).toBeDefined();
+    expect(jsonStore?.source).not.toContain("track.json");
+    expect(jsonStore?.source).not.toMatch(/branches\/[^"'`]*\.json/);
+  });
+});
+
+describe("9. one run-state reader shape (INV-1b)", () => {
+  const FORBIDDEN_FULL_READERS = [
+    "packages/core/src/internal/run-store/summaries/classify-run-state.ts",
+    "packages/core/src/internal/run-store/summaries/run-summaries.ts",
+  ];
+
+  it("state-classification and summary modules never full-read the trail", () => {
+    for (const forbidden of FORBIDDEN_FULL_READERS) {
+      const file = productionFiles.find((entry) => entry.path === forbidden);
+      expect(file, forbidden).toBeDefined();
+      expect(file?.source, forbidden).not.toMatch(/\breadRunEvents\b/);
+      expect(file?.source, forbidden).not.toMatch(/readFile\([^)]*events\.jsonl/);
+      expect(file?.source, forbidden).not.toContain("track.json");
+    }
+  });
+
+  // Measured allowlist: whole-trail recovery/replay readers, plus the
+  // documented additional legitimate readers called out in the R1 review
+  // (watch, parallel-track metadata, cancellation, directory read seam, the
+  // dashboard event bridge, and the test support helper). Every entry reads
+  // the whole trail for recovery/replay or a non-state surface; none is the
+  // classifier or summary fold.
+  const READ_RUN_EVENTS_ALLOWLIST = [
+    "packages/cli/src/internal/commands/run-lifecycle/retry/eligible-retry-runs.ts",
+    "packages/cli/src/internal/commands/run-lifecycle/retry/retry-command.ts",
+    "packages/core/src/internal/execution/run-workflow/initialization/initialize-run.ts",
+    "packages/core/src/internal/execution/run-workflow/invocation/parallel-track.ts",
+    "packages/core/src/internal/execution/run-workflow/outcome/cancellation.ts",
+    "packages/core/src/internal/execution/run-workflow/run-workflow.test-support.ts",
+    "packages/core/src/internal/run-store/directory/run-directory.ts",
+    "packages/dashboard/src/server/events.ts",
+    "packages/mcp/src/tools/trst_watch.ts",
+  ];
+
+  // Direct `readFile(..., "events.jsonl")` is allowed only for the ownership
+  // re-read / rollback probes and the background-run verification seam.
+  const READ_FILE_TRAIL_ALLOWLIST = [
+    "packages/core/src/internal/execution/run-workflow/initialization/initialization.ts",
+    "packages/core/src/internal/run-store/artifacts/create-run-directory.ts",
+    "packages/mcp/src/tools/run_workflow.ts",
+  ];
+
+  it("readRunEvents direct call sites match the measured allowlist", () => {
+    const callSites = directCallSites(productionFiles, "readRunEvents");
+    for (const forbidden of FORBIDDEN_FULL_READERS) {
+      expect(callSites, forbidden).not.toContain(forbidden);
+    }
+    expect(callSites).toEqual(READ_RUN_EVENTS_ALLOWLIST);
+  });
+
+  it("readFile events.jsonl direct sites match the measured allowlist", () => {
+    const sites = productionFiles
+      .filter((file) => /readFile\([^)]*events\.jsonl/.test(file.source))
+      .map((file) => file.path)
+      .sort(compare);
+    expect(sites).toEqual(READ_FILE_TRAIL_ALLOWLIST);
+  });
+
+  it("summaries use the bounded tail reader, not a full trail read", () => {
+    // The bounded tail reader exists and is the summaries' read path.
+    const summaries = productionFiles.find(
+      (file) => file.path === "packages/core/src/internal/run-store/summaries/run-summaries.ts",
+    );
+    expect(summaries?.source).toContain("readEventTailBounded");
+    expect(
+      productionFiles.some(
+        (file) => file.path === "packages/core/src/internal/run-store/events/tail.ts",
+      ),
+    ).toBe(true);
   });
 });

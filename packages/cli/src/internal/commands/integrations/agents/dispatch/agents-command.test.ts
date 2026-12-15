@@ -3,12 +3,12 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isRecord } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
+import { main } from "../../../../../invocation/invocation.js";
 import {
   TEST_CUSTOM_PROVIDERS,
   withTestCustomProviders,
 } from "../../../../../test-support/provider-fixtures.js";
 import type { TrailStepCliPrompts } from "../../../../command-contract/command-contract.js";
-
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { resolveCommand } from "../../../registry/command-registry.js";
 
@@ -23,7 +23,9 @@ async function readJson(path: string): Promise<unknown> {
 async function writeJson(path: string, value: unknown): Promise<void> {
   await mkdir(join(path, ".."), { recursive: true });
   const valueToWrite =
-    path.endsWith(join(".trailstep", "config.json")) && isRecord(value)
+    (path.endsWith(join(".trailstep", "config.json")) ||
+      path.endsWith(join(".trailstep", "config-local.json"))) &&
+    isRecord(value)
       ? withTestCustomProviders(value)
       : value;
   await writeFile(path, `${JSON.stringify(valueToWrite, null, 2)}\n`, "utf8");
@@ -91,6 +93,29 @@ const CUSTOM_PROVIDER_DEFAULT_CONFIG = {
 } as const;
 
 describe("agentsCommand", () => {
+  it("exits non-zero and leaves the file unchanged when the target scope config is unreadable", async ({
+    task,
+  }) => {
+    const cwd = tmpDir(task);
+    await mkdir(resolve(cwd, ".trailstep"), { recursive: true });
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    const brokenRaw = "{ this is not json\n";
+    await writeFile(configPath, brokenRaw, "utf8");
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["agents", "set", "foo", "--provider", "pi", "--scope", "project"],
+      cwd,
+      homeDir: join(cwd, "home"),
+      env: {},
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toContain(configPath);
+    await expect(readFile(configPath, "utf8")).resolves.toBe(brokenRaw);
+  });
+
   it("routes agents set and replaces the selected project agent with one literal target", async ({
     task,
   }) => {
@@ -106,6 +131,7 @@ describe("agentsCommand", () => {
       "--scope",
       "project",
     ]);
+    await writeJson(resolve(cwd, ".trailstep", "config.json"), {});
 
     const exitCode = await command.run(
       command.parseArgs([
@@ -139,6 +165,7 @@ describe("agentsCommand", () => {
       "--scope",
       "project",
     ]);
+    await writeJson(resolve(cwd, ".trailstep", "config.json"), {});
 
     const exitCode = await command.run(
       command.parseArgs([
@@ -174,6 +201,7 @@ describe("agentsCommand", () => {
       "--scope",
       "project",
     ]);
+    await writeJson(resolve(cwd, ".trailstep", "config.json"), {});
 
     const exitCode = await command.run(
       command.parseArgs([
@@ -232,6 +260,7 @@ describe("agentsCommand", () => {
     const cwd = tmpDir(task);
     const selections: { readonly prompt: string; readonly choices: readonly string[] }[] = [];
     const command = resolveCommand(["agents"]);
+    await writeJson(resolve(cwd, ".trailstep", "config.json"), {});
 
     const exitCode = await command.run(command.parseArgs(["agents"]) as never, {
       cwd,
@@ -261,6 +290,7 @@ describe("agentsCommand", () => {
     const cwd = tmpDir(task);
     const selections: { readonly prompt: string; readonly choices: readonly string[] }[] = [];
     const command = resolveCommand(["agents"]);
+    await writeJson(resolve(cwd, ".trailstep", "config.json"), {});
 
     const exitCode = await command.run(command.parseArgs(["agents"]) as never, {
       cwd,
@@ -995,6 +1025,7 @@ describe("agentsCommand", () => {
       agents: { local: [{ ref: "reviewer" }] },
     });
     await writeJson(resolve(cwd, ".trailstep", "config.json"), {
+      customProviders: { reviewer: { binary: "reviewer" } },
       agents: {
         reviewer: [{ provider: "claude", model: "sonnet" }],
         providerNamedReviewer: [{ provider: "reviewer", model: "local" }],
@@ -1022,6 +1053,7 @@ describe("agentsCommand", () => {
       agents: { local: [{ ref: "auditor" }] },
     });
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      customProviders: { reviewer: { binary: "reviewer" } },
       agents: {
         providerNamedReviewer: [{ provider: "reviewer", model: "local" }],
         auditor: [{ provider: "claude", model: "sonnet" }],

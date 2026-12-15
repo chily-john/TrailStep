@@ -1,27 +1,20 @@
 import type { Dirent } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 
-import { isPlainObject, isReservedRunsRootEntry } from "@trailstep/core";
+import { isReservedRunsRootEntry, readInteractiveSessionProtocol } from "@trailstep/core";
 
 export interface ActiveInteractiveSessionSummary {
   readonly interactiveFile: string;
   readonly label: string;
 }
 
-interface InteractiveSessionRecord {
-  readonly status?: unknown;
-  readonly runDir?: unknown;
-  readonly stepId?: unknown;
-  readonly artifactStepId?: unknown;
-  readonly outputMode?: unknown;
-}
+type InteractiveSessionRecord = Record<string, unknown>;
 
 export async function findActiveInteractiveSessions(
-  cwd: string,
+  runsRoot: string,
 ): Promise<readonly ActiveInteractiveSessionSummary[]> {
-  const runsDir = join(cwd, ".trailstep", "runs");
-  const files = await findInteractiveFiles(runsDir, { runsRoot: true });
+  const files = await findInteractiveFiles(runsRoot, { runsRoot: true });
   const sessions: ActiveInteractiveSessionSummary[] = [];
 
   for (const interactiveFile of files) {
@@ -32,7 +25,7 @@ export async function findActiveInteractiveSessions(
 
     sessions.push({
       interactiveFile,
-      label: formatSessionLabel(cwd, interactiveFile, protocol),
+      label: formatSessionLabel(runsRoot, interactiveFile, protocol),
     });
   }
 
@@ -71,23 +64,19 @@ async function findInteractiveFiles(
 async function readInteractiveProtocol(
   path: string,
 ): Promise<InteractiveSessionRecord | undefined> {
-  try {
-    const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
-    return isPlainObject(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
+  const read = await readInteractiveSessionProtocol(path);
+  return read.status === "ok" ? read.protocol : undefined;
 }
 
 function formatSessionLabel(
-  cwd: string,
+  runsRoot: string,
   interactiveFile: string,
   protocol: InteractiveSessionRecord,
 ): string {
   const runId =
     typeof protocol.runDir === "string"
       ? basename(protocol.runDir)
-      : inferRunId(cwd, interactiveFile);
+      : inferRunId(runsRoot, interactiveFile);
   const stepId = typeof protocol.stepId === "string" ? protocol.stepId : "unknown";
   const artifactStepId =
     typeof protocol.artifactStepId === "string" ? protocol.artifactStepId : "unknown";
@@ -95,8 +84,8 @@ function formatSessionLabel(
   return `run ${runId} | step ${stepId} | artifact ${artifactStepId} | mode ${outputMode}`;
 }
 
-function inferRunId(cwd: string, interactiveFile: string): string {
-  const parts = relative(join(cwd, ".trailstep", "runs"), interactiveFile).split(/[\\/]/u);
+function inferRunId(runsRoot: string, interactiveFile: string): string {
+  const parts = relative(runsRoot, interactiveFile).split(/[\\/]/u);
   return parts[0] ?? "unknown";
 }
 

@@ -14,7 +14,7 @@ export function workflowPackageInstallRootForScope(
   if (scope === "global") {
     return join(context.homeDir ?? homedir(), ".trailstep", "packages");
   }
-  return context.cwd;
+  return context.projectRoot;
 }
 
 export function workflowPackageInstallRootForMetadata(

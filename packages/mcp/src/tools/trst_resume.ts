@@ -23,11 +23,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   type Event,
   findLifecycleTerminalEvent,
-  listPendingWaits,
+  listCurrentPendingWaits,
   type ResolvedRunDirectory,
   type RunDirectoryContext,
   readEventsForRun,
   readRunLock,
+  resolveProjectScope,
   resolveRunDirectory,
   selectCurrentLifecycleCycle,
 } from "@trailstep/core";
@@ -83,9 +84,14 @@ const defaultVerifyStartTimeoutMs = 2_000;
 const verifyPollIntervalMs = 50;
 
 export async function trstResume(options: TrstResumeOptions): Promise<TrstResumeResult> {
+  const invocationCwd = options.cwd ?? process.cwd();
+  // Match trst_watch and run_workflow: when no explicit env is passed, honor
+  // the process environment (TRAILSTEP_RUNS_ROOT / TRAILSTEP_PROJECT_ROOT).
+  const env = options.env ?? process.env;
+  const scope = await resolveProjectScope({ cwd: invocationCwd, env });
   const context: RunDirectoryContext = {
-    cwd: options.cwd ?? process.cwd(),
-    ...(options.env === undefined ? {} : { env: options.env }),
+    projectRoot: scope.projectRoot,
+    env,
   };
 
   let resolvedRun: ResolvedRunDirectory;
@@ -123,7 +129,7 @@ export async function trstResume(options: TrstResumeOptions): Promise<TrstResume
   // The `TRAILSTEP_CLI_ENTRY` override must also be honored when the tool is
   // called without an explicit env (the MCP server passes none): operators
   // configure it in the server's process environment.
-  const cliEntry = resolveCliEntry(context.env ?? process.env);
+  const cliEntry = resolveCliEntry(env);
   if (!cliEntry) {
     return {
       resumed: false,
@@ -139,8 +145,8 @@ export async function trstResume(options: TrstResumeOptions): Promise<TrstResume
     const runResult = await runner({
       cliEntry,
       runDir: resolvedRun.runDir,
-      cwd: context.cwd,
-      ...(context.env === undefined ? {} : { env: context.env }),
+      cwd: invocationCwd,
+      env: context.env,
     });
     return await describeContinueResult(resolvedRun.runDir, runResult);
   }
@@ -148,8 +154,8 @@ export async function trstResume(options: TrstResumeOptions): Promise<TrstResume
   const started = await spawnContinueDetached({
     cliEntry,
     runDir: resolvedRun.runDir,
-    cwd: context.cwd,
-    ...(context.env === undefined ? {} : { env: context.env }),
+    cwd: invocationCwd,
+    env: context.env,
     ...(options.verifyStartTimeoutMs === undefined
       ? {}
       : { verifyStartTimeoutMs: options.verifyStartTimeoutMs }),
@@ -321,7 +327,7 @@ export function statusFromEvents(events: readonly Event[]): ContinueStatus {
   if (cycleEvents.some((entry) => entry.type === "workflow.cancelRequested")) {
     return "running";
   }
-  if (listPendingWaits(cycleEvents).length > 0) {
+  if (listCurrentPendingWaits(events).length > 0) {
     return "waiting";
   }
   return events.length === 0 ? "unknown" : "running";

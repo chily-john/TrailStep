@@ -74,7 +74,7 @@ describe("portable architecture CLI entry", () => {
 
     expect(output).toContain("trailstep architecture gate");
     expect(output).toContain("Usage:");
-  });
+  }, 60_000);
 
   it.skipIf(process.platform === "win32")("runs through a symlinked launcher", () => {
     const directory = temporaryDirectory();

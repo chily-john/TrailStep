@@ -1,16 +1,12 @@
-import { execFile } from "node:child_process";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
-import { runWorkflow } from "@trailstep/trailtest";
+import { initGitRepoInto, runWorkflow } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { delegateParallelInputShape } from "./schema.js";
 import { delegateParallel, normalizeDelegateParallelTasks } from "./workflow.js";
-
-const execFileAsync = promisify(execFile);
 
 const trailstepConfig = {
   version: 1,
@@ -352,11 +348,7 @@ TASK_ARCH_TOKEN: only this task sees these rulings.`;
     expect(requestedBranches).toEqual(expect.arrayContaining(["delegate-bad"]));
     expect(requestedBranches).not.toContain("delegate-queued");
 
-    const track = await readJson(join(result.runDir, "track.json"));
-    const branchIds = track.branches as readonly string[];
-    const branches = await Promise.all(
-      branchIds.map((branchId) => readJson(join(result.runDir, "branches", `${branchId}.json`))),
-    );
+    const branches = await readBranchStatesFromTrail(result.runDir);
     expect(branches).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ requestedBranchId: "delegate-bad", status: "failed" }),
@@ -440,15 +432,48 @@ TASK_ARCH_TOKEN: only this task sees these rulings.`;
   });
 });
 
-async function readJson(path: string): Promise<Record<string, unknown>> {
-  return JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+interface TrailBranchState {
+  readonly branchId: string;
+  readonly requestedBranchId?: string;
+  readonly status: string;
+}
+
+/** Fold branch status from the event trail: branch.created + branch.statusChanged. */
+async function readBranchStatesFromTrail(runDir: string): Promise<TrailBranchState[]> {
+  const contents = await readFile(join(runDir, "events.jsonl"), "utf8");
+  const events = contents
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map(
+      (line) =>
+        JSON.parse(line) as { readonly type: string; readonly payload: Record<string, unknown> },
+    );
+  const byId = new Map<string, TrailBranchState>();
+  for (const event of events) {
+    const branchId = event.payload.branchId;
+    if (typeof branchId !== "string") continue;
+    const current = byId.get(branchId);
+    if (event.type === "branch.created") {
+      const requestedBranchId = event.payload.requestedBranchId;
+      byId.set(branchId, {
+        branchId,
+        status: current?.status ?? "queued",
+        ...(typeof requestedBranchId === "string" ? { requestedBranchId } : {}),
+      });
+    } else if (event.type === "branch.statusChanged") {
+      const status = event.payload.status;
+      if (typeof status === "string") {
+        byId.set(branchId, { ...(current ?? { branchId, status: "queued" }), status });
+      }
+    }
+  }
+  return [...byId.values()];
 }
 
 async function initializeGitRepository(cwd: string): Promise<void> {
-  await execFileAsync("git", ["init"], { cwd });
-  await execFileAsync("git", ["config", "user.email", "trailstep@example.test"], { cwd });
-  await execFileAsync("git", ["config", "user.name", "TrailStep Test"], { cwd });
-  await writeFile(join(cwd, "README.md"), "# fixture\n", "utf8");
-  await execFileAsync("git", ["add", "README.md"], { cwd });
-  await execFileAsync("git", ["commit", "-m", "initial"], { cwd });
+  initGitRepoInto(cwd, {
+    gitignore: false,
+    readme: "# fixture\n",
+    commitMessage: "initial",
+  });
 }

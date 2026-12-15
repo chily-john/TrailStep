@@ -8,25 +8,35 @@
 export type {
   RunEventLineEntry,
   RunEventsReadState,
+  WaitAnswerPersistence,
+  WaitAnswerRejectionReason,
+  WaitRequestArtifact,
+  WaitRequestReadResult,
 } from "../internal/run-store/artifacts/artifacts.js";
 export {
   appendEvent,
   atomicWriteJson,
   defaultRunsRoot,
   isReservedRunsRootEntry,
+  persistWaitAnswer,
   RUNS_ROOT_STAGING_DIR_NAME,
   readGlobalState,
   readRunEvents,
   readRunEventsSince,
   readRunState,
+  readWaitRequest,
   STALE_RUN_STAGING_MAX_AGE_MS,
   TRAILSTEP_GITIGNORE_BODY,
   writeGlobalState,
   writeRunState,
-  writeWaitAnswerFile,
+  writeWaitRequest,
 } from "../internal/run-store/artifacts/artifacts.js";
 export type {
+  ProjectScope,
+  ProjectScopeRunsRootSource,
   ResolvedRunDirectory,
+  ResolvedRunDirectoryKind,
+  ResolveProjectScopeOptions,
   ResolveRunDirectoryOptions,
   RunDirectoryContext,
   RunNotFoundContext,
@@ -36,8 +46,10 @@ export {
   isPathLike,
   readEventsForRun,
   resolveConfiguredRunsRoot,
+  resolveProjectScope,
   resolveRunDirectory,
   resolveRunsRoot,
+  TRAILSTEP_PROJECT_ROOT_ENV,
   TRAILSTEP_RUNS_ROOT_ENV,
 } from "../internal/run-store/directory/directory.js";
 export type {
@@ -47,6 +59,7 @@ export type {
   LifecycleTerminalState,
   RunEventsScanOptions,
   RunEventsScanResult,
+  WaitAnswerTargetResolution,
   WaitCancellationAmbiguity,
 } from "../internal/run-store/events/events.js";
 export {
@@ -56,6 +69,7 @@ export {
   findLifecycleTerminalEvent,
   findPendingWaitsById,
   isLifecycleReopenEvent,
+  listCurrentPendingWaits,
   listPendingWaits,
   listWaitCancellationAmbiguities,
   readBoundedTextFile,
@@ -64,6 +78,7 @@ export {
   readRunEventsBounded,
   readWaitAnswerFile,
   readWaitQuestion,
+  resolveWaitAnswerTarget,
   scanRunEventsBounded,
   selectCurrentLifecycleCycle,
   waitEventBranchId,
@@ -126,21 +141,17 @@ export {
   validateRunIdentifier,
 } from "../internal/run-store/run-store.js";
 export type {
-  BranchSummary,
   ClassifyRunStateOptions,
   PublicWatchRunState,
   RunStateClassification,
   RunSummary,
   RunSummaryStatus,
-  TrackStateSignal,
-  TrackSummary,
   WatchRunState,
 } from "../internal/run-store/summaries/summaries.js";
 export {
   classifyRunState,
   listRunSummaries,
   newestFirst,
-  readTrackStateSignal,
   selectRecentFailedRunSummaries,
   toPublicWatchRunState,
   toWatchRunState,

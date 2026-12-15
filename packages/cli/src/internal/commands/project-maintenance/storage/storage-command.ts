@@ -10,7 +10,7 @@ import {
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
 import { loadTrailStepConfig } from "../../../project/config/config.js";
-import { resolveRunsRoot } from "../../../project/runs-root/runs-root.js";
+import { projectScope } from "../../../project/scope/scope.js";
 
 interface StorageArgs {
   readonly subcommand?: "status" | "gc" | "restore" | "pin" | "unpin" | "delete";
@@ -66,11 +66,16 @@ export const storageCommand: CliCommand<StorageArgs> = {
       return 0;
     }
 
-    const runsRoot = resolveRunsRoot(context);
-    const policy = await loadStorageLifecyclePolicy(context);
+    const scope = await projectScope(context);
+    const runsRoot = scope.runsRoot;
+    const policy = await loadStorageLifecyclePolicy(context, scope.projectRoot);
 
     if (selected === "status") {
-      const status = await readStorageLifecycleStatus({ cwd: context.cwd, runsRoot, policy });
+      const status = await readStorageLifecycleStatus({
+        cwd: scope.projectRoot,
+        runsRoot,
+        policy,
+      });
       context.io.writeLine(`Runs root: ${status.runsRoot}`);
       context.io.writeLine(`Lifecycle enabled: ${status.enabled ? "yes" : "no"}`);
       context.io.writeLine(`Hot runs: ${status.hotRuns}`);
@@ -83,7 +88,12 @@ export const storageCommand: CliCommand<StorageArgs> = {
 
     if (selected === "gc") {
       const dryRun = args.dryRun ?? true;
-      const actions = await applyStorageLifecycle({ cwd: context.cwd, runsRoot, policy, dryRun });
+      const actions = await applyStorageLifecycle({
+        cwd: scope.projectRoot,
+        runsRoot,
+        policy,
+        dryRun,
+      });
       writeActions(context, actions, dryRun ? "Would apply" : "Applied");
       if (policy.enabled !== true) {
         context.io.writeLine(
@@ -117,8 +127,9 @@ export const storageCommand: CliCommand<StorageArgs> = {
 
 async function loadStorageLifecyclePolicy(
   context: CliCommandContext,
+  projectRoot: string,
 ): Promise<StorageLifecyclePolicy> {
-  const config = await loadTrailStepConfig(context.cwd, { homeDir: context.homeDir });
+  const config = await loadTrailStepConfig(projectRoot, { homeDir: context.homeDir });
   const lifecycle = config?.storage?.lifecycle;
   if (lifecycle === undefined) {
     return {};

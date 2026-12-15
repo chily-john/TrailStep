@@ -1,10 +1,11 @@
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { listRunSummaries } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
+import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 
 describe("runs command", () => {
   it("prints compact branch status context for parallel track runs", async ({ task }) => {
@@ -25,9 +26,9 @@ describe("runs command", () => {
     ).resolves.toBe(0);
 
     const output = lines.join("\n");
-    // No terminal event in this fixture: the eventful summary projects the
-    // classifier's unknown instead of re-deriving failed from step.failed.
-    expect(output).toContain("parallel-track-run [unknown]");
+    // The branch trail plus terminal workflow.failed event projects failed
+    // without reading any legacy track or branch snapshot files.
+    expect(output).toContain("parallel-track-run [failed]");
     expect(output).toContain("branch-1 done");
     expect(output).toContain("branch-2 failed");
     expect(output).toContain("beta exploded");
@@ -139,13 +140,15 @@ describe("runs command", () => {
     expect(allRunsSection).toContain("retried-successful-run [completed]");
   });
 
-  it("uses the creation track for event-less runs and hides staging", async ({ task }) => {
+  it("reports trail-backed statuses for running and event-less runs and hides staging", async ({
+    task,
+  }) => {
     const cwd = join("node_modules", ".tmp-trailstep-runs-command-tests", `${task.id}-eventless`);
     const runsRoot = join(cwd, ".trailstep", "runs");
-    await writeTrackRun(runsRoot, "fresh-track-run", process.pid);
-    await writeTrackRun(runsRoot, "dead-owner-run", 2_147_483_647, { emptyEvents: true });
+    await writeTrackRun(runsRoot, "fresh-track-run", process.pid, { liveLock: true });
+    await writeTrackRun(runsRoot, "dead-owner-run", 2_147_483_647);
     await mkdir(join(runsRoot, "legacy-eventless-run"), { recursive: true });
-    await writeTrackRun(join(runsRoot, ".staging"), "phantom-run", process.pid);
+    await writeTrackRun(join(runsRoot, ".staging"), "phantom-run", process.pid, { liveLock: true });
     const lines: string[] = [];
 
     await expect(
@@ -170,10 +173,10 @@ describe("runs command", () => {
     expect(output).not.toContain("phantom-run");
   });
 
-  it("agrees with core summaries for event-less running and stale tracks", async ({ task }) => {
+  it("agrees with core summaries for running and stale runs", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-runs-command-tests", `${task.id}-agreement`);
     const runsRoot = join(cwd, ".trailstep", "runs");
-    await writeTrackRun(runsRoot, "live-track-run", process.pid);
+    await writeTrackRun(runsRoot, "live-track-run", process.pid, { liveLock: true });
     await writeTrackRun(runsRoot, "dead-track-run", 2_147_483_647);
 
     const coreStatuses = (await listRunSummaries({ cwd, runsRoot })).map(
@@ -199,8 +202,8 @@ describe("runs command", () => {
     const cwd = join("node_modules", ".tmp-trailstep-runs-command-tests", `${task.id}-legacy-name`);
     const runsRoot = join(cwd, ".trailstep", "runs");
     const runName = ".legit-run.tmp-abc123";
-    await writeTrackRun(runsRoot, runName, process.pid);
-    await writeTrackRun(runsRoot, "created-after-it", process.pid);
+    await writeTrackRun(runsRoot, runName, process.pid, { liveLock: true });
+    await writeTrackRun(runsRoot, "created-after-it", process.pid, { liveLock: true });
     const lines: string[] = [];
 
     await expect(
@@ -221,18 +224,44 @@ async function writeTrackRun(
   runsRoot: string,
   runId: string,
   ownerPid: number,
-  options: { readonly emptyEvents?: boolean } = {},
+  options: { readonly emptyEvents?: boolean; readonly liveLock?: boolean } = {},
 ): Promise<void> {
   const runDir = join(runsRoot, runId);
   await mkdir(runDir, { recursive: true });
   if (options.emptyEvents === true) {
     await writeFile(join(runDir, "events.jsonl"), "", "utf8");
+  } else {
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${eventLine({
+        id: `started-${runId}`,
+        runId,
+        workflowId: "cli-runs-test",
+        type: "workflow.started",
+        timestamp: "2026-08-01T00:00:00.000Z",
+      })}\n`,
+      "utf8",
+    );
   }
   await writeFile(
     join(runDir, "track.json"),
     `${JSON.stringify({ runId, status: "running", ownerPid, branches: [] })}\n`,
     "utf8",
   );
+  if (options.liveLock === true) {
+    await writeFile(
+      join(runDir, "run.lock"),
+      JSON.stringify({
+        schemaVersion: 1,
+        runId,
+        pid: process.pid,
+        startedAt: "2026-08-01T00:00:00.000Z",
+        lastHeartbeatAt: "2026-08-01T00:00:00.000Z",
+        nonce: `runs-command-lock-${runId}`,
+      }),
+      "utf8",
+    );
+  }
 }
 
 async function writeParallelTrackFixture(cwd: string): Promise<void> {
@@ -256,51 +285,6 @@ async function writeParallelTrackFixture(cwd: string): Promise<void> {
     "utf8",
   );
   await writeFile(
-    join(runDir, "branches", "branch-1.json"),
-    `${JSON.stringify(
-      {
-        branchId: "branch-1",
-        requestedBranchId: "requested-alpha",
-        parentBranchId: "root",
-        status: "done",
-        workflowId: "child-workflow",
-        source: "split root",
-        output: { answer: 42 },
-        message: "alpha finished",
-        createdAt: "2026-08-01T00:00:00.000Z",
-        updatedAt: "2026-08-01T00:00:03.000Z",
-        latestStepIndex: 2,
-        latestStepId: "alpha-step",
-      },
-      null,
-      2,
-    )}\n`,
-    "utf8",
-  );
-  await writeFile(
-    join(runDir, "branches", "branch-2.json"),
-    `${JSON.stringify(
-      {
-        branchId: "branch-2",
-        requestedBranchId: "requested-beta",
-        parentBranchId: "root",
-        status: "failed",
-        workflowId: "child-workflow",
-        source: "split root",
-        output: {},
-        failure: { message: "beta exploded" },
-        wait: { reason: "needs human", prompt: "Pick a fix" },
-        createdAt: "2026-08-01T00:00:00.000Z",
-        updatedAt: "2026-08-01T00:00:04.000Z",
-        latestStepIndex: 3,
-        latestStepId: "beta-step",
-      },
-      null,
-      2,
-    )}\n`,
-    "utf8",
-  );
-  await writeFile(
     join(runDir, "events.jsonl"),
     `${[
       eventLine({
@@ -313,20 +297,81 @@ async function writeParallelTrackFixture(cwd: string): Promise<void> {
       eventLine({
         id: "event-2",
         runId: "parallel-track-run",
-        workflowId: "child-workflow",
-        stepId: "alpha-step",
-        type: "step.display",
-        timestamp: "2026-08-01T00:00:03.000Z",
-        payload: { branchId: "branch-1", message: "alpha display from event" },
+        workflowId: "parent-workflow",
+        type: "branch.created",
+        timestamp: "2026-08-01T00:00:01.000Z",
+        payload: {
+          branchId: "branch-1",
+          branchKey: "0",
+          requestedBranchId: "requested-alpha",
+          parentBranchId: "root",
+          workflowId: "child-workflow",
+          source: "split root",
+          failurePolicy: "fail-fast",
+        },
       }),
       eventLine({
         id: "event-3",
         runId: "parallel-track-run",
-        workflowId: "child-workflow",
-        stepId: "beta-step",
-        type: "step.failed",
+        workflowId: "parent-workflow",
+        type: "branch.statusChanged",
+        timestamp: "2026-08-01T00:00:03.000Z",
+        payload: {
+          branchId: "branch-1",
+          status: "done",
+          latestStepIndex: 2,
+          latestStepId: "alpha-step",
+          message: "alpha finished",
+          output: { answer: 42 },
+        },
+      }),
+      eventLine({
+        id: "event-4",
+        runId: "parallel-track-run",
+        workflowId: "parent-workflow",
+        type: "branch.created",
+        timestamp: "2026-08-01T00:00:02.000Z",
+        payload: {
+          branchId: "branch-2",
+          branchKey: "1",
+          requestedBranchId: "requested-beta",
+          parentBranchId: "root",
+          workflowId: "child-workflow",
+          source: "split root",
+          failurePolicy: "fail-fast",
+        },
+      }),
+      eventLine({
+        id: "event-5",
+        runId: "parallel-track-run",
+        workflowId: "parent-workflow",
+        type: "branch.statusChanged",
         timestamp: "2026-08-01T00:00:04.000Z",
-        payload: { branchId: "branch-2", failure: { message: "beta exploded from event" } },
+        payload: {
+          branchId: "branch-2",
+          status: "failed",
+          latestStepIndex: 3,
+          latestStepId: "beta-step",
+          message: "beta exploded",
+          failure: { code: "branch_failed", message: "beta exploded" },
+          wait: {
+            stepId: "approval",
+            waitId: "w2",
+            message: "needs human",
+            artifactPaths: {
+              requestFile: "steps/0003-approval/waits/w2/request.json",
+              answerFile: "steps/0003-approval/waits/w2/answer.json",
+            },
+          },
+        },
+      }),
+      eventLine({
+        id: "event-6",
+        runId: "parallel-track-run",
+        workflowId: "parent-workflow",
+        type: "workflow.failed",
+        timestamp: "2026-08-01T00:00:05.000Z",
+        payload: { failure: { code: "branch_failed", message: "beta exploded" } },
       }),
     ].join("\n")}\n`,
     "utf8",
@@ -353,3 +398,36 @@ function eventLine(options: {
     payload: options.payload ?? {},
   });
 }
+
+describe("runs command project scope", () => {
+  it("lists runs at the project root from a nested directory (AS5-1)", async ({ task }) => {
+    const root = join(
+      "node_modules",
+      ".tmp-trailstep-runs-command-tests",
+      `${task.id}-project-scope`,
+    );
+    const cwd = join(root, "packages", "sub");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    const runDir = join(root, ".trailstep", "runs", "nested-run");
+    await mkdir(runDir, { recursive: true });
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${eventLine({ id: "e1", type: "workflow.started", timestamp: "2026-01-01T00:00:00.000Z", runId: "nested-run" })}\n${eventLine({ id: "e2", type: "workflow.completed", timestamp: "2026-01-01T00:00:01.000Z", runId: "nested-run" })}\n`,
+      "utf8",
+    );
+    const lines: string[] = [];
+
+    await expect(
+      main({
+        argv: ["runs"],
+        cwd,
+        io: { writeLine: (line) => lines.push(line), writeError: (line) => lines.push(line) },
+      }),
+    ).resolves.toBe(0);
+
+    expect(lines.join("\n")).toContain("nested-run [completed]");
+    await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});

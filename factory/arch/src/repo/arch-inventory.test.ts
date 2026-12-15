@@ -32,8 +32,22 @@ interface DiscoveredRoots {
   readonly unavailableRoots: readonly { readonly path: string; readonly reason: string }[];
 }
 
+interface BuildInventory {
+  readonly schemaVersion: 1;
+  readonly facts?: readonly {
+    readonly name: string;
+    readonly artifact: string;
+    readonly writers: readonly string[];
+    readonly readers: readonly string[];
+  }[];
+  readonly ruleHomes?: readonly { readonly rule: string; readonly home: string }[];
+  readonly durableArtifacts: readonly { readonly name: string; readonly source: string }[];
+  readonly analyzedRoots: readonly string[];
+}
+
 interface ScriptModule {
   readonly DOC_VOCABULARY: DocVocabulary;
+  readonly buildInventory: (root: string) => Promise<BuildInventory>;
   readonly discoverProjectRoots: (root: string) => DiscoveredRoots;
   readonly readWiring: (root: string) => {
     readonly knip: {
@@ -343,5 +357,41 @@ describe("arch inventory knip wiring", () => {
     });
 
     expect(script.readWiring(root).knip).toMatchObject({ present: true, wired: false });
+  });
+});
+
+describe("arch inventory declared facts", () => {
+  it("emits the manifest facts and rule homes with schemaVersion 1", async () => {
+    const inventory = await script.buildInventory(repoRoot);
+    expect(inventory.schemaVersion).toBe(1);
+    expect(inventory.facts?.map((fact) => fact.name)).toContain("run events");
+    const events = inventory.facts?.find((fact) => fact.artifact === "events.jsonl");
+    expect(events?.writers).toEqual([
+      "packages/core/src/internal/run-store/artifacts/event-log.ts",
+    ]);
+    expect(events?.readers.length).toBeGreaterThan(0);
+    expect(inventory.ruleHomes?.map((home) => home.rule)).toEqual([
+      "path-resolution",
+      "config-write",
+      "terminal-state",
+      "attempt-accounting",
+      "schema-version",
+      "run-identity",
+    ]);
+    expect(inventory.durableArtifacts.map((artifact) => artifact.name)).toContain("events.jsonl");
+  });
+
+  it("emits an explicit fallback artifact entry when the manifest declares no facts", async () => {
+    const root = await project({
+      "factory/arch/src/arch/manifest.ts":
+        'export const manifest = { ranks: [], unrankedGroups: [], typeOnlyFamilies: [], ruleOrder: [], rules: {}, docUri: "fixture", budgets: {} };\n',
+    });
+    const inventory = await script.buildInventory(root);
+    expect(inventory.schemaVersion).toBe(1);
+    expect(inventory.facts).toEqual([]);
+    expect(inventory.ruleHomes).toEqual([]);
+    expect(inventory.durableArtifacts).toEqual([
+      { name: "durable artifacts undeclared", source: "fallback" },
+    ]);
   });
 });

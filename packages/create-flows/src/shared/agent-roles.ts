@@ -20,11 +20,6 @@ export const featureImplementationAgents = {
     thinking: "high",
     description: "Slices an approved implementation strategy into coherent implementation stories.",
   },
-  storyExplorer: {
-    size: "small",
-    thinking: "low",
-    description: "Finds story-specific files, seams, and validation hints without editing.",
-  },
   testWriter: {
     size: "medium",
     thinking: "medium",
@@ -40,11 +35,6 @@ export const featureImplementationAgents = {
     thinking: "high",
     description:
       "Diagnoses and repairs repeated active-story validation failures before the workflow exhausts retries.",
-  },
-  validator: {
-    size: "small",
-    thinking: "low",
-    description: "Runs focused validation commands and reports concise results.",
   },
   storyReviewer: {
     size: "large",

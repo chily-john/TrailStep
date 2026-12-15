@@ -1,8 +1,10 @@
 import path from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "@trailstep/mcp";
+import { refreshRegisteredWorkflowMcpToolsOnStartup } from "../../../agents/mcp/registration/registration.js";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { parseCommandFlags } from "../../../command-contract/command-contract.js";
+import { projectScope } from "../../../project/scope/scope.js";
 
 interface McpCommandArgs {
   readonly project?: string;
@@ -23,15 +25,30 @@ export const mcpCommand: CliCommand<McpCommandArgs> = {
     });
     return flags.project === undefined ? {} : { project: flags.project };
   },
-  async run(args: McpCommandArgs, _context: CliCommandContext): Promise<number> {
+  async run(args: McpCommandArgs, context: CliCommandContext): Promise<number> {
     // Lazy-load assumption: no full engine init at subcommand startup.
     // Workflow-runtime setup deferred until first run_workflow / first resource
     // (boundary undefined — only deferred trigger added in core).
 
-    // Resolve --project to an absolute directory; the server operates there so
-    // project-scoped MCP state (.trailstep/mcp) resolves correctly.
-    const projectDir = path.resolve(args.project ?? ".");
+    // Resolve the project root through the shared scope resolver (starting
+    // from --project when given, else the invocation cwd) so a nested cwd uses
+    // the project root and never creates a second .trailstep/ tree.
+    const startDir =
+      args.project === undefined ? context.cwd : path.resolve(context.cwd, args.project);
+    const projectDir = (await projectScope({ cwd: startDir, env: context.env })).projectRoot;
     process.chdir(projectDir);
+
+    // Self-refreshing cache: regenerate per-workflow MCP tool JSON before the
+    // server reads it. stderr only (stdout is the MCP transport), non-fatal,
+    // with TRAILSTEP_MCP_STARTUP_REFRESH=0 as a kill-switch.
+    await refreshRegisteredWorkflowMcpToolsOnStartup({
+      cwd: projectDir,
+      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+      env: context.env ?? {},
+      writeStderr: (message) => {
+        process.stderr.write(message);
+      },
+    });
 
     // Foreground MCP server: the CLI process itself IS the server. The server
     // comes from the @trailstep/mcp package entry (imported by package

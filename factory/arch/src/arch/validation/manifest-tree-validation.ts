@@ -17,6 +17,7 @@ import {
   treeExcludeProblem,
   treeLayerProblems,
 } from "../trees/trees.js";
+import { treeFactProblems } from "./fact-validation.js";
 import { folderLexiconProblems } from "./lexicon-validation.js";
 import type { ManifestProblem } from "./manifest-validation.js";
 
@@ -467,6 +468,9 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
     )) {
       add(problem.code, problem.message);
     }
+    for (const problem of treeFactProblems(tree.facts, tree.ruleHomes, tree.id, tree.root)) {
+      add(problem.code, problem.message);
+    }
     // A non-core tree owns its body; validate it with the core checks. The core
     // tree's body IS the top-level body, validated once above, so validating it
     // again would duplicate every diagnostic. The equality check below instead
@@ -485,6 +489,8 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
       "unrankedGroups",
       "typeOnlyFamilies",
       "contractFamilyRoots",
+      "facts",
+      "ruleHomes",
       "conventions",
     ] as const) {
       if (JSON.stringify(coreTree[field]) !== JSON.stringify(manifest[field])) {

@@ -5,21 +5,23 @@ import {
   selectRecentFailedRunSummaries,
 } from "@trailstep/core";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { CliUsageError } from "../../../command-contract/command-contract.js";
-import { resolveRunsRoot } from "../../../project/runs-root/runs-root.js";
+import { parseCommandFlags } from "../../../command-contract/command-contract.js";
+import { projectScope } from "../../../project/scope/scope.js";
 
 export const runsCommand: CliCommand<{ readonly json: boolean }> = {
   name: "runs",
   parseArgs(argv) {
-    if (argv[0] !== "runs" || (argv.length !== 1 && !(argv.length === 2 && argv[1] === "--json"))) {
-      throw new CliUsageError("Usage: trailstep runs [--json]");
-    }
-    return { json: argv[1] === "--json" };
+    const flags = parseCommandFlags(argv.slice(1), {
+      commandLabel: "trailstep runs",
+      booleanFlags: ["--json"],
+    });
+    return { json: flags.json === "true" };
   },
   async run(args, context) {
+    const scope = await projectScope(context);
     const summaries = await listRunSummaries({
-      cwd: context.cwd,
-      runsRoot: resolveRunsRoot(context),
+      cwd: scope.projectRoot,
+      runsRoot: scope.runsRoot,
     });
     if (args.json) {
       context.io.writeLine(JSON.stringify(summaries));

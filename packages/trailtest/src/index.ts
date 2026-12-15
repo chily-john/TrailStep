@@ -1,4 +1,4 @@
-export { runWorkflow, TRAILSTEP_GITIGNORE_BODY } from "@trailstep/core";
+export { runWorkflow } from "@trailstep/core";
 
 export const trailtestPackageMarker = "@trailstep/trailtest";
 
@@ -15,4 +15,10 @@ export {
   runWorkflowWithStubs,
   stubSubWorkflow,
 } from "./run-workflow-with-stubs.js";
-export { cleanupTmpProjects, tmpGitRepo, tmpProject } from "./sandbox.js";
+export {
+  cleanupTmpProjects,
+  type InitGitRepoOptions,
+  initGitRepoInto,
+  tmpGitRepo,
+  tmpProject,
+} from "./sandbox.js";

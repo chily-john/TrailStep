@@ -2,6 +2,7 @@ import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promise
 import { dirname, join } from "node:path";
 import type { Event } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
+import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import type {
   CliCommandContext,
   TrailStepCliIo,
@@ -14,6 +15,7 @@ function waitEvent(options: {
   readonly waitId?: string;
   readonly branchId?: string;
   readonly answerFile?: string;
+  readonly requestFile?: string;
 }): Event {
   return {
     id: `evt-${options.type}-${options.branchId ?? "root"}-${options.waitId ?? "none"}`,
@@ -26,11 +28,26 @@ function waitEvent(options: {
     payload: {
       ...(options.waitId === undefined ? {} : { waitId: options.waitId }),
       ...(options.branchId === undefined ? {} : { branchId: options.branchId }),
-      ...(options.answerFile === undefined
+      ...(options.answerFile === undefined && options.requestFile === undefined
         ? {}
-        : { artifactPaths: { answerFile: options.answerFile } }),
+        : {
+            artifactPaths: {
+              ...(options.requestFile === undefined ? {} : { requestFile: options.requestFile }),
+              ...(options.answerFile === undefined ? {} : { answerFile: options.answerFile }),
+            },
+          }),
     },
   };
+}
+
+async function writeWaitRequestFixture(
+  runDir: string,
+  requestFile: string,
+  outputSchema: Record<string, unknown> = { type: "object" },
+): Promise<void> {
+  const requestPath = join(runDir, ...requestFile.split("/"));
+  await mkdir(dirname(requestPath), { recursive: true });
+  await writeFile(requestPath, `${JSON.stringify({ outputSchema }, null, 2)}\n`, "utf8");
 }
 
 function tmpRunDir(name: string): string {
@@ -78,6 +95,7 @@ const threeBranchWaits = [
     stepId: "ask",
     waitId: "ask",
     branchId: "branch-a",
+    requestFile: "steps/0002-ask/waits/ask/request.json",
     answerFile: "steps/0002-ask/waits/ask/answer.json",
   }),
   waitEvent({
@@ -85,6 +103,7 @@ const threeBranchWaits = [
     stepId: "ask",
     waitId: "ask",
     branchId: "branch-b",
+    requestFile: "steps/0003-ask/waits/ask/request.json",
     answerFile: "steps/0003-ask/waits/ask/answer.json",
   }),
   waitEvent({
@@ -92,6 +111,7 @@ const threeBranchWaits = [
     stepId: "ask",
     waitId: "ask",
     branchId: "branch-c",
+    requestFile: "steps/0004-ask/waits/ask/request.json",
     answerFile: "steps/0004-ask/waits/ask/answer.json",
   }),
 ];
@@ -118,6 +138,7 @@ describe("answer command branch addressing", () => {
   it("answers only the addressed branch via --branch", async () => {
     const runDir = tmpRunDir("branch-addressed");
     await writeRunEvents(runDir, threeBranchWaits);
+    await writeWaitRequestFixture(runDir, "steps/0003-ask/waits/ask/request.json");
     const io = createIo();
 
     const exitCode = await answerCommand.run(
@@ -170,9 +191,11 @@ describe("answer command branch addressing", () => {
         type: "wait.started",
         stepId: "ask",
         waitId: "ask",
+        requestFile: "steps/0001-ask/waits/ask/request.json",
         answerFile: "steps/0001-ask/waits/ask/answer.json",
       }),
     ]);
+    await writeWaitRequestFixture(runDir, "steps/0001-ask/waits/ask/request.json");
     const io = createIo();
 
     const exitCode = await answerCommand.run(
@@ -303,8 +326,15 @@ describe("answer command branch addressing", () => {
     const answerFile = "steps/0001-ask/waits/ask/answer.json";
     await writeRunEvents(runDir, [
       waitEvent({ type: "workflow.started" }),
-      waitEvent({ type: "wait.started", stepId: "ask", waitId: "ask", answerFile }),
+      waitEvent({
+        type: "wait.started",
+        stepId: "ask",
+        waitId: "ask",
+        requestFile: "steps/0001-ask/waits/ask/request.json",
+        answerFile,
+      }),
     ]);
+    await writeWaitRequestFixture(runDir, "steps/0001-ask/waits/ask/request.json");
 
     // Seed a sizeable previous answer so the concurrent reader has something
     // to observe before the replacement lands.
@@ -357,5 +387,102 @@ describe("answer command branch addressing", () => {
     // Atomic tmp+rename: no temporary file survives anywhere in the run.
     const leftovers = await readdir(runDir, { recursive: true });
     expect(leftovers.filter((file) => file.includes(".tmp"))).toEqual([]);
+  });
+});
+
+describe("answer command validation seam", () => {
+  it("rejects a schema-invalid answer before writing and names the schema error (AS5-2/AS2-3)", async () => {
+    const runDir = tmpRunDir("invalid-schema-answer");
+    await writeRunEvents(runDir, [
+      waitEvent({ type: "workflow.started" }),
+      waitEvent({
+        type: "wait.started",
+        stepId: "publish",
+        waitId: "approval",
+        requestFile: "steps/0001-publish/waits/approval/request.json",
+        answerFile: "steps/0001-publish/waits/approval/answer.json",
+      }),
+    ]);
+    await writeWaitRequestFixture(runDir, "steps/0001-publish/waits/approval/request.json", {
+      type: "object",
+      properties: { approved: { type: "boolean" } },
+      required: ["approved"],
+      additionalProperties: false,
+    });
+    const io = createIo();
+
+    const exitCode = await answerCommand.run(
+      { runNameOrRunDir: runDir, waitId: "approval", json: '{"approved":"yes"}' },
+      createContext(process.cwd(), io),
+    );
+
+    expect(exitCode).toBe(1);
+    expect(io.errors.join("\n")).toBe(
+      "Wait answer failed schema validation: /approved must be boolean",
+    );
+    await expect(
+      pathExists(join(runDir, "steps/0001-publish/waits/approval/answer.json")),
+    ).resolves.toBe(false);
+  });
+
+  it("rejects an answer path outside the run directory without writing (AS11-7)", async () => {
+    const runDir = tmpRunDir("escaped-answer-path");
+    const escapedPath = join(dirname(runDir), "escaped-answer.json");
+    await rm(escapedPath, { force: true });
+    await writeRunEvents(runDir, [
+      waitEvent({ type: "workflow.started" }),
+      waitEvent({
+        type: "wait.started",
+        stepId: "approve",
+        waitId: "approval",
+        requestFile: "steps/0001-approve/waits/approval/request.json",
+        answerFile: "../escaped-answer.json",
+      }),
+    ]);
+    await writeWaitRequestFixture(runDir, "steps/0001-approve/waits/approval/request.json");
+    const io = createIo();
+
+    const exitCode = await answerCommand.run(
+      { runNameOrRunDir: runDir, waitId: "approval", json: '{"approved":true}' },
+      createContext(process.cwd(), io),
+    );
+
+    expect(exitCode).toBe(1);
+    expect(io.errors.join("\n")).toContain("outside the run directory");
+    await expect(pathExists(escapedPath)).resolves.toBe(false);
+  });
+});
+
+describe("answer command project scope", () => {
+  it("answers a run at the project root from a nested directory (AS5-1)", async ({ task }) => {
+    const root = join("node_modules", ".tmp-trailstep-answer-tests", `${task.id}-project-scope`);
+    const cwd = join(root, "packages", "sub");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    const runDir = join(root, ".trailstep", "runs", "nested-wait");
+    await writeRunEvents(runDir, [
+      waitEvent({ type: "workflow.started" }),
+      waitEvent({
+        type: "wait.started",
+        stepId: "ask",
+        waitId: "ask",
+        requestFile: "steps/0001-ask/waits/ask/request.json",
+        answerFile: "steps/0001-ask/waits/ask/answer.json",
+      }),
+    ]);
+    await writeWaitRequestFixture(runDir, "steps/0001-ask/waits/ask/request.json");
+    const io = createIo();
+
+    const exitCode = await answerCommand.run(
+      { runNameOrRunDir: "nested-wait", waitId: "ask", json: '{"approved":true}' },
+      createContext(cwd, io),
+    );
+
+    expect(exitCode).toBe(0);
+    await expect(
+      readFile(join(runDir, "steps/0001-ask/waits/ask/answer.json"), "utf8"),
+    ).resolves.toContain('"approved": true');
+    await expect(pathExists(join(cwd, ".trailstep"))).resolves.toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail                                                                                                                                               
-                                                                                                                                                                   
-   repo="/c/Users/cjohnson_xtivia/Desktop/TrailStep"                                                                                                               
-   exec node "$repo/packages/cli/dist/index.js" "$@"  
+set -euo pipefail
+
+repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+exec node "$repo/packages/cli/dist/index.js" "$@"

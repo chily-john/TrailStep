@@ -17,6 +17,14 @@ import {
 } from "../../../../index.js";
 import { runAgentStep } from "./run-adapter-agent-step.js";
 
+function withoutBranchStateEvents<T extends { readonly type: string }>(
+  events: readonly T[],
+): readonly T[] {
+  return events.filter(
+    (event) => event.type !== "branch.created" && event.type !== "branch.statusChanged",
+  );
+}
+
 describe("agent steps", () => {
   it("core source does not expose provider SDK adapter registry exports", async () => {
     const forbiddenPatterns = [
@@ -101,7 +109,7 @@ describe("agent steps", () => {
     }
 
     expect(result.output).toEqual({ final: "done: summarize" });
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "agent.toolCall",
@@ -111,7 +119,7 @@ describe("agent steps", () => {
       "step.completed",
       "workflow.completed",
     ]);
-    expect(result.events[2]?.payload).toMatchObject({
+    expect(withoutBranchStateEvents(result.events)[2]?.payload).toMatchObject({
       name: "submit_output",
       input: { answer: "done: summarize" },
       output: { accepted: true },
@@ -231,7 +239,7 @@ describe("agent steps", () => {
     expect(requests[0]?.outputFile).toBe(
       join(result.runDir, "steps", "0001-review", "output.json"),
     );
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.progress",
@@ -306,7 +314,7 @@ describe("agent steps", () => {
       join(result.runDir, "steps", "0001-review", "output.json"),
       join(result.runDir, "steps", "0001-review", "output.json"),
     ]);
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.progress",

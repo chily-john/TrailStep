@@ -4,13 +4,29 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import type { Event } from "../../../contracts/events/events.types.js";
-import { done, fail, notify, step, workflow as workflowInput } from "../../../index.js";
+import {
+  done,
+  fail,
+  notify,
+  type StepFactory,
+  step,
+  workflow as workflowInput,
+} from "../../../index.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
+import { readRunEvents } from "../../run-store/artifacts/artifacts.js";
 import { listPendingWaits } from "../../run-store/events/wait-events.js";
 import { runWorkflow } from "./run-workflow.js";
 
 async function reportCreatedWorktree(path: string): Promise<void> {
   await notify.progress("Created worktree", { path });
+}
+
+function isBranchStateEvent(event: Event): boolean {
+  return event.type === "branch.created" || event.type === "branch.statusChanged";
+}
+
+function withoutBranchStateEvents(events: readonly Event[]): readonly Event[] {
+  return events.filter((event) => !isBranchStateEvent(event));
 }
 
 describe("runWorkflow runtime front-door", () => {
@@ -57,7 +73,7 @@ describe("runWorkflow runtime front-door", () => {
     expect(result.output).toEqual({ task: "Investigate:Investigate", count: 1 });
   });
 
-  it("keeps the creation-time running track through the scheduler and ends terminal", async () => {
+  it("stages the creation workflow.started event and ends terminal without a track", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-runtime-initial-track-"));
     const workflow: Workflow<{ value: number }, { value: number }> = {
       id: "initial-track-transition",
@@ -70,57 +86,42 @@ describe("runWorkflow runtime front-door", () => {
       },
     };
 
-    let trackAtStarted: Record<string, unknown> | undefined;
-    let trackAtFirstStep: Record<string, unknown> | undefined;
+    let eventsAtStarted: readonly Event[] | undefined;
+    let eventsAtFirstStep: readonly Event[] | undefined;
     const result = await runWorkflow({
       workflow,
       input: { value: 1 },
       runName: "initial-track-transition-run",
       cwd,
       eventSink: async (event) => {
+        const runDir = join(cwd, ".trailstep", "runs", event.runId);
         if (event.type === "workflow.started") {
-          trackAtStarted = JSON.parse(
-            await readFile(join(cwd, ".trailstep", "runs", event.runId, "track.json"), "utf8"),
-          ) as Record<string, unknown>;
+          eventsAtStarted = await readRunEvents(runDir);
         }
-        if (event.type === "step.started" && trackAtFirstStep === undefined) {
-          trackAtFirstStep = JSON.parse(
-            await readFile(join(cwd, ".trailstep", "runs", event.runId, "track.json"), "utf8"),
-          ) as Record<string, unknown>;
+        if (event.type === "step.started" && eventsAtFirstStep === undefined) {
+          eventsAtFirstStep = await readRunEvents(runDir);
         }
       },
     });
 
-    expect(trackAtStarted).toEqual({
+    expect(eventsAtStarted?.map((event) => event.type)).toEqual(["workflow.started"]);
+    expect(eventsAtStarted?.[0]).toMatchObject({
       runId: "initial-track-transition-run",
       workflowId: workflow.id,
-      status: "running",
-      ownerPid: process.pid,
-      branches: [],
-      splitOccurred: false,
+      payload: { input: { value: 1 } },
     });
-    expect(trackAtFirstStep).toMatchObject({
-      status: "running",
-      workflowId: workflow.id,
-      ownerPid: process.pid,
-      rootBranchId: "root",
-      splitOccurred: false,
-      branches: ["root"],
-    });
+    expect(eventsAtFirstStep?.[0]?.type).toBe("workflow.started");
+    expect(eventsAtFirstStep?.map((event) => event.type)).toContain("step.started");
     expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
 
-    const finalTrack = JSON.parse(
-      await readFile(join(result.runDir, "track.json"), "utf8"),
-    ) as Record<string, unknown>;
-    expect(finalTrack).toMatchObject({
-      status: "completed",
-      workflowId: workflow.id,
-      ownerPid: process.pid,
-      rootBranchId: "root",
-      splitOccurred: false,
-      branches: ["root"],
+    const persisted = await readRunEvents(result.runDir);
+    expect(persisted.map((event) => event.type)).toContain("workflow.completed");
+    await expect(stat(join(result.runDir, "track.json"))).rejects.toMatchObject({
+      code: "ENOENT",
     });
-    expect(finalTrack).not.toHaveProperty("terminalKind");
   });
 
   it("accepts an already-flattened non-empty TrailStepConfig without reparsing it as raw entries", async () => {
@@ -223,14 +224,15 @@ describe("runWorkflow runtime front-door", () => {
       .filter(Boolean)
       .map((line) => JSON.parse(line) as Event);
 
-    expect(persistedEvents.map((event) => event.type)).toEqual([
+    const lifecycleEvents = withoutBranchStateEvents(persistedEvents);
+    expect(lifecycleEvents.map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.display",
       "step.completed",
       "workflow.completed",
     ]);
-    expect(persistedEvents[2]).toMatchObject({
+    expect(lifecycleEvents[2]).toMatchObject({
       stepId: "prepare",
       payload: {
         message: "Preparing worktree",
@@ -328,7 +330,8 @@ describe("runWorkflow runtime front-door", () => {
       .filter(Boolean)
       .map((line) => JSON.parse(line) as Event);
 
-    expect(persistedEvents.map((event) => event.type)).toEqual([
+    const lifecycleEvents = withoutBranchStateEvents(persistedEvents);
+    expect(lifecycleEvents.map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.progress",
@@ -338,19 +341,19 @@ describe("runWorkflow runtime front-door", () => {
       "step.completed",
       "workflow.completed",
     ]);
-    expect(persistedEvents[2]).toMatchObject({
+    expect(lifecycleEvents[2]).toMatchObject({
       stepId: "prepare",
       payload: { message: "Preparing worktree", data: { path: "feature-worktree" } },
     });
-    expect(persistedEvents[3]).toMatchObject({
+    expect(lifecycleEvents[3]).toMatchObject({
       stepId: "prepare",
       payload: { message: "Created worktree", data: { path: "feature-worktree" } },
     });
-    expect(persistedEvents[4]).toMatchObject({
+    expect(lifecycleEvents[4]).toMatchObject({
       stepId: "prepare",
       payload: { message: "Validation failed, retrying" },
     });
-    expect(persistedEvents[5]).toMatchObject({
+    expect(lifecycleEvents[5]).toMatchObject({
       stepId: "prepare",
       payload: {
         name: "Research notes",
@@ -416,8 +419,11 @@ describe("runWorkflow runtime front-door", () => {
     ).resolves.toContain("Approve this change?");
     expect(result.events.map((event) => event.type)).toEqual([
       "workflow.started",
+      "branch.created",
+      "branch.statusChanged",
       "step.started",
       "wait.started",
+      "branch.statusChanged",
     ]);
   });
 
@@ -472,10 +478,13 @@ describe("runWorkflow runtime front-door", () => {
     expect(result.wait.message).toBe("Approve v1?");
     expect(result.events.map((event) => event.type)).toEqual([
       "workflow.started",
+      "branch.created",
+      "branch.statusChanged",
       "step.started",
       "agent.toolCall",
       "step.completed",
       "wait.started",
+      "branch.statusChanged",
     ]);
   });
 
@@ -517,12 +526,15 @@ describe("runWorkflow runtime front-door", () => {
     expect(result.output).toEqual({ status: "passed", url: "https://ci.example/abc123" });
     expect(result.events.map((event) => event.type)).toEqual([
       "workflow.started",
+      "branch.created",
+      "branch.statusChanged",
       "step.started",
       "wait.satisfied",
       "step.completed",
+      "branch.statusChanged",
       "workflow.completed",
     ]);
-    expect(result.events[2]).toMatchObject({
+    expect(result.events.find((event) => event.type === "wait.satisfied")).toMatchObject({
       payload: { waitId: "check-0", kind: "check", output: result.output },
     });
   });
@@ -572,7 +584,7 @@ describe("runWorkflow runtime front-door", () => {
       waitId: "ci",
       message: "Waiting for CI to pass",
     });
-    expect(first.events.at(-1)).toMatchObject({
+    expect(first.events.filter((event) => event.type === "wait.started").at(-1)).toMatchObject({
       type: "wait.started",
       payload: { kind: "check", retryAfterSeconds: 30 },
     });
@@ -592,7 +604,7 @@ describe("runWorkflow runtime front-door", () => {
     }
     expect(checkCalls).toBe(2);
     expect(second.output).toEqual({ status: "passed" });
-    expect(second.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(second.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "wait.started",
@@ -635,9 +647,12 @@ describe("runWorkflow runtime front-door", () => {
     expect(result.failure.message).toContain("CI API unavailable");
     expect(result.events.map((event) => event.type)).toEqual([
       "workflow.started",
+      "branch.created",
+      "branch.statusChanged",
       "step.started",
       "wait.failed",
       "step.failed",
+      "branch.statusChanged",
       "workflow.failed",
     ]);
   });
@@ -728,11 +743,53 @@ describe("runWorkflow runtime front-door", () => {
     );
     expect(result.events.map((event) => event.type)).toEqual([
       "workflow.started",
+      "branch.created",
+      "branch.statusChanged",
       "step.started",
       "wait.failed",
       "step.failed",
+      "branch.statusChanged",
       "workflow.failed",
     ]);
+  });
+
+  it("gives a looped step id a fresh retry budget per occurrence (AS10-2)", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-loop-retry-budget-"));
+    let calls = 0;
+    let loop: StepFactory<{ n: number }, { n: number }>;
+    loop = step({ id: "loop", retry: { maxAttempts: 2, retryOn: "always" } }).do(
+      (input: { n: number }) => {
+        calls += 1;
+        if (calls === 1 || calls === 3) {
+          throw new Error(`transient failure at call ${calls}`);
+        }
+        if (input.n >= 2) {
+          return done({ ok: true });
+        }
+        return loop({ n: input.n + 1 });
+      },
+    );
+    const workflow: Workflow<Record<string, never>, { ok: boolean }> = {
+      id: "loop-retry-budget-workflow",
+      outputShape: { ok: "boolean" },
+      start() {
+        return loop({ n: 1 });
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "loop-retry-budget",
+      cwd,
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(calls).toBe(4);
+    expect(result.events.filter((event) => event.type === "step.attemptFailed")).toHaveLength(2);
   });
 
   it("persists step events before the event sink observes a later event", async () => {
@@ -783,11 +840,9 @@ describe("runWorkflow runtime front-door", () => {
     });
 
     expect(result.status).toBe("success");
-    expect(eventsAtFirstStepCompletion.map((event) => event.type)).toEqual([
-      "workflow.started",
-      "step.started",
-      "step.completed",
-    ]);
-    expect(eventsAtFirstStepCompletion[2]?.stepId).toBe("first");
+    expect(
+      withoutBranchStateEvents(eventsAtFirstStepCompletion).map((event) => event.type),
+    ).toEqual(["workflow.started", "step.started", "step.completed"]);
+    expect(withoutBranchStateEvents(eventsAtFirstStepCompletion)[2]?.stepId).toBe("first");
   });
 });

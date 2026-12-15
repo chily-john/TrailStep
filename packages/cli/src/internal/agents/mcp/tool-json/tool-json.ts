@@ -3,8 +3,11 @@
 export {
   findMcpToolJsonsToRemoveForRegistration,
   generateMcpToolJson,
+  MCP_TOOL_OUTPUT_DIR,
   McpToolGenerationError,
   type McpToolWorkflowInput,
   mcpToolInputFromWorkflow,
+  mcpToolJsonPathForWorkflowId,
+  mcpToolSourceHash,
   workflowSourceSnapshot,
 } from "./tool-generation.js";

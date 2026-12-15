@@ -148,6 +148,82 @@ export function findUncitedCoveredCells(
   });
 }
 
+/**
+ * Charter P3-D: a covered `fact` or `rule-home` cell must be owned by a
+ * decision.
+ *
+ * Ownership is deliberately prose-substring based today, not a structured
+ * citation: a cell is owned when any decision's text fields (`decision`,
+ * `rationale`, consequences, evidence, ruleRefs, or an optional
+ * `relatedDecisionIds`) contain the cell's subject (or the inventory fact
+ * artifact / rule-home path) as a lowercased substring, or when a
+ * `charter.aspects` entry naming the subject has an owner and cites at least
+ * one real decision in `relatedDecisionIds`. Prose ownership is what the
+ * check proves; it does not verify that the naming decision is the semantic
+ * owner. Uncovered cells are not findings here; the reviewer marks those
+ * unchecked with a reason.
+ */
+export function findUnownedFacts(
+  proposal: ArchitectureProposal,
+  inventory: ArchitectureInventory | undefined,
+  cells: readonly CoverageCell[] | undefined,
+): readonly CoverageCell[] {
+  if (inventory === undefined || cells === undefined) {
+    return [];
+  }
+  const decisionIds = new Set(proposal.decisions.map((decision) => decision.id));
+  const decisionTexts = proposal.decisions.map((decision) =>
+    [
+      decision.id,
+      decision.title,
+      decision.decision,
+      decision.rationale,
+      ...decision.evidence,
+      ...decision.implementationConsequences,
+      ...decision.migrationConsequences,
+      ...decision.relatedGuarantees,
+      ...decision.rejectedAlternatives.flatMap((entry) => [entry.alternative, entry.reason]),
+      ...(decision.ruleRefs ?? []),
+      ...((decision as { readonly relatedDecisionIds?: readonly string[] }).relatedDecisionIds ??
+        []),
+    ]
+      .join("\n")
+      .toLowerCase(),
+  );
+  const aspects = proposal.charter.aspects ?? [];
+  const ownedSubjects = new Set<string>();
+  for (const aspect of aspects) {
+    if (!aspect.relatedDecisionIds.some((id) => decisionIds.has(id))) {
+      continue;
+    }
+    ownedSubjects.add(aspect.name.toLowerCase());
+    ownedSubjects.add(aspect.owner.toLowerCase());
+  }
+
+  const extraTokens = new Map<string, readonly string[]>();
+  for (const fact of inventory.facts ?? []) {
+    extraTokens.set(fact.name, [fact.artifact]);
+  }
+  for (const home of inventory.ruleHomes ?? []) {
+    extraTokens.set(home.rule, [home.home]);
+  }
+
+  return cells.filter((cell) => {
+    if (cell.status !== "covered" || (cell.source !== "fact" && cell.source !== "rule-home")) {
+      return false;
+    }
+    const subject = cell.subject.toLowerCase();
+    if (ownedSubjects.has(subject)) {
+      return false;
+    }
+    const tokens = [
+      subject,
+      ...(extraTokens.get(cell.subject) ?? []).map((token) => token.toLowerCase()),
+    ];
+    return !decisionTexts.some((text) => tokens.some((token) => text.includes(token)));
+  });
+}
+
 /** Cells discovery never mentioned; the merge marks them with this reason. */
 const UNLISTED_COVERAGE_REASON = "not covered by discovery";
 

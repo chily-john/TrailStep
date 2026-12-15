@@ -33,6 +33,7 @@ export {
   buildRuleGraph,
   buildScorecard,
   buildTreeScorecard,
+  isPerTreeRuleId,
   isRepoLevelRuleId,
   isStrictRuleId,
   measurePlacement,

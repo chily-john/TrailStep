@@ -796,3 +796,85 @@ function withCoreLexicon(lexicon: FolderLexicon | undefined): ArchRegistry {
     ),
   };
 }
+
+describe("manifest validation: declared facts and rule homes", () => {
+  const FACT = {
+    name: "events",
+    artifact: "events.jsonl",
+    writers: ["packages/core/src/internal/run-store/artifacts/event-log.ts"],
+    readers: ["packages/core/src/internal/run-store/artifacts/event-log.ts"],
+  };
+
+  function withCoreFacts(
+    facts: readonly unknown[],
+    ruleHomes: readonly unknown[] = [...manifest.ruleHomes],
+  ): ArchRegistry {
+    return {
+      ...manifest,
+      facts,
+      ruleHomes,
+      trees: manifest.trees.map((tree) =>
+        tree.id === "core" ? { ...tree, facts, ruleHomes } : tree,
+      ),
+    } as unknown as ArchRegistry;
+  }
+
+  it("rejects a duplicate fact name, a directory artifact, and a writer outside the tree", () => {
+    expect(problemCodes(manifestProblems(withCoreFacts([FACT, { ...FACT }]), REPO_ROOT))).toContain(
+      "fact-name-duplicate",
+    );
+
+    const directory = {
+      ...FACT,
+      name: "step dir",
+      artifact: "steps/<NNNN>/",
+    };
+    expect(problemCodes(manifestProblems(withCoreFacts([directory]), REPO_ROOT))).toContain(
+      "fact-artifact-directory",
+    );
+
+    const outside = {
+      ...FACT,
+      writers: ["packages/cli/src/internal/workflows/registry/registry.ts"],
+    };
+    expect(problemCodes(manifestProblems(withCoreFacts([outside]), REPO_ROOT))).toContain(
+      "fact-writer-outside-tree",
+    );
+
+    const readerOutside = {
+      ...FACT,
+      readers: ["../escape.ts"],
+    };
+    expect(problemCodes(manifestProblems(withCoreFacts([readerOutside]), REPO_ROOT))).toContain(
+      "fact-reader-path-invalid",
+    );
+  });
+
+  it("rejects an unknown, duplicated, or malformed rule home", () => {
+    const unknown = withCoreFacts(
+      [FACT],
+      [{ rule: "bogus-rule", home: "packages/core/src/internal/run-store/artifacts/paths.ts" }],
+    );
+    expect(problemCodes(manifestProblems(unknown, REPO_ROOT))).toContain("rule-home-rule-invalid");
+
+    const duplicated = withCoreFacts(
+      [FACT],
+      [
+        {
+          rule: "path-resolution",
+          home: "packages/core/src/internal/run-store/artifacts/paths.ts",
+        },
+        { rule: "path-resolution", home: "packages/core/src/internal/run-store/run-store.ts" },
+      ],
+    );
+    expect(problemCodes(manifestProblems(duplicated, REPO_ROOT))).toContain("rule-home-duplicate");
+
+    const malformed = withCoreFacts(
+      [FACT],
+      [{ rule: "path-resolution", home: "/absolute/path.ts" }],
+    );
+    expect(problemCodes(manifestProblems(malformed, REPO_ROOT))).toContain(
+      "rule-home-path-invalid",
+    );
+  });
+});

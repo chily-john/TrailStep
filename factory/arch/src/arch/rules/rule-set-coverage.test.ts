@@ -3,10 +3,12 @@ import { buildFixtureGraph } from "../engine/engine.js";
 import { manifest } from "../manifest.js";
 import {
   BIOME_OWNED_RULE_IDS,
+  isPerTreeRuleId,
   isRepoLevelRuleId,
   isStrictRuleId,
   METRIC_RULE_IDS,
   REPO_LEVEL_RULE_IDS,
+  REPORT_RULE_IMPLEMENTATIONS,
   REVIEW_RULE_IDS,
   STRICT_RULE_IMPLEMENTATIONS,
 } from "./pipeline/pipeline.js";
@@ -20,17 +22,20 @@ import { FIXTURE_MANIFEST, RULE_FIXTURES, runRuleOnFixture } from "./shared/shar
  *     (N-3 and N-4 joined this set in PB18);
  *   - repo-level strict: G9, one implementation over the package boundary and
  *     its own pass/fail package fixture;
+ *   - report: a per-tree implementation and a pass/fail fixture pair that
+ *     reports without blocking (T-4 since W1-A, N-5 since W3-C);
  *   - metric: a graph metric with its own metric test (G3);
  *   - Biome-owned: a manifest pointer, never a duplicate (G6);
  *   - review: documented as unimplemented (M-2, M-7, S-3).
- * There is no report-severity rule with an implementation: PB18 promoted the
- * last two, so a `report` severity now means exactly "no per-tree checker".
- * Deleting a rule, its implementation, or its fixture fails this file loudly.
+ * A report severity may have a checker (N-5/T-4) or none (G3/G6, the metric and
+ * the Biome pointer). Deleting a rule, its implementation, or its fixture fails
+ * this file loudly.
  */
 describe("rule coverage map", () => {
   it("classifies every manifest rule exactly once", () => {
     const classified = new Set<string>([
       ...Object.keys(STRICT_RULE_IMPLEMENTATIONS),
+      ...Object.keys(REPORT_RULE_IMPLEMENTATIONS),
       ...METRIC_RULE_IDS,
       ...BIOME_OWNED_RULE_IDS,
       ...REVIEW_RULE_IDS,
@@ -71,15 +76,36 @@ describe("rule coverage map", () => {
     }
   });
 
-  it("keeps every report-severity rule implementation-free", () => {
+  it("pins the W8-B T-3 promotion strict: a regression to report fails here", () => {
+    expect(manifest.rules["T-3"].severity).toBe("strict");
+    expect(isStrictRuleId("T-3")).toBe(true);
+    expect(Object.hasOwn(STRICT_RULE_IMPLEMENTATIONS, "T-3")).toBe(true);
+  });
+
+  it("runs every report-severity rule with an implementation, and blocks none", () => {
     const reportRules = manifest.ruleOrder.filter(
       (ruleId) => manifest.rules[ruleId].severity === "report",
     );
-    // The two survivors are the G3 metric and the Biome-owned G6 pointer.
-    expect(reportRules).toEqual(["G3", "G6"]);
-    for (const ruleId of reportRules) {
+    // W8-B: T-3 promoted to strict; T-4 and N-5 report-only; G3 metric, G6 pointer.
+    expect(reportRules).toEqual(["G3", "G6", "N-5", "T-4"]);
+    for (const ruleId of ["G3", "G6"] as const) {
       expect(isStrictRuleId(ruleId), `${ruleId} implementation`).toBe(false);
+      expect(Object.hasOwn(REPORT_RULE_IMPLEMENTATIONS, ruleId), ruleId).toBe(false);
       expect(Object.hasOwn(RULE_FIXTURES, ruleId), `${ruleId} fixture`).toBe(false);
+    }
+    for (const ruleId of ["N-5", "T-4"] as const) {
+      expect(manifest.rules[ruleId].severity).toBe("report");
+      expect(isStrictRuleId(ruleId)).toBe(false);
+      expect(Object.hasOwn(REPORT_RULE_IMPLEMENTATIONS, ruleId)).toBe(true);
+      const fixture = RULE_FIXTURES[ruleId];
+      expect(runRuleOnFixture(ruleId, fixture.pass), `${ruleId} must-pass`).toEqual([]);
+      const diagnostics = runRuleOnFixture(ruleId, fixture.fail);
+      expect(diagnostics.length, `${ruleId} must-fail`).toBeGreaterThan(0);
+      for (const diagnostic of diagnostics) {
+        expect(diagnostic.rule).toBe(ruleId);
+        expect(diagnostic.severity).toBe("report");
+        expect(diagnostic.set).toBe("report");
+      }
     }
   });
 
@@ -155,9 +181,16 @@ describe("rule coverage map", () => {
     }
   });
 
-  it("has no implementation outside the manifest's strict set", () => {
-    for (const ruleId of Object.keys(STRICT_RULE_IMPLEMENTATIONS)) {
-      expect(manifest.rules[ruleId as keyof typeof manifest.rules].severity).toBe("strict");
+  it("has no implementation outside the manifest's per-tree set", () => {
+    for (const ruleId of [
+      ...Object.keys(STRICT_RULE_IMPLEMENTATIONS),
+      ...Object.keys(REPORT_RULE_IMPLEMENTATIONS),
+    ]) {
+      expect(isPerTreeRuleId(ruleId as keyof typeof manifest.rules)).toBe(true);
+      expect(manifest.rules[ruleId as keyof typeof manifest.rules].severity).not.toBe("review");
+    }
+    for (const ruleId of REVIEW_RULE_IDS) {
+      expect(isPerTreeRuleId(ruleId)).toBe(false);
     }
   });
 });

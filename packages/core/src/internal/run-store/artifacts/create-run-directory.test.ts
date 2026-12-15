@@ -10,47 +10,45 @@ import { listRunSummaries } from "../summaries/summaries.js";
 import { createRunDirectory, readRunEvents, TRAILSTEP_GITIGNORE_BODY } from "./artifacts.js";
 
 describe("run directory creation", () => {
-  it("writes initial track state before returning a newly created run directory", async () => {
+  it("stages the first event line before returning a newly created run directory", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
 
     const { runDir } = await createRunDirectory({
       cwd,
-      runName: "initial-track-run",
-      initialTrackState: ({ runId }) => ({ runId, status: "running", ownerPid: process.pid }),
+      runName: "initial-event-run",
+      initialEvent: ({ runId }) => startEvent(runId),
     });
 
-    const track = JSON.parse(await readFile(join(runDir, "track.json"), "utf8")) as Record<
-      string,
-      unknown
-    >;
-    expect(track).toEqual({ runId: "initial-track-run", status: "running", ownerPid: process.pid });
+    const contents = await readFile(join(runDir, "events.jsonl"), "utf8");
+    expect(contents).toBe(`${JSON.stringify(startEvent("initial-event-run"))}\n`);
+    await expect(stat(join(runDir, "track.json"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("removes a new run directory when initial track state cannot be written", async () => {
+  it("removes a new run directory when the initial event cannot be written", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
 
     await expect(
       createRunDirectory({
         cwd,
-        runName: "broken-track-run",
-        initialTrackState: ({ runId }) => ({ runId, ownerPid: 1n }),
+        runName: "broken-event-run",
+        initialEvent: ({ runId }) => ({ ...startEvent(runId), runId: 1n as unknown as string }),
       }),
     ).rejects.toMatchObject({ failure: { code: "run_track_initialization_failed" } });
-    await expect(stat(join(cwd, ".trailstep", "runs", "broken-track-run"))).rejects.toMatchObject({
+    await expect(stat(join(cwd, ".trailstep", "runs", "broken-event-run"))).rejects.toMatchObject({
       code: "ENOENT",
     });
     await expect(readdir(join(cwd, ".trailstep", "runs"))).resolves.toEqual([]);
   });
 
-  it("preserves the underlying cause code when track initialization fails", async () => {
+  it("preserves the underlying cause code when initial event initialization fails", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
 
     await expect(
       createRunDirectory({
         cwd,
         runName: "cause-code-run",
-        initialTrackState: () => {
-          throw Object.assign(new Error("track write denied"), { code: "EACCES" });
+        initialEvent: () => {
+          throw Object.assign(new Error("event write denied"), { code: "EACCES" });
         },
       }),
     ).rejects.toMatchObject({
@@ -62,31 +60,31 @@ describe("run directory creation", () => {
     await expect(readdir(join(cwd, ".trailstep", "runs"))).resolves.toEqual([]);
   });
 
-  it("never exposes a run directory before its track is readable", async () => {
+  it("never exposes a run directory before its first event line is readable", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
     const runsRoot = join(cwd, ".trailstep", "runs");
-    const runName = "atomic-track-run";
+    const runName = "atomic-event-run";
     const runDir = join(runsRoot, runName);
 
-    let releaseTrack!: () => void;
-    const trackGate = new Promise<void>((resolve) => {
-      releaseTrack = resolve;
+    let releaseEvent!: () => void;
+    const eventGate = new Promise<void>((resolve) => {
+      releaseEvent = resolve;
     });
-    let markTrackFactoryStarted!: () => void;
-    const trackFactoryStarted = new Promise<void>((resolve) => {
-      markTrackFactoryStarted = resolve;
+    let markEventFactoryStarted!: () => void;
+    const eventFactoryStarted = new Promise<void>((resolve) => {
+      markEventFactoryStarted = resolve;
     });
     let markAbsentSeen!: () => void;
     const absentSeen = new Promise<void>((resolve) => {
       markAbsentSeen = resolve;
     });
-    let markTrackSeen!: () => void;
-    const trackSeen = new Promise<void>((resolve) => {
-      markTrackSeen = resolve;
+    let markEventSeen!: () => void;
+    const eventSeen = new Promise<void>((resolve) => {
+      markEventSeen = resolve;
     });
 
     let done = false;
-    const observations: ("absent" | "track" | "trackless")[] = [];
+    const observations: ("absent" | "event" | "eventless")[] = [];
     const observer = (async () => {
       while (!done) {
         try {
@@ -102,17 +100,18 @@ describe("run directory creation", () => {
         }
 
         try {
-          const track = JSON.parse(await readFile(join(runDir, "track.json"), "utf8")) as {
-            readonly runId?: unknown;
-          };
-          if (track.runId === runName) {
-            observations.push("track");
-            markTrackSeen();
+          const firstLine = (await readFile(join(runDir, "events.jsonl"), "utf8"))
+            .split("\n")
+            .find((line) => line.trim().length > 0);
+          const event = JSON.parse(firstLine ?? "") as { readonly runId?: unknown };
+          if (event.runId === runName) {
+            observations.push("event");
+            markEventSeen();
           } else {
-            observations.push("trackless");
+            observations.push("eventless");
           }
         } catch {
-          observations.push("trackless");
+          observations.push("eventless");
         }
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
@@ -121,31 +120,31 @@ describe("run directory creation", () => {
     const creation = createRunDirectory({
       cwd,
       runName,
-      initialTrackState: async ({ runId }) => {
-        markTrackFactoryStarted();
-        await trackGate;
-        return { runId, status: "running", ownerPid: process.pid };
+      initialEvent: async ({ runId }) => {
+        markEventFactoryStarted();
+        await eventGate;
+        return startEvent(runId);
       },
     });
 
-    await trackFactoryStarted;
+    await eventFactoryStarted;
     await absentSeen;
-    releaseTrack();
+    releaseEvent();
 
     let created: { readonly runId: string; readonly runDir: string };
     try {
       created = await creation;
-      await trackSeen;
+      await eventSeen;
     } finally {
       done = true;
     }
     await observer;
 
     expect(created.runDir).toBe(runDir);
-    expect(observations).toContain("track");
-    expect(observations).not.toContain("trackless");
-    await expect(readFile(join(created.runDir, "track.json"), "utf8")).resolves.toContain(
-      `"runId": "${runName}"`,
+    expect(observations).toContain("event");
+    expect(observations).not.toContain("eventless");
+    await expect(readFile(join(created.runDir, "events.jsonl"), "utf8")).resolves.toContain(
+      `"runId":"${runName}"`,
     );
   });
 
@@ -156,11 +155,11 @@ describe("run directory creation", () => {
     const created = await createRunDirectory({
       cwd,
       runName: "clean-publish-run",
-      initialTrackState: ({ runId }) => ({ runId, status: "running", ownerPid: process.pid }),
+      initialEvent: ({ runId }) => startEvent(runId),
     });
 
     const runEntries = await readdir(created.runDir);
-    expect(runEntries).toEqual(["track.json"]);
+    expect(runEntries).toEqual(["events.jsonl"]);
     expect(runEntries).not.toContain(".trailstep-staging");
     expect(created.runDir).not.toContain(".tmp-");
 
@@ -183,7 +182,7 @@ describe("run directory creation", () => {
     await createRunDirectory({
       cwd,
       runName: "after-crash-run",
-      initialTrackState: ({ runId }) => ({ runId, status: "running", ownerPid: process.pid }),
+      initialEvent: ({ runId }) => startEvent(runId),
     });
 
     await expect(stat(stagingDir)).rejects.toMatchObject({ code: "ENOENT" });
@@ -205,7 +204,7 @@ describe("run directory creation", () => {
     await createRunDirectory({
       cwd,
       runName: "after-foreign-staging-run",
-      initialTrackState: ({ runId }) => ({ runId, status: "running", ownerPid: process.pid }),
+      initialEvent: ({ runId }) => startEvent(runId),
     });
 
     // The entry holds no run artifacts, so only the mkdtemp `run-` naming rule
@@ -237,7 +236,7 @@ describe("run directory creation", () => {
     await createRunDirectory({
       cwd,
       runName: "after-defence-in-depth-run",
-      initialTrackState: ({ runId }) => ({ runId, status: "running", ownerPid: process.pid }),
+      initialEvent: ({ runId }) => startEvent(runId),
     });
 
     await expect(readFile(eventsPath, "utf8")).resolves.toContain('"type":"workflow.started"');
@@ -284,7 +283,7 @@ describe("run directory creation", () => {
     await createRunDirectory({
       cwd,
       runName: "after-legacy-staging-run",
-      initialTrackState: ({ runId }) => ({ runId, status: "running", ownerPid: process.pid }),
+      initialEvent: ({ runId }) => startEvent(runId),
     });
 
     // The review fixture: a three-day-old steps subtree must survive the next
@@ -297,7 +296,11 @@ describe("run directory creation", () => {
 
     // An operator reaches the legacy run by explicit path with read-only
     // inspection; the reserved name only blocks mutating resolution.
-    const resolved = await resolveRunDirectory(legacyRunDir, { cwd }, { access: "inspect" });
+    const resolved = await resolveRunDirectory(
+      legacyRunDir,
+      { projectRoot: cwd },
+      { access: "inspect" },
+    );
     expect(resolved.runDir).toBe(legacyRunDir);
     await expect(readRunEvents(resolved.runDir)).resolves.toEqual([
       expect.objectContaining({ runId: "legacy-staging-run" }),
@@ -314,7 +317,7 @@ describe("run directory creation", () => {
     const created = await createRunDirectory({
       cwd,
       runName: legacyLookingName,
-      initialTrackState: ({ runId }) => ({ runId, status: "running", ownerPid: process.pid }),
+      initialEvent: ({ runId }) => startEvent(runId),
     });
     // Backdate the run so the retired legacy reclaimer would have deleted it.
     const old = new Date(0);
@@ -322,7 +325,7 @@ describe("run directory creation", () => {
     await createRunDirectory({
       cwd,
       runName: "another-run",
-      initialTrackState: ({ runId }) => ({ runId, status: "running", ownerPid: process.pid }),
+      initialEvent: ({ runId }) => startEvent(runId),
     });
 
     await expect(stat(created.runDir)).resolves.toBeDefined();
@@ -371,11 +374,11 @@ describe("run directory creation", () => {
     const created = await createRunDirectory({
       cwd,
       runName,
-      initialTrackState: ({ runId }) => ({ runId, status: "running", ownerPid: process.pid }),
+      initialEvent: ({ runId }) => startEvent(runId),
     });
 
     expect(created.runId).toBe(runName);
-    await expect(stat(join(created.runDir, "track.json"))).resolves.toBeDefined();
+    await expect(stat(join(created.runDir, "events.jsonl"))).resolves.toBeDefined();
   });
 
   it.each([".staging-run", ".archive-run", ".stagingx", ".archivex"])(
@@ -386,7 +389,7 @@ describe("run directory creation", () => {
       const created = await createRunDirectory({
         cwd,
         runName,
-        initialTrackState: ({ runId }) => ({ runId, status: "running", ownerPid: process.pid }),
+        initialEvent: ({ runId }) => startEvent(runId),
       });
 
       expect(created.runId).toBe(runName);
@@ -394,50 +397,50 @@ describe("run directory creation", () => {
     },
   );
 
-  it("rejects an initial track that does not record the created run id", async () => {
+  it("rejects an initial event that does not record the created run id", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
 
     await expect(
       createRunDirectory({
         cwd,
-        runName: "foreign-track-run",
-        initialTrackState: () => ({ runId: "someone-else", status: "running" }),
+        runName: "foreign-event-run",
+        initialEvent: () => startEvent("someone-else"),
       }),
     ).rejects.toMatchObject({ failure: { code: "run_track_initialization_failed" } });
     await expect(readdir(join(cwd, ".trailstep", "runs"))).resolves.toEqual([]);
   });
 
-  it("takes the next suffix when the published track belongs to another run", async () => {
+  it("takes the next suffix when the published trail belongs to another run", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
     const runsRoot = join(cwd, ".trailstep", "runs");
     let calls = 0;
 
     const created = await createRunDirectory({
       cwd,
-      runName: "contested-track-run",
-      initialTrackState: ({ runId }) => {
+      runName: "contested-event-run",
+      initialEvent: ({ runId }) => {
         calls += 1;
         if (calls === 1) {
-          // Simulate a concurrent writer replacing the published track after
-          // our rename: the on-disk track records a different run id even
-          // though the in-memory value validated before publication.
+          // Simulate a concurrent writer replacing the published trail after
+          // our rename: the on-disk first event records a different run id
+          // even though the in-memory value validated before publication.
+          const event = startEvent(runId);
           return {
-            runId,
-            status: "running",
-            toJSON: () => ({ runId: "other-owner", status: "running" }),
-          };
+            ...event,
+            toJSON: () => ({ ...event, runId: "other-owner" }),
+          } as Event;
         }
-        return { runId, status: "running", ownerPid: process.pid };
+        return startEvent(runId);
       },
     });
 
-    expect(created.runId).toBe("contested-track-run-2");
-    // The contested directory is left for its track's owner, never deleted.
+    expect(created.runId).toBe("contested-event-run-2");
+    // The contested directory is left for its trail's owner, never deleted.
     await expect(
-      readFile(join(runsRoot, "contested-track-run", "track.json"), "utf8"),
-    ).resolves.toContain('"runId": "other-owner"');
-    await expect(readFile(join(created.runDir, "track.json"), "utf8")).resolves.toContain(
-      '"runId": "contested-track-run-2"',
+      readFile(join(runsRoot, "contested-event-run", "events.jsonl"), "utf8"),
+    ).resolves.toContain('"runId":"other-owner"');
+    await expect(readFile(join(created.runDir, "events.jsonl"), "utf8")).resolves.toContain(
+      '"runId":"contested-event-run-2"',
     );
   });
 
@@ -448,12 +451,12 @@ describe("run directory creation", () => {
     const created = await createRunDirectory({
       cwd,
       runName,
-      initialTrackState: ({ runId }) => ({ runId, status: "running", ownerPid: process.pid }),
+      initialEvent: ({ runId }) => startEvent(runId),
     });
 
     expect(created.runId).toBe(runName);
     expect(basename(created.runDir)).toBe(runName);
-    await expect(stat(join(created.runDir, "track.json"))).resolves.toBeDefined();
+    await expect(stat(join(created.runDir, "events.jsonl"))).resolves.toBeDefined();
   });
 
   it("rejects run names that would escape the runs root", async () => {
@@ -518,6 +521,14 @@ describe("run directory creation", () => {
     expect(secondContents).toBe(TRAILSTEP_GITIGNORE_BODY);
   });
 });
+
+function startEvent(runId: string): Event {
+  return {
+    ...makeEvent("workflow.started"),
+    id: `evt_workflow.started_${runId}`,
+    runId,
+  };
+}
 
 function makeEvent(type: Event["type"]): Event {
   return {

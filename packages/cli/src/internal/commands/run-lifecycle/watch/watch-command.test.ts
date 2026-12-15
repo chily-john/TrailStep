@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Event } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import { main } from "../../../../index.js";
+import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 
 function event(
   type: Event["type"],
@@ -68,6 +69,21 @@ async function writeTrackOnlyRun(cwd: string, runName: string): Promise<void> {
   await writeRunTrack(cwd, runName);
 }
 
+async function writeLiveLock(cwd: string, runName: string): Promise<void> {
+  await writeFile(
+    join(cwd, ".trailstep", "runs", runName, "run.lock"),
+    JSON.stringify({
+      schemaVersion: 1,
+      runId: runName,
+      pid: process.pid,
+      startedAt: "2024-01-01T00:00:00.000Z",
+      lastHeartbeatAt: "2024-01-01T00:00:00.000Z",
+      nonce: `watch-command-lock-${runName}`,
+    }),
+    "utf8",
+  );
+}
+
 describe("watch command", () => {
   it("prints existing events for a completed run", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
@@ -112,6 +128,7 @@ describe("watch command", () => {
       event("step.started", { stepId: "delegate-turn", payload: { title: "Delegate turn" } }),
     ]);
     await writeRunTrack(cwd, "live-run");
+    await writeLiveLock(cwd, "live-run");
     const lines: string[] = [];
 
     const watchPromise = main({
@@ -186,7 +203,9 @@ describe("watch command", () => {
     ]);
   });
 
-  it("treats a track-only run as an empty trail with --no-follow", async ({ task }) => {
+  it("treats a track-only run as an empty trail and stops unknown with --no-follow", async ({
+    task,
+  }) => {
     const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeTrackOnlyRun(cwd, "track-only-run");
@@ -202,16 +221,17 @@ describe("watch command", () => {
           writeError: (line) => errors.push(line),
         },
       }),
-    ).resolves.toBe(0);
+    ).resolves.toBe(3);
 
     expect(lines).toEqual([]);
-    expect(errors).toEqual([]);
+    expect(errors.join("\n")).toContain("Watch stopped: run state is unknown.");
   });
 
   it("keeps polling a track-only run and prints the first appended event", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeTrackOnlyRun(cwd, "track-only-follow-run");
+    await writeLiveLock(cwd, "track-only-follow-run");
     const lines: string[] = [];
 
     const watchPromise = main({
@@ -244,6 +264,7 @@ describe("watch command", () => {
       event("step.started", { stepId: "delegate-turn" }),
     ]);
     await writeRunTrack(cwd, "vanishing-run");
+    await writeLiveLock(cwd, "vanishing-run");
     const errors: string[] = [];
 
     const watchPromise = main({
@@ -280,6 +301,7 @@ describe("watch command", () => {
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeRunEvents(cwd, "terminal-run", [event("step.started", { stepId: "one" })]);
     await writeRunTrack(cwd, "terminal-run");
+    await writeLiveLock(cwd, "terminal-run");
 
     const watchPromise = main({
       argv: ["watch", "terminal-run", "--jsonl"],
@@ -296,7 +318,7 @@ describe("watch command", () => {
   it("stops on a canonical unknown state (crashed through unknown)", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "crashed-run", [event("step.started", { stepId: "delegate-turn" })]);
+    await writeRunEvents(cwd, "crashed-run", []);
     const lines: string[] = [];
     const errors: string[] = [];
 
@@ -312,7 +334,8 @@ describe("watch command", () => {
     ).resolves.toBe(3);
 
     expect(errors.join("\n")).toContain("Watch stopped: run state is unknown.");
-    expect(lines.map((line) => JSON.parse(line))).toMatchObject([{ type: "step.started" }]);
+    expect(errors.join("\n")).toContain("The event trail is empty");
+    expect(lines).toEqual([]);
   });
 
   it("stops with a reason and exit code 2 when the run crashed", async ({ task }) => {
@@ -335,7 +358,7 @@ describe("watch command", () => {
     ).resolves.toBe(2);
 
     expect(errors.join("\n")).toContain("Watch stopped: run crashed.");
-    expect(errors.join("\n")).toContain("owner process is no longer alive");
+    expect(errors.join("\n")).toContain("No live process holds the run lock");
     // JSONL stdout stays events-only: the stop reason never pollutes it.
     expect(lines.map((line) => JSON.parse(line))).toMatchObject([{ type: "step.started" }]);
   });
@@ -343,7 +366,14 @@ describe("watch command", () => {
   it("stops with a reason and exit code 3 when the run state is unknown", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "unknown-run", [event("step.started", { stepId: "delegate-turn" })]);
+    await writeRunEvents(cwd, "unknown-run", [
+      event("step.started", { stepId: "delegate-turn" }),
+      event("wait.started", {
+        stepId: "delegate-turn",
+        payload: { waitId: "approval", branchId: "root" },
+      }),
+      event("workflow.cancelRequested", { payload: { reason: "operator" } }),
+    ]);
     const lines: string[] = [];
     const errors: string[] = [];
 
@@ -359,8 +389,12 @@ describe("watch command", () => {
     ).resolves.toBe(3);
 
     expect(errors.join("\n")).toContain("Watch stopped: run state is unknown.");
-    expect(errors.join("\n")).toContain("Track metadata is missing");
-    expect(lines.map((line) => JSON.parse(line))).toMatchObject([{ type: "step.started" }]);
+    expect(errors.join("\n")).toContain("Cancellation was requested");
+    expect(lines.map((line) => JSON.parse(line))).toMatchObject([
+      { type: "step.started" },
+      { type: "wait.started" },
+      { type: "workflow.cancelRequested" },
+    ]);
   });
 
   it("applies the crashed exit code with --no-follow", async ({ task }) => {
@@ -391,9 +425,7 @@ describe("watch command", () => {
   it("applies the unknown exit code with --no-follow", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "no-follow-unknown-run", [
-      event("step.started", { stepId: "delegate-turn" }),
-    ]);
+    await writeRunEvents(cwd, "no-follow-unknown-run", []);
     const errors: string[] = [];
 
     await expect(
@@ -407,7 +439,7 @@ describe("watch command", () => {
     expect(errors.join("\n")).toContain("Watch stopped: run state is unknown.");
   });
 
-  it("reports a bare cancellation as unknown with exit code 3", async ({ task }) => {
+  it("reports a bare cancellation as stale with exit code 2", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeRunEvents(cwd, "cancel-requested-run", [
@@ -425,9 +457,9 @@ describe("watch command", () => {
           writeError: (line) => errors.push(line),
         },
       }),
-    ).resolves.toBe(3);
+    ).resolves.toBe(2);
 
-    expect(errors.join("\n")).toContain("Watch stopped: run state is unknown.");
+    expect(errors.join("\n")).toContain("Watch stopped: run crashed.");
     expect(errors.join("\n")).toContain(
       "A cancellation was requested but no terminal event has been recorded.",
     );
@@ -436,7 +468,7 @@ describe("watch command", () => {
     ]);
   });
 
-  it("stops with a reason when the track says waiting without a pending wait", async ({ task }) => {
+  it("ignores a waiting-only track snapshot and crashes without a live lock", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeRunEvents(cwd, "waiting-track-run", [event("step.started", { stepId: "one" })]);
@@ -449,11 +481,10 @@ describe("watch command", () => {
         cwd,
         io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
       }),
-    ).resolves.toBe(0);
+    ).resolves.toBe(2);
 
-    expect(errors.join("\n")).toContain(
-      "Watch stopped: the track reports waiting, but no pending wait exists.",
-    );
+    expect(errors.join("\n")).toContain("Watch stopped: run crashed.");
+    expect(errors.join("\n")).toContain("No live process holds the run lock");
   });
 
   it("skips and reports a malformed event line without crashing the watcher", async ({ task }) => {
@@ -463,6 +494,7 @@ describe("watch command", () => {
       event("step.display", { stepId: "delegate-turn", payload: { message: "Before" } }),
     ]);
     await writeRunTrack(cwd, "malformed-run");
+    await writeLiveLock(cwd, "malformed-run");
     await appendFile(join(runDir, "events.jsonl"), "{not json}\n", "utf8");
     await appendFile(
       join(runDir, "events.jsonl"),
@@ -494,6 +526,7 @@ describe("watch command", () => {
       event("step.display", { stepId: "delegate-turn", payload: { message: "Before" } }),
     ]);
     await writeRunTrack(cwd, "shape-run");
+    await writeLiveLock(cwd, "shape-run");
     await appendFile(
       join(runDir, "events.jsonl"),
       `${JSON.stringify({ hello: "world" })}\n`,
@@ -521,6 +554,7 @@ describe("watch command", () => {
       event("step.display", { stepId: "delegate-turn", payload: { message: "Complete line" } }),
     ]);
     await writeRunTrack(cwd, "partial-run");
+    await writeLiveLock(cwd, "partial-run");
     await appendFile(join(runDir, "events.jsonl"), '{"id":"partial"', "utf8");
     const lines: string[] = [];
 
@@ -537,5 +571,29 @@ describe("watch command", () => {
       type: "step.display",
       payload: { message: "Complete line" },
     });
+  });
+});
+
+describe("watch command project scope", () => {
+  it("finds a run at the project root from a nested directory (AS5-1)", async ({ task }) => {
+    const root = join("node_modules", ".tmp-trailstep-watch-tests", `${task.id}-project-scope`);
+    const cwd = join(root, "packages", "sub");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    await writeRunEvents(root, "nested-run", [
+      event("workflow.completed", { payload: { output: { ok: true } } }),
+    ]);
+    const lines: string[] = [];
+
+    await expect(
+      main({
+        argv: ["watch", "nested-run", "--no-follow"],
+        cwd,
+        io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      }),
+    ).resolves.toBe(0);
+
+    expect(lines.join("\n")).toContain("Workflow completed");
   });
 });

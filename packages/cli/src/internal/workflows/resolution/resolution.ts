@@ -32,6 +32,17 @@ export {
 export { loadDirectWorkflowExports } from "./direct-file-resolver.js";
 export { WorkflowResolutionError } from "./resolution-error.js";
 
+/**
+ * Composes a `package-or-path#exportName` target ref. An existing `#export` on
+ * the source is replaced rather than appended, so `add ./flow.mjs#one` cannot
+ * produce the duplicated `./flow.mjs#one#one` target (AS7-2).
+ */
+export function composeWorkflowRef(source: string, exportName: string): string {
+  const hashIndex = source.lastIndexOf("#");
+  const base = hashIndex > 0 ? source.slice(0, hashIndex) : source;
+  return `${base}#${exportName}`;
+}
+
 export interface ResolveWorkflowReferenceOptions {
   readonly cwd: string;
   /**
@@ -147,7 +158,7 @@ async function resolveRegisteredWorkflowReference(
     const match = await findNamespacedRegistryTarget(registeredRef, {
       projectRegistry,
       userRegistry,
-      cwd: projectRoot,
+      projectRoot,
       homeDir,
     });
 
@@ -167,7 +178,7 @@ async function resolveRegisteredWorkflowReference(
   const match = await findUnqualifiedRegistryTarget(rawRef, {
     projectRegistry,
     userRegistry,
-    cwd: projectRoot,
+    projectRoot,
     homeDir,
   });
 
@@ -183,7 +194,7 @@ type WorkflowRegistry = Readonly<Record<string, Readonly<Record<string, string>>
 interface RegistryLookupOptions {
   readonly projectRegistry: WorkflowRegistry;
   readonly userRegistry: WorkflowRegistry;
-  readonly cwd: string;
+  readonly projectRoot: string;
   readonly homeDir: string;
 }
 
@@ -240,7 +251,10 @@ async function findUnqualifiedRegistryTarget(
     const packageMetadata = entry?.packageMetadata;
     return {
       canonicalRef: `project/${name}`,
-      targetRef: normalizeRegistryTargetRef(entry?.targetRef ?? projectTargetRef, options.cwd),
+      targetRef: normalizeRegistryTargetRef(
+        entry?.targetRef ?? projectTargetRef,
+        options.projectRoot,
+      ),
       ...(packageMetadata === undefined ? {} : { packageMetadata }),
     };
   }
@@ -279,7 +293,7 @@ function registrySourceForNamespace(
       ? undefined
       : {
           registry: options.projectRegistry,
-          baseDir: options.cwd,
+          baseDir: options.projectRoot,
           scopes: PROJECT_REGISTRY_SCOPES,
         };
   }
@@ -297,7 +311,7 @@ function registrySourceForNamespace(
   if (options.projectRegistry[namespace] !== undefined) {
     return {
       registry: options.projectRegistry,
-      baseDir: options.cwd,
+      baseDir: options.projectRoot,
       scopes: PROJECT_REGISTRY_SCOPES,
     };
   }
@@ -370,7 +384,7 @@ function resolveOptionsForRegistryTarget(
   return {
     ...options,
     cwd: workflowPackageInstallRootForMetadata(match.packageMetadata, {
-      cwd: options.cwd,
+      projectRoot: options.projectRoot ?? options.cwd,
       homeDir: options.homeDir,
     }),
   };

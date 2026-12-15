@@ -183,6 +183,14 @@ export function buildInitialCoverage(
     cells.push(cell("artifact", artifact.name, "unchecked", "awaiting discovery evidence"));
   }
 
+  for (const fact of inventory.facts ?? []) {
+    cells.push(cell("fact", fact.name, "unchecked", "awaiting discovery evidence"));
+  }
+
+  for (const ruleHome of inventory.ruleHomes ?? []) {
+    cells.push(cell("rule-home", ruleHome.rule, "unchecked", "awaiting discovery evidence"));
+  }
+
   for (const anchor of inventory.docAnchors) {
     cells.push(cell("anchor", anchor, "unchecked", "awaiting discovery evidence"));
   }

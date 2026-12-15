@@ -5,10 +5,13 @@ import {
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import {
-  configPathForScope,
-  readRawTrailStepConfigFile,
-  writeRawTrailStepConfigFile,
-} from "../../../../workflows/registry/registry.js";
+  type ConfigScopeLocation,
+  configScopePath,
+  loadConfigScope,
+  mutateConfigScope,
+  writeConfigScopeErrors,
+} from "../../../../project/config/config.js";
+import { projectScope } from "../../../../project/scope/scope.js";
 
 import { buildInteractiveRows, scopeForInteractiveLabel } from "../entry/entry.js";
 import { createNamedAgent, editNamedAgent } from "./named-agent.js";
@@ -24,8 +27,12 @@ export async function runInteractiveAgents(context: CliCommandContext): Promise<
 
   const scopeLabel = await context.prompts.select("Scope", INTERACTIVE_SCOPES);
   const scope = scopeForInteractiveLabel(scopeLabel);
-  const configPath = configPathForScope(scope, context);
-  const config = await readRawTrailStepConfigFile(configPath);
+  const location: ConfigScopeLocation = {
+    projectRoot: (await projectScope(context)).projectRoot,
+    homeDir: context.homeDir,
+  };
+  const configPath = configScopePath(scope, location);
+  const config = (await loadConfigScope(scope, location)).value ?? {};
   if (!hasConfiguredAgentEntries(config)) {
     const nextConfig = await runAgentSetupWizard({
       config,
@@ -37,7 +44,8 @@ export async function runInteractiveAgents(context: CliCommandContext): Promise<
       packageCommandRunner: context.packageCommandRunner,
       env: context.env ?? {},
     });
-    await writeRawTrailStepConfigFile(configPath, nextConfig);
+    const result = await mutateConfigScope(scope, location, () => nextConfig);
+    writeConfigScopeErrors(context.io, result.errors);
     context.io.writeLine(`Wrote agent default to ${configPath}.`);
     return 0;
   }

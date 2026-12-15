@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { isNodeError, isPlainObject } from "../../../json/json.js";
 import { branchStatePath, globalStatePath, runStatePath } from "./paths.js";
 
-export type RunState = Record<string, unknown>;
+export type JsonStateDocument = Record<string, unknown>;
 
 export async function writeDocumentArtifact(
   dir: string,
@@ -20,7 +20,7 @@ export async function writeDocumentArtifact(
   return documentPath;
 }
 
-export async function readJsonStateArtifact(path: string): Promise<RunState> {
+export async function readJsonStateArtifact(path: string): Promise<JsonStateDocument> {
   try {
     const contents = await readFile(path, "utf8");
     const parsed: unknown = JSON.parse(contents);
@@ -41,7 +41,7 @@ export async function readJsonStateArtifact(path: string): Promise<RunState> {
 
 /**
  * Serialize atomic writes per target path in-process. Concurrent writers of
- * one file (e.g. the scheduler persisting track.json from parallel branches)
+ * one file (e.g. concurrent author state writes)
  * must not race their replace-renames: Windows rejects overlapping renames of
  * a single target with EPERM. Writes to different paths still run fully
  * concurrently.
@@ -126,34 +126,40 @@ export async function atomicWriteJson(path: string, value: unknown): Promise<voi
   });
 }
 
-export async function writeJsonStateArtifact(path: string, state: RunState): Promise<void> {
+export async function writeJsonStateArtifact(
+  path: string,
+  state: JsonStateDocument,
+): Promise<void> {
   await atomicWriteJson(path, state);
 }
 
-export async function readRunState(runDir: string): Promise<RunState> {
+export async function readRunState(runDir: string): Promise<JsonStateDocument> {
   return await readJsonStateArtifact(runStatePath(runDir));
 }
 
-export async function writeRunState(runDir: string, state: RunState): Promise<void> {
+export async function writeRunState(runDir: string, state: JsonStateDocument): Promise<void> {
   await writeJsonStateArtifact(runStatePath(runDir), state);
 }
 
-export async function readGlobalState(runDir: string): Promise<RunState> {
+export async function readGlobalState(runDir: string): Promise<JsonStateDocument> {
   return await readJsonStateArtifact(globalStatePath(runDir));
 }
 
-export async function writeGlobalState(runDir: string, state: RunState): Promise<void> {
+export async function writeGlobalState(runDir: string, state: JsonStateDocument): Promise<void> {
   await writeJsonStateArtifact(globalStatePath(runDir), state);
 }
 
-export async function readBranchRunState(runDir: string, branchId: string): Promise<RunState> {
+export async function readBranchRunState(
+  runDir: string,
+  branchId: string,
+): Promise<JsonStateDocument> {
   return await readJsonStateArtifact(branchStatePath(runDir, branchId));
 }
 
 export async function writeBranchRunState(
   runDir: string,
   branchId: string,
-  state: RunState,
+  state: JsonStateDocument,
 ): Promise<void> {
   await writeJsonStateArtifact(branchStatePath(runDir, branchId), state);
 }

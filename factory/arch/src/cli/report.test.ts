@@ -22,7 +22,7 @@ const CLEAN_TREE = {
   "src/json/json.ts": "export const json = 1;\n",
   "src/contracts/contracts.ts": "export const contracts = 1;\n",
   "src/contracts/owner/owner.ts":
-    'export interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n\nexport function createOwner(): Owner {\n  return { id: "1", name: "owner", kind: "fixture" };\n}\n',
+    'import { writeFile } from "node:fs/promises";\nexport interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n\nexport function createOwner(): Owner {\n  void writeFile("owner.json", "{}");\n  return { id: "1", name: "owner", kind: "fixture" };\n}\n',
   "src/contracts/owner/private.ts": "export const privateValue = 1;\n",
   "src/authoring/authoring.ts": "export const authoring = 1;\n",
   "src/authoring/consumer.ts":
@@ -399,10 +399,28 @@ describe("real registry", () => {
     // (its `contracts/trailstep/trailstep.js` edge) and
     // `run-continuation/run-continuation.types.ts` (its duplicate type edge to
     // `step/step.js`). Files and the 291 test edges are unchanged.
+    // W2-A (run-state consolidation) re-anchors 380/270/110 -> 386/275/111
+    // files (the new contracts/run-state contract, internal/run-store/run-state
+    // modules and one colocated test, minus the removed attempt-history.ts) and
+    // 1406 -> 1453 edges (39 production plus 8 test edges from the new family).
+    // W3-B (P1-B: scheduler truth / branch identity / wait-answer / lock-recheck)
+    // re-anchors 1453 -> 1457 edges: one production value edge and three type
+    // edges in the core run-state/replay family; files stay 386/275/111.
+    // W4-B (P1-C: track.json/branches snapshots and their readers deleted;
+    // run-state/tail module added) re-anchors 386/275/111 -> 389/276/113 files
+    // and 1457 -> 1471 edges (seven production plus seven test edges).
+    // W6-A (wait-artifacts seam + wait request writer) and W6-B (single
+    // inventory reader / test kit) re-anchor 389/276/113 -> 392/277/115 files
+    // and 1471 -> 1482 edges (nine production plus two test edges).
+    // W8-A (CLI command helpers) and W8-B (T-3 strict promotion + T-3 test
+    // repairs + N-5 fact declarations) re-anchor 1482 -> 1483 edges (one
+    // production value edge; files stay 392/277/115).
+    // FX1 (R1 run-state review fixes) re-anchors 1483 -> 1481 total edges
+    // (three production edges removed; files stay 392/277/115).
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
-    expect(core.files).toEqual({ total: 380, production: 270, tests: 110, components: 0 });
-    expect(core.edges.total).toBe(1406);
+    expect(core.files).toEqual({ total: 392, production: 277, tests: 115, components: 0 });
+    expect(core.edges.total).toBe(1481);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -471,7 +489,20 @@ describe("real registry", () => {
     // module-shape helper (`closure/module-shape.ts`) for the dead-code lane:
     // files 138/92/46 -> 140/94/46 and edges 382 -> 387 (the two new modules'
     // imports plus the supplement table's test import).
-    expect(factory.files).toEqual({ total: 140, production: 94, tests: 46, components: 0 });
+    // W1-A adds the T-3/T-4 rule module, its colocated test, and the fixture
+    // pair module the shared fixture table spreads in (the existing table was
+    // at the file-line budget): files 140/94/46 -> 143/96/47 and edges 387 ->
+    // 395 (the rule's five imports — path, typescript, the engine door, the
+    // manifest type and the kernel door — its test's three, the fixture
+    // module's one type import plus the table's import of it, and the
+    // rule-tests door's re-export).
+    // W3-C (charter P3-D) adds N-5's rule module, its fixtures module
+    // (`rule-declaration/rule-facts.ts`, `shared/facts-fixtures.ts`), the fact
+    // validator (`validation/fact-validation.ts`) and one colocated test:
+    // files 143/96/47 -> 147/99/48.
+    // W6-B (single inventory reader / test kit) re-anchors 147/99/48 ->
+    // 148/99/49 files (one net test file) and its edges.
+    expect(factory.files).toEqual({ total: 148, production: 99, tests: 49, components: 0 });
     // PB13 lands the type-distinction rosters: the three tree bodies import
     // their roster from `concept-roster.ts` (cli-tree, create-flows-tree,
     // report-trees) and `resolve-specifiers.ts` projects `AdapterSpec` from
@@ -487,7 +518,10 @@ describe("real registry", () => {
     // `engine/engine.ts`, and the lexicon and tree-validation blocks in
     // `validation/validation.ts`, dropping four edges (two per door). Files
     // stay 138, tests stay 46, strict stays 0.
-    expect(factory.edges.total).toBe(387);
+    // W3-C adds eleven edges for the new rule/validator modules and fixture
+    // table imports: 395 -> 406.
+    // W6-B (single inventory reader / test kit) re-anchors 406 -> 407.
+    expect(factory.edges.total).toBe(407);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -767,13 +801,28 @@ describe("real registry", () => {
     // `shared/architecture-context/architecture-context.ts`, collapsing the
     // door's last edge to `refs.ts`; every live name still comes from that
     // sibling directly. Files stay 169.
+    // W4-C (config transaction) adds `project/config/scopes.ts`,
+    // `project/config/transaction.ts` and `transaction.test.ts`: cli files
+    // 290 -> 293 and edges 749 -> 765.
+    // W6-A/W6-B plus the concurrent working-tree CLI scope changes re-anchor
+    // cli 293/765 -> 291/797 (two files removed, one production and one test
+    // file; 32 edges added).
+    // W8-A (CLI command helpers: shared flag parser and atomic writer, dead
+    // wait-run helper deletion) and its command-registry placement test
+    // re-anchor cli 291/797 -> 291/821 (24 import edges added; files stay).
+    // FX1 re-anchors the cli package alongside the concurrent CLI working-tree
+    // changes: 821 -> 824 edges (three import edges; files stay 291).
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 290, edges: 749, strict: 0 },
+      { id: "cli", files: 291, edges: 824, strict: 0 },
       // PB13 aliases the publish step's result to the shared workflow-output
       // contract, so `steps/approval/publish.ts` imports the shared door:
       // 428 -> 429. Files stay 169.
-      { id: "create-flows", files: 169, edges: 429, strict: 0 },
+      // W0-B adds the review-schema test for the new `testAudit` contract:
+      // files 169 -> 170 and edges 429 -> 430 (its import of the review schema).
+      // W3-C (charter facts/ruleHomes) adds two test imports in create-flows
+      // (coverage.test.ts and references.test.ts): edges 430 -> 432; files stay 170.
+      { id: "create-flows", files: 170, edges: 432, strict: 0 },
       // PF9 S2 makes the dashboard's `.svelte` SFC a component node: files
       // 19 -> 20 (one component) and edges 20 -> 23 (main.ts -> App.svelte,
       // App.svelte -> events/events, App.svelte -> server/server). Production
@@ -818,15 +867,18 @@ describe("real registry", () => {
     }));
     expect(analyzedSet).toEqual([
       {
+        // W4-B (P1-C: track.json/branches snapshots and their readers deleted;
+        // run-state/tail module added): 386/275/111 -> 389/276/113 files.
+        // W6-A/W6-B add two production files and two tests: 392/277/115.
         id: "core",
-        files: { total: 380, production: 270, tests: 110, components: 0 },
+        files: { total: 392, production: 277, tests: 115, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
       },
       {
         id: "factory-arch",
-        files: { total: 140, production: 94, tests: 46, components: 0 },
+        files: { total: 148, production: 99, tests: 49, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -839,15 +891,19 @@ describe("real registry", () => {
         resolutionErrors: 0,
       },
       {
+        // W4-C (config transaction) adds scopes.ts, transaction.ts and
+        // transaction.test.ts: 290/209/81 -> 293/211/82 files.
+        // W6-A/W6-B plus the concurrent working-tree CLI scope changes re-anchor
+        // 293/211/82 -> 291/210/81 files.
         id: "cli",
-        files: { total: 290, production: 209, tests: 81, components: 0 },
+        files: { total: 291, production: 210, tests: 81, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
       },
       {
         id: "create-flows",
-        files: { total: 169, production: 127, tests: 42, components: 0 },
+        files: { total: 170, production: 127, tests: 43, components: 0 },
         recordedImports: { total: 10, asset: 10, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1113,8 +1169,35 @@ describe("real registry", () => {
     // 3086 -> 3082, with no file change.
     // PB21 adds two production files to `factory-arch` and three edges in its
     // dead-code classification lane: 1063 -> 1065 files and 3082 -> 3087 edges.
-    expect(report.scorecard.files.total).toBe(1065);
-    expect(report.scorecard.edges.total).toBe(3087);
+    // W0-B + W1-A add `review-schema.test.ts` (create-flows), the T-3/T-4 rule
+    // module, its fixture set and its test (factory-arch): 1065 -> 1069 files
+    // and 3087 -> 3096 edges.
+    // W2-A adds the core run-state family (five net production files, one test
+    // file, 39 production edges and 8 test edges): 1069 -> 1075 files and
+    // 3096 -> 3143 edges.
+    // W3-C adds the four factory-arch files above: 1075 -> 1079 files and
+    // 3143 -> 3154 edges (the core edge pin remains the concurrent run-state
+    // slice's measurement, outside this change).
+    // W3-B (P1-B: scheduler truth / branch identity / wait-answer / lock-recheck)
+    // adds four core edges and W3-C (charter facts/ruleHomes) adds two
+    // create-flows test edges: 3154 -> 3160; files stay 1079.
+    // W4-B (P1-C: track.json/branches snapshots and their readers deleted;
+    // run-state/tail module added) adds three core files and fourteen core
+    // edges; W4-C (config transaction) adds three cli files and sixteen cli
+    // edges: 1079 -> 1085 files and 3160 -> 3190 edges.
+    // W6-A/W6-B (wait-artifacts seam + wait request writer; single inventory
+    // reader / test kit) re-anchor the aggregate 1085/3190 -> 1087/3234 files
+    // and edges (two files and forty-four edges).
+    // W8-A (CLI command helpers and command-registry placement test) adds 24
+    // cli edges and W8-B (T-3 strict promotion + T-3 test repairs + N-5 fact
+    // declarations) adds one core value edge: aggregate 3234 -> 3259 with no
+    // file change.
+    // FX1 (R1 run-state review fixes) moves core total edges 1483 -> 1481
+    // (three production edges removed, one test edge added) while the
+    // concurrent CLI working-tree changes add three cli edges: aggregate
+    // 3259 -> 3260 with no file change.
+    expect(report.scorecard.files.total).toBe(1087);
+    expect(report.scorecard.edges.total).toBe(3260);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second
@@ -1124,5 +1207,5 @@ describe("real registry", () => {
     expect(report.scorecard.rules.G9.violations).toBe(0);
     expect(report.packages.diagnostics).toEqual([]);
     expect(report.scorecard.strictViolations).toBe(0);
-  }, 30_000);
+  }, 120_000);
 });

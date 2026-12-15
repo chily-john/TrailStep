@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { done, type Event, step, type Workflow } from "@trailstep/authoring";
-import { runWorkflow, TRAILSTEP_GITIGNORE_BODY } from "@trailstep/trailtest";
+import { initGitRepoInto, runWorkflow } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { createFeatureDocStep } from "../feature-implementation/steps/bootstrap/create-feature-doc/step.js";
@@ -19,6 +19,16 @@ import {
 import { takeItAway } from "./take-it-away.js";
 
 const execFileAsync = promisify(execFile);
+
+/** Every recorded review carries the evidence contract the schema requires. */
+const REVIEW_TEST_AUDIT = {
+  redToGreen:
+    "pnpm --filter @trailstep/create-flows exec vitest run widget-exporter.test.ts -- red: `exportWidgets` was undefined before src/widget.ts existed; green: 1 test passed after exporting it; production modules: src/widget.ts -> widget-exporter.test.ts.",
+  callerUsability:
+    "exportWidgets() from packages/dashboard/src/index.ts returns the exporter list in one call; the story test reaches it only through that entry point.",
+  vacuousTests: [],
+  duplicateImplementations: [],
+};
 
 async function git(cwd: string, args: readonly string[]): Promise<string> {
   const { stdout } = await execFileAsync("git", [...args], { cwd });
@@ -123,6 +133,7 @@ async function handleNonGreenStoryPhase(request: {
           architecture: 5,
         },
         requiredImprovements: [],
+        testAudit: REVIEW_TEST_AUDIT,
       }),
       "utf8",
     );
@@ -378,6 +389,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     const result = await runWorkflow({
@@ -495,6 +507,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     const blockedImplementationSteps = [
@@ -590,14 +603,8 @@ describe("take-it-away", () => {
 
   it("manual retry replays a completed story preflight without re-checking a now-dirty worktree", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-take-it-away-preflight-replay-"));
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
+    initGitRepoInto(cwd);
     await mkdir(join(cwd, ".trailstep", "runs", "preflight-replay-run"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
     const baseline = await git(cwd, ["rev-parse", "HEAD"]);
 
     const runName = "preflight-replay-run";
@@ -691,14 +698,8 @@ describe("take-it-away", () => {
 
   it("repairs stale completed-story state before routing the next story", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-take-it-away-stale-story-"));
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
+    initGitRepoInto(cwd);
     await mkdir(join(cwd, ".trailstep", "runs", "stale-story-run"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
 
     const runName = "stale-story-run";
     const runDir = join(cwd, ".trailstep", "runs", runName);
@@ -813,14 +814,7 @@ describe("take-it-away", () => {
 
   it("router records active story phase and baseline before dispatching implementation", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
     const baseline = await git(cwd, ["rev-parse", "HEAD"]);
 
     const passingReview = {
@@ -834,6 +828,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     const implementRequests: string[] = [];
@@ -945,14 +940,7 @@ describe("take-it-away", () => {
 
   it("runs one story through durable explore red green validate and review phases", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -965,6 +953,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const storyPhaseRequests: string[] = [];
 
@@ -1088,14 +1077,7 @@ describe("take-it-away", () => {
 
   it("routes a failed story review through the story router before retrying the same story", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -1108,6 +1090,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const requiredImprovement = "Add behavioral red-test evidence before changing implementation.";
     const failingReview = {
@@ -1121,6 +1104,7 @@ describe("take-it-away", () => {
         architecture: 4,
       },
       requiredImprovements: [requiredImprovement],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const implementGreenPrompts: string[] = [];
     let implementGreenAttempts = 0;
@@ -1300,14 +1284,7 @@ describe("take-it-away", () => {
   it("starts the next story with clean story-local state and retry budgets", async () => {
     const cwd = await createTakeItAwayProject();
     const runName = "take-it-away-clean-next-story-state-run";
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
     const initialBaseline = await git(cwd, ["rev-parse", "HEAD"]);
 
     const storyOneExplorationToken = "STORY_001_EXPLORATION_TOKEN";
@@ -1337,6 +1314,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const passingStoryReview = {
       score: 5,
@@ -1349,6 +1327,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const failingStoryReview = {
       score: 3,
@@ -1361,6 +1340,7 @@ describe("take-it-away", () => {
         architecture: 4,
       },
       requiredImprovements: [`Address ${storyOneReviewToken} before passing.`],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     let storyOneImplementAttempts = 0;
     let storyOneReviewAttempts = 0;
@@ -1614,14 +1594,7 @@ describe("take-it-away", () => {
 
   it("manual retry resumes a persisted review retry route without replaying planning or consuming another review retry", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -1634,6 +1607,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const requiredImprovement = "Add behavioral red-test evidence before changing implementation.";
     const failingReview = {
@@ -1647,6 +1621,7 @@ describe("take-it-away", () => {
         architecture: 4,
       },
       requiredImprovements: [requiredImprovement],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const trailstepConfig = {
       version: 1 as const,
@@ -1854,14 +1829,7 @@ describe("take-it-away", () => {
 
   it("manual retry resumes a persisted doctor route at story-doctor without exhausting during replay", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -1874,6 +1842,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const trailstepConfig = {
       version: 1 as const,
@@ -2030,14 +1999,7 @@ describe("take-it-away", () => {
 
   it("manual retry fails explicitly when durable retry router state belongs to a different active story", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -2050,6 +2012,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const failingReview = {
       score: 3,
@@ -2062,6 +2025,7 @@ describe("take-it-away", () => {
         architecture: 4,
       },
       requiredImprovements: ["Add behavioral red-test evidence before changing implementation."],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const trailstepConfig = {
       version: 1 as const,
@@ -2210,14 +2174,7 @@ describe("take-it-away", () => {
 
   it("keeps retrying failed story review until the review retry limit is reached", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -2230,6 +2187,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const storyOneFailingReview = {
       score: 3,
@@ -2242,6 +2200,7 @@ describe("take-it-away", () => {
         architecture: 4,
       },
       requiredImprovements: ["Add the missing red-test evidence for story 001."],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const storyTwoReviewSummaries: string[] = [];
     let storyOneImplementAttempts = 0;
@@ -2384,6 +2343,7 @@ describe("take-it-away", () => {
                 architecture: 4,
               },
               requiredImprovements: ["Add the missing red-test evidence for story 002."],
+              testAudit: REVIEW_TEST_AUDIT,
             }),
             "utf8",
           );
@@ -2444,14 +2404,7 @@ describe("take-it-away", () => {
 
   it("routes failed validation through the story router back to the same story implementation", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -2464,6 +2417,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const implementGreenPrompts: string[] = [];
     const reviewPrompts: string[] = [];
@@ -2669,14 +2623,7 @@ describe("take-it-away", () => {
 
   it("escalates repeated validation failures to the story doctor and then exhausts", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -2689,6 +2636,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const failedValidationSummary = "Focused validation failed";
     const failedValidationResult = "failed: exit 1";
@@ -2861,14 +2809,7 @@ describe("take-it-away", () => {
 
   it("keeps retrying failed story validation until the validation retry limit is reached", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -2881,6 +2822,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const storyTwoValidationSummaries: string[] = [];
     const storyTwoValidationResults: string[] = [];
@@ -3145,14 +3087,7 @@ describe("take-it-away", () => {
 
   it("routes blocked validation through durable story router without retrying implementation", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -3165,6 +3100,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const blockedReason =
       "Validation is blocked until the widget exporter fixture can be generated deterministically.";
@@ -3440,14 +3376,7 @@ describe("take-it-away", () => {
 
   it("routes only scoped active-story implementer context into deterministic implementation prompts", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -3460,6 +3389,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     const implementPrompts: string[] = [];
@@ -3631,6 +3561,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     const result = await runWorkflow({
@@ -3754,6 +3685,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     const result = await runWorkflow({
@@ -3851,14 +3783,8 @@ describe("take-it-away", () => {
 
   it("review prompt excludes full diff hunks and provides local inspection metadata", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
     await writeFile(join(cwd, "widget.txt"), "initial widget\n", "utf8");
-    await git(cwd, ["add", "widget.txt", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial widget"]);
+    initGitRepoInto(cwd, { readme: false, commitMessage: "initial widget" });
     const baseline = await git(cwd, ["rev-parse", "HEAD"]);
 
     const passingReview = {
@@ -3872,6 +3798,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     const reviewerPrompts: string[] = [];
@@ -4001,21 +3928,8 @@ describe("take-it-away", () => {
 
   it("review prompt for a later story excludes prior story summaries after transition", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
     await writeFile(join(cwd, "observability.txt"), "", "utf8");
-    await git(cwd, [
-      "add",
-      "README.md",
-      "observability.txt",
-      "architecture",
-      ".trailstep/.gitignore",
-    ]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const priorStoryTokens = [
       "PRIOR_STORY_EXPLORATION_TOKEN",
@@ -4039,6 +3953,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
     const passingStoryReview = (summary: string) => ({
       score: 5,
@@ -4051,6 +3966,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     });
     const storyTwoReviewPrompts: string[] = [];
     let storyTwoBaseline: string | undefined;
@@ -4253,14 +4169,7 @@ describe("take-it-away", () => {
 
   it("blocks before the next story prompt when auto-commit is disabled and reviewed changes are dirty", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -4273,6 +4182,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     const implementedStoryPrompts: string[] = [];
@@ -4403,14 +4313,7 @@ describe("take-it-away", () => {
 
   it("completes with a PR warning and suggested commands when final reviewed changes are dirty", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -4423,6 +4326,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     const result = await runWorkflow({
@@ -4537,14 +4441,7 @@ describe("take-it-away", () => {
 
   it("commits each passing reviewed story by default", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -4557,6 +4454,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     const result = await runWorkflow({
@@ -4659,14 +4557,7 @@ describe("take-it-away", () => {
 
   it("retry of an interrupted story does not dispatch stale legacy implementation prompts", async () => {
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -4679,6 +4570,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     const trailstepConfig = {
@@ -4835,14 +4727,7 @@ describe("take-it-away", () => {
     expect(createFeatureDocStep).toBeTypeOf("function");
 
     const cwd = await createTakeItAwayProject();
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
 
     const passingReview = {
       score: 5,
@@ -4855,6 +4740,7 @@ describe("take-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     const result = await runWorkflow({

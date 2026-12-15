@@ -19,8 +19,10 @@ import {
   defaultPackageCommandRunner,
   NpmRegistryError,
 } from "../../../../packages/installer/installer.js";
+import { projectScope } from "../../../../project/scope/scope.js";
 import {
   applyRecommendedConfigApplications,
+  checkRegisteredWorkflowMcpToolsAndReport,
   confirmRecommendedConfigAdditions,
   planRecommendedConfigApplications,
   recommendedConfigPackagesWithAdditions,
@@ -37,6 +39,9 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
   parseArgs: parseUpdateInvocation,
   async run(args, context) {
     try {
+      if (args.check) {
+        return await checkRegisteredWorkflowMcpToolsAndReport(context);
+      }
       const globalCliPlan =
         args.scope.kind === "global" || args.scope.kind === "all"
           ? await resolveGlobalCliUpdateTarget({
@@ -56,7 +61,7 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
         args.scope.kind === "workflows" ||
         args.scope.kind === "workflow"
           ? await resolveWorkflowPackageUpdateTargets({
-              cwd: context.cwd,
+              cwd: (await projectScope(context)).projectRoot,
               homeDir: context.homeDir,
               scope: args.scope,
               packageCommandRunner: context.packageCommandRunner,

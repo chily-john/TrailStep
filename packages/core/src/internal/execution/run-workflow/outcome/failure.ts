@@ -11,6 +11,7 @@ export async function failRun(
   context: RunOutcomeContext,
   failure: Failure,
   message?: string,
+  options: { readonly emit?: boolean } = {},
 ): Promise<{
   readonly status: "failure";
   readonly runId: string;
@@ -18,17 +19,19 @@ export async function failRun(
   readonly failure: Failure;
   readonly events: readonly Event[];
 }> {
-  await context.emitBestEffort(
-    createEvent({
-      runId: context.runId,
-      workflowId: context.workflowId,
-      type: "workflow.failed",
-      payload: {
-        failure,
-        ...(message === undefined ? {} : { message }),
-      },
-    }),
-  );
+  if (options.emit !== false) {
+    await context.emitBestEffort(
+      createEvent({
+        runId: context.runId,
+        workflowId: context.workflowId,
+        type: "workflow.failed",
+        payload: {
+          failure,
+          ...(message === undefined ? {} : { message }),
+        },
+      }),
+    );
+  }
   return {
     status: "failure",
     runId: context.runId,

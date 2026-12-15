@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,6 +54,9 @@ describe("packaged TrailStep skill content", () => {
     ]) {
       expect(skill).not.toContain(hiddenContextText);
     }
+
+    // The private rules directory is deleted; keep it from being reintroduced.
+    expect(existsSync(join(cliRoot, "../../.pi/rules"))).toBe(false);
   });
 
   it("documents public TrailStep workflow authoring and architecture guidance", async () => {

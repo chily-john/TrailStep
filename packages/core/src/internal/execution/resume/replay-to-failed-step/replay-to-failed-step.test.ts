@@ -14,8 +14,16 @@ import {
 import { runWorkflow } from "../../run-workflow/run-workflow.js";
 import { replayToFailedStep } from "./replay-to-failed-step.js";
 
+function isBranchStateEvent(event: Event): boolean {
+  return event.type === "branch.created" || event.type === "branch.statusChanged";
+}
+
+function withoutBranchStateEvents(events: readonly Event[]): readonly Event[] {
+  return events.filter((event) => !isBranchStateEvent(event));
+}
+
 function eventTypes(events: readonly Event[]): readonly string[] {
-  return events.map((event) => event.type);
+  return withoutBranchStateEvents(events).map((event) => event.type);
 }
 
 function event(overrides: Partial<Event> & Pick<Event, "id" | "type">): Event {
@@ -131,12 +139,12 @@ describe("replayToFailedStep", () => {
       "step.completed",
       "workflow.completed",
     ]);
-    expect(resumed.events[6]).toMatchObject({
+    expect(resumed.events.find((event) => event.type === "workflow.resumed")).toMatchObject({
       type: "workflow.resumed",
       payload: {
         resumedFromRunDir: failed.runDir,
         resumedStepId: "second",
-        sourceFailureEventId: failed.events[4]?.id,
+        sourceFailureEventId: failed.events.find((event) => event.type === "step.failed")?.id,
       },
     });
 

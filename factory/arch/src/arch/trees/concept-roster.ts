@@ -76,7 +76,6 @@ export const CONCEPT_ROSTER = [
     concept: "run-state classification",
     ownerPath: "packages/core/src/internal/run-store/summaries/classify-run-state.ts",
     symbols: [
-      "TrackStateSignal",
       "ClassifyRunStateOptions",
       "RunStateClassification",
       "WatchRunState",
@@ -84,15 +83,38 @@ export const CONCEPT_ROSTER = [
       "toWatchRunState",
       "PublicWatchRunState",
       "toPublicWatchRunState",
-      "readTrackStateSignal",
     ],
     status: "aligned",
-    note: "A legitimate run-store reader: CLI observe and MCP watch format this result; they must not re-derive terminal/wait/orphan semantics. `TrackSummary` is that reader's shape for the track file the scheduler writes; the pair is declared distinct below because a lenient reader and a strict writer are different contracts that happen to share member names.",
+    note: "A legitimate run-store reader: CLI observe and MCP watch format this result; they must not re-derive terminal/wait/orphan semantics. The classifier folds the trail and run.lock; the track snapshot reader and its shape were removed in P1-C S13.",
+  },
+  {
+    concept: "run-state fold and writer",
+    ownerPath: "packages/core/src/internal/run-store/run-state/run-state.ts",
+    symbols: [
+      "BranchStatus",
+      "RunState",
+      "RunStateBranch",
+      "RunStatus",
+      "RunStateWriter",
+      "OpenRunStateOptions",
+      "openRunState",
+      "deriveRunState",
+      "reduceRunState",
+      "emptyRunState",
+      "allocateBranchId",
+      "branchKeyOf",
+      "matchPlannedBranch",
+      "attemptBudget",
+      "isWaitAnswered",
+      "TrackTerminalKind",
+    ],
+    status: "aligned",
+    note: "The single durable run-state owner: the pure reducer folds the trail, the lock-gated writer is the only appender, and branch identity plus attempt accounting derive from the fold rather than re-reading artifacts.",
     distinctFrom: [
       {
-        types: ["TrackStateJson", "TrackSummary"],
+        types: ["RunStateBranch", "BranchState"],
         reason:
-          "TrackSummary is the lenient reader (every member optional, `branches` resolved to BranchSummary[]) while TrackStateJson is the writer's required record whose `branches` are branch ids; a partial or older track file must still summarize",
+          "RunStateBranch is the folded durable branch state derived from events (required output, no scheduling metadata); BranchState is the scheduler's mutable in-memory branch record carrying planPath/branchKey/scheduling metadata and an optional output",
       },
     ],
   },
@@ -247,6 +269,20 @@ export const FACTORY_ARCH_CONCEPT_ROSTER = [
         types: ["DiagnosticOrigin", "ParseError"],
         reason:
           "the three shared members are the generic position triple (file/line/column); ParseError adds the parser's `message`, while DiagnosticOrigin is the rule kernel's location-only record for pointing one diagnostic at another origin",
+      },
+    ],
+  },
+  {
+    concept: "expiring declaration",
+    ownerPath: "factory/arch/src/arch/manifest.ts",
+    symbols: ["TestQualityDeclaration", "TestQualityPolicy"],
+    status: "aligned",
+    note: "Both allowlists use the V-10 exception vocabulary on purpose — an expiring, reviewed exception names a path, a reason, an OI/BH finding and an expiry. They are separate declarations because they license different things: a folder name is licensed for a whole subtree by basename, a test-quality finding is licensed for one file and one closed check, so merging them would let one exemption silence the other rule.",
+    distinctFrom: [
+      {
+        types: ["FolderNameDeclaration", "TestQualityDeclaration"],
+        reason:
+          "FolderNameDeclaration licenses a folder *basename* (N-4's lexicon, per subtree) while TestQualityDeclaration licenses one file and one `TestQualityCheck` (T-3/T-4); the shared members are the exception vocabulary, not one concept, and merging would widen a folder licence to a test finding",
       },
     ],
   },
@@ -459,6 +495,11 @@ export const FOLDER_LEXICON = {
       concept: "run-state classification",
       names: ["summaries"],
       note: "A legitimate reader: classification and the run summary. summaries/ must not decide retry selection — that decoy is exactly what the 3.0 naming score measured.",
+    },
+    {
+      concept: "run-state fold and writer",
+      names: ["run-state"],
+      note: "The single run-state owner: the event fold, the lock-gated writer, branch identity, and attempt accounting.",
     },
     {
       concept: "spawn outcome and termination",

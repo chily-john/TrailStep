@@ -204,6 +204,7 @@ The workflows declare role defaults so TrailStep can target different kinds of a
 - **slicer**: turns the reviewed strategy into implementation-ready stories.
 - **testWriter**: writes red tests for the active story.
 - **storyImplementer**: implements one story at a time until validation passes.
+- **storyDoctor**: diagnoses and repairs repeated active-story validation failures before the workflow exhausts retries.
 - **storyReviewer**: reviews the isolated active-story changes before commit.
 
 `@trailstep/create-flows` installs workflows only. It ships no agent presets and does not add agents or workflow role mappings to your TrailStep config. Roles resolve from the configuration you provide: workflow role mappings and top-level role/size entries are combined in precedence order, with `agents.default` as the final fallback. To give `architect` or `architectureReviewer` dedicated models, map those roles in your own config; `trailstep agents explain <namespace>/architecture-charter` shows the merged routing.

@@ -43,6 +43,33 @@ describe("deterministic coverage matrix", () => {
     }
   });
 
+  it("sources fact and rule-home cells from the inventory (charter P3-D)", () => {
+    const withFacts = {
+      ...inventory,
+      facts: [
+        {
+          name: "run events",
+          artifact: "events.jsonl",
+          writers: ["packages/core/src/internal/run-store/artifacts/event-log.ts"],
+          readers: ["packages/core/src/internal/run-store/artifacts/event-log.ts"],
+        },
+      ],
+      ruleHomes: [
+        {
+          rule: "path-resolution" as const,
+          home: "packages/core/src/internal/run-store/artifacts/paths.ts",
+        },
+      ],
+    };
+    const cells = buildInitialCoverage(withFacts, { inventoryRef: "scripts/arch-inventory.ts" });
+    expect(
+      cells.find((cell) => cell.source === "fact" && cell.subject === "run events"),
+    ).toMatchObject({ status: "unchecked", reason: "awaiting discovery evidence" });
+    expect(
+      cells.find((cell) => cell.source === "rule-home" && cell.subject === "path-resolution"),
+    ).toMatchObject({ status: "unchecked", reason: "awaiting discovery evidence" });
+  });
+
   it("shows G7 as an unchecked delegated rule even though the manifest omits it", () => {
     const g7 = find("rule", "G7");
     expect(g7).toMatchObject({ status: "unchecked" });

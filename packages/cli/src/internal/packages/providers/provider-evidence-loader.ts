@@ -71,7 +71,7 @@ export async function loadProviderEvidencePackage(
 
   const packageRoot =
     options.packageRoot ??
-    resolveRegisteredProviderPackageRoot(source, options.scope, options.context);
+    (await resolveRegisteredProviderPackageRoot(source, options.scope, options.context));
 
   let imported: Awaited<ReturnType<typeof importProviderPackageModule>>;
   try {

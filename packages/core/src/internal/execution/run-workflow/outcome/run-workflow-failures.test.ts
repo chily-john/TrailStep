@@ -21,6 +21,14 @@ import {
   type Workflow,
 } from "../../../../index.js";
 
+function withoutBranchStateEvents<T extends { readonly type: string }>(
+  events: readonly T[],
+): readonly T[] {
+  return events.filter(
+    (event) => event.type !== "branch.created" && event.type !== "branch.statusChanged",
+  );
+}
+
 describe("runWorkflow failure paths", () => {
   it("fails invalid workflow input before the first step starts", async () => {
     const cwd = await testCwd();
@@ -44,12 +52,15 @@ describe("runWorkflow failure paths", () => {
     });
 
     expectFailure(result, "validation_failed", "workflow input failed schema validation");
-    expect(result.events.map((event) => event.type)).toEqual(["workflow.failed"]);
-    expect(result.events[0]).toMatchObject({
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
+      "workflow.started",
+      "workflow.failed",
+    ]);
+    expect(withoutBranchStateEvents(result.events)[1]).toMatchObject({
       schemaVersion: "v0",
       payload: { failure: result.failure },
     });
-    await expectPersistedEventTypes(result.runDir, ["workflow.failed"]);
+    await expectPersistedEventTypes(result.runDir, ["workflow.started", "workflow.failed"]);
   });
 
   it("emits step.failed and workflow.failed when a step output violates its schema", async () => {
@@ -89,24 +100,24 @@ describe("runWorkflow failure paths", () => {
       "validation_failed",
       "agent step break-output submit_output failed schema validation",
     );
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.failed",
       "workflow.failed",
     ]);
-    expect(result.events[2]).toMatchObject({
+    expect(withoutBranchStateEvents(result.events)[2]).toMatchObject({
       schemaVersion: "v0",
       stepId: "break-output",
       payload: { failure: result.failure },
     });
-    expect(result.events[3]).toMatchObject({
+    expect(withoutBranchStateEvents(result.events)[3]).toMatchObject({
       schemaVersion: "v0",
       payload: { failure: result.failure },
     });
     await expectPersistedEventTypes(
       result.runDir,
-      result.events.map((event) => event.type),
+      withoutBranchStateEvents(result.events).map((event) => event.type),
     );
   });
 
@@ -133,13 +144,15 @@ describe("runWorkflow failure paths", () => {
     });
 
     expectFailure(result, "validation_failed", "workflow output failed schema validation");
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.completed",
       "workflow.failed",
     ]);
-    expect(result.events[3]).toMatchObject({ payload: { failure: result.failure } });
+    expect(withoutBranchStateEvents(result.events)[3]).toMatchObject({
+      payload: { failure: result.failure },
+    });
   });
 
   it("fails clearly when workflow.start returns an invalid node", async () => {
@@ -163,7 +176,7 @@ describe("runWorkflow failure paths", () => {
       "invalid_continuation",
       "workflow.start for workflow invalid-start-workflow returned an invalid continuation node",
     );
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "workflow.failed",
     ]);
@@ -196,7 +209,7 @@ describe("runWorkflow failure paths", () => {
       "validation_failed",
       "invoked workflow invoked-input-validation-workflow input failed schema validation",
     );
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "workflow.failed",
     ]);
@@ -229,7 +242,7 @@ describe("runWorkflow failure paths", () => {
       "validation_failed",
       "invoked workflow invoked-output-validation-workflow output failed schema validation",
     );
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "workflow.failed",
     ]);
@@ -263,7 +276,7 @@ describe("runWorkflow failure paths", () => {
     expectFailure(result, "step_execution_failed", "workflow invocation post failed");
     expectFailure(result, "step_execution_failed", "throwing-on-done-child-workflow");
     expectFailure(result, "step_execution_failed", "post blew up");
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "workflow.failed",
     ]);
@@ -298,7 +311,7 @@ describe("runWorkflow failure paths", () => {
     });
 
     expectFailure(result, "on_done_rejected", "Rejected value 7.");
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "workflow.failed",
     ]);
@@ -357,7 +370,7 @@ describe("runWorkflow failure paths", () => {
       throw new Error(result.failure.message);
     }
     expect(result.output).toEqual({ value: 1 });
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "workflow.completed",
     ]);
@@ -380,7 +393,7 @@ describe("runWorkflow failure paths", () => {
     });
 
     expectFailure(result, "blocked", "Cannot continue.");
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "workflow.failed",
     ]);
@@ -439,14 +452,14 @@ describe("runWorkflow failure paths", () => {
       "invalid_continuation",
       "step choose-next returned an invalid continuation node",
     );
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.completed",
       "step.failed",
       "workflow.failed",
     ]);
-    expect(result.events[3]).toMatchObject({
+    expect(withoutBranchStateEvents(result.events)[3]).toMatchObject({
       stepId: "choose-next",
       payload: { failure: result.failure },
     });
@@ -481,7 +494,7 @@ describe("runWorkflow failure paths", () => {
       throw new Error(result.failure.message);
     }
     expect(result.output).toEqual({ value: 1 });
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.completed",
@@ -549,13 +562,13 @@ describe("runWorkflow failure paths", () => {
       throw new Error("Expected workflow to recover through onError.");
     }
     expect(result.output).toEqual({ status: "failed", summary: "Boom" });
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.failed",
       "workflow.completed",
     ]);
-    expect(result.events[2]).toMatchObject({
+    expect(withoutBranchStateEvents(result.events)[2]).toMatchObject({
       stepId: "explode",
       payload: { failure: { code: "step_execution_failed", message: "Boom" } },
     });
@@ -601,13 +614,13 @@ describe("runWorkflow failure paths", () => {
       throw new Error("Expected workflow to recover through onError.");
     }
     expect(result.output).toEqual({ status: "failed", summary: "Cannot render prompt" });
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.failed",
       "workflow.completed",
     ]);
-    expect(result.events[2]).toMatchObject({
+    expect(withoutBranchStateEvents(result.events)[2]).toMatchObject({
       stepId: "render-prompt",
       payload: { failure: { code: "step_execution_failed", message: "Cannot render prompt" } },
     });
@@ -642,13 +655,13 @@ describe("runWorkflow failure paths", () => {
       "invalid_continuation",
       "error continuation for step explode returned an invalid continuation node",
     );
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.failed",
       "workflow.failed",
     ]);
-    expect(result.events[2]).toMatchObject({
+    expect(withoutBranchStateEvents(result.events)[2]).toMatchObject({
       stepId: "explode",
       payload: { failure: { code: "step_execution_failed", message: "Boom" } },
     });
@@ -687,13 +700,13 @@ describe("runWorkflow failure paths", () => {
       throw new Error(result.failure.message);
     }
     expect(result.output).toEqual({ value: 1 });
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.failed",
       "workflow.completed",
     ]);
-    expect(result.events[2]).toMatchObject({
+    expect(withoutBranchStateEvents(result.events)[2]).toMatchObject({
       stepId: "explode",
       payload: { failure: { code: "step_execution_failed", message: "Boom" } },
     });
@@ -770,7 +783,7 @@ describe("runWorkflow failure paths", () => {
     expectFailure(result, "missing_agent_config", "Missing .trailstep/config.json");
     expectFailure(result, "missing_agent_config", "agent 'builder'");
     expect(requests).toEqual([]);
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.failed",
@@ -803,7 +816,7 @@ describe("runWorkflow failure paths", () => {
 
     expectFailure(result, "step_execution_failed", "Boom from code step");
     expect(result.failure.details).toEqual({ name: "Error" });
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.failed",
@@ -828,7 +841,7 @@ describe("runWorkflow failure paths", () => {
     });
 
     expectFailure(result, "not_allowed", "This workflow always fails.");
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "workflow.failed",
     ]);
@@ -860,13 +873,13 @@ describe("runWorkflow failure paths", () => {
     });
 
     expectFailure(result, "negative_value", "value must not be negative");
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.failed",
       "workflow.failed",
     ]);
-    expect(result.events[2]).toMatchObject({
+    expect(withoutBranchStateEvents(result.events)[2]).toMatchObject({
       type: "step.failed",
       stepId: "check",
       payload: { failure: { code: "negative_value", message: "value must not be negative" } },
@@ -923,5 +936,9 @@ async function expectPersistedEventTypes(runDir: string, expectedTypes: readonly
     .split("\n")
     .map((line) => JSON.parse(line) as Event);
 
-  expect(persistedEvents.map((event) => event.type)).toEqual(expectedTypes);
+  expect(
+    persistedEvents
+      .filter((event) => event.type !== "branch.created" && event.type !== "branch.statusChanged")
+      .map((event) => event.type),
+  ).toEqual(expectedTypes);
 }

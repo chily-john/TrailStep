@@ -79,6 +79,13 @@ describe("reviewStoryImplementationPrompt", () => {
     expect(prompt).toContain("name the guarantee in requiredImprovements");
     expect(prompt).toContain("Story 001: Active widget story");
     expect(prompt).toContain("Review rubric");
+    expect(prompt).toContain("Test, ownership and caller-path review (blocking)");
+    expect(prompt).toContain("a validation command that ran zero tests");
+    expect(prompt).toContain("is a blocking finding, not a pass");
+    expect(prompt).toContain("A fixture that supplies a field must name the production module");
+    expect(prompt).toContain("A second implementation of an existing rule");
+    expect(prompt).toContain("Return `testAudit` for every review");
+    expect(prompt).toContain("the required `testAudit` object");
     expect(prompt).toContain("Red Phase");
     expect(prompt).toContain("Green Phase");
     expect(prompt).toContain("Recorded story start commit: abc123");

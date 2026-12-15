@@ -49,7 +49,7 @@ import {
   deriveWorkflowExportName,
   generateRunName,
   type PlainObject,
-  resolveRunsRoot,
+  resolveProjectScope,
 } from "@trailstep/core";
 
 import { resolveCliEntry, TRAILSTEP_CLI_ENTRY_ENV } from "./cli-entry.js";
@@ -126,9 +126,10 @@ export async function runWorkflowTool(
     ...(options.randomSuffix === undefined ? {} : { randomSuffix: options.randomSuffix }),
   });
 
-  // Runs-root parity with the CLI (`resolveRunsRoot`): env override resolved
-  // against the run cwd, else `<cwd>/.trailstep/runs`.
-  const runsRoot = resolveRunsRoot({ cwd, env });
+  // Runs-root parity with the CLI (`resolveProjectScope`): the project root is
+  // discovered from cwd and `TRAILSTEP_RUNS_ROOT` resolves against it.
+  const scope = await resolveProjectScope({ cwd, env });
+  const runsRoot = scope.runsRoot;
   const runDir = join(runsRoot, runName);
 
   const cliEntry = resolveCliEntryForTool(options.cliEntry, env);

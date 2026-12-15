@@ -87,10 +87,10 @@ describe("storage lifecycle planning", () => {
     expect(summaries.map((summary) => `${summary.runId}:${summary.status}`)).toContain(
       "old-terminal:archived",
     );
-    // A started-only trail with no track is not evidence of a live run, so the
-    // summary projects the classifier's unknown instead of assuming active.
+    // A started-only trail with no live lock is not evidence of a live run, so
+    // the summary projects the classifier's stale instead of assuming active.
     expect(summaries.map((summary) => `${summary.runId}:${summary.status}`)).toContain(
-      "old-active:unknown",
+      "old-active:stale",
     );
     expect(summaries.map((summary) => `${summary.runId}:${summary.status}`)).toContain(
       "old-pinned:completed",

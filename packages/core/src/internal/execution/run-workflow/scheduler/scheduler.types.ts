@@ -11,6 +11,11 @@ import type {
   ProviderWorkingRunner,
 } from "../../../../contracts/process/process.types.js";
 import type { RunContextWorkingAgentProcessRunner } from "../../../../contracts/run-context/run-context.types.js";
+import type {
+  BranchStatus,
+  RunState,
+  TrackTerminalKind,
+} from "../../../../contracts/run-state/run-state.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult, ParallelFailurePolicy } from "../../../authoring/step/step.js";
 import type {
@@ -30,6 +35,9 @@ export interface RunRootContinuationArraySchedulerOptions {
   readonly runId: string;
   readonly workflowId: string;
   readonly emit: (event: Event) => Promise<void>;
+  readonly emitBranchEvent?: (event: Event) => Promise<void>;
+  readonly getRunState?: () => RunState;
+  readonly previousEvents?: readonly Event[];
   readonly maxSteps: number;
   readonly initialSource: string;
   readonly workers?: number;
@@ -55,51 +63,9 @@ export interface RunRootContinuationArraySchedulerOptions {
   readonly waitResumeBranches?: Readonly<Record<string, ResumeWaitOptions>>;
 }
 
-export type BranchStatus =
-  | "queued"
-  | "running"
-  | "done"
-  | "failed"
-  | "waiting"
-  | "cancelled"
-  | "split";
-export type TrackTerminalKind =
-  | "absoluteDone"
-  | "absoluteFail"
-  | "failure"
-  | "waiting"
-  | "cancelled";
+export type { BranchStatus, TrackTerminalKind };
+
 type AbsoluteTerminalKind = "absoluteDone" | "absoluteFail";
-
-export interface TrackStateJson {
-  readonly runId: string;
-  /** Workflow identity, available from the moment the run directory is created. */
-  readonly workflowId?: string;
-  readonly status: string;
-  readonly workers: number;
-  readonly failurePolicy: "fail-fast";
-  readonly rootBranchId: string;
-  readonly splitOccurred: boolean;
-  readonly branches: readonly string[];
-  /** OS process driving the run; used to detect orphaned "running" tracks. */
-  readonly ownerPid?: number;
-  readonly terminalBranchId?: string;
-  readonly terminalKind?: TrackTerminalKind;
-  readonly terminalOutput?: PlainObject;
-  readonly failure?: Failure;
-}
-
-/**
- * The subset of `TrackStateJson` that is certainly true at creation time. The
- * scheduler replaces it with the full shape on its first `persistTrack`.
- */
-export type InitialTrackStateJson = Pick<
-  TrackStateJson,
-  "runId" | "ownerPid" | "branches" | "splitOccurred"
-> & {
-  readonly workflowId: string;
-  readonly status: "running";
-};
 
 export interface BranchState {
   readonly branchId: string;
@@ -108,7 +74,7 @@ export interface BranchState {
   readonly joinContinuation?: boolean;
   pendingPostJoin?: boolean;
   readonly workflowId: string;
-  readonly createdAt: string;
+  createdAt: string;
   status: BranchStatus;
   output?: PlainObject;
   failure?: Failure;
@@ -120,6 +86,15 @@ export interface BranchState {
   updatedAt: string;
   latestStepIndex: number;
   latestStepId?: string;
+  /** In-memory plan path used to derive branchKey at creation; not persisted. */
+  planPath?: readonly number[];
+  /** In-memory branch identity key recorded on branch.created; not persisted. */
+  branchKey?: string;
+  /** In-memory scheduling metadata captured into branch.created. */
+  failurePolicy?: ParallelFailurePolicy;
+  parallelGroupId?: string;
+  parallelConcurrency?: number;
+  lastEmittedSnapshot?: string;
 }
 
 interface PendingJoin {
@@ -136,27 +111,6 @@ interface PendingJoin {
   completed: Readonly<Record<string, PlainObject>>;
 }
 
-export interface BranchStateJson {
-  readonly branchId: string;
-  readonly parentBranchId?: string;
-  readonly requestedBranchId?: string;
-  readonly joinContinuation?: boolean;
-  readonly pendingPostJoin?: boolean;
-  readonly status: BranchStatus;
-  readonly workflowId: string;
-  readonly source: string;
-  readonly splitSource?: string;
-  readonly output: PlainObject;
-  readonly failure?: Failure;
-  readonly wait?: WaitingWait;
-  readonly terminalKind?: AbsoluteTerminalKind;
-  readonly message?: string;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  readonly latestStepIndex: number;
-  readonly latestStepId?: string;
-}
-
 export interface QueuedBranch {
   readonly node: ContinuationResult;
   readonly branch: BranchState;
@@ -169,8 +123,6 @@ export interface QueuedBranch {
 
 /**
  * Mutable state shared by the scheduler entry point and its focused helpers.
- * The persisted `track.json` / `branches/*.json` artifact shapes are defined
- * by `TrackStateJson` / `BranchStateJson` and must not change.
  */
 export interface SchedulerRuntime {
   readonly options: RunRootContinuationArraySchedulerOptions;
@@ -182,7 +134,6 @@ export interface SchedulerRuntime {
   rootBranchId: string;
   splitOccurred: boolean;
   nextStepIndex: number;
-  nextBranchId: number;
   terminalResult: RunContinuationResult | undefined;
   terminalBranchId: string | undefined;
   terminalKind: TrackTerminalKind | undefined;

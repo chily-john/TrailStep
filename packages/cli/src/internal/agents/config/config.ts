@@ -10,7 +10,7 @@ export {
 export {
   blockDeleteWhenAgentReferrersExist,
   findAgentReferrers,
-  renameAgentRefs,
+  renameAgentRefsInConfig,
 } from "./referrers.js";
 export type { AgentConfigSaveContext } from "./save-confirm-flow.js";
 export { confirmAgentConfigSave } from "./save-confirm-flow.js";

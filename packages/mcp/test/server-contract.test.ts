@@ -411,6 +411,13 @@ describe("MCP server contract", () => {
       "utf8",
     );
 
+    fs.mkdirSync(path.join(runDir, "waits"), { recursive: true });
+    fs.writeFileSync(
+      path.join(runDir, "waits", "wait-1.request.json"),
+      `${JSON.stringify({ outputSchema: { type: "object" } }, null, 2)}\n`,
+      "utf8",
+    );
+
     // A continue that dies before producing events: the answer persisted, but the
     // run is not moving, so reporting success would leave the calling agent
     // watching a run that can never progress.
@@ -473,16 +480,16 @@ describe("MCP server contract", () => {
     expect(firstText(call)).toContain("trst_watch");
   });
 
-  it("classifies event-less runs from their track: live is started, stale and unknown are crashed", async () => {
+  it("classifies event-less runs from the trail and lock: live lock is started, lockless is unknown", async () => {
     const projectDir = tmpProject("mcp-contract-");
     writeRunTrail(projectDir, "run-fresh", [], { live: true });
 
-    const staleRunDir = path.join(projectDir, ".trailstep", "runs", "run-stale");
-    fs.mkdirSync(staleRunDir, { recursive: true });
-    fs.writeFileSync(path.join(staleRunDir, "events.jsonl"), "", "utf8");
+    const deadTrackRunDir = path.join(projectDir, ".trailstep", "runs", "run-dead-track");
+    fs.mkdirSync(deadTrackRunDir, { recursive: true });
+    fs.writeFileSync(path.join(deadTrackRunDir, "events.jsonl"), "", "utf8");
     fs.writeFileSync(
-      path.join(staleRunDir, "track.json"),
-      JSON.stringify({ runId: "run-stale", status: "running", ownerPid: 2_147_483_646 }),
+      path.join(deadTrackRunDir, "track.json"),
+      JSON.stringify({ runId: "run-dead-track", status: "running", ownerPid: 2_147_483_646 }),
       "utf8",
     );
 
@@ -498,19 +505,20 @@ describe("MCP server contract", () => {
     expect(fresh.isError).toBeFalsy();
     expect((JSON.parse(firstText(fresh)) as { state?: string }).state).toBe("started");
 
-    const stale = await client.callTool({
+    const deadTrack = await client.callTool({
       name: "trst_watch",
-      arguments: { runId: "run-stale", maxWaitMs: 0 },
+      arguments: { runId: "run-dead-track", maxWaitMs: 0 },
     });
-    expect(stale.isError).toBeFalsy();
-    const stalePayload = JSON.parse(firstText(stale)) as {
+    expect(deadTrack.isError).toBeFalsy();
+    const deadTrackPayload = JSON.parse(firstText(deadTrack)) as {
       state?: string;
       crash?: { reason?: string; code?: string };
     };
-    expect(stalePayload.state).toBe("crashed");
-    expect(stalePayload.crash).toEqual({
-      reason: "The track still reports running but its owner process is no longer alive.",
-      code: "no-live-process",
+    expect(deadTrackPayload.state).toBe("crashed");
+    expect(deadTrackPayload.crash).toEqual({
+      reason:
+        "The event trail is empty and no live lock holds the run, so the run state is unknown.",
+      code: "unknown-run-state",
     });
 
     const unknown = await client.callTool({
@@ -723,15 +731,13 @@ describe("MCP server contract", () => {
 
   it("forwards cancellation: stops notifications and returns through the persist path", async () => {
     const projectDir = tmpProject("mcp-progress-");
-    const runDir = path.join(projectDir, ".trailstep", "runs", "run-abort");
-    fs.mkdirSync(runDir, { recursive: true });
-    // Empty trail + a live running track + no cursor: the watch has nothing new
-    // to consume and reports `started`, so it long-polls until the request is
+    // Empty trail + a live run lock + no cursor: the watch has nothing new to
+    // consume and reports `started`, so it long-polls until the request is
     // cancelled.
-    fs.writeFileSync(path.join(runDir, "events.jsonl"), "", "utf8");
+    writeRunTrail(projectDir, "run-abort", [], { live: true });
     fs.writeFileSync(
-      path.join(runDir, "track.json"),
-      JSON.stringify({ runId: "run-abort", status: "running", ownerPid: process.pid }),
+      path.join(projectDir, ".trailstep", "runs", "run-abort", "events.jsonl"),
+      "",
       "utf8",
     );
     const server: Server = createServer({

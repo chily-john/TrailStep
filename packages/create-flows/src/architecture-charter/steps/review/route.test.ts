@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { baseProposal } from "../../fixtures.js";
+import { buildInitialCoverage, mergeCoverage } from "../../shared/coverage.js";
 import type {
   ArchitectureProposal,
   ArchitectureReviewFinding,
   DraftOpenQuestion,
 } from "../../shared/schemas.js";
+import { fixtureInventory } from "../inventory/fixtures.js";
 import { normalizeReviewResult, synthesizeEmptyRejectionFinding } from "./route.js";
 
 function question(id: string, overrides: Partial<DraftOpenQuestion> = {}): DraftOpenQuestion {
@@ -450,5 +452,49 @@ describe("deterministic review routing", () => {
     expect(finding.location).toBe("requiredImprovements");
     expect(finding.finding).toContain("empty rejection is not actionable");
     expect(finding.requiredChange).toContain("Return concrete, actionable findings");
+  });
+
+  it("blocks a covered fact cell that no decision owns (charter P3-D)", () => {
+    const inventory = {
+      ...fixtureInventory(),
+      facts: [
+        {
+          name: "run events",
+          artifact: "events.jsonl",
+          writers: ["packages/core/src/internal/run-store/artifacts/event-log.ts"],
+          readers: ["packages/core/src/internal/run-store/artifacts/event-log.ts"],
+        },
+      ],
+      ruleHomes: [
+        {
+          rule: "path-resolution" as const,
+          home: "packages/core/src/internal/run-store/artifacts/paths.ts",
+        },
+      ],
+    };
+    const coverage = mergeCoverage(
+      buildInitialCoverage(inventory, { inventoryRef: "scripts/arch-inventory.ts" }),
+      [
+        {
+          source: "fact",
+          subject: "run events",
+          status: "covered",
+          ref: "packages/core/src/internal/run-store/artifacts/event-log.ts",
+        },
+      ],
+    ).cells;
+    const normalized = normalizeReviewResult(
+      { passed: true, summary: "Looks fine.", requiredImprovements: [], verification: [] },
+      baseProposal(),
+      { inventory, coverage },
+    );
+    expect(
+      normalized.review.requiredImprovements.some(
+        (entry) =>
+          entry.severity === "blocking" &&
+          entry.category === "poor-ownership" &&
+          entry.location === "coverage.facts",
+      ),
+    ).toBe(true);
   });
 });

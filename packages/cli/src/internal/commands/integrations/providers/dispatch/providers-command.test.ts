@@ -1,16 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdirSync } from "node:fs";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-
+import { main } from "../../../../../invocation/invocation.js";
+import { markProjectRoot } from "../../../../../test-support/project-root-fixture.js";
 import { resolveCommand } from "../../../registry/command-registry.js";
 
 function tmpDir(task: { readonly id: string }): string {
-  return join(
-    "node_modules",
-    ".tmp-trailstep-providers-command-tests",
-    `${task.id}-${randomUUID()}`,
+  const dir = resolve(
+    join("node_modules", ".tmp-trailstep-providers-command-tests", `${task.id}-${randomUUID()}`),
   );
+  mkdirSync(join(dir, ".git"), { recursive: true });
+  return dir;
 }
 
 async function readJson(path: string): Promise<unknown> {
@@ -106,7 +108,7 @@ describe("providersCommand", () => {
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
       providers: {
         "my-agent": {
-          source: { type: "local-manifest", path: "provider.json" },
+          source: { type: "local-manifest", path: resolve(cwd, "provider.json") },
           manifest: validManifest,
         },
       },
@@ -764,5 +766,154 @@ describe("providersCommand", () => {
         default: [{ provider: "local", model: "fast", thinking: "high" }],
       },
     });
+  });
+
+  it("exits non-zero and leaves the file unchanged when the target scope config is unreadable", async ({
+    task,
+  }) => {
+    const cwd = tmpDir(task);
+    const manifestPath = resolve(cwd, "providers", "my-agent.trailstep-provider.json");
+    await writeJson(manifestPath, validManifest);
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    await mkdir(resolve(cwd, ".trailstep"), { recursive: true });
+    const brokenRaw = "{ this is not json\n";
+    await writeFile(configPath, brokenRaw, "utf8");
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["providers", "add", manifestPath, "--scope", "project"],
+      cwd,
+      homeDir: join(cwd, "home"),
+      env: {},
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toContain(configPath);
+    await expect(readFile(configPath, "utf8")).resolves.toBe(brokenRaw);
+  });
+
+  it("migrates valid legacy entries while preserving refused ones and reporting them", async ({
+    task,
+  }) => {
+    const cwd = tmpDir(task);
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    await writeJson(configPath, {
+      customProviders: {
+        good: { binary: "good-agent", args: ["--json"] },
+        bad: { binary: "" },
+      },
+    });
+    const errors: string[] = [];
+    const lines: string[] = [];
+    const command = resolveCommand(["providers", "migrate", "--scope", "project"]);
+
+    const exitCode = await command.run(
+      command.parseArgs(["providers", "migrate", "--scope", "project"]) as never,
+      {
+        cwd,
+        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(lines.join("\n")).toContain("Migrated customProviders.good to providers.good");
+    expect(errors.join("\n")).toContain("customProviders.bad.binary must be a non-empty string");
+    const written = (await readJson(configPath)) as {
+      readonly providers?: Record<string, unknown>;
+      readonly customProviders?: Record<string, unknown>;
+    };
+    expect(written.providers?.good).toMatchObject({
+      source: { type: "legacy-custom-provider" },
+      manifest: { id: "good", working: { command: "good-agent" } },
+    });
+    expect(written.customProviders).toEqual({ bad: { binary: "" } });
+  });
+
+  it("rejects a duplicate provider id before writing the config", async ({ task }) => {
+    const cwd = tmpDir(task);
+    const manifestPath = resolve(cwd, "providers", "my-agent.trailstep-provider.json");
+    await writeJson(manifestPath, validManifest);
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    const original = {
+      version: 1,
+      providers: {
+        "my-agent": {
+          source: { type: "local-manifest", path: "./existing.json" },
+          manifest: { ...validManifest, displayName: "Existing Agent" },
+        },
+      },
+    };
+    await writeJson(configPath, original);
+    const originalRaw = await readFile(configPath, "utf8");
+    const errors: string[] = [];
+    const command = resolveCommand(["providers", "add", manifestPath, "--scope", "project"]);
+
+    const exitCode = await command.run(
+      command.parseArgs(["providers", "add", manifestPath, "--scope", "project"]) as never,
+      { cwd, io: { writeLine: () => undefined, writeError: (line) => errors.push(line) } },
+    );
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toContain("already exists in project config");
+    await expect(readFile(configPath, "utf8")).resolves.toBe(originalRaw);
+  });
+
+  it("rejects adding a provider id that conflicts with legacy customProviders", async ({
+    task,
+  }) => {
+    const cwd = tmpDir(task);
+    const manifestPath = resolve(cwd, "providers", "my-agent.trailstep-provider.json");
+    await writeJson(manifestPath, validManifest);
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    await writeJson(configPath, {
+      version: 1,
+      customProviders: { "my-agent": { binary: "my-agent" } },
+    });
+    const originalRaw = await readFile(configPath, "utf8");
+    const errors: string[] = [];
+    const command = resolveCommand(["providers", "add", manifestPath, "--scope", "project"]);
+
+    const exitCode = await command.run(
+      command.parseArgs(["providers", "add", manifestPath, "--scope", "project"]) as never,
+      { cwd, io: { writeLine: () => undefined, writeError: (line) => errors.push(line) } },
+    );
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toContain("legacy customProviders.my-agent");
+    await expect(readFile(configPath, "utf8")).resolves.toBe(originalRaw);
+  });
+});
+
+describe("providersCommand project scope", () => {
+  it("stores a relative source as an absolute project path and writes config at the project root from a nested directory (AS6-1, AS6-10)", async ({
+    task,
+  }) => {
+    const root = join(
+      "node_modules",
+      ".tmp-trailstep-providers-command-tests",
+      `${task.id}-project-scope`,
+    );
+    const cwd = join(root, "packages", "sub");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    await writeJson(join(cwd, "provider.json"), validManifest);
+    const command = resolveCommand(["providers", "add", "provider.json", "--scope", "project"]);
+
+    const exitCode = await command.run(
+      command.parseArgs(["providers", "add", "provider.json", "--scope", "project"]) as never,
+      { cwd, io: { writeLine: () => undefined, writeError: () => undefined } },
+    );
+
+    expect(exitCode).toBe(0);
+    await expect(readJson(join(root, ".trailstep", "config.json"))).resolves.toMatchObject({
+      providers: {
+        "my-agent": {
+          source: { type: "local-manifest", path: resolve(cwd, "provider.json") },
+        },
+      },
+    });
+    await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

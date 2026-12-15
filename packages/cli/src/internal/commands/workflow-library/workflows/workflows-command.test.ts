@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -8,11 +9,11 @@ import { resolveCommand } from "../../registry/command-registry.js";
 import { workflowsCommand } from "./workflows-command.js";
 
 function tmpDir(task: { readonly id: string }): string {
-  return join(
-    "node_modules",
-    ".tmp-trailstep-workflows-command-tests",
-    `${task.id}-${randomUUID()}`,
+  const dir = resolve(
+    join("node_modules", ".tmp-trailstep-workflows-command-tests", `${task.id}-${randomUUID()}`),
   );
+  mkdirSync(join(dir, ".git"), { recursive: true });
+  return dir;
 }
 
 async function writeJson(path: string, value: unknown): Promise<void> {

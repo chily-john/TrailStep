@@ -242,11 +242,11 @@ describe("loadTrailStepProjectConfig scope composition", () => {
     const paths = await sandbox();
     await writeScopeConfig(paths.globalConfigPath, {
       version: 1,
-      workflowRegistry: { global: { delegate: "@trailstep/sub-agents#delegate" } },
+      workflows: { global: { delegate: "@trailstep/sub-agents#delegate" } },
     });
     await writeScopeConfig(paths.projectConfigPath, {
       version: 1,
-      workflowRegistry: { project: { release: "./workflows/release.mjs" } },
+      workflows: { project: { release: "./workflows/release.mjs" } },
     });
 
     const loaded = await loadTrailStepProjectConfig(paths.projectDir, {
@@ -259,6 +259,38 @@ describe("loadTrailStepProjectConfig scope composition", () => {
     expect(loaded.globalWorkflowRegistry).toEqual({
       global: { delegate: "@trailstep/sub-agents#delegate" },
     });
+  });
+
+  it("ignores the deleted workflowRegistry key and reads only workflows", async () => {
+    const paths = await sandbox();
+    await writeScopeConfig(paths.projectConfigPath, {
+      version: 1,
+      workflowRegistry: { project: { old: "./old.mjs" } },
+      workflows: { project: { current: "./current.mjs" } },
+    });
+
+    const loaded = await loadTrailStepProjectConfig(paths.projectDir, {
+      homeDir: paths.homeDir,
+    });
+
+    expect(loaded.workflowRegistry).toEqual({
+      project: { current: "./current.mjs" },
+    });
+  });
+
+  it("reads no registry entries when only the deleted workflowRegistry key is present", async () => {
+    const paths = await sandbox();
+    await writeScopeConfig(paths.projectConfigPath, {
+      version: 1,
+      workflowRegistry: { project: { old: "./old.mjs" } },
+    });
+
+    const loaded = await loadTrailStepProjectConfig(paths.projectDir, {
+      homeDir: paths.homeDir,
+    });
+
+    expect(loaded.workflowRegistry).toEqual({});
+    expect(loaded.globalWorkflowRegistry).toEqual({});
   });
 });
 

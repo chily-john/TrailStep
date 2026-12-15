@@ -315,8 +315,8 @@ describe("runWorkflow run lock", () => {
     expect(result.failure.code).toBe("run_already_active");
     expect(result.failure.details).toMatchObject({ holderPid: process.pid });
 
-    // The losing process must not delete the winner's lock, and must not run the workflow:
-    // the trail holds only the failure event, never a `workflow.started`.
+    // The losing process must not delete the winner's lock, must not run the workflow,
+    // and must not append to the winner's trail at all.
     const survivor = await readRunLock(runDir);
     expect(survivor?.nonce).toBe(held.lock.nonce);
 
@@ -325,7 +325,7 @@ describe("runWorkflow run lock", () => {
       .split("\n")
       .filter((line) => line.trim().length > 0)
       .map((line) => (JSON.parse(line) as { type: string }).type);
-    expect(eventTypes).toEqual(["workflow.failed"]);
+    expect(eventTypes).toEqual([]);
   });
 
   it("releases the lock when the run finishes so a later continue can take it", async () => {

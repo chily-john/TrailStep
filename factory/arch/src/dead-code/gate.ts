@@ -9,9 +9,8 @@
  * - `expired` — the entries themselves, which is what gate mode fails on.
  *
  * `stale` is the fourth, informational bucket: unexpired entries that matched
- * no current finding. They are not a gate failure yet (the amendment gives
- * closed-finding detection to `check:allowlist`), but the report shows them so
- * the fix pass can delete an exception whose symbol is gone.
+ * no current finding. They are not a gate failure yet, but the report shows
+ * them so the fix pass can delete an exception whose symbol is gone.
  *
  * PA3 adds the surface to the match key: a `public` entry never suppresses an
  * `internal` finding (or the reverse), so the V-10 lists stay separate. PA4

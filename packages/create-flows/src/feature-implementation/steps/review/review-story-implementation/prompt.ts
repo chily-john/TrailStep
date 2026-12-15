@@ -12,9 +12,18 @@ const STORY_REVIEW_ARCHITECTURE_REFS = architectureRefsForStep("review-story-imp
 
 const REVIEW_RUBRIC = [
   "Score 4-5 only when the active story is complete, well-tested, scoped, and integrated with local conventions.",
-  "Score below 4 for missing acceptance criteria, weak/missing behavioral-red evidence, unsafe diff isolation, broken validation, broad unrelated changes, or poor integration.",
+  "Score below 4 for missing acceptance criteria, weak or missing behavioral-red evidence, an assertion-free or tautological test, a test that only asserts its own mock's return, a fixture field no production module writes, a validation command that ran zero tests, unsafe diff isolation, broken validation, broad unrelated changes, or poor integration.",
   "Score below 4 when the change breaks one of the `## Project architecture` Critical product guarantees; name the guarantee in requiredImprovements.",
   "Scores below 4 must include specific requiredImprovements for the next retry.",
+].join("\n");
+
+const TEST_OWNERSHIP_REVIEW = [
+  "A passing test must be able to fail. Name the regression each new assertion would catch; a test whose body has no assertion, asserts a literal against itself, or asserts only a value its own stub configured is a blocking finding.",
+  "A validation command that ran zero tests (filter matched nothing, file skipped, suite skipped) is a blocking finding, not a pass.",
+  "A fixture that supplies a field must name the production module that writes it. When no producer exists, the production shape is the finding.",
+  "A second implementation of an existing rule (path resolution, config writing, terminal state, attempt accounting, schema versioning, run identity) is a blocking finding unless the diff names the existing home and why it cannot serve the case.",
+  "A seam that forces callers to assemble or sequence more than one helper is a blocking usability finding.",
+  "Return `testAudit` for every review. Empty `vacuousTests` or `duplicateImplementations` is a claim you found none; `redToGreen` and `callerUsability` must carry the command, both observations, and the caller path.",
 ].join("\n");
 
 export interface ReviewStoryImplementationInput extends Record<string, unknown> {
@@ -47,6 +56,7 @@ export function reviewStoryImplementationPrompt({
       "You are the story reviewer: inspect only the isolated active-story change set. This is a read-only review; do not edit, do not stage, do not commit, do not clean, and do not run tests.",
     ),
     section("Review rubric", REVIEW_RUBRIC),
+    section("Test, ownership and caller-path review (blocking)", TEST_OWNERSHIP_REVIEW),
     section("Story review view", storyViewForReviewer(input.currentStory.content)),
     architectureSection(STORY_REVIEW_ARCHITECTURE_REFS, input.architectureContext),
     section("Implementation context", input.implementationContext),
@@ -101,7 +111,7 @@ export function reviewStoryImplementationPrompt({
     ),
     section(
       "Task",
-      "Review only the active story slice represented by the recorded story start commit through HEAD, plus the current uncommitted working tree changes, against the story above and the phase summaries. Use the metadata above first; if you need to inspect locally, use read-only commands only (`git status --short`, the listed committed `git diff <storyStartCommit>..HEAD`, and `git diff`) — do not run tests, do not edit code, do not stage files, do not commit files, do not revert files, do not clean files, and do not try to isolate the diff by changing the repository. If unrelated dirty files, a missing/invalid baseline, or ambiguous context prevents a trustworthy review, say so in the structured review and require the implementer/workflow to fix the isolation; never remove changes yourself. Respond only with the structured review.",
+      "Review only the active story slice represented by the recorded story start commit through HEAD, plus the current uncommitted working tree changes, against the story above and the phase summaries. Use the metadata above first; if you need to inspect locally, use read-only commands only (`git status --short`, the listed committed `git diff <storyStartCommit>..HEAD`, and `git diff`) — do not run tests, do not edit code, do not stage files, do not commit files, do not revert files, do not clean files, and do not try to isolate the diff by changing the repository. If unrelated dirty files, a missing/invalid baseline, or ambiguous context prevents a trustworthy review, say so in the structured review and require the implementer/workflow to fix the isolation; never remove changes yourself. Respond only with the structured review including the required `testAudit` object; a review without it is not a valid review.",
     ),
   );
 }

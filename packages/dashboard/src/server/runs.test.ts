@@ -69,16 +69,17 @@ describe("dashboard run listing", () => {
       "utf8",
     );
 
-    // A started-only trail with no track is not evidence of a live run, so the
-    // projection reports unknown; the test only cares that the name is listed.
+    // A started-only trail with no live lock is stale evidence of an
+    // abandoned run; the projection reports stale from the canonical classifier.
     await expect(listRuns({ cwd })).resolves.toEqual([
-      expect.objectContaining({ runId: runName, status: "unknown" }),
+      expect.objectContaining({ runId: runName, status: "stale" }),
     ]);
   });
 
-  it("agrees with core summaries for event-less running and stale tracks", async ({ cwd }) => {
+  it("agrees with core summaries for event-less locked and dead tracks", async ({ cwd }) => {
     const runsRoot = join(cwd, ".trailstep", "runs");
     await writeTrackRun(runsRoot, "live-track-run", process.pid);
+    await writeLiveLock(runsRoot, "live-track-run");
     await writeTrackRun(runsRoot, "dead-track-run", 2_147_483_647);
 
     const coreStatuses = (await listRunSummaries({ cwd, runsRoot })).map(
@@ -89,9 +90,62 @@ describe("dashboard run listing", () => {
     );
 
     expect(dashboardStatuses).toEqual(coreStatuses);
-    expect([...coreStatuses].sort()).toEqual(["dead-track-run:stale", "live-track-run:active"]);
+    expect([...coreStatuses].sort()).toEqual(["dead-track-run:unknown", "live-track-run:active"]);
+  });
+
+  it("honors TRAILSTEP_RUNS_ROOT instead of hardcoding .trailstep/runs (AS11-4)", async ({
+    cwd,
+  }) => {
+    const customRunsRoot = join(cwd, "elsewhere", "runs");
+    const runDir = join(customRunsRoot, "env-run");
+    await mkdir(runDir, { recursive: true });
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${JSON.stringify(workflowStartedEvent)}\n${JSON.stringify(workflowCompletedEvent)}\n`,
+      "utf8",
+    );
+
+    await expect(
+      listRuns({ cwd, env: { TRAILSTEP_RUNS_ROOT: "elsewhere/runs" } }),
+    ).resolves.toEqual([
+      {
+        runId: "env-run",
+        path: runDir,
+        status: "completed",
+        latestTimestamp: "2026-01-02T03:04:05.000Z",
+      },
+    ]);
+
+    const previous = process.env.TRAILSTEP_RUNS_ROOT;
+    process.env.TRAILSTEP_RUNS_ROOT = customRunsRoot;
+    try {
+      await expect(listRuns({ cwd })).resolves.toEqual([
+        expect.objectContaining({ runId: "env-run", status: "completed" }),
+      ]);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.TRAILSTEP_RUNS_ROOT;
+      } else {
+        process.env.TRAILSTEP_RUNS_ROOT = previous;
+      }
+    }
   });
 });
+
+async function writeLiveLock(runsRoot: string, runId: string): Promise<void> {
+  await writeFile(
+    join(runsRoot, runId, "run.lock"),
+    `${JSON.stringify({
+      schemaVersion: 1,
+      runId,
+      pid: process.pid,
+      startedAt: "2026-01-01T00:00:00.000Z",
+      lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+      nonce: `dashboard-lock-${runId}`,
+    })}\n`,
+    "utf8",
+  );
+}
 
 async function writeTrackRun(runsRoot: string, runId: string, ownerPid: number): Promise<void> {
   const runDir = join(runsRoot, runId);

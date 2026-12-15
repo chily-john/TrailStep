@@ -256,6 +256,32 @@ describe("per-workflow MCP tools", () => {
     consoleError.mockRestore();
   });
 
+  it("skips per-workflow tool JSONs with an unsupported schemaVersion", async () => {
+    const projectDir = createTmpProject();
+    writeToolJson(
+      projectDir,
+      "trst_future.json",
+      validToolPayload({ schemaVersion: "2.0.0", name: "trst_future" }),
+    );
+    writeToolJson(projectDir, "trst_ok.json", validToolPayload({ name: "trst_ok" }));
+    writeProjectConfig(projectDir, "config.json", {
+      workflows: { flows: { demo: "./flows/demo.mjs" } },
+    });
+
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const client = await connectedClient(projectDir);
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+
+    expect(names).toContain("trst_ok");
+    expect(names).not.toContain("trst_future");
+    expect(
+      consoleError.mock.calls.some((call) =>
+        call.some((part) => String(part).includes("trst_future")),
+      ),
+    ).toBe(true);
+    consoleError.mockRestore();
+  });
+
   it("does not let a per-workflow JSON shadow a generic tool name", async () => {
     const projectDir = createTmpProject();
     writeToolJson(

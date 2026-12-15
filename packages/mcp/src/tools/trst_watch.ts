@@ -1,10 +1,10 @@
 /**
  * trst_watch — attention-based observation of a TrailStep run over MCP.
  *
- * The run is resolved from the runs root — `<cwd>/.trailstep/runs` or the
- * `TRAILSTEP_RUNS_ROOT` override — through the shared `resolveRunsRoot` helper
- * from `@trailstep/core`, exactly like the CLI (`options.env`, defaulting to
- * `process.env`). The run identifier then goes through the shared
+ * The run is resolved from the shared project scope (`resolveProjectScope`):
+ * the project root is discovered from cwd and the runs root is
+ * `<projectRoot>/.trailstep/runs` or the `TRAILSTEP_RUNS_ROOT` override resolved
+ * against it, exactly like the CLI (`options.env`, defaulting to `process.env`). The run identifier then goes through the shared
  * `validateRunIdentifier` with read-only inspection access, so this surface
  * accepts the same names and paths (including an archived note) as the rest of
  * TrailStep and never invents its own path resolution. Then it reads
@@ -57,17 +57,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import {
   classifyRunState,
-  DEFAULT_EVIDENCE_QUERY_LIMITS,
   type Event,
   isNodeError,
   isPlainObject,
   type RunStateClassification,
   readRunEvents,
   readRunEventsSince,
-  readTrackStateSignal,
   readWaitAnswerFile,
   readWaitQuestion,
-  resolveRunsRoot,
+  resolveProjectScope,
   toPublicWatchRunState,
   validateRunIdentifier,
   waitEventBranchId,
@@ -222,27 +220,17 @@ export async function trst_watch(
   }
 
   const cwd = options.cwd ?? process.cwd();
-  const runsRoot = resolveRunsRoot({ cwd, env: options.env ?? process.env });
+  const env = options.env ?? process.env;
+  const scope = await resolveProjectScope({ cwd, env });
+  const runsRoot = scope.runsRoot;
   const eventsFile = await resolveEventsFile(cwd, runsRoot, runId, options.runDir);
   const runDir = path.dirname(eventsFile);
   await requireRunDirectory(runDir, runId, eventsFile);
 
-  // Read the durable track signal once per call. The classifier runs on every
-  // poll (the lock and owner liveness can change without new events), so
-  // injecting the same signal keeps a 50 ms loop from re-reading track.json on
-  // every iteration. The abort signal is deliberately not forwarded here: this
-  // single bounded read defines the entry snapshot, and aborting it would make
-  // the classifier see absent track evidence and report a spurious crash (for
-  // example for a stale or waiting run). A call whose signal is already aborted
-  // still returns that honest entry snapshot; the poll loop below observes the
-  // signal. A run that changes track.json mid-call is classified from the entry
-  // snapshot until this call returns (new events re-read the trail, not the
-  // track); a crashed result exits immediately, so the next call re-reads it.
-  const trackSignal = await readTrackStateSignal(runDir, {
-    maxBytes: DEFAULT_EVIDENCE_QUERY_LIMITS.maxTrackBytes,
-  });
-
-  const cursorDir = options.cursorDir ?? path.join(cwd, ".trailstep", "mcp", ".cursor");
+  // The shared classifier folds state from the trail plus the run lock, so
+  // liveness changes stay observable every poll.
+  const cursorDir =
+    options.cursorDir ?? path.join(scope.projectRoot, ".trailstep", "mcp", ".cursor");
   const cursorFile = path.join(cursorDir, `${cursorFileBaseName(runId)}.json`);
   const explicitCursor =
     typeof resolved.cursor === "number" && Number.isFinite(resolved.cursor) && resolved.cursor >= 0
@@ -285,7 +273,7 @@ export async function trst_watch(
   // does not re-decode the whole trail every poll; when new lines appear the
   // trail is parsed once more to report the honest final state.
   const classify = async (events: readonly Event[]): Promise<RunStateClassification> =>
-    await classifyRunState({ runDir, events, trackSignal });
+    await classifyRunState({ runDir, events });
 
   const deadline = Date.now() + effectiveWaitMs;
   let observed = await readTrail(runDir);

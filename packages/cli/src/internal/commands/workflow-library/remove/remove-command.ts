@@ -2,19 +2,23 @@ import { rm } from "node:fs/promises";
 import { findMcpToolJsonsToRemoveForRegistration } from "../../../agents/mcp/tool-json/tool-json.js";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
+import {
+  type ConfigScopeLocation,
+  loadConfigScope,
+  mutateConfigScope,
+  writeConfigScopeErrors,
+} from "../../../project/config/config.js";
+import { projectScope } from "../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   cleanupRemovedWorkflowPackageInstall,
   reportRemovedWorkflowPackageInstallCleanup,
 } from "../../../workflows/packages/packages.js";
 import {
-  configPathForScope,
   deleteWorkflowRegistryEntryFromConfig,
   listRegisteredWorkflowEntries,
   type RegisteredWorkflowEntry,
-  readRawTrailStepConfigFile,
   toMutableWorkflowRegistry,
-  writeRawTrailStepConfigFile,
 } from "../../../workflows/registry/registry.js";
 import { warnIfGeneratedSkillDirectoryExists } from "../../../workflows/skills/skills.js";
 
@@ -61,10 +65,12 @@ export const removeCommand: CliCommand<RemoveCommandArgs> = {
     const candidateScopes: readonly WorkflowRegistryScope[] =
       args.scope !== undefined ? [args.scope] : ALL_SCOPES;
 
+    const projectRoot = (await projectScope(context)).projectRoot;
+    const location: ConfigScopeLocation = { projectRoot, homeDir: context.homeDir };
+    const registryContext = { projectRoot, homeDir: context.homeDir };
     const matches: WorkflowRegistryScope[] = [];
     for (const scope of candidateScopes) {
-      const path = configPathForScope(scope, context);
-      const config = await readRawTrailStepConfigFile(path);
+      const config = (await loadConfigScope(scope, location)).value ?? {};
       const bucket = toMutableWorkflowRegistry(config.workflows)[parsed.namespace];
       if (bucket?.[parsed.name] !== undefined) {
         matches.push(scope);
@@ -84,13 +90,16 @@ export const removeCommand: CliCommand<RemoveCommandArgs> = {
     }
 
     const [scope] = matches as [WorkflowRegistryScope];
-    const selectedEntry = await findRegisteredEntry(scope, parsed.namespace, parsed.name, context);
-    const path = configPathForScope(scope, context);
-    const config = await readRawTrailStepConfigFile(path);
-    await writeRawTrailStepConfigFile(
-      path,
+    const selectedEntry = await findRegisteredEntry(
+      scope,
+      parsed.namespace,
+      parsed.name,
+      registryContext,
+    );
+    const result = await mutateConfigScope(scope, location, (config) =>
       deleteWorkflowRegistryEntryFromConfig(config, parsed.namespace, parsed.name),
     );
+    writeConfigScopeErrors(context.io, result.errors);
 
     context.io.writeLine(`Removed ${args.ref} from ${scope} config.`);
     const cleanupResult =
@@ -98,7 +107,7 @@ export const removeCommand: CliCommand<RemoveCommandArgs> = {
         ? ({ status: "none" } as const)
         : await cleanupRemovedWorkflowPackageInstall({
             removedEntry: selectedEntry,
-            cwd: context.cwd,
+            projectRoot,
             homeDir: context.homeDir,
             packageCommandRunner: context.packageCommandRunner,
           });
@@ -108,6 +117,7 @@ export const removeCommand: CliCommand<RemoveCommandArgs> = {
     await removeGeneratedMcpToolJsonIfOrphaned(
       `${parsed.namespace}/${parsed.name}`,
       parsed.name,
+      registryContext,
       context,
     );
 
@@ -119,9 +129,9 @@ async function findRegisteredEntry(
   scope: WorkflowRegistryScope,
   namespace: string,
   name: string,
-  context: CliCommandContext,
+  registryContext: { readonly projectRoot: string; readonly homeDir?: string },
 ): Promise<RegisteredWorkflowEntry | undefined> {
-  const entries = await listRegisteredWorkflowEntries(context);
+  const entries = await listRegisteredWorkflowEntries(registryContext);
   return entries.find(
     (entry) => entry.scope === scope && entry.namespace === namespace && entry.name === name,
   );
@@ -138,9 +148,10 @@ async function findRegisteredEntry(
 async function removeGeneratedMcpToolJsonIfOrphaned(
   workflowRef: string,
   registrationName: string,
+  registryContext: { readonly projectRoot: string; readonly homeDir?: string },
   context: CliCommandContext,
 ): Promise<void> {
-  const remainingEntries = await listRegisteredWorkflowEntries(context);
+  const remainingEntries = await listRegisteredWorkflowEntries(registryContext);
   if (remainingEntries.some((entry) => `${entry.namespace}/${entry.name}` === workflowRef)) {
     return;
   }
@@ -148,7 +159,7 @@ async function removeGeneratedMcpToolJsonIfOrphaned(
   const toolJsonPaths = await findMcpToolJsonsToRemoveForRegistration({
     workflowRef,
     registrationName,
-    projectDir: context.cwd,
+    projectDir: registryContext.projectRoot,
   });
   for (const toolJsonPath of toolJsonPaths) {
     try {

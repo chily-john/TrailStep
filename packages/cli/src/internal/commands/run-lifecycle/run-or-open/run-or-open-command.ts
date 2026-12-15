@@ -6,6 +6,7 @@ import {
 } from "../../../agents/sessions/sessions.js";
 import { type CliCommand, CliUsageError } from "../../../command-contract/command-contract.js";
 import { loadTrailStepConfig } from "../../../project/config/config.js";
+import { projectScope } from "../../../project/scope/scope.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
 import type { RunCommandArgs } from "../run/run.js";
 import { runCommand } from "../run/run.js";
@@ -24,9 +25,11 @@ export const runOrOpenCommand: CliCommand<RunCommandArgs> = {
       args.input === undefined &&
       args.inputOverrides === undefined
     ) {
-      const config = await loadTrailStepConfig(context.cwd, { homeDir: context.homeDir });
+      const scope = await projectScope(context);
+      const config = await loadTrailStepConfig(scope.projectRoot, { homeDir: context.homeDir });
       const workflow = await resolveWorkflowForBareToken(token, {
         cwd: context.cwd,
+        projectRoot: scope.projectRoot,
         homeDir: context.homeDir,
       });
 
@@ -69,7 +72,7 @@ export const runOrOpenCommand: CliCommand<RunCommandArgs> = {
 
 async function resolveWorkflowForBareToken(
   token: string,
-  options: { readonly cwd: string; readonly homeDir?: string },
+  options: { readonly cwd: string; readonly projectRoot?: string; readonly homeDir?: string },
 ) {
   try {
     return await resolveWorkflowReference(token, options);

@@ -21,6 +21,33 @@ export function delegateTurnPrompt({ input }: { readonly input: DelegateTurnInpu
         "If it is absent and the task changes module boundaries, read the target project's `architecture/README.md` and architecture skill before planning; do not invent conventions.",
       ].join("\n"),
     ),
+    section(
+      "Definition of done",
+      list([
+        "Done means the requested behavior exists and its proof exists in the same change: a behavioral test that would fail if the behavior regressed, plus the command you ran and what it printed before and after.",
+        "A test that cannot fail is not evidence: no assertion-free body, no assertion of a literal against itself (`expect(true).toBe(true)`), no assertion only on a value whose stub the test itself configured. Write the assertion that production behavior could break.",
+        "Never report a command as passing when it ran no tests. A filter that matched nothing, a skipped test file, and an all-skipped suite are failures, not passes.",
+        "Put the evidence in `summary` or `result`: the exact command, the observed failing output before the change when you wrote a red test, and the observed passing output after. Never claim validation you did not run.",
+        "If the task cannot produce a test (documentation, configuration, an investigation), say which and what you verified instead.",
+      ]),
+    ),
+    section(
+      "Single home for a rule",
+      list([
+        "Before adding a second implementation of a rule, name the existing home. Path resolution, config writing, terminal state, attempt accounting, schema versioning and run identity each have exactly one home; change or extend it instead of writing a parallel copy.",
+        "A second implementation is justified only when the existing home cannot serve the case. Then name the home file, why it cannot be extended, and what happens to the old copy, in the same change. Never leave both alive silently.",
+        "A test may not invent a production shape. When a fixture supplies a field, name the production module that writes it; when no module writes it, the production shape or the test is wrong.",
+        "A test may not re-type a production literal (a manifest, a schema, an event list) instead of importing or deriving it. Pin behavior, not a copy.",
+      ]),
+    ),
+    section(
+      "Caller usability",
+      list([
+        "Design from the caller's side: the caller's path must be one call. If using the new module requires assembling three helpers, sequencing them, or knowing their order, the seam is wrong — collapse it behind one entry point and keep the helpers private.",
+        "Prefer fewer places a caller must read: an added parameter is cheaper than a second call-site convention; a second convention is cheaper than a second module doing the same thing.",
+        "When a public seam changes, update its one caller-facing usage line and its test, and report the shape change; do not leave an old and a new way in place.",
+      ]),
+    ),
     section("Mode", `${input.mode}: ${modeGuidance(input.mode)}`),
     section(
       "Execution location",
@@ -44,7 +71,7 @@ export function delegateTurnPrompt({ input }: { readonly input: DelegateTurnInpu
       list([
         "Do one focused turn of delegated work; keep the work bounded and observable.",
         "Use the run-local memory summary and previous Q/A as continuity, not an unlimited transcript.",
-        "If you can finish the task now, return status `completed` with a concise summary and final result.",
+        "If you can finish the task now, return status `completed` with a concise summary and final result, and put the verification evidence from Definition of done in the summary or result when the task changed code.",
         "If more delegated work is needed and no parent answer is required, return status `continue` and a memory patch for the next turn.",
         "If blocked on a parent/human decision, return status `question`, include exactly one clear question, and summarize why it is needed.",
         "If the task cannot proceed safely, return status `blocked` with the reason in the summary/result.",
@@ -89,4 +116,6 @@ Status meanings:
 - question: parent/human input is required; include exactly one clear question.
 - blocked: the task cannot proceed safely; summarize why and include result details when useful.
 
-Only report changedFiles/artifacts that you actually changed or produced.`;
+Only report changedFiles/artifacts that you actually changed or produced.
+
+When the task changed code, an empty or uncited result is an incomplete turn: include the command you ran and what it printed.`;

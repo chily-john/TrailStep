@@ -1,5 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { listRunSummaries } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import { main } from "../../../../index.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
@@ -9,6 +10,11 @@ import { parseContinueInvocation } from "./parse-continue-invocation.js";
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+}
+
+async function readRunBranches(cwd: string, runId: string) {
+  const summary = (await listRunSummaries({ cwd })).find((entry) => entry.runId === runId);
+  return summary?.track?.branches ?? [];
 }
 
 function nodeTmpContinueTestsDir(name: string): string {
@@ -271,12 +277,23 @@ describe("continue command", () => {
       env: {},
       io: { writeLine: () => undefined, writeError: () => undefined },
     });
-    await main({
-      argv: ["answer", "wait-run", "approval", "--json", '{"approved":"yes"}'],
-      cwd,
-      env: {},
-      io: { writeLine: () => undefined, writeError: () => undefined },
-    });
+    // The `answer` command now rejects schema-invalid answers before writing;
+    // seed the invalid artifact directly to keep proving continue refuses a
+    // schema-invalid answer already on disk.
+    await writeJson(
+      join(
+        cwd,
+        ".trailstep",
+        "runs",
+        "wait-run",
+        "steps",
+        "0001-publish",
+        "waits",
+        "approval",
+        "answer.json",
+      ),
+      { approved: "yes" },
+    );
     const errors: string[] = [];
 
     await expect(
@@ -1092,17 +1109,9 @@ describe("continue command", () => {
     ).resolves.toBe(0);
 
     const runDir = join(cwd, ".trailstep", "runs", "parallel-wait");
-    const track = JSON.parse(await readFile(join(runDir, "track.json"), "utf8"));
-    const branchIds: string[] = track.branches;
-    let waitingBranch: string | undefined;
-    for (const branchId of branchIds) {
-      const branchState = JSON.parse(
-        await readFile(join(runDir, "branches", `${branchId}.json`), "utf8"),
-      );
-      if (branchState.status === "waiting") {
-        waitingBranch = branchId;
-      }
-    }
+    const waitingBranch = (await readRunBranches(cwd, "parallel-wait")).find(
+      (branch) => branch.status === "waiting",
+    )?.branchId;
     expect(waitingBranch).toBeDefined();
 
     lines.length = 0;
@@ -1162,9 +1171,50 @@ describe("continue command", () => {
     expect(branchStepStarted).toBeDefined();
     expect(answeredStepStarted).toBe(branchStepStarted?.stepId);
 
-    const answeredBranchState = JSON.parse(
-      await readFile(join(runDir, "branches", `${waitingBranch}.json`), "utf8"),
-    ) as { readonly status?: string };
-    expect(answeredBranchState.status).toBe("done");
+    const answeredBranchState = (await readRunBranches(cwd, "parallel-wait")).find(
+      (branch) => branch.branchId === waitingBranch,
+    );
+    expect(answeredBranchState?.status).toBe("done");
+  });
+});
+
+describe("continue no-arg session discovery project scope", () => {
+  it("discovers active interactive sessions under TRAILSTEP_RUNS_ROOT from a nested directory (AS5-9)", async ({
+    task,
+  }) => {
+    const root = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-project-scope`);
+    const cwd = join(root, "packages", "sub");
+    const runsRoot = join(root, "custom-runs");
+    const runDir = join(runsRoot, "alpha-run");
+    const stepDir = join(runDir, "steps", "0001-discuss-feature");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await mkdir(stepDir, { recursive: true });
+    await markProjectRoot(root);
+    await writeJson(join(stepDir, "interactive.json"), interactiveProtocol({ runDir, stepDir }));
+    await writeFile(join(stepDir, "session-description.md"), "Alpha notes\n", "utf8");
+    const selectedChoices: string[] = [];
+    const prompts: TrailStepCliPrompts = {
+      text: async () => "",
+      select: async (_prompt, choices) => {
+        selectedChoices.push(...choices);
+        return choices[0] ?? "";
+      },
+      confirm: async () => true,
+    };
+
+    const exitCode = await main({
+      argv: ["continue"],
+      cwd,
+      env: { TRAILSTEP_RUNS_ROOT: "custom-runs" },
+      prompts,
+      io: { writeLine: () => undefined, writeError: () => undefined },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(selectedChoices.join("\n")).toContain("run alpha-run");
+    await expect(readFile(join(stepDir, "interactive.json"), "utf8")).resolves.toContain(
+      '"status": "completed"',
+    );
   });
 });

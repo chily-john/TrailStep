@@ -17,8 +17,7 @@ import {
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
 import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompts.js";
-import { resolveProjectRoot } from "../../../project/root/root.js";
-import { resolveRunsRoot } from "../../../project/runs-root/runs-root.js";
+import { projectScope } from "../../../project/scope/scope.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
 import { createTerminalEventLogger, writeRunWorkflowRef } from "../../observe/observe.js";
 import { listEligibleRetryRuns } from "./eligible-retry-runs.js";
@@ -34,8 +33,9 @@ export const retryCommand: CliCommand<RetryCommandArgs> = {
     const { cwd, io } = context;
     // Config, the workflow registry and run artifacts are project-root concerns; the agents keep
     // running in the invocation directory.
-    const projectRoot = await resolveProjectRoot({ cwd, env: context.env });
-    const runsRoot = resolveRunsRoot({ cwd: projectRoot, env: context.env });
+    const scope = await projectScope(context);
+    const projectRoot = scope.projectRoot;
+    const runsRoot = scope.runsRoot;
     let retryTarget: {
       readonly workflowId: string;
       readonly workflowRunName: string;
@@ -173,7 +173,7 @@ async function selectInteractiveRetryTarget(
 
   const eligibleRuns = await listEligibleRetryRuns({
     cwd: projectRoot,
-    runsRoot: resolveRunsRoot({ cwd: projectRoot, env: context.env }),
+    runsRoot: (await projectScope(context)).runsRoot,
   });
   if (eligibleRuns.length === 0) {
     context.io.writeLine("No eligible failed runs found to retry.");

@@ -353,6 +353,106 @@ async function dryRunGreenfieldCharter(): Promise<DryRunResult> {
   return { status: result.status, visited: startedStepIds(result), projectDirectory: cwd };
 }
 
+interface AgentRoleSite {
+  readonly role: string;
+  readonly where: string;
+}
+
+interface AgentRoleDiscovery {
+  readonly literals: readonly AgentRoleSite[];
+  readonly unreadable: readonly UnreadableStepId[];
+}
+
+/** Reads every `agent: "..."` prompt target from one source text. */
+function agentRoleSites(file: string, source: string): AgentRoleDiscovery {
+  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const literals: AgentRoleSite[] = [];
+  const unreadable: UnreadableStepId[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === "agent") {
+      const value = stringLiteralValue(node.initializer);
+      const where = relativeWhere(
+        file,
+        sourceFile.getLineAndCharacterOfPosition(node.getStart()).line,
+      );
+      if (value === undefined) {
+        unreadable.push({ where, reason: "`agent` is not a string literal" });
+      } else {
+        literals.push({ role: value, where });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return { literals, unreadable };
+}
+
+function discoverAgentRoles(): AgentRoleDiscovery {
+  const literals: AgentRoleSite[] = [];
+  const unreadable: UnreadableStepId[] = [];
+  for (const file of productionSources(import.meta.dirname)) {
+    const discovery = agentRoleSites(file, readFileSync(file, "utf8"));
+    literals.push(...discovery.literals);
+    unreadable.push(...discovery.unreadable);
+  }
+  return { literals, unreadable };
+}
+
+/** Every role key declared by an exported workflow's workflow-level `agents` map. */
+function declaredAgentRoles(): string[] {
+  const roles = new Set<string>();
+  for (const value of Object.values(createFlows)) {
+    if (typeof value !== "object" && typeof value !== "function") {
+      continue;
+    }
+    const agents = (value as { readonly agents?: Readonly<Record<string, unknown>> }).agents;
+    for (const role of Object.keys(agents ?? {})) {
+      roles.add(role);
+    }
+  }
+  return [...roles].sort();
+}
+
+/** The role bullets under `## Agent roles` in the package README. */
+function documentedAgentRoles(readme: string): string[] {
+  const lines = readme.split(/\r?\n/u);
+  const start = lines.indexOf("## Agent roles");
+  if (start === -1) {
+    return [];
+  }
+  const roles: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line.startsWith("## ")) {
+      break;
+    }
+    const match = /^- \*\*([^*]+)\*\*:/u.exec(line);
+    if (match?.[1] !== undefined) {
+      roles.push(match[1]);
+    }
+  }
+  return [...roles].sort();
+}
+
+describe("routed agent roles", () => {
+  it("matches the README role table to declared and step-routed roles", async () => {
+    const discovery = discoverAgentRoles();
+
+    // An unreadable `agent` target must fail loudly, or the inventory would
+    // silently miss a role a step actually routes to.
+    expect(discovery.unreadable).toEqual([]);
+    expect(discovery.literals).not.toHaveLength(0);
+
+    const routed = sorted(discovery.literals.map((site) => site.role));
+    const declared = declaredAgentRoles();
+    expect(routed).toEqual(declared);
+
+    const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+    const documented = documentedAgentRoles(readme);
+    expect(documented).toEqual(routed);
+    expect(documented).toContain("storyDoctor");
+  });
+});
+
 describe("declared workflow routing", () => {
   it("declares every step id that src declares, and no other", () => {
     const discovery = discoverStepIds();

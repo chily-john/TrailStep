@@ -12,6 +12,7 @@
 
 import type { Event } from "../../../contracts/events/events.types.js";
 import { isRecord } from "../../../json/json.js";
+import { findLifecycleCycleStartIndex, selectCurrentLifecycleCycle } from "./lifecycle-cycle.js";
 
 /** Explicit branch identity recorded on an event payload, or undefined for the implicit root branch. */
 export function readEventBranchId(event: Event): string | undefined {
@@ -173,6 +174,59 @@ export function listPendingWaits(events: readonly Event[]): Event[] {
   return scanWaitEvents(events).pending;
 }
 
+/** Branch ids whose folded status in the trail is currently `waiting`. */
+function foldedWaitingBranchIds(events: readonly Event[]): Set<string> {
+  const statuses = new Map<string, string>();
+  for (const event of events) {
+    if (event.type === "branch.created") {
+      const branchId = readEventBranchId(event);
+      if (branchId !== undefined && !statuses.has(branchId)) {
+        statuses.set(branchId, "queued");
+      }
+      continue;
+    }
+    if (event.type === "branch.statusChanged") {
+      const branchId = readEventBranchId(event);
+      const status = event.payload.status;
+      if (branchId !== undefined && typeof status === "string") {
+        statuses.set(branchId, status);
+      }
+    }
+  }
+  const waiting = new Set<string>();
+  for (const [branchId, status] of statuses) {
+    if (status === "waiting") waiting.add(branchId);
+  }
+  return waiting;
+}
+
+/**
+ * Pending waits in the current lifecycle-cycle view of the trail.
+ *
+ * A reopen (`workflow.resumed` / `workflow.retryStarted`) closes the previous
+ * cycle's waits, EXCEPT an unresolved wait on a branch that is still folded as
+ * `waiting`. Parallel siblings parked across another branch's continue keep
+ * their original `wait.started` identity and stay answerable/observable in the
+ * new cycle; a wait on a branch that is no longer waiting (or on a synthetic
+ * root wait with no waiting branch) stays hidden as before. Resolutions after
+ * the reopen still clear an older wait.
+ */
+export function listCurrentPendingWaits(events: readonly Event[]): Event[] {
+  const pending = listPendingWaits(events);
+  const cycleStart = findLifecycleCycleStartIndex(events);
+  if (cycleStart === 0) return pending;
+  const indexById = new Map<string, number>();
+  for (let index = 0; index < events.length; index += 1) {
+    const event = events[index];
+    if (event !== undefined) indexById.set(event.id, index);
+  }
+  const waitingBranches = foldedWaitingBranchIds(events);
+  return pending.filter((event) => {
+    const index = indexById.get(event.id) ?? 0;
+    return index >= cycleStart || waitingBranches.has(waitEventBranchId(event));
+  });
+}
+
 /**
  * Unresolved branch waits whose step was later cancelled by a legacy
  * `step.cancelled` event without branch identity.
@@ -228,6 +282,114 @@ export function readWaitAnswerFile(event: Event): string | undefined {
   }
 
   return typeof artifactPaths.answerFile === "string" ? artifactPaths.answerFile : undefined;
+}
+
+function readWaitRequestFile(event: Event): string | undefined {
+  const artifactPaths = event.payload.artifactPaths;
+  if (!isRecord(artifactPaths)) {
+    return undefined;
+  }
+
+  return typeof artifactPaths.requestFile === "string" ? artifactPaths.requestFile : undefined;
+}
+
+/** Outcome of selecting the one pending wait an answer addresses. */
+export type WaitAnswerTargetResolution =
+  | {
+      readonly status: "found";
+      readonly wait: Event;
+      readonly waitId: string;
+      readonly branchId: string;
+      readonly answerFile: string;
+      readonly requestFile?: string;
+    }
+  | { readonly status: "not-found"; readonly waitId: string; readonly branchId?: string }
+  | {
+      readonly status: "ambiguous";
+      readonly waitId: string;
+      readonly count: number;
+      readonly branchIds: readonly string[];
+    }
+  | {
+      readonly status: "legacy-cancel-ambiguous";
+      readonly waitId: string;
+      readonly branchIds: readonly string[];
+    }
+  | { readonly status: "no-answer-artifact"; readonly waitId: string; readonly branchId: string };
+
+/**
+ * The single wait-answer target selector shared by the CLI and MCP adapters.
+ *
+ * Looks only at the current lifecycle cycle, refuses to guess among same-id
+ * waits on parallel branches, and reports legacy cancellation ambiguities
+ * instead of treating them as answerable. Presentation stays with the caller.
+ */
+export function resolveWaitAnswerTarget(options: {
+  readonly events: readonly Event[];
+  readonly waitId: string;
+  readonly branchId?: string;
+}): WaitAnswerTargetResolution {
+  const cycleEvents = selectCurrentLifecycleCycle(options.events);
+  const pendingWaits = listCurrentPendingWaits(options.events).filter(
+    (event) => event.payload.waitId === options.waitId,
+  );
+  const candidates =
+    options.branchId === undefined
+      ? pendingWaits
+      : pendingWaits.filter((event) => waitEventBranchId(event) === options.branchId);
+
+  if (candidates.length === 0) {
+    const ambiguities = listWaitCancellationAmbiguities(cycleEvents).filter(
+      (ambiguity) =>
+        ambiguity.wait.payload.waitId === options.waitId &&
+        (options.branchId === undefined || waitEventBranchId(ambiguity.wait) === options.branchId),
+    );
+    if (ambiguities.length > 0) {
+      return {
+        status: "legacy-cancel-ambiguous",
+        waitId: options.waitId,
+        branchIds: [...new Set(ambiguities.map((ambiguity) => waitEventBranchId(ambiguity.wait)))],
+      };
+    }
+    return {
+      status: "not-found",
+      waitId: options.waitId,
+      ...(options.branchId === undefined ? {} : { branchId: options.branchId }),
+    };
+  }
+
+  if (candidates.length > 1) {
+    return {
+      status: "ambiguous",
+      waitId: options.waitId,
+      count: candidates.length,
+      branchIds: [...new Set(candidates.map(waitEventBranchId))],
+    };
+  }
+
+  const wait = candidates[0];
+  if (wait === undefined) {
+    return {
+      status: "not-found",
+      waitId: options.waitId,
+      ...(options.branchId === undefined ? {} : { branchId: options.branchId }),
+    };
+  }
+
+  const branchId = waitEventBranchId(wait);
+  const answerFile = readWaitAnswerFile(wait);
+  if (answerFile === undefined) {
+    return { status: "no-answer-artifact", waitId: options.waitId, branchId };
+  }
+  const requestFile = readWaitRequestFile(wait);
+  return {
+    status: "found",
+    wait,
+    waitId: options.waitId,
+    branchId,
+    answerFile,
+    ...(requestFile === undefined ? {} : { requestFile }),
+  };
 }
 
 /** Verbatim question text of a wait (the wait.started payload message). */

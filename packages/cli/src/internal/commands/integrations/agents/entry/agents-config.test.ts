@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdirSync } from "node:fs";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { markProjectRoot } from "../../../../../test-support/project-root-fixture.js";
+import {
+  TEST_CUSTOM_PROVIDERS,
+  withTestCustomProviders,
+} from "../../../../../test-support/provider-fixtures.js";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
-
 import {
   deleteAgent,
   listNamedAgentChoices,
@@ -15,46 +19,67 @@ import {
 } from "./agents-config.js";
 
 function tmpDir(task: { readonly id: string }): string {
-  return join("node_modules", ".tmp-trailstep-agents-config-tests", `${task.id}-${randomUUID()}`);
+  const dir = resolve(
+    join("node_modules", ".tmp-trailstep-agents-config-tests", `${task.id}-${randomUUID()}`),
+  );
+  mkdirSync(join(dir, ".git"), { recursive: true });
+  return dir;
 }
 
-async function writeJson(path: string, value: unknown): Promise<void> {
+async function writeJson(path: string, value: Record<string, unknown>): Promise<void> {
   await mkdir(join(path, ".."), { recursive: true });
-  await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+  await writeFile(path, `${JSON.stringify(withTestCustomProviders(value), null, 2)}\n`, "utf8");
 }
 
 async function readJson(path: string): Promise<unknown> {
-  return JSON.parse(await readFile(path, "utf8")) as unknown;
+  const parsed = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+  if (parsed.customProviders !== undefined) {
+    const customProviders = { ...(parsed.customProviders as Record<string, unknown>) };
+    for (const key of Object.keys(TEST_CUSTOM_PROVIDERS)) {
+      delete customProviders[key];
+    }
+    if (Object.keys(customProviders).length === 0) {
+      delete parsed.customProviders;
+    } else {
+      parsed.customProviders = customProviders;
+    }
+  }
+  return parsed;
 }
 
-function contextFor(cwd: string, lines: string[] = []): CliCommandContext {
+function contextFor(cwd: string, lines: string[] = [], errors: string[] = []): CliCommandContext {
   return {
     cwd,
     homeDir: join(cwd, "home"),
     io: {
       writeLine: (line) => lines.push(line),
-      writeError: () => undefined,
+      writeError: (line) => errors.push(line),
     },
   };
 }
 
 describe("renameAgent", () => {
-  it("leaves the config unchanged when renaming references fails", async ({ task }) => {
+  it("reports an unreadable global scope and still renames the readable target config", async ({
+    task,
+  }) => {
     const cwd = tmpDir(task);
     const configPath = resolve(cwd, ".trailstep", "config.json");
     await writeJson(configPath, {
       agents: { reviewer: [{ provider: "claude", model: "sonnet" }] },
     });
-    // An unreadable global scope makes `renameAgentRefs` throw. References are renamed before the
-    // config is rewritten, so the failure has to leave the agent addressable under its old name.
     await mkdir(resolve(cwd, "home", ".trailstep", "config.json"), { recursive: true });
+    const errors: string[] = [];
 
     await expect(
-      renameAgent({ oldName: "reviewer", newName: "critic", scope: "project" }, contextFor(cwd)),
-    ).rejects.toThrow();
+      renameAgent(
+        { oldName: "reviewer", newName: "critic", scope: "project" },
+        contextFor(cwd, [], errors),
+      ),
+    ).resolves.toBe(0);
 
+    expect(errors.join("\n")).toContain("ignoring global config");
     await expect(readJson(configPath)).resolves.toEqual({
-      agents: { reviewer: [{ provider: "claude", model: "sonnet" }] },
+      agents: { critic: [{ provider: "claude", model: "sonnet" }] },
     });
   });
 
@@ -91,6 +116,7 @@ describe("setAgent / writeNamedAgent / deleteAgent", () => {
   }) => {
     const cwd = tmpDir(task);
     const configPath = resolve(cwd, ".trailstep", "config.json");
+    await writeJson(configPath, {});
     const context = contextFor(cwd);
 
     await setAgent(
@@ -110,6 +136,7 @@ describe("setAgent / writeNamedAgent / deleteAgent", () => {
   it("prints exactly one confirmation line for writeNamedAgent", async ({ task }) => {
     const cwd = tmpDir(task);
     const lines: string[] = [];
+    await writeJson(resolve(cwd, ".trailstep", "config.json"), {});
 
     await writeNamedAgent(
       "project",
@@ -140,5 +167,34 @@ describe("listNamedAgentChoices", () => {
 
   it("returns an empty list when no scope configures an agent", async ({ task }) => {
     await expect(listNamedAgentChoices(contextFor(tmpDir(task)))).resolves.toEqual([]);
+  });
+});
+
+describe("agents config project scope", () => {
+  it("writes project-scope config at the project root from a nested directory (AS6-1)", async ({
+    task,
+  }) => {
+    const root = join(
+      "node_modules",
+      ".tmp-trailstep-agents-config-tests",
+      `${task.id}-project-scope`,
+    );
+    const cwd = join(root, "packages", "sub");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    await writeJson(join(root, ".trailstep", "config.json"), { agents: {} });
+    const lines: string[] = [];
+
+    const exitCode = await setAgent(
+      { name: "nestedAgent", provider: "claude", scope: "project" },
+      contextFor(cwd, lines),
+    );
+
+    expect(exitCode).toBe(0);
+    await expect(readJson(join(root, ".trailstep", "config.json"))).resolves.toMatchObject({
+      agents: { nestedAgent: [{ provider: "claude" }] },
+    });
+    await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

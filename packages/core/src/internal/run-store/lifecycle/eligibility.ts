@@ -13,7 +13,6 @@ import {
   type RunLockObservation,
   type RunLockOwnerState,
 } from "../run-lock/run-lock.js";
-import { readTrackStateSignal } from "../summaries/summaries.js";
 import { readStoragePinState } from "./pin.js";
 
 /**
@@ -22,7 +21,6 @@ import { readStoragePinState } from "./pin.js";
  * prefers a missed cleanup over a destructive action under unread evidence.
  */
 const STORAGE_EVENTS_MAX_BYTES = 64 * 1024 * 1024;
-const STORAGE_TRACK_MAX_BYTES = 256 * 1024;
 
 export type StorageEventReadStatus =
   | "complete"
@@ -32,6 +30,10 @@ export type StorageEventReadStatus =
   | "unreadable"
   | "aborted";
 
+/**
+ * Retained for public shape compatibility. Track snapshots are no longer read
+ * or written, so `assessStorageEligibility` always reports `"missing"`.
+ */
 export type StorageTrackObservation = "missing" | "readable" | "unreadable";
 
 export type StorageLockObservation = "missing" | RunLockOwnerState | "malformed" | "unreadable";
@@ -43,10 +45,7 @@ export type StorageEligibilityCode =
   | "events-malformed"
   | "events-unreadable"
   | "events-aborted"
-  | "eventless-terminal-track"
   | "terminal-missing"
-  | "track-missing"
-  | "track-unreadable"
   | "pinned"
   | "pin-unreadable"
   | "lock-live"
@@ -56,9 +55,10 @@ export type StorageEligibilityCode =
 
 /**
  * Result of the storage mutation gate. `eligible` is true only when a
- * current-cycle terminal event, a readable track, an unpinned run and safety
- * proof for ownership all hold. `eventRead`, `track` and `lock` keep absent
- * evidence distinct from unreadable/ambiguous evidence for diagnostics.
+ * current-cycle terminal event, an unpinned run and safety proof for ownership
+ * all hold. `eventRead` and `lock` keep absent evidence distinct from
+ * unreadable/ambiguous evidence for diagnostics. `track` is always `"missing"`:
+ * track snapshots are no longer written or read.
  */
 export interface StorageEligibilityAssessment {
   readonly eligible: boolean;
@@ -84,10 +84,9 @@ interface StorageEventRead {
  *
  * A current-cycle terminal workflow event is the lifecycle proof. D4 then adds
  * conservative mutation-gate checks: the event trail must have been read
- * strictly and completely, the track must be present and readable, the run
- * must be unpinned, and ownership must be proved absent. The track is required
- * for this gate only; it is not lifecycle truth, and a terminal event plus an
- * unreadable track stays preserved until D6 defines a recovery protocol.
+ * strictly and completely, the run must be unpinned, and ownership must be
+ * proved absent. Track snapshots are no longer read or written, so eligibility
+ * depends only on the strict trail, the pin marker and the run lock.
  *
  * Absent evidence is reported distinctly from unreadable/ambiguous evidence.
  * Callers must not treat any ineligible result as terminal or recoverable.
@@ -96,19 +95,13 @@ export async function assessStorageEligibility(options: {
   readonly runDir: string;
   readonly signal?: AbortSignal;
 }): Promise<StorageEligibilityAssessment> {
-  const readOptions = options.signal === undefined ? {} : { signal: options.signal };
-  const [eventRead, trackSignal, pinState, lockObservation] = await Promise.all([
+  const [eventRead, pinState, lockObservation] = await Promise.all([
     readStorageEvents(options.runDir, options.signal),
-    readTrackStateSignal(options.runDir, {
-      maxBytes: STORAGE_TRACK_MAX_BYTES,
-      ...readOptions,
-    }),
     readStoragePinState(options.runDir),
     observeRunLock(options.runDir),
   ]);
 
-  const track: StorageTrackObservation =
-    trackSignal.present === false ? "missing" : trackSignal.readable ? "readable" : "unreadable";
+  const track: StorageTrackObservation = "missing";
   const lock = projectLockObservation(lockObservation);
   const terminal =
     eventRead.status === "complete"
@@ -116,11 +109,6 @@ export async function assessStorageEligibility(options: {
       : undefined;
   const lastEvent = eventRead.events.at(-1);
   const workflowId = terminal?.event.workflowId ?? lastEvent?.workflowId;
-  const eventlessTerminalTrack =
-    (eventRead.status === "missing" ||
-      (eventRead.status === "complete" && eventRead.events.length === 0)) &&
-    track === "readable" &&
-    isTerminalTrackState(trackSignal.status);
 
   const base = {
     eventRead: eventRead.status,
@@ -136,13 +124,6 @@ export async function assessStorageEligibility(options: {
     code: StorageEligibilityCode,
     message: string,
   ): StorageEligibilityAssessment => ({ ...base, eligible: false, code, message });
-
-  if (eventlessTerminalTrack) {
-    return ineligible(
-      "eventless-terminal-track",
-      "A terminal track without a current-cycle terminal workflow event is not storage proof (D-LOCK-2).",
-    );
-  }
 
   switch (eventRead.status) {
     case "aborted":
@@ -177,20 +158,7 @@ export async function assessStorageEligibility(options: {
   if (terminal === undefined) {
     return ineligible(
       "terminal-missing",
-      "No current-cycle terminal workflow event was found. A parked failure, wait, cancellation request, reopened cycle or terminal track alone is not terminal proof.",
-    );
-  }
-
-  if (track === "missing") {
-    return ineligible(
-      "track-missing",
-      "The run track is missing, so this conservative D4 mutation gate cannot prove eligibility.",
-    );
-  }
-  if (track === "unreadable") {
-    return ineligible(
-      "track-unreadable",
-      "The run track is present but unreadable, so storage cannot prove eligibility.",
+      "No current-cycle terminal workflow event was found. A parked failure, wait, cancellation request or reopened cycle alone is not terminal proof.",
     );
   }
 
@@ -207,8 +175,7 @@ export async function assessStorageEligibility(options: {
         ...base,
         eligible: true,
         code: "eligible",
-        message:
-          "Current-cycle terminal event, readable track, unpinned run and proved-absent ownership.",
+        message: "Current-cycle terminal event, unpinned run and proved-absent ownership.",
       };
     case "observed":
       if (lockObservation.owner === "dead") {
@@ -217,7 +184,7 @@ export async function assessStorageEligibility(options: {
           eligible: true,
           code: "eligible",
           message:
-            "Current-cycle terminal event, readable track, unpinned run and a dead lock owner (pid-only proof).",
+            "Current-cycle terminal event, unpinned run and a dead lock owner (pid-only proof).",
         };
       }
       if (lockObservation.owner === "live") {
@@ -245,10 +212,6 @@ function projectLockObservation(observation: RunLockObservation): StorageLockObs
     case "unreadable":
       return "unreadable";
   }
-}
-
-function isTerminalTrackState(status: string | undefined): boolean {
-  return status === "completed" || status === "failed" || status === "cancelled";
 }
 
 /**

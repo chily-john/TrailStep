@@ -6,18 +6,19 @@ import {
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import {
+  type ConfigScopeLocation,
   isRecord,
+  loadConfigScope,
   loadTrailStepProjectConfig,
   mergeConfigScopes,
   toMutableRecord,
   writeConfigScopeErrors,
 } from "../../../../project/config/config.js";
-import { resolveProjectRoot } from "../../../../project/root/root.js";
+import { projectScope } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   configPathForScope,
   listRegisteredWorkflowEntries,
-  readRawTrailStepConfigFile,
 } from "../../../../workflows/registry/registry.js";
 import {
   type ResolvedWorkflowReference,
@@ -43,8 +44,14 @@ export async function explainAgent(
     args.scope === undefined ? ["global", "project", "local"] : [args.scope];
   const scopeConfigs: Record<string, unknown>[] = [];
   const configuredIn: WorkflowRegistryScope[] = [];
+  const resolvedScope = await projectScope(context);
+  const location: ConfigScopeLocation = {
+    projectRoot: resolvedScope.projectRoot,
+    homeDir: context.homeDir,
+  };
+  const registryContext = { projectRoot: resolvedScope.projectRoot, homeDir: context.homeDir };
   for (const scope of scopes) {
-    const config = await readRawTrailStepConfigFile(configPathForScope(scope, context));
+    const config = (await loadConfigScope(scope, location)).value ?? {};
     scopeConfigs.push(config);
     if (args.name in toMutableRecord(config.agents)) {
       configuredIn.push(scope);
@@ -66,10 +73,10 @@ export async function explainAgent(
   );
   if (args.scope === undefined) {
     for (const scope of scopes) {
-      context.io.writeLine(`Config path (${scope}): ${configPathForScope(scope, context)}`);
+      context.io.writeLine(`Config path (${scope}): ${configPathForScope(scope, registryContext)}`);
     }
   } else {
-    context.io.writeLine(`Config path: ${configPathForScope(args.scope, context)}`);
+    context.io.writeLine(`Config path: ${configPathForScope(args.scope, registryContext)}`);
   }
   context.io.writeLine(`Entry: ${JSON.stringify(agents[args.name])}`);
   context.io.writeLine("Resolved targets:");
@@ -82,7 +89,7 @@ export async function explainAgent(
     });
   }
 
-  const referrers = await findAgentReferrers(args.name, context);
+  const referrers = await findAgentReferrers(args.name, registryContext);
   context.io.writeLine("Used by:");
   if (referrers.length === 0) {
     context.io.writeLine("  none");
@@ -100,7 +107,8 @@ export async function explainWorkflow(
 ): Promise<number> {
   // Both halves of the report read the project root: the display has to describe the same config
   // the runtime resolves, or it becomes another surface that can disagree with it.
-  const projectRoot = await resolveProjectRoot({ cwd: context.cwd, env: context.env });
+  const scope = await projectScope(context);
+  const projectRoot = scope.projectRoot;
   let resolved: ResolvedWorkflowReference | undefined;
   try {
     resolved = await resolveWorkflowReference(args.workflowRef, {
@@ -200,12 +208,11 @@ async function readRawScopeConfigs(
   projectRoot: string,
 ): Promise<readonly RawScopeConfig[]> {
   const scopes = ["global", "project", "local"] as const;
+  const location: ConfigScopeLocation = { projectRoot, homeDir: context.homeDir };
   return await Promise.all(
     scopes.map(async (scope) => ({
       scope,
-      config: await readRawTrailStepConfigFile(
-        configPathForScope(scope, { cwd: projectRoot, homeDir: context.homeDir }),
-      ),
+      config: (await loadConfigScope(scope, location)).value ?? {},
     })),
   );
 }
@@ -433,7 +440,9 @@ export async function buildInteractiveRows(
   scope: WorkflowRegistryScope,
   context: CliCommandContext,
 ): Promise<readonly InteractiveRow[]> {
-  const config = await readRawTrailStepConfigFile(configPathForScope(scope, context));
+  const projectRoot = (await projectScope(context)).projectRoot;
+  const config =
+    (await loadConfigScope(scope, { projectRoot, homeDir: context.homeDir })).value ?? {};
   const agents = toMutableRecord(config.agents);
   const customNames = Object.keys(agents)
     .filter((name) => !RESERVED_AGENT_NAMES.includes(name as (typeof RESERVED_AGENT_NAMES)[number]))
@@ -443,18 +452,24 @@ export async function buildInteractiveRows(
     name,
     label: `${name} — ${agentEntrySummary(agents[name])}`,
   }));
-  const workflowRows = await buildWorkflowRows(config, context);
+  const workflowRows = await buildWorkflowRows(config, projectRoot, context);
   return [...namedRows, ...workflowRows];
 }
 
 async function buildWorkflowRows(
   rawConfig: Record<string, unknown>,
+  projectRoot: string,
   context: CliCommandContext,
 ): Promise<readonly InteractiveWorkflowRoleRow[]> {
   const rows: InteractiveWorkflowRoleRow[] = [];
-  for (const entry of await listRegisteredWorkflowEntries(context)) {
+  const registryContext = { projectRoot, homeDir: context.homeDir };
+  for (const entry of await listRegisteredWorkflowEntries(registryContext)) {
     const ref = `${entry.namespace}/${entry.name}`;
-    const resolved = await resolveWorkflowReference(ref, context);
+    const resolved = await resolveWorkflowReference(ref, {
+      cwd: context.cwd,
+      projectRoot,
+      homeDir: context.homeDir,
+    });
     if (resolved?.workflow.agents === undefined) {
       continue;
     }

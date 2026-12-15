@@ -10,6 +10,7 @@ import {
 } from "../../../../agents/config/config.js";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
+import { projectScope } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 
 import {
@@ -124,7 +125,10 @@ export async function editNamedAgent(
     return;
   }
   if (action === "Delete") {
-    await blockDeleteWhenAgentReferrersExist(row.name, context);
+    await blockDeleteWhenAgentReferrersExist(row.name, {
+      projectRoot: (await projectScope(context)).projectRoot,
+      homeDir: context.homeDir,
+    });
     const outcome = await confirmAgentConfigSave({
       context: { kind: "named-agent-edit", name: row.name },
       prompts: context.prompts,

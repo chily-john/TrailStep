@@ -1,5 +1,5 @@
-import { mkdtemp, readdir, readFile, unlink, writeFile } from "node:fs/promises";
-import { availableParallelism, tmpdir } from "node:os";
+import { mkdir, mkdtemp, readdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -17,8 +17,10 @@ import {
   runWorkflow,
   state,
   step,
+  TrailStepFailureError,
   type Workflow,
 } from "../../../index.js";
+import { readDerivedBranch, readDerivedTrack } from "./run-workflow.test-support.js";
 
 function readJsonObject(path: string): Promise<Record<string, unknown>> {
   return readFile(path, "utf8").then((contents) => JSON.parse(contents) as Record<string, unknown>);
@@ -140,9 +142,9 @@ describe("runWorkflow parallel tracks", () => {
     expect(result.output).toEqual({ value: 42 });
     expect(branchIds).toEqual(["root", "root"]);
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({ splitOccurred: false, branches: ["root"] });
-    const rootBranch = await readJsonObject(join(result.runDir, "branches", "root.json"));
+    const rootBranch = await readDerivedBranch(result.runDir, "root");
     expect(rootBranch).toMatchObject({ branchId: "root", status: "done", output: { value: 42 } });
   });
 
@@ -201,10 +203,13 @@ describe("runWorkflow parallel tracks", () => {
     expect(result.output).toEqual({ value: 42 });
     expect(branchIds).toEqual(["root", "root", "root"]);
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({ splitOccurred: false, branches: ["root"] });
-    await expect(readdir(join(result.runDir, "branches"))).resolves.toEqual(["root.json"]);
-    const rootBranch = await readJsonObject(join(result.runDir, "branches", "root.json"));
+    const branchDirEntries = await readdir(join(result.runDir, "branches")).catch(() => []);
+    expect(
+      branchDirEntries.filter((entry) => entry.endsWith(".json") && !entry.endsWith(".state.json")),
+    ).toEqual([]);
+    const rootBranch = await readDerivedBranch(result.runDir, "root");
     expect(rootBranch).toMatchObject({
       branchId: "root",
       status: "done",
@@ -457,12 +462,12 @@ describe("runWorkflow parallel tracks", () => {
       ]),
     );
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({
       splitOccurred: true,
       branches: ["root", "on-done-array-branch-a-1", "on-done-array-branch-b-1"],
     });
-    const rootBranch = await readJsonObject(join(result.runDir, "branches", "root.json"));
+    const rootBranch = await readDerivedBranch(result.runDir, "root");
     expect(rootBranch).toMatchObject({
       branchId: "root",
       status: "split",
@@ -470,7 +475,7 @@ describe("runWorkflow parallel tracks", () => {
       latestStepId: "on-done-array-child-step",
     });
     for (const branchId of ["on-done-array-branch-a-1", "on-done-array-branch-b-1"]) {
-      const branch = await readJsonObject(join(result.runDir, "branches", `${branchId}.json`));
+      const branch = await readDerivedBranch(result.runDir, branchId);
       expect(branch).toMatchObject({
         branchId,
         parentBranchId: "root",
@@ -538,9 +543,9 @@ describe("runWorkflow parallel tracks", () => {
     expect(result.output).toEqual({ value: 42 });
     expect(branchIds).toEqual(["root", "root"]);
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({ splitOccurred: false, branches: ["root"] });
-    const rootBranch = await readJsonObject(join(result.runDir, "branches", "root.json"));
+    const rootBranch = await readDerivedBranch(result.runDir, "root");
     expect(rootBranch).toMatchObject({
       branchId: "root",
       status: "done",
@@ -760,7 +765,7 @@ describe("runWorkflow parallel tracks", () => {
     });
     expect(observed).toEqual(["completed", "failing"]);
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({
       status: "failed",
       terminalKind: "failure",
@@ -769,9 +774,7 @@ describe("runWorkflow parallel tracks", () => {
     });
     const branchIds = track.branches as readonly string[];
     const branches = await Promise.all(
-      branchIds.map((branchId) =>
-        readJsonObject(join(result.runDir, "branches", `${branchId}.json`)),
-      ),
+      branchIds.map((branchId) => readDerivedBranch(result.runDir, branchId)),
     );
     expect(branches).toEqual(
       expect.arrayContaining([
@@ -837,7 +840,7 @@ describe("runWorkflow parallel tracks", () => {
       ]),
     );
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track.status).toBe("completed");
   });
 
@@ -875,7 +878,7 @@ describe("runWorkflow parallel tracks", () => {
     expect(result.output).toEqual({ value: "winner" });
     expect(observed).toEqual(["winner"]);
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({
       status: "completed",
       terminalKind: "absoluteDone",
@@ -884,9 +887,7 @@ describe("runWorkflow parallel tracks", () => {
     });
     const branchIds = track.branches as readonly string[];
     const branches = await Promise.all(
-      branchIds.map((branchId) =>
-        readJsonObject(join(result.runDir, "branches", `${branchId}.json`)),
-      ),
+      branchIds.map((branchId) => readDerivedBranch(result.runDir, branchId)),
     );
     expect(branches).toEqual(
       expect.arrayContaining([
@@ -935,7 +936,7 @@ describe("runWorkflow parallel tracks", () => {
     expect(result.failure).toMatchObject(failure);
     expect(observed).toEqual(["loser"]);
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({
       status: "failed",
       failure,
@@ -944,9 +945,7 @@ describe("runWorkflow parallel tracks", () => {
     });
     const branchIds = track.branches as readonly string[];
     const branches = await Promise.all(
-      branchIds.map((branchId) =>
-        readJsonObject(join(result.runDir, "branches", `${branchId}.json`)),
-      ),
+      branchIds.map((branchId) => readDerivedBranch(result.runDir, branchId)),
     );
     expect(branches).toEqual(
       expect.arrayContaining([
@@ -1009,15 +1008,9 @@ describe("runWorkflow parallel tracks", () => {
       await expect
         .poll(
           async () => {
-            const queued = await readJsonObject(
-              join(
-                cwd,
-                ".trailstep",
-                "runs",
-                "concurrent-branch-fail-fast",
-                "branches",
-                "concurrent-fail-fast-queued-1.json",
-              ),
+            const queued = await readDerivedBranch(
+              join(cwd, ".trailstep", "runs", "concurrent-branch-fail-fast"),
+              "concurrent-fail-fast-queued-1",
             );
             return queued.status;
           },
@@ -1043,7 +1036,7 @@ describe("runWorkflow parallel tracks", () => {
     });
     expect(observed).not.toEqual(expect.arrayContaining(["child-a", "child-b", "queued"]));
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({
       status: "failed",
       terminalKind: "failure",
@@ -1052,9 +1045,7 @@ describe("runWorkflow parallel tracks", () => {
     });
     const branchIds = track.branches as readonly string[];
     const branches = await Promise.all(
-      branchIds.map((branchId) =>
-        readJsonObject(join(result.runDir, "branches", `${branchId}.json`)),
-      ),
+      branchIds.map((branchId) => readDerivedBranch(result.runDir, branchId)),
     );
     expect(branches).toEqual(
       expect.arrayContaining([
@@ -1150,10 +1141,10 @@ describe("runWorkflow parallel tracks", () => {
 
     expect(failed.status).toBe("failure");
     expect(sideEffects).toEqual(["branch-a-dispatched", "branch-b-dispatched"]);
-    const failedTrack = await readJsonObject(join(failed.runDir, "track.json"));
+    const failedTrack = await readDerivedTrack(failed.runDir);
     const failedBranches = await Promise.all(
       (failedTrack.branches as readonly string[]).map((branchId) =>
-        readJsonObject(join(failed.runDir, "branches", `${branchId}.json`)),
+        readDerivedBranch(failed.runDir, branchId),
       ),
     );
     expect(failedBranches).toEqual(
@@ -1203,11 +1194,11 @@ describe("runWorkflow parallel tracks", () => {
       ]),
     );
 
-    const retriedTrack = await readJsonObject(join(retried.runDir, "track.json"));
+    const retriedTrack = await readDerivedTrack(retried.runDir);
     expect(retriedTrack).toMatchObject({ status: "completed", splitOccurred: true });
     const retriedBranches = await Promise.all(
       (retriedTrack.branches as readonly string[]).map((branchId) =>
-        readJsonObject(join(retried.runDir, "branches", `${branchId}.json`)),
+        readDerivedBranch(retried.runDir, branchId),
       ),
     );
     expect(retriedBranches).toEqual(
@@ -1474,10 +1465,10 @@ describe("runWorkflow parallel tracks", () => {
     });
 
     expect(failed.status).toBe("failure");
-    const failedTrack = await readJsonObject(join(failed.runDir, "track.json"));
+    const failedTrack = await readDerivedTrack(failed.runDir);
     const failedBranches = await Promise.all(
       (failedTrack.branches as readonly string[]).map((branchId) =>
-        readJsonObject(join(failed.runDir, "branches", `${branchId}.json`)),
+        readDerivedBranch(failed.runDir, branchId),
       ),
     );
     const targetBranch = failedBranches.find((branch) => branch.requestedBranchId === "target-b");
@@ -1551,6 +1542,276 @@ describe("runWorkflow parallel tracks", () => {
     expect(sideEffects).toEqual(["branch-dispatched"]);
   });
 
+  it("forwards getRunState to scheduler branches so persisted attempt budget is honored on retry", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-parallel-branch-budget-"));
+    const runName = "parallel-branch-attempt-budget";
+    const runDir = join(cwd, ".trailstep", "runs", runName);
+    await mkdir(runDir, { recursive: true });
+    const ts = "2026-01-01T00:00:00.000Z";
+    const workflowStarted = {
+      id: "evt-started",
+      runId: runName,
+      workflowId: "parallel-attempt-budget-workflow",
+      type: "workflow.started",
+      timestamp: ts,
+      schemaVersion: "v0",
+      payload: { input: {} },
+    };
+    const trail = [
+      workflowStarted,
+      {
+        id: "evt-created-flaky",
+        runId: runName,
+        workflowId: "parallel-attempt-budget-workflow",
+        type: "branch.created",
+        timestamp: ts,
+        schemaVersion: "v0",
+        payload: {
+          branchId: "flaky-branch",
+          branchKey: "flaky-branch",
+          parentBranchId: "root",
+          workflowId: "parallel-flaky-branch-workflow",
+          source: "split",
+          failurePolicy: "fail-fast",
+        },
+      },
+      {
+        id: "evt-running-flaky",
+        runId: runName,
+        workflowId: "parallel-attempt-budget-workflow",
+        type: "branch.statusChanged",
+        timestamp: ts,
+        schemaVersion: "v0",
+        payload: { branchId: "flaky-branch", status: "running", latestStepIndex: 1 },
+      },
+      {
+        id: "evt-step-started",
+        runId: runName,
+        workflowId: "parallel-flaky-branch-workflow",
+        stepId: "parallel-flaky",
+        type: "step.started",
+        timestamp: ts,
+        schemaVersion: "v0",
+        payload: { branchId: "flaky-branch", stepName: "parallel-flaky" },
+      },
+      {
+        id: "evt-attempt-1",
+        runId: runName,
+        workflowId: "parallel-flaky-branch-workflow",
+        stepId: "parallel-flaky",
+        type: "step.attemptFailed",
+        timestamp: ts,
+        schemaVersion: "v0",
+        payload: {
+          branchId: "flaky-branch",
+          attempt: 1,
+          maxAttempts: 3,
+          failure: { code: "agent_provider_unavailable", message: "provider unavailable" },
+        },
+      },
+      {
+        id: "evt-attempt-2",
+        runId: runName,
+        workflowId: "parallel-flaky-branch-workflow",
+        stepId: "parallel-flaky",
+        type: "step.attemptFailed",
+        timestamp: ts,
+        schemaVersion: "v0",
+        payload: {
+          branchId: "flaky-branch",
+          attempt: 2,
+          maxAttempts: 3,
+          failure: { code: "agent_provider_unavailable", message: "provider unavailable" },
+        },
+      },
+      {
+        id: "evt-failed-flaky",
+        runId: runName,
+        workflowId: "parallel-attempt-budget-workflow",
+        type: "branch.statusChanged",
+        timestamp: ts,
+        schemaVersion: "v0",
+        payload: {
+          branchId: "flaky-branch",
+          status: "failed",
+          latestStepIndex: 1,
+          latestStepId: "parallel-flaky",
+          failure: { code: "agent_provider_unavailable", message: "provider unavailable" },
+        },
+      },
+      {
+        id: "evt-created-done",
+        runId: runName,
+        workflowId: "parallel-attempt-budget-workflow",
+        type: "branch.created",
+        timestamp: ts,
+        schemaVersion: "v0",
+        payload: {
+          branchId: "done-branch",
+          branchKey: "done-branch",
+          parentBranchId: "root",
+          workflowId: "parallel-done-branch-workflow",
+          source: "split",
+          failurePolicy: "fail-fast",
+        },
+      },
+      {
+        id: "evt-done-branch",
+        runId: runName,
+        workflowId: "parallel-attempt-budget-workflow",
+        type: "branch.statusChanged",
+        timestamp: ts,
+        schemaVersion: "v0",
+        payload: {
+          branchId: "done-branch",
+          status: "done",
+          latestStepIndex: 2,
+          latestStepId: "parallel-done-branch",
+          output: { value: "done" },
+        },
+      },
+      {
+        id: "evt-workflow-failed",
+        runId: runName,
+        workflowId: "parallel-attempt-budget-workflow",
+        type: "workflow.failed",
+        timestamp: ts,
+        schemaVersion: "v0",
+        payload: { failure: { code: "branch_failed", message: "failed" } },
+      },
+    ];
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${trail.map((entry) => JSON.stringify(entry)).join("\n")}\n`,
+      "utf8",
+    );
+
+    let calls = 0;
+    const flakyStep = step({
+      id: "parallel-flaky",
+      retry: { maxAttempts: 3, retryOn: "always" },
+    }).do(() => {
+      calls += 1;
+      throw new TrailStepFailureError({
+        code: "agent_provider_unavailable",
+        message: "provider unavailable",
+      });
+    });
+    const BranchAWorkflow = defineWorkflow<Record<string, never>, PlainObject>({
+      id: "parallel-flaky-branch-workflow",
+      start() {
+        return flakyStep({});
+      },
+    });
+    const doneStep = step({ id: "parallel-done-branch" }).do(() => done({ value: "done" }));
+    const BranchBWorkflow = defineWorkflow<Record<string, never>, PlainObject>({
+      id: "parallel-done-branch-workflow",
+      start() {
+        return doneStep({});
+      },
+    });
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "parallel-attempt-budget-workflow",
+      start() {
+        return [
+          BranchAWorkflow({}, { branchId: "flaky-branch" }),
+          BranchBWorkflow({}, { branchId: "done-branch" }),
+        ];
+      },
+    };
+
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir, kind: "manual", track: { mode: "failed-only" } },
+      cwd,
+      scheduler: { workers: 1 },
+    } as never);
+
+    expect(retried.status).toBe("failure");
+    // Attempt 3 was the last budgeted attempt, so the do phase ran once. With
+    // getRunState dropped it would have restarted at attempt 1 and run 3 times.
+    expect(calls).toBe(1);
+    expect(retried.events.filter((event) => event.type === "step.attemptFailed")).toHaveLength(2);
+  });
+
+  it("refuses legacy parallel runs without branch events with an explicit recovery message", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-legacy-parallel-"));
+    const waitingA = step({ id: "legacy-parallel-a" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve A?",
+        output: { approved: "boolean" },
+      })
+      .do(() => done({ value: "a" }));
+    const waitingB = step({ id: "legacy-parallel-b" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve B?",
+        output: { approved: "boolean" },
+      })
+      .do(() => done({ value: "b" }));
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "legacy-parallel-workflow",
+      start() {
+        return [waitingA({ branchId: "legacy-a" }), waitingB({ branchId: "legacy-b" })];
+      },
+    };
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "legacy-parallel",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+    expect(waiting.status).toBe("waiting");
+    const events = await readFile(join(waiting.runDir, "events.jsonl"), "utf8");
+    const legacyEvents = events
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line) as { readonly type?: string })
+      .filter((entry) => entry.type !== "branch.created" && entry.type !== "branch.statusChanged");
+    await writeFile(
+      join(waiting.runDir, "events.jsonl"),
+      `${legacyEvents.map((entry) => JSON.stringify(entry)).join("\n")}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(waiting.runDir, "track.json"),
+      `${JSON.stringify({ runId: waiting.runId, status: "waiting", splitOccurred: true, branches: ["legacy-a", "legacy-b"] })}\n`,
+      "utf8",
+    );
+    const waitEvent = legacyEvents.find((entry) => entry.type === "wait.started") as
+      | { readonly payload?: { readonly artifactPaths?: { readonly answerFile?: string } } }
+      | undefined;
+    const answerFile = waitEvent?.payload?.artifactPaths?.answerFile;
+    expect(answerFile).toBeDefined();
+    if (answerFile === undefined) throw new Error("expected answer file");
+    await writeFile(join(waiting.runDir, answerFile), JSON.stringify({ approved: true }), "utf8");
+
+    const continued = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+    });
+    expect(continued.status).toBe("failure");
+    if (continued.status !== "failure") throw new Error("expected legacy failure");
+    expect(continued.failure.code).toBe("legacy_parallel_run_unsupported");
+    expect(continued.failure.code).not.toBe("resume_step_id_drift");
+    expect(continued.failure.message).toContain("branch.created");
+    expect(continued.failure.message).toContain("Restart");
+
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir: waiting.runDir, kind: "manual" },
+      cwd,
+    });
+    expect(retried.status).toBe("failure");
+    if (retried.status !== "failure") throw new Error("expected legacy retry failure");
+    expect(retried.failure.code).toBe("legacy_parallel_run_unsupported");
+  });
+
   it("thrown branch errors trigger fail-fast and persist branch failure", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-thrown-fail-fast-"));
     const observed: string[] = [];
@@ -1585,7 +1846,7 @@ describe("runWorkflow parallel tracks", () => {
     expect(result.failure.message).toContain("branch exploded");
     expect(observed).toEqual(["throwing"]);
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({
       status: "failed",
       terminalKind: "failure",
@@ -1594,9 +1855,7 @@ describe("runWorkflow parallel tracks", () => {
     });
     const branchIds = track.branches as readonly string[];
     const branches = await Promise.all(
-      branchIds.map((branchId) =>
-        readJsonObject(join(result.runDir, "branches", `${branchId}.json`)),
-      ),
+      branchIds.map((branchId) => readDerivedBranch(result.runDir, branchId)),
     );
     expect(branches).toEqual(
       expect.arrayContaining([
@@ -1657,7 +1916,7 @@ describe("runWorkflow parallel tracks", () => {
       message: expect.stringContaining("event sink exploded"),
     });
 
-    const track = await readJsonObject(join(settled.runDir, "track.json"));
+    const track = await readDerivedTrack(settled.runDir);
     expect(track).toMatchObject({
       status: "failed",
       terminalKind: "failure",
@@ -1669,9 +1928,7 @@ describe("runWorkflow parallel tracks", () => {
 
     const branchIds = track.branches as readonly string[];
     const branches = await Promise.all(
-      branchIds.map((branchId) =>
-        readJsonObject(join(settled.runDir, "branches", `${branchId}.json`)),
-      ),
+      branchIds.map((branchId) => readDerivedBranch(settled.runDir, branchId)),
     );
     expect(branches).toEqual(
       expect.arrayContaining([
@@ -1714,7 +1971,7 @@ describe("runWorkflow parallel tracks", () => {
       branchId: "max-steps-second-1",
     });
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({
       status: "failed",
       failure: expect.objectContaining({ code: "max_steps_exceeded" }),
@@ -1811,11 +2068,10 @@ describe("runWorkflow parallel tracks", () => {
       throw new Error(result.failure.message);
     }
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({
       runId: result.runId,
       status: "completed",
-      workers: Math.max(1, Math.floor(availableParallelism() / 2)),
       splitOccurred: true,
     });
   });
@@ -2108,13 +2364,13 @@ describe("runWorkflow parallel tracks", () => {
       throw new Error(result.failure.message);
     }
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     const branchIds = track.branches as readonly string[];
     expect(new Set(branchIds).size).toBe(branchIds.length);
 
     const requestedByBranch = new Map<string, unknown>();
     for (const branchId of branchIds) {
-      const branch = await readJsonObject(join(result.runDir, "branches", `${branchId}.json`));
+      const branch = await readDerivedBranch(result.runDir, branchId);
       requestedByBranch.set(branchId, branch.requestedBranchId);
     }
     expect([...requestedByBranch.values()]).toEqual(
@@ -2189,21 +2445,17 @@ describe("runWorkflow parallel tracks", () => {
       waitId: "approval",
       message: "Approve parallel branch?",
     });
-    expect(observed).toEqual(["waiting-started"]);
+    expect(observed).toEqual(["waiting-started", "queued-sibling-ran"]);
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({
       status: "waiting",
-      terminalKind: "waiting",
-      terminalBranchId: expect.any(String),
       splitOccurred: true,
     });
 
     const branchIds = track.branches as readonly string[];
     const branches = await Promise.all(
-      branchIds.map((branchId) =>
-        readJsonObject(join(result.runDir, "branches", `${branchId}.json`)),
-      ),
+      branchIds.map((branchId) => readDerivedBranch(result.runDir, branchId)),
     );
     expect(branches).toEqual(
       expect.arrayContaining([
@@ -2218,8 +2470,8 @@ describe("runWorkflow parallel tracks", () => {
         }),
         expect.objectContaining({
           requestedBranchId: "queued-human-branch",
-          status: "queued",
-          output: {},
+          status: "done",
+          output: { value: "sibling" },
         }),
       ]),
     );
@@ -2435,7 +2687,7 @@ describe("runWorkflow parallel tracks", () => {
     if (continued.status !== "success") {
       throw new Error(continued.failure.message);
     }
-    expect(observed).toEqual(["answered-branch-resumed"]);
+    expect(observed).toEqual(["sibling", "answered-branch-resumed"]);
 
     // The answered-branch continue reuses the loop replay of the answered
     // branch instead of replaying it a second time: exactly one workflow.resumed
@@ -2549,6 +2801,26 @@ describe("runWorkflow parallel tracks", () => {
     }
     expect(observed).toEqual(["not-first-answered-resumed"]);
 
+    const pendingWaitBefore = latestWaitStartedForBranch(
+      waiting.events,
+      "pending-not-first-branch",
+    );
+    const pendingWaitAfter = latestWaitStartedForBranch(
+      continued.events,
+      "pending-not-first-branch",
+    );
+    expect(pendingWaitAfter?.id).toBe(pendingWaitBefore?.id);
+    expect(pendingWaitAfter?.payload.artifactPaths).toEqual(
+      pendingWaitBefore?.payload.artifactPaths,
+    );
+    expect(
+      continued.events.filter(
+        (event) =>
+          event.type === "wait.started" && event.payload.branchId === "pending-not-first-branch",
+      ),
+    ).toHaveLength(1);
+    expect(continued.events.filter((event) => event.type === "wait.satisfied")).toHaveLength(1);
+
     const resumedEvents = continued.events.filter((event) => event.type === "workflow.resumed");
     expect(resumedEvents).toHaveLength(1);
     expect(resumedEvents[0]).toMatchObject({
@@ -2561,9 +2833,7 @@ describe("runWorkflow parallel tracks", () => {
       },
     });
 
-    const pendingBranchState = await readJsonObject(
-      join(waiting.runDir, "branches", "pending-not-first-branch.json"),
-    );
+    const pendingBranchState = await readDerivedBranch(waiting.runDir, "pending-not-first-branch");
     expect(pendingBranchState.status).toBe("waiting");
     const pendingBranchWait = pendingBranchState.wait as {
       readonly artifactPaths?: { readonly answerFile?: string };
@@ -2573,6 +2843,45 @@ describe("runWorkflow parallel tracks", () => {
     if (pendingAnswerFile === undefined) {
       throw new Error("expected pending branch wait answer file");
     }
+
+    // The unanswered sibling wait stays addressable at the operator surface
+    // after another branch's continue (AS1-2 end to end).
+    const classifiedAfterFirst = await Core.classifyRunState({
+      runDir: waiting.runDir,
+      events: continued.events,
+      lock: null,
+    });
+    expect(classifiedAfterFirst.state).toBe("waiting");
+    expect(classifiedAfterFirst.pendingWaits).toHaveLength(1);
+    expect(Core.waitEventBranchId(classifiedAfterFirst.pendingWaits[0] as Event)).toBe(
+      "pending-not-first-branch",
+    );
+    const pendingTarget = Core.resolveWaitAnswerTarget({
+      events: continued.events,
+      waitId: "approval",
+      branchId: "pending-not-first-branch",
+    });
+    expect(pendingTarget.status).toBe("found");
+    if (pendingTarget.status === "found") {
+      expect(pendingTarget.answerFile).toBe(pendingAnswerFile);
+    }
+    const summaryAfterFirst = (await Core.listRunSummaries({ cwd })).find(
+      (summary) => summary.runDir === waiting.runDir,
+    );
+    expect(
+      summaryAfterFirst?.track?.branches.find(
+        (branch) => branch.branchId === "pending-not-first-branch",
+      ),
+    ).toMatchObject({
+      branchId: "pending-not-first-branch",
+      status: "waiting",
+      wait: expect.objectContaining({ waitId: "approval" }),
+    });
+    expect(
+      summaryAfterFirst?.track?.branches.find(
+        (branch) => branch.branchId === "answered-not-first-branch",
+      ),
+    ).toMatchObject({ branchId: "answered-not-first-branch", status: "done" });
     await writeFile(
       join(waiting.runDir, pendingAnswerFile),
       JSON.stringify({ approved: false }),
@@ -2584,6 +2893,32 @@ describe("runWorkflow parallel tracks", () => {
       throw new Error(finalResult.failure.message);
     }
     expect(observed).toEqual(["not-first-answered-resumed", "not-first-pending-resumed"]);
+  });
+
+  it("rejects non-positive parallel concurrency instead of stranding branches", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-parallel-invalid-concurrency-"));
+    const branchA = step({ id: "invalid-concurrency-a" }).do(() => done({ value: "a" }));
+    const branchB = step({ id: "invalid-concurrency-b" }).do(() => done({ value: "b" }));
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "parallel-invalid-concurrency-workflow",
+      start() {
+        return parallel([branchA({}), branchB({})], { concurrency: 0 });
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "parallel-invalid-concurrency",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("expected invalid concurrency to fail");
+    }
+    expect(result.failure.code).toBe("invalid_parallel_concurrency");
   });
 
   it("derives parallel branch ids from sanitized step ids and invoked workflow ids", async () => {
@@ -2621,14 +2956,12 @@ describe("runWorkflow parallel tracks", () => {
     });
 
     expect(waiting.status).toBe("waiting");
-    const track = await readJsonObject(join(waiting.runDir, "track.json"));
+    const track = await readDerivedTrack(waiting.runDir);
     const branchIds = track.branches as readonly string[];
     expect(branchIds).toContain("Approve_Feature-Beta-1");
     expect(branchIds).toContain("review_feature-v2-1");
 
-    const branchAState = await readJsonObject(
-      join(waiting.runDir, "branches", "Approve_Feature-Beta-1.json"),
-    );
+    const branchAState = await readDerivedBranch(waiting.runDir, "Approve_Feature-Beta-1");
     const branchAWait = branchAState.wait as {
       readonly artifactPaths?: { readonly answerFile?: string };
     };
@@ -2650,9 +2983,7 @@ describe("runWorkflow parallel tracks", () => {
     });
     expect(branchAContinued.status).toBe("waiting");
 
-    const branchBState = await readJsonObject(
-      join(waiting.runDir, "branches", "review_feature-v2-1.json"),
-    );
+    const branchBState = await readDerivedBranch(waiting.runDir, "review_feature-v2-1");
     const branchBWait = branchBState.wait as {
       readonly artifactPaths?: { readonly answerFile?: string };
     };
@@ -2887,11 +3218,10 @@ describe("runWorkflow parallel tracks", () => {
       throw new Error("expected failure result");
     }
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({
       runId: result.runId,
       status: "failed",
-      workers: 2,
       failurePolicy: "fail-fast",
       rootBranchId: "root",
       splitOccurred: true,
@@ -2905,9 +3235,7 @@ describe("runWorkflow parallel tracks", () => {
 
     const branchIds = track.branches as readonly string[];
     const branches = await Promise.all(
-      branchIds.map((branchId) =>
-        readJsonObject(join(result.runDir, "branches", `${branchId}.json`)),
-      ),
+      branchIds.map((branchId) => readDerivedBranch(result.runDir, branchId)),
     );
     expect(branches).toEqual(
       expect.arrayContaining([
@@ -3342,7 +3670,7 @@ describe("runWorkflow parallel tracks", () => {
       ]),
     );
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({
       runId: result.runId,
       status: "completed",
@@ -3352,9 +3680,7 @@ describe("runWorkflow parallel tracks", () => {
     });
     const branchIds = track.branches as readonly string[];
     const branches = await Promise.all(
-      branchIds.map((branchId) =>
-        readJsonObject(join(result.runDir, "branches", `${branchId}.json`)),
-      ),
+      branchIds.map((branchId) => readDerivedBranch(result.runDir, branchId)),
     );
     expect(branches).toEqual(
       expect.arrayContaining([
@@ -3382,9 +3708,8 @@ describe("runWorkflow parallel tracks", () => {
       "tracer-claim-step",
       "tracer-finalize-step",
     ]);
-    expect(await readJsonLines(join(result.runDir, "events.jsonl"))).toHaveLength(
-      result.events.length,
-    );
+    const persistedTrail = await readJsonLines(join(result.runDir, "events.jsonl"));
+    expect(persistedTrail.map((event) => event.id)).toEqual(result.events.map((event) => event.id));
     const persistedGlobalState = (await readJsonObject(
       join(result.runDir, "global-state.json"),
     )) as {
@@ -3424,7 +3749,7 @@ describe("runWorkflow parallel tracks", () => {
       throw new Error(sequential.failure.message);
     }
     expect(sequential.output).toEqual({ value: 42 });
-    await expect(readJsonObject(join(sequential.runDir, "track.json"))).resolves.toMatchObject({
+    await expect(readDerivedTrack(sequential.runDir)).resolves.toMatchObject({
       splitOccurred: false,
       branches: ["root"],
     });
@@ -3466,15 +3791,11 @@ describe("runWorkflow parallel tracks", () => {
     });
     expect(absoluteDoneResult.status).toBe("success");
     expect(absoluteFailResult.status).toBe("failure");
-    await expect(
-      readJsonObject(join(absoluteDoneResult.runDir, "track.json")),
-    ).resolves.toMatchObject({
+    await expect(readDerivedTrack(absoluteDoneResult.runDir)).resolves.toMatchObject({
       terminalKind: "absoluteDone",
       terminalOutput: { terminal: "winner" },
     });
-    await expect(
-      readJsonObject(join(absoluteFailResult.runDir, "track.json")),
-    ).resolves.toMatchObject({
+    await expect(readDerivedTrack(absoluteFailResult.runDir)).resolves.toMatchObject({
       terminalKind: "absoluteFail",
       failure: { code: "tracer_absolute_failed", message: "absolute loser" },
     });
@@ -3536,11 +3857,10 @@ describe("runWorkflow parallel tracks", () => {
     const stepDirs = await readdir(join(result.runDir, "steps"));
     expect(stepDirs).toEqual(expect.arrayContaining(["0001-same-id", "0002-same-id"]));
 
-    const track = await readJsonObject(join(result.runDir, "track.json"));
+    const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({
       runId: result.runId,
       status: "completed",
-      workers: 2,
       failurePolicy: expect.any(String),
       rootBranchId: expect.any(String),
       splitOccurred: true,
@@ -3550,7 +3870,7 @@ describe("runWorkflow parallel tracks", () => {
     const branchIds = track.branches as readonly string[];
     expect(branchIds).toHaveLength(2);
     for (const branchId of branchIds) {
-      const branch = await readJsonObject(join(result.runDir, "branches", `${branchId}.json`));
+      const branch = await readDerivedBranch(result.runDir, branchId);
       expect(branch).toMatchObject({
         branchId,
         parentBranchId: track.rootBranchId,

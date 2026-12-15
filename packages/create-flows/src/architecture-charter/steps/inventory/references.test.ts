@@ -7,6 +7,7 @@ import {
   findRuleRestatements,
   findUncitedCoveredCells,
   findUnlistedCoverage,
+  findUnownedFacts,
   findUnscopedGateClaims,
   hasZeroCoveredCells,
   validateCoverageReferences,
@@ -205,5 +206,98 @@ describe("coverage and rule references", () => {
       })),
     }));
     expect(findUnscopedGateClaims(scoped)).toEqual([]);
+  });
+
+  it("flags a covered fact or rule-home cell no decision mentions, and accepts prose ownership", () => {
+    const withFacts = {
+      ...inventory,
+      facts: [
+        {
+          name: "run events",
+          artifact: "events.jsonl",
+          writers: ["packages/core/src/internal/run-store/artifacts/event-log.ts"],
+          readers: ["packages/core/src/internal/run-store/artifacts/event-log.ts"],
+        },
+      ],
+      ruleHomes: [
+        {
+          rule: "path-resolution" as const,
+          home: "packages/core/src/internal/run-store/artifacts/paths.ts",
+        },
+      ],
+    };
+    const initial = buildInitialCoverage(withFacts, {
+      inventoryRef: "scripts/arch-inventory.ts",
+    });
+    const cells = mergeCoverage(initial, [
+      {
+        source: "fact",
+        subject: "run events",
+        status: "covered",
+        ref: "packages/core/src/internal/run-store/artifacts/event-log.ts",
+      },
+      {
+        source: "rule-home",
+        subject: "path-resolution",
+        status: "covered",
+        ref: "packages/core/src/internal/run-store/artifacts/paths.ts",
+      },
+    ]).cells;
+
+    expect(findUnownedFacts(baseProposal(), withFacts, cells).map((cell) => cell.subject)).toEqual([
+      "run events",
+      "path-resolution",
+    ]);
+
+    // Prose ownership is explicitly what this check proves: naming the fact
+    // and rule in a decision field satisfies it without a structured id.
+    const ownedByProse = proposalWith((proposal) => ({
+      ...proposal,
+      decisions: proposal.decisions.map((decision) => ({
+        ...decision,
+        decision: "The run events trail is the source of truth; path-resolution has one home.",
+      })),
+    }));
+    expect(findUnownedFacts(ownedByProse, withFacts, cells)).toEqual([]);
+
+    const aspectOwned = proposalWith((proposal) => ({
+      ...proposal,
+      charter: {
+        ...proposal.charter,
+        aspects: [
+          {
+            aspect: "durable-state",
+            name: "run events",
+            owner: "packages/core/src/internal/run-store/artifacts/event-log.ts",
+            relatedDecisionIds: ["ARCH-001"],
+          },
+          {
+            aspect: "cross-cutting-rule",
+            name: "path-resolution",
+            owner: "packages/core/src/internal/run-store/artifacts/paths.ts",
+            relatedDecisionIds: ["ARCH-001"],
+          },
+        ],
+      },
+    }));
+    expect(findUnownedFacts(aspectOwned, withFacts, cells)).toEqual([]);
+
+    const unownedProposal = proposalWith((proposal) => ({
+      ...proposal,
+      charter: {
+        ...proposal.charter,
+        aspects: [
+          {
+            aspect: "durable-state",
+            name: "run events",
+            owner: "packages/core/src/internal/run-store/artifacts/event-log.ts",
+            relatedDecisionIds: [],
+          },
+        ],
+      },
+    }));
+    expect(
+      findUnownedFacts(unownedProposal, withFacts, cells).map((cell) => cell.subject),
+    ).toContain("run events");
   });
 });

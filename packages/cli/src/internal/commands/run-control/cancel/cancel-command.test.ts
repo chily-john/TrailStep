@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
+import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import { cancelCommand } from "./cancel-command.js";
 
 async function writeJson(path: string, value: unknown): Promise<void> {
@@ -533,6 +534,28 @@ describe("cancel command", () => {
     expect(eventText.match(/"type":"workflow.cancelled"/g)).toHaveLength(1);
   });
 
+  it("rejects a session file outside the run directory through the shared reader", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-outside-run`);
+    const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
+    const outsideStepDir = join(cwd, "outside-step");
+    const interactiveFile = join(outsideStepDir, "interactive.json");
+    await mkdir(outsideStepDir, { recursive: true });
+    await writeJson(interactiveFile, interactiveProtocol({ runDir, stepDir: outsideStepDir }));
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["cancel"],
+      env: { TRAILSTEP_INTERACTIVE_FILE: interactiveFile },
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toMatch(/unsafe stepDir/i);
+    await expect(readFile(interactiveFile, "utf8")).resolves.toContain('"status": "active"');
+  });
+
   it("rejects an already completed session", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-completed`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
@@ -594,5 +617,64 @@ describe("cancel command", () => {
     ).rejects.toThrow(/TRAILSTEP_INTERACTIVE_FILE/i);
 
     expect(errors).toEqual([]);
+  });
+});
+
+describe("cancel command project scope", () => {
+  it("cancels a run at the project root from a nested directory (AS5-1)", async ({ task }) => {
+    const root = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-project-scope`);
+    const cwd = join(root, "packages", "sub");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    const runDir = join(root, ".trailstep", "runs", "nested-run");
+    await mkdir(runDir, { recursive: true });
+    await writeEvents(runDir, [
+      event("workflow.started", { runId: "nested-run", workflowId: "delegate" }),
+      event("step.started", { runId: "nested-run", workflowId: "delegate", stepId: "ask" }),
+      event("wait.started", {
+        runId: "nested-run",
+        workflowId: "delegate",
+        stepId: "ask",
+        payload: {
+          waitId: "approval",
+          message: "Approve?",
+          artifactPaths: { answerFile: "steps/0001-ask/waits/approval/answer.json" },
+        },
+      }),
+    ]);
+    const lines: string[] = [];
+
+    const exitCode = await main({
+      argv: ["cancel", "nested-run"],
+      cwd,
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(lines.join("\n")).toContain("Cancellation requested: nested-run");
+    await expect(readFile(join(runDir, "cancel.json"), "utf8")).resolves.toContain(
+      '"source": "cli"',
+    );
+    await expect(readFile(join(runDir, "events.jsonl"), "utf8")).resolves.toContain(
+      "workflow.cancelRequested",
+    );
+  });
+
+  it("errors for --clear on a missing run (AS5-5)", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-missing-clear`);
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await markProjectRoot(cwd);
+    const errors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["cancel", "does-not-exist", "--clear"],
+        cwd,
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+      }),
+    ).resolves.toBe(1);
+
+    expect(errors.join("\n")).toContain("Run not found or unreadable: does-not-exist");
   });
 });

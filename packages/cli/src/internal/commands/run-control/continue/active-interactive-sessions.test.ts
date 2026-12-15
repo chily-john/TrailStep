@@ -12,7 +12,7 @@ describe("active interactive sessions", () => {
     await writeInteractiveSession(runsDir, "real-run");
     await writeInteractiveSession(runsDir, join(".staging", "phantom-run"));
 
-    const sessions = await findActiveInteractiveSessions(cwd);
+    const sessions = await findActiveInteractiveSessions(runsDir);
 
     expect(sessions).toHaveLength(1);
     expect(sessions[0]?.label).toContain("run real-run");

@@ -22,10 +22,10 @@ describe("bounded evidence query", () => {
     const inspected = await inspectRunEvidence({ runsRoot, project, runId: "revision-run" });
 
     expect(inspected.status).toBe("found");
-    expect(inspected.evidence?.projectorRevision).toBe("4");
+    expect(inspected.evidence?.projectorRevision).toBe("5");
   });
 
-  it("treats a provably absent track as complete known absence", async () => {
+  it("classifies a non-terminal trail with no live lock as stale with complete coverage", async () => {
     const runsRoot = await makeRunsRoot();
     await writeRun(runsRoot, "absent-track-run", [event("workflow.started")]);
 
@@ -34,11 +34,11 @@ describe("bounded evidence query", () => {
       project,
       runId: "absent-track-run",
     });
-    expect(inspected.evidence?.execution.state).toBe("unknown");
+    expect(inspected.evidence?.execution.state).toBe("stale");
     expect(
       inspected.evidence?.execution.diagnostics.map((diagnostic) => diagnostic.code),
-    ).toContain("missing-source");
-    // Known absence is fully observed even though the state stays unknown.
+    ).toContain("stale-owner");
+    // Known absence is fully observed even though the state is stale.
     expect(inspected.evidence?.execution.coverage).toBe("complete");
   });
 
@@ -66,7 +66,7 @@ describe("bounded evidence query", () => {
     expect(inspected.evidence?.execution.coverage).toBe("complete");
   });
 
-  it("keeps coverage complete when a readable terminal track has no terminal event", async () => {
+  it("ignores a terminal track when the trail has no terminal event", async () => {
     const runsRoot = await makeRunsRoot();
     await writeRun(runsRoot, "terminal-track-no-event-run", [event("workflow.started")], {
       track: { runId: "terminal-track-no-event-run", status: "completed", ownerPid: 2_147_483_647 },
@@ -77,14 +77,13 @@ describe("bounded evidence query", () => {
       project,
       runId: "terminal-track-no-event-run",
     });
-    // The track was read completely, so coverage is complete; whether a
-    // terminal-track-only run is terminal is a state question (D6 recovery),
-    // not a read gap.
-    expect(inspected.evidence?.execution.state).toBe("unknown");
+    // The track snapshot is never read; the non-empty trail with no live lock
+    // is stale, and coverage is complete because the trail and lock were read.
+    expect(inspected.evidence?.execution.state).toBe("stale");
     expect(inspected.evidence?.execution.coverage).toBe("complete");
     expect(
       inspected.evidence?.execution.diagnostics.map((diagnostic) => diagnostic.code),
-    ).toContain("partial-coverage");
+    ).toContain("stale-owner");
   });
 
   it("keeps coverage unknown when the event trail is unavailable", async () => {
@@ -208,7 +207,7 @@ describe("bounded evidence query", () => {
     expect(inspected.evidence?.execution.coverage).toBe("partial");
   });
 
-  it("maps cancelRequested without a terminal event to unknown + cancellation-pending", async () => {
+  it("maps cancelRequested without a terminal event by state and adds cancellation-pending", async () => {
     const runsRoot = await makeRunsRoot();
     await writeRun(runsRoot, "cancelled-run", [
       event("workflow.started"),
@@ -220,7 +219,7 @@ describe("bounded evidence query", () => {
       project,
       runId: "cancelled-run",
     });
-    expect(inspected.evidence?.execution.state).toBe("unknown");
+    expect(inspected.evidence?.execution.state).toBe("stale");
     expect(
       inspected.evidence?.execution.diagnostics.map((diagnostic) => diagnostic.code),
     ).toContain("cancellation-pending");
@@ -243,7 +242,19 @@ describe("bounded evidence query", () => {
         event("workflow.resumed", { id: "resumed-reopen" }),
         event("step.started", { id: "resumed-step", stepId: "work" }),
       ],
-      { track: { runId: "resumed-cycle-run", status: "running", ownerPid: process.pid } },
+      {
+        track: { runId: "resumed-cycle-run", status: "running", ownerPid: process.pid },
+        artifacts: {
+          "run.lock": JSON.stringify({
+            schemaVersion: 1,
+            runId: "resumed-cycle-run",
+            pid: process.pid,
+            startedAt: "2026-01-01T00:00:00.000Z",
+            lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+            nonce: "resumed-cycle-live-lock",
+          }),
+        },
+      },
     );
     await writeRun(
       runsRoot,
@@ -254,7 +265,19 @@ describe("bounded evidence query", () => {
         event("workflow.retryStarted", { id: "retried-reopen" }),
         event("step.started", { id: "retried-step", stepId: "work" }),
       ],
-      { track: { runId: "retried-cycle-run", status: "running", ownerPid: process.pid } },
+      {
+        track: { runId: "retried-cycle-run", status: "running", ownerPid: process.pid },
+        artifacts: {
+          "run.lock": JSON.stringify({
+            schemaVersion: 1,
+            runId: "retried-cycle-run",
+            pid: process.pid,
+            startedAt: "2026-01-01T00:00:00.000Z",
+            lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+            nonce: "retried-cycle-live-lock",
+          }),
+        },
+      },
     );
 
     const resumed = await inspectRunEvidence({

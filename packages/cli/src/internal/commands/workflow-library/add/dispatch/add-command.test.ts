@@ -85,11 +85,10 @@ describe("addCommand", () => {
   });
 
   it("plans a fresh package add dry-run without installing or writing files", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const lines: string[] = [];
     const errors: string[] = [];
@@ -134,11 +133,10 @@ describe("addCommand", () => {
   it("reports blocking conflicts in package dry-run yes mode without mutation", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     const configPath = resolve(cwd, ".trailstep", "config.json");
@@ -192,11 +190,10 @@ describe("addCommand", () => {
   });
 
   it("rejects direct workflow dry-run without writing config", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
     const lines: string[] = [];
@@ -216,11 +213,10 @@ describe("addCommand", () => {
   });
 
   it("prompts for scope only in a zero-flag add, deriving namespace and name", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
 
@@ -262,11 +258,10 @@ describe("addCommand", () => {
   it("derives the name from workflow.id and skips namespace/name prompts for project scope", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
 
@@ -288,11 +283,10 @@ describe("addCommand", () => {
   it("locks the printed manual MCP registration command to the resolved add scope", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
 
@@ -314,11 +308,10 @@ describe("addCommand", () => {
   });
 
   it("supports an explicit --name override without deriving from workflow.id", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
 
@@ -354,11 +347,10 @@ describe("addCommand", () => {
   it("rejects a workflow id containing a reserved character when no --name is given", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(
       join(cwd, "workflows", "review.mjs"),
@@ -378,12 +370,72 @@ describe("addCommand", () => {
     ).rejects.toThrow(/reserved character/);
   });
 
-  it("rejects --namespace project combined with --scope global", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+  it("registers a direct workflow path#export without duplicating the export suffix", async ({
+    task,
+  }) => {
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
+    await mkdir(join(cwd, "workflows"), { recursive: true });
+    await writeFile(
+      join(cwd, "workflows", "multi.mjs"),
+      [
+        "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value };",
+        "export const one = { id: 'one', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
+        "export const two = { id: 'two', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const exitCode = await main({
+      argv: ["add", "./workflows/multi.mjs#one", "--scope", "project", "--yes"],
+      cwd,
+      homeDir: join(cwd, "home"),
+      io: { writeLine: () => undefined, writeError: () => undefined },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(await readJson(join(cwd, ".trailstep", "config.json"))).toMatchObject({
+      workflows: { project: { one: "./workflows/multi.mjs#one" } },
+    });
+  });
+
+  it("rejects an explicit --name or --namespace with reserved ref characters", async ({ task }) => {
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
+    );
+    await mkdir(join(cwd, ".git"), { recursive: true });
+    await mkdir(join(cwd, "workflows"), { recursive: true });
+    await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
+
+    const errors: string[] = [];
+    const exitCode = await main({
+      argv: [
+        "add",
+        "./workflows/review.mjs",
+        "--scope",
+        "project",
+        "--namespace",
+        "bad:ns",
+        "--name",
+        "review",
+        "--yes",
+      ],
+      cwd,
+      homeDir: join(cwd, "home"),
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toContain("reserved character");
+  });
+
+  it("rejects --namespace project combined with --scope global", async ({ task }) => {
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
+    );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
 
@@ -419,11 +471,10 @@ describe("addCommand", () => {
   });
 
   it("warns for a duplicate registration across project and local scope", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
@@ -464,11 +515,10 @@ describe("addCommand", () => {
   it("skips optional skill prompts in non-interactive add without skill flags", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
 
@@ -509,11 +559,10 @@ describe("addCommand", () => {
   });
 
   it("does not prompt for optional skill choices in interactive add", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
 
@@ -558,11 +607,10 @@ describe("addCommand", () => {
   it("does not prompt for optional skill choices when registration details are provided", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
 
@@ -619,11 +667,10 @@ describe("addCommand", () => {
   it("prompts for uncovered workflow roles after direct workflow registration", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
@@ -702,11 +749,10 @@ describe("addCommand", () => {
   it("prompts once for shared uncovered bulk role names and fans out the mapping", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
@@ -785,11 +831,10 @@ describe("addCommand", () => {
   });
 
   it("does not prompt for skipped-conflict workflow roles", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
@@ -877,11 +922,10 @@ describe("addCommand", () => {
   });
 
   it("dedupes role prompts by role name regardless of size", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
@@ -959,11 +1003,10 @@ describe("addCommand", () => {
   });
 
   it("does not prompt for workflow roles covered by default fallback", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
@@ -1022,11 +1065,10 @@ describe("addCommand", () => {
   it("adds a direct workflow file to project config and preserves agent config", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
@@ -1089,11 +1131,10 @@ describe("addCommand", () => {
   });
 
   it("registers a selected workflow from a direct source barrel", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
@@ -1159,11 +1200,10 @@ describe("addCommand", () => {
   });
 
   it("lists direct barrel workflow choices in alphabetical order", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
@@ -1217,11 +1257,10 @@ describe("addCommand", () => {
   it("adds a direct workflow file to local config without touching project config", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
@@ -1284,11 +1323,10 @@ describe("addCommand", () => {
   });
 
   it("defaults headless --yes adds without --scope to the local config", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
 
@@ -1312,11 +1350,10 @@ describe("addCommand", () => {
   it("writes the project config for headless --yes adds that pass --scope project", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
 
@@ -1339,11 +1376,10 @@ describe("addCommand", () => {
   it("preserves existing workflow config objects while adding string registrations", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
@@ -1384,11 +1420,10 @@ describe("addCommand", () => {
   });
 
   it("adds only the selected workflow from a bundle manifest", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "local-workflow-package");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(packageDir, "package.json"), {
@@ -1438,11 +1473,10 @@ describe("addCommand", () => {
   });
 
   it("preserves bundle manifest order when listing add candidates", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "local-workflow-package");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(packageDir, "package.json"), {
@@ -1505,11 +1539,10 @@ describe("addCommand", () => {
   });
 
   it("prompts for which workflow to register from a bundle manifest", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "local-workflow-package");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(packageDir, "package.json"), {
@@ -1572,11 +1605,10 @@ describe("addCommand", () => {
   });
 
   it("prompts with Select all and registers all selected workflows", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "local-workflow-package");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(packageDir, "package.json"), {
@@ -1642,11 +1674,10 @@ describe("addCommand", () => {
   });
 
   it("treats Select all as a submit-time override", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
     await writeFile(
@@ -1697,11 +1728,10 @@ describe("addCommand", () => {
   });
 
   it("registers all bundle workflows for --workflow '*'", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "local-workflow-package");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(packageDir, "package.json"), {
@@ -1755,11 +1785,10 @@ describe("addCommand", () => {
   });
 
   it("registers a comma-separated direct barrel subset in source order", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
     await writeFile(
@@ -1797,11 +1826,10 @@ describe("addCommand", () => {
   });
 
   it("allows --name for exactly one selected workflow", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
     await writeFile(
@@ -1840,11 +1868,10 @@ describe("addCommand", () => {
   });
 
   it("rejects --name for multiple selected workflows", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
     await writeFile(
@@ -1880,11 +1907,10 @@ describe("addCommand", () => {
   });
 
   it("skips only conflicting workflows without --force", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
@@ -1935,11 +1961,10 @@ describe("addCommand", () => {
   });
 
   it("prints a bulk registration summary", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
@@ -1979,11 +2004,10 @@ describe("addCommand", () => {
   });
 
   it("rolls back a fresh package install when package discovery fails", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     const lines: string[] = [];
@@ -2037,11 +2061,10 @@ describe("addCommand", () => {
   });
 
   it("preserves a reused package when discovery fails", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(packageDir, { recursive: true });
@@ -2109,16 +2132,16 @@ describe("addCommand", () => {
   it("applies package recommended config additively when registering a package", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(packageDir, { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
+      customProviders: TEST_CUSTOM_PROVIDERS,
       agents: { existing: [{ provider: "claude" }] },
     });
     await writeJson(join(packageDir, "package.json"), {
@@ -2173,16 +2196,16 @@ describe("addCommand", () => {
   it("applies package recommended config when registering a local directory package", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "local-pkg");
     await mkdir(packageDir, { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
+      customProviders: TEST_CUSTOM_PROVIDERS,
       agents: { existing: [{ provider: "claude" }] },
     });
     await writeJson(join(packageDir, "package.json"), {
@@ -2244,11 +2267,10 @@ describe("addCommand", () => {
   it("headless package add defaults to local and registers all discovered workflows", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     const promptCalls: string[] = [];
@@ -2347,11 +2369,10 @@ describe("addCommand", () => {
   });
 
   it("headless package add fails on registration conflicts", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -2407,11 +2428,10 @@ describe("addCommand", () => {
   it("prompts to skip or replace selected package workflow conflicts interactively", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -2534,11 +2554,10 @@ describe("addCommand", () => {
   });
 
   it("cleans up a fresh package install when conflict resolution cancels add", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     const configPath = resolve(cwd, ".trailstep", "config.json");
@@ -2630,11 +2649,10 @@ describe("addCommand", () => {
   it("cleans up a fresh package install when every selected package workflow is skipped", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     const configPath = resolve(cwd, ".trailstep", "config.json");
@@ -2738,11 +2756,10 @@ describe("addCommand", () => {
   });
 
   it("preserves a reused package when selection is cancelled", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     const configPath = resolve(cwd, ".trailstep", "config.json");
@@ -2828,11 +2845,10 @@ describe("addCommand", () => {
   it("installs an npm package into project scope before discovering and registering workflows", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     const installRequests: Array<{
@@ -2895,11 +2911,10 @@ describe("addCommand", () => {
   it("uses the detected package manager when installing package-backed workflows", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     const installRequests: Array<{
@@ -2949,11 +2964,10 @@ describe("addCommand", () => {
   });
 
   it("reports existing package version and records reused ownership metadata", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(packageDir, { recursive: true });
@@ -3033,11 +3047,10 @@ describe("addCommand", () => {
   it("reinstalling an already installed package records TrailStep-installed ownership", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(packageDir, { recursive: true });
@@ -3115,11 +3128,10 @@ describe("addCommand", () => {
   it("cancels without registration when existing package prompt selects cancel", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     const configPath = resolve(cwd, ".trailstep", "config.json");
@@ -3171,11 +3183,10 @@ describe("addCommand", () => {
   });
 
   it("installs explicit github package refs and records github metadata", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(cwd, "home");
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     const installRequests: Array<{
@@ -3236,11 +3247,10 @@ describe("addCommand", () => {
   });
 
   it("rejects implicit github shorthand as unsupported", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const command = resolveCommand(["add", "user/repo"]);
 
     await expect(
@@ -3330,11 +3340,10 @@ describe("addCommand", () => {
   });
 
   it("adds a selected installed package bundle workflow by package ref", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
@@ -3377,11 +3386,10 @@ describe("addCommand", () => {
   });
 
   it("errors with available choices for an invalid --workflow", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
@@ -3416,11 +3424,10 @@ describe("addCommand", () => {
   });
 
   it("fails clearly when an installed bundle package cannot be resolved", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
 
@@ -3448,11 +3455,10 @@ describe("addCommand", () => {
   });
 
   it("installs @latest when a bare package spec is not already installed", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
@@ -3505,11 +3511,10 @@ describe("addCommand", () => {
   });
 
   it("throws before prompting when a bundle manifest declares zero workflows", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "local-workflow-package");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(packageDir, "package.json"), {
@@ -3557,11 +3562,10 @@ describe("addCommand", () => {
   it("throws before prompting when a direct barrel file has zero workflow exports", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-add-command-tests",
-      `${task.id}-${randomUUID()}`,
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
     );
+    await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeJson(join(cwd, "package.json"), { type: "module" });
     await writeFile(

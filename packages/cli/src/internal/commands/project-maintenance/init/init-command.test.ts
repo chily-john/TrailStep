@@ -3,17 +3,42 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import {
+  TEST_CUSTOM_PROVIDERS,
+  withTestCustomProviders,
+} from "../../../../test-support/provider-fixtures.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
 import { resolveCommand } from "../../registry/command-registry.js";
 
 async function readJson(path: string): Promise<unknown> {
-  return JSON.parse(await readFile(path, "utf8")) as unknown;
+  const parsed = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+  if (parsed.customProviders !== undefined) {
+    const customProviders = { ...(parsed.customProviders as Record<string, unknown>) };
+    for (const key of Object.keys(TEST_CUSTOM_PROVIDERS)) {
+      delete customProviders[key];
+    }
+    if (Object.keys(customProviders).length === 0) {
+      delete parsed.customProviders;
+    } else {
+      parsed.customProviders = customProviders;
+    }
+  }
+  return parsed;
 }
 
-async function writeJson(path: string, value: unknown): Promise<void> {
+async function writeJson(path: string, value: Record<string, unknown>): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+  const valueToWrite =
+    path.endsWith(join(".trailstep", "config.json")) ||
+    path.endsWith(join(".trailstep", "config-local.json"))
+      ? withTestCustomProviders(value)
+      : value;
+  await writeFile(path, `${JSON.stringify(valueToWrite, null, 2)}\n`, "utf8");
+}
+
+async function seedTestProviderConfig(path: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, `${JSON.stringify(withTestCustomProviders({}), null, 2)}\n`, "utf8");
 }
 
 async function writeProviderPackage(
@@ -196,6 +221,8 @@ describe("initCommand", () => {
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
     );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project"]);
     const selections: { readonly prompt: string; readonly choices: readonly string[] }[] = [];
 
@@ -260,6 +287,8 @@ describe("initCommand", () => {
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
     );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project"]);
 
     const exitCode = await command.run(command.parseArgs(["init", "--scope", "project"]) as never, {
@@ -318,6 +347,8 @@ describe("initCommand", () => {
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
     );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project"]);
 
     const exitCode = await command.run(command.parseArgs(["init", "--scope", "project"]) as never, {
@@ -446,6 +477,8 @@ describe("initCommand", () => {
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
     );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project"]);
 
     const exitCode = await command.run(command.parseArgs(["init", "--scope", "project"]) as never, {
@@ -515,6 +548,8 @@ describe("initCommand", () => {
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
     );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init"]);
     const textAnswers = ["opus", "reviewer", "local-agent", "agent-bin", ""];
     const providerAnswers = ["claude", "custom"];
@@ -620,6 +655,8 @@ describe("initCommand", () => {
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
     );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project"]);
     const confirmPrompts: string[] = [];
     const skillsCalls: Array<{ command: string; args: readonly string[] }> = [];
@@ -687,12 +724,15 @@ describe("initCommand", () => {
       `${task.id}-${randomUUID()}`,
       "project",
     );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const homeDir = join(
       "node_modules",
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
       "home",
     );
+    await seedTestProviderConfig(resolve(homeDir, ".trailstep", "config.json"));
     await writeJson(resolve(homeDir, ".trailstep", "config.json"), {
       skillInstallations: {
         trailstep: await packagedSkillMarker("user"),
@@ -767,6 +807,8 @@ describe("initCommand", () => {
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
     );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project", "--no-install-skill"]);
     const confirmPrompts: string[] = [];
     const skillsCalls: Array<{ command: string; args: readonly string[] }> = [];
@@ -833,6 +875,8 @@ describe("initCommand", () => {
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
     );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "local", "--no-install-skill"]);
     const lines: string[] = [];
 
@@ -919,6 +963,8 @@ describe("initCommand", () => {
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
     );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project", "--install-skill"]);
     const lines: string[] = [];
     const skillsCalls: Array<{ command: string; args: readonly string[] }> = [];
@@ -1019,12 +1065,15 @@ describe("initCommand", () => {
       `${task.id}-${randomUUID()}`,
       "project",
     );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const homeDir = join(
       "node_modules",
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
       "home",
     );
+    await seedTestProviderConfig(resolve(homeDir, ".trailstep", "config.json"));
     const command = resolveCommand(["init", "--scope", "global", "--install-skill"]);
     const skillsCalls: Array<{ command: string; args: readonly string[] }> = [];
 
@@ -1096,6 +1145,8 @@ describe("initCommand", () => {
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
     );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project", "--install-skill"]);
 
     await expect(

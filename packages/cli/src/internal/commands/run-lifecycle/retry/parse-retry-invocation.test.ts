@@ -40,6 +40,16 @@ describe("parseRetryInvocation", () => {
       filter: { mode: "default" },
       fresh: true,
     });
+
+    expect(
+      parseRetryInvocation(["retry", "project/review", "failed-run", "--branch=branch-2"]),
+    ).toEqual({
+      mode: "explicit",
+      workflowId: "project/review",
+      workflowRunName: "failed-run",
+      filter: { mode: "branch", branchId: "branch-2" },
+      fresh: false,
+    });
   });
 
   it("rejects --step because retry V1 targets latest unresolved failures only", () => {
@@ -70,7 +80,7 @@ describe("parseRetryInvocation", () => {
   it("rejects unknown and invalid retry filter flags", () => {
     expect(() =>
       parseRetryInvocation(["retry", "project/review", "failed-run", "--bogus"]),
-    ).toThrow(/Unknown option: --bogus/);
+    ).toThrow(/Unknown option for trailstep retry: --bogus/);
     expect(() =>
       parseRetryInvocation(["retry", "project/review", "failed-run", "--branch"]),
     ).toThrow(/Expected branch id/);

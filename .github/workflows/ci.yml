@@ -44,6 +44,12 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Public package metadata
+        run: pnpm check:public-packages
+
+      - name: Local artifact ignore
+        run: node scripts/check-local-artifact-ignore.ts
+
       - name: Fast tests
         run: pnpm exec turbo run test:fast
 

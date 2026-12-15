@@ -12,6 +12,11 @@ const MAX_BUFFER = 256 * 1024;
 const ALLOWED_COMMANDS = new Set(["pnpm", "npm", "node", "git", "./trailstep-dev.sh"]);
 const BROAD_PACKAGE_MANAGER_SCRIPTS = new Set(["test", "typecheck", "lint", "build"]);
 const SHELL_META_CHARS = new Set(["|", "&", ";", "<", ">", "(", ")"]);
+const VACUOUS_OUTPUT = [
+  /\bNo test files found\b/iu,
+  /\bTest Files?\s+\d+\s+skipped\b/iu,
+  /\bTests?\s+\d+\s+skipped\b/iu,
+] as const;
 
 export async function runFocusedStoryValidation(input: {
   readonly validationInput: ValidateStoryInput;
@@ -38,15 +43,26 @@ export async function runFocusedStoryValidation(input: {
   const skipped = results.filter((result) => isSkippedResult(result.result));
   const failed = results.filter((result) => isFailedResult(result.result));
   const passed = results.filter((result) => isPassedResult(result.result));
-  const validationPassed = failed.length === 0 && passed.length > 0;
-  const blocked = passed.length === 0 && skipped.length === results.length;
+  const vacuous = results.filter((result) => isVacuousResult(result.result));
+  const validationPassed = failed.length === 0 && passed.length > 0 && vacuous.length === 0;
+  const blocked =
+    (passed.length === 0 && skipped.length === results.length) ||
+    (vacuous.length > 0 && vacuous.length === results.length);
 
   return {
     blocked,
     blockedReason: blocked
-      ? "All focused validation commands were rejected or skipped."
+      ? vacuous.length > 0
+        ? "Focused validation ran no tests: a filter matched nothing or every selected test was skipped. Rerun the focused test without the filter or select the file that exercises the behavior."
+        : "All focused validation commands were rejected or skipped."
       : undefined,
-    summary: summarizeValidationResults({ passed, failed, skipped, total: results.length }),
+    summary: summarizeValidationResults({
+      passed,
+      failed,
+      skipped,
+      vacuous,
+      total: results.length,
+    }),
     commands: results,
     validationPassed,
   };
@@ -321,19 +337,31 @@ function summarizeValidationResults(input: {
   readonly passed: readonly ValidationCommandResult[];
   readonly failed: readonly ValidationCommandResult[];
   readonly skipped: readonly ValidationCommandResult[];
+  readonly vacuous: readonly ValidationCommandResult[];
   readonly total: number;
 }): string {
-  if (input.failed.length > 0) {
-    return `Focused validation failed: ${input.failed.length}/${input.total} command(s) failed, ${input.passed.length} passed, ${input.skipped.length} skipped.`;
+  const executed = input.passed.length - input.vacuous.length;
+  const vacuousSuffix = `, ${input.vacuous.length} ran no tests`;
+  if (input.failed.length > 0 || input.vacuous.length > 0) {
+    return `Focused validation failed: ${input.failed.length}/${input.total} command(s) failed, ${executed} passed, ${input.skipped.length} skipped${vacuousSuffix}.`;
   }
   if (input.passed.length > 0) {
-    return `Focused validation passed: ${input.passed.length}/${input.total} command(s) passed, ${input.skipped.length} skipped.`;
+    return `Focused validation passed: ${executed}/${input.total} command(s) passed, ${input.skipped.length} skipped${vacuousSuffix}.`;
   }
-  return `Focused validation skipped: ${input.skipped.length}/${input.total} command(s) were rejected or skipped.`;
+  return `Focused validation skipped: ${input.skipped.length}/${input.total} command(s) were rejected or skipped${vacuousSuffix}.`;
 }
 
 function isPassedResult(result: string): boolean {
   return result.startsWith("passed");
+}
+
+/**
+ * A command that exits zero without running a test is not a pass. The three
+ * patterns are the exit-zero shapes of "the filter matched nothing" and "the
+ * suite was skipped".
+ */
+function isVacuousResult(result: string): boolean {
+  return result.startsWith("passed") && VACUOUS_OUTPUT.some((pattern) => pattern.test(result));
 }
 
 function isFailedResult(result: string): boolean {
@@ -344,6 +372,17 @@ function isSkippedResult(result: string): boolean {
   return result.startsWith("skipped");
 }
 
+/**
+ * Bound the stored command output while keeping both ends: vitest prints its
+ * vacuous-run summary at the tail, so a head-only cut could hide
+ * "Tests N skipped" behind long earlier output.
+ */
 function truncate(value: string): string {
-  return value.length > OUTPUT_LIMIT ? `${value.slice(0, OUTPUT_LIMIT)}… [truncated]` : value;
+  if (value.length <= OUTPUT_LIMIT) {
+    return value;
+  }
+  const marker = "… [truncated] …";
+  const headLength = Math.floor((OUTPUT_LIMIT - marker.length) / 2);
+  const tailLength = OUTPUT_LIMIT - marker.length - headLength;
+  return `${value.slice(0, headLength)}${marker}${value.slice(-tailLength)}`;
 }

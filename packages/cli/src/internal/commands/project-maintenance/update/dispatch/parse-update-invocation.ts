@@ -10,12 +10,18 @@ export function parseUpdateInvocation(argv: readonly string[]): UpdateCommandArg
   let hasExplicitScope = false;
   let force = false;
   let assumeYes = false;
+  let check = false;
 
   for (let index = 1; index < argv.length; index += 1) {
     const arg = argv[index] ?? "";
 
     if (arg === "--force") {
       force = true;
+      continue;
+    }
+
+    if (arg === "--check") {
+      check = true;
       continue;
     }
 
@@ -70,7 +76,11 @@ export function parseUpdateInvocation(argv: readonly string[]): UpdateCommandArg
     throw new CliUsageError(`Unexpected argument: ${arg}`);
   }
 
-  return { scope, force, assumeYes };
+  if (check && scope.kind !== "workflows") {
+    throw new CliUsageError("trailstep update --check requires --workflows.");
+  }
+
+  return { scope, force, assumeYes, check };
 }
 
 function setScope(

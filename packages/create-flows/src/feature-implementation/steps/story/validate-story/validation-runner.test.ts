@@ -106,4 +106,81 @@ describe("validate-story deterministic runner", () => {
       { command: "node -e \"console.log('focused ok')\"", result: "passed: focused ok" },
     ]);
   });
+
+  it("does not accept a command that exited zero without running a test", async () => {
+    const skippedSuite =
+      "node -e \"console.log('Test Files 1 skipped (1)');console.log('Tests 2 skipped (2)')\"";
+    const noMatchingFile = "node -e \"console.log('No test files found')\"";
+
+    const output = await runFocusedStoryValidation({
+      validationInput: {
+        currentStory: {
+          path: "story-004.md",
+          content: [
+            "### Story 004",
+            "",
+            "#### Validation Commands",
+            `- ${skippedSuite}`,
+            `- ${noMatchingFile}`,
+          ].join("\n"),
+        },
+        attempt: 1,
+      },
+      cwd: process.cwd(),
+    });
+
+    expect(output.validationPassed).toBe(false);
+    expect(output.blocked).toBe(true);
+    expect(output.blockedReason).toContain("Focused validation ran no tests");
+    expect(output.summary).toContain("2 ran no tests");
+    expect(output.commands.map((item) => item.result)).toEqual([
+      "passed: Test Files 1 skipped (1)\nTests 2 skipped (2)",
+      "passed: No test files found",
+    ]);
+  });
+
+  it("detects a vacuous summary beyond the stored-output head", async () => {
+    const longTailSkipped =
+      "node -e \"console.log('x'.repeat(6000)); console.log('Tests 2 skipped (2)')\"";
+    const output = await runFocusedStoryValidation({
+      validationInput: {
+        currentStory: {
+          path: "story-006.md",
+          content: ["### Story 006", "", "#### Validation Commands", `- ${longTailSkipped}`].join(
+            "\n",
+          ),
+        },
+        attempt: 1,
+      },
+      cwd: process.cwd(),
+    });
+
+    expect(output.validationPassed).toBe(false);
+    expect(output.blocked).toBe(true);
+    expect(output.summary).toContain("1 ran no tests");
+    expect(output.commands[0]?.result).toContain("Tests 2 skipped (2)");
+  });
+
+  it("keeps mixed vacuous evidence on the failed-validation path instead of passing", async () => {
+    const output = await runFocusedStoryValidation({
+      validationInput: {
+        currentStory: {
+          path: "story-005.md",
+          content: [
+            "### Story 005",
+            "",
+            "#### Validation Commands",
+            "- node -e \"console.log('focused ok')\"",
+            "- node -e \"console.log('Tests 2 skipped (2)')\"",
+          ].join("\n"),
+        },
+        attempt: 1,
+      },
+      cwd: process.cwd(),
+    });
+
+    expect(output.validationPassed).toBe(false);
+    expect(output.blocked).toBe(false);
+    expect(output.summary).toContain("1 ran no tests");
+  });
 });

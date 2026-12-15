@@ -64,6 +64,14 @@ describe("writeRedTestsPrompt", () => {
       "### Determinism and durability expectations (architecture/charter.md)",
     );
     expect(prompt).toContain("assert the expectation named in the architecture ruling above");
+    expect(prompt).toContain(
+      "Every test must contain the assertion that would fail if the behavior regressed",
+    );
+    expect(prompt).toContain("no `expect(true).toBe(true)` or equivalents");
+    expect(prompt).toContain(
+      "the command, the assertion that failed, and the observed failure text",
+    );
+    expect(prompt).toContain("A command that ran zero tests");
     expect(prompt).toContain("Red Phase");
     expect(prompt).toContain("widget-exporter.test.ts");
     expect(prompt).toContain("must fail for the intended");

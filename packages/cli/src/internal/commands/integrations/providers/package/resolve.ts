@@ -18,6 +18,7 @@ import {
   parseProviderPackageRef,
 } from "../../../../packages/providers/providers.js";
 import { isNodeError, isRecord } from "../../../../project/config/config.js";
+import { projectScope } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import { parseProviderManifest } from "./manifest.js";
 import type {
@@ -38,16 +39,17 @@ export async function prepareProviderForAdd(
     : parseProviderPackageRef(source);
   if (packageRef === undefined) {
     const provider = await loadProviderDefinition(source, context);
+    const absoluteSource = resolve(context.cwd, source);
     return {
       ...provider,
       source: provider.packageName
         ? {
             type: "local-package",
             packageName: provider.packageName,
-            spec: source,
+            spec: absoluteSource,
             ...(provider.version === undefined ? {} : { resolvedVersion: provider.version }),
           }
-        : { type: "local-manifest", path: source },
+        : { type: "local-manifest", path: absoluteSource },
     };
   }
 
@@ -95,7 +97,8 @@ export async function inspectInstalledProviderPackage(
       "trailstep providers inspect requires a local manifest path, local package directory, or npm package already present in node_modules.",
     );
   }
-  const packageRoot = join(context.cwd, "node_modules", ...packageRef.packageName.split("/"));
+  const projectRoot = (await projectScope(context)).projectRoot;
+  const packageRoot = join(projectRoot, "node_modules", ...packageRef.packageName.split("/"));
   try {
     await stat(packageRoot);
   } catch (error) {
@@ -127,10 +130,11 @@ async function installProviderPackage(
   scope: WorkflowRegistryScope,
   context: CliCommandContext,
 ): Promise<{ readonly packageRoot: string; readonly packageName: string }> {
+  const projectRoot = (await projectScope(context)).projectRoot;
   const installRoot =
     scope === "global"
-      ? join(context.homeDir ?? context.cwd, ".trailstep", "packages")
-      : context.cwd;
+      ? join(context.homeDir ?? projectRoot, ".trailstep", "packages")
+      : projectRoot;
   await ensurePackageJsonExists(installRoot);
   const packageManager = await detectPackageManager({ cwd: installRoot });
   const command = createPackageAddCommand({

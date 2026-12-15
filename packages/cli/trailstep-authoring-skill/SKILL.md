@@ -36,7 +36,7 @@ export const review = defineWorkflow({
         data: { topic: input.topic },
       }))
       .prompt<typeof input, { readonly result: string }>(
-        ({ topic }) => `Review this topic and return JSON findings: ${topic}`,
+        ({ input: { topic } }) => `Review this topic and return JSON findings: ${topic}`,
         { agent: "reviewer", output: reviewOutput },
       )
       .do((output) =>
@@ -94,32 +94,13 @@ Local style may use direct `step(...)` helpers or the builder form. For new work
 - Execution blocks merge field by field with precedence step > workflow config (`workflows.<id>.settings.execution`) > global config (`settings.execution`) > the role's own block; `contextFiles` defaults to `true`, and an invalid config block fails fast with an error naming its config path.
 - Stringified scalars in caller-supplied run inputs are coerced against `inputShape` when unambiguous (plain decimal strings to numbers, exact `true`/`false` to booleans, recursed through objects and arrays); ambiguous strings are left untouched so validation fails as written. The coerced value is what the run persists.
 
-## Workflow skill metadata
-
-The optional workflow `skill` block customizes agent skill metadata for packaged workflow skills:
-
-```ts
-export const summarize = defineWorkflow({
-  id: "summarize",
-  description: "Summarize a request.",
-  skill: {
-    description: "Use when an agent needs to summarize a request.",
-    instructions: "Capture the request faithfully and recommend one concrete next step.",
-  },
-  start(input) {
-    // ...
-  },
-});
-```
-
-TrailStep does not generate per-workflow skills anymore; workflow source keeps the optional `skill` metadata for packaged skill consumers. For agent workflow discovery, use the TrailStep MCP server (`trst_*` tools).
-
 ## Packaging reusable workflows
 
 - Export workflows from the package entrypoint.
 - Keep reusable behavior in workflow source and package exports, not generated run directories.
 - If a published workflow imports markdown prompt fragments, bundle them into the workflow entrypoint or ship copied assets at the exact runtime paths used by the built bundle.
 - Use direct refs while developing, registered refs for stable local/team names, and bundle refs for installed packages.
+- TrailStep does not generate per-workflow skills; for agent workflow discovery, use the TrailStep MCP server (`trst_*` tools).
 
 Reference forms:
 

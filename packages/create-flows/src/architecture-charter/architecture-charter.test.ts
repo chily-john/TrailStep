@@ -2738,10 +2738,11 @@ describe("architecture-charter D evidence-first discovery", () => {
     );
     expect(startedResearchSteps).toHaveLength(questionIds.length);
 
-    const branchFiles = await readdir(join(result.runDir, "branches"));
-    const researchBranches = branchFiles.filter(
-      (file) => file.startsWith("research-arch-q-") && file.endsWith(".json"),
-    );
+    // Branch state lives in the event trail (track.json/branches/*.json snapshots were removed).
+    const created = result.events
+      .filter((event) => event.type === "branch.created")
+      .map((event) => (event.payload as { branchId?: string }).branchId ?? "");
+    const researchBranches = created.filter((branchId) => branchId.startsWith("research-arch-q-"));
     expect(researchBranches).toHaveLength(questionIds.length);
   });
 

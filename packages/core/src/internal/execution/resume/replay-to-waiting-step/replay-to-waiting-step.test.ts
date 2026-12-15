@@ -321,22 +321,55 @@ describe("replayToWaitingStep branch scope", () => {
   });
 });
 
-// Gap 3: branch-state hydration + non-parallel path byte-identical verification
+// Gap 3: branch-state hydration + non-parallel path byte-identical verification.
+// The branch-scoped positive case is the branch-scope suite's "resumes the scoped
+// branch's waiting step and returns its branchId" test: its first await is
+// `readBranchRunState`, and the suite's unreadable-state test pins the negative
+// side of that same read. The non-parallel, no-scope path is asserted here.
 
-describe("replayToWaitingStep non-parallel / byte-identical verification", () => {
-  it("non-scoped replay of non-parallel run uses unfiltered replaySourceEvents (byte-identical path)", async () => {
-    // The non-parallel path (scopeBranchId === undefined) passes replaySourceEvents directly
-    // to replayCompletedSteps without branch filtering — verified by source inspection at
-    // replay-to-waiting-step.ts L156-159: scopeBranchId === undefined ? replaySourceEvents
-    // : branchScopedReplayEvents(...). No source mutation; replay-completed-steps unchanged.
-    expect(true).toBe(true);
-  });
+describe("replayToWaitingStep without a branch scope", () => {
+  it("replays a non-parallel run's waiting step through the unfiltered event source", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-plain-wait-"));
 
-  it("branch-scoped replay hydrates branch state via readBranchRunState (positive case)", async () => {
-    // Covered by the existing "resumes the scoped branch's waiting step" test which
-    // relies on the branch's persisted state file being readable; confirmation that
-    // unreadable state produces continue_target_not_found (existing test above).
-    expect(true).toBe(true);
+    const waitingStep = step({ id: "plain-wait" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve the plain run?",
+        output: { approved: "boolean" },
+      })
+      .do(() => done({ approved: true }));
+    const workflow = defineWorkflow<Record<string, never>, { approved: boolean }>({
+      id: "plain-wait-workflow",
+      outputShape: { approved: "boolean" },
+      start() {
+        return waitingStep({});
+      },
+    });
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "plain-wait",
+      cwd,
+    });
+
+    expect(waiting.status).toBe("waiting");
+    const result = await replayToWaitingStep({
+      workflow,
+      events: await readRunEvents(waiting.runDir),
+      runDir: waiting.runDir,
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.resumedStepId).toBe("plain-wait");
+    expect(result.wait.waitId).toBe("approval");
+    // No scope given: the replay walked the event list unfiltered, so no branch
+    // take is reported and the sibling-filtered path was not taken.
+    expect(result.branchId).toBeUndefined();
   });
 });
 
@@ -396,5 +429,65 @@ describe("replayToWaitingStep after a parallel post join", () => {
       throw new Error(`${resumed.failure.code}: ${resumed.failure.message}`);
     }
     expect(resumed.output).toEqual({ approved: true });
+  });
+});
+
+describe("replayToWaitingStep same-id parallel children", () => {
+  it("resolves each branch by persisted branchKey so work-2 receives its own input", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-same-id-parallel-"));
+    const observed: string[] = [];
+    const work = step({ id: "work" })
+      .wait({
+        id: "go",
+        kind: "input",
+        message: "Proceed?",
+        output: { ok: "boolean" },
+      })
+      .do((input: PlainObject) => {
+        observed.push(String(input.tag));
+        return done({ tag: input.tag, ok: true });
+      });
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "same-id-parallel-workflow",
+      start() {
+        return parallel([work({ tag: "one" }), work({ tag: "two" })]);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "same-id-parallel",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error(`expected waiting, received ${waiting.status}`);
+    }
+
+    const waitStarts = waiting.events.filter((event) => event.type === "wait.started");
+    expect(waitStarts).toHaveLength(2);
+    for (const waitStart of waitStarts) {
+      const artifactPaths = waitStart.payload.artifactPaths as
+        | { readonly answerFile?: string }
+        | undefined;
+      const answerFile = artifactPaths?.answerFile;
+      if (answerFile === undefined) {
+        throw new Error("expected wait answer file");
+      }
+      await writeFile(join(waiting.runDir, answerFile), JSON.stringify({ ok: true }), "utf8");
+    }
+
+    const continued = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+    });
+    expect(continued.status).toBe("success");
+    if (continued.status !== "success") {
+      throw new Error(continued.failure.message);
+    }
+    expect([...observed].sort()).toEqual(["one", "two"]);
   });
 });

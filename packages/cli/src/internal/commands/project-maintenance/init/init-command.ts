@@ -28,13 +28,15 @@ import {
   loadProviderPackage,
   OFFICIAL_PROVIDER_PACKAGES,
 } from "../../../packages/providers/providers.js";
+import {
+  type ConfigScopeLocation,
+  configScopePath,
+  loadConfigScope,
+  mutateConfigScope,
+  writeConfigScopeErrors,
+} from "../../../project/config/config.js";
 import { promptSelect, promptText } from "../../../project/prompts/prompts.js";
 import type { WorkflowRegistryScope } from "../../../workflow-vocabulary/workflow-vocabulary.js";
-import {
-  configPathForScope,
-  readRawTrailStepConfigFile,
-  writeRawTrailStepConfigFile,
-} from "../../../workflows/registry/registry.js";
 
 type SkillInstallMode = "prompt" | "install" | "skip";
 
@@ -88,8 +90,9 @@ export const initCommand: CliCommand<InitCommandArgs> = {
       throw new CliUsageError("trailstep init requires prompts to configure an agent target.");
     }
 
-    const configPath = configPathForScope(scope, context);
-    const config = await readRawTrailStepConfigFile(configPath);
+    const location: ConfigScopeLocation = { projectRoot: context.cwd, homeDir: context.homeDir };
+    const configPath = configScopePath(scope, location);
+    const config = (await loadConfigScope(scope, location)).value ?? {};
     context.io.writeLine(OFFICIAL_PROVIDER_ADD_GUIDANCE);
     let nextConfig = await runAgentSetupWithOfficialProviderRegistration({
       config,
@@ -113,7 +116,8 @@ export const initCommand: CliCommand<InitCommandArgs> = {
 
     nextConfig = await configureStorageLifecyclePreset(nextConfig, context);
 
-    await writeRawTrailStepConfigFile(configPath, nextConfig);
+    const configResult = await mutateConfigScope(scope, location, () => nextConfig);
+    writeConfigScopeErrors(context.io, configResult.errors);
     context.io.writeLine(`Wrote TrailStep agent config to ${configPath}.`);
 
     if (args.skillInstallMode !== "skip") {
@@ -210,8 +214,9 @@ async function hasTrackedTrailStepSkillInstallation(
   context: CliCommandContext,
   expectedMarkers: Record<PackagedTrailStepSkillName, TrailStepSkillInstallationMarker>,
 ): Promise<boolean> {
+  const location: ConfigScopeLocation = { projectRoot: context.cwd, homeDir: context.homeDir };
   for (const configScope of skillInstallationMarkerScopesForScope(scope)) {
-    const config = await readRawTrailStepConfigFile(configPathForScope(configScope, context));
+    const config = (await loadConfigScope(configScope, location)).value ?? {};
     const markersForConfigScope = retargetSkillMarkers(
       expectedMarkers,
       trailStepSkillInstallTargetForScope(configScope),
@@ -235,12 +240,11 @@ async function markTrailStepSkillInstalled(
   context: CliCommandContext,
   markers: Record<PackagedTrailStepSkillName, TrailStepSkillInstallationMarker>,
 ): Promise<void> {
-  const configPath = configPathForScope(scope, context);
-  const config = await readRawTrailStepConfigFile(configPath);
-  await writeRawTrailStepConfigFile(
-    configPath,
+  const location: ConfigScopeLocation = { projectRoot: context.cwd, homeDir: context.homeDir };
+  const result = await mutateConfigScope(scope, location, (config) =>
     setTrailStepSkillInstallationMarkers(config, markers),
   );
+  writeConfigScopeErrors(context.io, result.errors);
 }
 
 function retargetSkillMarkers(

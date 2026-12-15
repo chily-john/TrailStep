@@ -148,6 +148,8 @@ export function reviewPrompt({ input }: { readonly input: ReviewStepInput }): st
         "Unnecessary decision records, missing consequential decisions or alternatives, and records created for ordinary local choices.",
         "Poor capability ownership, circular or confused dependency direction, unclear consumer boundaries, and seams that optimize folder symmetry rather than navigation and change locality.",
         "Rule duplication: a decision, guarantee, or boundary restates a standard-owned rule's semantics, thresholds, severity set, or scope instead of citing its rule id or doc anchor. A declared tightening is not duplication.",
+        "Ownership per fact: every coverage cell with source fact names one writer module and its readers; two writers, or a claimed single owner with no path, is blocking poor-ownership. Cite the decision that owns the fact, do not restate the rule.",
+        "Ownership per cross-cutting rule: path resolution, config writing, terminal state, attempt accounting, schema versioning and run identity each name exactly one home module; a second home, or an aspect (prompt, gate, seam) with no owner, is blocking poor-ownership.",
         "Coverage gaps: a gate or cleanliness claim without its analyzed-tree scope; a manifest-declared boundary or forbidden peer missing from a brownfield charter; an unenforced rule (G7, M-2/M-7/S-3) claimed to hold; a covered cell the proposal never uses.",
         "Stale telemetry: snapshot numbers in decision or guarantee text, or numbers that contradict the current scorecard; a re-measured number belongs in an evidence entry carrying its commit.",
         "Unstable ids or structured contracts that would not render deterministically.",

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -164,5 +165,63 @@ describe("pre-install scripts", () => {
 
     expect(paths.length).toBeGreaterThan(0);
     expect(paths.filter((path) => !existsSync(join(repoRoot, path)))).toEqual([]);
+  });
+
+  it("refuses to write the canonical OpenViking docs URI", () => {
+    const scriptPath = join(repoRoot, "scripts/refresh-openviking-index.sh");
+    const source = readFileSync(scriptPath, "utf8");
+
+    // Seeded proof (a): the destructive restore lane is gone, not just renamed.
+    expect(source).not.toContain("--restore-docs");
+    expect(source).not.toContain("restore_docs_from_git");
+    expect(source).toContain("set -euo pipefail");
+
+    // Every write invocation must be guarded and must never name the canonical
+    // docs URI; only the read-only `ov export` may read that URI.
+    const writeInvocations = source
+      .split("\n")
+      .filter((line) => /\bov\s+(add-resource|write)\b/u.test(line));
+    expect(writeInvocations.length).toBeGreaterThan(0);
+    for (const line of writeInvocations) {
+      expect(line).not.toContain("CANONICAL_DOCS_URI");
+    }
+    expect(source).not.toMatch(/\bov\s+import\b/u);
+
+    const restoreRun = spawnSync("bash", [scriptPath, "--restore-docs"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    expect(restoreRun.status).toBe(2);
+    expect(restoreRun.stderr).toContain("unknown argument: --restore-docs");
+
+    // Seeded proof (b): the guard itself rejects any attempt to target the
+    // canonical docs URI, so reintroducing a write path fails closed.
+    const guardRun = spawnSync(
+      "bash",
+      [
+        "-c",
+        'source "$1"; guard_not_docs ./packages/x "$2"',
+        "_",
+        scriptPath,
+        "viking://resources/trailstep/docs",
+      ],
+      { cwd: repoRoot, encoding: "utf8" },
+    );
+    expect(guardRun.status).toBe(1);
+    expect(guardRun.stderr).toContain("REFUSING TO WRITE");
+
+    const docsSourceRun = spawnSync(
+      "bash",
+      [
+        "-c",
+        'source "$1"; guard_not_docs ./docs "$2"',
+        "_",
+        scriptPath,
+        "viking://resources/trailstep/packages/x",
+      ],
+      { cwd: repoRoot, encoding: "utf8" },
+    );
+    expect(docsSourceRun.status).toBe(1);
+    expect(docsSourceRun.stderr).toContain("REFUSING TO SYNC");
   });
 });

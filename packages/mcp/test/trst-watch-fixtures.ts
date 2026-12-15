@@ -90,7 +90,7 @@ export function appendLines(sandbox: TmpSandbox, lines: readonly string[]): void
 
 export const deadPid = 2_147_483_646;
 export const staleOwnerReason =
-  "The track still reports running but its owner process is no longer alive.";
+  "No live process holds the run lock and no terminal event was recorded.";
 
 /**
  * Writes the durable track signal. The canonical classifier treats a missing

@@ -1,6 +1,9 @@
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
+import type { ConfigScopeLocation } from "../../../project/config/config.js";
+import { mutateConfigScope, writeConfigScopeErrors } from "../../../project/config/config.js";
 import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompts.js";
+import { projectScope } from "../../../project/scope/scope.js";
 import type { WorkflowRegistryContext } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 import { discoverWorkflows } from "../../../workflows/discovery/discovery.js";
 import {
@@ -10,14 +13,11 @@ import {
 import {
   assertNamespaceMatchesScope,
   assertValidRegistrationName,
-  configPathForScope,
   deleteWorkflowRegistryEntryFromConfig,
   findExistingRegistrationScope,
   listRegisteredWorkflowEntries,
   moveWorkflowRegistryEntryInConfig,
   type RegisteredWorkflowEntry,
-  readRawTrailStepConfigFile,
-  writeRawTrailStepConfigFile,
 } from "../../../workflows/registry/registry.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
 import { warnIfGeneratedSkillDirectoryExists } from "../../../workflows/skills/skills.js";
@@ -52,7 +52,11 @@ export const workflowsCommand: CliCommand<WorkflowsCommandArgs> = {
     return {};
   },
   async run(_args: WorkflowsCommandArgs, context: CliCommandContext): Promise<number> {
-    const registryContext: WorkflowRegistryContext = { cwd: context.cwd, homeDir: context.homeDir };
+    const scope = await projectScope(context);
+    const registryContext: WorkflowRegistryContext = {
+      projectRoot: scope.projectRoot,
+      homeDir: context.homeDir,
+    };
 
     for (;;) {
       const entries = await listRegisteredWorkflowEntries(registryContext);
@@ -223,8 +227,10 @@ async function describeWorkflow(
   context: CliCommandContext,
 ): Promise<string> {
   try {
+    const scope = await projectScope(context);
     const resolved = await resolveWorkflowReference(`${entry.namespace}/${entry.name}`, {
       cwd: context.cwd,
+      projectRoot: scope.projectRoot,
       homeDir: context.homeDir,
     });
     const description = resolved?.workflow?.description;
@@ -253,12 +259,14 @@ async function removeSelectedEntry(
     return false;
   }
 
-  const path = configPathForScope(selected.scope, registryContext);
-  const config = await readRawTrailStepConfigFile(path);
-  await writeRawTrailStepConfigFile(
-    path,
+  const location: ConfigScopeLocation = {
+    projectRoot: registryContext.projectRoot,
+    homeDir: registryContext.homeDir,
+  };
+  const result = await mutateConfigScope(selected.scope, location, (config) =>
     deleteWorkflowRegistryEntryFromConfig(config, selected.namespace, selected.name),
   );
+  writeConfigScopeErrors(context.io, result.errors);
 
   context.io.writeLine(
     `Removed ${selected.namespace}/${selected.name} from ${selected.scope} config.`,
@@ -266,7 +274,7 @@ async function removeSelectedEntry(
   reportRemovedWorkflowPackageInstallCleanup(
     await cleanupRemovedWorkflowPackageInstall({
       removedEntry: selected,
-      cwd: context.cwd,
+      projectRoot: registryContext.projectRoot,
       homeDir: context.homeDir,
       packageCommandRunner: context.packageCommandRunner,
     }),
@@ -311,6 +319,7 @@ async function applyRename(
   context: CliCommandContext,
   registryContext: WorkflowRegistryContext,
 ): Promise<RegisteredWorkflowEntry | undefined> {
+  assertValidRegistrationName(newNamespace);
   assertValidRegistrationName(newName);
   assertNamespaceMatchesScope(newNamespace, selected.scope);
 
@@ -338,10 +347,11 @@ async function applyRename(
     }
   }
 
-  const path = configPathForScope(selected.scope, context);
-  const config = await readRawTrailStepConfigFile(path);
-  await writeRawTrailStepConfigFile(
-    path,
+  const location: ConfigScopeLocation = {
+    projectRoot: (await projectScope(context)).projectRoot,
+    homeDir: context.homeDir,
+  };
+  const result = await mutateConfigScope(selected.scope, location, (config) =>
     moveWorkflowRegistryEntryInConfig(
       config,
       selected.namespace,
@@ -351,6 +361,7 @@ async function applyRename(
       selected.targetRef,
     ),
   );
+  writeConfigScopeErrors(context.io, result.errors);
 
   context.io.writeLine(
     `Renamed ${selected.scope}: ${selected.namespace}/${selected.name} -> ${newNamespace}/${newName}`,

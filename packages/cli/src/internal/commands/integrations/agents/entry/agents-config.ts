@@ -2,17 +2,22 @@ import type { ConfiguredCustomProvider } from "../../../../agents/config/config.
 import {
   blockDeleteWhenAgentReferrersExist,
   readAgentEntryItems,
-  renameAgentRefs,
+  renameAgentRefsInConfig,
 } from "../../../../agents/config/config.js";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
-import { toMutableRecord } from "../../../../project/config/config.js";
-import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
-  configPathForScope,
-  readRawTrailStepConfigFile,
-  updateRawTrailStepConfigFile,
-} from "../../../../workflows/registry/registry.js";
+  CONFIG_SCOPES_FOR_SCAN,
+  type ConfigScopeLocation,
+  configScopePath,
+  loadConfigScope,
+  mutateConfigScope,
+  mutateConfigScopes,
+  toMutableRecord,
+  writeConfigScopeErrors,
+} from "../../../../project/config/config.js";
+import { projectScope } from "../../../../project/scope/scope.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import type {
   AgentDeleteParams,
   AgentEntryItems,
@@ -22,6 +27,11 @@ import type {
 } from "./agent-entry.types.js";
 
 export const RESERVED_AGENT_NAMES = ["default", "tiny", "small", "medium", "large", "xl"] as const;
+
+async function scopeLocation(context: CliCommandContext): Promise<ConfigScopeLocation> {
+  const scope = await projectScope(context);
+  return { projectRoot: scope.projectRoot, homeDir: context.homeDir };
+}
 
 /**
  * Validates a positional agent name. Lives with the entry capability because
@@ -37,8 +47,9 @@ export function assertAgentName(
 }
 
 export async function setAgent(args: AgentSetParams, context: CliCommandContext): Promise<number> {
-  const configPath = configPathForScope(args.scope, context);
-  await updateRawTrailStepConfigFile(configPath, (config) => {
+  const location = await scopeLocation(context);
+  const configPath = configScopePath(args.scope, location);
+  const result = await mutateConfigScope(args.scope, location, (config) => {
     const agents = toMutableRecord(config.agents);
     agents[args.name] = [
       {
@@ -51,6 +62,7 @@ export async function setAgent(args: AgentSetParams, context: CliCommandContext)
     ];
     return { ...config, agents };
   });
+  writeConfigScopeErrors(context.io, result.errors);
   context.io.writeLine(`Wrote agent ${args.name} to ${configPath}.`);
   return 0;
 }
@@ -59,14 +71,18 @@ export async function deleteAgent(
   args: AgentDeleteParams,
   context: CliCommandContext,
 ): Promise<number> {
-  await blockDeleteWhenAgentReferrersExist(args.name, context);
-
-  const configPath = configPathForScope(args.scope, context);
-  await updateRawTrailStepConfigFile(configPath, (config) => {
+  const location = await scopeLocation(context);
+  await blockDeleteWhenAgentReferrersExist(args.name, {
+    projectRoot: location.projectRoot,
+    homeDir: context.homeDir,
+  });
+  const configPath = configScopePath(args.scope, location);
+  const result = await mutateConfigScope(args.scope, location, (config) => {
     const agents = toMutableRecord(config.agents);
     delete agents[args.name];
     return { ...config, agents };
   });
+  writeConfigScopeErrors(context.io, result.errors);
   context.io.writeLine(`Deleted agent ${args.name} from ${configPath}.`);
   return 0;
 }
@@ -75,39 +91,37 @@ export async function renameAgent(
   args: AgentRenameParams,
   context: CliCommandContext,
 ): Promise<number> {
-  const configPath = configPathForScope(args.scope, context);
-  const existing = await readRawTrailStepConfigFile(configPath);
-  const existingAgents = toMutableRecord(existing.agents);
-  if (!(args.oldName in existingAgents)) {
-    throw new CliUsageError(`Agent ${args.oldName} does not exist in ${args.scope} config.`);
-  }
-  if (args.newName in existingAgents) {
-    throw new CliUsageError(`Agent ${args.newName} already exists in ${args.scope} config.`);
-  }
-
-  // Rename references FIRST. If a reference cannot be updated, the agent is still addressable
-  // under its old name because the config was never touched. Doing this after the config write
-  // left the config pointing at a name that no longer resolved (and this order relies on
-  // `renameAgentRefs` being idempotent, which it is: it only rewrites `ref` values equal to
-  // oldName).
-  await renameAgentRefs(args.oldName, args.newName, context);
-
-  // Re-read inside the update: `renameAgentRefs` may have rewritten refs in THIS file, and
-  // applying the pre-refs snapshot would revert them.
-  await updateRawTrailStepConfigFile(configPath, (config) => {
-    const agents = toMutableRecord(config.agents);
-    if (!(args.oldName in agents)) {
-      throw new CliUsageError(`Agent ${args.oldName} does not exist in ${args.scope} config.`);
-    }
-    if (args.newName in agents) {
-      throw new CliUsageError(`Agent ${args.newName} already exists in ${args.scope} config.`);
-    }
-    const renamedAgents = { ...agents };
-    const entry = renamedAgents[args.oldName];
-    delete renamedAgents[args.oldName];
-    renamedAgents[args.newName] = entry;
-    return { ...config, agents: renamedAgents };
+  const location = await scopeLocation(context);
+  // One transaction covers all three scopes: reference rewrites and the target
+  // entry rename commit or roll back together (AS6-6).
+  const result = await mutateConfigScopes({
+    ...location,
+    plans: CONFIG_SCOPES_FOR_SCAN.map((scope) => ({
+      scope,
+      // The target scope must be readable and writable; other scopes are only
+      // rewritten best-effort and an unreadable one is already reported.
+      allowUnreadable: scope !== args.scope,
+      mutate: (config) => {
+        const renamedRefs = renameAgentRefsInConfig(config, args.oldName, args.newName);
+        if (scope !== args.scope) {
+          return renamedRefs;
+        }
+        const agents = toMutableRecord(renamedRefs.agents);
+        if (!Object.hasOwn(agents, args.oldName)) {
+          throw new CliUsageError(`Agent ${args.oldName} does not exist in ${args.scope} config.`);
+        }
+        if (Object.hasOwn(agents, args.newName)) {
+          throw new CliUsageError(`Agent ${args.newName} already exists in ${args.scope} config.`);
+        }
+        const renamedAgents = { ...agents };
+        const entry = renamedAgents[args.oldName];
+        delete renamedAgents[args.oldName];
+        renamedAgents[args.newName] = entry;
+        return { ...renamedRefs, agents: renamedAgents };
+      },
+    })),
   });
+  writeConfigScopeErrors(context.io, result.errors);
   context.io.writeLine(`Renamed agent ${args.oldName} to ${args.newName}.`);
   return 0;
 }
@@ -119,12 +133,14 @@ export async function writeNamedAgent(
   context: CliCommandContext,
   customProviders?: ConfiguredCustomProvider | readonly ConfiguredCustomProvider[],
 ): Promise<void> {
-  const configPath = configPathForScope(scope, context);
-  await updateRawTrailStepConfigFile(configPath, (config) => {
+  const location = await scopeLocation(context);
+  const configPath = configScopePath(scope, location);
+  const result = await mutateConfigScope(scope, location, (config) => {
     const agents = toMutableRecord(config.agents);
     agents[name] = entry;
     return withConfiguredCustomProviders({ ...config, agents }, customProviders);
   });
+  writeConfigScopeErrors(context.io, result.errors);
   context.io.writeLine(`Wrote agent ${name} to ${configPath}.`);
 }
 
@@ -135,8 +151,9 @@ export async function writeWorkflowRole(
   context: CliCommandContext,
   customProviders?: ConfiguredCustomProvider | readonly ConfiguredCustomProvider[],
 ): Promise<void> {
-  const configPath = configPathForScope(scope, context);
-  await updateRawTrailStepConfigFile(configPath, (config) => {
+  const location = await scopeLocation(context);
+  const configPath = configScopePath(scope, location);
+  const result = await mutateConfigScope(scope, location, (config) => {
     const workflows = toMutableRecord(config.workflows);
     const workflowConfig = toMutableRecord(workflows[row.workflowId]);
     const workflowAgents = toMutableRecord(workflowConfig.agents);
@@ -144,6 +161,7 @@ export async function writeWorkflowRole(
     workflows[row.workflowId] = { ...workflowConfig, agents: workflowAgents };
     return withConfiguredCustomProviders({ ...config, workflows }, customProviders);
   });
+  writeConfigScopeErrors(context.io, result.errors);
   context.io.writeLine(`Wrote workflow ${row.workflowId} role ${row.roleName} to ${configPath}.`);
 }
 
@@ -178,9 +196,10 @@ export async function findNamedAgentScope(
   name: string,
   context: CliCommandContext,
 ): Promise<WorkflowRegistryScope> {
-  for (const scope of ["local", "project", "global"] as const) {
-    const config = await readRawTrailStepConfigFile(configPathForScope(scope, context));
-    if (name in toMutableRecord(config.agents)) {
+  const location = await scopeLocation(context);
+  for (const scope of CONFIG_SCOPES_FOR_SCAN) {
+    const config = (await loadConfigScope(scope, location)).value ?? {};
+    if (Object.hasOwn(toMutableRecord(config.agents), name)) {
       return scope;
     }
   }
@@ -193,8 +212,9 @@ export async function listNamedAgentChoices(
   context: CliCommandContext,
 ): Promise<readonly string[]> {
   const configured = new Set<string>();
-  for (const scope of ["local", "project", "global"] as const) {
-    const config = await readRawTrailStepConfigFile(configPathForScope(scope, context));
+  const location = await scopeLocation(context);
+  for (const scope of CONFIG_SCOPES_FOR_SCAN) {
+    const config = (await loadConfigScope(scope, location)).value ?? {};
     for (const name of Object.keys(toMutableRecord(config.agents))) {
       configured.add(name);
     }
@@ -224,7 +244,7 @@ export async function readNamedAgentEntry(
   name: string,
   context: CliCommandContext,
 ): Promise<AgentEntryItems> {
-  const config = await readRawTrailStepConfigFile(configPathForScope(scope, context));
+  const config = (await loadConfigScope(scope, await scopeLocation(context))).value ?? {};
   return readAgentEntryItems(toMutableRecord(config.agents)[name]);
 }
 
@@ -233,7 +253,7 @@ export async function readWorkflowRoleEntry(
   row: InteractiveWorkflowRoleRow,
   context: CliCommandContext,
 ): Promise<AgentEntryItems> {
-  const config = await readRawTrailStepConfigFile(configPathForScope(scope, context));
+  const config = (await loadConfigScope(scope, await scopeLocation(context))).value ?? {};
   const workflowConfig = toMutableRecord(toMutableRecord(config.workflows)[row.workflowId]);
   const workflowAgents = toMutableRecord(workflowConfig.agents);
   return readAgentEntryItems(workflowAgents[row.roleName]);

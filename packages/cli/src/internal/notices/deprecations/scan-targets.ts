@@ -44,7 +44,7 @@ export async function resolveDeprecationScanTargets({
   scanMode = "workflow-source",
 }: ResolveDeprecationScanTargetsOptions): Promise<readonly DeprecationScanTarget[]> {
   const sourceFiles = new Set<string>();
-  const registeredEntries = await listRegisteredWorkflowEntries({ cwd, homeDir });
+  const registeredEntries = await listRegisteredWorkflowEntries({ projectRoot: cwd, homeDir });
 
   for (const entry of registeredEntries) {
     await addSourceFilesForTarget(sourceFiles, {
@@ -133,7 +133,7 @@ async function addSourceFilesForPackageMetadata(
   }
 
   const installRoot = workflowPackageInstallRootForMetadata(metadata, {
-    cwd: options.cwd,
+    projectRoot: options.cwd,
     homeDir: options.homeDir,
   });
   await addPackageSourceFile(

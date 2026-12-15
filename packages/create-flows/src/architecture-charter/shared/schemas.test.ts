@@ -432,6 +432,48 @@ describe("evidence-first recon, research, and future expansion schemas", () => {
     ).toBe(true);
   });
 
+  it("accepts optional charter aspects and rejects an unknown aspect kind", () => {
+    const base = baseProposal();
+    const withAspects = {
+      ...base,
+      charter: {
+        ...base.charter,
+        aspects: [
+          {
+            aspect: "durable-state",
+            name: "run events",
+            owner: "packages/core/src/internal/run-store/artifacts/event-log.ts",
+            relatedDecisionIds: ["ARCH-001"],
+          },
+          {
+            aspect: "cross-cutting-rule",
+            name: "path-resolution",
+            owner: "packages/core/src/internal/run-store/artifacts/paths.ts",
+            relatedDecisionIds: ["ARCH-001"],
+            note: "one path constructor module",
+          },
+        ],
+      },
+    };
+    expect(architectureProposal.validate(withAspects)).toBe(true);
+    expect(
+      architectureProposal.validate({
+        ...base,
+        charter: {
+          ...base.charter,
+          aspects: [
+            {
+              aspect: "unknown-kind",
+              name: "x",
+              owner: "y",
+              relatedDecisionIds: [],
+            },
+          ],
+        },
+      }),
+    ).toBe(false);
+  });
+
   it("accepts human confirmations of inference-based resolutions", () => {
     expect(
       discoveryResult.validate({

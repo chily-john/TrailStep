@@ -600,31 +600,33 @@ describe("trst_watch cursor, resolution, and long-poll compatibility", () => {
     expect(elapsed).toBeLessThan(1500);
   });
 
-  it("reports started for an event-less run whose track reports a live running owner", async () => {
+  it("ignores an event-less live running track snapshot and reports unknown-run-state", async () => {
     const sandbox = createSandbox();
     writeFileSync(sandbox.eventsFile, "", "utf8");
     writeTrack(sandbox);
 
     const result = await trst_watch({ runId: "run-1", maxWaitMs: 0 }, quickOptions(sandbox, 0));
 
-    expect(result.state).toBe("started");
-    expect(result.crash).toBeUndefined();
+    expect(result.state).toBe("crashed");
+    expect(result.crash?.code).toBe("unknown-run-state");
+    expect(result.crash?.reason).toContain("The event trail is empty");
     expect(result.lines).toEqual([]);
     expect(result.cursor).toBe(0);
-    expect(result.progress?.newEvents).toBe(0);
+    expect(result.progress).toBeUndefined();
   });
 
-  it("reports started for a published track-only run with no events file yet", async () => {
+  it("reports unknown-run-state for a published track-only run with no events file yet", async () => {
     const sandbox = createSandbox();
     writeTrack(sandbox);
 
     const result = await trst_watch({ runId: "run-1", maxWaitMs: 0 }, quickOptions(sandbox, 0));
 
-    expect(result.state).toBe("started");
-    expect(result.crash).toBeUndefined();
+    expect(result.state).toBe("crashed");
+    expect(result.crash?.code).toBe("unknown-run-state");
+    expect(result.crash?.reason).toContain("The event trail is empty");
     expect(result.lines).toEqual([]);
     expect(result.cursor).toBe(0);
-    expect(result.progress?.newEvents).toBe(0);
+    expect(result.progress).toBeUndefined();
   });
 
   it("reports crashed with unknown-run-state for an event-less run with no track", async () => {
@@ -636,10 +638,10 @@ describe("trst_watch cursor, resolution, and long-poll compatibility", () => {
     expect(result.state).toBe("crashed");
     expect(result.state).not.toBe("started");
     expect(result.crash?.code).toBe("unknown-run-state");
-    expect(result.crash?.reason).toContain("Track metadata is missing");
+    expect(result.crash?.reason).toContain("The event trail is empty");
   });
 
-  it("reports crashed with no-live-process for an event-less trail whose track owner is dead", async () => {
+  it("ignores an event-less dead-owner track snapshot and reports unknown-run-state", async () => {
     const sandbox = createSandbox();
     writeFileSync(sandbox.eventsFile, "", "utf8");
     writeTrack(sandbox, "running", deadPid);
@@ -647,10 +649,8 @@ describe("trst_watch cursor, resolution, and long-poll compatibility", () => {
     const result = await trst_watch({ runId: "run-1" }, quickOptions(sandbox, 5000));
 
     expect(result.state).toBe("crashed");
-    expect(result.crash).toEqual({
-      reason: staleOwnerReason,
-      code: "no-live-process",
-    });
+    expect(result.crash?.code).toBe("unknown-run-state");
+    expect(result.crash?.reason).toContain("The event trail is empty");
   });
 
   it("keeps an empty trail started while a live lock holds the run", async () => {
@@ -696,8 +696,10 @@ describe("trst_watch cursor, resolution, and long-poll compatibility", () => {
 
   it("returns the honest entry snapshot when the signal is already aborted", async () => {
     const sandbox = createSandbox();
-    appendLines(sandbox, [eventLine("workflow.started", 1), eventLine("step.started", 2)]);
-    writeTrack(sandbox, "waiting", deadPid);
+    appendLines(sandbox, [
+      eventLine("workflow.started", 1),
+      eventLine("wait.started", 2, { waitId: "approval" }, "step-1"),
+    ]);
     const controller = new AbortController();
     controller.abort();
 
@@ -706,11 +708,9 @@ describe("trst_watch cursor, resolution, and long-poll compatibility", () => {
       { ...quickOptions(sandbox, 5000), signal: controller.signal },
     );
 
-    // Aborting the entry track read would make the classifier see an
-    // unreadable track and report a spurious crashed/unknown-run-state.
     expect(result.state).toBe("waiting");
     expect(result.crash).toBeUndefined();
-    expect(result.waits).toEqual([]);
+    expect(result.waits?.map((wait) => wait.waitId)).toEqual(["approval"]);
   });
 
   it("keeps a non-empty live trail in-progress regardless of trail age", async () => {
@@ -857,7 +857,7 @@ describe("trst_watch cursor, resolution, and long-poll compatibility", () => {
 describe("trst_watch canonical state projection", () => {
   it("projects canonical unknown to crashed with unknown-run-state, distinct from stale", async () => {
     const unknownSandbox = createSandbox("run-unknown");
-    appendLines(unknownSandbox, [eventLine("workflow.started", 1)]);
+    writeFileSync(unknownSandbox.eventsFile, "", "utf8");
 
     const unknown = await trst_watch(
       { runId: "run-unknown", maxWaitMs: 0 },
@@ -866,11 +866,10 @@ describe("trst_watch canonical state projection", () => {
 
     expect(unknown.state).toBe("crashed");
     expect(unknown.crash?.code).toBe("unknown-run-state");
-    expect(unknown.crash?.reason).toContain("Track metadata is missing");
+    expect(unknown.crash?.reason).toContain("The event trail is empty");
 
     const staleSandbox = createSandbox("run-stale");
     appendLines(staleSandbox, [eventLine("workflow.started", 1)]);
-    writeTrack(staleSandbox, "running", deadPid);
 
     const stale = await trst_watch(
       { runId: "run-stale", maxWaitMs: 0 },
@@ -882,10 +881,23 @@ describe("trst_watch canonical state projection", () => {
     expect(stale.crash?.reason).not.toBe(unknown.crash?.reason);
   });
 
-  it("passes a canonical waiting track through even with no pending wait event", async () => {
+  it("passes a canonical waiting branch through even with no pending wait event", async () => {
     const sandbox = createSandbox();
-    appendLines(sandbox, [eventLine("workflow.started", 1)]);
-    writeTrack(sandbox, "waiting");
+    appendLines(sandbox, [
+      eventLine("workflow.started", 1),
+      eventLine("branch.created", 2, {
+        branchId: "root",
+        branchKey: "0",
+        workflowId: "wf",
+        source: "start",
+        failurePolicy: "fail-fast",
+      }),
+      eventLine("branch.statusChanged", 3, {
+        branchId: "root",
+        status: "waiting",
+        latestStepIndex: 0,
+      }),
+    ]);
 
     const result = await trst_watch({ runId: "run-1", maxWaitMs: 0 }, quickOptions(sandbox, 0));
 
@@ -895,9 +907,9 @@ describe("trst_watch canonical state projection", () => {
 
   it("reports a bare cancellation as crashed instead of terminal", async () => {
     const sandbox = createSandbox();
-    // A bare cancellation request is not terminal. With no live owner and no
-    // usable track, the watch must stop as crashed and keep the cancellation
-    // visible in the crash reason.
+    // A bare cancellation request is not terminal. With no live owner, the
+    // lockless trail is stale and the watch must stop as crashed while keeping
+    // the cancellation visible in the crash reason.
     appendLines(sandbox, [
       eventLine("workflow.started", 1),
       eventLine("workflow.cancelRequested", 2, { reason: "operator" }),
@@ -906,7 +918,7 @@ describe("trst_watch canonical state projection", () => {
     const result = await trst_watch({ runId: "run-1", maxWaitMs: 0 }, quickOptions(sandbox, 0));
 
     expect(result.state).toBe("crashed");
-    expect(result.crash?.code).toBe("unknown-run-state");
+    expect(result.crash?.code).toBe("no-live-process");
     expect(result.crash?.reason).toContain(
       "A cancellation was requested but no terminal event has been recorded.",
     );

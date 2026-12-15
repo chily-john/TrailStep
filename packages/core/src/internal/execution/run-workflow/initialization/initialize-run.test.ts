@@ -1,11 +1,12 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { appendEvent } from "../../../run-store/artifacts/artifacts.js";
+import { appendEvent, readRunEvents } from "../../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../../run-store/events/events.js";
+import { acquireRunLockForCreatedRun } from "./initialization.js";
 import { initializeRun } from "./initialize-run.js";
 
 const workflow = {
@@ -16,50 +17,55 @@ const workflow = {
 };
 
 describe("initializeRun", () => {
-  it("creates a run directory for a new run and returns no previous events", async () => {
+  it("stages the first workflow.started event for a new run directory", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-initialize-run-"));
 
     const initialized = await initializeRun({
       workflow,
-      input: {},
+      input: { value: "staged" },
       runName: "new-run",
       cwd,
     });
 
     expect(initialized.runId).toBe("new-run");
     expect(basename(initialized.runDir)).toBe("new-run");
-    expect(initialized.previousEvents).toEqual([]);
+    expect(initialized.previousEvents).toHaveLength(1);
+    expect(initialized.previousEvents[0]).toMatchObject({
+      runId: "new-run",
+      workflowId: workflow.id,
+      type: "workflow.started",
+      schemaVersion: "v0",
+      payload: { input: { value: "staged" } },
+    });
+    const persisted = await readRunEvents(initialized.runDir);
+    expect(persisted).toEqual(initialized.previousEvents);
   });
 
-  it("writes a running track.json with the owner pid before any event exists", async () => {
+  it("does not write a track.json when creating a new run", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-initialize-track-"));
 
     const initialized = await initializeRun({
       workflow,
       input: {},
-      runName: "new-track-run",
+      runName: "new-event-run",
       cwd,
       scheduler: { workers: 2 },
     });
 
-    const track = JSON.parse(
-      await readFile(join(initialized.runDir, "track.json"), "utf8"),
-    ) as Record<string, unknown>;
-    expect(track).toEqual({
-      runId: "new-track-run",
-      workflowId: workflow.id,
-      status: "running",
-      ownerPid: process.pid,
-      branches: [],
-      splitOccurred: false,
+    const events = await readRunEvents(initialized.runDir);
+    expect(events.map((event) => event.type)).toEqual(["workflow.started"]);
+    expect(events[0]?.payload.provenance).toEqual({
+      schemaVersion: 1,
+      projectCwd: cwd,
+      executionCwd: cwd,
     });
-    await expect(readFile(join(initialized.runDir, "events.jsonl"), "utf8")).rejects.toMatchObject({
+    await expect(readFile(join(initialized.runDir, "track.json"), "utf8")).rejects.toMatchObject({
       code: "ENOENT",
     });
   });
 
   it.each(["resume", "retry", "continue"] as const)(
-    "preserves an existing track.json when %s reuses a run directory",
+    "preserves an existing legacy track.json when %s reuses a run directory",
     async (mode) => {
       const cwd = await mkdtemp(join(tmpdir(), `trailstep-initialize-${mode}-`));
       const created = await initializeRun({
@@ -68,13 +74,6 @@ describe("initializeRun", () => {
         runName: `existing-${mode}-run`,
         cwd,
       });
-      const started = createEvent({
-        runId: created.runId,
-        workflowId: workflow.id,
-        type: "workflow.started",
-        payload: { input: {} },
-      });
-      await appendEvent(created.runDir, started);
 
       const existingTrack = {
         runId: created.runId,
@@ -103,7 +102,7 @@ describe("initializeRun", () => {
             : await initializeRun({ workflow, continue: { runDir: created.runDir } });
 
       expect(initialized.runDir).toBe(created.runDir);
-      expect(initialized.previousEvents).toEqual([started]);
+      expect(initialized.previousEvents).toEqual(created.previousEvents);
       await expect(readFile(trackPath, "utf8")).resolves.toBe(trackContents);
     },
   );
@@ -111,13 +110,14 @@ describe("initializeRun", () => {
   it("returns the existing run directory and previous events for resume", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-initialize-resume-"));
     const created = await initializeRun({ workflow, input: {}, runName: "resume-run", cwd });
-    const started = createEvent({
+    const stepStarted = createEvent({
       runId: created.runId,
       workflowId: workflow.id,
-      type: "workflow.started",
-      payload: { input: {} },
+      stepId: "work",
+      type: "step.started",
+      payload: { branchId: "root" },
     });
-    await appendEvent(created.runDir, started);
+    await appendEvent(created.runDir, stepStarted);
 
     const initialized = await initializeRun({
       workflow,
@@ -127,6 +127,55 @@ describe("initializeRun", () => {
     expect(initialized.runId).toBe(created.runId);
     expect(initialized.runName).toBe(created.runId);
     expect(initialized.runDir).toBe(created.runDir);
-    expect(initialized.previousEvents).toEqual([started]);
+    expect(initialized.previousEvents).toEqual([...created.previousEvents, stepStarted]);
+  });
+
+  it("rolls back a fresh run directory whose trail is exactly the staged workflow.started", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-initialize-rollback-staged-"));
+    const created = await initializeRun({
+      workflow,
+      input: {},
+      runName: "rollback-staged-run",
+      cwd,
+    });
+    // A directory at run.lock makes the atomic lock write fail after setup.
+    await mkdir(join(created.runDir, "run.lock"));
+
+    await expect(
+      acquireRunLockForCreatedRun({
+        runDir: created.runDir,
+        runId: created.runId,
+        createdRunDir: created.runDir,
+      }),
+    ).rejects.toThrow(/Could not write the run lock/);
+    await expect(stat(created.runDir)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("keeps a fresh run directory once its trail has more than the staged workflow.started", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-initialize-rollback-extra-"));
+    const created = await initializeRun({
+      workflow,
+      input: {},
+      runName: "rollback-extra-run",
+      cwd,
+    });
+    const extra = createEvent({
+      runId: created.runId,
+      workflowId: workflow.id,
+      type: "step.started",
+      payload: { branchId: "root" },
+    });
+    await appendEvent(created.runDir, extra);
+    await mkdir(join(created.runDir, "run.lock"));
+
+    await expect(
+      acquireRunLockForCreatedRun({
+        runDir: created.runDir,
+        runId: created.runId,
+        createdRunDir: created.runDir,
+      }),
+    ).rejects.toThrow(/Could not write the run lock/);
+    await expect(stat(created.runDir)).resolves.toBeDefined();
+    await expect(readRunEvents(created.runDir)).resolves.toHaveLength(2);
   });
 });

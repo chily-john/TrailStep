@@ -1,25 +1,21 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { errorMessage } from "../../../../json/json.js";
-import type { ContinuationResult } from "../../../authoring/step/step.js";
+import type { Event } from "../../../../contracts/events/events.types.js";
+import type { RunStateBranch } from "../../../../contracts/run-state/run-state.types.js";
+import type { PlainObject } from "../../../../json/json.js";
+import type { ContinuationResult, ParallelFailurePolicy } from "../../../authoring/step/step.js";
 import { isParallelNode } from "../../../authoring/step/step.js";
-import type { RunContinuationResult } from "../../continuation/continuation.js";
 import {
-  invalidArrayCandidateFailure,
-  isRunnableBranchCandidate,
-  requestedBranchMetadata,
-} from "./branch-identity.js";
-import type {
-  BranchState,
-  BranchStateJson,
-  QueuedBranch,
-  RunWorkflowTrackRetryOptions,
-  TrackStateJson,
-} from "./scheduler.types.js";
-import { branchFromJson } from "./track-state.js";
+  deriveRunState,
+  isWaitAnswered,
+  matchPlannedBranch,
+} from "../../../run-store/run-state/run-state.js";
+import type { RunContinuationResult } from "../../continuation/continuation.js";
+import { invalidArrayCandidateFailure, isRunnableBranchCandidate } from "./branch-identity.js";
+import type { BranchState, QueuedBranch, RunWorkflowTrackRetryOptions } from "./scheduler.types.js";
 
 export async function createPersistedTrackRetryPlan(input: {
   readonly nodes: readonly ContinuationResult[];
+  readonly rootIsArray?: boolean;
+  readonly events?: readonly Event[];
   readonly runDir: string;
   readonly workflowId: string;
   readonly initialSource: string;
@@ -30,25 +26,19 @@ export async function createPersistedTrackRetryPlan(input: {
       readonly branches: readonly BranchState[];
       readonly queue: readonly QueuedBranch[];
       readonly splitOccurred: boolean;
-      readonly nextBranchId: number;
     }
   | { readonly status: "failure"; readonly failure: RunContinuationResult }
 > {
-  let track: TrackStateJson;
-  try {
-    track = JSON.parse(await readFile(join(input.runDir, "track.json"), "utf8")) as TrackStateJson;
-  } catch (error) {
-    return {
-      status: "failure",
-      failure: {
-        status: "failure",
-        failure: {
-          code: "retry_track_metadata_unreadable",
-          message: `Retry target track metadata is missing or unreadable: ${errorMessage(error)}`,
-        },
-      },
-    };
-  }
+  const events = input.events ?? [];
+  const branchFailurePolicies = readBranchFailurePolicies(events);
+  const state = deriveRunState(events);
+  const branches = state.branches.map((branch) =>
+    branchStateFromFold(branch, branchFailurePolicies.get(branch.branchId) ?? "fail-fast"),
+  );
+  const splitOccurred = state.splitOccurred;
+  const rootBranchId =
+    state.branches.find((branch) => branch.parentBranchId === undefined)?.branchId ??
+    state.rootBranchId;
 
   const retryRootParallelNode =
     input.nodes.length === 1 && isParallelNode(input.nodes[0]) ? input.nodes[0] : undefined;
@@ -61,40 +51,37 @@ export async function createPersistedTrackRetryPlan(input: {
     return { status: "failure", failure: invalidArrayCandidateFailure(input.initialSource) };
   }
 
-  const branches = await Promise.all(
-    track.branches.map(async (branchId) =>
-      branchFromJson(
-        JSON.parse(
-          await readFile(join(input.runDir, "branches", `${branchId}.json`), "utf8"),
-        ) as BranchStateJson,
-      ),
-    ),
-  );
   if (
     branches.some((branch) => branch.joinContinuation === true || branch.pendingPostJoin === true)
   ) {
     return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
   }
 
-  const nodesByRequestedBranchId = new Map<string, ContinuationResult>();
-  for (const node of retryCandidateNodes) {
-    const requestedBranchId = requestedBranchMetadata(node).requestedBranchId;
-    if (requestedBranchId !== undefined) {
-      nodesByRequestedBranchId.set(requestedBranchId, node);
+  const branchKeyByBranchId = new Map<string, string>();
+  for (const event of events) {
+    if (event.type !== "branch.created") continue;
+    const branchId = event.payload.branchId;
+    const branchKey = event.payload.branchKey;
+    if (typeof branchId === "string" && typeof branchKey === "string") {
+      branchKeyByBranchId.set(branchId, branchKey);
     }
   }
+  const plannedStart: ContinuationResult =
+    input.rootIsArray === true
+      ? (input.nodes as unknown as ContinuationResult)
+      : (input.nodes[0] as ContinuationResult);
 
-  const selection = selectPersistedBranchesForRetry(branches, input.track);
+  const selection = await selectPersistedBranchesForRetry(branches, input.track, input.runDir);
   if (selection.status === "failure") {
     return selection;
   }
 
   const queue: QueuedBranch[] = [];
-  for (const [index, branch] of branches.entries()) {
+  for (const branch of branches) {
     if (!selection.branchIds.has(branch.branchId)) {
       continue;
     }
-    if (retryRootParallelNode !== undefined && branch.branchId === track.rootBranchId) {
+    if (retryRootParallelNode !== undefined && branch.branchId === rootBranchId) {
       continue;
     }
 
@@ -119,19 +106,9 @@ export async function createPersistedTrackRetryPlan(input: {
     if ((input.track as { mode?: unknown })?.mode !== "wait-answered") {
       branch.wait = undefined;
     }
-    const rootParallelBranchIndex =
-      retryRootParallelNode === undefined
-        ? undefined
-        : branches
-            .filter((candidate) => candidate.parentBranchId === track.rootBranchId)
-            .findIndex((candidate) => candidate.branchId === branch.branchId);
+    const branchKey = branchKeyByBranchId.get(branch.branchId);
     const node =
-      (branch.requestedBranchId === undefined
-        ? undefined
-        : nodesByRequestedBranchId.get(branch.requestedBranchId)) ??
-      (rootParallelBranchIndex === undefined || rootParallelBranchIndex < 0
-        ? retryCandidateNodes[index]
-        : retryCandidateNodes[rootParallelBranchIndex]);
+      branchKey === undefined ? undefined : matchPlannedBranch(plannedStart, branchKey)?.node;
     if (node === undefined) {
       return {
         status: "failure",
@@ -144,27 +121,65 @@ export async function createPersistedTrackRetryPlan(input: {
         },
       };
     }
+    if (branchKey !== undefined) {
+      branch.branchKey = branchKey;
+      const planPath = numericPlanPath(branchKey);
+      if (planPath !== undefined) {
+        branch.planPath = planPath;
+      }
+    }
     queue.push({
       node,
       branch,
       source: branch.splitSource ?? branch.source ?? input.initialSource,
       requireRunnableBranchCandidate: true,
-      failurePolicy: "fail-fast",
+      failurePolicy: branch.failurePolicy ?? "fail-fast",
     });
   }
-
-  const maxNumericBranchId = branches.reduce((max, branch) => {
-    const match = /^branch-(\d+)$/.exec(branch.branchId);
-    return match ? Math.max(max, Number(match[1])) : max;
-  }, 0);
 
   return {
     status: "success",
     branches,
     queue,
-    splitOccurred: track.splitOccurred,
-    nextBranchId: maxNumericBranchId + 1,
+    splitOccurred,
   };
+}
+
+function readBranchFailurePolicies(
+  events: readonly Event[],
+): ReadonlyMap<string, ParallelFailurePolicy> {
+  const policies = new Map<string, ParallelFailurePolicy>();
+  for (const event of events) {
+    if (event.type !== "branch.created") continue;
+    const branchId = event.payload.branchId;
+    const policy = event.payload.failurePolicy;
+    if (typeof branchId === "string" && (policy === "fail-fast" || policy === "all-settled")) {
+      policies.set(branchId, policy);
+    }
+  }
+  return policies;
+}
+
+function branchStateFromFold(
+  branch: RunStateBranch,
+  failurePolicy: ParallelFailurePolicy,
+): BranchState {
+  return {
+    ...branch,
+    output: branch.output ?? ({} as PlainObject),
+    failurePolicy,
+  };
+}
+
+function numericPlanPath(branchKey: string): readonly number[] | undefined {
+  const segments = branchKey.split("/");
+  if (segments.length === 0) return undefined;
+  const path: number[] = [];
+  for (const segment of segments) {
+    if (!/^\d+$/.test(segment)) return undefined;
+    path.push(Number(segment));
+  }
+  return path;
 }
 
 function unsupportedPostJoinRetryFailure(): RunContinuationResult {
@@ -178,12 +193,14 @@ function unsupportedPostJoinRetryFailure(): RunContinuationResult {
   };
 }
 
-function selectPersistedBranchesForRetry(
+async function selectPersistedBranchesForRetry(
   branches: readonly BranchState[],
   track: RunWorkflowTrackRetryOptions | undefined,
-):
+  runDir: string,
+): Promise<
   | { readonly status: "success"; readonly branchIds: ReadonlySet<string> }
-  | { readonly status: "failure"; readonly failure: RunContinuationResult } {
+  | { readonly status: "failure"; readonly failure: RunContinuationResult }
+> {
   if (track === undefined) {
     return {
       status: "success",
@@ -218,21 +235,14 @@ function selectPersistedBranchesForRetry(
   }
 
   if (track.mode === "wait-answered") {
-    return {
-      status: "success",
-      branchIds: new Set(
-        branches
-          .filter(
-            (branch) =>
-              branch.status === "waiting" &&
-              branch.wait !== undefined &&
-              typeof branch.wait === "object" &&
-              typeof (branch.wait as { readonly artifactPaths?: { readonly answerFile?: unknown } })
-                .artifactPaths?.answerFile === "string",
-          )
-          .map((branch) => branch.branchId),
-      ),
-    };
+    const answeredBranchIds = new Set<string>();
+    for (const branch of branches) {
+      if (branch.status !== "waiting") continue;
+      if (await isWaitAnswered(runDir, branch.wait)) {
+        answeredBranchIds.add(branch.branchId);
+      }
+    }
+    return { status: "success", branchIds: answeredBranchIds };
   }
 
   if (track.mode !== "branch") {

@@ -5,13 +5,19 @@ import {
   migrateLegacyCustomProvidersConfig,
   resolveRegisteredProviderPackageRoot,
 } from "../../../../packages/providers/providers.js";
-import { isRecord, toMutableRecord } from "../../../../project/config/config.js";
-import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
-  configPathForScope,
-  readRawTrailStepConfigFile,
-  writeRawTrailStepConfigFile,
-} from "../../../../workflows/registry/registry.js";
+  CONFIG_SCOPES_FOR_SCAN,
+  type ConfigScopeLocation,
+  configScopePath,
+  isRecord,
+  loadConfigScope,
+  mutateConfigScope,
+  mutateConfigScopes,
+  toMutableRecord,
+  writeConfigScopeErrors,
+} from "../../../../project/config/config.js";
+import { projectScope } from "../../../../project/scope/scope.js";
+import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   type ProviderManifestWithStoredMetadata,
   type ProviderReferrer,
@@ -51,21 +57,40 @@ export async function resolveScope(
   return parseScope(await context.prompts.select("Scope", ["local", "project", "global"]));
 }
 
+async function scopeLocation(context: CliCommandContext): Promise<ConfigScopeLocation> {
+  const scope = await projectScope(context);
+  return { projectRoot: scope.projectRoot, homeDir: context.homeDir };
+}
+
 export async function addProvider(
   args: { readonly path: string; readonly scope?: WorkflowRegistryScope },
   context: CliCommandContext,
 ): Promise<number> {
   const scope = await resolveScope(args.scope, context);
   const prepared = await prepareProviderForAdd(args.path, scope, context);
-  const configPath = configPathForScope(scope, context);
-  const config = await readRawTrailStepConfigFile(configPath);
-  const providers = toMutableRecord(config.providers);
-  providers[prepared.manifest.id] = {
-    source: prepared.source,
-    manifest: prepared.manifest,
-  } satisfies TrailStepProviderRegistration;
-  await writeRawTrailStepConfigFile(configPath, { ...config, providers });
-  context.io.writeLine(`Wrote provider ${prepared.manifest.id} to ${configPath}.`);
+  const location = await scopeLocation(context);
+  const configPath = configScopePath(scope, location);
+  const providerId = prepared.manifest.id;
+  const result = await mutateConfigScope(scope, location, (config) => {
+    const providers = toMutableRecord(config.providers);
+    if (Object.hasOwn(providers, providerId)) {
+      throw new CliUsageError(
+        `Provider ${providerId} already exists in ${scope} config. Remove it first or choose a different provider id.`,
+      );
+    }
+    if (Object.hasOwn(toMutableRecord(config.customProviders), providerId)) {
+      throw new CliUsageError(
+        `Provider ${providerId} conflicts with legacy customProviders.${providerId} in ${scope} config. Run trailstep providers migrate --scope ${scope} first.`,
+      );
+    }
+    providers[providerId] = {
+      source: prepared.source,
+      manifest: prepared.manifest,
+    } satisfies TrailStepProviderRegistration;
+    return { ...config, providers };
+  });
+  writeConfigScopeErrors(context.io, result.errors);
+  context.io.writeLine(`Wrote provider ${providerId} to ${configPath}.`);
   writeProviderHookTrustWarning(context, prepared.hooksPresent);
   return 0;
 }
@@ -75,13 +100,38 @@ export async function migrateProviders(
   context: CliCommandContext,
 ): Promise<number> {
   const scope = await resolveScope(args.scope, context);
-  const configPath = configPathForScope(scope, context);
-  const config = await readRawTrailStepConfigFile(configPath);
-  const legacyProviders = toMutableRecord(config.customProviders);
-  const { config: migrated, diagnostics } = migrateLegacyCustomProvidersConfig(config);
-  await writeRawTrailStepConfigFile(configPath, migrated);
+  const location = await scopeLocation(context);
+  let legacyProviderIds: readonly string[] = [];
+  let diagnostics: readonly string[] = [];
+  const preview = await loadConfigScope(scope, location);
+  const hasPreservedRefusedEntries =
+    preview.error === undefined &&
+    preview.value !== undefined &&
+    Object.keys(
+      toMutableRecord(migrateLegacyCustomProvidersConfig(preview.value).config.customProviders),
+    ).length > 0;
+  const result = await mutateConfigScopes({
+    ...location,
+    plans: [
+      {
+        scope,
+        mutate: (config) => {
+          legacyProviderIds = Object.keys(toMutableRecord(config.customProviders)).sort();
+          const migration = migrateLegacyCustomProvidersConfig(config);
+          diagnostics = migration.diagnostics;
+          return migration.config;
+        },
+      },
+    ],
+    // Preserved refused entries keep the pre-existing (already unparsable)
+    // legacy shape, so core validation of the merged config would abort before
+    // the valid entries can be migrated. The pre-state was invalid; preserving
+    // the refused entries is the point of the migration.
+    skipCoreValidation: hasPreservedRefusedEntries,
+  });
+  writeConfigScopeErrors(context.io, result.errors);
 
-  for (const id of Object.keys(legacyProviders).sort()) {
+  for (const id of legacyProviderIds) {
     if (!diagnostics.some((diagnostic) => diagnostic.includes(`customProviders.${id}`))) {
       context.io.writeLine(`Migrated customProviders.${id} to providers.${id}`);
     }
@@ -106,14 +156,17 @@ export async function removeProvider(
   }
 
   const scope = await resolveScope(args.scope, context);
-  const configPath = configPathForScope(scope, context);
-  const config = await readRawTrailStepConfigFile(configPath);
-  const providers = toMutableRecord(config.providers);
-  if (!(args.provider in providers)) {
-    throw new CliUsageError(`Provider ${args.provider} does not exist in ${scope} config.`);
-  }
-  delete providers[args.provider];
-  await writeRawTrailStepConfigFile(configPath, { ...config, providers });
+  const location = await scopeLocation(context);
+  const configPath = configScopePath(scope, location);
+  const result = await mutateConfigScope(scope, location, (config) => {
+    const providers = toMutableRecord(config.providers);
+    if (!Object.hasOwn(providers, args.provider)) {
+      throw new CliUsageError(`Provider ${args.provider} does not exist in ${scope} config.`);
+    }
+    delete providers[args.provider];
+    return { ...config, providers };
+  });
+  writeConfigScopeErrors(context.io, result.errors);
   context.io.writeLine(`Removed provider ${args.provider} from ${configPath}.`);
   return 0;
 }
@@ -150,8 +203,9 @@ async function findProviderReferrers(
   context: CliCommandContext,
 ): Promise<readonly ProviderReferrer[]> {
   const referrers: ProviderReferrer[] = [];
-  for (const scope of ["local", "project", "global"] as const) {
-    const config = await readRawTrailStepConfigFile(configPathForScope(scope, context));
+  const location = await scopeLocation(context);
+  for (const scope of CONFIG_SCOPES_FOR_SCAN) {
+    const config = (await loadConfigScope(scope, location)).value ?? {};
     collectProviderReferrers(config.agents, "agents", provider, scope, referrers);
     collectProviderReferrers(config.workflows, "workflows", provider, scope, referrers);
   }
@@ -202,7 +256,11 @@ export async function providerRegistrationHasHooks(
   }
 
   try {
-    const packageRoot = resolveRegisteredProviderPackageRoot(registration.source, scope, context);
+    const packageRoot = await resolveRegisteredProviderPackageRoot(
+      registration.source,
+      scope,
+      context,
+    );
     return (await loadProviderPackage(packageRoot)).hooksPresent;
   } catch {
     return false;

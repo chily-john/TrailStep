@@ -8,10 +8,22 @@
 // Fix for both: run `pnpm install` on a CLEAN tree whose manifest changes are already
 // committed, then commit the updated pnpm-lock.yaml.
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = process.cwd();
+
+interface InventoryModule {
+  readonly discoverProjectRoots: (root: string) => {
+    readonly packages: readonly { readonly path: string }[];
+    readonly unavailableRoots: readonly { readonly path: string; readonly reason: string }[];
+  };
+}
+
+const inventoryModule = (await import(
+  new URL("./arch-inventory.ts", import.meta.url).href
+)) as InventoryModule;
+
 const depGroups = ["dependencies", "devDependencies", "optionalDependencies"] as const;
 
 type DependencyGroupName = (typeof depGroups)[number];
@@ -100,40 +112,14 @@ function parseLockfileImporters(lockfileText: string): Map<string, Importer> {
 }
 
 function workspacePackageDirectories(): string[] {
-  const workspaceText = readFileSync(join(root, "pnpm-workspace.yaml"), "utf8");
-  const globs: string[] = [];
-  let inPackages = false;
-  for (const line of workspaceText.split(/\r?\n/u)) {
-    if (/^packages:\s*$/u.test(line)) {
-      inPackages = true;
-      continue;
-    }
-    if (inPackages && /^\S/u.test(line)) {
-      break;
-    }
-    const entry = inPackages ? /^ {2}-\s*(.+?)\s*$/u.exec(line) : null;
-    const pattern = entry?.[1];
-    if (pattern !== undefined) {
-      globs.push(unquote(pattern));
-    }
+  const discovered = inventoryModule.discoverProjectRoots(root);
+  if (discovered.unavailableRoots.length > 0) {
+    throw new Error(
+      `workspace roots must be enumerable: ${JSON.stringify(discovered.unavailableRoots)}`,
+    );
   }
-
-  const directories = ["."]; // root importer
-  for (const pattern of globs) {
-    if (pattern.endsWith("/*")) {
-      const parent = join(root, pattern.slice(0, -2));
-      if (existsSync(parent)) {
-        for (const entry of readdirSync(parent, { withFileTypes: true })) {
-          if (entry.isDirectory() && existsSync(join(parent, entry.name, "package.json"))) {
-            directories.push(`${pattern.slice(0, -2)}/${entry.name}`);
-          }
-        }
-      }
-    } else if (existsSync(join(root, pattern, "package.json"))) {
-      directories.push(pattern);
-    }
-  }
-  return directories.sort();
+  const directories = new Set([".", ...discovered.packages.map((pkg) => pkg.path)]);
+  return [...directories].sort();
 }
 
 function manifestSpecifiers(manifest: Manifest): Map<string, ManifestSpecifier> {

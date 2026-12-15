@@ -1,8 +1,8 @@
 {
   "_comment": "TrailStep OpenViking example (local embeddings + free OpenRouter VLM). Copy to ~/.openviking/ov.conf and replace your-openrouter-api-key. Never commit a filled-in ov.conf.",
-  "_comment_workspace": "storage.workspace is resolved relative to the server's working directory. Use an absolute path (as below) or always start the server from the repo root.",
+  "_comment_workspace": "storage.workspace is resolved relative to the server's working directory. The example uses ./data, so start the server from the repo root (or set an absolute path).",
   "storage": {
-    "workspace": "C:/Users/cjohnson_xtivia/Desktop/TrailStep/data",
+    "workspace": "./data",
     "vectordb": {
       "name": "context",
       "backend": "local"

@@ -17,7 +17,7 @@
  * validators.
  */
 
-export { CORE_TREE, FACTORY_ARCH_TREE } from "./core-trees.js";
+export { CORE_TREE, FACTORY_ARCH_TREE, TEST_QUALITY_POLICY } from "./core-trees.js";
 export { CREATE_FLOWS_TREE } from "./create-flows-tree.js";
 export {
   coverageExemptionProblem,
@@ -39,12 +39,16 @@ export {
   type ArchTree,
   type ConceptEntry,
   type CoverageExemption,
+  type FactDeclaration,
   type FolderLexicon,
   type FolderNameDeclaration,
   type LanguageAdapter,
   type RankGroup,
   type RankLayer,
   type RankLevel,
+  RULE_HOMES,
+  type RuleHome,
+  type RuleHomeEntry,
   type SourceOutOfScope,
   TREE_LAYERS,
   type TreeExclude,

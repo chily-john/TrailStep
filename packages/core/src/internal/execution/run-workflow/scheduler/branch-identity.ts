@@ -1,6 +1,7 @@
 import type { ContinuationResult } from "../../../authoring/step/step.js";
 import { isStepNode } from "../../../authoring/step/step.js";
 import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
+import { requestedBranchIdForNode } from "../../../run-store/run-state/run-state.js";
 import type { RunContinuationResult } from "../../continuation/continuation.js";
 import type { BranchState } from "./scheduler.types.js";
 
@@ -18,14 +19,8 @@ export function workflowIdForBranchNode(
 export function requestedBranchMetadata(node: ContinuationResult): {
   readonly requestedBranchId?: string;
 } {
-  if (isWorkflowInvocationNode(node) && node.options?.branchId !== undefined) {
-    return { requestedBranchId: node.options.branchId };
-  }
-  if (isStepNode(node) && node.options?.branchId !== undefined) {
-    return { requestedBranchId: node.options.branchId };
-  }
-
-  return {};
+  const requestedBranchId = requestedBranchIdForNode(node);
+  return requestedBranchId === undefined ? {} : { requestedBranchId };
 }
 
 export function explicitDuplicateBranchIdFailure(

@@ -16,6 +16,14 @@ import {
   type Workflow,
 } from "../../../../index.js";
 
+function isBranchStateEvent(event: Event): boolean {
+  return event.type === "branch.created" || event.type === "branch.statusChanged";
+}
+
+function withoutBranchStateEvents(events: readonly Event[]): readonly Event[] {
+  return events.filter((event) => !isBranchStateEvent(event));
+}
+
 describe("runWorkflow", () => {
   it("branches to the next continuation step based on validated output", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-runtime-"));
@@ -49,7 +57,7 @@ describe("runWorkflow", () => {
     }
 
     expect(result.output).toEqual({ destination: "review-complete" });
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.completed",
@@ -57,8 +65,8 @@ describe("runWorkflow", () => {
       "step.completed",
       "workflow.completed",
     ]);
-    expect(result.events[1]?.stepId).toBe("implementation");
-    expect(result.events[3]?.stepId).toBe("review");
+    expect(withoutBranchStateEvents(result.events)[1]?.stepId).toBe("implementation");
+    expect(withoutBranchStateEvents(result.events)[3]?.stepId).toBe("review");
   });
 
   it("keeps sequential continuation output compatible when no split occurs", async () => {
@@ -221,12 +229,13 @@ describe("runWorkflow", () => {
     });
 
     expect(result.status).toBe("success");
-    expect(eventsAtFirstStepCompletion.map((event) => event.type)).toEqual([
+    const lifecycleEvents = withoutBranchStateEvents(eventsAtFirstStepCompletion);
+    expect(lifecycleEvents.map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.completed",
     ]);
-    expect(eventsAtFirstStepCompletion[2]?.stepId).toBe("first");
+    expect(lifecycleEvents[2]?.stepId).toBe("first");
   });
 
   it("appends workflow.failed through the same emit path", async () => {
@@ -271,7 +280,7 @@ describe("runWorkflow", () => {
     });
 
     expect(result.status).toBe("failure");
-    expect(eventsAtWorkflowFailure.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(eventsAtWorkflowFailure).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.failed",
@@ -308,7 +317,7 @@ describe("runWorkflow", () => {
     expect(result.output).toEqual({ value: 6 });
     expect(result.runId).toBe("my-run");
     expect(result.runDir).toBe(join(cwd, ".trailstep", "runs", "my-run"));
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "step.completed",
@@ -322,10 +331,10 @@ describe("runWorkflow", () => {
       .split("\n")
       .map((line) => JSON.parse(line) as Event);
 
-    expect(persistedEvents.map((event) => event.type)).toEqual(
-      result.events.map((event) => event.type),
+    expect(withoutBranchStateEvents(persistedEvents).map((event) => event.type)).toEqual(
+      withoutBranchStateEvents(result.events).map((event) => event.type),
     );
-    expect(persistedEvents[1]?.stepId).toBe("increment");
+    expect(withoutBranchStateEvents(persistedEvents)[1]?.stepId).toBe("increment");
   });
 
   it("runs a prompt step whose output is Document, delivering a Document to .do(...)", async () => {

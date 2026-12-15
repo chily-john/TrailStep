@@ -18,6 +18,8 @@ export interface Event<TPayload extends PlainObject = PlainObject> {
     | "workflow.resumed"
     | "workflow.retryStarted"
     | "workflow.cancelRequested"
+    | "branch.created"
+    | "branch.statusChanged"
     | "workflow.failed"
     | "workflow.cancelled"
     | "step.started"

@@ -14,6 +14,14 @@ import {
   type Workflow,
 } from "../../../index.js";
 
+function withoutBranchStateEvents<T extends { readonly type: string }>(
+  events: readonly T[],
+): readonly T[] {
+  return events.filter(
+    (event) => event.type !== "branch.created" && event.type !== "branch.statusChanged",
+  );
+}
+
 describe("subPrompt", () => {
   it("dispatches an adapter-backed subPrompt inside a code step and returns validated output", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-sub-prompt-"));
@@ -79,7 +87,7 @@ describe("subPrompt", () => {
     }
 
     expect(result.output).toEqual({ final: "chosen-alpha" });
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "subPrompt.started",

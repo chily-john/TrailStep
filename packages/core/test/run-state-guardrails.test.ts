@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,11 +8,7 @@ import type { Event } from "../src/contracts/events/events.types.js";
 import type { EvidenceExecutionState } from "../src/contracts/evidence/evidence.js";
 import { inspectRunEvidence } from "../src/internal/evidence/evidence.js";
 import { initializeRun } from "../src/internal/execution/run-workflow/initialization/initialize-run.js";
-import {
-  appendEvent,
-  atomicWriteJson,
-  readRunEvents,
-} from "../src/internal/run-store/artifacts/artifacts.js";
+import { appendEvent, readRunEvents } from "../src/internal/run-store/artifacts/artifacts.js";
 import { createEvent } from "../src/internal/run-store/events/events.js";
 import type { RunSummaryStatus } from "../src/internal/run-store/summaries/summaries.js";
 import {
@@ -141,48 +137,74 @@ describe("watch projection mapping exhaustiveness", () => {
 });
 
 describe("new-run classification invariant", () => {
-  it("invariant: a run created through the real creation path is never classified unknown at any observable point", async () => {
+  it("invariant: a freshly created run folds from its trail and never recreates a track", async () => {
     const { runId, runDir } = await createRunThroughRealCreationPath();
+    // The real runtime acquires the lock immediately after creation; model
+    // that observable point so the staged trail has a live owner.
+    await writeLiveLock(runDir, runId);
 
-    // 1. Immediately after createRunDirectory returns: track.json exists and
-    //    records a live running owner, but no event has been emitted yet.
-    const beforeAnyEvent = await classifyRunState({ runDir, events: [] });
-    expect(beforeAnyEvent.state).toBe("active");
-    expect(beforeAnyEvent.state).not.toBe("unknown");
-    expect(beforeAnyEvent.eventCount).toBe(0);
-    expect(toWatchRunState(beforeAnyEvent)).toBe("started");
+    // 1. Immediately after createRunDirectory returns the trail is exactly the
+    //    staged workflow.started line: no track artifact exists.
+    const stagedEvents = await readRunEvents(runDir);
+    expect(stagedEvents.map((event) => event.type)).toEqual(["workflow.started"]);
+    const afterCreation = await classifyRunState({ runDir, events: stagedEvents });
+    expect(afterCreation.state).toBe("active");
+    expect(afterCreation.state).not.toBe("unknown");
+    expect(afterCreation.eventCount).toBe(1);
+    expect(afterCreation.trackStatus).toBe("running");
+    expect(toWatchRunState(afterCreation)).toBe("in-progress");
 
-    // 2. After the first workflow event is appended to the real trail.
-    await appendEvent(runDir, createEvent({ runId, workflowId, type: "workflow.started" }));
-    const events = await readRunEvents(runDir);
-    const afterFirstEvent = await classifyRunState({ runDir, events });
-    expect(afterFirstEvent.state).toBe("active");
-    expect(afterFirstEvent.state).not.toBe("unknown");
-    expect(afterFirstEvent.eventCount).toBe(1);
-    expect(toWatchRunState(afterFirstEvent)).toBe("in-progress");
+    // 2. After the scheduler's first branch events are appended, the fold
+    //    supplies the status instead of a snapshot.
+    await appendEvent(
+      runDir,
+      createEvent({
+        runId,
+        workflowId,
+        type: "branch.created",
+        payload: {
+          branchId: "root",
+          branchKey: "0",
+          workflowId,
+          source: "start",
+          failurePolicy: "fail-fast",
+        },
+      }),
+    );
+    await appendEvent(
+      runDir,
+      createEvent({
+        runId,
+        workflowId,
+        type: "branch.statusChanged",
+        payload: { branchId: "root", status: "running", latestStepIndex: 0 },
+      }),
+    );
+    const branchEvents = await readRunEvents(runDir);
+    const afterSchedulerBranchEvents = await classifyRunState({ runDir, events: branchEvents });
+    expect(afterSchedulerBranchEvents.state).toBe("active");
+    expect(afterSchedulerBranchEvents.trackStatus).toBe("running");
+    expect(afterSchedulerBranchEvents.ownerPid).toBe(process.pid);
 
-    // 3. With the scheduler's first full track write (the creation track is
-    //    replaced, not removed).
-    await atomicWriteJson(join(runDir, "track.json"), {
-      runId,
-      workflowId,
-      status: "running",
-      ownerPid: process.pid,
-      workers: 1,
-      failurePolicy: "fail-fast",
-      rootBranchId: "root",
-      splitOccurred: false,
-      branches: ["root"],
-    });
-    const afterSchedulerTrack = await classifyRunState({ runDir, events });
-    expect(afterSchedulerTrack.state).toBe("active");
-    expect(afterSchedulerTrack.state).not.toBe("unknown");
-    expect(afterSchedulerTrack.trackStatus).toBe("running");
-    expect(afterSchedulerTrack.ownerPid).toBe(process.pid);
-    expect(toWatchRunState(afterSchedulerTrack)).toBe("in-progress");
+    // 3. A terminal trail needs no snapshot to classify as completed.
+    await appendEvent(
+      runDir,
+      createEvent({
+        runId,
+        workflowId,
+        type: "workflow.completed",
+        payload: { output: {} },
+      }),
+    );
+    const terminalEvents = await readRunEvents(runDir);
+    const terminal = await classifyRunState({ runDir, events: terminalEvents });
+    expect(terminal.state).toBe("completed");
+    expect(toWatchRunState(terminal)).toBe("terminal");
+
+    await expect(stat(join(runDir, "track.json"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("converse invariant: a trackless legacy run is unknown only while no live lock holds it", async () => {
+  it("converse invariant: a trackless legacy run is stale without a live lock and active with one", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-run-state-legacy-"));
     const runId = "legacy-run";
     const runDir = join(cwd, runId);
@@ -195,13 +217,13 @@ describe("new-run classification invariant", () => {
     const events = await readRunEvents(runDir);
 
     const trackless = await classifyRunState({ runDir, events });
-    expect(trackless.state).toBe("unknown");
+    expect(trackless.state).toBe("stale");
     expect(trackless.state).not.toBe("active");
-    expect(trackless.diagnostics.map((diagnostic) => diagnostic.code)).toContain("missing-source");
-    expect(toWatchRunState(trackless)).toBe("unknown");
+    expect(trackless.diagnostics.map((diagnostic) => diagnostic.code)).toContain("stale-owner");
+    expect(toWatchRunState(trackless)).toBe("crashed");
 
-    // A live lock is direct evidence of execution and outranks absent track
-    // metadata: the same legacy directory must not be called unknown.
+    // A live lock is direct evidence of execution: the same legacy directory
+    // is active while a process holds the lock.
     await writeLiveLock(runDir, runId);
     const locked = await classifyRunState({ runDir, events });
     expect(locked.state).toBe("active");
@@ -397,6 +419,18 @@ describe("current-cycle agreement across state consumers", () => {
       await writeFile(
         join(runDir, "track.json"),
         `${JSON.stringify({ runId, status: "running", ownerPid: process.pid, branches: [] })}\n`,
+        "utf8",
+      );
+      await writeFile(
+        join(runDir, "run.lock"),
+        JSON.stringify({
+          schemaVersion: 1,
+          runId,
+          pid: process.pid,
+          startedAt: "2026-01-01T00:00:00.000Z",
+          lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+          nonce: "cycle-consistency-live-lock",
+        }),
         "utf8",
       );
     }

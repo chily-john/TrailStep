@@ -106,7 +106,89 @@ describe("listRunSummaries", () => {
           stepId: "beta-step",
           type: "step.failed",
           timestamp: "2026-08-01T00:00:04.000Z",
-          payload: { branchId: "branch-2", failure: { message: "beta exploded from event" } },
+          payload: {
+            branchId: "branch-2",
+            failure: { code: "branch_failed", message: "beta exploded from event" },
+          },
+        }),
+        eventLine({
+          id: "event-4",
+          runId: "parallel-track-run",
+          workflowId: "parent-workflow",
+          type: "branch.created",
+          timestamp: "2026-08-01T00:00:01.000Z",
+          payload: {
+            branchId: "branch-1",
+            branchKey: "0",
+            requestedBranchId: "requested-alpha",
+            parentBranchId: "root",
+            workflowId: "child-workflow",
+            source: "split root",
+            failurePolicy: "fail-fast",
+          },
+        }),
+        eventLine({
+          id: "event-5",
+          runId: "parallel-track-run",
+          workflowId: "parent-workflow",
+          type: "branch.statusChanged",
+          timestamp: "2026-08-01T00:00:03.000Z",
+          payload: {
+            branchId: "branch-1",
+            status: "done",
+            latestStepIndex: 2,
+            latestStepId: "alpha-step",
+            message: "alpha finished",
+            output: { answer: 42 },
+          },
+        }),
+        eventLine({
+          id: "event-6",
+          runId: "parallel-track-run",
+          workflowId: "parent-workflow",
+          type: "branch.created",
+          timestamp: "2026-08-01T00:00:02.000Z",
+          payload: {
+            branchId: "branch-2",
+            branchKey: "1",
+            requestedBranchId: "requested-beta",
+            parentBranchId: "root",
+            workflowId: "child-workflow",
+            source: "split root",
+            failurePolicy: "fail-fast",
+          },
+        }),
+        eventLine({
+          id: "event-7",
+          runId: "parallel-track-run",
+          workflowId: "parent-workflow",
+          type: "branch.statusChanged",
+          timestamp: "2026-08-01T00:00:04.000Z",
+          payload: {
+            branchId: "branch-2",
+            status: "failed",
+            latestStepIndex: 3,
+            latestStepId: "beta-step",
+            message: "beta exploded",
+            failure: { code: "branch_failed", message: "beta exploded" },
+            wait: {
+              stepId: "approval",
+              waitId: "w2",
+              message: "needs human",
+              artifactPaths: {
+                requestFile: "steps/0003-approval/waits/w2/request.json",
+                answerFile: "steps/0003-approval/waits/w2/answer.json",
+              },
+            },
+          },
+        }),
+        eventLine({
+          id: "event-8",
+          runId: "parallel-track-run",
+          workflowId: "parent-workflow",
+          type: "workflow.failed",
+          timestamp: "2026-08-01T00:00:05.000Z",
+          payload: { failure: { code: "branch_failed", message: "beta exploded" } },
         }),
       ].join("\n")}\n`,
       "utf8",
@@ -139,9 +221,11 @@ describe("listRunSummaries", () => {
                 workflowId: "child-workflow",
                 latestStepIndex: 3,
                 latestStepId: "beta-step",
-                latestMessage: "beta exploded from event",
-                wait: expect.objectContaining({ reason: "needs human" }),
-                failure: expect.objectContaining({ message: "beta exploded" }),
+                latestMessage: "beta exploded",
+                failure: expect.objectContaining({
+                  code: "branch_failed",
+                  message: "beta exploded",
+                }),
               }),
             ],
           }),
@@ -204,7 +288,9 @@ describe("listRunSummaries", () => {
     ]);
   });
 
-  it("uses the track mtime as the timestamp for an event-less terminal run", async ({ task }) => {
+  it("ignores an event-less terminal track snapshot and has no event timestamp", async ({
+    task,
+  }) => {
     const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
     const runDir = join(cwd, ".trailstep", "runs", "eventless-terminal-run");
     const trackPath = join(runDir, "track.json");
@@ -222,16 +308,19 @@ describe("listRunSummaries", () => {
     const old = new Date("2026-01-01T00:00:00.000Z");
     await utimes(trackPath, old, old);
 
-    await expect(listRunSummaries({ cwd })).resolves.toEqual([
+    const summaries = await listRunSummaries({ cwd });
+    expect(summaries).toEqual([
       expect.objectContaining({
         runId: "eventless-terminal-run",
-        status: "completed",
-        lastTimestamp: "2026-01-01T00:00:00.000Z",
+        status: "unknown",
       }),
     ]);
+    expect(summaries[0]?.lastTimestamp).toBeUndefined();
   });
 
-  it("reports an event-less run with a live creation track as active", async ({ task }) => {
+  it("reports an event-less run with a live run lock as active and ignores a track", async ({
+    task,
+  }) => {
     const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
     const runDir = join(cwd, ".trailstep", "runs", "fresh-track-run");
     await mkdir(runDir, { recursive: true });
@@ -247,18 +336,18 @@ describe("listRunSummaries", () => {
       })}\n`,
       "utf8",
     );
+    await writeLiveRunLock(runDir, "fresh-track-run");
 
     await expect(listRunSummaries({ cwd })).resolves.toEqual([
       expect.objectContaining({
         runId: "fresh-track-run",
         status: "active",
-        workflowId: "factory-maintenance",
-        track: expect.objectContaining({ status: "running", workflowId: "factory-maintenance" }),
+        track: expect.objectContaining({ status: "running", ownerPid: process.pid }),
       }),
     ]);
   });
 
-  it("reports an event-less run whose track owner is dead as stale", async ({ task }) => {
+  it("ignores an event-less dead-owner track snapshot and stays unknown", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
     const runDir = join(cwd, ".trailstep", "runs", "dead-owner-run");
     await mkdir(runDir, { recursive: true });
@@ -277,9 +366,9 @@ describe("listRunSummaries", () => {
     const summaries = await listRunSummaries({ cwd });
     expect(summaries).toHaveLength(1);
     expect(summaries[0]).toEqual(
-      expect.objectContaining({ runId: "dead-owner-run", status: "stale", stale: true }),
+      expect.objectContaining({ runId: "dead-owner-run", status: "unknown" }),
     );
-    expect(summaries[0]?.warning).toContain("no longer alive");
+    expect(summaries[0]?.stale).toBeUndefined();
   });
 
   it("reports an event-less legacy run without a track as unknown", async ({ task }) => {
@@ -341,8 +430,8 @@ describe("listRunSummaries", () => {
     expect(summaries).toHaveLength(1);
     expect(summaries[0]).toMatchObject({
       runId: "contested-track-run",
-      status: "active",
-      track: { runId: "someone-else" },
+      status: "unknown",
+      track: { runId: "contested-track-run" },
     });
   });
   it("reports a cancelled-then-resumed running run as active", async () => {
@@ -392,6 +481,7 @@ describe("listRunSummaries", () => {
       `${JSON.stringify({ runId, status: "running", ownerPid: process.pid, branches: [] })}\n`,
       "utf8",
     );
+    await writeLiveRunLock(runDir, runId);
 
     await expect(listRunSummaries({ cwd })).resolves.toEqual([
       expect.objectContaining({
@@ -456,6 +546,7 @@ describe("listRunSummaries", () => {
       `${JSON.stringify({ runId, status: "running", ownerPid: process.pid, branches: [] })}\n`,
       "utf8",
     );
+    await writeLiveRunLock(runDir, runId);
 
     await expect(listRunSummaries({ cwd })).resolves.toEqual([
       expect.objectContaining({
@@ -563,13 +654,14 @@ describe("listRunSummaries", () => {
       `${JSON.stringify({ runId, status: "running", ownerPid: process.pid, branches: [] })}\n`,
       "utf8",
     );
+    await writeLiveRunLock(runDir, runId);
 
     await expect(listRunSummaries({ cwd })).resolves.toEqual([
       expect.objectContaining({ runId, status: "active" }),
     ]);
   });
 
-  it("reports a dangling step.started with no track or lock as unknown", async () => {
+  it("reports a dangling step.started with no live lock as stale", async () => {
     const runId = "dangling-step-started-run";
     const { cwd, runDir } = await createRunDir("trailstep-run-summaries-dangling-", runId);
     await writeEventsFile(runDir, [
@@ -591,7 +683,7 @@ describe("listRunSummaries", () => {
     ]);
 
     await expect(listRunSummaries({ cwd })).resolves.toEqual([
-      expect.objectContaining({ runId, status: "unknown" }),
+      expect.objectContaining({ runId, status: "stale", stale: true }),
     ]);
   });
 
@@ -620,10 +712,10 @@ describe("listRunSummaries", () => {
     const summaries = await listRunSummaries({ cwd });
     expect(summaries).toHaveLength(1);
     expect(summaries[0]).toEqual(expect.objectContaining({ runId, status: "stale", stale: true }));
-    expect(summaries[0]?.warning).toContain("no longer alive");
+    expect(summaries[0]?.warning).toContain("No live process holds the run lock");
   });
 
-  it("falls back to the classifier stale reason when the summary track read fails", async () => {
+  it("uses the classifier stale reason and does not read unreadable branch artifacts", async () => {
     const runId = "unreadable-track-summary-stale-run";
     const { cwd, runDir } = await createRunDir("trailstep-run-summaries-stale-fallback-", runId);
     await writeEventsFile(runDir, [
@@ -654,8 +746,8 @@ describe("listRunSummaries", () => {
     const summaries = await listRunSummaries({ cwd });
     expect(summaries).toHaveLength(1);
     expect(summaries[0]).toEqual(expect.objectContaining({ runId, status: "stale", stale: true }));
-    expect(summaries[0]?.trackWarning).toContain("Could not read track summary");
-    expect(summaries[0]?.warning).toContain("no longer alive");
+    expect(summaries[0]?.trackWarning).toBeUndefined();
+    expect(summaries[0]?.warning).toContain("No live process holds the run lock");
   });
 
   it("keeps a step.failed run parked on a wait active with the failure as detail", async () => {
@@ -815,10 +907,7 @@ describe("listRunSummaries", () => {
     ]);
   });
 
-  it("keeps a completed event-less track completed even with a live lock", async () => {
-    // The track is the only durable completion record for a run that never
-    // wrote an event; dropping it would make the run permanently ineligible for
-    // storage-lifecycle archive/delete.
+  it("ignores an event-less terminal track even with a live lock", async () => {
     const runId = "eventless-completed-live-lock-run";
     const { cwd, runDir } = await createRunDir("trailstep-run-summaries-eventless-lock-", runId);
     await writeTrackFile(runDir, runId, {
@@ -828,7 +917,7 @@ describe("listRunSummaries", () => {
     await writeLiveRunLock(runDir, runId);
 
     await expect(listRunSummaries({ cwd })).resolves.toEqual([
-      expect.objectContaining({ runId, status: "completed" }),
+      expect.objectContaining({ runId, status: "active" }),
     ]);
   });
 
@@ -842,7 +931,7 @@ describe("listRunSummaries", () => {
     ]);
   });
 
-  it("reports a bare cancelRequested with no track or lock as unknown", async () => {
+  it("reports a bare cancelRequested with no live lock as stale", async () => {
     const runId = "bare-cancel-no-track-run";
     const { cwd, runDir } = await createRunDir("trailstep-run-summaries-cancel-missing-", runId);
     await writeEventsFile(runDir, [
@@ -863,7 +952,7 @@ describe("listRunSummaries", () => {
     ]);
 
     await expect(listRunSummaries({ cwd })).resolves.toEqual([
-      expect.objectContaining({ runId, status: "unknown" }),
+      expect.objectContaining({ runId, status: "stale", stale: true }),
     ]);
   });
 
@@ -917,6 +1006,89 @@ describe("listRunSummaries", () => {
     const summaries = await listRunSummaries({ cwd });
     expect(summaries).toHaveLength(1);
     expect(summaries[0]).toEqual(expect.objectContaining({ runId, status: "stale", stale: true }));
+  });
+
+  it("folds a post-P1b branch trail without reading a stray track snapshot", async () => {
+    const { cwd, runDir } = await createRunDir(
+      "trailstep-run-summaries-fold-",
+      "folded-branch-run",
+    );
+    const runId = "folded-branch-run";
+    await writeEventsFile(runDir, [
+      eventLine({
+        id: "event-1",
+        runId,
+        workflowId: "folded-workflow",
+        type: "workflow.started",
+        timestamp: "2026-08-01T00:00:00.000Z",
+      }),
+      eventLine({
+        id: "event-2",
+        runId,
+        workflowId: "folded-workflow",
+        type: "branch.created",
+        timestamp: "2026-08-01T00:00:01.000Z",
+        payload: {
+          branchId: "root",
+          workflowId: "folded-workflow",
+          source: "start",
+          failurePolicy: "all-settled",
+        },
+      }),
+      eventLine({
+        id: "event-3",
+        runId,
+        workflowId: "folded-workflow",
+        type: "branch.statusChanged",
+        timestamp: "2026-08-01T00:00:02.000Z",
+        payload: {
+          branchId: "root",
+          status: "done",
+          latestStepIndex: 1,
+          latestStepId: "work",
+          output: { answer: 42 },
+        },
+      }),
+      eventLine({
+        id: "event-4",
+        runId,
+        workflowId: "folded-workflow",
+        type: "workflow.completed",
+        timestamp: "2026-08-01T00:00:03.000Z",
+        payload: { output: { answer: 42 } },
+      }),
+    ]);
+    // A stray legacy snapshot must be ignored once the trail carries branch events.
+    await writeTrackFile(runDir, runId, {
+      status: "failed",
+      ownerPid: DEAD_OWNER_PID,
+      branches: ["ghost"],
+    });
+
+    const summaries = await listRunSummaries({ cwd });
+
+    expect(summaries).toEqual([
+      expect.objectContaining({
+        runId,
+        status: "completed",
+        track: expect.objectContaining({
+          status: "completed",
+          failurePolicy: "all-settled",
+          rootBranchId: "root",
+          splitOccurred: false,
+          branches: [
+            expect.objectContaining({
+              branchId: "root",
+              status: "done",
+              latestStepIndex: 1,
+              latestStepId: "work",
+              output: { answer: 42 },
+            }),
+          ],
+        }),
+      }),
+    ]);
+    expect(summaries[0]?.trackWarning).toBeUndefined();
   });
 
   it("selects recent failed runs by recorded failure rather than status", () => {
@@ -1037,3 +1209,115 @@ function eventLine(options: {
     payload: options.payload ?? {},
   });
 }
+
+describe("truncated summary tail warning", () => {
+  it("surfaces a warning when a >64KiB single-cycle trail is truncated by the tail bound", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
+    const runId = "truncated-single-cycle-run";
+    const runDir = join(cwd, ".trailstep", "runs", runId);
+    await mkdir(runDir, { recursive: true });
+    const lines: string[] = [];
+    lines.push(
+      eventLine({
+        id: "event-started",
+        runId,
+        workflowId: "truncated-workflow",
+        type: "workflow.started",
+        timestamp: "2026-08-01T00:00:00.000Z",
+        payload: { input: {} },
+      }),
+    );
+    lines.push(
+      eventLine({
+        id: "event-branch-created",
+        runId,
+        workflowId: "truncated-workflow",
+        type: "branch.created",
+        timestamp: "2026-08-01T00:00:01.000Z",
+        payload: {
+          branchId: "root",
+          branchKey: "0",
+          workflowId: "truncated-workflow",
+          source: "start",
+          failurePolicy: "fail-fast",
+        },
+      }),
+    );
+    lines.push(
+      eventLine({
+        id: "event-branch-running",
+        runId,
+        workflowId: "truncated-workflow",
+        type: "branch.statusChanged",
+        timestamp: "2026-08-01T00:00:02.000Z",
+        payload: { branchId: "root", status: "running", latestStepIndex: 0 },
+      }),
+    );
+    for (let index = 0; index < 120; index += 1) {
+      lines.push(
+        eventLine({
+          id: `event-step-${index}`,
+          runId,
+          workflowId: "truncated-workflow",
+          type: "step.started",
+          stepId: "pad-step",
+          timestamp: "2026-08-01T00:00:03.000Z",
+          payload: { padding: "x".repeat(900) },
+        }),
+      );
+    }
+    lines.push(
+      eventLine({
+        id: "event-completed",
+        runId,
+        workflowId: "truncated-workflow",
+        type: "workflow.completed",
+        timestamp: "2026-08-01T00:00:04.000Z",
+        payload: { output: {} },
+      }),
+    );
+    const contents = `${lines.join("\n")}\n`;
+    expect(Buffer.byteLength(contents, "utf8")).toBeGreaterThan(64 * 1024);
+    await writeFile(join(runDir, "events.jsonl"), contents, "utf8");
+
+    const summaries = await listRunSummaries({ cwd });
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({
+      runId,
+      status: "completed",
+      trackWarning: expect.stringContaining("65536"),
+    });
+    expect(summaries[0]?.trackWarning).toContain("tail bound");
+  });
+});
+
+describe("listRunSummaries limits", () => {
+  it("bounds the number of scanned hot runs deterministically and honours a zero deadline", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-summary-limits-"));
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    for (const runId of ["run-a", "run-b", "run-c"]) {
+      const runDir = join(runsRoot, runId);
+      await mkdir(runDir, { recursive: true });
+      await writeFile(
+        join(runDir, "events.jsonl"),
+        `${eventLine({
+          id: `evt-${runId}`,
+          runId,
+          workflowId: "workflow-1",
+          type: "workflow.completed",
+          timestamp: "2026-08-01T00:00:00.000Z",
+          payload: { output: {} },
+        })}\n`,
+        "utf8",
+      );
+    }
+
+    const limited = await listRunSummaries({ cwd, runsRoot, limits: { maxRuns: 2 } });
+    expect(limited.map((summary) => summary.runId).sort()).toEqual(["run-a", "run-b"]);
+
+    const expired = await listRunSummaries({ cwd, runsRoot, limits: { deadlineMs: 0 } });
+    expect(expired).toEqual([]);
+  });
+});

@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,12 +8,7 @@ import type { Event } from "../../../contracts/events/events.types.js";
 import type { EvidenceExecutionState } from "../../../contracts/evidence/evidence.js";
 import { initializeRun } from "../../execution/run-workflow/initialization/initialize-run.js";
 import type { RunLock } from "../run-lock/run-lock.js";
-import {
-  classifyRunState,
-  type TrackStateSignal,
-  toPublicWatchRunState,
-  toWatchRunState,
-} from "./classify-run-state.js";
+import { classifyRunState, toPublicWatchRunState, toWatchRunState } from "./classify-run-state.js";
 
 function event(
   type: Event["type"],
@@ -41,7 +36,6 @@ describe("classifyRunState", () => {
       const classification = await classifyRunState({
         runDir: await runDir(),
         events: [event("workflow.started"), event(type)],
-        trackSignal: null,
         lock: null,
       });
       expect(classification.state).toBe(
@@ -56,14 +50,13 @@ describe("classifyRunState", () => {
     }
   });
 
-  it("derives waiting from a pending wait and never flags a waiting track as stale", async () => {
+  it("derives waiting from a pending wait with no live lock", async () => {
     const classification = await classifyRunState({
       runDir: await runDir(),
       events: [
         event("workflow.started"),
         event("wait.started", { stepId: "approval", payload: { waitId: "w1" } }),
       ],
-      trackSignal: { present: true, readable: true, status: "running", ownerPid: 42 },
       lock: null,
       pidIsAlive: () => false,
     });
@@ -86,7 +79,6 @@ describe("classifyRunState", () => {
         branchWait,
         event("step.cancelled", { stepId: "approval" }),
       ],
-      trackSignal: { present: true, readable: true, status: "running", ownerPid: 42 },
       lock: null,
       pidIsAlive: () => false,
     });
@@ -98,11 +90,24 @@ describe("classifyRunState", () => {
     expect(toWatchRunState(classification)).toBe("crashed");
   });
 
-  it("keeps a waiting-status track waiting even with a dead owner", async () => {
+  it("derives waiting from a waiting branch status even with no live owner", async () => {
     const classification = await classifyRunState({
       runDir: await runDir(),
-      events: [event("workflow.started")],
-      trackSignal: { present: true, readable: true, status: "waiting", ownerPid: 42 },
+      events: [
+        event("workflow.started"),
+        event("branch.created", {
+          payload: {
+            branchId: "root",
+            branchKey: "0",
+            workflowId: "workflow-1",
+            source: "start",
+            failurePolicy: "fail-fast",
+          },
+        }),
+        event("branch.statusChanged", {
+          payload: { branchId: "root", status: "waiting", latestStepIndex: 0 },
+        }),
+      ],
       lock: null,
       pidIsAlive: () => false,
     });
@@ -111,11 +116,10 @@ describe("classifyRunState", () => {
     expect(classification.diagnostics).toEqual([]);
   });
 
-  it("maps an orphaned running track to stale + stale-owner", async () => {
+  it("maps a non-terminal trail with no live lock to stale + stale-owner", async () => {
     const classification = await classifyRunState({
       runDir: await runDir(),
       events: [event("workflow.started"), event("step.started", { stepId: "work" })],
-      trackSignal: { present: true, readable: true, status: "running", ownerPid: 4242 },
       lock: null,
       pidIsAlive: () => false,
     });
@@ -128,11 +132,10 @@ describe("classifyRunState", () => {
     expect(toPublicWatchRunState(classification)).toBe("crashed");
   });
 
-  it("maps missing track + no terminal to unknown, never active", async () => {
+  it("maps an empty trail + no live lock to unknown, never active", async () => {
     const classification = await classifyRunState({
       runDir: await runDir(),
-      events: [event("workflow.started"), event("step.started", { stepId: "work" })],
-      trackSignal: null,
+      events: [],
       lock: null,
     });
 
@@ -145,7 +148,7 @@ describe("classifyRunState", () => {
     expect(toPublicWatchRunState(classification)).toBe("crashed");
   });
 
-  it("classifies a freshly created event-less run as a live starting run, not unknown", async () => {
+  it("classifies a freshly created staged run with a live lock as active, not unknown", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-classify-fresh-run-"));
     const initialized = await initializeRun({
       workflow: {
@@ -159,14 +162,25 @@ describe("classifyRunState", () => {
       cwd,
     });
 
-    const classification = await classifyRunState({ runDir: initialized.runDir, events: [] });
+    const classification = await classifyRunState({
+      runDir: initialized.runDir,
+      events: initialized.previousEvents,
+      lock: {
+        schemaVersion: 1,
+        runId: initialized.runId,
+        pid: process.pid,
+        startedAt: "2026-01-01T00:00:00.000Z",
+        lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+        nonce: "fresh-run-nonce",
+      },
+    });
 
     expect(classification.state).toBe("active");
     expect(classification.trackStatus).toBe("running");
     expect(classification.ownerPid).toBe(process.pid);
     expect(classification.workflowId).toBe("fresh-run-classification");
     expect(classification.diagnostics).toEqual([]);
-    expect(toWatchRunState(classification)).toBe("started");
+    expect(toWatchRunState(classification)).toBe("in-progress");
   });
 
   it("maps cancelRequested without a terminal event by state, never to cancelled", async () => {
@@ -181,11 +195,29 @@ describe("classifyRunState", () => {
     const cancel = event("workflow.cancelRequested");
     const started = event("workflow.started");
     const wait = event("wait.started", { stepId: "approval", payload: { waitId: "w1" } });
+    const waitingBranch = [
+      event("branch.created", {
+        payload: {
+          branchId: "root",
+          branchKey: "0",
+          workflowId: "workflow-1",
+          source: "start",
+          failurePolicy: "fail-fast",
+        },
+      }),
+      event("branch.statusChanged", {
+        payload: { branchId: "root", status: "waiting", latestStepIndex: 0 },
+      }),
+    ];
+    const deadLock: RunLock = {
+      ...liveLock,
+      pid: 4242,
+      nonce: "dead-nonce",
+    };
 
     const rows: readonly {
       readonly name: string;
       readonly events: readonly Event[];
-      readonly trackSignal?: TrackStateSignal | null;
       readonly lock?: RunLock | null;
       readonly pidIsAlive?: (pid: number) => boolean;
       readonly eventsComplete?: boolean;
@@ -194,17 +226,15 @@ describe("classifyRunState", () => {
       readonly trapMessage?: boolean;
     }[] = [
       {
-        name: "no track and no lock is unknown with the cancellation diagnostic",
+        name: "no live lock and a non-empty trail is stale with the cancellation diagnostic",
         events: [started, cancel],
-        trackSignal: null,
         lock: null,
-        state: "unknown",
-        diagnosticCodes: ["missing-source", "cancellation-pending"],
+        state: "stale",
+        diagnosticCodes: ["stale-owner", "cancellation-pending"],
       },
       {
         name: "a live lock stays active and names the pending cancellation",
         events: [started, cancel],
-        trackSignal: null,
         lock: liveLock,
         pidIsAlive: () => true,
         state: "active",
@@ -213,34 +243,14 @@ describe("classifyRunState", () => {
       {
         name: "a live lock outranks a pending wait, which must not be answerable",
         events: [started, wait, cancel],
-        trackSignal: null,
         lock: liveLock,
         pidIsAlive: () => true,
         state: "active",
         diagnosticCodes: ["cancellation-pending"],
       },
       {
-        name: "a live track owner stays active",
-        events: [started, cancel],
-        trackSignal: { present: true, readable: true, status: "running", ownerPid: 42 },
-        lock: null,
-        pidIsAlive: () => true,
-        state: "active",
-        diagnosticCodes: ["cancellation-pending"],
-      },
-      {
-        name: "a running track with a dead owner is stale after the state reason",
-        events: [started, cancel],
-        trackSignal: { present: true, readable: true, status: "running", ownerPid: 4242 },
-        lock: null,
-        pidIsAlive: () => false,
-        state: "stale",
-        diagnosticCodes: ["stale-owner", "cancellation-pending"],
-      },
-      {
-        name: "a waiting track with no live owner is an unanswerable cancellation trap",
-        events: [started, cancel],
-        trackSignal: { present: true, readable: true, status: "waiting", ownerPid: 42 },
+        name: "a waiting branch with no live owner is an unanswerable cancellation trap",
+        events: [started, ...waitingBranch, cancel],
         lock: null,
         pidIsAlive: () => false,
         state: "unknown",
@@ -250,7 +260,6 @@ describe("classifyRunState", () => {
       {
         name: "a pending wait with no live owner is an unanswerable cancellation trap",
         events: [started, wait, cancel],
-        trackSignal: null,
         lock: null,
         state: "unknown",
         diagnosticCodes: ["cancellation-pending"],
@@ -259,15 +268,20 @@ describe("classifyRunState", () => {
       {
         name: "a terminal cancellation wins with no cancellation diagnostic",
         events: [started, cancel, event("workflow.cancelled")],
-        trackSignal: null,
         lock: null,
         state: "cancelled",
         diagnosticCodes: [],
       },
       {
+        name: "a terminal event after a cancel request still wins",
+        events: [started, cancel, event("workflow.completed")],
+        lock: null,
+        state: "completed",
+        diagnosticCodes: [],
+      },
+      {
         name: "an incomplete scan keeps budget-exceeded and appends the cancellation",
         events: [started, cancel],
-        trackSignal: null,
         lock: null,
         eventsComplete: false,
         state: "unknown",
@@ -276,11 +290,18 @@ describe("classifyRunState", () => {
       {
         name: "a cancellation in a superseded cycle is ignored",
         events: [started, cancel, event("workflow.resumed"), event("step.started")],
-        trackSignal: { present: true, readable: true, status: "running", ownerPid: 42 },
         lock: null,
         pidIsAlive: () => true,
-        state: "active",
-        diagnosticCodes: [],
+        state: "stale",
+        diagnosticCodes: ["stale-owner"],
+      },
+      {
+        name: "a dead lock is not a live owner",
+        events: [started, cancel],
+        lock: deadLock,
+        pidIsAlive: () => false,
+        state: "stale",
+        diagnosticCodes: ["stale-owner", "cancellation-pending"],
       },
     ];
 
@@ -288,7 +309,6 @@ describe("classifyRunState", () => {
       const classification = await classifyRunState({
         runDir: await runDir(),
         events: row.events,
-        ...(row.trackSignal === undefined ? {} : { trackSignal: row.trackSignal }),
         ...(row.lock === undefined ? {} : { lock: row.lock }),
         ...(row.pidIsAlive === undefined ? {} : { pidIsAlive: row.pidIsAlive }),
         ...(row.eventsComplete === undefined ? {} : { eventsComplete: row.eventsComplete }),
@@ -314,6 +334,42 @@ describe("classifyRunState", () => {
     }
   });
 
+  it("classifies a branch-event trail from the fold and ignores a stray track snapshot", async () => {
+    const dir = await runDir();
+    await writeFile(
+      join(dir, "track.json"),
+      JSON.stringify({ runId: "run-1", status: "waiting" }),
+      "utf8",
+    );
+    const branchTrail: readonly Event[] = [
+      event("workflow.started"),
+      event("branch.created", {
+        payload: {
+          branchId: "root",
+          workflowId: "workflow-1",
+          source: "start",
+          failurePolicy: "fail-fast",
+        },
+      }),
+      event("workflow.completed", { payload: { output: {} } }),
+    ];
+
+    const completed = await classifyRunState({ runDir: dir, events: branchTrail });
+    expect(completed.state).toBe("completed");
+    expect(completed.trackStatus).toBe("completed");
+
+    const stale = await classifyRunState({
+      runDir: dir,
+      events: [event("workflow.started"), branchTrail[1] as Event, event("step.started")],
+      lock: null,
+      pidIsAlive: () => false,
+    });
+    expect(stale.state).toBe("stale");
+    expect(stale.trackStatus).toBe("running");
+    expect(stale.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["stale-owner"]);
+    expect(stale.diagnostics[0]?.message).not.toContain("track");
+  });
+
   it("reopens a cancelled run when workflow.resumed follows the cancel request", async () => {
     const classification = await classifyRunState({
       runDir: await runDir(),
@@ -323,8 +379,14 @@ describe("classifyRunState", () => {
         event("workflow.resumed"),
         event("step.started", { stepId: "work" }),
       ],
-      trackSignal: { present: true, readable: true, status: "running", ownerPid: 42 },
-      lock: null,
+      lock: {
+        schemaVersion: 1,
+        runId: "run-1",
+        pid: 42,
+        startedAt: "2026-01-01T00:00:00.000Z",
+        lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+        nonce: "nonce",
+      },
       pidIsAlive: () => true,
     });
 
@@ -343,8 +405,14 @@ describe("classifyRunState", () => {
         event("workflow.resumed"),
         event("step.started", { stepId: "work" }),
       ],
-      trackSignal: { present: true, readable: true, status: "running", ownerPid: 42 },
-      lock: null,
+      lock: {
+        schemaVersion: 1,
+        runId: "run-1",
+        pid: 42,
+        startedAt: "2026-01-01T00:00:00.000Z",
+        lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+        nonce: "nonce",
+      },
       pidIsAlive: () => true,
     });
 
@@ -362,8 +430,14 @@ describe("classifyRunState", () => {
         event("step.started", { stepId: "work" }),
         event("workflow.cancelRequested"),
       ],
-      trackSignal: { present: true, readable: true, status: "running", ownerPid: 42 },
-      lock: null,
+      lock: {
+        schemaVersion: 1,
+        runId: "run-1",
+        pid: 42,
+        startedAt: "2026-01-01T00:00:00.000Z",
+        lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+        nonce: "nonce",
+      },
       pidIsAlive: () => true,
     });
 
@@ -382,7 +456,6 @@ describe("classifyRunState", () => {
         event("workflow.cancelRequested"),
         event("workflow.completed"),
       ],
-      trackSignal: null,
       lock: null,
     });
 
@@ -395,7 +468,6 @@ describe("classifyRunState", () => {
     const classification = await classifyRunState({
       runDir: await runDir(),
       events: [event("workflow.started")],
-      trackSignal: { present: true, readable: true, status: "running", ownerPid: 1 },
       lock: null,
       eventsComplete: false,
       pidIsAlive: () => false,
@@ -407,11 +479,10 @@ describe("classifyRunState", () => {
     );
   });
 
-  it("uses a live lock with a readable track as active and maps an empty trail to started", async () => {
+  it("uses a live lock with an empty trail as active and maps it to started", async () => {
     const classification = await classifyRunState({
       runDir: await runDir(),
       events: [],
-      trackSignal: { present: true, readable: true, status: "running" },
       lock: {
         schemaVersion: 1,
         runId: "run-1",
@@ -427,7 +498,7 @@ describe("classifyRunState", () => {
     expect(toWatchRunState(classification)).toBe("started");
   });
 
-  it("lets a live lock outrank a missing, unreadable, or unusable track", async () => {
+  it("lets a live lock outrank a non-terminal trail", async () => {
     const liveLock = {
       schemaVersion: 1 as const,
       runId: "run-1",
@@ -436,46 +507,43 @@ describe("classifyRunState", () => {
       lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
       nonce: "nonce",
     };
-    const trackSignals = [
-      null,
-      { present: true, readable: false },
-      { present: true, readable: true },
-    ] as const;
+    const eventSets: readonly (readonly Event[])[] = [
+      [],
+      [event("workflow.started")],
+      [event("workflow.started"), event("step.started", { stepId: "work" })],
+    ];
 
-    for (const trackSignal of trackSignals) {
+    for (const events of eventSets) {
       const classification = await classifyRunState({
         runDir: await runDir(),
-        events: [event("workflow.started")],
-        trackSignal,
+        events,
         lock: liveLock,
         pidIsAlive: () => true,
       });
 
       expect(classification.state).toBe("active");
       expect(classification.diagnostics).toEqual([]);
-      expect(toWatchRunState(classification)).toBe("in-progress");
+      expect(toWatchRunState(classification)).toBe(events.length === 0 ? "started" : "in-progress");
     }
   });
 
-  it("keeps an unreadable track unknown when there is no live lock", async () => {
+  it("keeps an empty trail unknown when there is no live lock", async () => {
     const classification = await classifyRunState({
       runDir: await runDir(),
-      events: [event("workflow.started")],
-      trackSignal: { present: true, readable: false },
+      events: [],
       lock: null,
     });
 
     expect(classification.state).toBe("unknown");
     expect(classification.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
-      "unreadable-source",
+      "missing-source",
     );
   });
 
-  it("keeps a stale running track crashed when there is no live lock", async () => {
+  it("keeps a non-terminal trail stale and crashed when there is no live lock", async () => {
     const classification = await classifyRunState({
       runDir: await runDir(),
       events: [event("workflow.started")],
-      trackSignal: { present: true, readable: true, status: "running", ownerPid: 42 },
       lock: null,
       pidIsAlive: () => false,
     });
@@ -484,17 +552,17 @@ describe("classifyRunState", () => {
     expect(toWatchRunState(classification)).toBe("crashed");
   });
 
-  it("keeps a readable track with no status unknown when there is no live lock", async () => {
+  it("keeps a trail with no branch events stale when there is no live lock", async () => {
     const classification = await classifyRunState({
       runDir: await runDir(),
-      events: [event("workflow.started")],
-      trackSignal: { present: true, readable: true },
+      events: [event("workflow.started"), event("step.started", { stepId: "work" })],
       lock: null,
+      pidIsAlive: () => false,
     });
 
-    expect(classification.state).toBe("unknown");
-    expect(classification.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
-      "partial-coverage",
-    );
+    expect(classification.state).toBe("stale");
+    expect(classification.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      "stale-owner",
+    ]);
   });
 });

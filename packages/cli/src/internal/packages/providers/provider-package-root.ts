@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 
 import type { TrailStepProviderRegistration, TrailStepProviderSource } from "@trailstep/core";
 import type { CliCommandContext } from "../../command-contract/command-contract.js";
+import { projectScope } from "../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../workflow-vocabulary/workflow-vocabulary.js";
 
 /** Sources that can resolve to an installed package with executable exports. */
@@ -17,25 +18,28 @@ function isRegisteredPackageProviderSource(
 }
 
 /**
- * Resolve the package root for an already-registered package provider,
- * preserving the existing scope-sensitive rules:
- * - `local-package` specs resolve against the invoking cwd;
- * - npm/github installs live under the global packages root for global
- *   registrations, otherwise under the project cwd.
+ * Resolve the package root for an already-registered package provider.
+ *
+ * A relative `local-package` spec resolves against the project root, never the
+ * invocation directory, so a registration added from a nested directory keeps
+ * working from anywhere in the project (AS6-10). npm/github installs live under
+ * the global packages root for global registrations, otherwise under the
+ * project root.
  */
-export function resolveRegisteredProviderPackageRoot(
+export async function resolveRegisteredProviderPackageRoot(
   source: RegisteredPackageProviderSource,
   scope: WorkflowRegistryScope,
   context: CliCommandContext,
-): string {
+): Promise<string> {
+  const projectRoot = (await projectScope(context)).projectRoot;
   if (source.type === "local-package") {
-    return resolve(context.cwd, source.spec);
+    return resolve(projectRoot, source.spec);
   }
 
   const installRoot =
     scope === "global"
-      ? join(context.homeDir ?? context.cwd, ".trailstep", "packages")
-      : context.cwd;
+      ? join(context.homeDir ?? projectRoot, ".trailstep", "packages")
+      : projectRoot;
   return join(installRoot, "node_modules", ...source.packageName.split("/"));
 }
 

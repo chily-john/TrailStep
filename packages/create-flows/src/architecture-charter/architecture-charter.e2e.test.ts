@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { promisify } from "node:util";
 
-import { runWorkflow, TRAILSTEP_GITIGNORE_BODY } from "@trailstep/trailtest";
+import { initGitRepoInto, runWorkflow } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 import { architectureCharter } from "./architecture-charter.js";
 import {
@@ -167,12 +167,6 @@ function fixtureCoverage(): readonly CoverageCell[] {
 
 async function createProject(): Promise<string> {
   const cwd = await mkdtemp(join(tmpdir(), "trailstep-architecture-charter-e2e-"));
-  await git(cwd, ["init"]);
-  await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-  await git(cwd, ["config", "user.name", "TrailStep Test"]);
-
-  await mkdir(join(cwd, ".trailstep"), { recursive: true });
-  await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
   await mkdir(join(cwd, "src"), { recursive: true });
   await mkdir(join(cwd, "docs", "architecture"), { recursive: true });
   await writeFile(
@@ -209,8 +203,7 @@ async function createProject(): Promise<string> {
     "utf8",
   );
 
-  await git(cwd, ["add", "."]);
-  await git(cwd, ["commit", "-m", "initial project"]);
+  initGitRepoInto(cwd, { readme: false, commitMessage: "initial project" });
   return cwd;
 }
 

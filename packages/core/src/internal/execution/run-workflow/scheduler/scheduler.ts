@@ -20,11 +20,9 @@ import type {
 } from "./scheduler.types.js";
 import {
   branchSettlementForSummary,
+  emitBranchStatus,
   isBranchTerminalStatus,
-  persistBranch,
-  persistTrack,
   publicTerminalResult,
-  trackStatusFromTerminalResult,
 } from "./track-state.js";
 import {
   decrementActiveParallelGroup,
@@ -35,7 +33,6 @@ import {
 
 export { createResumedBranchEventDecorator } from "./events.js";
 export type { RunWorkflowTrackRetryOptions } from "./scheduler.types.js";
-export { createInitialTrackState, persistBranchWait } from "./track-state.js";
 export type { RunRootContinuationArraySchedulerOptions };
 
 export async function runRootContinuationArrayScheduler(
@@ -60,7 +57,6 @@ export async function runRootContinuationArrayScheduler(
     rootBranchId,
     splitOccurred: options.rootIsArray === true,
     nextStepIndex: options.retry?.initialExecutedSteps ?? 0,
-    nextBranchId: 1,
     terminalResult: undefined,
     terminalBranchId: undefined,
     terminalKind: undefined,
@@ -69,6 +65,8 @@ export async function runRootContinuationArrayScheduler(
   if (options.retry !== undefined) {
     const retryPlan = await createPersistedTrackRetryPlan({
       nodes: options.nodes,
+      rootIsArray: options.rootIsArray === true,
+      events: options.previousEvents ?? [],
       runDir: options.runDir,
       workflowId: options.workflowId,
       initialSource: options.initialSource,
@@ -80,7 +78,6 @@ export async function runRootContinuationArrayScheduler(
     branches.push(...retryPlan.branches);
     queue.push(...retryPlan.queue);
     runtime.splitOccurred = retryPlan.splitOccurred;
-    runtime.nextBranchId = retryPlan.nextBranchId;
   } else if (options.rootIsArray === true) {
     if (!options.nodes.every(isRunnableBranchCandidate)) {
       return invalidArrayCandidateFailure(options.initialSource);
@@ -94,7 +91,7 @@ export async function runRootContinuationArrayScheduler(
       return duplicateBranchIdFailure;
     }
     for (const node of options.nodes) {
-      enqueueBranch(runtime, node, rootBranchId, options.initialSource, true);
+      await enqueueBranch(runtime, node, rootBranchId, options.initialSource, true);
     }
   } else {
     const rootNode = options.nodes[0];
@@ -107,10 +104,8 @@ export async function runRootContinuationArrayScheduler(
         },
       };
     }
-    enqueueBranch(runtime, rootNode, undefined, options.initialSource, false);
+    await enqueueBranch(runtime, rootNode, undefined, options.initialSource, false);
   }
-
-  await persistTrack(options, workers, rootBranchId, branches, "running", runtime.splitOccurred);
 
   let activeWorkers = 0;
 
@@ -142,12 +137,12 @@ export async function runRootContinuationArrayScheduler(
           void (async () => {
             try {
               const branchResult = await runBranch(runtime, queued);
-              if (branchResult.status !== "success") {
+              if (branchResult.status !== "success" && branchResult.status !== "waiting") {
                 await terminalizeTrack(runtime, branchResult);
               }
             } catch (error) {
-              // A branch that THROWS (a failed persistBranch, an unexpected runtime bug) must
-              // fail the track, not vanish. The previous shape rejected the outer promise from a
+              // A branch that THROWS (a failed branch event append, an unexpected runtime bug)
+              // must fail the track, not vanish. The previous shape rejected the outer promise from a
               // non-awaited chain, which was a no-op once the promise had already resolved.
               await reportWorkerFailure(runtime, queued, error, reject);
             } finally {
@@ -164,41 +159,51 @@ export async function runRootContinuationArrayScheduler(
   } catch (error) {
     // `reportWorkerFailure` records a terminal track result before it rejects, so the
     // rejection is a signal rather than the outcome. When a terminal result exists, keep going:
-    // throwing from here would skip `track.json` persistence and replace the structured failure
-    // (e.g. `max_steps_exceeded`) with a generic workflow error.
+    // throwing from here would skip terminal branch persistence and replace the structured
+    // failure (e.g. `max_steps_exceeded`) with a generic workflow error.
     if (runtime.terminalResult === undefined) {
       throw error;
     }
   }
 
   if (runtime.terminalResult !== undefined) {
-    if (runtime.terminalResult.status !== "waiting") {
-      await cancelQueuedAndPreventableBranches(runtime, runtime.terminalBranchId);
-    }
-    await Promise.all(branches.map((branch) => persistBranch(options.runDir, branch)));
-    await persistTrack(
-      options,
-      workers,
-      rootBranchId,
-      branches,
-      trackStatusFromTerminalResult(runtime.terminalResult),
-      runtime.splitOccurred,
-      runtime.terminalResult.status === "failure" ||
-        runtime.terminalResult.status === "absoluteFailure"
-        ? runtime.terminalResult.failure
-        : undefined,
-      runtime.terminalBranchId,
-      runtime.terminalKind,
-      runtime.terminalResult.status === "success" ||
-        runtime.terminalResult.status === "absoluteSuccess"
-        ? runtime.terminalResult.output
-        : undefined,
-    );
+    await cancelQueuedAndPreventableBranches(runtime, runtime.terminalBranchId);
+    await Promise.all(branches.map((branch) => emitBranchStatus(options, branch)));
     return publicTerminalResult(runtime.terminalResult);
   }
 
-  await Promise.all(branches.map((branch) => persistBranch(options.runDir, branch)));
-  await persistTrack(options, workers, rootBranchId, branches, "completed", runtime.splitOccurred);
+  const unrunBranches = branches.filter(
+    (branch) => branch.status === "queued" || branch.status === "running",
+  );
+  if (unrunBranches.length > 0) {
+    const branchIds = unrunBranches.map((branch) => branch.branchId);
+    const failure = {
+      code: "invalid_schedule",
+      message: `Schedule drained with branches that never ran: ${branchIds.join(", ")}.`,
+      details: { branchIds },
+    };
+    await Promise.all(branches.map((branch) => emitBranchStatus(options, branch)));
+    return { status: "failure", failure };
+  }
+
+  const waitingBranches = branches.filter((branch) => branch.status === "waiting");
+  if (waitingBranches.length > 0) {
+    const waitingBranch = waitingBranches.find((branch) => branch.wait !== undefined);
+    if (waitingBranch?.wait !== undefined) {
+      await Promise.all(branches.map((branch) => emitBranchStatus(options, branch)));
+      return { status: "waiting", wait: waitingBranch.wait };
+    }
+    const branchIds = waitingBranches.map((branch) => branch.branchId);
+    const failure = {
+      code: "invalid_schedule",
+      message: `Waiting branches have no recorded wait: ${branchIds.join(", ")}.`,
+      details: { branchIds },
+    };
+    await Promise.all(branches.map((branch) => emitBranchStatus(options, branch)));
+    return { status: "failure", failure };
+  }
+
+  await Promise.all(branches.map((branch) => emitBranchStatus(options, branch)));
 
   const terminalBranches = branches.filter((branch) => isBranchTerminalStatus(branch.status));
   const joinContinuationBranch = [...terminalBranches]

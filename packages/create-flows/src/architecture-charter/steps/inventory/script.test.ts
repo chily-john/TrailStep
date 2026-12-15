@@ -1,5 +1,8 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -11,12 +14,24 @@ const scriptPath = fileURLToPath(
 );
 const repoRoot = fileURLToPath(new URL("../../../../../..", import.meta.url));
 
-async function runInventory(): Promise<string> {
+async function runInventory(cwd = repoRoot): Promise<string> {
   const { stdout } = await execFileAsync(process.execPath, [scriptPath], {
-    cwd: repoRoot,
+    cwd,
     maxBuffer: 10 * 1024 * 1024,
   });
   return stdout;
+}
+
+interface InventoryFact {
+  readonly name: string;
+  readonly artifact: string;
+  readonly writers: readonly string[];
+  readonly readers: readonly string[];
+}
+
+interface InventoryRuleHome {
+  readonly rule: string;
+  readonly home: string;
 }
 
 describe.skipIf(!existsSync(scriptPath))("scripts/arch-inventory.ts", () => {
@@ -26,10 +41,12 @@ describe.skipIf(!existsSync(scriptPath))("scripts/arch-inventory.ts", () => {
     expect(second).toBe(first);
   });
 
-  it("publishes the absent G7 and recomputed analyzed roots", async () => {
+  it("publishes the absent G7, recomputed analyzed roots, declared facts and rule homes", async () => {
     const inventory = JSON.parse(await runInventory()) as {
       readonly analyzedRoots: readonly string[];
       readonly rules: readonly { readonly id: string; readonly owner: string }[];
+      readonly facts: readonly InventoryFact[];
+      readonly ruleHomes: readonly InventoryRuleHome[];
       readonly durableArtifacts: readonly { readonly name: string }[];
       readonly docAnchors: readonly string[];
     };
@@ -37,6 +54,44 @@ describe.skipIf(!existsSync(scriptPath))("scripts/arch-inventory.ts", () => {
     expect(inventory.analyzedRoots.length).toBeGreaterThan(0);
     expect(inventory.rules.find((rule) => rule.id === "G7")).toMatchObject({ owner: "knip" });
     expect(inventory.durableArtifacts.map((artifact) => artifact.name)).toContain("events.jsonl");
+    expect(inventory.facts.map((fact) => fact.name)).toContain("run events");
+    expect(inventory.facts.find((fact) => fact.name === "step output")?.writers).toContain(
+      "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-output.ts",
+    );
+    expect(inventory.facts.find((fact) => fact.name === "wait answer")?.writers).toEqual([
+      "packages/core/src/internal/run-store/artifacts/wait-artifacts.ts",
+    ]);
+    expect(inventory.ruleHomes.find((home) => home.rule === "config-write")?.home).toBe(
+      "packages/cli/src/internal/project/config/transaction.ts",
+    );
     expect(inventory.docAnchors).toContain("§11.2 C-4");
+  });
+
+  it("emits the explicit fallback when the manifest declares no facts", async () => {
+    const root = await mkdtemp(join(tmpdir(), "trailstep-inventory-fallback-"));
+    const files: Record<string, string> = {
+      "package.json": '{"name":"fallback-fixture","private":true}\n',
+      "factory/arch/src/arch/manifest.ts":
+        'export const manifest = { ranks: [], unrankedGroups: [], typeOnlyFamilies: [], ruleOrder: [], rules: {}, docUri: "fixture", budgets: {} };\n',
+    };
+    for (const [relative, content] of Object.entries(files)) {
+      const target = join(root, relative);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, content, "utf8");
+    }
+
+    const inventory = JSON.parse(await runInventory(root)) as {
+      readonly schemaVersion: number;
+      readonly facts: readonly InventoryFact[];
+      readonly ruleHomes: readonly InventoryRuleHome[];
+      readonly durableArtifacts: readonly { readonly name: string; readonly source: string }[];
+    };
+
+    expect(inventory.schemaVersion).toBe(1);
+    expect(inventory.facts).toEqual([]);
+    expect(inventory.ruleHomes).toEqual([]);
+    expect(inventory.durableArtifacts).toEqual([
+      { name: "durable artifacts undeclared", source: "fallback" },
+    ]);
   });
 });

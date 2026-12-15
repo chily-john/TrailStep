@@ -1,32 +1,27 @@
 /**
  * MCP trst_answer tool.
  *
- * Adapter over the CLI answer seam: resolveRunDirectory -> readEventsForRun ->
- * findPendingWaitsById -> readWaitAnswerFile -> write the real wait answer
- * file. There is no run_context.json side-channel: answers are persisted into
- * the run's actual wait answer artifact so a later continue (trst_resume or
- * `trailstep continue`) consumes them.
+ * Presentation adapter over the core wait-answer seam: resolveRunDirectory ->
+ * readEventsForRun -> resolveWaitAnswerTarget -> persistWaitAnswer. There is
+ * no run_context.json side-channel: answers are validated and persisted into
+ * the run's actual wait answer artifact through the same seam as the CLI.
  *
  * Waiting-state results carry the verbatim question text of the pending wait
  * plus the exact submitted recommendation, unmodified.
  */
-import { join } from "node:path";
-
 import {
   type Event,
-  findPendingWaitsById,
   isPlainObject,
-  listWaitCancellationAmbiguities,
   type PlainObject,
+  persistWaitAnswer,
   type ResolvedRunDirectory,
   type RunDirectoryContext,
   readEventsForRun,
-  readWaitAnswerFile,
   readWaitQuestion,
+  resolveProjectScope,
   resolveRunDirectory,
-  selectCurrentLifecycleCycle,
-  waitEventBranchId,
-  writeWaitAnswerFile,
+  resolveWaitAnswerTarget,
+  type WaitAnswerTargetResolution,
 } from "@trailstep/core";
 
 import { type ContinueRunner, type TrstResumeResult, trstResume } from "./trst_resume.js";
@@ -66,9 +61,14 @@ export interface TrstAnswerResult {
 }
 
 export async function trstAnswer(options: TrstAnswerOptions): Promise<TrstAnswerResult> {
+  const invocationCwd = options.cwd ?? process.cwd();
+  // Match trst_watch and run_workflow: when no explicit env is passed, honor
+  // the process environment (TRAILSTEP_RUNS_ROOT / TRAILSTEP_PROJECT_ROOT).
+  const env = options.env ?? process.env;
+  const scope = await resolveProjectScope({ cwd: invocationCwd, env });
   const context: RunDirectoryContext = {
-    cwd: options.cwd ?? process.cwd(),
-    ...(options.env === undefined ? {} : { env: options.env }),
+    projectRoot: scope.projectRoot,
+    env,
   };
 
   if (!isPlainObject(options.answer)) {
@@ -102,82 +102,37 @@ export async function trstAnswer(options: TrstAnswerOptions): Promise<TrstAnswer
     };
   }
 
-  const cycleEvents = selectCurrentLifecycleCycle(events);
-  const pendingWaits = findPendingWaitsById(cycleEvents, options.waitId);
-  const candidates =
-    options.branchId === undefined
-      ? pendingWaits
-      : pendingWaits.filter((event) => waitEventBranchId(event) === options.branchId);
-
-  if (candidates.length === 0) {
-    const ambiguities = listWaitCancellationAmbiguities(cycleEvents).filter(
-      (ambiguity) =>
-        ambiguity.wait.payload.waitId === options.waitId &&
-        (options.branchId === undefined || waitEventBranchId(ambiguity.wait) === options.branchId),
-    );
-    if (ambiguities.length > 0) {
-      const branchIds = [
-        ...new Set(ambiguities.map((ambiguity) => waitEventBranchId(ambiguity.wait))),
-      ];
-      return {
-        persisted: false,
-        runDir: resolvedRun.runDir,
-        waitId: options.waitId,
-        ...(options.branchId === undefined ? {} : { branchId: options.branchId }),
-        error: `Wait ${options.waitId} in run ${resolvedRun.displayName} may have been cancelled by a legacy step.cancelled event without branch identity (branches: ${branchIds.join(
-          ", ",
-        )}). Refusing to guess which branch it terminated; the trail is preserved for recovery.`,
-      };
-    }
-    // Open behavior, deliberately not invented: answering without a matching
-    // pending wait does not fabricate a wait file or a persisted=true result.
+  const target = resolveWaitAnswerTarget({
+    events,
+    waitId: options.waitId,
+    ...(options.branchId === undefined ? {} : { branchId: options.branchId }),
+  });
+  if (target.status !== "found") {
     return {
       persisted: false,
       runDir: resolvedRun.runDir,
       waitId: options.waitId,
       ...(options.branchId === undefined ? {} : { branchId: options.branchId }),
-      error:
-        options.branchId === undefined
-          ? `Pending wait not found: ${options.waitId} in run ${resolvedRun.displayName}.`
-          : `Pending wait not found: ${options.waitId} on branch ${options.branchId} in run ${resolvedRun.displayName}.`,
+      error: renderTargetError(target, resolvedRun.displayName),
     };
   }
 
-  if (candidates.length > 1) {
-    const branchIds = [...new Set(candidates.map(waitEventBranchId))];
+  const branchId = target.branchId;
+  const persisted = await persistWaitAnswer({
+    runDir: resolvedRun.runDir,
+    answerFile: target.answerFile,
+    ...(target.requestFile === undefined ? {} : { requestFile: target.requestFile }),
+    answer: options.answer,
+  });
+  if (persisted.status !== "persisted") {
     return {
       persisted: false,
       runDir: resolvedRun.runDir,
       waitId: options.waitId,
-      error: `Ambiguous wait id ${options.waitId} is pending on ${candidates.length} waits across branches: ${branchIds.join(
-        ", ",
-      )}. Re-run with a branchId.`,
+      branchId,
+      error: persisted.message,
     };
   }
-
-  const waitStarted = candidates[0];
-  if (!waitStarted) {
-    return {
-      persisted: false,
-      runDir: resolvedRun.runDir,
-      waitId: options.waitId,
-      error: `Pending wait not found: ${options.waitId} in run ${resolvedRun.displayName}.`,
-    };
-  }
-
-  const answerFile = readWaitAnswerFile(waitStarted);
-  if (!answerFile) {
-    return {
-      persisted: false,
-      runDir: resolvedRun.runDir,
-      waitId: options.waitId,
-      error: `Wait ${options.waitId} in run ${resolvedRun.displayName} has no answer artifact.`,
-    };
-  }
-
-  const branchId = waitEventBranchId(waitStarted);
-  const answerPath = join(resolvedRun.runDir, answerFile);
-  await writeWaitAnswerFile(answerPath, options.answer);
 
   // The continue step runs AFTER the answer is persisted; a throwing continue
   // path must never discard the persisted-answer report — surface the failure
@@ -187,8 +142,8 @@ export async function trstAnswer(options: TrstAnswerOptions): Promise<TrstAnswer
     try {
       continued = await trstResume({
         runId: resolvedRun.runDir,
-        cwd: context.cwd,
-        ...(context.env === undefined ? {} : { env: context.env }),
+        cwd: invocationCwd,
+        env,
         ...(options.resumeRunner === undefined ? {} : { runner: options.resumeRunner }),
       });
     } catch (error) {
@@ -204,9 +159,31 @@ export async function trstAnswer(options: TrstAnswerOptions): Promise<TrstAnswer
     runDir: resolvedRun.runDir,
     waitId: options.waitId,
     branchId,
-    answerFile,
-    question: readWaitQuestion(waitStarted),
+    answerFile: persisted.answerFile,
+    question: readWaitQuestion(target.wait),
     recommendation: JSON.stringify(options.answer),
     ...(continued === undefined ? {} : { continued }),
   };
+}
+
+function renderTargetError(
+  target: Exclude<WaitAnswerTargetResolution, { status: "found" }>,
+  displayName: string,
+): string {
+  switch (target.status) {
+    case "legacy-cancel-ambiguous":
+      return `Wait ${target.waitId} in run ${displayName} may have been cancelled by a legacy step.cancelled event without branch identity (branches: ${target.branchIds.join(
+        ", ",
+      )}). Refusing to guess which branch it terminated; the trail is preserved for recovery.`;
+    case "not-found":
+      return target.branchId === undefined
+        ? `Pending wait not found: ${target.waitId} in run ${displayName}.`
+        : `Pending wait not found: ${target.waitId} on branch ${target.branchId} in run ${displayName}.`;
+    case "ambiguous":
+      return `Ambiguous wait id ${target.waitId} is pending on ${target.count} waits across branches: ${target.branchIds.join(
+        ", ",
+      )}. Re-run with a branchId.`;
+    case "no-answer-artifact":
+      return `Wait ${target.waitId} in run ${displayName} has no answer artifact.`;
+  }
 }

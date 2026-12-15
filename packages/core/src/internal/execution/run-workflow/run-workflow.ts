@@ -2,6 +2,7 @@ import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { runContextStorage } from "../../run-store/run-context/run-context.js";
 import { releaseRunLock } from "../../run-store/run-lock/run-lock.js";
+import { openRunState, type RunStateWriter } from "../../run-store/run-state/run-state.js";
 import { isWorkflowCancellationError } from "../cancellation/cancellation.js";
 import { workflowFailure } from "../failures/failures.js";
 import { runWorkflowHandoff } from "./handoff.js";
@@ -12,6 +13,10 @@ import {
 } from "./initialization/initialization.js";
 import { findAnsweredParallelBranches, prepareRunInvocation } from "./invocation/invocation.js";
 import { cancelRun, completeRun, failRun, type RunOutcomeContext } from "./outcome/outcome.js";
+
+export type { RequestCancellationOutcome } from "./outcome/outcome.js";
+export { requestCancellation } from "./outcome/outcome.js";
+
 import type { Result, RunWorkflowOptions } from "./run-workflow.types.js";
 
 export type {
@@ -59,11 +64,21 @@ export async function runWorkflow<TInput extends PlainObject, TOutput extends Pl
         },
       }),
     );
-    return await failRun(outcomeContext(session), failure);
+    return await failRun(outcomeContext(session), failure, undefined, { emit: false });
   }
 
   const lock = acquired.lock;
+  let writer: RunStateWriter | undefined;
   try {
+    writer = await openRunState({
+      runDir: session.runDir,
+      runId: session.runId,
+      workflowId: options.workflow.id,
+      owner: { pid: lock.pid, lockNonce: lock.nonce },
+    });
+    writer.fold(session.events);
+    session.attachWriter(writer);
+    await session.publishStagedEvents();
     return await runContextStorage.run(session.runContext, () =>
       runWorkflowBody(session, options, maxSteps),
     );
@@ -77,8 +92,12 @@ export async function runWorkflow<TInput extends PlainObject, TOutput extends Pl
 
     return await failRun(outcomeContext(session), workflowFailure(error));
   } finally {
-    // Released on EVERY exit path, including `waiting`: a durable wait ends this process and a
+    // Settle (no-op idempotent fold flush until P1-C materialization) and release on
+    // EVERY exit path, including `waiting`: a durable wait ends this process and a
     // later `continue` must be able to acquire the lock again.
+    if (writer !== undefined) {
+      await writer.settle().catch(() => undefined);
+    }
     await releaseRunLock(session.runDir, lock).catch(() => undefined);
   }
 }
@@ -165,6 +184,8 @@ async function runWorkflowBody<TInput extends PlainObject, TOutput extends Plain
     isWaitContinueTrackResume: invocation.isWaitContinueTrackResume,
     runId: session.runId,
     emit: session.emit,
+    emitBranchEvent: session.emitBranchEvent,
+    getRunState: () => session.runState(),
     maxSteps,
     previousEvents: session.events,
     workers: options.scheduler?.workers,

@@ -11,19 +11,27 @@ export function migrateLegacyCustomProvidersConfig(value: unknown): {
   const config = toMutableRecord(value);
   const customProviders = toMutableRecord(config.customProviders);
   const providers = toMutableRecord(config.providers);
+  const remainingCustomProviders: Record<string, unknown> = {};
   const diagnostics: string[] = [];
 
   for (const [id, provider] of Object.entries(customProviders)) {
     if (!isRecord(provider)) {
-      diagnostics.push(`customProviders.${id} must be an object to migrate.`);
+      diagnostics.push(`customProviders.${id} must be an object to migrate; kept in place.`);
+      remainingCustomProviders[id] = provider;
       continue;
     }
     if (providers[id] !== undefined) {
-      diagnostics.push(`providers.${id} already exists; customProviders.${id} was not migrated.`);
+      diagnostics.push(
+        `providers.${id} already exists; customProviders.${id} was not migrated and was kept in place.`,
+      );
+      remainingCustomProviders[id] = provider;
       continue;
     }
     if (typeof provider.binary !== "string" || provider.binary.length === 0) {
-      diagnostics.push(`customProviders.${id}.binary must be a non-empty string to migrate.`);
+      diagnostics.push(
+        `customProviders.${id}.binary must be a non-empty string to migrate; kept in place.`,
+      );
+      remainingCustomProviders[id] = provider;
       continue;
     }
 
@@ -62,6 +70,10 @@ export function migrateLegacyCustomProvidersConfig(value: unknown): {
   }
 
   const nextConfig: Record<string, unknown> = { ...config, providers };
-  delete nextConfig.customProviders;
+  if (Object.keys(remainingCustomProviders).length > 0) {
+    nextConfig.customProviders = remainingCustomProviders;
+  } else {
+    delete nextConfig.customProviders;
+  }
   return { config: nextConfig, diagnostics };
 }

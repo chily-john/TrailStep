@@ -23,6 +23,7 @@ import {
 } from "../../../authoring/step/step.js";
 import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
 import { createEvent } from "../../../run-store/events/events.js";
+import { attemptBudget } from "../../../run-store/run-state/run-state.js";
 import {
   cancellationPayload,
   isWorkflowCancellationError,
@@ -37,7 +38,6 @@ import {
   continuationFailure,
   errorMessage,
   exhaustedStepAttemptFailure,
-  readRecordedStepAttempts,
   runStepAttempt,
   type StepAttemptOutcome,
   unsupportedContinuationFailure,
@@ -109,25 +109,29 @@ export async function runStepExecution(
   const doPhaseAllowsAutomaticRetry = !phases.some(
     (phase) => phase.kind === "do" && phase.idempotent === false,
   );
-  const recordedAttempts = await readRecordedStepAttempts({
-    runDir: options.runDir,
-    stepId: config.id,
-  });
-  const initialAttempt = recordedAttempts.attemptFailures + 1;
+  const attemptBranchId = options.branchId ?? "root";
+  const budgetBefore =
+    options.getRunState === undefined
+      ? undefined
+      : attemptBudget(options.getRunState(), {
+          branchId: attemptBranchId,
+          stepId: config.id,
+        });
+  const recordedFailures = budgetBefore?.failures ?? 0;
   // Satisfied wait outputs stay shared across retry attempts of this step so
   // a retried attempt records each wait satisfied exactly once.
   const attemptWaitOutputs: Record<string, PlainObject> = {
     ...(resumeWait?.waitOutputs ?? {}),
   };
 
-  if (resumeWait === undefined && recordedAttempts.attemptFailures >= retryPolicy.maxAttempts) {
+  if (resumeWait === undefined && recordedFailures >= retryPolicy.maxAttempts) {
     const failure = exhaustedStepAttemptFailure({
       stepId: config.id,
-      attemptFailures: recordedAttempts.attemptFailures,
+      attemptFailures: recordedFailures,
       maxAttempts: retryPolicy.maxAttempts,
-      ...(recordedAttempts.lastFailure === undefined
+      ...(budgetBefore?.lastFailure === undefined
         ? {}
-        : { recordedFailure: recordedAttempts.lastFailure }),
+        : { recordedFailure: budgetBefore.lastFailure }),
     });
     await options.emit(
       createEvent({
@@ -158,8 +162,28 @@ export async function runStepExecution(
     );
   }
 
+  const budgetAtEntry =
+    options.getRunState === undefined
+      ? undefined
+      : attemptBudget(options.getRunState(), {
+          branchId: attemptBranchId,
+          stepId: config.id,
+        });
+  const initialAttempt = budgetAtEntry?.nextAttempt ?? recordedFailures + 1;
+
   let attempt = initialAttempt;
   for (;;) {
+    if (options.getRunState !== undefined) {
+      const liveBudget = attemptBudget(options.getRunState(), {
+        branchId: attemptBranchId,
+        stepId: config.id,
+      });
+      if (liveBudget.nextAttempt !== attempt) {
+        throw new Error(
+          `Step ${config.id} attempt accounting diverged: folded nextAttempt ${liveBudget.nextAttempt} != in-process attempt ${attempt}.`,
+        );
+      }
+    }
     try {
       return await runStepAttempt({
         options,

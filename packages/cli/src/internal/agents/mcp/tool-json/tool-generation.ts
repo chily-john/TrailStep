@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { dirname, join, resolve } from "node:path";
 
 import {
+  MCP_TOOL_JSON_SUPPORTED_SCHEMA_VERSION,
   normalizeShape,
   type PlainObject,
   type Schema,
@@ -14,10 +15,11 @@ import {
 /**
  * Per-workflow MCP tool JSON generation (`.trailstep/mcp/trst_<id>.json`).
  *
- * Regeneration is driven by `trailstep add` and `trailstep update --workflows`
- * only; there is no lazy startup regeneration. Each write is validated
- * structurally (see `validateStructural`) and applied atomically (tmp + rename)
- * so a malformed payload is never partially or fully written.
+ * Regeneration is driven by `trailstep add`, `trailstep update --workflows`, and
+ * `trailstep mcp` startup (the artifacts are a self-refreshing cache). Each
+ * write is validated structurally (see `validateStructural`) and applied
+ * atomically (tmp + rename) so a malformed payload is never partially or fully
+ * written.
  */
 
 /** Project-relative output directory for generated per-workflow tool JSON. */
@@ -214,12 +216,12 @@ export async function generateMcpToolJson(
   }
 
   const payload: Record<string, unknown> = {
-    schemaVersion: "1.0.0",
+    schemaVersion: MCP_TOOL_JSON_SUPPORTED_SCHEMA_VERSION,
     name: `trst_${slug}`,
     workflowRef: workflow.workflowRef,
     description: workflow.description,
     inputSchema: normalizeInputSchema(workflow.inputShape),
-    source: { scope: "local", hash: hashContent(workflow.sourceContent) },
+    source: { scope: "local", hash: mcpToolSourceHash(workflow.sourceContent) },
     generatedBy: "trailstep",
   };
 
@@ -268,6 +270,7 @@ function workflowSlug(id: string): string {
   return slug;
 }
 
-function hashContent(content: string): string {
+/** Fingerprint recorded in `source.hash` and compared by the freshness check. */
+export function mcpToolSourceHash(content: string): string {
   return createHash("sha256").update(content, "utf-8").digest("hex");
 }

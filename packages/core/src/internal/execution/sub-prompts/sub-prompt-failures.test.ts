@@ -28,6 +28,14 @@ const finalShape = jsonSchema<{ final: string }>({
   additionalProperties: false,
 });
 
+function withoutBranchStateEvents<T extends { readonly type: string }>(
+  events: readonly T[],
+): readonly T[] {
+  return events.filter(
+    (event) => event.type !== "branch.created" && event.type !== "branch.statusChanged",
+  );
+}
+
 describe("subPrompt failure semantics", () => {
   it("fails clearly outside an active step context", async () => {
     const ask = subPrompt("Choose", { output: answerShape });
@@ -111,7 +119,7 @@ describe("subPrompt failure semantics", () => {
       throw new Error(result.failure.message);
     }
     expect(result.output).toEqual({ final: "fallback" });
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "subPrompt.started",
@@ -168,7 +176,7 @@ describe("subPrompt failure semantics", () => {
     if (result.status !== "failure") {
       throw new Error("Expected workflow to fail.");
     }
-    expect(result.events.map((event) => event.type)).toEqual([
+    expect(withoutBranchStateEvents(result.events).map((event) => event.type)).toEqual([
       "workflow.started",
       "step.started",
       "subPrompt.started",

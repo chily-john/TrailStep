@@ -16,16 +16,14 @@ import {
   resolveInstalledTrailStepVersions,
   scanWorkflowSourceForDeprecations,
 } from "../../../notices/deprecations/deprecations.js";
+import { loadConfigScope } from "../../../project/config/config.js";
+import { projectScope } from "../../../project/scope/scope.js";
 import type {
   WorkflowPackageRegistryMetadata,
   WorkflowRegistryScope,
 } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 import { workflowPackageInstallRootForMetadata } from "../../../workflows/packages/packages.js";
-import {
-  configPathForScope,
-  listRegisteredWorkflowEntries,
-  readRawTrailStepConfigFile,
-} from "../../../workflows/registry/registry.js";
+import { listRegisteredWorkflowEntries } from "../../../workflows/registry/registry.js";
 
 interface DoctorCommandArgs {
   readonly includeDiscovered: boolean;
@@ -49,9 +47,10 @@ export const doctorCommand: CliCommand<DoctorCommandArgs> = {
     return { includeDiscovered: true };
   },
   async run(args, context) {
-    const versionsByPackageName = await resolveInstalledTrailStepVersions({ cwd: context.cwd });
+    const projectRoot = (await projectScope(context)).projectRoot;
+    const versionsByPackageName = await resolveInstalledTrailStepVersions({ cwd: projectRoot });
     const targets = await resolveDeprecationScanTargets({
-      cwd: context.cwd,
+      cwd: projectRoot,
       homeDir: context.homeDir,
       includeDiscovered: args.includeDiscovered,
     });
@@ -109,8 +108,10 @@ async function findRecommendedConfigWarnings(
 ): Promise<readonly string[]> {
   const warnings: string[] = [];
   const seenPackages = new Set<string>();
+  const projectRoot = (await projectScope(context)).projectRoot;
+  const registryContext = { projectRoot, homeDir: context.homeDir };
 
-  for (const entry of await listRegisteredWorkflowEntries(context)) {
+  for (const entry of await listRegisteredWorkflowEntries(registryContext)) {
     const metadata = entry.packageMetadata;
     if (metadata === undefined) {
       continue;
@@ -122,14 +123,12 @@ async function findRecommendedConfigWarnings(
     }
     seenPackages.add(key);
 
-    const plan = await readInstalledPackageRecommendedConfig(metadata, context);
+    const plan = await readInstalledPackageRecommendedConfig(metadata, registryContext);
     if (plan === undefined) {
       continue;
     }
 
-    const config = await readRawTrailStepConfigFile(
-      configPathForScope(metadata.installScope, context),
-    );
+    const config = (await loadConfigScope(metadata.installScope, registryContext)).value ?? {};
     warnings.push(...diffRecommendedConfig(metadata.installScope, config, plan));
   }
 
@@ -138,7 +137,7 @@ async function findRecommendedConfigWarnings(
 
 async function readInstalledPackageRecommendedConfig(
   metadata: WorkflowPackageRegistryMetadata,
-  context: CliCommandContext,
+  context: { readonly projectRoot: string; readonly homeDir?: string },
 ): Promise<RecommendedConfigPlan | undefined> {
   const packageJsonPath = join(
     workflowPackageInstallRootForMetadata(metadata, context),

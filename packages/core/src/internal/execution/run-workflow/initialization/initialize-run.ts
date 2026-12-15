@@ -2,12 +2,15 @@ import { basename } from "node:path";
 
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { PlainObject } from "../../../../json/json.js";
+import { coerceScalarStrings, normalizeShape } from "../../../authoring/shape/shape.js";
+import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { createRunDirectory, readRunEvents } from "../../../run-store/artifacts/artifacts.js";
-import { createInitialTrackState } from "../scheduler/scheduler.js";
+import { createEvent } from "../../../run-store/events/events.js";
+import { createWorkflowStartedProvenance } from "../invocation/invocation.js";
 import { resolveAndValidateRunCwds } from "./cwd.js";
 
 export interface InitializeRunOptions {
-  readonly workflow: { readonly id: string };
+  readonly workflow: Pick<Workflow, "id" | "input" | "inputShape">;
   readonly resume?: { readonly runDir: string };
   readonly retry?: { readonly runDir: string; readonly kind?: "manual" | "automatic" | undefined };
   readonly continue?: { readonly runDir: string };
@@ -39,24 +42,47 @@ export async function initializeRun<TOptions extends InitializeRunOptions>(
     };
   }
 
-  const { projectCwd } = await resolveAndValidateRunCwds(options);
+  const { projectCwd, cwd } = await resolveAndValidateRunCwds(options);
   const runName = options.runName;
   if (runName === undefined) {
     throw new Error("Expected runName for a new workflow run.");
   }
   // The new-run branch is the only path that reaches `createRunDirectory`.
-  // Resume/retry/continue returned above, so their existing terminal/waiting
-  // track is never reset. The creation hook runs at the directory seam, before
-  // any event can be emitted.
+  // Resume/retry/continue returned above, so their existing trail is never
+  // rewritten. The creation seam stages the run's first `workflow.started`
+  // event instead of a track snapshot; it is published atomically with the
+  // directory before the lock is acquired.
+  const inputSchema = options.workflow.inputShape
+    ? normalizeShape(options.workflow.inputShape)
+    : options.workflow.input;
+  const stagedInput = (
+    inputSchema === undefined
+      ? options.input
+      : coerceScalarStrings(options.input, inputSchema.jsonSchema)
+  ) as PlainObject | undefined;
+  const provenance = createWorkflowStartedProvenance({ projectCwd, cwd });
+  let stagedEvent: Event | undefined;
   const { runId, runDir } = await createRunDirectory({
     cwd: projectCwd,
     runName,
     runsRoot: options.runsRoot,
-    initialTrackState: ({ runId }) =>
-      createInitialTrackState({
-        runId,
+    initialEvent: ({ runId: createdRunId }) => {
+      stagedEvent = createEvent({
+        runId: createdRunId,
         workflowId: options.workflow.id,
-      }),
+        type: "workflow.started",
+        payload: {
+          input: stagedInput as PlainObject,
+          ...(provenance === undefined ? {} : { provenance }),
+        },
+      });
+      return stagedEvent;
+    },
   });
-  return { runId, runName, runDir, previousEvents: [] };
+  return {
+    runId,
+    runName,
+    runDir,
+    previousEvents: stagedEvent === undefined ? [] : [stagedEvent],
+  };
 }

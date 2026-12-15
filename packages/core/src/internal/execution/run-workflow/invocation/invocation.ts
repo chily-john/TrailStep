@@ -134,28 +134,34 @@ async function prepareStart<TInput extends PlainObject, TOutput extends PlainObj
   inputSchema: Schema<TInput> | undefined,
 ): Promise<RunInvocation> {
   const workflowInput = assertWorkflowInput(inputSchema, options.input);
-  const provenance = createWorkflowStartedProvenance({
-    projectCwd: options.projectCwd,
-    cwd: options.cwd,
-  });
-  await options.emit(
-    createEvent({
-      runId: options.runId,
-      workflowId: options.workflow.id,
-      type: "workflow.started",
-      payload: {
-        input: workflowInput,
-        ...(provenance === undefined ? {} : { provenance }),
-      },
-    }),
-  );
+  // A freshly created run directory already carries its staged
+  // `workflow.started` event as the creation publication marker; emit only
+  // when a caller supplied an existing trail without one.
+  const alreadyStarted = options.previousEvents.some((event) => event.type === "workflow.started");
+  if (!alreadyStarted) {
+    const provenance = createWorkflowStartedProvenance({
+      projectCwd: options.projectCwd,
+      cwd: options.cwd,
+    });
+    await options.emit(
+      createEvent({
+        runId: options.runId,
+        workflowId: options.workflow.id,
+        type: "workflow.started",
+        payload: {
+          input: workflowInput,
+          ...(provenance === undefined ? {} : { provenance }),
+        },
+      }),
+    );
+  }
 
   return readyInvocation({ workflowInput });
 }
 
 export { findAnsweredParallelBranches } from "./parallel-track.js";
-
 export type {
   RunInvocation,
   RunInvocationOptions,
 } from "./preparation.js";
+export { createWorkflowStartedProvenance } from "./provenance.js";

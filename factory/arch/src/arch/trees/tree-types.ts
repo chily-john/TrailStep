@@ -128,6 +128,40 @@ export interface FolderLexicon {
   readonly extraMechanismNames: readonly string[];
 }
 
+/** One declared durable fact: its artifact path pattern, its single writer and readers. */
+export interface FactDeclaration {
+  /** Stable fact name, unique across the tree's declarations. */
+  readonly name: string;
+  /** Repo-relative artifact name or path pattern (`steps/<NNNN>/output.json`). */
+  readonly artifact: string;
+  /** Repo-relative module paths that write the artifact; exactly one owner. */
+  readonly writers: readonly string[];
+  /** Repo-relative module paths that read the artifact. */
+  readonly readers: readonly string[];
+  readonly note?: string;
+}
+
+/** The closed cross-cutting-rule vocabulary a charter must account for. */
+export const RULE_HOMES = [
+  "path-resolution",
+  "config-write",
+  "terminal-state",
+  "attempt-accounting",
+  "schema-version",
+  "run-identity",
+] as const;
+
+/** One cross-cutting rule kind whose single owner module is declared. */
+export type RuleHome = (typeof RULE_HOMES)[number];
+
+/** One declared cross-cutting rule home. */
+export interface RuleHomeEntry {
+  readonly rule: RuleHome;
+  /** Repo-relative module path that owns the rule's single implementation. */
+  readonly home: string;
+  readonly note?: string;
+}
+
 /**
  * What an adapter-resolved target is: leaf data (`asset`) or a parsed code
  * carrier (`component`). S1 ships assets; the component role is declared here
@@ -347,6 +381,10 @@ export interface ArchTree {
   readonly contractFamilyRoots: readonly string[];
   /** The cross-cutting concepts this tree owns, per the N-3 roster. */
   readonly concepts?: readonly ConceptEntry[];
+  /** Declared durable facts and their single writer/readers (N-5, charter P3-D). */
+  readonly facts?: readonly FactDeclaration[];
+  /** Declared single homes for the six cross-cutting rules (charter P3-D). */
+  readonly ruleHomes?: readonly RuleHomeEntry[];
   /**
    * The tree's folder-name lexicon (N-4). Absent means the rule is inert for
    * this tree: the core pilot declares one, every other tree opts in only by

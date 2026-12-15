@@ -21,35 +21,36 @@ async function makeRunDir(name: string): Promise<string> {
 }
 
 describe("runs root resolution", () => {
-  it("defaults to <cwd>/.trailstep/runs", () => {
-    expect(resolveRunsRoot({ cwd: "/tmp/project" })).toBe(
+  it("defaults to <projectRoot>/.trailstep/runs", () => {
+    expect(resolveRunsRoot({ projectRoot: "/tmp/project" })).toBe(
       join("/tmp/project", ".trailstep", "runs"),
     );
   });
 
-  it("resolves the TRAILSTEP_RUNS_ROOT override against the cwd", () => {
+  it("resolves the TRAILSTEP_RUNS_ROOT override against the project root", () => {
     expect(
-      resolveRunsRoot({ cwd: "/tmp/project", env: { TRAILSTEP_RUNS_ROOT: "custom/runs" } }),
+      resolveRunsRoot({
+        projectRoot: "/tmp/project",
+        env: { TRAILSTEP_RUNS_ROOT: "custom/runs" },
+      }),
     ).toBe(resolve("/tmp/project", "custom", "runs"));
   });
 
   it("anchors exactly on the supplied project root", () => {
     const projectRoot = join(tmpdir(), "trailstep-runs-root-pinned");
 
-    expect(resolveRunsRoot({ cwd: projectRoot, env: {} })).toBe(
-      join(projectRoot, ".trailstep", "runs"),
-    );
+    expect(resolveRunsRoot({ projectRoot, env: {} })).toBe(join(projectRoot, ".trailstep", "runs"));
   });
 
   it("does not walk the filesystem looking for a project root", async () => {
-    // Root discovery is the caller's job (CLI `resolveProjectRoot`): core must keep anchoring on
+    // Root discovery is the caller's job (`resolveProjectScope`): core must keep anchoring on
     // the directory it is given, even when an ancestor carries a `.trailstep` directory.
     const projectRoot = await mkdtemp(join(tmpdir(), "trailstep-runs-no-walk-"));
     const invocationDir = join(projectRoot, "packages", "sub");
     await mkdir(join(projectRoot, ".trailstep", "runs"), { recursive: true });
     await mkdir(invocationDir, { recursive: true });
 
-    expect(resolveRunsRoot({ cwd: invocationDir, env: {} })).toBe(
+    expect(resolveRunsRoot({ projectRoot: invocationDir, env: {} })).toBe(
       join(invocationDir, ".trailstep", "runs"),
     );
   });
@@ -69,7 +70,8 @@ describe("run directory resolution", () => {
     await mkdir(runDir, { recursive: true });
     await writeFile(join(runDir, "events.jsonl"), "", "utf8");
 
-    const resolved = await resolveRunDirectory("demo-run", { cwd: root });
+    const resolved = await resolveRunDirectory("demo-run", { projectRoot: root });
+    expect(resolved.kind).toBe("found");
     expect(resolved.runDir).toBe(runDir);
     expect(resolved.displayName).toBe("demo-run");
     expect(await hasEventsFile(resolved.runDir)).toBe(true);
@@ -77,16 +79,17 @@ describe("run directory resolution", () => {
 
   it("prefers a direct run directory path that carries events", async () => {
     const runDir = await makeRunDir("direct-run");
-    const resolved = await resolveRunDirectory(runDir, { cwd: process.cwd() });
+    const resolved = await resolveRunDirectory(runDir, { projectRoot: process.cwd() });
+    expect(resolved.kind).toBe("found");
     expect(resolved.runDir).toBe(runDir);
   });
 
-  it("invokes the not-found hook before falling back", async () => {
+  it("invokes the not-found hook before falling back and reports the missing kind", async () => {
     const root = await mkdtemp(join(tmpdir(), "trailstep-core-runs-missing-"));
     const seen: string[] = [];
-    await resolveRunDirectory(
+    const resolved = await resolveRunDirectory(
       "missing-run",
-      { cwd: root },
+      { projectRoot: root },
       {
         onRunNotFound: ({ runNameOrRunDir }) => {
           seen.push(runNameOrRunDir);
@@ -94,6 +97,19 @@ describe("run directory resolution", () => {
       },
     );
     expect(seen).toEqual(["missing-run"]);
+    expect(resolved.kind).toBe("missing");
+    expect(resolved.runDir).toBe(join(root, ".trailstep", "runs", "missing-run"));
+  });
+
+  it("reports the candidate kind for an existing run directory without events", async () => {
+    const root = await mkdtemp(join(tmpdir(), "trailstep-core-runs-candidate-"));
+    const runDir = join(root, ".trailstep", "runs", "track-only");
+    await mkdir(runDir, { recursive: true });
+    await writeFile(join(runDir, "track.json"), "{}\n", "utf8");
+
+    const resolved = await resolveRunDirectory("track-only", { projectRoot: root });
+    expect(resolved.kind).toBe("candidate");
+    expect(resolved.runDir).toBe(runDir);
   });
 
   it("refuses to resolve reserved bare run names with a typed failure", async () => {
@@ -101,7 +117,7 @@ describe("run directory resolution", () => {
     await mkdir(join(root, ".trailstep", "runs", ".staging"), { recursive: true });
 
     for (const runName of [".STAGING", ".staging.", ".Archive ", ".archive."]) {
-      await expect(resolveRunDirectory(runName, { cwd: root })).rejects.toMatchObject({
+      await expect(resolveRunDirectory(runName, { projectRoot: root })).rejects.toMatchObject({
         failure: { code: "run_name_reserved" },
       });
     }
@@ -126,7 +142,7 @@ describe("run directory resolution", () => {
       join(runsRoot, ".staging", "child", "nested"),
     ]) {
       await mkdir(runDir, { recursive: true });
-      await expect(resolveRunDirectory(runDir, { cwd: root })).rejects.toMatchObject({
+      await expect(resolveRunDirectory(runDir, { projectRoot: root })).rejects.toMatchObject({
         failure: { code: "run_name_reserved" },
       });
     }
@@ -139,7 +155,7 @@ describe("run directory resolution", () => {
     await writeFile(join(archiveDir, "events.jsonl"), "", "utf8");
 
     await expect(
-      resolveRunDirectory(archiveDir, { cwd: root }, { access: "inspect" }),
+      resolveRunDirectory(archiveDir, { projectRoot: root }, { access: "inspect" }),
     ).resolves.toMatchObject({ runDir: archiveDir });
   });
 

@@ -9,4 +9,6 @@ export interface UpdateCommandArgs {
   scope: UpdateScope;
   force: boolean;
   assumeYes: boolean;
+  /** With `--workflows`: report stale/orphaned generated MCP tool JSON without writing. */
+  check: boolean;
 }

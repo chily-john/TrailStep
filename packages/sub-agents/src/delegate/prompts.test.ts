@@ -52,6 +52,37 @@ describe("delegateTurnPrompt architecture rulings", () => {
   });
 });
 
+describe("delegateTurnPrompt delegated-work sections", () => {
+  it("renders Definition of done, Single home for a rule and Caller usability after Architecture discipline and before Mode", () => {
+    const prompt = delegateTurnPrompt({ input: turnInput() });
+
+    const discipline = prompt.indexOf("## Architecture discipline");
+    const done = prompt.indexOf("## Definition of done");
+    const singleHome = prompt.indexOf("## Single home for a rule");
+    const caller = prompt.indexOf("## Caller usability");
+    const mode = prompt.indexOf("## Mode");
+
+    expect(done).toBeGreaterThan(discipline);
+    expect(singleHome).toBeGreaterThan(done);
+    expect(caller).toBeGreaterThan(singleHome);
+    expect(mode).toBeGreaterThan(caller);
+  });
+
+  it("states that a test which cannot fail is not evidence", () => {
+    const prompt = delegateTurnPrompt({ input: turnInput() });
+
+    expect(prompt).toContain("A test that cannot fail is not evidence");
+    expect(prompt).toContain("expect(true).toBe(true)");
+    expect(prompt).toContain("no assertion only on a value whose stub the test itself configured");
+  });
+
+  it("requires command evidence in the summary or result when code changed", () => {
+    const prompt = delegateTurnPrompt({ input: turnInput() });
+
+    expect(prompt).toContain("include the command you ran and what it printed");
+  });
+});
+
 describe("delegateTurnPrompt architecture fallback", () => {
   it("states the generic fallback when no architecture section is supplied", () => {
     const prompt = delegateTurnPrompt({ input: turnInput() });

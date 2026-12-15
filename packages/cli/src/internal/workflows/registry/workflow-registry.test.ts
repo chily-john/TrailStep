@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -9,10 +9,7 @@ import {
   deleteWorkflowRegistryEntry,
   findExistingRegistrationScope,
   listRegisteredWorkflowEntries,
-  readRawTrailStepConfigFile,
   toMutableWorkflowRegistry,
-  updateRawTrailStepConfigFile,
-  writeRawTrailStepConfigFile,
 } from "./registry.js";
 
 function tmpDir(task: { readonly id: string }): string {
@@ -30,108 +27,21 @@ async function writeJson(path: string, value: unknown): Promise<void> {
 
 describe("configPathForScope", () => {
   it("resolves project scope to <cwd>/.trailstep/config.json", () => {
-    expect(configPathForScope("project", { cwd: "/repo" })).toBe(
+    expect(configPathForScope("project", { projectRoot: "/repo" })).toBe(
       join("/repo", ".trailstep", "config.json"),
     );
   });
 
   it("resolves local scope to <cwd>/.trailstep/config-local.json", () => {
-    expect(configPathForScope("local", { cwd: "/repo" })).toBe(
+    expect(configPathForScope("local", { projectRoot: "/repo" })).toBe(
       join("/repo", ".trailstep", "config-local.json"),
     );
   });
 
   it("resolves global scope to <homeDir>/.trailstep/config.json", () => {
-    expect(configPathForScope("global", { cwd: "/repo", homeDir: "/home/me" })).toBe(
+    expect(configPathForScope("global", { projectRoot: "/repo", homeDir: "/home/me" })).toBe(
       join("/home/me", ".trailstep", "config.json"),
     );
-  });
-});
-
-describe("readRawTrailStepConfigFile / writeRawTrailStepConfigFile", () => {
-  it("returns an empty object when the file does not exist", async ({ task }) => {
-    const path = join(tmpDir(task), ".trailstep", "config.json");
-    await expect(readRawTrailStepConfigFile(path)).resolves.toEqual({});
-  });
-
-  it("reports invalid project config as TrailStep config", async ({ task }) => {
-    const path = join(tmpDir(task), ".trailstep", "config.json");
-    await writeJson(path, []);
-
-    await expect(readRawTrailStepConfigFile(path)).rejects.toThrow(/Invalid TrailStep config/);
-  });
-
-  it("round-trips a written config through mkdir -p and pretty-printed JSON", async ({ task }) => {
-    const path = join(tmpDir(task), ".trailstep", "config.json");
-    await writeRawTrailStepConfigFile(path, { workflows: { project: { review: "./review.mjs" } } });
-
-    await expect(readRawTrailStepConfigFile(path)).resolves.toEqual({
-      workflows: { project: { review: "./review.mjs" } },
-    });
-    await expect(readFile(path, "utf8")).resolves.toMatch(/\n$/);
-  });
-
-  it("leaves no temporary write file behind on success", async ({ task }) => {
-    const dir = join(tmpDir(task), ".trailstep");
-    const path = join(dir, "config.json");
-    await writeRawTrailStepConfigFile(path, { agents: { default: [{ provider: "claude" }] } });
-
-    await expect(readdir(dir)).resolves.toEqual(["config.json"]);
-  });
-
-  it("writes valid JSON that ends with exactly one newline", async ({ task }) => {
-    const path = join(tmpDir(task), ".trailstep", "config.json");
-    await writeRawTrailStepConfigFile(path, { workflows: { project: {} } });
-
-    const raw = await readFile(path, "utf8");
-    expect(raw.endsWith("\n")).toBe(true);
-    expect(raw.endsWith("\n\n")).toBe(false);
-    expect(() => JSON.parse(raw) as unknown).not.toThrow();
-  });
-});
-
-describe("updateRawTrailStepConfigFile", () => {
-  it("keeps a pre-existing unrelated key through the update", async ({ task }) => {
-    const path = join(tmpDir(task), ".trailstep", "config.json");
-    await writeJson(path, { storage: { lifecycle: { compressAfter: "7d" } } });
-
-    await updateRawTrailStepConfigFile(path, (config) => ({ ...config, agents: { x: [] } }));
-
-    await expect(readRawTrailStepConfigFile(path)).resolves.toEqual({
-      storage: { lifecycle: { compressAfter: "7d" } },
-      agents: { x: [] },
-    });
-  });
-
-  it("serializes concurrent read-modify-write updates so neither writer is lost", async ({
-    task,
-  }) => {
-    const path = join(tmpDir(task), ".trailstep", "config.json");
-
-    await Promise.all([
-      updateRawTrailStepConfigFile(path, (config) => ({ ...config, first: true })),
-      updateRawTrailStepConfigFile(path, (config) => ({ ...config, second: true })),
-    ]);
-
-    await expect(readRawTrailStepConfigFile(path)).resolves.toEqual({
-      first: true,
-      second: true,
-    });
-  });
-
-  it("does not write when the mutate callback throws", async ({ task }) => {
-    const path = join(tmpDir(task), ".trailstep", "config.json");
-    await writeJson(path, { agents: { keep: [{ provider: "claude" }] } });
-
-    await expect(
-      updateRawTrailStepConfigFile(path, () => {
-        throw new Error("validation failed");
-      }),
-    ).rejects.toThrow("validation failed");
-
-    await expect(readRawTrailStepConfigFile(path)).resolves.toEqual({
-      agents: { keep: [{ provider: "claude" }] },
-    });
   });
 });
 
@@ -205,7 +115,7 @@ describe("listRegisteredWorkflowEntries", () => {
       workflows: { global: { deploy: "./deploy.mjs" } },
     });
 
-    const entries = await listRegisteredWorkflowEntries({ cwd, homeDir });
+    const entries = await listRegisteredWorkflowEntries({ projectRoot: cwd, homeDir });
 
     expect(entries).toEqual(
       expect.arrayContaining([
@@ -251,7 +161,10 @@ describe("listRegisteredWorkflowEntries", () => {
       },
     });
 
-    const entries = await listRegisteredWorkflowEntries({ cwd, homeDir: tmpDir(task) });
+    const entries = await listRegisteredWorkflowEntries({
+      projectRoot: cwd,
+      homeDir: tmpDir(task),
+    });
 
     expect(entries).toContainEqual(
       expect.objectContaining({
@@ -281,7 +194,9 @@ describe("listRegisteredWorkflowEntries", () => {
       workflowMetadata: { project: { review: { kind: "package" } } },
     });
 
-    await expect(listRegisteredWorkflowEntries({ cwd, homeDir: tmpDir(task) })).resolves.toEqual([
+    await expect(
+      listRegisteredWorkflowEntries({ projectRoot: cwd, homeDir: tmpDir(task) }),
+    ).resolves.toEqual([
       {
         scope: "project",
         namespace: "project",
@@ -294,9 +209,9 @@ describe("listRegisteredWorkflowEntries", () => {
 
   it("returns an empty list when no config files exist", async ({ task }) => {
     const cwd = tmpDir(task);
-    await expect(listRegisteredWorkflowEntries({ cwd, homeDir: tmpDir(task) })).resolves.toEqual(
-      [],
-    );
+    await expect(
+      listRegisteredWorkflowEntries({ projectRoot: cwd, homeDir: tmpDir(task) }),
+    ).resolves.toEqual([]);
   });
 
   it("ignores non-string leaves (per-workflow agent config) when enumerating", async ({ task }) => {
@@ -308,7 +223,10 @@ describe("listRegisteredWorkflowEntries", () => {
       },
     });
 
-    const entries = await listRegisteredWorkflowEntries({ cwd, homeDir: tmpDir(task) });
+    const entries = await listRegisteredWorkflowEntries({
+      projectRoot: cwd,
+      homeDir: tmpDir(task),
+    });
     expect(entries).toEqual([
       { scope: "project", namespace: "project", name: "review", targetRef: "./review.mjs" },
     ]);
@@ -323,7 +241,10 @@ describe("findExistingRegistrationScope", () => {
     });
 
     await expect(
-      findExistingRegistrationScope("project", "review", "project", { cwd, homeDir: tmpDir(task) }),
+      findExistingRegistrationScope("project", "review", "project", {
+        projectRoot: cwd,
+        homeDir: tmpDir(task),
+      }),
     ).resolves.toBe("local");
   });
 
@@ -335,7 +256,7 @@ describe("findExistingRegistrationScope", () => {
 
     await expect(
       findExistingRegistrationScope("project", "review", "local", {
-        cwd,
+        projectRoot: cwd,
         homeDir: tmpDir(task),
       }),
     ).resolves.toBe("project");
@@ -352,14 +273,14 @@ describe("findExistingRegistrationScope", () => {
     });
 
     await expect(
-      findExistingRegistrationScope("global", "review", "global", { cwd, homeDir }),
+      findExistingRegistrationScope("global", "review", "global", { projectRoot: cwd, homeDir }),
     ).resolves.toBeUndefined();
   });
 
   it("returns undefined when nothing matches", async ({ task }) => {
     await expect(
       findExistingRegistrationScope("project", "review", "project", {
-        cwd: tmpDir(task),
+        projectRoot: tmpDir(task),
         homeDir: tmpDir(task),
       }),
     ).resolves.toBeUndefined();

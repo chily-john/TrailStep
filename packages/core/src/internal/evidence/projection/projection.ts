@@ -23,10 +23,8 @@ import {
   readWaitAnswerFile,
   waitEventBranchId,
 } from "../../run-store/events/events.js";
-import type {
-  RunStateClassification,
-  TrackStateSignal,
-} from "../../run-store/summaries/summaries.js";
+import type { RunLockObservation } from "../../run-store/run-lock/run-lock.js";
+import type { RunStateClassification } from "../../run-store/summaries/summaries.js";
 import { boundedDiagnostics } from "./query-context.js";
 import { redactSecrets, truncateText } from "./redaction.js";
 
@@ -205,25 +203,29 @@ export function unknownEvidence(options: {
  *
  * Coverage answers one question: were the sources this query inspected observed
  * completely? A state conclusion — `stale-owner`, `cancellation-pending`, a
- * track status without a terminal event, an absent track — describes what the
- * bytes mean, not whether they were read, so it must not downgrade coverage.
+ * fold status without a terminal event — describes what the bytes mean, not
+ * whether they were read, so it must not downgrade coverage.
+ *
+ * Sources for a hot run are the event trail and the run lock (track snapshots
+ * are no longer read).
  *
  * - `unknown` from the event scan means the top-level trail was missing or
- *   unreadable; no amount of track evidence can make the event source proven.
+ *   unreadable; no other source can make the event source proven.
  * - `partial` from the event scan is a real read/budget/abort gap.
- * - A track that is provably absent is completely observed (known absence).
- *   A present track that is malformed, truncated or otherwise unreadable is a
+ * - A provably absent source is completely observed (known absence); a
+ *   present source that is malformed, truncated or otherwise unreadable is a
  *   read gap even when the event scan is complete.
  */
 export function deriveHotCoverage(
   scanCoverage: EvidenceCoverage,
-  trackSignal: TrackStateSignal,
+  lockObservation: RunLockObservation,
 ): EvidenceCoverage {
   if (scanCoverage === "unknown") {
     return "unknown";
   }
-  const trackComplete = trackSignal.present === false || trackSignal.readable;
-  return scanCoverage === "complete" && trackComplete ? "complete" : "partial";
+  const lockComplete =
+    lockObservation.status === "missing" || lockObservation.status === "observed";
+  return scanCoverage === "complete" && lockComplete ? "complete" : "partial";
 }
 
 export function pendingWaitsFromEvents(events: readonly Event[]): {

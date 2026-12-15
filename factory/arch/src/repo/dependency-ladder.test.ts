@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { findRepoRoot } from "./root.js";
@@ -18,13 +19,26 @@ import { findRepoRoot } from "./root.js";
 
 const repoRoot = findRepoRoot();
 
+interface InventoryModule {
+  readonly discoverProjectRoots: (root: string) => {
+    readonly packages: readonly {
+      readonly name: string;
+      readonly path: string;
+      readonly private: boolean;
+    }[];
+  };
+}
+
+const inventoryModule = (await import(
+  pathToFileURL(join(repoRoot, "scripts", "arch-inventory.ts")).href
+)) as InventoryModule;
+
 const CORE_PACKAGE = "@trailstep/core";
 const AUTHORING_PACKAGE = "@trailstep/authoring";
 const TRAILTEST_PACKAGE = "@trailstep/trailtest";
 const WORKSPACE_PROTOCOL = "workspace:*";
 const RUN_WORKFLOW = "runWorkflow";
 
-const FLOW_PACKAGES = ["packages/create-flows", "packages/sub-agents"] as const;
 const AUTHORING_INDEX = "packages/authoring/src/index.ts";
 const REQUIRED_AUTHORING_TYPES = ["Event", "Failure"] as const;
 
@@ -54,6 +68,26 @@ function readManifest(directory: string): DependencyManifest {
   return JSON.parse(
     readFileSync(join(repoRoot, directory, "package.json"), "utf8"),
   ) as DependencyManifest;
+}
+
+/**
+ * Flow packages are the public workspace packages that author against
+ * `@trailstep/authoring`; the inventory reader supplies the package set so a
+ * new flow package cannot escape the ladder guards.
+ */
+function flowPackageDirectories(): readonly string[] {
+  return inventoryModule
+    .discoverProjectRoots(repoRoot)
+    .packages.filter((pkg) => pkg.path.startsWith("packages/") && !pkg.private)
+    .filter((pkg) => {
+      const manifest = readManifest(pkg.path);
+      return (
+        manifest.dependencies?.[AUTHORING_PACKAGE] !== undefined ||
+        manifest.peerDependencies?.[AUTHORING_PACKAGE] !== undefined
+      );
+    })
+    .map((pkg) => pkg.path)
+    .sort();
 }
 
 function coreDependencyViolations(directory: string, manifest: DependencyManifest): string[] {
@@ -323,8 +357,10 @@ function missingCoreTypeExports(source: string, path: string): string[] {
 }
 
 describe("flow package dependency ladder", () => {
-  it("keeps core out of both flow package manifests", () => {
-    const failures = FLOW_PACKAGES.flatMap((directory) =>
+  it("keeps core out of every flow package manifest", () => {
+    const flowPackages = flowPackageDirectories();
+    expect(flowPackages.length).toBeGreaterThan(0);
+    const failures = flowPackages.flatMap((directory) =>
       coreDependencyViolations(directory, readManifest(directory)),
     );
 
@@ -332,7 +368,9 @@ describe("flow package dependency ladder", () => {
   });
 
   it("declares authoring as a workspace production dependency and trailtest as a workspace dev dependency", () => {
-    const failures = FLOW_PACKAGES.flatMap((directory) => {
+    const flowPackages = flowPackageDirectories();
+    expect(flowPackages.length).toBeGreaterThan(0);
+    const failures = flowPackages.flatMap((directory) => {
       const manifest = readManifest(directory);
 
       return [
@@ -395,8 +433,11 @@ describe("flow package dependency ladder", () => {
 });
 
 describe("flow package core imports", () => {
+  // Full-tree scan: give it headroom when the whole workspace test run is cold.
   it("imports no core module specifier from either source tree", () => {
-    const files = FLOW_PACKAGES.flatMap((directory) => sourceFiles(`${directory}/src`));
+    const flowPackages = flowPackageDirectories();
+    expect(flowPackages.length).toBeGreaterThan(0);
+    const files = flowPackages.flatMap((directory) => sourceFiles(`${directory}/src`));
     const paths = new Set(files.map((file) => file.path));
 
     // The scan must not pass by finding nothing.
@@ -404,7 +445,7 @@ describe("flow package core imports", () => {
     expect(paths.has("packages/sub-agents/src/index.ts")).toBe(true);
 
     expect(coreImportViolations(files).join("\n")).toBe("");
-  });
+  }, 30_000);
 
   it.each([
     ["a value import", 'import { Event } from "@trailstep/core";'],

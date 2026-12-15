@@ -29,10 +29,14 @@ const STRICT_RULES = [
   "M-6",
   "T-1",
   "T-2",
+  "T-3",
 ] as const satisfies readonly RuleId[];
 
-/** G3 is the only metric-only rule; G6 is a Biome pointer. PB18 leaves no report checker. */
-const REPORT_RULES = ["G3", "G6"] as const satisfies readonly RuleId[];
+/**
+ * G3 is the metric-only rule and G6 a Biome pointer; neither has checker code.
+ * W8-B promotes T-3 to strict; T-4, N-5 stay report-only.
+ */
+const REPORT_RULES = ["G3", "G6", "N-5", "T-4"] as const satisfies readonly RuleId[];
 
 /** Judgment rules stay review-only until their false-positive rate is measured. */
 const REVIEW_RULES = ["M-2", "M-7", "S-3"] as const satisfies readonly RuleId[];
@@ -174,6 +178,7 @@ describe("the architecture manifest", () => {
       "packages/core/src/contracts/events",
       "packages/core/src/contracts/process",
       "packages/core/src/contracts/run-context",
+      "packages/core/src/contracts/run-state",
       "packages/core/src/contracts/shapes",
     ]);
 

@@ -5,6 +5,7 @@ import type { CliCommandContext } from "../../../../command-contract/command-con
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { hasErrorCode, isRecord } from "../../../../project/config/config.js";
 import { promptMultiSelect, promptSelect } from "../../../../project/prompts/prompts.js";
+import { projectScope } from "../../../../project/scope/scope.js";
 import type {
   WorkflowPackageRegistryMetadata,
   WorkflowRegistryScope,
@@ -22,6 +23,7 @@ import {
 import { isDirectWorkflowFileReference } from "../../../../workflows/reference/reference.js";
 import {
   type BundleWorkflowSpecifier,
+  composeWorkflowRef,
   hasBundleWorkflowManifest,
   listBundleWorkflowNames,
   loadBundleWorkflow,
@@ -57,12 +59,14 @@ export async function prepareAddSource(
     return { status: "ready", source, cwd: context.cwd };
   }
 
+  const projectRoot = (await projectScope(context)).projectRoot;
+
   if (packageRef.sourceType === "npm" && !packageRef.versionExplicit) {
     // Bare names (e.g. `@trailstep/create-flows`) are ambiguous: they may name
     // an already-installed bundle or a package to install. Prefer the installed
     // bundle when it resolves at the scope's install root so re-adding stays
     // install-free; otherwise fall through and install `@latest`.
-    const installRoot = workflowPackageInstallRootForScope(scope, context);
+    const installRoot = workflowPackageInstallRootForScope(scope, { projectRoot });
     try {
       const installedNames = await listBundleWorkflowNames(packageRef.packageName, {
         cwd: installRoot,
@@ -132,7 +136,8 @@ async function ensureNpmWorkflowPackageAvailable({
   context,
   headless,
 }: EnsureNpmWorkflowPackageAvailableOptions): Promise<EnsureNpmWorkflowPackageAvailableResult> {
-  const installRoot = workflowPackageInstallRootForScope(scope, context);
+  const projectRoot = (await projectScope(context)).projectRoot;
+  const installRoot = workflowPackageInstallRootForScope(scope, { projectRoot });
   const existingPackage = await readExistingInstalledNpmWorkflowPackage(
     packageRef,
     scope,
@@ -175,7 +180,7 @@ async function ensureNpmWorkflowPackageAvailable({
     await installNpmWorkflowPackage({
       packageRef,
       scope,
-      cwd: context.cwd,
+      projectRoot,
       homeDir: context.homeDir,
       packageCommandRunner: context.packageCommandRunner,
     }),
@@ -374,7 +379,7 @@ async function listBundleAddWorkflowCandidates(
       candidates.push({
         selectionName: workflowName,
         sourceKind: "bundle",
-        targetRef: `${source}#${workflowName}`,
+        targetRef: composeWorkflowRef(source, workflowName),
         workflow: bundleWorkflow.workflow,
         bundleSpecifier: specifier,
         bundleExportName: bundleWorkflow.workflowRef.exportName,
@@ -386,7 +391,7 @@ async function listBundleAddWorkflowCandidates(
       candidates.push({
         selectionName: workflowName,
         sourceKind: "bundle",
-        targetRef: `${source}#${workflowName}`,
+        targetRef: composeWorkflowRef(source, workflowName),
         bundleSpecifier: specifier,
         bundleExportName: workflowName,
       });
@@ -407,7 +412,7 @@ async function listDirectAddWorkflowCandidates(
     targetRef:
       directWorkflowExports.workflows.length === 1 && directWorkflowExports.exportName === undefined
         ? source
-        : `${source}#${entry.name}`,
+        : composeWorkflowRef(source, entry.name),
     workflow: entry.workflow,
   }));
 }

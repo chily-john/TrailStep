@@ -1,3 +1,4 @@
+import { createReadStream } from "node:fs";
 import { appendFile, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -108,9 +109,10 @@ export interface RunEventLineEntry {
 /** Outcome of an incremental read of a run's `events.jsonl` trail. */
 export interface RunEventsReadState {
   /**
-   * Full file text, or `""` when the trail has not grown since `startCursor` (the no-new-bytes
-   * short-circuit). Callers that need the whole trail must parse it from the run directory
-   * instead of relying on this field.
+   * Delta text of the complete lines read since `startCursor`, or `""` when
+   * the trail has not grown (the no-new-bytes short-circuit). It is never the
+   * whole file: callers that need the whole trail must parse it from the run
+   * directory instead of relying on this field.
    */
   readonly text: string;
   /** Byte offset just past the last complete line (or `startCursor` if none). */
@@ -163,47 +165,61 @@ export async function readRunEventsSince(
     return { text: "", offset: startCursor, entries: [] };
   }
 
-  const buffer = await readFile(eventsFile);
-  const text = buffer.toString("utf8");
-  const sliceText = buffer.subarray(startCursor).toString("utf8");
-  const lastLineBreakIndex = sliceText.lastIndexOf("\n");
-  if (lastLineBreakIndex === -1) {
-    return { text, offset: startCursor, entries: [] };
-  }
-
-  const completeText = sliceText.slice(0, lastLineBreakIndex + 1);
+  // Stream only the bytes past the cursor instead of reading and decoding the
+  // whole trail on every poll (watch polls at 50 ms). The stream is capped at
+  // the current file size, so a growing file simply leaves new bytes for the
+  // next read.
   const entries: RunEventLineEntry[] = [];
   const report = options.report ?? (() => undefined);
-  let consumedBytes = 0;
-  const lines = completeText.split("\n");
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (line === undefined) {
-      continue;
-    }
+  let pending = Buffer.alloc(0);
+  let pendingStartOffset = startCursor;
+  let lineNumber = 0;
+  const completedChunks: Buffer[] = [];
 
-    const lineBytes = Buffer.byteLength(line, "utf8");
-    const endOffset = startCursor + consumedBytes + lineBytes + 1; // + newline
-    consumedBytes += lineBytes + 1;
-    if (line.trim().length === 0) {
-      continue;
-    }
-
-    try {
-      const parsed: unknown = JSON.parse(line);
-      if (!isEventLike(parsed)) {
-        report(`Unexpected event shape in ${eventsFile}: line ${index + 1}. Skipping line.`);
-        continue;
+  const stream = createReadStream(eventsFile, {
+    start: startCursor,
+    end: size - 1,
+    highWaterMark: 64 * 1024,
+  });
+  for await (const chunk of stream) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    pending = pending.length === 0 ? buffer : Buffer.concat([pending, buffer]);
+    let cursor = 0;
+    let newlineIndex = pending.indexOf(0x0a, cursor);
+    while (newlineIndex !== -1) {
+      const lineBytes = pending.subarray(cursor, newlineIndex);
+      const endOffset = pendingStartOffset + newlineIndex + 1;
+      lineNumber += 1;
+      completedChunks.push(Buffer.from(lineBytes), Buffer.from("\n"));
+      if (lineBytes.length > 0) {
+        const line = lineBytes.toString("utf8");
+        if (line.trim().length > 0) {
+          try {
+            const parsed: unknown = JSON.parse(line);
+            if (!isEventLike(parsed)) {
+              report(`Unexpected event shape in ${eventsFile}: line ${lineNumber}. Skipping line.`);
+            } else {
+              entries.push({ line, event: parsed as Event, endOffset });
+            }
+          } catch {
+            report(
+              `Unable to parse event JSONL in ${eventsFile}: line ${lineNumber}. Skipping line.`,
+            );
+          }
+        }
       }
-      entries.push({ line, event: parsed as Event, endOffset });
-    } catch {
-      report(`Unable to parse event JSONL in ${eventsFile}: line ${index + 1}. Skipping line.`);
+      cursor = newlineIndex + 1;
+      newlineIndex = pending.indexOf(0x0a, cursor);
+    }
+    if (cursor > 0) {
+      pendingStartOffset += cursor;
+      pending = Buffer.from(pending.subarray(cursor));
     }
   }
 
   return {
-    text,
-    offset: startCursor + Buffer.byteLength(completeText, "utf8"),
+    text: Buffer.concat(completedChunks).toString("utf8"),
+    offset: pendingStartOffset,
     entries,
   };
 }

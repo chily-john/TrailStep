@@ -84,6 +84,16 @@ describe("bounded evidence query", () => {
           status: "running",
           ownerPid: process.pid,
         },
+        artifacts: {
+          "run.lock": JSON.stringify({
+            schemaVersion: 1,
+            runId: "cancel-pending-complete-run",
+            pid: process.pid,
+            startedAt: "2026-01-01T00:00:00.000Z",
+            lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+            nonce: "cancel-pending-live-lock",
+          }),
+        },
       },
     );
 
@@ -97,7 +107,7 @@ describe("bounded evidence query", () => {
     expect(listed.coverage).toBe("complete");
   });
 
-  it("keeps coverage partial for a malformed track even with a complete event scan", async () => {
+  it("ignores a malformed track snapshot and keeps coverage complete", async () => {
     const runsRoot = await makeRunsRoot();
     await writeRun(runsRoot, "malformed-track-run", [event("workflow.started")], {
       artifacts: { "track.json": "{not-json" },
@@ -105,13 +115,14 @@ describe("bounded evidence query", () => {
 
     const listed = await listRunEvidence({ runsRoot, project, limits: { deadlineMs: 10_000 } });
     const evidence = listed.entries[0];
-    expect(evidence?.execution.coverage).toBe("partial");
+    expect(evidence?.execution.coverage).toBe("complete");
+    expect(evidence?.execution.state).toBe("stale");
     expect(evidence?.execution.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
-      "unreadable-source",
+      "stale-owner",
     );
   });
 
-  it("keeps coverage partial for an oversized track even with a complete event scan", async () => {
+  it("ignores an oversized track snapshot and keeps coverage complete", async () => {
     const runsRoot = await makeRunsRoot();
     await writeRun(runsRoot, "oversized-track-run", [event("workflow.started")], {
       track: {
@@ -128,24 +139,26 @@ describe("bounded evidence query", () => {
       limits: { maxTrackBytes: 128, deadlineMs: 10_000 },
     });
     const evidence = listed.entries[0];
-    expect(evidence?.execution.coverage).toBe("partial");
+    expect(evidence?.execution.coverage).toBe("complete");
+    expect(evidence?.execution.state).toBe("stale");
     expect(evidence?.execution.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
-      "unreadable-source",
+      "stale-owner",
     );
   });
 
-  it("keeps coverage partial for an unreadable track even with a complete event scan", async () => {
+  it("ignores an unreadable track artifact and keeps coverage complete", async () => {
     const runsRoot = await makeRunsRoot();
     const runDir = await writeRun(runsRoot, "unreadable-track-run", [event("workflow.started")]);
-    // A directory where track.json is expected makes the bounded read fail
-    // without relying on platform-specific permission bits.
+    // A directory where track.json used to be expected is inert now that the
+    // track snapshot is never read.
     await mkdir(join(runDir, "track.json"));
 
     const listed = await listRunEvidence({ runsRoot, project, limits: { deadlineMs: 10_000 } });
     const evidence = listed.entries[0];
-    expect(evidence?.execution.coverage).toBe("partial");
+    expect(evidence?.execution.coverage).toBe("complete");
+    expect(evidence?.execution.state).toBe("stale");
     expect(evidence?.execution.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
-      "unreadable-source",
+      "stale-owner",
     );
   });
 
@@ -227,7 +240,7 @@ describe("bounded evidence query", () => {
     expect(listed.diagnostics.map((diagnostic) => diagnostic.code)).toContain("budget-exceeded");
   });
 
-  it("maps missing track + no terminal event to unknown, never active", async () => {
+  it("maps a non-terminal trail with no live lock to stale, never active", async () => {
     const runsRoot = await makeRunsRoot();
     await writeRun(runsRoot, "legacy-run", [
       event("workflow.started"),
@@ -235,10 +248,10 @@ describe("bounded evidence query", () => {
     ]);
 
     const listed = await listRunEvidence({ runsRoot, project, limits: { deadlineMs: 10_000 } });
-    expect(listed.entries[0]?.execution.state).toBe("unknown");
+    expect(listed.entries[0]?.execution.state).toBe("stale");
     expect(listed.entries[0]?.execution.state).not.toBe("active");
     expect(listed.entries[0]?.execution.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
-      "missing-source",
+      "stale-owner",
     );
   });
 

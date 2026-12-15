@@ -154,6 +154,35 @@ describe("trst_resume delegates to the real continue path", () => {
     expect(calls[0]?.env).toEqual(env);
   });
 
+  it("defaults env to process.env so TRAILSTEP_RUNS_ROOT is honored without explicit env", async () => {
+    const cwd = await makeTempDir("trst-resume-process-env");
+    const runsRoot = join(cwd, "custom-runs");
+    const runDir = join(runsRoot, "env-resume");
+    await writeRunEvents(runDir, "workflow.completed");
+    const previous = process.env.TRAILSTEP_RUNS_ROOT;
+    process.env.TRAILSTEP_RUNS_ROOT = runsRoot;
+    try {
+      const calls: ContinueRunnerOptions[] = [];
+      const result = await trstResume({
+        runId: "env-resume",
+        cwd,
+        runner: async (options) => {
+          calls.push(options);
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+      });
+      expect(result.resumed).toBe(true);
+      expect(result.runDir).toBe(runDir);
+      expect(calls[0]?.runDir).toBe(runDir);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.TRAILSTEP_RUNS_ROOT;
+      } else {
+        process.env.TRAILSTEP_RUNS_ROOT = previous;
+      }
+    }
+  });
+
   it("does not call continue for a run directory without events", async () => {
     const missingDir = await makeTempDir("trst-resume-missing");
     let runnerCalled = false;

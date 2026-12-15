@@ -15,7 +15,7 @@
     "lint": "biome check .",
     "arch:check": "node factory/arch/launch.mjs",
     "arch:explain": "node factory/arch/launch.mjs --explain",
-    "verify": "pnpm lint && pnpm typecheck && pnpm arch:check --report && pnpm check:dead-code:gate && pnpm exec turbo run test:fast",
+    "verify": "pnpm lint && pnpm typecheck && pnpm arch:check --check && pnpm check:dead-code:gate && pnpm check:lockfile-sync && pnpm check:public-packages && node scripts/check-local-artifact-ignore.ts && pnpm exec turbo run test:fast",
     "verify:quick": "pnpm lint && pnpm arch:check --changed",
     "format": "biome format --write .",
     "format:check": "biome format .",

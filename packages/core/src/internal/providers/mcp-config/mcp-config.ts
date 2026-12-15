@@ -4,4 +4,7 @@
  */
 export { layeredMcpToolDirs, loadLayeredMcpToolDefinitions } from "./layered-mcp-loader.js";
 export { serializeOrdered, TRST_KEY_ORDER } from "./serialize-ordered.js";
-export { validateStructural } from "./validate-structural.js";
+export {
+  MCP_TOOL_JSON_SUPPORTED_SCHEMA_VERSION,
+  validateStructural,
+} from "./validate-structural.js";

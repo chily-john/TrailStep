@@ -6,12 +6,16 @@ import { fileURLToPath } from "node:url";
 import { isRecord } from "@trailstep/core";
 
 import type { CliCommandContext } from "../../command-contract/command-contract.js";
-import type { WorkflowRegistryScope } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import {
-  configPathForScope,
-  readRawTrailStepConfigFile,
-  writeRawTrailStepConfigFile,
-} from "../../workflows/registry/registry.js";
+  CONFIG_SCOPES_FOR_SCAN,
+  type ConfigScopeLocation,
+  type ConfigScopePlan,
+  loadConfigScope,
+  mutateConfigScopes,
+  writeConfigScopeErrors,
+} from "../../project/config/config.js";
+import { projectScope } from "../../project/scope/scope.js";
+import type { WorkflowRegistryScope } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { distributeWorkflowSkill } from "../../workflows/skills/skills.js";
 
 const PACKAGED_TRAILSTEP_SKILLS = [
@@ -70,16 +74,18 @@ export function trailStepSkillInstallTargetForScope(
 export async function refreshTrackedPackagedTrailStepSkills(
   context: CliCommandContext,
 ): Promise<readonly TrailStepSkillRefreshResult[]> {
+  const scope = await projectScope(context);
+  const location: ConfigScopeLocation = {
+    projectRoot: scope.projectRoot,
+    homeDir: context.homeDir,
+  };
   const refreshed: TrailStepSkillRefreshResult[] = [];
   const refreshedTargets = new Set<TrailStepSkillInstallTarget>();
+  const plans: ConfigScopePlan[] = [];
 
-  for (const scope of [
-    "local",
-    "project",
-    "global",
-  ] as const satisfies readonly WorkflowRegistryScope[]) {
-    const configPath = configPathForScope(scope, context);
-    const config = await readRawTrailStepConfigFile(configPath);
+  for (const scope of CONFIG_SCOPES_FOR_SCAN satisfies readonly WorkflowRegistryScope[]) {
+    const loaded = await loadConfigScope(scope, location);
+    const config = loaded.value ?? {};
     const markerTarget = readPackagedTrailStepSkillInstallationTarget(config);
     if (markerTarget === undefined) {
       continue;
@@ -91,28 +97,33 @@ export async function refreshTrackedPackagedTrailStepSkills(
     }
 
     const nextMarkers = await createPackagedTrailStepSkillInstallationMarkers(markerTarget);
-    await writeRawTrailStepConfigFile(
-      configPath,
-      setTrailStepSkillInstallationMarkers(config, nextMarkers),
-    );
-    refreshed.push({ configPath, target: markerTarget });
+    plans.push({
+      scope,
+      mutate: (current) => setTrailStepSkillInstallationMarkers(current, nextMarkers),
+    });
+    refreshed.push({ configPath: loaded.path, target: markerTarget });
   }
 
+  if (plans.length > 0) {
+    const result = await mutateConfigScopes({ ...location, plans });
+    writeConfigScopeErrors(context.io, result.errors);
+  }
   return refreshed;
 }
 
 export async function findStaleTrackedPackagedTrailStepSkillInstallations(
-  context: Pick<CliCommandContext, "cwd" | "homeDir">,
+  context: Pick<CliCommandContext, "cwd" | "homeDir" | "env">,
 ): Promise<readonly StaleTrailStepSkillInstallation[]> {
   const stale: StaleTrailStepSkillInstallation[] = [];
+  const scope = await projectScope(context);
+  const location: ConfigScopeLocation = {
+    projectRoot: scope.projectRoot,
+    homeDir: context.homeDir,
+  };
 
-  for (const scope of [
-    "local",
-    "project",
-    "global",
-  ] as const satisfies readonly WorkflowRegistryScope[]) {
-    const configPath = configPathForScope(scope, context);
-    const config = await readRawTrailStepConfigFile(configPath);
+  for (const scope of CONFIG_SCOPES_FOR_SCAN satisfies readonly WorkflowRegistryScope[]) {
+    const loaded = await loadConfigScope(scope, location);
+    const config = loaded.value ?? {};
     const markerTarget = readPackagedTrailStepSkillInstallationTarget(config);
     if (markerTarget === undefined) {
       continue;
@@ -120,7 +131,7 @@ export async function findStaleTrackedPackagedTrailStepSkillInstallations(
 
     const expectedMarkers = await createPackagedTrailStepSkillInstallationMarkers(markerTarget);
     if (!hasCurrentTrailStepSkillInstallationMarkers(config, expectedMarkers)) {
-      stale.push({ configPath, target: markerTarget });
+      stale.push({ configPath: loaded.path, target: markerTarget });
     }
   }
 

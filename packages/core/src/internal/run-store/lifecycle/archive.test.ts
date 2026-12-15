@@ -39,7 +39,7 @@ describe("storage archive and restore", () => {
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("restores a legacy archive without a track as unknown, never as a fresh run", async ({
+  it("restores a legacy archive without a track as stale, never as a fresh run", async ({
     task,
   }) => {
     const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
@@ -59,9 +59,9 @@ describe("storage archive and restore", () => {
       runDir,
       events: await readRunEvents(runDir),
     });
-    expect(classification.state).toBe("unknown");
+    expect(classification.state).toBe("stale");
     expect(classification.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
-      "missing-source",
+      "stale-owner",
     );
     await expect(stat(join(runsRoot, "legacy-no-track", "track.json"))).rejects.toMatchObject({
       code: "ENOENT",

@@ -1,16 +1,19 @@
 import { isRecord } from "@trailstep/core";
 import { CliUsageError } from "../../command-contract/command-contract.js";
+import {
+  CONFIG_SCOPES_FOR_SCAN,
+  type ConfigScopeLocation,
+  loadConfigScope,
+  mutateConfigScopes,
+} from "../../project/config/config.js";
 import type {
   WorkflowRegistryContext,
   WorkflowRegistryScope,
 } from "../../workflow-vocabulary/workflow-vocabulary.js";
-import {
-  configPathForScope,
-  readRawTrailStepConfigFile,
-  writeRawTrailStepConfigFile,
-} from "../../workflows/registry/registry.js";
 
-const SCOPES: readonly WorkflowRegistryScope[] = ["local", "project", "global"];
+function scopeLocation(context: WorkflowRegistryContext): ConfigScopeLocation {
+  return { projectRoot: context.projectRoot, homeDir: context.homeDir };
+}
 
 export interface AgentReferrer {
   readonly scope: WorkflowRegistryScope;
@@ -23,8 +26,9 @@ export async function findAgentReferrers(
 ): Promise<readonly AgentReferrer[]> {
   const referrers: AgentReferrer[] = [];
 
-  for (const scope of SCOPES) {
-    const config = await readRawTrailStepConfigFile(configPathForScope(scope, context));
+  const location = scopeLocation(context);
+  for (const scope of CONFIG_SCOPES_FOR_SCAN) {
+    const config = (await loadConfigScope(scope, location)).value ?? {};
     collectAgentReferrers(config.agents, `agents`, ref, scope, referrers);
     collectWorkflowRoleReferrers(config.workflows, `workflows`, ref, scope, referrers);
   }
@@ -53,14 +57,107 @@ export async function renameAgentRefs(
   newRef: string,
   context: WorkflowRegistryContext,
 ): Promise<void> {
-  for (const scope of SCOPES) {
-    const configPath = configPathForScope(scope, context);
-    const config = await readRawTrailStepConfigFile(configPath);
-    const renamed = renameRefsInValue(config, oldRef, newRef);
-    if (renamed.changed) {
-      await writeRawTrailStepConfigFile(configPath, renamed.value as Record<string, unknown>);
-    }
+  const location = scopeLocation(context);
+  await mutateConfigScopes({
+    ...location,
+    plans: CONFIG_SCOPES_FOR_SCAN.map((scope) => ({
+      scope,
+      mutate: (config) => renameAgentRefsInConfig(config, oldRef, newRef),
+    })),
+  });
+}
+
+/**
+ * Pure mutator shared by `renameAgentRefs` and `renameAgent`'s single
+ * transaction. Only agent-entry arrays are rewritten: a literal `ref` key
+ * anywhere else in the config is unrelated and must not change (AS6-6).
+ */
+export function renameAgentRefsInConfig(
+  config: Record<string, unknown>,
+  oldRef: string,
+  newRef: string,
+): Record<string, unknown> {
+  let changed = false;
+  const next: Record<string, unknown> = { ...config };
+
+  if (isRecord(config.agents)) {
+    const agents = renameAgentMapRefs(config.agents, oldRef, newRef);
+    changed ||= agents.changed;
+    next.agents = agents.value;
   }
+
+  if (isRecord(config.workflows)) {
+    const workflows: Record<string, unknown> = {};
+    for (const [workflowName, workflowConfig] of Object.entries(config.workflows)) {
+      if (!isRecord(workflowConfig)) {
+        workflows[workflowName] = workflowConfig;
+        continue;
+      }
+      const renamedWorkflow = renameWorkflowRefs(workflowConfig, oldRef, newRef);
+      changed ||= renamedWorkflow.changed;
+      workflows[workflowName] = renamedWorkflow.value;
+    }
+    next.workflows = workflows;
+  }
+
+  return changed ? next : config;
+}
+
+function renameWorkflowRefs(
+  workflowConfig: Record<string, unknown>,
+  oldRef: string,
+  newRef: string,
+): { readonly value: Record<string, unknown>; readonly changed: boolean } {
+  let changed = false;
+  const next: Record<string, unknown> = { ...workflowConfig };
+  for (const [roleName, roleValue] of Object.entries(workflowConfig)) {
+    if (roleName === "agents") {
+      continue;
+    }
+    const renamed = renameEntryArrayRefs(roleValue, oldRef, newRef);
+    changed ||= renamed.changed;
+    next[roleName] = renamed.value;
+  }
+  if (isRecord(workflowConfig.agents)) {
+    const renamedAgents = renameAgentMapRefs(workflowConfig.agents, oldRef, newRef);
+    changed ||= renamedAgents.changed;
+    next.agents = renamedAgents.value;
+  }
+  return { value: changed ? next : workflowConfig, changed };
+}
+
+function renameAgentMapRefs(
+  agents: Record<string, unknown>,
+  oldRef: string,
+  newRef: string,
+): { readonly value: Record<string, unknown>; readonly changed: boolean } {
+  let changed = false;
+  const next: Record<string, unknown> = {};
+  for (const [agentName, entry] of Object.entries(agents)) {
+    const renamed = renameEntryArrayRefs(entry, oldRef, newRef);
+    changed ||= renamed.changed;
+    next[agentName] = renamed.value;
+  }
+  return { value: changed ? next : agents, changed };
+}
+
+function renameEntryArrayRefs(
+  value: unknown,
+  oldRef: string,
+  newRef: string,
+): { readonly value: unknown; readonly changed: boolean } {
+  if (!Array.isArray(value)) {
+    return { value, changed: false };
+  }
+  let changed = false;
+  const items = value.map((item) => {
+    if (isRecord(item) && item.ref === oldRef) {
+      changed = true;
+      return { ...item, ref: newRef };
+    }
+    return item;
+  });
+  return { value: changed ? items : value, changed };
 }
 
 function collectAgentReferrers(
@@ -129,39 +226,4 @@ function collectAgentEntryReferrers(
       referrers.push({ scope, path: `${path}[${index}]` });
     }
   });
-}
-
-function renameRefsInValue(
-  value: unknown,
-  oldRef: string,
-  newRef: string,
-): { readonly value: unknown; readonly changed: boolean } {
-  if (Array.isArray(value)) {
-    let changed = false;
-    const items = value.map((item) => {
-      const renamed = renameRefsInValue(item, oldRef, newRef);
-      changed ||= renamed.changed;
-      return renamed.value;
-    });
-    return { value: changed ? items : value, changed };
-  }
-
-  if (!isRecord(value)) {
-    return { value, changed: false };
-  }
-
-  let changed = false;
-  const renamed: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value)) {
-    if (key === "ref" && child === oldRef) {
-      renamed[key] = newRef;
-      changed = true;
-      continue;
-    }
-    const result = renameRefsInValue(child, oldRef, newRef);
-    renamed[key] = result.value;
-    changed ||= result.changed;
-  }
-
-  return { value: changed ? renamed : value, changed };
 }

@@ -1,22 +1,55 @@
 import type { Dirent } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Event } from "../../../contracts/events/events.types.js";
-import { isFailureLikeError } from "../../../contracts/failures/failures.js";
-import { errorMessage, isNodeError, isPlainObject } from "../../../json/json.js";
-import { defaultRunsRoot, isReservedRunsRootEntry, readRunEvents } from "../artifacts/artifacts.js";
-import { findLifecycleCycleStartIndex, findLifecycleTerminalEvent } from "../events/events.js";
+import type { RunState } from "../../../contracts/run-state/run-state.types.js";
+import { errorMessage, isNodeError } from "../../../json/json.js";
+import { defaultRunsRoot, isReservedRunsRootEntry } from "../artifacts/artifacts.js";
 import {
-  classifyRunState,
-  type RunStateClassification,
-  type TrackStateSignal,
-} from "./classify-run-state.js";
+  findLifecycleCycleStartIndex,
+  findLifecycleTerminalEvent,
+  isLifecycleReopenEvent,
+  readEventTailBounded,
+} from "../events/events.js";
+import { type RunLock, readRunLock } from "../run-lock/run-lock.js";
+import { deriveRunState } from "../run-state/run-state.js";
+import { classifyRunState, type RunStateClassification } from "./classify-run-state.js";
 import {
   type LatestUnresolvedFailure,
   selectLatestUnresolvedFailure,
 } from "./latest-unresolved-failure.js";
-import type { TrackSummary } from "./track-summary.js";
-import { readTrackSummary } from "./track-summary.js";
+
+/** Public shape of the folded track view carried by `RunSummary.track`. */
+interface TrackSummary {
+  readonly runId: string;
+  readonly status: string;
+  readonly workflowId?: string;
+  readonly workers?: number;
+  readonly ownerPid?: number;
+  readonly failurePolicy?: string;
+  readonly rootBranchId?: string;
+  readonly terminalBranchId?: string;
+  readonly terminalKind?: string;
+  readonly terminalOutput?: unknown;
+  readonly failure?: unknown;
+  readonly splitOccurred?: boolean;
+  readonly branches: readonly BranchSummary[];
+}
+
+/** Public shape of one folded branch view inside `TrackSummary.branches`. */
+interface BranchSummary {
+  readonly branchId: string;
+  readonly requestedBranchId?: string;
+  readonly parentBranchId?: string;
+  readonly status?: string;
+  readonly workflowId?: string;
+  readonly latestStepIndex?: number;
+  readonly latestStepId?: string;
+  readonly latestMessage?: string;
+  readonly wait?: unknown;
+  readonly failure?: unknown;
+  readonly output?: unknown;
+}
 
 export type RunSummaryStatus =
   | "active"
@@ -41,11 +74,31 @@ export interface RunSummary {
   readonly stale?: boolean;
 }
 
+/** Byte cap for one run summary's bounded backwards tail read. */
+const SUMMARY_TAIL_MAX_BYTES = 64 * 1024;
+
+/** Default total call bound: at most 500 hot/archived entries in 2 seconds. */
+const DEFAULT_SUMMARY_MAX_RUNS = 500;
+const DEFAULT_SUMMARY_DEADLINE_MS = 2_000;
+
+interface SummaryEventRead {
+  readonly events: readonly Event[];
+  readonly complete: boolean;
+}
+
 export async function listRunSummaries(options: {
   readonly cwd: string;
   readonly runsRoot?: string;
+  readonly limits?: {
+    readonly maxRuns?: number;
+    readonly deadlineMs?: number;
+  };
 }): Promise<RunSummary[]> {
   const runsRoot = options.runsRoot ?? defaultRunsRoot(options.cwd);
+  const maxRuns = Math.max(0, Math.floor(options.limits?.maxRuns ?? DEFAULT_SUMMARY_MAX_RUNS));
+  const deadlineMs = Math.max(0, options.limits?.deadlineMs ?? DEFAULT_SUMMARY_DEADLINE_MS);
+  const deadlineAt = Date.now() + deadlineMs;
+  let scannedRuns = 0;
 
   let entries: Dirent[];
   try {
@@ -59,21 +112,27 @@ export async function listRunSummaries(options: {
   }
 
   const summaries: RunSummary[] = [];
+  const runEntries = entries
+    .filter((entry) => entry.isDirectory() && !isReservedRunsRootEntry(entry.name))
+    .sort((left, right) => left.name.localeCompare(right.name));
 
-  for (const entry of entries) {
-    if (!entry.isDirectory() || isReservedRunsRootEntry(entry.name)) {
-      continue;
+  for (const entry of runEntries) {
+    if (scannedRuns >= maxRuns || Date.now() >= deadlineAt) {
+      break;
     }
+    scannedRuns += 1;
 
     const runId = entry.name;
     const runDir = join(runsRoot, runId);
 
     try {
+      const eventRead = await readSummaryEvents(runDir);
       summaries.push(
         await summarizeReadableRun({
           runId,
           runDir,
-          events: await readRunEventsOrEmpty(runDir),
+          events: eventRead.events,
+          eventsComplete: eventRead.complete,
         }),
       );
     } catch (error) {
@@ -86,7 +145,12 @@ export async function listRunSummaries(options: {
     }
   }
 
-  summaries.push(...(await listArchivedRunSummaries(runsRoot)));
+  const remainingRuns = maxRuns - scannedRuns;
+  if (remainingRuns > 0 && Date.now() < deadlineAt) {
+    summaries.push(
+      ...(await listArchivedRunSummaries(runsRoot, { maxRuns: remainingRuns, deadlineAt })),
+    );
+  }
 
   return summaries.sort(newestFirst);
 }
@@ -124,21 +188,28 @@ async function summarizeReadableRun(options: {
   readonly runId: string;
   readonly runDir: string;
   readonly events: readonly Event[];
+  readonly eventsComplete: boolean;
 }): Promise<RunSummary> {
-  let track: TrackSummary | undefined;
-  let trackWarning: string | undefined;
-  try {
-    track = await readTrackSummary(options);
-  } catch (error) {
-    trackWarning = `Warning: Could not read track summary for run ${options.runId}: ${errorMessage(error)}`;
-  }
+  const lock = await readRunLock(options.runDir);
+  // The trail is the only truth: rebuild the summary's track view from the
+  // fold instead of reading the deleted snapshot artifacts.
+  const track = trackSummaryFromFold(
+    options.runId,
+    deriveRunState(options.events),
+    lock,
+    options.events,
+  );
   const trackFields = {
-    ...(track === undefined ? {} : { track }),
-    ...(trackWarning === undefined ? {} : { trackWarning }),
+    track,
+    ...(options.eventsComplete
+      ? {}
+      : {
+          trackWarning: `Warning: Run ${options.runId} event trail exceeded the ${SUMMARY_TAIL_MAX_BYTES}-byte summary tail bound; earlier events were omitted and track branches may be incomplete.`,
+        }),
   };
 
   if (options.events.length === 0) {
-    return await summarizeEventlessRun(options, track, trackFields);
+    return await summarizeEventlessRun(options, trackFields);
   }
 
   // A reopened run is judged only by its current lifecycle cycle. Both the
@@ -191,7 +262,8 @@ async function summarizeReadableRun(options: {
   const classification = await classifyRunState({
     runDir: options.runDir,
     events: options.events,
-    ...(track === undefined ? {} : { trackSignal: trackSignalFromSummary(track) }),
+    eventsComplete: options.eventsComplete,
+    lock: lock ?? null,
   });
 
   return {
@@ -201,39 +273,28 @@ async function summarizeReadableRun(options: {
     workflowId,
     lastTimestamp: lastEvent?.timestamp,
     ...(latestFailure === undefined ? {} : { latestFailure }),
-    ...orphanedTrackFields(track),
-    ...staleProjectionFields(options.runId, track, classification),
+    ...staleProjectionFields(options.runId, classification),
   };
 }
 
 /**
- * An event-less run: a terminal track is the only durable completion record,
- * so it keeps its status (and storage-lifecycle eligibility). Everything else
- * projects the classifier, which is the only place that decides whether a
- * creation window is active, stale or unknown.
+ * An event-less run has no durable event record to project, so the classifier
+ * decides from the (empty) trail plus the run lock. A live lock is `active`;
+ * otherwise the state is `unknown`.
  */
 async function summarizeEventlessRun(
   options: {
     readonly runId: string;
     readonly runDir: string;
     readonly events: readonly Event[];
+    readonly eventsComplete: boolean;
   },
-  track: TrackSummary | undefined,
   trackFields: { readonly track?: TrackSummary; readonly trackWarning?: string },
 ): Promise<RunSummary> {
-  if (track !== undefined && isTerminalTrackStatus(track.status)) {
-    return {
-      ...options,
-      ...trackFields,
-      ...summarizeEventlessTrack(track),
-      ...(await trackTimestampFields(options.runDir)),
-    };
-  }
-
   const classification = await classifyRunState({
     runDir: options.runDir,
     events: options.events,
-    ...(track === undefined ? {} : { trackSignal: trackSignalFromSummary(track) }),
+    eventsComplete: options.eventsComplete,
   });
 
   return {
@@ -241,24 +302,7 @@ async function summarizeEventlessRun(
     ...trackFields,
     status: projectSummaryStatus(classification.state),
     ...(classification.workflowId === undefined ? {} : { workflowId: classification.workflowId }),
-    ...(track === undefined ? {} : await trackTimestampFields(options.runDir)),
-    ...orphanedTrackFields(track),
-    ...staleProjectionFields(options.runId, track, classification),
-  };
-}
-
-function isTerminalTrackStatus(status: string): boolean {
-  return status === "completed" || status === "failed" || status === "cancelled";
-}
-
-/** Pass the already-read track to the classifier instead of re-reading track.json. */
-function trackSignalFromSummary(track: TrackSummary): TrackStateSignal {
-  return {
-    present: true,
-    readable: true,
-    status: track.status,
-    ...(track.ownerPid === undefined ? {} : { ownerPid: track.ownerPid }),
-    ...(track.workflowId === undefined ? {} : { workflowId: track.workflowId }),
+    ...staleProjectionFields(options.runId, classification),
   };
 }
 
@@ -286,10 +330,9 @@ function projectSummaryStatus(state: RunStateClassification["state"]): RunSummar
  */
 function staleProjectionFields(
   runId: string,
-  track: TrackSummary | undefined,
   classification: RunStateClassification,
 ): { readonly stale?: true; readonly warning?: string } {
-  if (classification.state !== "stale" || orphanedTrackFields(track).stale === true) {
+  if (classification.state !== "stale") {
     return {};
   }
 
@@ -304,118 +347,67 @@ function staleProjectionFields(
 }
 
 /**
- * A run that has not written its first event yet. The creation track is the
- * only durable truth in that window: a live running track is active, a running
- * track whose owner is gone is stale, and a missing/unreadable track stays
- * unknown instead of being guessed from the directory name alone.
+ * Read one run's current lifecycle cycle through the bounded backwards tail
+ * reader. Stopping at the most recent reopen keeps the read to one cycle and
+ * the byte cap keeps a long active cycle fail-closed instead of O(trail).
  */
-function summarizeEventlessTrack(track: TrackSummary | undefined): {
-  readonly status: RunSummaryStatus;
-  readonly workflowId?: string;
-  readonly stale?: true;
-  readonly warning?: string;
-} {
-  if (track === undefined) {
-    return { status: "unknown" };
+async function readSummaryEvents(runDir: string): Promise<SummaryEventRead> {
+  const read = await readEventTailBounded({
+    eventsFile: join(runDir, "events.jsonl"),
+    maxBytes: SUMMARY_TAIL_MAX_BYTES,
+    stop: (event) => isLifecycleReopenEvent(event),
+  });
+  if (read.status === "missing") {
+    return { events: [], complete: true };
   }
-
-  if (track.status === "completed" || track.status === "failed" || track.status === "cancelled") {
-    return {
-      status: track.status,
-      ...(track.workflowId === undefined ? {} : { workflowId: track.workflowId }),
-    };
+  if (read.status === "unreadable") {
+    throw new Error(`Could not read the event trail for ${runDir}.`);
   }
-
-  const trackWorkflowId = track.workflowId === undefined ? {} : { workflowId: track.workflowId };
-  if (track.status === "running") {
-    const orphaned = orphanedTrackFields(track);
-    return {
-      status: orphaned.stale === true ? "stale" : "active",
-      ...trackWorkflowId,
-      ...orphaned,
-    };
-  }
-
-  // Waiting is still a live run from the summary's perspective; the detailed
-  // track carries the exact status. Any other/unreadable status stays unknown.
-  if (track.status === "waiting") {
-    return { status: "active", ...trackWorkflowId };
-  }
-
-  return { status: "unknown", ...trackWorkflowId };
+  return { events: read.events, complete: read.complete };
 }
 
-/**
- * An event-less run has no event timestamp, so the track's own modification
- * time is the only honest age signal. Terminal tracks need it for storage
- * lifecycle eligibility; active/stale tracks use it for listing order.
- */
-async function trackTimestampFields(runDir: string): Promise<{ readonly lastTimestamp?: string }> {
-  try {
-    const info = await stat(join(runDir, "track.json"));
-    return { lastTimestamp: info.mtime.toISOString() };
-  } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") {
-      return {};
-    }
-    throw error;
-  }
-}
-
-async function readRunEventsOrEmpty(runDir: string): Promise<Event[]> {
-  try {
-    return await readRunEvents(runDir);
-  } catch (error) {
-    if (isMissingEventsFileError(error)) {
-      return [];
-    }
-    throw error;
-  }
-}
-
-function isMissingEventsFileError(error: unknown): boolean {
-  return (
-    isFailureLikeError(error) &&
-    error.failure.code === "resume_target_not_found" &&
-    isPlainObject(error.failure.details) &&
-    error.failure.details.causeCode === "ENOENT"
-  );
-}
-
-/**
- * Detects zombie runs: the persisted track still reports "running" but the
- * OS process that owned the run is no longer alive, so nothing will ever
- * finish it. Surfaces as `stale` + a warning instead of a silent active run.
- */
-function orphanedTrackFields(track: TrackSummary | undefined): {
-  readonly stale?: true;
-  readonly warning?: string;
-} {
-  if (
-    track === undefined ||
-    track.status !== "running" ||
-    track.ownerPid === undefined ||
-    isProcessAlive(track.ownerPid)
-  ) {
-    return {};
-  }
+/** Rebuild the public track summary view from the folded run state. */
+function trackSummaryFromFold(
+  runId: string,
+  state: RunState,
+  lock: RunLock | undefined,
+  events: readonly Event[],
+): TrackSummary {
+  const workflowId = state.workflowId ?? events.find((event) => event.workflowId)?.workflowId;
   return {
-    stale: true,
-    warning: `Warning: Run ${track.runId} is orphaned — track still reports running but owner process ${track.ownerPid} is no longer alive.`,
+    runId,
+    status: state.status,
+    ...(workflowId === undefined ? {} : { workflowId }),
+    ...(lock === undefined ? {} : { ownerPid: lock.pid }),
+    failurePolicy: state.failurePolicy,
+    rootBranchId: state.rootBranchId,
+    ...(state.terminalBranchId === undefined ? {} : { terminalBranchId: state.terminalBranchId }),
+    ...(state.terminalKind === undefined ? {} : { terminalKind: state.terminalKind }),
+    ...(state.terminalOutput === undefined ? {} : { terminalOutput: state.terminalOutput }),
+    ...(state.failure === undefined ? {} : { failure: state.failure }),
+    splitOccurred: state.splitOccurred,
+    branches: state.branches.map((branch) => ({
+      branchId: branch.branchId,
+      ...(branch.requestedBranchId === undefined
+        ? {}
+        : { requestedBranchId: branch.requestedBranchId }),
+      ...(branch.parentBranchId === undefined ? {} : { parentBranchId: branch.parentBranchId }),
+      status: branch.status,
+      workflowId: branch.workflowId,
+      latestStepIndex: branch.latestStepIndex,
+      ...(branch.latestStepId === undefined ? {} : { latestStepId: branch.latestStepId }),
+      ...(branch.message === undefined ? {} : { latestMessage: branch.message }),
+      ...(branch.wait === undefined ? {} : { wait: branch.wait }),
+      ...(branch.failure === undefined ? {} : { failure: branch.failure }),
+      output: branch.output,
+    })),
   };
 }
 
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    // EPERM means the process exists but is not signalable by this user.
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
-async function listArchivedRunSummaries(runsRoot: string): Promise<RunSummary[]> {
+async function listArchivedRunSummaries(
+  runsRoot: string,
+  limits: { readonly maxRuns: number; readonly deadlineAt: number },
+): Promise<RunSummary[]> {
   const archiveDir = join(runsRoot, ".archive");
   let entries: Dirent[];
   try {
@@ -428,10 +420,15 @@ async function listArchivedRunSummaries(runsRoot: string): Promise<RunSummary[]>
   }
 
   const summaries: RunSummary[] = [];
+  let scannedRuns = 0;
   for (const entry of entries) {
     if (!entry.isFile() || !entry.name.endsWith(".manifest.json")) {
       continue;
     }
+    if (scannedRuns >= limits.maxRuns || Date.now() >= limits.deadlineAt) {
+      break;
+    }
+    scannedRuns += 1;
     try {
       const manifest = JSON.parse(await readFile(join(archiveDir, entry.name), "utf8")) as {
         readonly runId?: unknown;

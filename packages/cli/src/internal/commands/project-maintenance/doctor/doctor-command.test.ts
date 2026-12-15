@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
@@ -12,7 +13,11 @@ async function writeJson(path: string, value: unknown): Promise<void> {
 }
 
 function tmpDir(task: { readonly id: string }, variant: string): string {
-  return join("node_modules", ".tmp-trailstep-doctor-command-tests", `${task.id}-${variant}`);
+  const dir = resolve(
+    join("node_modules", ".tmp-trailstep-doctor-command-tests", `${task.id}-${variant}`),
+  );
+  mkdirSync(join(dir, ".git"), { recursive: true });
+  return dir;
 }
 
 async function createBundleWorkflow(cwd: string, source: string): Promise<void> {

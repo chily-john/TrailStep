@@ -213,7 +213,7 @@ The bullets at the top are powered by one mechanism: continuations. A workflow s
 - `.do(...)` is plain TypeScript — run code, inspect the repo, call APIs, then route to the next step, loop back, fan out delegates, or finish.
 - `.display(...)` / `.wait(...)` add durable progress events and human-approval pauses where needed.
 
-See [Authoring workflows](https://github.com/chily-john/trailstep/blob/main/packages/authoring/README.md) and [Architecture](https://github.com/chily-john/trailstep/blob/main/packages/core/README.md) for the full lifecycle.
+See [Authoring workflows](https://github.com/chily-john/trailstep/blob/main/packages/authoring/README.md) and [Architecture](https://github.com/chily-john/trailstep/blob/main/architecture/README.md) for the full lifecycle.
 
 ## Parallel sub-agents in one minute
 
@@ -250,44 +250,7 @@ See [`packages/sub-agents/README.md`](packages/sub-agents/README.md) for delegat
 
 ## From tiny workflows to workflow systems
 
-The same primitives power larger reusable workflow packages. `@trailstep/sub-agents` currently publishes delegate workflows for focused sub-agent work, and `@trailstep/create-flows` currently publishes:
-
-- **`grill-it-away`**: starts interactively, asks clarifying questions, then turns the result into an implementation workflow.
-- **`take-it-away`**: starts from an existing conversation or feature request and runs the implementation workflow directly.
-
-These workflows are durable and retry-aware: sub-agent memory and story routing are recorded in `.trailstep/runs/<runName>/` so interrupted work can resume with `trailstep retry` or `trailstep continue` instead of restarting planning. The high-level shape is the clarify → plan → review → implement loop shown at the top of this README.
-
-See [`packages/create-flows/README.md`](packages/create-flows/README.md) for the full behavior and usage details. These workflows are examples of what can be built on TrailStep; they are not the limit of the model.
-
-## Packages
-
-Public packages:
-
-- [`@trailstep/cli`](packages/cli/README.md) — the `trailstep` command for init, agents, workflow registration, execution, retry, and updates.
-- [`@trailstep/mcp`](packages/mcp/README.md) — the TrailStep MCP server, exposing registered workflows to MCP clients as `trst_*` tools.
-- [`@trailstep/authoring`](packages/authoring/README.md) — TypeScript helpers for authoring workflows with `defineWorkflow`, `step`, and `done`.
-- [`@trailstep/core`](packages/core/README.md) — framework-neutral runtime primitives, validation, events, retry state, providers, and run artifacts.
-- [`@trailstep/create-flows`](packages/create-flows/README.md) — reusable general-purpose workflows, including `grill-it-away` and `take-it-away`.
-- [`@trailstep/sub-agents`](packages/sub-agents/README.md) — reusable delegate workflows for focused sub-agent research, review, and implementation chunks.
-
-Workspace packages not yet part of the initial public publish set:
-
-- [`@trailstep/trailtest`](packages/trailtest/README.md) — workflow testing utilities (formerly `testkit`) while the public surface is finalized.
-
-## Learn more
-
-The TrailStep documentation is canonical in the OpenViking context store; the in-repo `docs/` directory holds pointers only (see [docs/README.md](docs/README.md)).
-
-- [Getting started](https://github.com/chily-john/trailstep/blob/main/packages/cli/README.md)
-- [Authoring workflows](https://github.com/chily-john/trailstep/blob/main/packages/authoring/README.md)
-- [Workflow skills](https://github.com/chily-john/trailstep/blob/main/packages/cli/trailstep-authoring-skill/SKILL.md)
-- [Scopes and config](https://github.com/chily-john/trailstep/blob/main/packages/cli/README.md)
-- [CLI reference](https://github.com/chily-john/trailstep/blob/main/packages/cli/README.md)
-- [Architecture](https://github.com/chily-john/trailstep/blob/main/packages/core/README.md)
-- [Delegate reliability writeup](https://github.com/chily-john/trailstep/blob/main/packages/sub-agents/README.md)
-- [Parallel tracks design](https://github.com/chily-john/trailstep/blob/main/packages/sub-agents/README.md)
-- [OpenViking setup (optional codebase index + pi memory)](docs/openviking-setup.md)
-- [Reusable create flows](packages/create-flows/README.md)
+The same primitives power larger reusable workflow packages. `@trailstep/sub-agents` publishes delegate workflows for focused sub-agent work, and `@trailstep/create-flows` currently publishes durable, retry-aware workflows built from the same primitives: the interactive `grill-it-away` clarify loop and the `take-it-away` implementation pipeline. Workflow state and sub-agent memory are recorded under `.trailstep/runs/<runName>/`, so interrupted work resumes with `trailstep retry` or `trailstep continue` instead of restarting planning; the clarify → plan → review → implement shape is the loop shown at the top of this README. See [`packages/create-flows/README.md`](packages/create-flows/README.md) for full behavior and usage details. These workflows are examples of what can be built on TrailStep; they are not the limit of the model.
 
 ## Contributing
 

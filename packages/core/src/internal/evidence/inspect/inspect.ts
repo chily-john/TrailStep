@@ -11,10 +11,10 @@ import type {
   RunEvidenceInspection,
 } from "../../../contracts/evidence/evidence.js";
 import { type RunEventsScanResult, scanRunEventsBounded } from "../../run-store/events/events.js";
+import { observeRunLock } from "../../run-store/run-lock/run-lock.js";
 import {
   classifyRunState,
   type RunStateClassification,
-  readTrackStateSignal,
 } from "../../run-store/summaries/summaries.js";
 import {
   type ArchiveManifestRecord,
@@ -194,19 +194,15 @@ export async function inspectHotRun(options: {
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
 
-  const trackSignal = await readTrackStateSignal(options.runDir, {
-    maxBytes: options.limits.maxTrackBytes,
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-  });
+  const lockObservation = await observeRunLock(options.runDir);
   const classification = await classifyRunState({
     runDir: options.runDir,
     events: scan.events,
-    trackSignal,
+    lock: lockObservation.status === "observed" ? lockObservation.lock : null,
     eventsComplete: scan.complete,
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   const diagnostics = mergeDiagnostics(scan.diagnostics, classification.diagnostics);
-  const coverage = deriveHotCoverage(scan.coverage, trackSignal);
+  const coverage = deriveHotCoverage(scan.coverage, lockObservation);
   const evidence = buildEvidence({
     project: options.project,
     runId: options.runId,
@@ -251,10 +247,8 @@ export async function inspectArchivedRecord(options: {
       const classification = await classifyRunState({
         runDir: join(options.runsRoot, options.record.runId),
         events: read.events,
-        trackSignal: null,
         lock: null,
         eventsComplete: read.coverage === "complete",
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
       });
       const diagnostics = mergeDiagnostics(read.diagnostics, classification.diagnostics);
       const evidence = buildEvidence({

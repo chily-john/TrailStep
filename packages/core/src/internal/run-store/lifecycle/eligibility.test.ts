@@ -21,15 +21,15 @@ import {
 } from "./lifecycle.test-support.js";
 
 describe("storage eligibility", () => {
-  it("preserves eventless terminal tracks and refuses automatic/direct archive (D-LOCK-2/D4)", async ({
+  it("preserves eventless runs with no event trail and refuses automatic/direct archive", async ({
     task,
   }) => {
     const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
-    // This intentionally inverts the pre-D4 expectation that an eventless
-    // terminal track was archive-eligible. D-LOCK-2/D4 treat the track as
-    // scheduler metadata, not terminal proof, and preserve the run.
+    // An eventless run has no current-cycle terminal event. Track snapshots are
+    // no longer read or written, so an eventless trailing track cannot make a
+    // run archive-eligible; the missing trail preserves the run.
     const eventlessIds = [
       "eventless-completed",
       "eventless-failed",
@@ -56,9 +56,9 @@ describe("storage eligibility", () => {
         assessStorageEligibility({ runDir: join(runsRoot, runId) }),
       ).resolves.toMatchObject({
         eligible: false,
-        code: "eventless-terminal-track",
+        code: "events-missing",
         eventRead: "missing",
-        track: "readable",
+        track: "missing",
       });
     }
 
@@ -85,7 +85,7 @@ describe("storage eligibility", () => {
     ).resolves.toEqual([]);
 
     await expect(archiveRun({ runsRoot, runId: eventlessIds[0] })).rejects.toThrow(
-      /not storage-eligible.*D-LOCK-2/u,
+      /not storage-eligible.*event trail is missing/u,
     );
     await expect(
       applyStorageLifecycle({
@@ -180,7 +180,9 @@ describe("storage eligibility", () => {
     }
   });
 
-  it("refuses a terminal event when the track is missing or unreadable", async ({ task }) => {
+  it("widens eligibility when a terminal trail has a missing, malformed or unreadable track snapshot", async ({
+    task,
+  }) => {
     const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
@@ -192,31 +194,29 @@ describe("storage eligibility", () => {
     await rm(join(runsRoot, "unreadable-track", "track.json"));
     await mkdir(join(runsRoot, "unreadable-track", "track.json"));
 
-    await expect(
-      planStorageLifecycle({
-        cwd,
-        runsRoot,
-        policy: { enabled: true, archiveAfterDays: 7, deleteAfterDays: 7 },
-        now: new Date("2026-01-10T00:00:00.000Z"),
-      }),
-    ).resolves.toEqual([]);
-
-    await expect(
-      assessStorageEligibility({ runDir: join(runsRoot, "missing-track") }),
-    ).resolves.toMatchObject({ eligible: false, code: "track-missing" });
-    for (const runId of ["malformed-track", "unreadable-track"]) {
+    for (const runId of ["missing-track", "malformed-track", "unreadable-track"]) {
       await expect(
         assessStorageEligibility({ runDir: join(runsRoot, runId) }),
-      ).resolves.toMatchObject({ eligible: false, code: "track-unreadable", track: "unreadable" });
-      await expect(archiveRun({ runsRoot, runId })).rejects.toThrow(
-        /track is present but unreadable/u,
-      );
-      await expect(stat(join(runsRoot, runId))).resolves.toBeDefined();
+      ).resolves.toMatchObject({ eligible: true, code: "eligible", track: "missing" });
     }
-    await expect(archiveRun({ runsRoot, runId: "missing-track" })).rejects.toThrow(
-      /track is missing/u,
-    );
-    await expect(stat(join(runsRoot, "missing-track"))).resolves.toBeDefined();
+
+    const policy = { enabled: true, archiveAfterDays: 7, deleteAfterDays: 7 };
+    const now = new Date("2026-01-10T00:00:00.000Z");
+    const planned = await planStorageLifecycle({ cwd, runsRoot, policy, now });
+    expect(planned.map((action) => `${action.action}:${action.runId}`).sort()).toEqual([
+      "delete-hot:malformed-track",
+      "delete-hot:missing-track",
+      "delete-hot:unreadable-track",
+    ]);
+    const applied = await applyStorageLifecycle({ cwd, runsRoot, policy, now });
+    expect(applied.map((action) => `${action.action}:${action.runId}`).sort()).toEqual([
+      "delete-hot:malformed-track",
+      "delete-hot:missing-track",
+      "delete-hot:unreadable-track",
+    ]);
+    for (const runId of ["missing-track", "malformed-track", "unreadable-track"]) {
+      await expect(stat(join(runsRoot, runId))).rejects.toMatchObject({ code: "ENOENT" });
+    }
   });
 
   it("requires strict lock ownership evidence for automatic and direct mutation", async ({

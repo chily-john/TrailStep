@@ -1,5 +1,6 @@
 import type { Schema } from "../../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../../json/json.js";
+import { isParallelNode } from "../../../authoring/step/step.js";
 import {
   createEvent,
   findLatestPendingWait,
@@ -23,15 +24,54 @@ import {
 } from "./preparation.js";
 import { replayToCancelledStep } from "./replay-to-cancelled-step.js";
 
+/**
+ * A pre-P1b parallel run has a legacy track snapshot but no `branch.created`
+ * events, so the split branches and their waits cannot be reconstructed from
+ * the trail. This version does not read the legacy snapshot; refuse with an
+ * explicit recovery message instead of failing later as a step-id drift.
+ */
+function legacyParallelRunFailure<TInput extends PlainObject, TOutput extends PlainObject>(
+  options: RunInvocationOptions<TInput, TOutput>,
+): { readonly code: string; readonly message: string } | undefined {
+  if (options.previousEvents.some((event) => event.type === "branch.created")) {
+    return undefined;
+  }
+  const input = readWorkflowStartedInput(options.previousEvents);
+  if (input === undefined) {
+    return undefined;
+  }
+  let startsSplit = false;
+  try {
+    const root = options.workflow.start(input as TInput);
+    startsSplit = Array.isArray(root) || isParallelNode(root);
+  } catch {
+    return undefined;
+  }
+  if (!startsSplit) {
+    return undefined;
+  }
+  return {
+    code: "legacy_parallel_run_unsupported",
+    message: `Run ${options.runId} has no branch trail events (it predates branch.created), so its parallel branches cannot be reconstructed safely. Restart the workflow with a fresh run, or continue it with the TrailStep version that originally wrote its legacy track snapshot.`,
+  };
+}
+
 export async function prepareContinue<TInput extends PlainObject, TOutput extends PlainObject>(
   options: RunInvocationOptions<TInput, TOutput>,
   inputSchema: Schema<TInput> | undefined,
 ): Promise<RunInvocation> {
-  const hasParallelTrack = await hasSupportedRootParallelTrackRetryMetadata(options.runDir);
+  const legacyFailure = legacyParallelRunFailure(options);
+  if (legacyFailure !== undefined) {
+    return { status: "failure", failure: legacyFailure };
+  }
+  const hasParallelTrack = await hasSupportedRootParallelTrackRetryMetadata(
+    options.runDir,
+    options.previousEvents,
+  );
   // Resolve a post-join wait even when the track metadata is absent: the
   // branch record (not the scheduler track shape) is what marks the wait as
   // replayable through the single-continuation path.
-  const postJoinWait = await findPostJoinPendingWait(options.runDir, options.previousEvents);
+  const postJoinWait = await findPostJoinPendingWait(options.previousEvents);
   if (!hasParallelTrack || postJoinWait !== undefined) {
     const replay = await replayWithoutClobberingStateOnFailure(options.runDir, () =>
       replayToWaitingStep({
@@ -71,7 +111,10 @@ export async function prepareContinue<TInput extends PlainObject, TOutput extend
     });
   }
 
-  const answeredBranches = await findAnsweredParallelBranches(options.runDir);
+  const answeredBranches = await findAnsweredParallelBranches(
+    options.runDir,
+    options.previousEvents,
+  );
   let branchesToResume = answeredBranches;
   if (answeredBranches.length === 0) {
     const pendingWait = findLatestPendingWait(options.previousEvents);
@@ -204,7 +247,11 @@ export async function prepareRetry<TInput extends PlainObject, TOutput extends P
     };
   }
 
-  if (await hasSupportedRootParallelTrackRetryMetadata(options.runDir)) {
+  const legacyFailure = legacyParallelRunFailure(options);
+  if (legacyFailure !== undefined) {
+    return { status: "failure", failure: legacyFailure };
+  }
+  if (await hasSupportedRootParallelTrackRetryMetadata(options.runDir, options.previousEvents)) {
     const persistedInput = readWorkflowStartedInput(options.previousEvents);
     if (persistedInput === undefined) {
       return {

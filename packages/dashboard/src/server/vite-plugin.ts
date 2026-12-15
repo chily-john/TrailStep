@@ -1,5 +1,6 @@
 import { resolve, sep } from "node:path";
 
+import { resolveProjectScope } from "@trailstep/core";
 import type { Plugin } from "vite";
 
 import { streamRunEvents } from "./events";
@@ -31,8 +32,9 @@ export function trailstepDashboardPlugin(options: { readonly cwd?: string } = {}
         const match = url.pathname.match(/^\/api\/trailstep\/runs\/([^/]+)\/events\/stream$/);
         if (request.method === "GET" && match?.[1]) {
           const runId = decodeURIComponent(match[1]);
-          const runDir = resolve(cwd, ".trailstep", "runs", runId);
-          const runsRoot = resolve(cwd, ".trailstep", "runs");
+          const scope = await resolveProjectScope({ cwd, env: process.env });
+          const runsRoot = resolve(scope.runsRoot);
+          const runDir = resolve(runsRoot, runId);
 
           if (!runDir.startsWith(`${runsRoot}${sep}`) && runDir !== runsRoot) {
             response.statusCode = 400;

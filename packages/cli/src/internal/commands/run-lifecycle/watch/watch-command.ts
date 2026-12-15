@@ -5,17 +5,20 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import {
   classifyRunState,
-  DEFAULT_EVIDENCE_QUERY_LIMITS,
   type Event,
   type RunStateClassification,
   readRunEventsSince,
-  readTrackStateSignal,
   toPublicWatchRunState,
 } from "@trailstep/core";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { CliUsageError } from "../../../command-contract/command-contract.js";
+import {
+  CliUsageError,
+  type ParsedCommandFlag,
+  parseCommandFlags,
+} from "../../../command-contract/command-contract.js";
+import { projectScope, runDirectoryFor } from "../../../project/scope/scope.js";
 import { CliInputError } from "../../input/input.js";
-import { createTerminalEventLogger, resolveRunDirectory } from "../../observe/observe.js";
+import { createTerminalEventLogger } from "../../observe/observe.js";
 
 interface WatchCommandArgs {
   readonly runNameOrRunDir: string;
@@ -31,58 +34,52 @@ const watchUnknownExitCode = 3;
 export const watchCommand: CliCommand<WatchCommandArgs> = {
   name: "watch",
   parseArgs(argv) {
-    if (argv.length < 2 || argv[0] !== "watch") {
+    if (argv[0] !== "watch") {
       throw new CliUsageError(
         "Usage: trailstep watch <runNameOrRunDir> [--json | --jsonl] [--since beginning] [--follow | --no-follow]",
       );
     }
 
-    const runNameOrRunDir = argv[1];
-    let outputMode: WatchCommandArgs["outputMode"] = "human";
-    let follow = true;
-    let since: WatchCommandArgs["since"] = "beginning";
-
-    for (let index = 2; index < argv.length; index += 1) {
-      const option = argv[index];
-      if (option === "--json" || option === "--jsonl") {
-        const requestedMode = option === "--json" ? "json" : "jsonl";
-        if (outputMode !== "human" && outputMode !== requestedMode) {
-          throw new CliUsageError("Use only one of --json or --jsonl.");
-        }
-        outputMode = requestedMode;
-        continue;
-      }
-
-      if (option === "--since") {
-        const value = argv[index + 1];
-        if (!value) {
-          throw new CliUsageError("Missing value for --since.");
-        }
-        if (value !== "beginning") {
-          throw new CliUsageError("Unsupported --since value. Supported values: beginning.");
-        }
-        since = value;
-        index += 1;
-        continue;
-      }
-
-      if (option === "--follow") {
-        follow = true;
-        continue;
-      }
-
-      if (option === "--no-follow") {
-        follow = false;
-        continue;
-      }
-
-      throw new CliUsageError(`Unknown option: ${option ?? ""}`);
+    const positionals: string[] = [];
+    const occurrences: ParsedCommandFlag[] = [];
+    const flags = parseCommandFlags(argv.slice(1), {
+      commandLabel: "trailstep watch",
+      booleanFlags: ["--json", "--jsonl", "--follow", "--no-follow"],
+      valueFlags: ["--since"],
+      positionals,
+      occurrences,
+    });
+    if (positionals.length !== 1) {
+      throw new CliUsageError(
+        "Usage: trailstep watch <runNameOrRunDir> [--json | --jsonl] [--since beginning] [--follow | --no-follow]",
+      );
     }
 
-    return { runNameOrRunDir: runNameOrRunDir as string, outputMode, follow, since };
+    if (flags.json === "true" && flags.jsonl === "true") {
+      throw new CliUsageError("Use only one of --json or --jsonl.");
+    }
+    const outputMode: WatchCommandArgs["outputMode"] =
+      flags.json === "true" ? "json" : flags.jsonl === "true" ? "jsonl" : "human";
+    const since = flags.since;
+    if (since !== undefined && since !== "beginning") {
+      throw new CliUsageError("Unsupported --since value. Supported values: beginning.");
+    }
+    const lastFollow = occurrences
+      .filter((occurrence) => occurrence.flag === "follow" || occurrence.flag === "no-follow")
+      .at(-1);
+    const follow = lastFollow?.flag !== "no-follow";
+
+    return {
+      runNameOrRunDir: positionals[0] as string,
+      outputMode,
+      follow,
+      since: "beginning",
+    };
   },
   async run(args, context) {
-    const resolved = await resolveRunDirectory(args.runNameOrRunDir, context, {
+    // Resolve the scope once so watch uses the same project/runs root as every other command.
+    await projectScope(context);
+    const resolved = await runDirectoryFor(args.runNameOrRunDir, context, {
       access: "inspect",
     });
     const eventsFile = join(resolved.runDir, "events.jsonl");
@@ -102,12 +99,8 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
     }
 
     const writeEvent = createWatchEventWriter(args.outputMode, context);
-    // Read the durable track signal once per watch invocation, matching the MCP
-    // watch entry snapshot. The classifier re-reads the run lock on every poll,
-    // so liveness changes are still observed without re-reading track.json.
-    const trackSignal = await readTrackStateSignal(resolved.runDir, {
-      maxBytes: DEFAULT_EVIDENCE_QUERY_LIMITS.maxTrackBytes,
-    });
+    // The shared classifier folds state from the trail plus the run lock, so
+    // liveness changes stay observable every poll.
     const observedEvents: Event[] = [];
     let offset = 0;
 
@@ -130,7 +123,6 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
       const classification = await classifyRunState({
         runDir: resolved.runDir,
         events: observedEvents,
-        trackSignal,
       });
       const stop = describeWatchStop(classification);
       if (stop !== undefined) {

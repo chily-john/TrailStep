@@ -59,6 +59,7 @@ export {
   shouldRetryStepFailure,
   TRANSIENT_FAILURE_CODES,
 } from "../internal/execution/failures/failures.js";
+export { readInteractiveSessionProtocol } from "../internal/execution/interactive-session/interactive-session.js";
 export type {
   ExecutionPolicyConfigSource,
   ResolveExecutionPolicyOptions,
@@ -71,6 +72,7 @@ export {
 export type { LatestUnresolvedFailure } from "../internal/execution/retry/retry.js";
 export { selectLatestUnresolvedFailure } from "../internal/execution/retry/retry.js";
 export type {
+  RequestCancellationOutcome,
   Result,
   RunWorkflowOptions,
   RunWorkflowRetryOptions,
@@ -79,6 +81,7 @@ export type {
 } from "../internal/execution/run-workflow/run-workflow.js";
 export {
   findAnsweredParallelBranches,
+  requestCancellation,
   runWorkflow,
 } from "../internal/execution/run-workflow/run-workflow.js";
 export { subPrompt } from "../internal/execution/sub-prompts/sub-prompts.js";

@@ -7,9 +7,20 @@ takeover plus `openviking_*` tools (`search`, `find`, `read`, `tree`, `grep`,
 `glob`, `add_resource`, ...).
 
 Nothing in TrailStep requires it. The index data is rebuildable and stays out
-of git — only this doc and `ov.conf.example` are committed.
+of git — only `OPENVIKING.md` and `ov.conf.example` are committed.
 
 ## Model choices
+
+> **Current machine profile (2026-12-11).** This dev machine runs the *opposite* split from the
+> template below: the VLM and query planner run locally on Ollama (`ollama/qwen3.5:9b`, planner
+> `ollama/guoxuter/ov_intent_analysis_sft:v7_q8`, provider `litellm`, `max_concurrent: 1`), and
+> embeddings run hosted on OpenRouter (`qwen/qwen3-embedding-8b` truncated to `dimension: 1024`,
+> collection `context_openrouter`). Swapping the VLM or planner needs **no** reindex — it only changes
+> how new abstracts and overviews are written. Swapping the embedding model or its dimension does
+> (see *Rebuilding after a model change*), because the vector collection is per embedding model.
+> Generation was the API cost; the embedder is under a cent a day.
+>
+> The template below stays the reference for a new machine.
 
 The setup is **fully free**: embeddings run locally, the VLM runs on OpenRouter
 free models.
@@ -64,8 +75,9 @@ Prereqs: Python 3.10+, Node.js 22.19+, the `pi` agent.
    # edit ~/.openviking/ov.conf, replace your-openrouter-api-key (all spots)
    ```
    Or run `openviking-server init` and enter the values interactively.
-   Set `storage.workspace` to an **absolute** path: it is resolved relative
-   to the server's working directory, and a relative value silently creates
+   `storage.workspace` is resolved relative to the server's working directory:
+   the example uses `./data`, so start the server from the repo root (or set
+   `storage.workspace` to an absolute path) — a relative value silently creates
    a second, empty workspace when the server is started from elsewhere.
 4. Validate, then start:
    ```powershell
@@ -103,32 +115,33 @@ Prereqs: Python 3.10+, Node.js 22.19+, the `pi` agent.
    ```bash
    scripts/refresh-openviking-index.sh
    ```
-   **Do not import the repo root as a single unit.** Two traps:
+   **Do not import the repo root as a single unit.** The trap:
    - The `.claude` / `.agents` / `.pi` directories can be symlinks into your
      agent configuration, and a repo-root import then fails with an
      `IO Error`. They must stay in `--ignore-dirs`.
-   - The canonical documentation lives in OpenViking at
-     `viking://resources/trailstep/docs/`, while the in-repo `docs/` folder
-     only holds pointers. OpenViking's sync-to-existing behaviour *deletes*
-     entries that are absent from the source, so importing the repo root
-     would **wipe the canonical docs**.
 
-   The refresh script syncs code trees only (`packages/*`, `scripts`,
-   `.github`, `.changeset`, `AGENTS.md`) and refuses to sync `./docs` into
-   the canonical docs URI. If an earlier bad import wiped the canonical
-   docs, restore them from git history:
+   The canonical documentation lives only in OpenViking at
+   `viking://resources/trailstep/docs/`; there is no in-repo `docs/`
+   directory. OpenViking's sync-to-existing behaviour *deletes* entries that
+   are absent from the source, so importing a partial or empty local directory
+   into that URI would **wipe the canonical docs**. The refresh script syncs
+   code trees only (`packages/*`, `scripts`, `.github`, `.changeset`,
+   `AGENTS.md`), guards every write target against the canonical docs URI, and
+   exits non-zero on any partial sync.
+
+   To snapshot the canonical docs for safekeeping, use the read-only export
+   lane (it uses `ov export` and never writes to the store):
    ```bash
-   scripts/refresh-openviking-index.sh --restore-docs
+   scripts/refresh-openviking-index.sh --export-docs [path]
    ```
-   (that runs `git show HEAD:docs/<file>` into a temp dir and re-imports it
-   into `viking://resources/trailstep/docs`).
 
    A manual equivalent that keeps the traps handled:
    ```bash
    ov add-resource <repo root> --to viking://resources/trailstep --wait \
      --ignore-dirs "node_modules,dist,.git,.turbo,.trailstep,coverage,.next,.claude,.agents,.pi,.tmp,data,agent"
    ```
-   — but prefer the script, which never syncs the in-repo `./docs`.
+   — but prefer the script, which never writes to
+   `viking://resources/trailstep/docs`.
 7. Verify in `pi`: footer shows `OV ✓`, `/viking` prints the session mapping
    and registered tool count.
 

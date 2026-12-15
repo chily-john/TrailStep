@@ -30,6 +30,11 @@ describe("implementGreenPrompt", () => {
     expect(prompt).toContain("Story 001: Active widget story");
     expect(prompt).toContain("Green Phase");
     expect(prompt).toContain("smallest production-code slice");
+    expect(prompt).toContain("report the exact command plus the observed result");
+    expect(prompt).toContain("Do not edit the red test to fit the implementation");
+    expect(prompt).toContain("A command that ran zero tests is not a pass");
+    expect(prompt).toContain("Before adding a second implementation of any rule");
+    expect(prompt).toContain("Keep the caller's path one call");
     expect(prompt).toContain("Red evidence");
     expect(prompt).not.toContain("Story 002");
     expect(prompt).not.toContain("Red Phase");

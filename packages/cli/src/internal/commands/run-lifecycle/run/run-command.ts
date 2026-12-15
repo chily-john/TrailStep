@@ -7,8 +7,7 @@ import {
   loadTrailStepProjectConfig,
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
-import { resolveProjectRoot } from "../../../project/root/root.js";
-import { resolveRunsRoot } from "../../../project/runs-root/runs-root.js";
+import { projectScope } from "../../../project/scope/scope.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
 import { applyInputOverrides, loadJsonInput } from "../../input/input.js";
 import { createTerminalEventLogger, writeRunWorkflowRef } from "../../observe/observe.js";
@@ -27,7 +26,8 @@ export const runCommand: CliCommand<RunCommandArgs> = {
     const baseInput = await loadJsonInput(args.input, cwd);
     // The project root decides where config, the workflow registry and run artifacts live.
     // `cwd` stays the execution directory the agents run in.
-    const projectRoot = await resolveProjectRoot({ cwd, env: context.env });
+    const scope = await projectScope(context);
+    const projectRoot = scope.projectRoot;
     const projectConfig = await loadTrailStepProjectConfig(projectRoot, {
       homeDir: context.homeDir,
     });
@@ -59,7 +59,7 @@ export const runCommand: CliCommand<RunCommandArgs> = {
       // `projectCwd` is where prompts and artifacts resolve; `cwd` is where agents run.
       projectCwd: projectRoot,
       cwd,
-      runsRoot: resolveRunsRoot({ cwd: projectRoot, env: context.env }),
+      runsRoot: scope.runsRoot,
       eventSink,
       env: context.env,
       ...(context.processRunner === undefined ? {} : { processRunner: context.processRunner }),

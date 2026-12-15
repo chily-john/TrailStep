@@ -1,18 +1,17 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { Failure } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
-import { errorMessage, isPlainObject } from "../../../../json/json.js";
+import { errorMessage } from "../../../../json/json.js";
 import type { StepNode } from "../../../authoring/step/step.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
-import { readBranchRunState } from "../../../run-store/artifacts/artifacts.js";
+import { readBranchRunState, readWaitRequest } from "../../../run-store/artifacts/artifacts.js";
 import {
   listPendingWaits,
   readEventBranchId,
   readPlainPayload,
 } from "../../../run-store/events/events.js";
 import { withStepContext } from "../../../run-store/run-context/run-context.js";
+import { deriveRunState } from "../../../run-store/run-state/run-state.js";
 import { replayCompletedSteps } from "../replay-completed-steps/replay-completed-steps.js";
 import {
   branchScopedReplayEvents,
@@ -198,6 +197,9 @@ export async function replayToWaitingStep<
           workflow: options.workflow,
           input,
           branchId: scopeBranchId,
+          ...(readRecordedBranchKey(options.events, scopeBranchId) === undefined
+            ? {}
+            : { branchKey: readRecordedBranchKey(options.events, scopeBranchId) }),
         });
   const replaySourceEvents = options.events.slice(0, targetStepStartedIndex);
   // A wait on a post-join branch cannot be resolved from the workflow's
@@ -208,7 +210,7 @@ export async function replayToWaitingStep<
   // tree cannot name the branch.
   const scopeReplay =
     scopeBranchId !== undefined &&
-    !(await branchJoinsPostContinuation(options.runDir, scopeBranchId));
+    !(await branchJoinsPostContinuation(options.events, scopeBranchId));
   const replay = await replayCompletedSteps({
     workflow: options.workflow,
     events: scopeReplay
@@ -260,15 +262,14 @@ export async function replayToWaitingStep<
   };
 }
 
-async function branchJoinsPostContinuation(runDir: string, branchId: string): Promise<boolean> {
-  try {
-    const branch = JSON.parse(
-      await readFile(join(runDir, "branches", `${branchId}.json`), "utf8"),
-    ) as { readonly joinContinuation?: unknown };
-    return branch.joinContinuation === true;
-  } catch {
-    return false;
-  }
+async function branchJoinsPostContinuation(
+  events: readonly Event[],
+  branchId: string,
+): Promise<boolean> {
+  const branch = deriveRunState(events).branches.find(
+    (candidate) => candidate.branchId === branchId,
+  );
+  return branch?.joinContinuation === true;
 }
 
 async function readResumedWaitDetails(
@@ -299,12 +300,8 @@ async function readResumedWaitDetails(
     };
   }
 
-  let request: unknown;
-  try {
-    request = JSON.parse(
-      await readFile(join(runDir, ...artifactPaths.requestFile.split("/")), "utf8"),
-    );
-  } catch {
+  const requestRead = await readWaitRequest({ runDir, requestFile: artifactPaths.requestFile });
+  if (requestRead.status === "missing") {
     return {
       status: "failure",
       failure: resumeFailure(
@@ -313,27 +310,39 @@ async function readResumedWaitDetails(
       ),
     };
   }
-
-  if (!isPlainObject(request) || !isPlainObject(request.outputSchema)) {
+  if (requestRead.status === "invalid") {
     return {
       status: "failure",
       failure: resumeFailure(
         "continue_wait_invalid",
-        `Pending wait ${waitId} request artifact is missing outputSchema.`,
+        requestRead.reason === "missing-output-schema"
+          ? `Pending wait ${waitId} request artifact is missing outputSchema.`
+          : `Pending wait ${waitId} has no readable wait request artifact.`,
       ),
     };
   }
 
-  const kind = request.kind === "check" ? "check" : "input";
   const message = typeof waitEvent.payload.message === "string" ? waitEvent.payload.message : "";
   return {
     status: "success",
     wait: {
       waitId,
-      kind,
+      kind: requestRead.request.kind,
       message,
       artifactPaths,
-      outputSchema: request.outputSchema,
+      outputSchema: requestRead.request.outputSchema,
     },
   };
+}
+
+function readRecordedBranchKey(events: readonly Event[], branchId: string): string | undefined {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event?.type !== "branch.created") continue;
+    if (event.payload.branchId !== branchId) continue;
+    if (typeof event.payload.branchKey === "string") {
+      return event.payload.branchKey;
+    }
+  }
+  return undefined;
 }

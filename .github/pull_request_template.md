@@ -11,7 +11,6 @@
 
 ## Validation
 
-- [ ] `pnpm lint`
-- [ ] `pnpm typecheck`
+- [ ] `pnpm verify` (lint, typecheck, `arch:check --check`, `check:dead-code:gate`, `check:lockfile-sync`, `check:public-packages`, `check-local-artifact-ignore.ts`, `test:fast`)
 - [ ] `pnpm test`
 - [ ] `pnpm build`

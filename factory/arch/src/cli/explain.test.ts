@@ -78,9 +78,10 @@ describe("arch:explain", () => {
     const text = renderExplain(manifest, "N-3", null);
 
     // PB13 adds `execution policy resolution` (the policy/ folder's concept),
-    // so the core roster is eight concepts; the declared distinctions it now
-    // carries render under each owner.
-    expect(text).toContain("Concept roster: 8 concept(s) in this tree (0 unowned, 0 needs-move)");
+    // so the core roster was eight concepts; W2-A adds `run-state fold and
+    // writer`, bringing it to nine. The declared distinctions it now carries
+    // render under each owner.
+    expect(text).toContain("Concept roster: 9 concept(s) in this tree (0 unowned, 0 needs-move)");
     expect(text).toContain("workflow routing: aligned — packages/sub-agents/src/workflows.ts");
   });
 

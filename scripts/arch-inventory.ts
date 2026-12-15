@@ -1,4 +1,4 @@
-// biome-ignore-all lint/style/noExcessiveLinesPerFile: this entry point cannot use relative imports (pre-install guard), so the inventory stays one dependency-free file.
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: one dependency-free pre-install entry point owns repository discovery and the full inventory.
 /**
  * Deterministic repository inventory for the architecture-charter workflow
  * (V1.5 coverage contract).
@@ -62,8 +62,24 @@ interface ManifestRuleSpec {
   readonly notes?: string;
 }
 
+interface ManifestFact {
+  readonly name: string;
+  readonly artifact: string;
+  readonly writers: readonly string[];
+  readonly readers: readonly string[];
+  readonly note?: string;
+}
+
+interface ManifestRuleHome {
+  readonly rule: string;
+  readonly home: string;
+  readonly note?: string;
+}
+
 interface ArchManifest {
   readonly ranks: readonly ManifestRank[];
+  readonly facts?: readonly ManifestFact[];
+  readonly ruleHomes?: readonly ManifestRuleHome[];
   readonly unrankedGroups: readonly ManifestUnrankedGroup[];
   readonly typeOnlyFamilies: readonly string[];
   readonly ruleOrder: readonly string[];
@@ -118,6 +134,20 @@ interface InventoryDurableArtifact {
   readonly source: string;
 }
 
+interface InventoryFact {
+  readonly name: string;
+  readonly artifact: string;
+  readonly writers: readonly string[];
+  readonly readers: readonly string[];
+  readonly note?: string;
+}
+
+interface InventoryRuleHome {
+  readonly rule: string;
+  readonly home: string;
+  readonly note?: string;
+}
+
 /**
  * A root that was declared or matched but could not be enumerated or read.
  * Each gap becomes an unchecked coverage cell instead of disappearing from
@@ -166,6 +196,10 @@ interface ArchitectureInventory {
   };
   readonly analyzedRoots: readonly string[];
   readonly analyzedPackages: readonly string[];
+  /** Charter P3-D: declared durable facts (absent on pre-P3-D inventories). */
+  readonly facts?: readonly InventoryFact[];
+  /** Charter P3-D: declared cross-cutting rule homes (absent on pre-P3-D inventories). */
+  readonly ruleHomes?: readonly InventoryRuleHome[];
   readonly durableArtifacts: readonly InventoryDurableArtifact[];
   readonly docAnchors: readonly string[];
   readonly wiring: {
@@ -181,8 +215,6 @@ interface ArchitectureInventory {
   };
 }
 
-const RUN_STORE_ARTIFACT_SOURCE =
-  "packages/core/src/internal/run-store/artifacts (paths.ts, event-log.ts, run-lock)";
 const EVENTS_CONTRACT_PATH = "packages/core/src/contracts/events/events.types.ts";
 const SCORECARD_PATH = ".trailstep/arch/architecture-scorecard.json";
 const KNIP_PATHS = ["knip.jsonc", "knip.json", "knip.ts", "knip.js"] as const;
@@ -235,17 +267,6 @@ export const DOC_VOCABULARY = {
     discovery: ["§1.2", "§2.2", "§8.1", "§9", "§11.2 C-4", "§13"],
   },
 } as const;
-
-const DURABLE_ARTIFACTS: readonly string[] = [
-  "events.jsonl",
-  "track.json",
-  "run.lock",
-  "state.json",
-  "global-state.json",
-  "branches/<id>.json",
-  "branches/<id>.state.json",
-  "steps/<NNNN>/",
-];
 
 const SOURCE_ROOT_NAMES = ["src", "app", "cmd", "lib"] as const;
 const CODE_EXTENSIONS = new Set([
@@ -857,7 +878,7 @@ function registerTypeScriptSiblingResolve(): void {
   });
 }
 
-async function buildInventory(root: string): Promise<ArchitectureInventory> {
+export async function buildInventory(root: string): Promise<ArchitectureInventory> {
   registerTypeScriptSiblingResolve();
   const manifestModule = (await import(
     pathToFileURL(join(root, "factory", "arch", "src", "arch", "manifest.ts")).href
@@ -866,6 +887,18 @@ async function buildInventory(root: string): Promise<ArchitectureInventory> {
 
   const discovered = discoverProjectRoots(root);
   const analyzedRoots = computeAnalyzedRoots(manifest);
+  const facts = (manifest.facts ?? []).map((fact) => ({
+    name: fact.name,
+    artifact: fact.artifact,
+    writers: [...fact.writers],
+    readers: [...fact.readers],
+    ...(fact.note === undefined ? {} : { note: fact.note }),
+  }));
+  const ruleHomes = (manifest.ruleHomes ?? []).map((home) => ({
+    rule: home.rule,
+    home: home.home,
+    ...(home.note === undefined ? {} : { note: home.note }),
+  }));
 
   return {
     schemaVersion: 1,
@@ -896,10 +929,12 @@ async function buildInventory(root: string): Promise<ArchitectureInventory> {
     scorecard: readScorecard(root),
     analyzedRoots,
     analyzedPackages: computeAnalyzedPackages(discovered.packages, analyzedRoots),
-    durableArtifacts: DURABLE_ARTIFACTS.map((name) => ({
-      name,
-      source: RUN_STORE_ARTIFACT_SOURCE,
-    })),
+    facts,
+    ruleHomes,
+    durableArtifacts:
+      facts.length === 0
+        ? [{ name: "durable artifacts undeclared", source: "fallback" }]
+        : facts.map((fact) => ({ name: fact.artifact, source: fact.name })),
     docAnchors: [...DOC_VOCABULARY.anchors.doc],
     wiring: readWiring(root),
   };

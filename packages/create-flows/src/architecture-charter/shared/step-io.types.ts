@@ -322,6 +322,31 @@ interface InventoryDurableArtifact {
   readonly source: string;
 }
 
+/** One durable fact declared by the target manifest (charter P3-D). */
+export interface InventoryFact {
+  readonly name: string;
+  readonly artifact: string;
+  readonly writers: readonly string[];
+  readonly readers: readonly string[];
+  readonly note?: string;
+}
+
+/** The closed cross-cutting-rule vocabulary a rule home may name. */
+export type InventoryRuleHomeKind =
+  | "path-resolution"
+  | "config-write"
+  | "terminal-state"
+  | "attempt-accounting"
+  | "schema-version"
+  | "run-identity";
+
+/** One declared single home for a cross-cutting rule (charter P3-D). */
+export interface InventoryRuleHome {
+  readonly rule: InventoryRuleHomeKind;
+  readonly home: string;
+  readonly note?: string;
+}
+
 /**
  * A root that was declared or matched but could not be enumerated or read.
  * The coverage matrix must show it as unchecked, never omit it.
@@ -375,6 +400,10 @@ export interface ArchitectureInventory {
   };
   readonly analyzedRoots: readonly string[];
   readonly analyzedPackages: readonly string[];
+  /** Charter P3-D: declared durable facts; older inventories omit the axis. */
+  readonly facts?: readonly InventoryFact[];
+  /** Charter P3-D: declared cross-cutting rule homes; older inventories omit the axis. */
+  readonly ruleHomes?: readonly InventoryRuleHome[];
   readonly durableArtifacts: readonly InventoryDurableArtifact[];
   readonly docAnchors: readonly string[];
   readonly wiring: {

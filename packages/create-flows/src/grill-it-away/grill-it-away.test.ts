@@ -1,20 +1,21 @@
-import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
-import { runWorkflow, TRAILSTEP_GITIGNORE_BODY } from "@trailstep/trailtest";
+import { initGitRepoInto, runWorkflow } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { grillItAway } from "./grill-it-away.js";
 
-const execFileAsync = promisify(execFile);
-
-async function git(cwd: string, args: readonly string[]): Promise<string> {
-  const { stdout } = await execFileAsync("git", [...args], { cwd });
-  return stdout.trimEnd();
-}
+/** Every recorded review carries the evidence contract the schema requires. */
+const REVIEW_TEST_AUDIT = {
+  redToGreen:
+    "pnpm --filter @trailstep/create-flows exec vitest run widget-exporter.test.ts -- red: exporting a widget from the dashboard failed with `exportWidgets is not a function` before the change; green: the focused test passed after the change; production modules: src/widget.ts -> widget-exporter.test.ts.",
+  callerUsability:
+    "exportWidgets() from packages/dashboard/src/index.ts is the single documented caller path from the grilled widget request to the exporter.",
+  vacuousTests: [],
+  duplicateImplementations: [],
+};
 
 async function handleNonGreenStoryPhase(request: {
   readonly outputFile: string;
@@ -143,14 +144,7 @@ describe("grill-it-away", () => {
 
   it("once grilling completes, grill-it-away proceeds into feature-implementation's create-feature-doc with the transcript, and runs the full reviewed pipeline through to done", async () => {
     const cwd = await createGrillItAwayProject("trailstep-grill-it-away-pipeline-");
-    await git(cwd, ["init"]);
-    await git(cwd, ["config", "user.email", "trailstep@example.test"]);
-    await git(cwd, ["config", "user.name", "TrailStep Test"]);
-    await mkdir(join(cwd, ".trailstep"), { recursive: true });
-    await writeFile(join(cwd, ".trailstep", ".gitignore"), TRAILSTEP_GITIGNORE_BODY, "utf8");
-    await writeFile(join(cwd, "README.md"), "# test repo\n", "utf8");
-    await git(cwd, ["add", "README.md", "architecture", ".trailstep/.gitignore"]);
-    await git(cwd, ["commit", "-m", "initial commit"]);
+    initGitRepoInto(cwd);
     const transcript = "User: I want a widget.\nAgent: Tell me more...\nUser: ...";
 
     const passingReview = {
@@ -164,6 +158,7 @@ describe("grill-it-away", () => {
         architecture: 5,
       },
       requiredImprovements: [],
+      testAudit: REVIEW_TEST_AUDIT,
     };
 
     let createFeatureDocPrompt: string | undefined;

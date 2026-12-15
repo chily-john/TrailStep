@@ -10,6 +10,7 @@ import type {
   UpdateCommandArgs,
   WorkflowPackageUpdatePlan,
 } from "../../../../notices/updates/updates.js";
+import { projectScope } from "../../../../project/scope/scope.js";
 
 export interface CollectPreflightFindingsOptions {
   readonly args: UpdateCommandArgs;
@@ -30,7 +31,8 @@ export async function collectPreflightFindings({
   workflowPlan,
 }: CollectPreflightFindingsOptions): Promise<readonly DeprecationFinding[]> {
   const findings: DeprecationFinding[] = [];
-  const installedVersions = await resolveInstalledTrailStepVersions({ cwd: context.cwd });
+  const projectRoot = (await projectScope(context)).projectRoot;
+  const installedVersions = await resolveInstalledTrailStepVersions({ cwd: projectRoot });
   const targetTrailStepVersions = selfPlan
     ? versionsForPreflight(installedVersions, selfPlan)
     : installedVersions;
@@ -39,7 +41,7 @@ export async function collectPreflightFindings({
     const versionsByPackageName = targetTrailStepVersions;
 
     const targets = await resolveDeprecationScanTargets({
-      cwd: context.cwd,
+      cwd: projectRoot,
       homeDir: context.homeDir,
       includeDiscovered: true,
     });

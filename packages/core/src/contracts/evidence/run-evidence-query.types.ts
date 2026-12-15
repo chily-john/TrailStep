@@ -29,10 +29,12 @@ import type {
  * than `cancelled`. Revision 4 derives `execution.coverage` from structured
  * source-read outcomes (bounded event scan and track read) instead of treating
  * every state diagnostic — `stale-owner`, `cancellation-pending`, an absent
- * track, and so on — as a read gap. The projection shape is unchanged and no
- * field meaning changed, so the schema version stays `1`.
+ * track, and so on — as a read gap. Revision 5 removes the legacy track snapshot read:
+ * coverage now derives from the bounded event scan plus run-lock observation,
+ * and classification only reads the trail and lock. The projection shape is
+ * unchanged and no field meaning changed, so the schema version stays `1`.
  */
-export const RUN_EVIDENCE_QUERY_PROJECTOR_REVISION = "4" as const;
+export const RUN_EVIDENCE_QUERY_PROJECTOR_REVISION = "5" as const;
 
 export interface EvidenceQueryLimits {
   /** Maximum run directories/manifests examined by one list call. */
@@ -43,7 +45,7 @@ export interface EvidenceQueryLimits {
   readonly maxEventBytesPerRun: number;
   /** Maximum bytes for one event line; a longer line aborts the bounded scan. */
   readonly maxLineBytes: number;
-  /** Maximum bytes read from a small metadata file (`track.json`, manifest). */
+  /** Maximum bytes read from a small metadata file (archive manifest). */
   readonly maxTrackBytes: number;
   /** Maximum bytes returned in one evidence excerpt. */
   readonly maxExcerptBytes: number;

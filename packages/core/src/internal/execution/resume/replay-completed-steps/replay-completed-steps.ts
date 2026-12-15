@@ -1,6 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-
 import type { Event } from "../../../../contracts/events/events.types.js";
 import { type Failure, TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
@@ -12,11 +9,12 @@ import {
   isParallelNode,
   isStepNode,
 } from "../../../authoring/step/step.js";
-import { isWorkflowInvocationNode, type Workflow } from "../../../authoring/workflow/workflow.js";
+import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
 import { withStepContext } from "../../../run-store/run-context/run-context.js";
-import { branchIdBaseForNode, resolveStepOutputSchema } from "../../continuation/continuation.js";
+import { deriveRunState, matchPlannedBranch } from "../../../run-store/run-state/run-state.js";
+import { resolveStepOutputSchema } from "../../continuation/continuation.js";
 
 /**
  * Walks a workflow's `start(...)` continuation forward through its recorded
@@ -49,6 +47,7 @@ export async function replayCompletedSteps<
   let node: ContinuationResult =
     options.startNode ?? options.workflow.start(options.input as TInput);
   const completedAttempts = pairCompletedStepAttempts(options.events);
+  const branchKeyByBranchId = readBranchKeys(options.events);
   let pendingParallel: PendingParallelJoin | undefined;
 
   for (const attempt of completedAttempts) {
@@ -60,10 +59,14 @@ export async function replayCompletedSteps<
     // walk can continue from the joined step.
     while (true) {
       if (pendingParallel !== undefined) {
-        const branchId = parallelBranchIdForAttempt(pendingParallel.node, completedEvent);
+        const branchId = parallelBranchIdForAttempt(
+          pendingParallel.node,
+          completedEvent,
+          branchKeyByBranchId,
+        );
         if (branchId !== undefined) {
           const recordedOutput = await readParallelBranchOutput(
-            options.runDir,
+            options.events,
             branchId,
             completedEvent,
           );
@@ -89,14 +92,14 @@ export async function replayCompletedSteps<
         break;
       }
 
-      const branchId = parallelBranchIdForAttempt(node, completedEvent);
+      const branchId = parallelBranchIdForAttempt(node, completedEvent, branchKeyByBranchId);
       if (branchId === undefined) {
         node = await joinParallel({ node, branches: {} });
         continue;
       }
 
       const recordedOutput = await readParallelBranchOutput(
-        options.runDir,
+        options.events,
         branchId,
         completedEvent,
       );
@@ -351,11 +354,16 @@ interface PendingParallelJoin {
 }
 
 /**
- * The branch id a completed event belongs to, derived from the parallel
- * node's children and the event's scheduler branch metadata. Returns undefined
- * when the completed step is the post-join continuation, not a branch.
+ * The branch id a completed event belongs to, matched against the parallel
+ * node's children by the persisted branchKey recorded on `branch.created`.
+ * Returns undefined when the completed step is the post-join continuation,
+ * not a branch.
  */
-function parallelBranchIdForAttempt(node: ParallelNode, completedEvent: Event): string | undefined {
+function parallelBranchIdForAttempt(
+  node: ParallelNode,
+  completedEvent: Event,
+  branchKeyByBranchId: ReadonlyMap<string, string>,
+): string | undefined {
   const recordedBranchId =
     typeof completedEvent.payload.branchId === "string"
       ? completedEvent.payload.branchId
@@ -365,35 +373,40 @@ function parallelBranchIdForAttempt(node: ParallelNode, completedEvent: Event): 
   if (recordedBranchId === undefined) {
     return undefined;
   }
+  const branchKey = branchKeyByBranchId.get(recordedBranchId);
+  if (branchKey === undefined) {
+    return undefined;
+  }
+  const match = matchPlannedBranch(node, branchKey, plannedBranchBasePath(branchKey));
+  if (match === undefined) {
+    return undefined;
+  }
+  return node.nodes.some((child) => child === match.node) ? recordedBranchId : undefined;
+}
 
-  const derivedCounts = new Map<string, number>();
-  for (const child of node.nodes) {
-    if (!isStepNode(child) && !isWorkflowInvocationNode(child)) {
-      continue;
-    }
-    const explicitBranchId =
-      typeof child === "object" && child !== null && "options" in child
-        ? (child as { readonly options?: { readonly branchId?: string } }).options?.branchId
-        : undefined;
-    let branchId: string;
-    if (explicitBranchId !== undefined) {
-      branchId = explicitBranchId;
-    } else {
-      const base = branchIdBaseForNode(child);
-      const count = (derivedCounts.get(base) ?? 0) + 1;
-      derivedCounts.set(base, count);
-      branchId = `${base}-${count}`;
-    }
-    if (branchId === recordedBranchId) {
-      return branchId;
+function readBranchKeys(events: readonly Event[]): ReadonlyMap<string, string> {
+  const keys = new Map<string, string>();
+  for (const event of events) {
+    if (event.type !== "branch.created") continue;
+    const branchId = event.payload.branchId;
+    const branchKey = event.payload.branchKey;
+    if (typeof branchId === "string" && typeof branchKey === "string") {
+      keys.set(branchId, branchKey);
     }
   }
+  return keys;
+}
 
-  return undefined;
+function plannedBranchBasePath(branchKey: string): readonly number[] {
+  const segments = branchKey.split("/");
+  if (segments.length === 0) return [0];
+  if (!segments.every((segment) => /^\d+$/.test(segment))) return [0];
+  const path = segments.map(Number);
+  return path.length > 1 ? path.slice(0, -1) : [0];
 }
 
 async function readParallelBranchOutput(
-  runDir: string,
+  events: readonly Event[],
   branchId: string,
   completedEvent: Event,
 ): Promise<PlainObject | undefined> {
@@ -402,16 +415,10 @@ async function readParallelBranchOutput(
     return fromEvent;
   }
 
-  try {
-    const branch = JSON.parse(
-      await readFile(join(runDir, "branches", `${branchId}.json`), "utf8"),
-    ) as { readonly output?: unknown };
-    return typeof branch.output === "object" && branch.output !== null
-      ? (branch.output as PlainObject)
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  const branch = deriveRunState(events).branches.find(
+    (candidate) => candidate.branchId === branchId,
+  );
+  return branch?.output;
 }
 
 async function joinParallel(join: PendingParallelJoin): Promise<ContinuationResult> {

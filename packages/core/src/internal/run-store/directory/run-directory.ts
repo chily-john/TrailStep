@@ -14,7 +14,7 @@
  * `ResolveRunDirectoryOptions.onRunNotFound`.
  */
 import { constants } from "node:fs";
-import { access } from "node:fs/promises";
+import { access, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type Event, readRunEvents, TRAILSTEP_DIR_NAME } from "../artifacts/artifacts.js";
 import { isPathLike, type RunIdentifierAccess, validateRunIdentifier } from "../run-identifier.js";
@@ -25,13 +25,23 @@ export { isPathLike } from "../run-identifier.js";
 export const TRAILSTEP_RUNS_ROOT_ENV = "TRAILSTEP_RUNS_ROOT";
 
 export interface RunDirectoryContext {
-  /** Directory the runs root is resolved against. */
-  readonly cwd: string;
+  /** Project root the runs root is resolved against (never the invocation cwd). */
+  readonly projectRoot: string;
   /** Environment used for the `TRAILSTEP_RUNS_ROOT` override. */
   readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
+/**
+ * How a resolved run directory was matched:
+ * - `found`: an events file exists at the resolved run directory;
+ * - `candidate`: no events file exists, but the resolved directory itself exists;
+ * - `missing`: neither the events file nor the candidate directory exists.
+ */
+export type ResolvedRunDirectoryKind = "found" | "candidate" | "missing";
+
 export interface ResolvedRunDirectory {
+  /** How the directory matched. */
+  readonly kind: ResolvedRunDirectoryKind;
   /** Absolute path of the run directory. */
   readonly runDir: string;
   /** The name (or path) the caller asked for. */
@@ -63,25 +73,27 @@ export interface ResolveRunDirectoryOptions {
   readonly access?: RunIdentifierAccess;
 }
 
-/** The configured runs root (resolved against the cwd), or undefined. */
+/** The configured runs root (resolved against the project root), or undefined. */
 export function resolveConfiguredRunsRoot(context: RunDirectoryContext): string | undefined {
   const configured = context.env?.[TRAILSTEP_RUNS_ROOT_ENV]?.trim();
   if (!configured) {
     return undefined;
   }
 
-  return resolve(context.cwd, configured);
+  return resolve(context.projectRoot, configured);
 }
 
 /**
- * Runs root for a project. `cwd` is expected to be the PROJECT ROOT, not the invocation
- * directory — callers resolve it with `resolveProjectRoot` (CLI) before calling this.
+ * Runs root for a project. `projectRoot` is expected to be the PROJECT ROOT, not the
+ * invocation directory — callers resolve it with `resolveProjectScope`.
  *
  * Core deliberately does not walk the filesystem here: this is called on hot paths such as run
  * lookups, and core must stay usable as a library.
  */
 export function resolveRunsRoot(context: RunDirectoryContext): string {
-  return resolveConfiguredRunsRoot(context) ?? join(context.cwd, TRAILSTEP_DIR_NAME, "runs");
+  return (
+    resolveConfiguredRunsRoot(context) ?? join(context.projectRoot, TRAILSTEP_DIR_NAME, "runs")
+  );
 }
 
 /** Whether a run directory carries an `events.jsonl` artifact. */
@@ -111,14 +123,14 @@ export async function resolveRunDirectory(
   const access = options.access ?? "mutate";
   const pathLike = isPathLike(runNameOrRunDir);
   const validated = await validateRunIdentifier(runNameOrRunDir, {
-    cwd: context.cwd,
+    cwd: context.projectRoot,
     runsRoot,
     access,
   });
 
   const directCandidate = pathLike ? validated.runDir : undefined;
   if (directCandidate !== undefined && (await hasEventsFile(directCandidate))) {
-    return { runDir: directCandidate, displayName: runNameOrRunDir };
+    return { kind: "found", runDir: directCandidate, displayName: runNameOrRunDir };
   }
 
   // Preserve the historical fallback that also checks the path under the runs
@@ -127,13 +139,13 @@ export async function resolveRunDirectory(
   const namedCandidate = pathLike ? join(runsRoot, runNameOrRunDir) : validated.runDir;
   if (pathLike && namedCandidate !== directCandidate) {
     await validateRunIdentifier(namedCandidate, {
-      cwd: context.cwd,
+      cwd: context.projectRoot,
       runsRoot,
       access,
     });
   }
   if (await hasEventsFile(namedCandidate)) {
-    return { runDir: namedCandidate, displayName: runNameOrRunDir };
+    return { kind: "found", runDir: namedCandidate, displayName: runNameOrRunDir };
   }
 
   if (options.onRunNotFound !== undefined) {
@@ -144,11 +156,20 @@ export async function resolveRunDirectory(
     });
   }
 
-  if (directCandidate !== undefined) {
-    return { runDir: directCandidate, displayName: runNameOrRunDir };
-  }
+  const candidate = directCandidate ?? namedCandidate;
+  return {
+    kind: (await isExistingDirectory(candidate)) ? "candidate" : "missing",
+    runDir: candidate,
+    displayName: runNameOrRunDir,
+  };
+}
 
-  return { runDir: namedCandidate, displayName: runNameOrRunDir };
+async function isExistingDirectory(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 /** Read the event stream of a run directory. */

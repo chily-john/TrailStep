@@ -169,5 +169,11 @@ export function humanRevisionReview(notes: string | undefined): ReviewResult {
     requiredImprovements: [
       trimmedNotes || "Revise the implementation plan per human checkpoint feedback.",
     ],
+    testAudit: {
+      redToGreen: "No red/green observation: the human stopped the plan before any story test ran.",
+      callerUsability: "Not assessed at the planning checkpoint; no seam was implemented.",
+      vacuousTests: [],
+      duplicateImplementations: [],
+    },
   };
 }

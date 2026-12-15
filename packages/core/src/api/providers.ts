@@ -31,6 +31,7 @@ export {
   layeredMcpToolDirs as layeredDirs,
   loadLayeredMcpToolDefinitions,
   loadLayeredMcpToolDefinitions as load,
+  MCP_TOOL_JSON_SUPPORTED_SCHEMA_VERSION,
   serializeOrdered,
   TRST_KEY_ORDER,
   validateStructural,

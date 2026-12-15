@@ -1,7 +1,8 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "../../../../index.js";
+import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 
 async function writeEvents(
   cwd: string,
@@ -356,5 +357,24 @@ describe("output command", () => {
 
     expect(errors.join("\n")).toContain("No final workflow output found for waiting-run");
     expect(errors.join("\n")).toContain("run status is waiting");
+  });
+});
+
+describe("output command project scope", () => {
+  it("reads a run at the project root from a nested directory (AS5-1)", async ({ task }) => {
+    const root = join("node_modules", ".tmp-trailstep-output-tests", `${task.id}-project-scope`);
+    const cwd = join(root, "packages", "sub");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    await writeEvents(root, "nested-run", [
+      event("workflow.completed", { output: { summary: "nested output" } }),
+    ]);
+
+    const result = await runCli(cwd, ["output", "nested-run", "--field", "summary"]);
+
+    expect(result.code).toBe(0);
+    expect(result.lines).toEqual(["nested output"]);
+    await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

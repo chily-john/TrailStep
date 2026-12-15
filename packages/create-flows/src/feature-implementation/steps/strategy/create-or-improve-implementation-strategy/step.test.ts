@@ -109,6 +109,12 @@ const FAILING_REVIEW = {
     architecture: 2,
   },
   requiredImprovements: ["Name the guarantee each risky part preserves."],
+  testAudit: {
+    redToGreen: "The plan names no focused command that would first fail.",
+    callerUsability: "The plan never names the caller path it creates.",
+    vacuousTests: [],
+    duplicateImplementations: [],
+  },
 };
 
 describe("createOrImproveImplementationStrategyStep architecture hand-off", () => {

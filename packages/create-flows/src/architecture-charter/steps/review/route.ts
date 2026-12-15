@@ -11,6 +11,7 @@ import {
   findRuleRestatements,
   findUncitedCoveredCells,
   findUnlistedCoverage,
+  findUnownedFacts,
   findUnscopedGateClaims,
   hasZeroCoveredCells,
   validateCoverageReferences,
@@ -261,6 +262,19 @@ function synthesizeCoverageFindings(
       finding: `Discovery marked these cells covered, but the proposal never cites them: ${keys}.`,
       requiredChange:
         "Use each covered source in the charter or evidence (or cite its rule id / manifest group), or mark the cell unchecked with a reason so it is published as a limit.",
+    });
+  }
+
+  const unowned = findUnownedFacts(proposal, inventory, coverage);
+  if (unowned.length > 0) {
+    const keys = unowned.map((cell) => coverageKey(cell)).join(", ");
+    findings.push({
+      severity: "blocking",
+      category: "poor-ownership",
+      location: "coverage.facts",
+      finding: `These covered fact/rule-home cells are not assigned to any decision: ${keys}.`,
+      requiredChange:
+        "Name each fact or rule home in the decision that owns it (prose, id, or an aspect with relatedDecisionIds), or mark the cell unchecked with a reason.",
     });
   }
 

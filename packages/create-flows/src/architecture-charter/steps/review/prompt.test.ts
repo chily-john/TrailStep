@@ -245,6 +245,12 @@ describe("architecture review prompt", () => {
     });
 
     expect(prompt).toContain("rule-duplication");
+    expect(prompt).toContain(
+      "Ownership per fact: every coverage cell with source fact names one writer module and its readers",
+    );
+    expect(prompt).toContain(
+      "Ownership per cross-cutting rule: path resolution, config writing, terminal state, attempt accounting, schema versioning and run identity each name exactly one home module",
+    );
     expect(prompt).toContain("coverage-gap");
     expect(prompt).toContain("stale-telemetry");
     expect(prompt).toContain("Coverage ledger and manifest vocabulary");

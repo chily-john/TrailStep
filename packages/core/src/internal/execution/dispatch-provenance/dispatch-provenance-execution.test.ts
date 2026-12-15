@@ -961,52 +961,51 @@ describe("A2b dispatch-context provenance: parallel, subprompt, failures", () =>
     expect(provenanceOf(attemptFailed[0] as Event)).not.toHaveProperty("spawnEventId");
   });
 
-  it("records the exact whitespace-bearing step cwd in provenance", async () => {
-    if (process.platform === "win32") {
-      expect(true).toBe(true);
-      return;
-    }
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-dispatch-provenance-cwd-"));
-    const stepCwd = `${cwd} `;
-    await mkdir(stepCwd, { recursive: true });
+  it.skipIf(process.platform === "win32")(
+    "records the exact whitespace-bearing step cwd in provenance",
+    async () => {
+      const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-dispatch-provenance-cwd-"));
+      const stepCwd = `${cwd} `;
+      await mkdir(stepCwd, { recursive: true });
 
-    const workflow: Workflow<{ task: string }, { answer: string }> = {
-      id: "dispatch-provenance-cwd-workflow",
-      inputShape: { task: "string" },
-      outputShape: { answer: "string" },
-      agents: { reviewer: { size: "medium" } },
-      start(input) {
-        return step({ id: "review", cwd: stepCwd })
-          .prompt(({ input }) => `Review ${input.task}.`, {
-            output: { answer: "string" },
-            agent: "reviewer",
-          })
-          .do((output) => done(output))(input);
-      },
-    };
+      const workflow: Workflow<{ task: string }, { answer: string }> = {
+        id: "dispatch-provenance-cwd-workflow",
+        inputShape: { task: "string" },
+        outputShape: { answer: "string" },
+        agents: { reviewer: { size: "medium" } },
+        start(input) {
+          return step({ id: "review", cwd: stepCwd })
+            .prompt(({ input }) => `Review ${input.task}.`, {
+              output: { answer: "string" },
+              agent: "reviewer",
+            })
+            .do((output) => done(output))(input);
+        },
+      };
 
-    const result = await runWorkflow({
-      workflow,
-      input: { task: "cwd" },
-      runName: "dispatch-provenance-cwd-run",
-      cwd,
-      trailstepConfig: createLegacyCustomConfig(),
-      workingAgentProcessRunner: async (request) => {
-        expect(request.cwd).toBe(stepCwd);
-        await writeFile(request.outputFile, JSON.stringify({ answer: "ok" }), "utf8");
-        return { exitCode: 0 };
-      },
-    });
+      const result = await runWorkflow({
+        workflow,
+        input: { task: "cwd" },
+        runName: "dispatch-provenance-cwd-run",
+        cwd,
+        trailstepConfig: createLegacyCustomConfig(),
+        workingAgentProcessRunner: async (request) => {
+          expect(request.cwd).toBe(stepCwd);
+          await writeFile(request.outputFile, JSON.stringify({ answer: "ok" }), "utf8");
+          return { exitCode: 0 };
+        },
+      });
 
-    expect(result.status).toBe("success");
-    if (result.status !== "success") {
-      throw new Error(result.failure.message);
-    }
+      expect(result.status).toBe("success");
+      if (result.status !== "success") {
+        throw new Error(result.failure.message);
+      }
 
-    const spawned = eventsOfType(result, "agent.spawned");
-    expect(spawned).toHaveLength(1);
-    expect(provenanceOf(spawned[0] as Event)).toMatchObject({ executionCwd: stepCwd });
-  });
+      const spawned = eventsOfType(result, "agent.spawned");
+      expect(spawned).toHaveLength(1);
+      expect(provenanceOf(spawned[0] as Event)).toMatchObject({ executionCwd: stepCwd });
+    },
+  );
 
   it("links spawn references on working-agent timeout failures", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-dispatch-provenance-timeout-"));

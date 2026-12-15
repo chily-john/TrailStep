@@ -1,11 +1,13 @@
-import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Event } from "../../../../../contracts/events/events.types.js";
 import type { PlainObject } from "../../../../../json/json.js";
 import { isPlainObject } from "../../../../../json/json.js";
 import { jsonSchema, normalizeShape } from "../../../../authoring/shape/shape.js";
 import type { WaitPhase } from "../../../../authoring/step/step.js";
-import { resolveWaitArtifactPaths } from "../../../../run-store/artifacts/artifacts.js";
+import {
+  resolveWaitArtifactPaths,
+  writeWaitRequest,
+} from "../../../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../../../run-store/events/events.js";
 import { stepExecutionFailure } from "../../../failures/failures.js";
 import { readTextIfExists } from "./artifacts.js";
@@ -62,8 +64,7 @@ export async function handleWaitPhase(options: {
     outputSchema: normalizeShape(wait.output).jsonSchema,
   };
 
-  await mkdir(artifactPaths.waitDir, { recursive: true });
-  await writeFile(artifactPaths.requestFile, `${JSON.stringify(request, null, 2)}\n`, "utf8");
+  await writeWaitRequest(artifactPaths.requestFile, request);
 
   const answerText = await readTextIfExists(artifactPaths.answerFile);
   if (answerText.status === "missing") {

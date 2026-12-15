@@ -23,8 +23,10 @@ import { describe, expect, it } from "vitest";
 import {
   type ArchConventions,
   type ConceptEntry,
+  type FactDeclaration,
   type FolderLexicon,
   manifest,
+  type RuleHomeEntry,
   type RuleId,
   type RuleSeverity,
 } from "../manifest.js";
@@ -57,6 +59,10 @@ interface PinnedTreeBody {
   readonly contractFamilyRoots: readonly string[];
   /** The N-3 roster; only core declares one today, so the field is optional. */
   readonly concepts?: readonly ConceptEntry[];
+  /** Charter P3-D facts; only core declares a table today. */
+  readonly facts?: readonly FactDeclaration[];
+  /** Charter P3-D rule homes; only core declares them today. */
+  readonly ruleHomes?: readonly RuleHomeEntry[];
   /** The N-4 lexicon; only core declares one today, so the field is optional. */
   readonly folderLexicon?: FolderLexicon;
   readonly conventions: ArchConventions;
@@ -86,6 +92,8 @@ const PINNED_TREE_FIELDS = [
   "typeOnlyFamilies",
   "contractFamilyRoots",
   "concepts",
+  "facts",
+  "ruleHomes",
   "folderLexicon",
   "conventions",
   "docUri",
@@ -252,7 +260,6 @@ const PINNED_CORE_CONCEPTS = [
     concept: "run-state classification",
     ownerPath: "packages/core/src/internal/run-store/summaries/classify-run-state.ts",
     symbols: [
-      "TrackStateSignal",
       "ClassifyRunStateOptions",
       "RunStateClassification",
       "WatchRunState",
@@ -260,15 +267,38 @@ const PINNED_CORE_CONCEPTS = [
       "toWatchRunState",
       "PublicWatchRunState",
       "toPublicWatchRunState",
-      "readTrackStateSignal",
     ],
     status: "aligned",
-    note: "A legitimate run-store reader: CLI observe and MCP watch format this result; they must not re-derive terminal/wait/orphan semantics. `TrackSummary` is that reader's shape for the track file the scheduler writes; the pair is declared distinct below because a lenient reader and a strict writer are different contracts that happen to share member names.",
+    note: "A legitimate run-store reader: CLI observe and MCP watch format this result; they must not re-derive terminal/wait/orphan semantics. The classifier folds the trail and run.lock; the track snapshot reader and its shape were removed in P1-C S13.",
+  },
+  {
+    concept: "run-state fold and writer",
+    ownerPath: "packages/core/src/internal/run-store/run-state/run-state.ts",
+    symbols: [
+      "BranchStatus",
+      "RunState",
+      "RunStateBranch",
+      "RunStatus",
+      "RunStateWriter",
+      "OpenRunStateOptions",
+      "openRunState",
+      "deriveRunState",
+      "reduceRunState",
+      "emptyRunState",
+      "allocateBranchId",
+      "branchKeyOf",
+      "matchPlannedBranch",
+      "attemptBudget",
+      "isWaitAnswered",
+      "TrackTerminalKind",
+    ],
+    status: "aligned",
+    note: "The single durable run-state owner: the pure reducer folds the trail, the lock-gated writer is the only appender, and branch identity plus attempt accounting derive from the fold rather than re-reading artifacts.",
     distinctFrom: [
       {
-        types: ["TrackStateJson", "TrackSummary"],
+        types: ["RunStateBranch", "BranchState"],
         reason:
-          "TrackSummary is the lenient reader (every member optional, `branches` resolved to BranchSummary[]) while TrackStateJson is the writer's required record whose `branches` are branch ids; a partial or older track file must still summarize",
+          "RunStateBranch is the folded durable branch state derived from events (required output, no scheduling metadata); BranchState is the scheduler's mutable in-memory branch record carrying planPath/branchKey/scheduling metadata and an optional output",
       },
     ],
   },
@@ -407,6 +437,20 @@ const PINNED_FACTORY_ARCH_CONCEPTS = [
         types: ["DiagnosticOrigin", "ParseError"],
         reason:
           "the three shared members are the generic position triple (file/line/column); ParseError adds the parser's `message`, while DiagnosticOrigin is the rule kernel's location-only record for pointing one diagnostic at another origin",
+      },
+    ],
+  },
+  {
+    concept: "expiring declaration",
+    ownerPath: "factory/arch/src/arch/manifest.ts",
+    symbols: ["TestQualityDeclaration", "TestQualityPolicy"],
+    status: "aligned",
+    note: "Both allowlists use the V-10 exception vocabulary on purpose — an expiring, reviewed exception names a path, a reason, an OI/BH finding and an expiry. They are separate declarations because they license different things: a folder name is licensed for a whole subtree by basename, a test-quality finding is licensed for one file and one closed check, so merging them would let one exemption silence the other rule.",
+    distinctFrom: [
+      {
+        types: ["FolderNameDeclaration", "TestQualityDeclaration"],
+        reason:
+          "FolderNameDeclaration licenses a folder *basename* (N-4's lexicon, per subtree) while TestQualityDeclaration licenses one file and one `TestQualityCheck` (T-3/T-4); the shared members are the exception vocabulary, not one concept, and merging would widen a folder licence to a test finding",
       },
     ],
   },
@@ -586,6 +630,11 @@ const PINNED_FOLDER_LEXICON = {
       concept: "run-state classification",
       names: ["summaries"],
       note: "A legitimate reader: classification and the run summary. summaries/ must not decide retry selection — that decoy is exactly what the 3.0 naming score measured.",
+    },
+    {
+      concept: "run-state fold and writer",
+      names: ["run-state"],
+      note: "The single run-state owner: the event fold, the lock-gated writer, branch identity, and attempt accounting.",
     },
     {
       concept: "spawn outcome and termination",
@@ -938,10 +987,179 @@ const PINNED_TREES = [
       "packages/core/src/contracts/events",
       "packages/core/src/contracts/process",
       "packages/core/src/contracts/run-context",
+      "packages/core/src/contracts/run-state",
       "packages/core/src/contracts/shapes",
     ],
     contractFamilyRoots: [],
     concepts: PINNED_CORE_CONCEPTS,
+    facts: [
+      {
+        name: "run events",
+        artifact: "events.jsonl",
+        writers: ["packages/core/src/internal/run-store/artifacts/event-log.ts"],
+        readers: [
+          "packages/core/src/internal/run-store/artifacts/event-log.ts",
+          "packages/core/src/internal/run-store/summaries/run-summaries.ts",
+        ],
+      },
+      {
+        name: "branch run state",
+        artifact: "branches/<id>.state.json",
+        writers: ["packages/core/src/internal/run-store/artifacts/json-store.ts"],
+        readers: ["packages/core/src/internal/run-store/artifacts/json-store.ts"],
+      },
+      {
+        name: "run lock",
+        artifact: "run.lock",
+        writers: ["packages/core/src/internal/run-store/run-lock/run-lock.ts"],
+        readers: [
+          "packages/core/src/internal/run-store/run-lock/run-lock.ts",
+          "packages/core/src/internal/run-store/summaries/classify-run-state.ts",
+        ],
+      },
+      {
+        name: "run state",
+        artifact: "state.json",
+        writers: ["packages/core/src/internal/run-store/artifacts/json-store.ts"],
+        readers: ["packages/core/src/internal/run-store/artifacts/json-store.ts"],
+      },
+      {
+        name: "global state",
+        artifact: "global-state.json",
+        writers: ["packages/core/src/internal/run-store/artifacts/json-store.ts"],
+        readers: ["packages/core/src/internal/run-store/artifacts/json-store.ts"],
+      },
+      {
+        name: "step output",
+        artifact: "steps/<NNNN>/output.json",
+        writers: [
+          "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-output.ts",
+          "packages/core/src/internal/execution/sub-prompts/run-sub-prompt.ts",
+        ],
+        readers: [
+          "packages/core/src/internal/execution/agents/step-agent-output/read-working-agent-output.ts",
+          "packages/core/src/internal/execution/interactive-session/interactive-session-protocol.ts",
+        ],
+      },
+      {
+        name: "prompt record",
+        artifact: "steps/<NNNN>/prompt.md",
+        writers: [
+          "packages/core/src/internal/execution/agents/working-agent/run-working-agent-command.ts",
+          "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-prompts.ts",
+          "packages/core/src/internal/execution/agents/agent-process/interactive-agent/run-interactive-agent-command.ts",
+          "packages/core/src/internal/execution/agents/agent-process/interactive-agent/launch-interactive-agent-target.ts",
+        ],
+        readers: [
+          "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-args.ts",
+          "packages/core/src/internal/execution/agents/working-agent/targets/custom-provider/build-working-agent-args.ts",
+          "packages/core/src/internal/execution/agents/agent-process/interactive-agent/run-interactive-agent-command.ts",
+          "packages/core/src/internal/execution/agents/agent-process/interactive-agent/launch-interactive-agent-target.ts",
+        ],
+      },
+      {
+        name: "wait answer",
+        artifact: "steps/<NNNN>/waits/<id>/answer.json",
+        writers: ["packages/core/src/internal/run-store/artifacts/wait-artifacts.ts"],
+        readers: [
+          "packages/core/src/internal/execution/continuation/run-continuation/wait/phase.ts",
+          "packages/core/src/internal/run-store/run-state/wait-answer.ts",
+          "packages/core/src/internal/run-store/events/wait-events.ts",
+        ],
+      },
+
+      {
+        name: "step attempts log",
+        artifact: "attempts.json",
+        writers: [
+          "packages/core/src/internal/execution/agents/working-agent/attempts/attempt-log.ts",
+        ],
+        readers: [
+          "packages/core/src/internal/execution/agents/working-agent/attempts/attempt-log.ts",
+        ],
+      },
+      {
+        name: "step usage record",
+        artifact: "usage.json",
+        writers: [
+          "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-spawn.ts",
+        ],
+        readers: [
+          "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-spawn.ts",
+        ],
+      },
+      {
+        name: "interactive session protocol",
+        artifact: "interactive.json",
+        writers: [
+          "packages/core/src/internal/execution/agents/agent-process/interactive-agent/run-interactive-agent-command.ts",
+        ],
+        readers: [
+          "packages/core/src/internal/execution/interactive-session/interactive-session-protocol.ts",
+          "packages/core/src/internal/execution/resume/reattach-in-progress-step/reattach-in-progress-step.ts",
+        ],
+      },
+      {
+        name: "wait request",
+        artifact: "request.json",
+        writers: ["packages/core/src/internal/run-store/artifacts/wait-artifacts.ts"],
+        readers: [
+          "packages/core/src/internal/run-store/artifacts/wait-artifacts.ts",
+          "packages/core/src/internal/execution/resume/replay-to-waiting-step/replay-to-waiting-step.ts",
+        ],
+      },
+      {
+        name: "cancellation marker",
+        artifact: "cancel.json",
+        writers: ["packages/core/src/internal/execution/cancellation/cancellation.ts"],
+        readers: ["packages/core/src/internal/execution/cancellation/cancellation.ts"],
+      },
+      {
+        name: "storage pin",
+        artifact: ".trailstep-pin.json",
+        writers: ["packages/core/src/internal/run-store/lifecycle/pin.ts"],
+        readers: [
+          "packages/core/src/internal/run-store/lifecycle/pin.ts",
+          "packages/core/src/internal/run-store/lifecycle/paths.ts",
+        ],
+      },
+      {
+        name: "archive manifest",
+        artifact: "<runId>.manifest.json",
+        writers: ["packages/core/src/internal/run-store/lifecycle/archive.ts"],
+        readers: [
+          "packages/core/src/internal/evidence/archive/archive.ts",
+          "packages/core/src/internal/run-store/summaries/run-summaries.ts",
+          "packages/core/src/internal/run-store/lifecycle/paths.ts",
+        ],
+      },
+    ],
+    ruleHomes: [
+      {
+        rule: "path-resolution",
+        home: "packages/core/src/internal/run-store/artifacts/paths.ts",
+      },
+      {
+        rule: "config-write",
+        home: "packages/cli/src/internal/project/config/transaction.ts",
+      },
+      {
+        rule: "terminal-state",
+        home: "packages/core/src/internal/run-store/events/lifecycle-cycle.ts",
+      },
+      {
+        rule: "attempt-accounting",
+        home: "packages/core/src/internal/run-store/run-state/attempts.ts",
+      },
+      {
+        rule: "schema-version",
+        home: "packages/core/src/contracts/run-state/run-state.types.ts",
+      },
+      {
+        rule: "run-identity",
+        home: "packages/core/src/internal/run-store/run-identifier.ts",
+      },
+    ],
     folderLexicon: PINNED_FOLDER_LEXICON,
     conventions: PINNED_CONVENTIONS,
     docUri: null,
@@ -1324,10 +1542,10 @@ const PINNED_BUDGETS = {
 } as const;
 
 /**
- * The rule table's order and every severity: 18 strict, 2 report (G3, G6)
- * and 3 review (S-3, M-2, M-7). G7 is deliberately absent (knip
- * owns dead exports), so it cannot appear here — `Record<RuleId, RuleSeverity>`
- * would reject it.
+ * The rule table's order and every severity: 19 strict, 3 report (G3, G6 and
+ * W1-A's T-4 plus W3-C's N-5) and 3 review (S-3, M-2, M-7). G7 is deliberately
+ * absent (knip owns dead exports), so it cannot appear here — `Record<RuleId,
+ * RuleSeverity>` would reject it.
  */
 const PINNED_RULE_SEVERITY = {
   G1: "strict",
@@ -1348,11 +1566,14 @@ const PINNED_RULE_SEVERITY = {
   "N-1": "strict",
   "N-3": "strict",
   "N-4": "strict",
+  "N-5": "report",
   "M-2": "review",
   "M-6": "strict",
   "M-7": "review",
   "T-1": "strict",
   "T-2": "strict",
+  "T-3": "strict",
+  "T-4": "report",
 } as const satisfies Readonly<Record<RuleId, RuleSeverity>>;
 
 /** Demotion is the only shaving mechanism; the floor and both preconditions. */
@@ -1454,6 +1675,104 @@ describe("policy content pin", () => {
     );
     expect(measured).toEqual(PINNED_RULE_SEVERITY);
     expect(Object.hasOwn(manifest.rules, "G7")).toBe(false);
+  });
+
+  it("pins the T-3/T-4 allowlist: the 11 reviewed T-3c exemptions and review date", () => {
+    // The structural exemptions live in the rule; the declared table is only for
+    // a measured false positive, so an entry here is a reviewed decision. The
+    // eleven entries are T-3c (no production import edge) exemptions for tests
+    // whose subject is repository content, a subprocess, a component, or test
+    // support; every one carries the same tracking finding and expiry.
+    expect(manifest.testQuality.reviewedOn).toBe("2026-12-14");
+    expect(manifest.testQuality.declarations).toEqual([
+      {
+        path: "factory/arch/src/arch/engine/portability.test.ts",
+        check: "test-no-production-call",
+        reason:
+          "scans engine source files for repository strings; the subject is repository content, not a production import",
+        finding: "OI-016",
+        expires: "2027-12-31",
+      },
+      {
+        path: "packages/cli/src/internal/agents/trailstep-skill/trailstep-skill.test.ts",
+        check: "test-no-production-call",
+        reason:
+          "asserts packaged SKILL.md content; the subject is generated documentation, not a production import",
+        finding: "OI-016",
+        expires: "2027-12-31",
+      },
+      {
+        path: "packages/cli/src/internal/commands/integrations/mcp/command.test.ts",
+        check: "test-no-production-call",
+        reason:
+          "drives the production CLI main through a subprocess wrapper, so the graph cannot see the runtime edge",
+        finding: "OI-016",
+        expires: "2027-12-31",
+      },
+      {
+        path: "packages/cli/src/internal/packages/providers/provider-authoring-skill.test.ts",
+        check: "test-no-production-call",
+        reason:
+          "asserts provider skill documentation content; the subject is repository docs, not a production import",
+        finding: "OI-016",
+        expires: "2027-12-31",
+      },
+      {
+        path: "packages/cli/src/internal/packages/providers/provider-docs-links.test.ts",
+        check: "test-no-production-call",
+        reason:
+          "asserts README documentation links; the subject is repository docs, not a production import",
+        finding: "OI-016",
+        expires: "2027-12-31",
+      },
+      {
+        path: "packages/create-flows/src/architecture-charter/steps/inventory/script.test.ts",
+        check: "test-no-production-call",
+        reason:
+          "executes scripts/arch-inventory.ts as a subprocess; the script is outside the analyzed tree",
+        finding: "OI-016",
+        expires: "2027-12-31",
+      },
+      {
+        path: "packages/create-flows/src/feature-implementation/shared/story/story-contract.test.ts",
+        check: "test-no-production-call",
+        reason:
+          "asserts prompt markdown content; the subject is prompt text, not a production import",
+        finding: "OI-016",
+        expires: "2027-12-31",
+      },
+      {
+        path: "packages/create-flows/src/public-positioning.test.ts",
+        check: "test-no-production-call",
+        reason:
+          "asserts package.json, README and export source text; the subject is package metadata, not a production import",
+        finding: "OI-016",
+        expires: "2027-12-31",
+      },
+      {
+        path: "packages/dashboard/src/App.test.ts",
+        check: "test-no-production-call",
+        reason: "asserts App.svelte source text; the component is not a production TS import edge",
+        finding: "OI-016",
+        expires: "2027-12-31",
+      },
+      {
+        path: "packages/dashboard/src/server/test-fixtures.test.ts",
+        check: "test-no-production-call",
+        reason:
+          "exercises the dashboard test-fixtures helper; the subject is test support, not a production import",
+        finding: "OI-016",
+        expires: "2027-12-31",
+      },
+      {
+        path: "packages/sub-agents/src/public-positioning.test.ts",
+        check: "test-no-production-call",
+        reason:
+          "asserts package.json, README and export source text; the subject is package metadata, not a production import",
+        finding: "OI-016",
+        expires: "2027-12-31",
+      },
+    ]);
   });
 
   it("pins the demotion log and the demotion protocol", () => {

@@ -21,8 +21,16 @@ import {
   resolveStepArtifactPaths,
 } from "../src/internal/run-store/artifacts/artifacts.js";
 
+function isBranchStateEvent(event: Event): boolean {
+  return event.type === "branch.created" || event.type === "branch.statusChanged";
+}
+
+function withoutBranchStateEvents(events: readonly Event[]): readonly Event[] {
+  return events.filter((event) => !isBranchStateEvent(event));
+}
+
 function eventTypes(events: readonly Event[]): readonly string[] {
-  return events.map((event) => event.type);
+  return withoutBranchStateEvents(events).map((event) => event.type);
 }
 
 function event(overrides: Partial<Event> & Pick<Event, "id" | "type">): Event {
@@ -137,12 +145,12 @@ describe("runWorkflow resume", () => {
       "step.completed",
       "workflow.completed",
     ]);
-    expect(resumed.events[6]).toMatchObject({
+    expect(resumed.events.find((event) => event.type === "workflow.resumed")).toMatchObject({
       type: "workflow.resumed",
       payload: {
         resumedFromRunDir: failed.runDir,
         resumedStepId: "second",
-        sourceFailureEventId: failed.events[4]?.id,
+        sourceFailureEventId: failed.events.find((event) => event.type === "step.failed")?.id,
       },
     });
 
@@ -248,12 +256,12 @@ describe("runWorkflow resume", () => {
       "step.completed",
       "workflow.completed",
     ]);
-    expect(resumed.events[8]).toMatchObject({
+    expect(resumed.events.find((event) => event.type === "workflow.resumed")).toMatchObject({
       type: "workflow.resumed",
       payload: {
         resumedFromRunDir: failed.runDir,
         resumedStepId: "implement-story",
-        sourceFailureEventId: failed.events[6]?.id,
+        sourceFailureEventId: failed.events.find((event) => event.type === "step.failed")?.id,
       },
     });
 
@@ -555,7 +563,7 @@ describe("runWorkflow resume", () => {
       "workflow.resumed",
       "workflow.completed",
     ]);
-    expect(resumed.events[3]).toMatchObject({
+    expect(resumed.events.find((event) => event.type === "workflow.resumed")).toMatchObject({
       type: "workflow.resumed",
       payload: {
         resumedFromRunDir: runDir,

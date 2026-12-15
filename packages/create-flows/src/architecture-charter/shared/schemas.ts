@@ -168,6 +168,31 @@ const architectureBoundarySchema = {
   additionalProperties: false,
 } as const;
 
+/** One inventory aspect the charter must account for (charter P3-D). */
+interface ArchitectureAspect extends Record<string, unknown> {
+  readonly aspect: "durable-state" | "cross-cutting-rule" | "seam" | "prompt" | "gate";
+  readonly name: string;
+  readonly owner: string;
+  readonly relatedDecisionIds: readonly string[];
+  readonly note?: string;
+}
+
+const architectureAspectSchema = {
+  type: "object",
+  properties: {
+    aspect: {
+      type: "string",
+      enum: ["durable-state", "cross-cutting-rule", "seam", "prompt", "gate"],
+    },
+    name: { type: "string", minLength: 1 },
+    owner: { type: "string", minLength: 1 },
+    relatedDecisionIds: { type: "array", items: { type: "string" } },
+    note: { type: "string", minLength: 1 },
+  },
+  required: ["aspect", "name", "owner", "relatedDecisionIds"],
+  additionalProperties: false,
+} as const;
+
 interface ArchitectureCharterSections extends Record<string, unknown> {
   readonly purpose: string;
   readonly nonGoals: readonly string[];
@@ -178,6 +203,8 @@ interface ArchitectureCharterSections extends Record<string, unknown> {
   readonly relatedDecisionIds: readonly string[];
   /** Additive: intended expansion, never a non-compliance or rework list. */
   readonly futureExpansion?: ArchitectureFutureExpansion;
+  /** Additive and optional this cycle: the aspects the charter accounts for. */
+  readonly aspects?: readonly ArchitectureAspect[];
 }
 
 const architectureCharterSectionsSchema = {
@@ -192,6 +219,8 @@ const architectureCharterSectionsSchema = {
     relatedDecisionIds: { type: "array", items: { type: "string" } },
     // Additive: absent on proposals recorded before evidence-first discovery.
     futureExpansion: futureExpansionSchema,
+    // Additive and optional this cycle (owner decision O2 default).
+    aspects: { type: "array", items: architectureAspectSchema },
   },
   required: [
     "purpose",

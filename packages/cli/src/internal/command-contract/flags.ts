@@ -8,6 +8,12 @@ import { CliUsageError } from "./command-contract.js";
  */
 export type CommandFlags = Record<string, string | undefined>;
 
+/** One parsed flag occurrence in argv order. */
+export interface ParsedCommandFlag {
+  readonly flag: string;
+  readonly value: string;
+}
+
 export interface CommandFlagParserOptions {
   /** Command label used in error messages, e.g. `"trailstep add"`. */
   readonly commandLabel: string;
@@ -15,12 +21,27 @@ export interface CommandFlagParserOptions {
   readonly booleanFlags?: readonly string[];
   /** Flags that take a value, e.g. `"--scope"`. */
   readonly valueFlags?: readonly string[];
-  /** How a flag that is neither boolean nor value is handled. Defaults to `"error"`. */
-  readonly onUnknownFlag?: "error" | "ignore";
+  /** Value flags that also accept the `--flag=value` form. */
+  readonly equalsValueFlags?: readonly string[];
+  /**
+   * How a flag that is neither boolean nor value is handled. Defaults to `"error"`.
+   * `"value"` accepts arbitrary `--key value` pairs, used by generated input flags.
+   */
+  readonly onUnknownFlag?: "error" | "ignore" | "value";
   /** How a value flag without a value is handled. Defaults to `"error"`. */
   readonly onMissingValue?: "error" | "ignore";
   /** Whether an empty string counts as a value. Defaults to `false`. */
   readonly allowEmptyValue?: boolean;
+  /** Value flags whose value must not look like another long option. */
+  readonly rejectOptionLikeValueFlags?: readonly string[];
+  /** Custom message for a missing value on one option. */
+  readonly formatMissingValue?: (option: string) => string;
+  /** Options rejected with a dedicated message before normal parsing. */
+  readonly rejectedFlags?: Readonly<Record<string, string>>;
+  /** When supplied, non-option arguments are collected here instead of rejected. */
+  readonly positionals?: string[];
+  /** When supplied, every parsed flag is recorded here in argv order. */
+  readonly occurrences?: ParsedCommandFlag[];
 }
 
 /**
@@ -38,30 +59,63 @@ export function parseCommandFlags(
 ): CommandFlags {
   const booleanFlags = new Set(options.booleanFlags ?? []);
   const valueFlags = new Set(options.valueFlags ?? []);
+  const equalsValueFlags = new Set(options.equalsValueFlags ?? []);
+  const rejectOptionLikeValueFlags = new Set(options.rejectOptionLikeValueFlags ?? []);
   const allowEmptyValue = options.allowEmptyValue ?? false;
   const onUnknownFlag = options.onUnknownFlag ?? "error";
   const onMissingValue = options.onMissingValue ?? "error";
   const flags: CommandFlags = {};
 
+  const missingValueMessage = (option: string): string =>
+    options.formatMissingValue?.(option) ?? `Missing value for ${option}.`;
+
+  const record = (flag: string, value: string): void => {
+    flags[flag] = value;
+    options.occurrences?.push({ flag, value });
+  };
+
   for (let index = 0; index < argv.length; index += 1) {
     const option = argv[index];
-
-    if (option !== undefined && booleanFlags.has(option)) {
-      flags[option.slice(2)] = "true";
+    if (option === undefined) {
       continue;
     }
 
-    if (option !== undefined && valueFlags.has(option)) {
+    const rejectedMessage = options.rejectedFlags?.[option];
+    if (rejectedMessage !== undefined) {
+      throw new CliUsageError(rejectedMessage);
+    }
+
+    if (booleanFlags.has(option)) {
+      record(option.slice(2), "true");
+      continue;
+    }
+
+    const equalsIndex = option.startsWith("--") ? option.indexOf("=") : -1;
+    if (equalsIndex > 2) {
+      const flagToken = option.slice(0, equalsIndex);
+      if (valueFlags.has(flagToken) && equalsValueFlags.has(flagToken)) {
+        record(flagToken.slice(2), option.slice(equalsIndex + 1));
+        continue;
+      }
+    }
+
+    if (valueFlags.has(option)) {
       const value = argv[index + 1];
-      if (value === undefined || (!allowEmptyValue && value.length === 0)) {
+      const optionLike = rejectOptionLikeValueFlags.has(option) && value?.startsWith("--") === true;
+      if (value === undefined || (!allowEmptyValue && value.length === 0) || optionLike) {
         if (onMissingValue === "ignore") {
           continue;
         }
-        throw new CliUsageError(`Missing value for ${option}.`);
+        throw new CliUsageError(missingValueMessage(option));
       }
 
-      flags[option.slice(2)] = value;
+      record(option.slice(2), value);
       index += 1;
+      continue;
+    }
+
+    if (options.positionals !== undefined && !option.startsWith("--")) {
+      options.positionals.push(option);
       continue;
     }
 
@@ -69,7 +123,20 @@ export function parseCommandFlags(
       continue;
     }
 
-    throw new CliUsageError(`Unknown option for ${options.commandLabel}: ${option ?? ""}`);
+    if (onUnknownFlag === "value" && option.startsWith("--") && option.length > 2) {
+      const value = argv[index + 1];
+      if (value === undefined || value.length === 0) {
+        if (onMissingValue === "ignore") {
+          continue;
+        }
+        throw new CliUsageError(missingValueMessage(option));
+      }
+      record(option.slice(2), value);
+      index += 1;
+      continue;
+    }
+
+    throw new CliUsageError(`Unknown option for ${options.commandLabel}: ${option}`);
   }
 
   return flags;

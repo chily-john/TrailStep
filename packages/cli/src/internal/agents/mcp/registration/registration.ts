@@ -373,4 +373,8 @@ export async function offerMcpRegistration(
   };
 }
 
-export { refreshRegisteredWorkflowMcpTools } from "./refresh.js";
+export {
+  checkRegisteredWorkflowMcpTools,
+  refreshRegisteredWorkflowMcpTools,
+  refreshRegisteredWorkflowMcpToolsOnStartup,
+} from "./refresh.js";

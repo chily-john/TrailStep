@@ -4,6 +4,7 @@ import type {
   CliCommandContext,
 } from "../../../../command-contract/command-contract.js";
 import { promptSelect } from "../../../../project/prompts/prompts.js";
+import { projectScope } from "../../../../project/scope/scope.js";
 import { WorkflowPackageInstallError } from "../../../../workflows/packages/packages.js";
 import { writeWorkflowRegistryEntries } from "../../../../workflows/registry/registry.js";
 import {
@@ -89,6 +90,8 @@ export const addCommand: CliCommand<AddCommandArgs> = {
       skippedConflicts,
     } = registrationPlan;
 
+    const projectRoot = (await projectScope(context)).projectRoot;
+    const registryContext = { projectRoot, homeDir: context.homeDir };
     if (successfulRegistrations.length > 0) {
       await writeWorkflowRegistryEntries(
         scope,
@@ -100,7 +103,7 @@ export const addCommand: CliCommand<AddCommandArgs> = {
             ? {}
             : { metadata: registration.registryTarget.metadata }),
         })),
-        context,
+        registryContext,
       );
     } else {
       await reportPackageAddInstallCleanup(preparedSource, context);
@@ -113,7 +116,7 @@ export const addCommand: CliCommand<AddCommandArgs> = {
     }
 
     for (const registration of successfulRegistrations) {
-      await generateMcpToolJsonForRegistration(namespace, registration, context.cwd, context);
+      await generateMcpToolJsonForRegistration(namespace, registration, projectRoot, context);
     }
 
     if (successfulRegistrations.length > 0) {
@@ -134,7 +137,7 @@ export const addCommand: CliCommand<AddCommandArgs> = {
     }
 
     await offerMcpRegistration({
-      projectDir: context.cwd,
+      projectDir: projectRoot,
       io: context.io,
       assumeYes: args.yes,
       scope,

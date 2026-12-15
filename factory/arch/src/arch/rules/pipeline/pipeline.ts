@@ -11,13 +11,15 @@ export {
   measurePlacement,
   type PlacementCounters,
 } from "./placement-counters.js";
-export type { PerTreeRuleId, StrictRuleId } from "./run-rules.js";
+export type { PerTreeRuleId, ReportTreeRuleId, StrictRuleId } from "./run-rules.js";
 export {
   BIOME_OWNED_RULE_IDS,
+  isPerTreeRuleId,
   isRepoLevelRuleId,
   isStrictRuleId,
   METRIC_RULE_IDS,
   REPO_LEVEL_RULE_IDS,
+  REPORT_RULE_IMPLEMENTATIONS,
   REVIEW_RULE_IDS,
   runRules,
   STRICT_RULE_IMPLEMENTATIONS,

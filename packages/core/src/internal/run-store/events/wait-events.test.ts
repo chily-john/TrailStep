@@ -6,6 +6,7 @@ import {
   findPendingWaitsById,
   listPendingWaits,
   listWaitCancellationAmbiguities,
+  resolveWaitAnswerTarget,
   waitEventBranchId,
 } from "./wait-events.js";
 
@@ -16,6 +17,7 @@ function waitEvent(
     readonly branchId?: string;
     readonly stepId?: string;
     readonly answerFile?: string;
+    readonly requestFile?: string;
   },
 ): Event {
   return {
@@ -29,9 +31,14 @@ function waitEvent(
     payload: {
       waitId: options.waitId,
       ...(options.branchId === undefined ? {} : { branchId: options.branchId }),
-      ...(options.answerFile === undefined
+      ...(options.answerFile === undefined && options.requestFile === undefined
         ? {}
-        : { artifactPaths: { answerFile: options.answerFile } }),
+        : {
+            artifactPaths: {
+              ...(options.requestFile === undefined ? {} : { requestFile: options.requestFile }),
+              ...(options.answerFile === undefined ? {} : { answerFile: options.answerFile }),
+            },
+          }),
     },
   };
 }
@@ -296,6 +303,106 @@ describe("wait event helpers", () => {
     expect(listWaitCancellationAmbiguities([branchWait, legacyCancelled, branchCancelled])).toEqual(
       [],
     );
+  });
+
+  it("resolves a unique pending wait target with its run-relative artifacts", () => {
+    const wait = waitEvent("wait.started", {
+      waitId: "approval",
+      stepId: "publish",
+      requestFile: "steps/0001-publish/waits/approval/request.json",
+      answerFile: "steps/0001-publish/waits/approval/answer.json",
+    });
+
+    expect(resolveWaitAnswerTarget({ events: [wait], waitId: "approval" })).toEqual({
+      status: "found",
+      wait,
+      waitId: "approval",
+      branchId: "root",
+      answerFile: "steps/0001-publish/waits/approval/answer.json",
+      requestFile: "steps/0001-publish/waits/approval/request.json",
+    });
+  });
+
+  it("lists the candidate branches for an ambiguous wait id", () => {
+    const events = [
+      waitEvent("wait.started", {
+        waitId: "approval",
+        branchId: "branch-a",
+        answerFile: "answers/a.json",
+      }),
+      waitEvent("wait.started", {
+        waitId: "approval",
+        branchId: "branch-b",
+        answerFile: "answers/b.json",
+      }),
+    ];
+
+    expect(resolveWaitAnswerTarget({ events, waitId: "approval" })).toEqual({
+      status: "ambiguous",
+      waitId: "approval",
+      count: 2,
+      branchIds: ["branch-a", "branch-b"],
+    });
+    expect(
+      resolveWaitAnswerTarget({ events, waitId: "approval", branchId: "branch-b" }),
+    ).toMatchObject({ status: "found", branchId: "branch-b" });
+  });
+
+  it("reports not-found, legacy-cancel-ambiguous and no-answer-artifact targets", () => {
+    const resolved = waitEvent("wait.satisfied", {
+      waitId: "approval",
+      answerFile: "answers/a.json",
+    });
+    expect(resolveWaitAnswerTarget({ events: [resolved], waitId: "approval" })).toEqual({
+      status: "not-found",
+      waitId: "approval",
+    });
+
+    const branchWait = waitEvent("wait.started", {
+      waitId: "approval",
+      branchId: "branch-a",
+      answerFile: "answers/a.json",
+    });
+    const legacyCancelled = stepCancelledEvent({ stepId: "step-1" });
+    expect(
+      resolveWaitAnswerTarget({ events: [branchWait, legacyCancelled], waitId: "approval" }),
+    ).toEqual({
+      status: "legacy-cancel-ambiguous",
+      waitId: "approval",
+      branchIds: ["branch-a"],
+    });
+
+    const artifactless = waitEvent("wait.started", { waitId: "check-1" });
+    expect(resolveWaitAnswerTarget({ events: [artifactless], waitId: "check-1" })).toEqual({
+      status: "no-answer-artifact",
+      waitId: "check-1",
+      branchId: "root",
+    });
+  });
+
+  it("only resolves waits in the current lifecycle cycle", () => {
+    const oldWait = waitEvent("wait.started", {
+      waitId: "approval",
+      answerFile: "answers/old.json",
+    });
+    const events = [
+      oldWait,
+      {
+        ...waitEvent("wait.started", { waitId: "other" }),
+        id: "workflow.cancelled",
+        type: "workflow.cancelled" as const,
+      },
+      {
+        ...waitEvent("wait.started", { waitId: "other-2" }),
+        id: "workflow.resumed",
+        type: "workflow.resumed" as const,
+      },
+    ];
+
+    expect(resolveWaitAnswerTarget({ events, waitId: "approval" })).toEqual({
+      status: "not-found",
+      waitId: "approval",
+    });
   });
 
   it("drops a branch wait on the crash window before workflow.cancelled", () => {

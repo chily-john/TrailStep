@@ -146,11 +146,285 @@ const CORE_TYPE_ONLY_FAMILIES = [
   "packages/core/src/contracts/events",
   "packages/core/src/contracts/process",
   "packages/core/src/contracts/run-context",
+  "packages/core/src/contracts/run-state",
   "packages/core/src/contracts/shapes",
 ] as const;
 
 /** W6 has materialized every declared contract family; keep the list empty. */
 const CORE_CONTRACT_FAMILY_ROOTS = [] as const;
+
+/**
+ * Charter P3-D: TrailStep's first durable-fact table (§4.3). Every entry names
+ * its artifact pattern, its declared writer module(s) and the modules that read
+ * it. N-5 verifies each declared writer exists in the tree and contains a write
+ * primitive, every declared reader exists, and every durable artifact literal
+ * in production source matches a declared fact.
+ */
+const CORE_FACTS = [
+  {
+    name: "run events",
+    artifact: "events.jsonl",
+    writers: ["packages/core/src/internal/run-store/artifacts/event-log.ts"],
+    readers: [
+      "packages/core/src/internal/run-store/artifacts/event-log.ts",
+      "packages/core/src/internal/run-store/summaries/run-summaries.ts",
+    ],
+  },
+  {
+    name: "branch run state",
+    artifact: "branches/<id>.state.json",
+    writers: ["packages/core/src/internal/run-store/artifacts/json-store.ts"],
+    readers: ["packages/core/src/internal/run-store/artifacts/json-store.ts"],
+  },
+  {
+    name: "run lock",
+    artifact: "run.lock",
+    writers: ["packages/core/src/internal/run-store/run-lock/run-lock.ts"],
+    readers: [
+      "packages/core/src/internal/run-store/run-lock/run-lock.ts",
+      "packages/core/src/internal/run-store/summaries/classify-run-state.ts",
+    ],
+  },
+  {
+    name: "run state",
+    artifact: "state.json",
+    writers: ["packages/core/src/internal/run-store/artifacts/json-store.ts"],
+    readers: ["packages/core/src/internal/run-store/artifacts/json-store.ts"],
+  },
+  {
+    name: "global state",
+    artifact: "global-state.json",
+    writers: ["packages/core/src/internal/run-store/artifacts/json-store.ts"],
+    readers: ["packages/core/src/internal/run-store/artifacts/json-store.ts"],
+  },
+  {
+    name: "step output",
+    artifact: "steps/<NNNN>/output.json",
+    writers: [
+      "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-output.ts",
+      "packages/core/src/internal/execution/sub-prompts/run-sub-prompt.ts",
+    ],
+    readers: [
+      "packages/core/src/internal/execution/agents/step-agent-output/read-working-agent-output.ts",
+      "packages/core/src/internal/execution/interactive-session/interactive-session-protocol.ts",
+    ],
+  },
+  {
+    name: "prompt record",
+    artifact: "steps/<NNNN>/prompt.md",
+    writers: [
+      "packages/core/src/internal/execution/agents/working-agent/run-working-agent-command.ts",
+      "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-prompts.ts",
+      "packages/core/src/internal/execution/agents/agent-process/interactive-agent/run-interactive-agent-command.ts",
+      "packages/core/src/internal/execution/agents/agent-process/interactive-agent/launch-interactive-agent-target.ts",
+    ],
+    readers: [
+      "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-args.ts",
+      "packages/core/src/internal/execution/agents/working-agent/targets/custom-provider/build-working-agent-args.ts",
+      "packages/core/src/internal/execution/agents/agent-process/interactive-agent/run-interactive-agent-command.ts",
+      "packages/core/src/internal/execution/agents/agent-process/interactive-agent/launch-interactive-agent-target.ts",
+    ],
+  },
+  {
+    name: "wait answer",
+    artifact: "steps/<NNNN>/waits/<id>/answer.json",
+    writers: ["packages/core/src/internal/run-store/artifacts/wait-artifacts.ts"],
+    readers: [
+      "packages/core/src/internal/execution/continuation/run-continuation/wait/phase.ts",
+      "packages/core/src/internal/run-store/run-state/wait-answer.ts",
+      "packages/core/src/internal/run-store/events/wait-events.ts",
+    ],
+  },
+  {
+    name: "step attempts log",
+    artifact: "attempts.json",
+    writers: ["packages/core/src/internal/execution/agents/working-agent/attempts/attempt-log.ts"],
+    readers: ["packages/core/src/internal/execution/agents/working-agent/attempts/attempt-log.ts"],
+  },
+  {
+    name: "step usage record",
+    artifact: "usage.json",
+    writers: [
+      "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-spawn.ts",
+    ],
+    readers: [
+      "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-spawn.ts",
+    ],
+  },
+  {
+    name: "interactive session protocol",
+    artifact: "interactive.json",
+    writers: [
+      "packages/core/src/internal/execution/agents/agent-process/interactive-agent/run-interactive-agent-command.ts",
+    ],
+    readers: [
+      "packages/core/src/internal/execution/interactive-session/interactive-session-protocol.ts",
+      "packages/core/src/internal/execution/resume/reattach-in-progress-step/reattach-in-progress-step.ts",
+    ],
+  },
+  {
+    name: "wait request",
+    artifact: "request.json",
+    writers: ["packages/core/src/internal/run-store/artifacts/wait-artifacts.ts"],
+    readers: [
+      "packages/core/src/internal/run-store/artifacts/wait-artifacts.ts",
+      "packages/core/src/internal/execution/resume/replay-to-waiting-step/replay-to-waiting-step.ts",
+    ],
+  },
+  {
+    name: "cancellation marker",
+    artifact: "cancel.json",
+    writers: ["packages/core/src/internal/execution/cancellation/cancellation.ts"],
+    readers: ["packages/core/src/internal/execution/cancellation/cancellation.ts"],
+  },
+  {
+    name: "storage pin",
+    artifact: ".trailstep-pin.json",
+    writers: ["packages/core/src/internal/run-store/lifecycle/pin.ts"],
+    readers: [
+      "packages/core/src/internal/run-store/lifecycle/pin.ts",
+      "packages/core/src/internal/run-store/lifecycle/paths.ts",
+    ],
+  },
+  {
+    name: "archive manifest",
+    artifact: "<runId>.manifest.json",
+    writers: ["packages/core/src/internal/run-store/lifecycle/archive.ts"],
+    readers: [
+      "packages/core/src/internal/evidence/archive/archive.ts",
+      "packages/core/src/internal/run-store/summaries/run-summaries.ts",
+      "packages/core/src/internal/run-store/lifecycle/paths.ts",
+    ],
+  },
+] as const;
+
+/** The six cross-cutting rules and their single declared home modules (P3-D). */
+const CORE_RULE_HOMES = [
+  {
+    rule: "path-resolution",
+    home: "packages/core/src/internal/run-store/artifacts/paths.ts",
+  },
+  {
+    rule: "config-write",
+    home: "packages/cli/src/internal/project/config/transaction.ts",
+  },
+  {
+    rule: "terminal-state",
+    home: "packages/core/src/internal/run-store/events/lifecycle-cycle.ts",
+  },
+  {
+    rule: "attempt-accounting",
+    home: "packages/core/src/internal/run-store/run-state/attempts.ts",
+  },
+  {
+    rule: "schema-version",
+    home: "packages/core/src/contracts/run-state/run-state.types.ts",
+  },
+  {
+    rule: "run-identity",
+    home: "packages/core/src/internal/run-store/run-identifier.ts",
+  },
+] as const;
+
+/**
+ * T-3/T-4's expiring per-file allowlist (shared policy, kept with the tree
+ * bodies so `manifest.ts` stays under the Biome file-line cap). The eleven
+ * entries are the reviewed T-3c no-production-edge exemptions for tests whose
+ * subject is repository content, a subprocess, a component or test support;
+ * every entry carries OI-016 and the same expiry.
+ */
+export const TEST_QUALITY_POLICY = {
+  reviewedOn: "2026-12-14",
+  declarations: [
+    {
+      path: "factory/arch/src/arch/engine/portability.test.ts",
+      check: "test-no-production-call",
+      reason:
+        "scans engine source files for repository strings; the subject is repository content, not a production import",
+      finding: "OI-016",
+      expires: "2027-12-31",
+    },
+    {
+      path: "packages/cli/src/internal/agents/trailstep-skill/trailstep-skill.test.ts",
+      check: "test-no-production-call",
+      reason:
+        "asserts packaged SKILL.md content; the subject is generated documentation, not a production import",
+      finding: "OI-016",
+      expires: "2027-12-31",
+    },
+    {
+      path: "packages/cli/src/internal/commands/integrations/mcp/command.test.ts",
+      check: "test-no-production-call",
+      reason:
+        "drives the production CLI main through a subprocess wrapper, so the graph cannot see the runtime edge",
+      finding: "OI-016",
+      expires: "2027-12-31",
+    },
+    {
+      path: "packages/cli/src/internal/packages/providers/provider-authoring-skill.test.ts",
+      check: "test-no-production-call",
+      reason:
+        "asserts provider skill documentation content; the subject is repository docs, not a production import",
+      finding: "OI-016",
+      expires: "2027-12-31",
+    },
+    {
+      path: "packages/cli/src/internal/packages/providers/provider-docs-links.test.ts",
+      check: "test-no-production-call",
+      reason:
+        "asserts README documentation links; the subject is repository docs, not a production import",
+      finding: "OI-016",
+      expires: "2027-12-31",
+    },
+    {
+      path: "packages/create-flows/src/architecture-charter/steps/inventory/script.test.ts",
+      check: "test-no-production-call",
+      reason:
+        "executes scripts/arch-inventory.ts as a subprocess; the script is outside the analyzed tree",
+      finding: "OI-016",
+      expires: "2027-12-31",
+    },
+    {
+      path: "packages/create-flows/src/feature-implementation/shared/story/story-contract.test.ts",
+      check: "test-no-production-call",
+      reason:
+        "asserts prompt markdown content; the subject is prompt text, not a production import",
+      finding: "OI-016",
+      expires: "2027-12-31",
+    },
+    {
+      path: "packages/create-flows/src/public-positioning.test.ts",
+      check: "test-no-production-call",
+      reason:
+        "asserts package.json, README and export source text; the subject is package metadata, not a production import",
+      finding: "OI-016",
+      expires: "2027-12-31",
+    },
+    {
+      path: "packages/dashboard/src/App.test.ts",
+      check: "test-no-production-call",
+      reason: "asserts App.svelte source text; the component is not a production TS import edge",
+      finding: "OI-016",
+      expires: "2027-12-31",
+    },
+    {
+      path: "packages/dashboard/src/server/test-fixtures.test.ts",
+      check: "test-no-production-call",
+      reason:
+        "exercises the dashboard test-fixtures helper; the subject is test support, not a production import",
+      finding: "OI-016",
+      expires: "2027-12-31",
+    },
+    {
+      path: "packages/sub-agents/src/public-positioning.test.ts",
+      check: "test-no-production-call",
+      reason:
+        "asserts package.json, README and export source text; the subject is package metadata, not a production import",
+      finding: "OI-016",
+      expires: "2027-12-31",
+    },
+  ],
+} as const;
 
 /** The blocking baseline tree; its values are the historical manifests. */
 export const CORE_TREE = {
@@ -171,6 +445,8 @@ export const CORE_TREE = {
   typeOnlyFamilies: CORE_TYPE_ONLY_FAMILIES,
   contractFamilyRoots: CORE_CONTRACT_FAMILY_ROOTS,
   concepts: CONCEPT_ROSTER,
+  facts: CORE_FACTS,
+  ruleHomes: CORE_RULE_HOMES,
   folderLexicon: FOLDER_LEXICON,
   conventions: CORE_CONVENTIONS,
 } as const satisfies ArchTree;

@@ -272,6 +272,7 @@ describe("retry command", () => {
       "workflow.retryStarted",
       "step.started",
       "step.completed",
+      "branch.statusChanged",
       "workflow.completed",
     ]);
     expect(events[2]?.payload).toMatchObject({
@@ -418,9 +419,12 @@ describe("retry command", () => {
     expect(types).toContain("workflow.cancelRequested");
     expect(types).toContain("workflow.cancelled");
     expect(types).toContain("workflow.retryStarted");
-    // The retried run re-executed the cancelled step and is waiting again.
+    // The retried run re-executed the cancelled step and is waiting again; the
+    // branch status transition follows the wait event on the trail.
     expect(types.filter((type) => type === "step.started")).toHaveLength(2);
-    expect(types.at(-1)).toBe("wait.started");
+    expect(types.at(-2)).toBe("wait.started");
+    expect(types.at(-1)).toBe("branch.statusChanged");
+    expect(events.at(-1)?.payload).toMatchObject({ status: "waiting" });
     expect(errors.join("\n")).toBe("");
   });
 });

@@ -6,6 +6,7 @@ import type {
 } from "../../../../../contracts/agents/agents.types.js";
 import type { Event } from "../../../../../contracts/events/events.types.js";
 import type { Failure } from "../../../../../contracts/failures/failures.js";
+import type { RunState } from "../../../../../contracts/run-state/run-state.types.js";
 import type { PlainObject } from "../../../../../json/json.js";
 import type { ContinuationResult, ParallelOptions } from "../../../../authoring/step/step.js";
 import type { CancellationMarker } from "../../../cancellation/cancellation.js";
@@ -16,6 +17,7 @@ export interface RunContinuationOptions {
   readonly runId: string;
   readonly workflowId: string;
   readonly emit: (event: Event) => Promise<void>;
+  readonly getRunState?: () => RunState;
   readonly maxSteps: number;
   readonly initialSource: string;
   readonly initialExecutedSteps?: number;

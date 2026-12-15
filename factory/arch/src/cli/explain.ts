@@ -12,8 +12,8 @@ import type { ArchManifest, ArchRegistry, RuleId } from "../arch/arch.js";
 import {
   bandRootsOf,
   type Diagnostic,
+  isPerTreeRuleId,
   isRepoLevelRuleId,
-  isStrictRuleId,
   renderDiagnostic,
 } from "../arch/rules/rules.js";
 
@@ -221,7 +221,7 @@ export function renderExplain(
   lines.push("Legal targets:", ...legalTargets(manifest, ruleId).map((line) => `  ${line}`));
   lines.push("Example:");
 
-  if (!(isStrictRuleId(ruleId) || isRepoLevelRuleId(ruleId)) || example === null) {
+  if (!(isPerTreeRuleId(ruleId) || isRepoLevelRuleId(ruleId)) || example === null) {
     lines.push(
       "  none — this rule has no checker implementation (report metric, Biome-owned, or review-only).",
     );

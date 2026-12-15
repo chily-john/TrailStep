@@ -103,7 +103,7 @@ export async function resolveWorkflowPackageUpdateTargets({
   scope,
   packageCommandRunner,
 }: ResolveWorkflowPackageUpdateTargetsOptions): Promise<WorkflowPackageUpdatePlan> {
-  const entries = await listRegisteredWorkflowEntries({ cwd, homeDir });
+  const entries = await listRegisteredWorkflowEntries({ projectRoot: cwd, homeDir });
   const scopedEntries =
     scope.kind === "workflow" ? entriesForWorkflow(entries, scope.name) : entries;
   const targetsByInstallKey = new Map<string, MutableWorkflowPackageUpdateTarget>();
@@ -203,7 +203,10 @@ function resolveWorkflowPackageTargetForEntry(
         packageName: metadata.packageName,
         sourceType: metadata.sourceType,
         installScope: metadata.installScope,
-        installRoot: workflowPackageInstallRootForMetadata(metadata, context),
+        installRoot: workflowPackageInstallRootForMetadata(metadata, {
+          projectRoot: context.cwd,
+          homeDir: context.homeDir,
+        }),
       },
     };
   }

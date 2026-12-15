@@ -12,10 +12,10 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
+import type { Event } from "../../../contracts/events/events.types.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import { errorMessage, isNodeError, isPlainObject } from "../../../json/json.js";
 import { RUNS_ROOT_STAGING_DIR_NAME, validateRunIdentifier } from "../run-store.js";
-import { atomicWriteJson } from "./json-store.js";
 import { defaultRunsRoot, STALE_RUN_STAGING_MAX_AGE_MS, TRAILSTEP_DIR_NAME } from "./paths.js";
 
 /** Prefix `mkdtemp` gives every staging directory this module creates. */
@@ -30,16 +30,17 @@ const RUN_STAGING_ENTRY_PREFIX = "run-";
  *   a previous run already took the base name (n increments until free).
  * - `runDir`: the absolute path of the new run directory
  *   (`<runsRoot>/<runId>`) where events.jsonl and other artifacts are written.
- * - `initialTrackState`: optional factory for the `track.json` a new run must
- *   own before its directory is returned to the caller. It runs only after a
- *   genuinely new directory is staged; a failure removes that staging directory
- *   and fails creation instead of leaving a run the classifier would call
- *   unknown. The staged directory is renamed into its final name only after the
- *   track is written, so the final path never exists without a readable track.
- *   After the rename the published track is re-read and must record this run
- *   id; otherwise the name belongs to a concurrent creator and creation moves
- *   to the next suffix instead of deleting a directory it cannot prove is its
- *   own.
+ * - `initialEvent`: optional factory for the first event (the run's staged
+ *   `workflow.started`) a new run must own before its directory is returned to
+ *   the caller. It runs only after a genuinely new directory is staged; a
+ *   failure removes that staging directory and fails creation instead of
+ *   leaving an empty directory the classifier could not classify. The staged
+ *   directory is renamed into its final name only after the event line is
+ *   written, so the final path never exists without a readable event trail.
+ *   After the rename the published trail is re-read and its first event must
+ *   record this run id; otherwise the name belongs to a concurrent creator and
+ *   creation moves to the next suffix instead of deleting a directory it
+ *   cannot prove is its own.
  *
  * Staging lives in one reserved `<runsRoot>/.staging` directory whose child
  * names never embed the run name, so long-but-legal run names are limited only
@@ -49,9 +50,10 @@ const RUN_STAGING_ENTRY_PREFIX = "run-";
  *
  * A directory at the staging path is not necessarily staging. Released versions
  * accepted a run named exactly `.staging`, so a real project can hold a legacy
- * run there. Such a run (its own `events.jsonl` and `track.json`) is never
- * pruned, and nothing inside it is reclaimed either: it is the `.staging`
- * directory itself, not an entry inside it, so its children are run content. It
+ * run there. Such a run (its own `events.jsonl`, possibly alongside a legacy
+ * track snapshot) is never pruned, and nothing inside it is reclaimed either:
+ * it is the `.staging` directory itself, not an entry inside it, so its
+ * children are run content. It
  * stays out of run listings because `.staging` is a reserved runs-root entry; an
  * operator can still read it by explicit path through read-only inspection
  * (`access: "inspect"`), and that is deliberate. Moving or migrating the
@@ -62,10 +64,10 @@ export async function createRunDirectory(options: {
   readonly cwd: string;
   readonly runName: string;
   readonly runsRoot?: string;
-  readonly initialTrackState?: (created: {
+  readonly initialEvent?: (created: {
     readonly runId: string;
     readonly runDir: string;
-  }) => object | Promise<object>;
+  }) => Event | Promise<Event>;
 }): Promise<{ runId: string; runDir: string }> {
   const runsRoot = options.runsRoot ?? defaultRunsRoot(options.cwd);
   await validateRunIdentifier(options.runName, {
@@ -88,7 +90,7 @@ export async function createRunDirectory(options: {
 
     // Check before staging so an existing (even empty) run directory keeps its
     // name. A concurrent creator that wins after this check has a non-empty
-    // directory with its track, so the rename below fails instead of replacing it.
+    // directory with its trail, so the rename below fails instead of replacing it.
     if (await pathExists(runDir)) {
       continue;
     }
@@ -97,37 +99,41 @@ export async function createRunDirectory(options: {
     // must not push the staging path over the filesystem component limit.
     const tempDir = await createStagingDirectory(stagingRoot);
     try {
-      if (options.initialTrackState !== undefined) {
+      if (options.initialEvent !== undefined) {
         try {
-          const initialTrack = await options.initialTrackState({ runId, runDir });
-          // Validate the in-memory track before publishing: a track that does
+          const initialEvent = await options.initialEvent({ runId, runDir });
+          // Validate the in-memory event before publishing: an event that does
           // not record this run id would make the final directory claim another
           // owner. This check is before the write so a caller bug leaves no
           // directory behind.
-          const recordedRunId = isPlainObject(initialTrack) ? initialTrack.runId : undefined;
+          const recordedRunId = isPlainObject(initialEvent) ? initialEvent.runId : undefined;
           if (recordedRunId !== runId) {
             throw new TrailStepFailureError({
               code: "run_track_initialization_failed",
-              message: `Initial track metadata for new run ${runId} must record runId ${runId}.`,
+              message: `Initial event for new run ${runId} must record runId ${runId}.`,
               details: { runDir, recordedRunId },
             });
           }
-          await atomicWriteJson(join(tempDir, "track.json"), initialTrack);
+          await writeFile(
+            join(tempDir, "events.jsonl"),
+            `${JSON.stringify(initialEvent)}\n`,
+            "utf8",
+          );
         } catch (error) {
           throw new TrailStepFailureError({
             code: "run_track_initialization_failed",
-            message: `Failed to initialize track metadata for new run ${runId}: ${errorMessage(error)}`,
+            message: `Failed to initialize the initial run event for new run ${runId}: ${errorMessage(error)}`,
             details: { runDir, ...(isNodeError(error) ? { causeCode: error.code } : {}) },
           });
         }
       }
 
       try {
-        // Production creations always staged a track.json above, so this source
-        // directory is non-empty: on POSIX, rename replaces only an empty target,
-        // and a concurrent creator's track-bearing directory fails instead.
-        // A caller that passed no initialTrackState leaves an empty source; it
-        // may replace an empty target, which is not a readable run yet.
+        // Production creations always staged an events.jsonl line above, so
+        // this source directory is non-empty: on POSIX, rename replaces only an
+        // empty target, and a concurrent creator's trail-bearing directory fails
+        // instead. A caller that passed no initialEvent leaves an empty source;
+        // it may replace an empty target, which is not a readable run yet.
         await rename(tempDir, runDir);
       } catch (error) {
         // Never treat an occupied final name as ours: discard the staged copy
@@ -143,27 +149,27 @@ export async function createRunDirectory(options: {
         throw error;
       }
 
-      const publishedRunId = await readTrackRunId(runDir);
-      // A track-bearing creation must publish its own track; a track-less
+      const publishedRunId = await readFirstEventRunId(runDir);
+      // An event-bearing creation must publish its own first event; a trail-less
       // creation must not inherit a foreign one. Either way, never delete a
-      // directory whose track we cannot prove is ours: leave it to its owner
+      // directory whose trail we cannot prove is ours: leave it to its owner
       // and take the next suffix.
       //
-      // A foreign track here is unreachable in practice for a track-bearing
-      // creation: the staged source contains track.json and a non-empty source
-      // can only be renamed onto an empty target, so a foreign track-bearing
-      // target makes the rename above fail with ENOTEMPTY/EEXIST instead. Only
-      // a synthetic fixture (or a track-less creation racing a foreign track
-      // writer) can produce this state. Do not add a reclaim path for it: the
-      // contested directory stays visible to every run enumerator under its
-      // own name, and deleting it would destroy evidence owned by another run.
-      // The ownership check remains as a defensive guard against races and
+      // A foreign first event here is unreachable in practice for an
+      // event-bearing creation: the staged source contains events.jsonl and a
+      // non-empty source can only be renamed onto an empty target, so a foreign
+      // trail-bearing target makes the rename above fail with ENOTEMPTY/EEXIST
+      // instead. Only a synthetic fixture (or a trail-less creation racing a
+      // foreign writer) can produce this state. Do not add a reclaim path for
+      // it: the contested directory stays visible to every run enumerator under
+      // its own name, and deleting it would destroy evidence owned by another
+      // run. The ownership check remains as a defensive guard against races and
       // non-POSIX rename semantics.
-      const ownsPublishedTrack =
-        options.initialTrackState === undefined
+      const ownsPublishedTrail =
+        options.initialEvent === undefined
           ? publishedRunId === undefined || publishedRunId === runId
           : publishedRunId === runId;
-      if (!ownsPublishedTrack) {
+      if (!ownsPublishedTrail) {
         await removeStagingRootIfEmpty(stagingRoot);
         continue;
       }
@@ -214,19 +220,17 @@ function isRunStagingEntryName(name: string): boolean {
  * Defence in depth for reclamation: even a `run-*` name is not enough to
  * delete an entry that holds run artifacts, so a future naming change cannot
  * turn a misidentified run into a deletion target. The cost is that a staging
- * directory abandoned after its track write is left in place (it is small and
- * invisible to run listings). An I/O error also counts as "not safely
- * removable" and leaves the entry alone.
+ * directory abandoned after its staged first-event write is left in place (it
+ * is small and invisible to run listings). An I/O error also counts as "not
+ * safely removable" and leaves the entry alone.
  */
 async function holdsRunArtifacts(dir: string): Promise<boolean> {
-  for (const artifact of ["events.jsonl", "track.json"] as const) {
-    try {
-      await lstat(join(dir, artifact));
-      return true;
-    } catch (error) {
-      if (!isNodeError(error) || error.code !== "ENOENT") {
-        throw error;
-      }
+  try {
+    await lstat(join(dir, "events.jsonl"));
+    return true;
+  } catch (error) {
+    if (!isNodeError(error) || error.code !== "ENOENT") {
+      throw error;
     }
   }
   return false;
@@ -299,11 +303,16 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-/** The run id recorded by a published `track.json`, or undefined when unreadable. */
-async function readTrackRunId(runDir: string): Promise<string | undefined> {
+/** The run id recorded by the first published event line, or undefined when unreadable. */
+async function readFirstEventRunId(runDir: string): Promise<string | undefined> {
   try {
-    const track = JSON.parse(await readFile(join(runDir, "track.json"), "utf8")) as unknown;
-    return isPlainObject(track) && typeof track.runId === "string" ? track.runId : undefined;
+    const contents = await readFile(join(runDir, "events.jsonl"), "utf8");
+    const firstLine = contents.split("\n").find((line) => line.trim().length > 0);
+    if (firstLine === undefined) {
+      return undefined;
+    }
+    const event = JSON.parse(firstLine) as unknown;
+    return isPlainObject(event) && typeof event.runId === "string" ? event.runId : undefined;
   } catch {
     return undefined;
   }

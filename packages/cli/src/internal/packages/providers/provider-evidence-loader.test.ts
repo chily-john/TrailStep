@@ -339,28 +339,47 @@ describe("loadConfiguredProviderEvidence", () => {
 });
 
 describe("resolveRegisteredProviderPackageRoot", () => {
-  it("keeps scope-sensitive package resolution unchanged", () => {
+  it("keeps scope-sensitive package resolution unchanged", async () => {
     const cliContext = context("/project", "/home/user");
-    expect(
+    await expect(
       resolveRegisteredProviderPackageRoot(
         { type: "local-package", packageName: "pkg", spec: "./local-pkg" },
         "project",
         cliContext,
       ),
-    ).toBe(resolve("/project", "./local-pkg"));
-    expect(
+    ).resolves.toBe(resolve("/project", "./local-pkg"));
+    await expect(
       resolveRegisteredProviderPackageRoot(
         { type: "npm", packageName: "@scope/pkg", spec: "@scope/pkg" },
         "project",
         cliContext,
       ),
-    ).toBe(resolve("/project", "node_modules", "@scope", "pkg"));
-    expect(
+    ).resolves.toBe(resolve("/project", "node_modules", "@scope", "pkg"));
+    await expect(
       resolveRegisteredProviderPackageRoot(
         { type: "github", packageName: "pkg", spec: "owner/repo" },
         "global",
         cliContext,
       ),
-    ).toBe(resolve("/home/user", ".trailstep", "packages", "node_modules", "pkg"));
+    ).resolves.toBe(resolve("/home/user", ".trailstep", "packages", "node_modules", "pkg"));
+  });
+});
+
+describe("resolveRegisteredProviderPackageRoot project scope", () => {
+  it("resolves a relative local-package spec against the project root from a nested directory (AS6-10)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "trailstep-provider-scope-"));
+    createdRoots.push(root);
+    const projectRoot = join(root, "project");
+    const nestedCwd = join(projectRoot, "packages", "sub");
+    await mkdir(join(projectRoot, ".git"), { recursive: true });
+    await mkdir(nestedCwd, { recursive: true });
+
+    await expect(
+      resolveRegisteredProviderPackageRoot(
+        { type: "local-package", packageName: "pkg", spec: "./local-pkg" },
+        "project",
+        context(nestedCwd, join(root, "home")),
+      ),
+    ).resolves.toBe(resolve(projectRoot, "local-pkg"));
   });
 });

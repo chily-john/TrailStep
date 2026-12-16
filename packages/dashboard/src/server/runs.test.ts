@@ -3,9 +3,8 @@ import { join } from "node:path";
 
 import { listRunSummaries } from "@trailstep/core";
 import { describe, expect } from "vitest";
-
+import { it } from "../../test/fixtures/dashboard-test-fixtures";
 import { listRuns } from "./runs";
-import { it } from "./test-fixtures";
 
 const workflowCompletedEvent = {
   id: "event-2",

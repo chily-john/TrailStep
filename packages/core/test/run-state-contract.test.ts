@@ -2,13 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import type { EvidenceExecutionState } from "../src/contracts/evidence/evidence.js";
 import { inspectRunEvidence } from "../src/internal/evidence/evidence.js";
-import {
-  type ContractResumeStatus,
-  type ContractRow,
-  contractEvents,
-  loadContractMatrix,
-  writeContractRun,
-} from "../src/internal/evidence/run-state-contract-fixtures.js";
 import { readRunEvents } from "../src/internal/run-store/artifacts/artifacts.js";
 import {
   findLifecycleCycleStartIndex,
@@ -23,6 +16,13 @@ import {
   type PublicWatchRunState,
   toPublicWatchRunState,
 } from "../src/internal/run-store/summaries/summaries.js";
+import {
+  type ContractResumeStatus,
+  type ContractRow,
+  contractEvents,
+  loadContractMatrix,
+  writeContractRun,
+} from "./fixtures/run-state-contract-fixtures.js";
 
 // The authoritative run-state matrix. Every expectation is a literal cell in
 // packages/core/test-fixtures/run-state-contract.json; the same file is read

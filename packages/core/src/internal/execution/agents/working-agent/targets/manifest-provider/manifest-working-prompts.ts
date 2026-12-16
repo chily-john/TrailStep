@@ -1,5 +1,4 @@
-import { writeFile } from "node:fs/promises";
-
+import { writePromptRecord } from "../../../../../run-store/artifacts/artifacts.js";
 import { buildFormatPrompt, buildWorkPrompt } from "../../prompts/prompts.js";
 
 /**
@@ -14,7 +13,10 @@ export async function writeWorkPhasePrompt(options: {
   readonly promptFile: string;
   readonly renderedPrompt: string;
 }): Promise<void> {
-  await writeFile(options.promptFile, buildWorkPrompt({ prompt: options.renderedPrompt }), "utf8");
+  await writePromptRecord({
+    promptFile: options.promptFile,
+    content: buildWorkPrompt({ prompt: options.renderedPrompt }),
+  });
 }
 
 export async function writeFormatPhasePrompt(options: {
@@ -22,14 +24,13 @@ export async function writeFormatPhasePrompt(options: {
   readonly outputSchema: Record<string, unknown>;
   readonly validationError?: string;
 }): Promise<void> {
-  await writeFile(
-    options.repairPromptFile,
-    buildFormatPrompt({
+  await writePromptRecord({
+    promptFile: options.repairPromptFile,
+    content: buildFormatPrompt({
       outputSchema: options.outputSchema,
       ...(options.validationError === undefined
         ? {}
         : { validationErrors: [options.validationError] }),
     }),
-    "utf8",
-  );
+  });
 }

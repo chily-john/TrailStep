@@ -1,8 +1,11 @@
 import type { TrailStepProviderManifest } from "@trailstep/core";
-import * as trailstepCore from "@trailstep/core";
 
 import { isRecord } from "../../../../project/config/config.js";
 
+/**
+ * Parser for stored legacy-custom-provider registrations only. Loaded provider
+ * packages and local manifests use core's `parseTrailStepProviderManifest`.
+ */
 export function parseLegacyProviderManifest(
   path: string,
   value: unknown,
@@ -41,68 +44,7 @@ export function parseLegacyProviderManifest(
     model,
     thinking,
     ...(typeof value.cwd === "string" ? { cwd: value.cwd } : {}),
-    ...(env === undefined ? {} : { env }),
-  } as TrailStepProviderManifest;
-}
-
-export function parseProviderManifest(
-  path: string,
-  value: unknown,
-  diagnostics: string[],
-): TrailStepProviderManifest | undefined {
-  const parser = (
-    trailstepCore as unknown as {
-      readonly parseTrailStepProviderManifest?: (
-        path: string,
-        value: unknown,
-        diagnostics: string[],
-      ) => TrailStepProviderManifest | undefined;
-    }
-  ).parseTrailStepProviderManifest;
-  if (parser !== undefined) {
-    return parser(path, value, diagnostics);
-  }
-  return parseManifestSnapshot(path, value, diagnostics);
-}
-
-function parseManifestSnapshot(
-  path: string,
-  value: unknown,
-  diagnostics: string[],
-): TrailStepProviderManifest | undefined {
-  if (!isRecord(value)) {
-    diagnostics.push(`${path} must be an object.`);
-    return undefined;
-  }
-  if (value.schemaVersion !== 1) diagnostics.push(`${path}.schemaVersion must be 1.`);
-  const id = parseRequiredString(`${path}.id`, value.id, diagnostics);
-  const displayName = parseRequiredString(`${path}.displayName`, value.displayName, diagnostics);
-  const working = parseWorking(`${path}.working`, value.working, diagnostics);
-  const interactive = parseInteractive(`${path}.interactive`, value.interactive, diagnostics);
-  const model = parseLegacySupported(`${path}.model`, value.model, diagnostics);
-  const thinking = parseLegacyThinking(`${path}.thinking`, value.thinking, diagnostics);
-  const env = parseManifestEnvironment(`${path}.env`, value.env, diagnostics);
-  if (
-    value.schemaVersion !== 1 ||
-    id === undefined ||
-    displayName === undefined ||
-    working === undefined ||
-    interactive === undefined ||
-    model === undefined ||
-    thinking === undefined ||
-    env === null
-  ) {
-    return undefined;
-  }
-  return {
-    schemaVersion: 1,
-    id,
-    displayName,
-    working,
-    interactive,
-    model,
-    thinking,
-    ...(env === undefined ? {} : { env }),
+    ...(env === undefined ? {} : { env: { values: env } }),
   };
 }
 
@@ -208,46 +150,6 @@ function parseLegacyInteractive(
   } as TrailStepProviderManifest["interactive"];
 }
 
-function parseInteractive(
-  path: string,
-  value: unknown,
-  diagnostics: string[],
-): TrailStepProviderManifest["interactive"] | undefined {
-  const parsed = parseSupported(path, value, diagnostics);
-  if (parsed === undefined || !isRecord(value)) return undefined;
-  const command = parseOptionalNonEmptyString(`${path}.command`, value.command, diagnostics);
-  const args = parseOptionalStringArray(`${path}.args`, value.args, diagnostics);
-  const systemPromptFileFlag = parseOptionalNonEmptyString(
-    `${path}.systemPromptFileFlag`,
-    value.systemPromptFileFlag,
-    diagnostics,
-  );
-  const modelFlag = parseOptionalNonEmptyString(`${path}.modelFlag`, value.modelFlag, diagnostics);
-  const permissionBypassFlag = parseOptionalNonEmptyString(
-    `${path}.permissionBypassFlag`,
-    value.permissionBypassFlag,
-    diagnostics,
-  );
-  if (
-    command === null ||
-    systemPromptFileFlag === null ||
-    modelFlag === null ||
-    permissionBypassFlag === null
-  )
-    return undefined;
-  return {
-    ...parsed,
-    ...(command === undefined ? {} : { command }),
-    ...(args === undefined ? {} : { args }),
-    ...(typeof value.requiresSystemPromptFile === "boolean"
-      ? { requiresSystemPromptFile: value.requiresSystemPromptFile }
-      : {}),
-    ...(systemPromptFileFlag === undefined ? {} : { systemPromptFileFlag }),
-    ...(modelFlag === undefined ? {} : { modelFlag }),
-    ...(permissionBypassFlag === undefined ? {} : { permissionBypassFlag }),
-  } as TrailStepProviderManifest["interactive"];
-}
-
 function parseSupported(
   path: string,
   value: unknown,
@@ -260,25 +162,6 @@ function parseSupported(
   return {
     supported: value.supported,
     ...(typeof value.reason === "string" ? { reason: value.reason } : {}),
-  };
-}
-
-function parseManifestEnvironment(
-  path: string,
-  value: unknown,
-  diagnostics: string[],
-): TrailStepProviderManifest["env"] | undefined | null {
-  if (value === undefined) return undefined;
-  if (!isRecord(value)) {
-    diagnostics.push(`${path} must be an object when present.`);
-    return null;
-  }
-  const required = parseOptionalStringArray(`${path}.required`, value.required, diagnostics);
-  const optional = parseOptionalStringArray(`${path}.optional`, value.optional, diagnostics);
-  if (required === null || optional === null) return null;
-  return {
-    ...(required === undefined ? {} : { required }),
-    ...(optional === undefined ? {} : { optional }),
   };
 }
 

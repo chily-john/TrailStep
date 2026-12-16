@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { baseProposal } from "../../fixtures.js";
+import { baseProposal } from "../../../../test/fixtures/architecture-charter/fixtures.js";
+import { fixtureInventory } from "../../../../test/fixtures/architecture-charter/inventory-fixtures.js";
 import { buildInitialCoverage, mergeCoverage } from "../../shared/coverage.js";
 import type {
   ArchitectureProposal,
   ArchitectureReviewFinding,
   DraftOpenQuestion,
 } from "../../shared/schemas.js";
-import { fixtureInventory } from "../inventory/fixtures.js";
 import { normalizeReviewResult, synthesizeEmptyRejectionFinding } from "./route.js";
 
 function question(id: string, overrides: Partial<DraftOpenQuestion> = {}): DraftOpenQuestion {

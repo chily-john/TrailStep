@@ -3,7 +3,7 @@ import { type FactDeclaration, manifest, type RuleHomeEntry } from "../../manife
 import { FIXTURE_MANIFEST, type FixtureCase, runRuleOnFixture } from "../shared/shared.js";
 
 /**
- * N-5 semantics (charter P3-D): report-only today, one diagnostic per drift
+ * N-5 semantics (charter P3-D): strict since D5, one diagnostic per drift
  * shape. The writer path is the fixture's existing owner module, so the pass
  * case is silent; each fail case mutates the facts table or the source literal
  * while keeping the rest of the fixture valid.
@@ -50,10 +50,35 @@ describe("N-5: one writer per durable fact", () => {
   it("reports fact-multiple-writers when a fact declares two writers or repeats one", () => {
     const twoWriters = run(CLEAN_FIXTURE, [{ ...BASE_FACT, writers: [OWNER, SECOND] }]);
     expect(codes(twoWriters)).toEqual(["fact-multiple-writers"]);
-    expect(twoWriters[0]).toMatchObject({ rule: "N-5", severity: "report", set: "report" });
+    expect(twoWriters[0]).toMatchObject({ rule: "N-5", severity: "strict", set: "hard" });
 
     const repeated = run(CLEAN_FIXTURE, [{ ...BASE_FACT, writers: [OWNER, OWNER] }]);
     expect(codes(repeated)).toEqual(["fact-multiple-writers"]);
+  });
+
+  it("ignores project config files, template placeholders, and declared-artifact suffix fragments", () => {
+    const fixture: FixtureCase = {
+      files: {
+        [OWNER]:
+          'import { writeFile } from "node:fs/promises";\n' +
+          'export const owner = (): Promise<void> => writeFile("owner.json", "{}");\n' +
+          'export const config = "config.json";\n' +
+          'export const localConfig = "config-local.json";\n' +
+          "export const template = `branches/$" +
+          "{id}.state.json`;\n" +
+          'export const suffix = ".manifest.json";\n',
+      },
+    };
+    const facts: FactDeclaration[] = [
+      BASE_FACT,
+      {
+        name: "archive manifest",
+        artifact: "<runId>.manifest.json",
+        writers: [OWNER],
+        readers: [OWNER],
+      },
+    ];
+    expect(run(fixture, facts)).toEqual([]);
   });
 
   it("reports fact-writer-missing for a declared writer that is not in the tree", () => {
@@ -82,6 +107,26 @@ describe("N-5: one writer per durable fact", () => {
     expect(codes(diagnostics)).toEqual(["fact-reader-missing"]);
   });
 
+  it("still flags a bare filename even when a declared artifact ends with it", () => {
+    const fixture: FixtureCase = {
+      files: {
+        [OWNER]:
+          'import { writeFile } from "node:fs/promises";\n' +
+          'export const owner = (): Promise<void> => writeFile("state.json", "{}");\n',
+      },
+    };
+    const facts: FactDeclaration[] = [
+      {
+        name: "owner run state",
+        artifact: "<runId>.state.json",
+        writers: [OWNER],
+        readers: [OWNER],
+      },
+    ];
+    // `.state.json` is a path fragment, but bare `state.json` names an artifact.
+    expect(codes(run(fixture, facts))).toEqual(["fact-artifact-unowned"]);
+  });
+
   it("reports fact-artifact-unowned for an undeclared durable artifact and for a writer-less fact", () => {
     const stray: FixtureCase = {
       files: {
@@ -105,15 +150,9 @@ describe("N-5: one writer per durable fact", () => {
     expect(runRuleOnFixture("N-5", stray, undefined, factsManifest([]))).toEqual([]);
   });
 
-  it("seeded duplicate writer becomes a hard diagnostic when severity is strict", () => {
-    const strictManifest = {
-      ...factsManifest([{ ...BASE_FACT, writers: [OWNER, SECOND] }]),
-      rules: {
-        ...manifest.rules,
-        "N-5": { ...manifest.rules["N-5"], severity: "strict" as const },
-      },
-    };
-    const diagnostics = runRuleOnFixture("N-5", CLEAN_FIXTURE, undefined, strictManifest);
+  it("seeds a duplicate writer as a hard diagnostic under the strict manifest", () => {
+    expect(manifest.rules["N-5"].severity).toBe("strict");
+    const diagnostics = run(CLEAN_FIXTURE, [{ ...BASE_FACT, writers: [OWNER, SECOND] }]);
     expect(diagnostics).toHaveLength(1);
     expect(diagnostics[0]).toMatchObject({ rule: "N-5", severity: "strict", set: "hard" });
   });

@@ -4,6 +4,7 @@ import type {
   ProviderHygieneArgs,
   TrailStepAgentTarget,
   TrailStepProviderFollowUpManifest,
+  TrailStepProviderHooksManifest,
   TrailStepProviderManifest,
   TrailStepProviderWorkingManifest,
   WorkflowAgentThinking,
@@ -41,6 +42,8 @@ import { writeFormatPhasePrompt, writeWorkPhasePrompt } from "./manifest-working
 import {
   outputFileSize,
   readPhase1Tail,
+  resolveManifestWorkingCwd,
+  resolveManifestWorkingEnv,
   spawnFormatWithTransientRetry,
   spawnManifestPhase,
   tailString,
@@ -81,7 +84,7 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
   readonly manifest: TrailStepProviderManifest;
   readonly working: TrailStepProviderWorkingManifest;
   readonly followUp: TrailStepProviderFollowUpManifest;
-  readonly extractOutputHook?: unknown;
+  readonly extractOutputHook?: TrailStepProviderHooksManifest["extractOutput"];
   readonly thinking?: WorkflowAgentThinking;
   readonly model?: string;
   readonly hygieneArgs: ProviderHygieneArgs;
@@ -98,6 +101,8 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
 }): Promise<TOutput> {
   const { options, working, followUp } = context;
   const { files, step, target } = options;
+  const providerCwd = resolveManifestWorkingCwd(options.cwd, context.manifest);
+  const providerEnv = resolveManifestWorkingEnv(options.env, context.manifest);
   const spawnRetry = context.spawnRetry;
   const dispatchProvenance = context.dispatchProvenance;
   const parentScope = context.spawnFailureScope;
@@ -218,13 +223,14 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
       provider: target.provider,
       command: working.command ?? "",
       args: phase1Args,
-      cwd: options.cwd,
+      cwd: providerCwd,
       model: context.model,
       promptFile: files.promptFile,
       outputFile: files.workFile,
       stdio: captureStdout ? "pipe" : "inherit",
       runner: options.runner,
-      env: options.env,
+      env: providerEnv ?? options.env,
+      ...(providerEnv === undefined ? {} : { childEnv: providerEnv }),
       signal: options.signal,
       timeoutMs: phase1BudgetMs,
       ...(options.progress === undefined ? {} : { progress: options.progress }),
@@ -395,10 +401,11 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
       target,
       command: working.command ?? "",
       args: phase2Args,
-      cwd: options.cwd,
+      cwd: providerCwd,
       files,
       runner: options.runner,
-      env: options.env,
+      env: providerEnv ?? options.env,
+      ...(providerEnv === undefined ? {} : { childEnv: providerEnv }),
       signal: options.signal,
       timeoutMs: attemptBudgetMs,
       attempt,

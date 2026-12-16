@@ -7,8 +7,8 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
-import type { Event } from "../../../contracts/events/events.types.js";
-import type { EvidenceSourceRef } from "../../../contracts/evidence/evidence.js";
+import type { Event } from "../../src/contracts/events/events.types.js";
+import type { EvidenceSourceRef } from "../../src/contracts/evidence/evidence.js";
 
 export const project = { kind: "explicit", key: "test/project" } as const;
 let eventCounter = 0;

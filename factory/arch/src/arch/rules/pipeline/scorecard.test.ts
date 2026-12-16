@@ -119,8 +119,9 @@ describe("golden scorecard over packages/core/src", () => {
     // W4-B (P1-C: track.json/branches snapshots and their readers deleted;
     // run-state/tail module added) re-anchors 275 -> 276 production files.
     // W6-A (wait-artifacts seam + wait request writer) adds one production
-    // file: 276 -> 277.
-    expect(first.files.production).toBe(277);
+    // file: 276 -> 277. DRAIN3 D6 (test infra) moves the three core fixture
+    // modules out of src into test/fixtures: 277 -> 274 production files.
+    expect(first.files.production).toBe(274);
     expect(first.files.components).toBe(0);
     // PD2 batch 2 (commit bcb5782) removed four redundant `export ... from`
     // lines from `internal/authoring/authoring.ts` (three type, one value):
@@ -182,8 +183,12 @@ describe("golden scorecard over packages/core/src", () => {
     // Drain2 fix-now batch C1..C9 re-anchors 1173/669/504 -> 1174/670/504
     // production edges (one value edge). Drain2 run-store containment hardening
     // re-anchors 1174/670/504 -> 1175/671/504: event-log.ts imports
-    // resolveContainedRunArtifactPath.
-    expect(first.edges.production).toEqual({ total: 1175, value: 671, type: 504 });
+    // resolveContainedRunArtifactPath. DRAIN3 D1..D5 re-anchors 1175/671/504 ->
+    // 1180/677/503: D5's shared `writePromptRecord`/`writeStepOutput` seams in
+    // `step-artifacts.ts` plus D1's core provider/config imports. DRAIN3 D6
+    // (test infra) moves the fixture modules out of src, dropping four type
+    // edges: 1180/677/503 -> 1176/677/499.
+    expect(first.edges.production).toEqual({ total: 1176, value: 677, type: 499 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -192,8 +197,9 @@ describe("golden scorecard over packages/core/src", () => {
     expect(first.metrics.scc.owners.value).toEqual({ count: 0, folders: 0 });
     expect(first.metrics.scc.owners.all).toEqual({ count: 0, folders: 0 });
     // W2-A adds two candidate folders (contracts/run-state and the new
-    // run-store/run-state modules), so 11 -> 13.
-    expect(first.metrics.nca.candidates).toBe(13);
+    // run-store/run-state modules), so 11 -> 13. DRAIN3 D6 (test infra) moves
+    // the fixture modules out of src, pruning one candidate folder: 13 -> 12.
+    expect(first.metrics.nca.candidates).toBe(12);
     // The per-class folder counts are the drift guard: a future manifest edit
     // that declares a new group root silently moves owner folders into the
     // looser band-root class, and these two pins catch that without waiting
@@ -212,7 +218,10 @@ describe("golden scorecard over packages/core/src", () => {
     // W6-A/W6-B add two owner test children (wait-artifacts.test.ts and
     // project-scope.test.ts): 92 -> 94.
     // Drain2 C1..C9 adds `json/ajv-schema.test.ts` as one band-root test child:
-    // 12 -> 13 (owner test children stay 94).
+    // 12 -> 13 (owner test children stay 94). DRAIN3 D5 adds the colocated
+    // `manifest-working-output.test.ts` as one owner test child: 94 -> 95.
+    // DRAIN3 D6 (test infra) moves `find-answered-parallel-branches.test.ts`
+    // out of src to the cross-cutting test/ folder: 95 -> 94 owner test children.
     expect(first.metrics.folderWidth.owner.folders).toBe(83);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("packages/core/src/api");

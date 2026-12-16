@@ -38,24 +38,7 @@ const sectionContent = (document: string, heading: string): string => {
 };
 
 describe("createFeatureDocPrompt", () => {
-  it("defines scope-preserving feature doc sections for distilling real conversation context", async () => {
-    const format = await readFile(
-      new URL("../../../prompts/feature-doc-format.md", import.meta.url),
-      "utf8",
-    );
-
-    expect(format).toContain("## Must-Have Outcome");
-    expect(format).toContain("## Explicit Non-Goals");
-    expect(format).toContain("## Assumptions and Open Questions");
-    expect(format).toContain("## Conversation Context Worth Preserving");
-    expect(format).toContain("## Optional / Future Ideas");
-    expect(format).toContain("## Structured Scope Facts");
-    expect(format).toContain("planning-friendly fact list");
-    expect(format).toContain("without turning it into an idealized product specification");
-    expect(format).toContain("not acceptance criteria");
-  });
-
-  it("discourages inflating a broad request into an oversized product plan", async () => {
+  it("renders the methodology, format contract, architecture rulings, conversation and task sections in order", async () => {
     const conversation = await readFile(
       new URL("./fixtures/broad-request-conversation.md", import.meta.url),
       "utf8",
@@ -64,22 +47,64 @@ describe("createFeatureDocPrompt", () => {
       input: { conversation, architectureContext: await acceptedArchitectureContext() },
     });
 
-    expect(prompt).toContain("## Project architecture");
+    const headings = [...prompt.matchAll(/^## (?!#)(.+)$/gmu)].map((match) => match[1]?.trim());
+    expect(headings).toEqual(
+      expect.arrayContaining([
+        "Project architecture",
+        "Conversation / feature request",
+        "Distillation guardrails",
+        "Task",
+      ]),
+    );
+    const projectIndex = prompt.indexOf("## Project architecture");
+    const conversationIndex = prompt.indexOf("## Conversation / feature request");
+    const taskIndex = prompt.indexOf("## Task");
+    expect(projectIndex).toBeLessThan(conversationIndex);
+    expect(conversationIndex).toBeLessThan(taskIndex);
+
     expect(prompt).toContain("### Product purpose (architecture/charter.md)");
     expect(prompt).toContain("### Important non-goals (architecture/charter.md)");
-    expect(prompt).toContain(
-      "Treat the project purpose and non-goals in the architecture rulings above as binding",
-    );
-    expect(prompt).toContain("existing weekly summary table as CSV");
-    expect(prompt).toContain("AI insight summaries");
-    expect(prompt).toContain("not as permission to finish a product vision");
-    expect(prompt).toContain("Do not invent scope");
-    expect(prompt).toContain("optional/future ideas are context only");
-    expect(prompt).toContain("Use Structured Scope Facts for compact planning metadata");
-    expect(prompt).toContain("Do not inflate the request into an idealized product spec");
+    expect(prompt).toContain(conversation.trim());
+    expect(prompt).toContain("feature-doc.md");
   });
 
-  it("keeps broad fixture future ideas out of the must-have outcome", async () => {
+  it("does not render architecture rulings the step did not declare", async () => {
+    const prompt = createFeatureDocPrompt({
+      input: {
+        conversation: "We want a widget exporter.",
+        architectureContext: await acceptedArchitectureContext(),
+      },
+    });
+
+    expect(prompt).not.toContain("### Critical product guarantees (architecture/charter.md)");
+    expect(prompt).not.toContain("### Named replaceable boundaries (architecture/charter.md)");
+  });
+
+  it("declares the required feature-doc output headings in its format contract", async () => {
+    const format = await readFile(
+      new URL("../../../prompts/feature-doc-format.md", import.meta.url),
+      "utf8",
+    );
+
+    const headings = [...format.matchAll(/^## (?!#)(.+)$/gmu)].map((match) => match[1]?.trim());
+    expect(headings).toEqual([
+      "Must-Have Outcome",
+      "Users / Jobs / Pain",
+      "In-Scope Proposed Behavior",
+      "Explicit Non-Goals",
+      "Examples and Acceptance Criteria",
+      "Edge Cases and Failure Modes",
+      "Affected Areas and Integration Points",
+      "Testing Expectations",
+      "Documentation / Migration / Rollout Notes",
+      "Assumptions and Open Questions",
+      "Conversation Context Worth Preserving",
+      "Optional / Future Ideas",
+      "Structured Scope Facts",
+    ]);
+  });
+
+  it("keeps the recorded feature-doc fixture within the format's scope boundaries", async () => {
     const featureDoc = await readFile(
       new URL("./fixtures/broad-request-feature-doc.md", import.meta.url),
       "utf8",

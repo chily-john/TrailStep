@@ -1,7 +1,7 @@
 import { Document } from "@trailstep/authoring";
 import { describe, expect, it } from "vitest";
 
-import { baseProposal } from "../../fixtures.js";
+import { baseProposal } from "../../../../test/fixtures/architecture-charter/fixtures.js";
 import type {
   ArchitectureProposal,
   ArchitectureReviewFinding,
@@ -113,8 +113,12 @@ describe("architecture checkpoint presentation", () => {
     expect(text).toContain("## Reviewer findings");
     expect(text).toContain("One blocking defect and one polish note.");
     expect(text.indexOf("charter.boundaries[0]")).toBeLessThan(text.indexOf("charter.purpose"));
-    expect(text).toContain("- [poor-ownership] charter.boundaries[0] — Name the recovery owner.");
-    expect(text).toContain("- [other] charter.purpose — Tighten the purpose sentence.");
+    expect(text).toContain(
+      "- [blocking] [poor-ownership] charter.boundaries[0] — charter.boundaries[0] finding. Required change: Name the recovery owner.",
+    );
+    expect(text).toContain(
+      "- [advisory] [other] charter.purpose — charter.purpose finding. Required change: Tighten the purpose sentence.",
+    );
   });
 
   it("renders an explicit empty state when the reviewer had no findings", () => {
@@ -143,7 +147,9 @@ describe("architecture checkpoint presentation", () => {
     const text = message(baseProposal(), { latestReview });
 
     expect(text.indexOf("charter.boundaries[0]")).toBeLessThan(text.indexOf("charter.purpose"));
-    expect(text).toContain("- [other] charter.purpose — Tighten the purpose sentence.");
+    expect(text).toContain(
+      "- [advisory] [other] charter.purpose — A legacy finding persisted before severity existed. Required change: Tighten the purpose sentence.",
+    );
   });
 
   it("explains draft-budget exhaustion and that acceptance is the human's call", () => {

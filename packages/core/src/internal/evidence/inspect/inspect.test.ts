@@ -2,15 +2,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
-import type { Event } from "../../../contracts/events/events.types.js";
 import {
   event,
   makeRunsRoot,
   project,
   writeArchive,
   writeRun,
-} from "../archive/evidence-fixtures.js";
+} from "../../../../test/fixtures/evidence-fixtures.js";
+import type { Event } from "../../../contracts/events/events.types.js";
 import { retrieveEvidence } from "../retrieve/retrieve.js";
 import { inspectRunEvidence } from "./inspect.js";
 

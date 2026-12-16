@@ -11,11 +11,11 @@ import {
 } from "../kernel/kernel.js";
 
 /**
- * T-3/T-4 read test bodies and fixture keys, so they are test-suite rules, not
- * folder placement rules. They live behind this same door so `run-rules` has
- * one import site per rule family.
+ * T-3 reads test bodies, so it is a test-suite rule, not a folder placement
+ * rule. It lives behind this same door so `run-rules` has one import site per
+ * rule family.
  */
-export { t3TestQuality, t4FixtureFieldProducer } from "./rule-quality.js";
+export { t3TestQuality } from "./rule-quality.js";
 
 /**
  * Every unit kind a colocated test may sit beside (doc T-1: `foo.ts` +

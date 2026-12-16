@@ -26,6 +26,7 @@ const STRICT_RULES = [
   "N-1",
   "N-3",
   "N-4",
+  "N-5",
   "M-6",
   "T-1",
   "T-2",
@@ -34,9 +35,9 @@ const STRICT_RULES = [
 
 /**
  * G3 is the metric-only rule and G6 a Biome pointer; neither has checker code.
- * W8-B promotes T-3 to strict; T-4, N-5 stay report-only.
+ * W8-B promoted T-3 to strict; D5 promoted N-5 and removed T-4.
  */
-const REPORT_RULES = ["G3", "G6", "N-5", "T-4"] as const satisfies readonly RuleId[];
+const REPORT_RULES = ["G3", "G6"] as const satisfies readonly RuleId[];
 
 /** Judgment rules stay review-only until their false-positive rate is measured. */
 const REVIEW_RULES = ["M-2", "M-7", "S-3"] as const satisfies readonly RuleId[];
@@ -209,8 +210,11 @@ describe("the architecture manifest", () => {
 
   it("has no G7 (knip owns dead exports) and no duplicate rule IDs", () => {
     expect(sorted(manifest.ruleOrder)).not.toContain("G7");
+    expect(sorted(manifest.ruleOrder)).not.toContain("T-4");
+    expect(Object.hasOwn(manifest.rules, "T-4")).toBe(false);
     expect(new Set(manifest.ruleOrder).size).toBe(manifest.ruleOrder.length);
     expectTypeOf<Extract<RuleId, "G7">>().toEqualTypeOf<never>();
+    expectTypeOf<Extract<RuleId, "T-4">>().toEqualTypeOf<never>();
     expectTypeOf<keyof typeof manifest.rules>().toEqualTypeOf<RuleId>();
   });
 
@@ -284,6 +288,9 @@ describe("the architecture manifest", () => {
 
     const startedAt = performance.now();
     expect(manifestProblems(manifest, REPO_ROOT)).toEqual([]);
+    // Unavoidable CPU-time regression guard: manifest validation measured
+    // ~3 ms on this tree; the 1 s bound catches accidental repeated filesystem
+    // crawls without penalizing a cold parallel runner.
     expect(performance.now() - startedAt).toBeLessThan(1000);
   });
 });

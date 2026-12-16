@@ -1,11 +1,101 @@
+import { spawn } from "node:child_process";
 import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { join, resolve } from "node:path";
 
 import type { Event } from "@trailstep/core";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { main } from "../../../../index.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
+
+// node:timers/promises is not intercepted by vitest fake timers; route the
+// watch command's poll sleep through global setTimeout so fake timers drive it.
+vi.mock("node:timers/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:timers/promises")>();
+  const abortError = (): Error => {
+    const error = new Error("The operation was aborted");
+    error.name = "AbortError";
+    return error;
+  };
+  return {
+    ...actual,
+    setTimeout: (
+      ms: number,
+      _value?: unknown,
+      options?: { readonly signal?: AbortSignal },
+    ): Promise<void> =>
+      new Promise<void>((resolve, reject) => {
+        if (options?.signal?.aborted === true) {
+          reject(abortError());
+          return;
+        }
+        const timer = setTimeout(resolve, ms);
+        options?.signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            reject(abortError());
+          },
+          { once: true },
+        );
+      }),
+  };
+});
+const realSetTimeout = globalThis.setTimeout;
+
+function useFakeClock(now = 0): void {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.setSystemTime(now);
+}
+
+async function waitForFakeTimerScheduled(): Promise<void> {
+  for (let attempt = 0; attempt < 1_000; attempt += 1) {
+    if (vi.getTimerCount() > 0) {
+      return;
+    }
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+  }
+  throw new Error("watch did not schedule its poll timer");
+}
+
+async function driveFakeTimersUntil<T>(
+  promise: Promise<T>,
+  stepMs = 50,
+  maxSteps = 500,
+): Promise<T> {
+  let settled = false;
+  let value: T | undefined;
+  let failure: unknown;
+  void promise.then(
+    (result) => {
+      settled = true;
+      value = result;
+    },
+    (error: unknown) => {
+      settled = true;
+      failure = error;
+    },
+  );
+  for (let step = 0; step < maxSteps && !settled; step += 1) {
+    // Yield the real event loop so disk I/O in the current poll completes and
+    // the next fake poll timer is scheduled before time advances.
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+    if (settled) break;
+    if (vi.getTimerCount() > 0) {
+      await vi.advanceTimersByTimeAsync(stepMs);
+    }
+  }
+  if (!settled) {
+    throw new Error("fake timers did not settle the watch within the step budget");
+  }
+  if (failure !== undefined) {
+    throw failure;
+  }
+  return value as T;
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function event(
   type: Event["type"],
@@ -131,13 +221,14 @@ describe("watch command", () => {
     await writeLiveLock(cwd, "live-run");
     const lines: string[] = [];
 
+    useFakeClock();
     const watchPromise = main({
       argv: ["watch", "live-run"],
       cwd,
       io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
     });
+    await waitForFakeTimerScheduled();
 
-    await sleep(75);
     await appendRunEvent(
       cwd,
       "live-run",
@@ -148,7 +239,7 @@ describe("watch command", () => {
     );
     await appendRunEvent(cwd, "live-run", event("workflow.completed"));
 
-    await expect(watchPromise).resolves.toBe(0);
+    await expect(driveFakeTimersUntil(watchPromise)).resolves.toBe(0);
     expect(lines).toContain("• Appended while watching");
   });
 
@@ -203,6 +294,112 @@ describe("watch command", () => {
     ]);
   });
 
+  it("prints one JSON snapshot document with --json", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    const runDir = await writeRunEvents(cwd, "json-run", [
+      event("step.progress", { stepId: "delegate-turn", payload: { message: "Halfway" } }),
+      event("workflow.completed"),
+    ]);
+    const lines: string[] = [];
+
+    await expect(
+      main({
+        argv: ["watch", "json-run", "--json"],
+        cwd,
+        io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      }),
+    ).resolves.toBe(0);
+
+    expect(lines).toHaveLength(1);
+    const snapshot = JSON.parse(lines[0] as string) as {
+      readonly runId?: string;
+      readonly runDir?: string;
+      readonly state?: string;
+      readonly events?: readonly { readonly type?: string }[];
+    };
+    expect(snapshot.runId).toBe("json-run");
+    expect(snapshot.runDir).toBe(resolve(runDir));
+    expect(snapshot.state).toBe("terminal");
+    expect(snapshot.events?.map((entry) => entry.type)).toEqual([
+      "step.progress",
+      "workflow.completed",
+    ]);
+  });
+
+  it("reclassifies and stops when the run lock disappears without new events", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    const runDir = await writeRunEvents(cwd, "lock-lost-run", [
+      event("step.started", { stepId: "delegate-turn" }),
+    ]);
+    await writeRunTrack(cwd, "lock-lost-run");
+    await writeLiveLock(cwd, "lock-lost-run");
+    const errors: string[] = [];
+
+    useFakeClock();
+    const watchPromise = main({
+      argv: ["watch", "lock-lost-run", "--jsonl"],
+      cwd,
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+    });
+    await waitForFakeTimerScheduled();
+    await rm(join(runDir, "run.lock"), { force: true });
+
+    await expect(driveFakeTimersUntil(watchPromise)).resolves.toBe(2);
+    expect(errors.join("\n")).toContain("Watch stopped: run crashed.");
+  });
+
+  it("settles as crashed when the lock owner dies while following", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    const runDir = await writeRunEvents(cwd, "dead-owner-run", [
+      event("step.started", { stepId: "delegate-turn" }),
+    ]);
+    await writeRunTrack(cwd, "dead-owner-run");
+    const owner = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+      stdio: "ignore",
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        owner.once("spawn", resolve);
+        owner.once("error", reject);
+      });
+      await writeFile(
+        join(runDir, "run.lock"),
+        JSON.stringify({
+          schemaVersion: 1,
+          runId: "dead-owner-run",
+          pid: owner.pid,
+          startedAt: "2024-01-01T00:00:00.000Z",
+          lastHeartbeatAt: "2024-01-01T00:00:00.000Z",
+          nonce: "dead-owner-lock",
+        }),
+        "utf8",
+      );
+
+      useFakeClock();
+      const errors: string[] = [];
+      const watchPromise = main({
+        argv: ["watch", "dead-owner-run", "--jsonl"],
+        cwd,
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+      });
+      await waitForFakeTimerScheduled();
+
+      const exited = new Promise<void>((resolve) => owner.once("exit", () => resolve()));
+      owner.kill("SIGKILL");
+      await exited;
+
+      await expect(driveFakeTimersUntil(watchPromise)).resolves.toBe(2);
+      expect(errors.join("\n")).toContain("Watch stopped: run crashed.");
+    } finally {
+      if (owner.exitCode === null && owner.signalCode === null) {
+        owner.kill("SIGKILL");
+      }
+    }
+  }, 10_000);
+
   it("treats a track-only run as an empty trail and stops unknown with --no-follow", async ({
     task,
   }) => {
@@ -234,13 +431,13 @@ describe("watch command", () => {
     await writeLiveLock(cwd, "track-only-follow-run");
     const lines: string[] = [];
 
+    useFakeClock();
     const watchPromise = main({
       argv: ["watch", "track-only-follow-run"],
       cwd,
       io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
     });
-
-    await sleep(75);
+    await waitForFakeTimerScheduled();
     await appendRunEvent(
       cwd,
       "track-only-follow-run",
@@ -251,7 +448,7 @@ describe("watch command", () => {
     );
     await appendRunEvent(cwd, "track-only-follow-run", event("workflow.completed"));
 
-    await expect(watchPromise).resolves.toBe(0);
+    await expect(driveFakeTimersUntil(watchPromise)).resolves.toBe(0);
     expect(lines).toContain("• First event after publish");
   });
 
@@ -267,16 +464,16 @@ describe("watch command", () => {
     await writeLiveLock(cwd, "vanishing-run");
     const errors: string[] = [];
 
+    useFakeClock();
     const watchPromise = main({
       argv: ["watch", "vanishing-run"],
       cwd,
       io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
     });
-
-    await sleep(75);
+    await waitForFakeTimerScheduled();
     await rm(runDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 
-    await expect(watchPromise).resolves.toBe(1);
+    await expect(driveFakeTimersUntil(watchPromise)).resolves.toBe(1);
     expect(errors.join("\n")).toContain("Run not found or unreadable: vanishing-run");
   });
 
@@ -303,16 +500,16 @@ describe("watch command", () => {
     await writeRunTrack(cwd, "terminal-run");
     await writeLiveLock(cwd, "terminal-run");
 
+    useFakeClock();
     const watchPromise = main({
       argv: ["watch", "terminal-run", "--jsonl"],
       cwd,
       io: { writeLine: () => undefined, writeError: () => undefined },
     });
-
-    await sleep(75);
+    await waitForFakeTimerScheduled();
     await appendRunEvent(cwd, "terminal-run", event("workflow.completed"));
 
-    await expect(watchPromise).resolves.toBe(0);
+    await expect(driveFakeTimersUntil(watchPromise)).resolves.toBe(0);
   });
 
   it("stops on a canonical unknown state (crashed through unknown)", async ({ task }) => {
@@ -390,10 +587,16 @@ describe("watch command", () => {
 
     expect(errors.join("\n")).toContain("Watch stopped: run state is unknown.");
     expect(errors.join("\n")).toContain("Cancellation was requested");
-    expect(lines.map((line) => JSON.parse(line))).toMatchObject([
-      { type: "step.started" },
-      { type: "wait.started" },
-      { type: "workflow.cancelRequested" },
+    expect(lines).toHaveLength(1);
+    const snapshot = JSON.parse(lines[0] as string) as {
+      readonly state?: string;
+      readonly events?: readonly { readonly type?: string }[];
+    };
+    expect(snapshot.state).toBe("crashed");
+    expect(snapshot.events?.map((entry) => entry.type)).toEqual([
+      "step.started",
+      "wait.started",
+      "workflow.cancelRequested",
     ]);
   });
 
@@ -428,15 +631,18 @@ describe("watch command", () => {
     await writeRunEvents(cwd, "no-follow-unknown-run", []);
     const errors: string[] = [];
 
+    const lines: string[] = [];
     await expect(
       main({
         argv: ["watch", "no-follow-unknown-run", "--json", "--no-follow"],
         cwd,
-        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
       }),
     ).resolves.toBe(3);
 
     expect(errors.join("\n")).toContain("Watch stopped: run state is unknown.");
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] as string)).toMatchObject({ state: "crashed", events: [] });
   });
 
   it("reports a bare cancellation as stale with exit code 2", async ({ task }) => {

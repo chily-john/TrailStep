@@ -123,15 +123,25 @@ describe("manifest validation", () => {
   });
 
   it("pins the committed sourceOutOfScope entries and rejects a root-eclipsing glob", () => {
+    // DRAIN3 D6 (test infra): the root vitest.config.ts became shared
+    // vitest.shared.ts and every package gained a vitest.config.ts, so the
+    // toolchain exclusions grow 10 -> 17 entries.
     expect(manifest.sourceOutOfScope.map((entry) => entry.path)).toEqual([
       "scripts/**",
-      "vitest.config.ts",
+      "vitest.shared.ts",
       "packages/core/vitest.config.ts",
       "packages/authoring/vitest.config.ts",
       "packages/cli/vitest.config.ts",
       "packages/create-flows/vitest.config.ts",
+      "packages/dashboard/vitest.config.ts",
+      "packages/mcp/vitest.config.ts",
+      "packages/provider-claude/vitest.config.ts",
+      "packages/provider-codex/vitest.config.ts",
+      "packages/provider-gemini/vitest.config.ts",
       "packages/provider-pi/vitest.config.ts",
       "packages/sub-agents/vitest.config.ts",
+      "packages/trailtest/vitest.config.ts",
+      "factory/arch/vitest.config.ts",
       "factory/arch/launch.mjs",
       "factory/arch/typescript-loader.mjs",
     ]);

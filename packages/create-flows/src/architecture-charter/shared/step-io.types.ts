@@ -59,7 +59,7 @@ export interface CheckpointStepInput extends Record<string, unknown> {
   readonly emptyRevisions?: number;
   readonly inventory?: ArchitectureInventory;
   readonly inventoryRef?: string;
-  readonly inventorySource?: "script" | "cache" | "fallback";
+  readonly inventorySource?: InventorySource;
   readonly inventoryDocument?: Document;
   readonly coverage?: readonly CoverageCell[];
   readonly coverageDocument?: Document;
@@ -104,7 +104,7 @@ export interface DiscoveryStepInput extends Record<string, unknown> {
    */
   readonly inventory?: ArchitectureInventory;
   readonly inventoryRef?: string;
-  readonly inventorySource?: "script" | "cache" | "fallback";
+  readonly inventorySource?: InventorySource;
   readonly inventoryDocument?: Document;
   readonly coverage?: readonly CoverageCell[];
   readonly coverageDocument?: Document;
@@ -175,7 +175,7 @@ export interface DraftStepInput extends Record<string, unknown> {
   /** Deterministic coverage denominator threaded from discovery. */
   readonly inventory?: ArchitectureInventory;
   readonly inventoryRef?: string;
-  readonly inventorySource?: "script" | "cache" | "fallback";
+  readonly inventorySource?: InventorySource;
   readonly inventoryDocument?: Document;
   readonly coverage?: readonly CoverageCell[];
   readonly coverageDocument?: Document;
@@ -200,7 +200,7 @@ export interface ReconStepInput extends Record<string, unknown> {
   readonly context?: string;
   readonly inventory: ArchitectureInventory;
   readonly inventoryRef?: string;
-  readonly inventorySource?: "script" | "cache" | "fallback";
+  readonly inventorySource?: InventorySource;
   readonly inventoryDocument?: Document;
   readonly coverage: readonly CoverageCell[];
   readonly coverageDocument?: Document;
@@ -242,7 +242,7 @@ export interface CompileResearchInput extends Record<string, unknown> {
   readonly context?: string;
   readonly inventory: ArchitectureInventory;
   readonly inventoryRef?: string;
-  readonly inventorySource?: "script" | "cache" | "fallback";
+  readonly inventorySource?: InventorySource;
   readonly inventoryDocument?: Document;
   readonly coverage: readonly CoverageCell[];
   readonly coverageDocument?: Document;
@@ -356,8 +356,8 @@ export interface InventoryUnavailableRoot {
   readonly reason: string;
 }
 
-/** Where the inventory came from. A fallback has no TrailStep manifest. */
-export type InventorySource = "script" | "cache" | "fallback";
+/** Where the inventory came from: the repo-local inventory script or the cached artifact. */
+export type InventorySource = "script" | "cache";
 
 export interface ArchitectureInventory {
   readonly schemaVersion: 1;
@@ -378,8 +378,9 @@ export interface ArchitectureInventory {
   readonly manifest: {
     readonly docUri: string;
     /**
-     * False when the workflow's generic fallback could not read a TrailStep
-     * manifest. Older inventories omit the field and are treated as available.
+     * False when a TrailStep manifest could not be read. The workflow fails
+     * closed on such a cached inventory and rejects it; older inventories omit
+     * the field and are treated as available.
      */
     readonly available?: boolean;
     readonly ranks: readonly InventoryManifestRank[];

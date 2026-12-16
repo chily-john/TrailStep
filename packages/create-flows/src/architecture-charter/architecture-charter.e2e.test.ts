@@ -7,13 +7,13 @@ import { promisify } from "node:util";
 
 import { initGitRepoInto, runWorkflow } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
-import { architectureCharter } from "./architecture-charter.js";
 import {
   baseDecision,
   baseFutureExpansion,
   baseProposal,
   baseProposalWithFutureExpansion,
-} from "./fixtures.js";
+} from "../../test/fixtures/architecture-charter/fixtures.js";
+import { architectureCharter } from "./architecture-charter.js";
 import { buildInitialCoverage } from "./shared/coverage.js";
 import type {
   ArchitectureCharterOutput,

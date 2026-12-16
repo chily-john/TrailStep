@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   importedSpecifiers,
   preinstallScriptPaths,
@@ -223,5 +224,118 @@ describe("pre-install scripts", () => {
     );
     expect(docsSourceRun.status).toBe(1);
     expect(docsSourceRun.stderr).toContain("REFUSING TO SYNC");
+  });
+});
+
+const scriptPath = join(repoRoot, "scripts/check-lockfile-sync.ts");
+
+const createdRoots: string[] = [];
+
+afterEach(() => {
+  for (const root of createdRoots.splice(0)) {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function lockfile(settings: string): string {
+  return [
+    "lockfileVersion: '9.0'",
+    "",
+    "settings:",
+    ...settings.split("\n").map((line) => `  ${line}`),
+    "",
+    "importers:",
+    "",
+    "  .:",
+    "    devDependencies:",
+    "      left-pad:",
+    "        specifier: ^1.0.0",
+    "        version: 1.3.0",
+    "",
+  ].join("\n");
+}
+
+function fixture(files: {
+  readonly lockfile?: string;
+  readonly workspace?: string;
+  readonly npmrc?: string;
+}): string {
+  const root = mkdtempSync(join(tmpdir(), "trailstep-lockfile-sync-"));
+  createdRoots.push(root);
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({
+      name: "fixture-root",
+      private: true,
+      devDependencies: { "left-pad": "^1.0.0" },
+    }),
+    "utf8",
+  );
+  writeFileSync(
+    join(root, "pnpm-lock.yaml"),
+    files.lockfile ?? lockfile("autoInstallPeers: true\nexcludeLinksFromLockfile: false"),
+    "utf8",
+  );
+  if (files.workspace !== undefined) {
+    writeFileSync(join(root, "pnpm-workspace.yaml"), files.workspace, "utf8");
+  }
+  if (files.npmrc !== undefined) {
+    writeFileSync(join(root, ".npmrc"), files.npmrc, "utf8");
+  }
+  return root;
+}
+
+function runCheck(root: string) {
+  return spawnSync(process.execPath, [scriptPath], { cwd: root, encoding: "utf8" });
+}
+
+describe("check-lockfile-sync settings", () => {
+  it("accepts a lockfile whose settings match the pnpm defaults", () => {
+    const root = fixture({});
+
+    const result = runCheck(root);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("in sync with all workspace manifests and settings");
+  });
+
+  it("fails on a lockfile settings-only drift even when importers match", () => {
+    const root = fixture({
+      lockfile: lockfile("autoInstallPeers: false\nexcludeLinksFromLockfile: false"),
+    });
+
+    const result = runCheck(root);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("settings > autoInstallPeers mismatch");
+    expect(result.stderr).toContain("lockfile: false, expected: true from pnpm default");
+  });
+
+  it("compares a declared pnpm-workspace.yaml setting against the lockfile", () => {
+    const agreed = fixture({
+      lockfile: lockfile("autoInstallPeers: false\nexcludeLinksFromLockfile: false"),
+      workspace: "packages: []\nautoInstallPeers: false\n",
+    });
+    expect(runCheck(agreed).status).toBe(0);
+
+    const drifted = fixture({
+      lockfile: lockfile("autoInstallPeers: true\nexcludeLinksFromLockfile: false"),
+      workspace: "packages: []\nautoInstallPeers: false\n",
+    });
+    const result = runCheck(drifted);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("expected: false from pnpm-workspace.yaml");
+  });
+
+  it("still reads legacy .npmrc settings and reports them as the disagreement source", () => {
+    const root = fixture({
+      lockfile: lockfile("autoInstallPeers: true\nexcludeLinksFromLockfile: false"),
+      npmrc: "auto-install-peers=false\n",
+    });
+
+    const result = runCheck(root);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("expected: false from .npmrc");
   });
 });

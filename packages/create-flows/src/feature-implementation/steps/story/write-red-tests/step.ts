@@ -41,5 +41,6 @@ export const writeRedTestsStep = step({ id: "write-red-tests" })
       redTestSummary: promptOutput,
       attempt,
       implementationContext: await loadStoryPhaseContext("implement-green"),
+      architectureContext: input.architectureContext,
     });
   });

@@ -6,5 +6,5 @@
     "allowSyntheticDefaultImports": true,
     "types": ["svelte", "vite/client", "vitest"]
   },
-  "include": ["src/**/*.ts", "src/**/*.svelte", "vite.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.svelte", "test/**/*.ts", "vite.config.ts"]
 }

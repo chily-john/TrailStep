@@ -2,7 +2,10 @@ import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import {
+  writeActiveRun,
+  writeTerminalRun,
+} from "../../../../test/fixtures/lifecycle.test-support.js";
 import { listRunSummaries } from "../summaries/summaries.js";
 import { readArchiveManifests } from "./archive.js";
 import {
@@ -11,7 +14,6 @@ import {
   planStorageLifecycle,
   readStorageLifecycleStatus,
 } from "./lifecycle.js";
-import { writeActiveRun, writeTerminalRun } from "./lifecycle.test-support.js";
 
 describe("storage lifecycle planning", () => {
   it("does nothing when lifecycle is disabled", async ({ task }) => {

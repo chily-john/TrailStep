@@ -93,6 +93,8 @@ describe("usageText", () => {
     expect(watchLine).toContain("--json | --jsonl");
     expect(watchLine).toContain("--since beginning");
     expect(watchLine).toContain("--follow | --no-follow");
+    expect(usageText).toContain("--jsonl streams each event");
+    expect(usageText).toContain("--json prints one JSON snapshot document");
   });
 
   it("documents direct source workflow refs and bulk add selection syntax", () => {

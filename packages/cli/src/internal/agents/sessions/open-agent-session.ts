@@ -2,8 +2,9 @@ import type {
   InteractiveProcessRunner,
   TrailStepConfig,
   TrailStepCustomProviderConfig,
+  TrailStepProviderEnvironmentManifest,
 } from "@trailstep/core";
-import { isRecord, launchInteractiveAgentTarget, TrailStepFailureError } from "@trailstep/core";
+import { launchInteractiveAgentTarget, TrailStepFailureError } from "@trailstep/core";
 import {
   type AgentSessionRecord,
   createAgentSessionArtifacts,
@@ -196,6 +197,7 @@ function withLegacyCustomProviderLaunchConfig(
       binary: interactive.command,
       interactiveArgs: interactive.args ?? ["{{prompt}}"],
       ...(env === undefined ? {} : { env }),
+      ...(registration.manifest.cwd === undefined ? {} : { cwd: registration.manifest.cwd }),
     };
     added = true;
   }
@@ -203,14 +205,13 @@ function withLegacyCustomProviderLaunchConfig(
   return added ? { ...config, customProviders } : config;
 }
 
-function legacyEnvironmentRecord(value: unknown): Record<string, string> | undefined {
-  if (!isRecord(value)) {
+function legacyEnvironmentRecord(
+  env: TrailStepProviderEnvironmentManifest | undefined,
+): Record<string, string> | undefined {
+  if (env?.values === undefined) {
     return undefined;
   }
-  const entries = Object.entries(value).filter(
-    (entry): entry is [string, string] => typeof entry[1] === "string",
-  );
-  return entries.length === 0 ? undefined : Object.fromEntries(entries);
+  return Object.keys(env.values).length === 0 ? undefined : { ...env.values };
 }
 
 function buildRecord(options: {

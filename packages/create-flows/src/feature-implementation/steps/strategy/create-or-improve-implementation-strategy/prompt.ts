@@ -45,7 +45,10 @@ export function createOrImproveImplementationStrategyPrompt({
     fragments.methodology,
     fragments.architectureGuidance,
     architectureSection(STRATEGY_ARCHITECTURE_REFS, input.architectureContext),
-    architectureRulesSectionForStep("create-or-improve-implementation-strategy"),
+    architectureRulesSectionForStep(
+      "create-or-improve-implementation-strategy",
+      input.architectureContext,
+    ),
     fragments.implementationStrategyFormat,
     section("Feature doc", input.featureDoc.content),
     section(

@@ -69,6 +69,12 @@ export interface DeadCodeBacklog {
     readonly stale: number;
     /** Valid allowlist entries read from the committed file. */
     readonly allowlistEntries: number;
+    /** Every non-symbol knip finding (allowed + unallowlisted). */
+    readonly otherFindings: number;
+    /** Non-symbol findings covered by an unexpired `other` entry. */
+    readonly otherAllowed: number;
+    /** Non-symbol findings with no entry, or with an expired one. */
+    readonly otherUnallowlisted: number;
   };
   /** The measured split of every symbol finding, so the backlog's shape is legible. */
   readonly byKind: {
@@ -100,7 +106,7 @@ export interface DeadCodeBacklog {
   readonly internalDeadExports: readonly SurfaceFinding[];
   /** Unallowlisted internal dead exports, grouped by tree, in registry order. */
   readonly trees: readonly BacklogTree[];
-  /** Non-symbol findings (files, dependencies, duplicates, ...), not allowlistable. */
+  /** Unallowlisted non-symbol findings (files, dependencies, duplicates, ...). */
   readonly other: readonly OtherFinding[];
   readonly expiredEntries: readonly AllowlistEntry[];
   readonly staleEntries: readonly AllowlistEntry[];
@@ -127,7 +133,6 @@ interface BuildBacklogInput {
     readonly testRoots: number;
     readonly testProblems: readonly string[];
   };
-  readonly other: readonly OtherFinding[];
   readonly allowlistProblems: readonly AllowlistProblem[];
   readonly knipConfig: KnipConfigReview;
 }
@@ -239,6 +244,10 @@ export function buildBacklog(input: BuildBacklogInput): DeadCodeBacklog {
       expired: input.evaluation.expired.length,
       stale: input.evaluation.stale.length,
       allowlistEntries: input.allowlistEntryCount,
+      otherFindings:
+        input.evaluation.otherAllowed.length + input.evaluation.otherUnallowlisted.length,
+      otherAllowed: input.evaluation.otherAllowed.length,
+      otherUnallowlisted: input.evaluation.otherUnallowlisted.length,
     },
     byKind: {
       export: all.filter((finding) => finding.kind === "export").length,
@@ -259,7 +268,7 @@ export function buildBacklog(input: BuildBacklogInput): DeadCodeBacklog {
     requiredByRuleExports: requiredByRuleUnallowlisted,
     internalDeadExports: internalUnallowlisted,
     trees,
-    other: [...input.other].sort(
+    other: [...input.evaluation.otherUnallowlisted].sort(
       (left, right) =>
         compareText(left.kind, right.kind) ||
         compareText(left.file, right.file) ||

@@ -49,7 +49,7 @@ export function writeRedTestsPrompt({ input }: { readonly input: WriteRedTestsIn
       input.explorationBrief?.testSeams?.map((item) => `- ${item}`).join("\n") ?? "Not provided.",
     ),
     architectureSection(RED_TEST_ARCHITECTURE_REFS, input.architectureContext),
-    architectureRulesSectionForStep("write-red-tests"),
+    architectureRulesSectionForStep("write-red-tests", input.architectureContext),
     section(
       "Task",
       [

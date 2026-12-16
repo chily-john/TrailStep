@@ -55,6 +55,7 @@ export const doctorCommand: CliCommand<DoctorCommandArgs> = {
       includeDiscovered: args.includeDiscovered,
     });
     const findings: DeprecationFinding[] = [];
+    const failedScans: Array<{ readonly sourceFile: string; readonly message: string }> = [];
 
     for (const target of targets) {
       try {
@@ -65,8 +66,11 @@ export const doctorCommand: CliCommand<DoctorCommandArgs> = {
             manifest: context.deprecationManifest,
           })),
         );
-      } catch {
-        // Doctor is advisory: unreadable scan targets are skipped until scanner coverage expands.
+      } catch (error) {
+        failedScans.push({
+          sourceFile: target.sourceFile,
+          message: error instanceof Error ? error.message : String(error),
+        });
       }
     }
 
@@ -82,8 +86,15 @@ export const doctorCommand: CliCommand<DoctorCommandArgs> = {
     for (const warning of recommendedConfigWarnings) {
       context.io.writeLine(warning);
     }
+    for (const failure of failedScans) {
+      context.io.writeError(`Doctor could not scan ${failure.sourceFile}: ${failure.message}`);
+    }
 
-    if (findings.length === 0 && recommendedConfigWarnings.length === 0) {
+    if (
+      findings.length === 0 &&
+      recommendedConfigWarnings.length === 0 &&
+      failedScans.length === 0
+    ) {
       context.io.writeLine("No TrailStep deprecation findings.");
       return 0;
     }
@@ -91,6 +102,11 @@ export const doctorCommand: CliCommand<DoctorCommandArgs> = {
     if (findings.some((finding) => finding.severity === "blocking")) {
       context.io.writeError("Doctor found blocking deprecation findings.");
       return 2;
+    }
+
+    if (failedScans.length > 0) {
+      context.io.writeError("Doctor could not complete all deprecation scans.");
+      return 1;
     }
 
     if (recommendedConfigWarnings.length > 0 && findings.length === 0) {

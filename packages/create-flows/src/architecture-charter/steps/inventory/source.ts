@@ -4,7 +4,6 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { ArchitectureInventory, InventorySource } from "../../shared/shared.js";
-import { buildFallbackInventory } from "./discover.js";
 import { validateInventory } from "./inventory.js";
 
 const execFileAsync = promisify(execFile);
@@ -14,9 +13,6 @@ const INVENTORY_SCRIPT_PATH = "scripts/arch-inventory.ts";
 
 /** Cached inventory written by `node scripts/arch-inventory.ts > ...`. */
 export const INVENTORY_CACHE_PATH = ".trailstep/arch/architecture-inventory.json";
-
-/** Citation for the reduced ledger built when the target has no inventory. */
-const FALLBACK_INVENTORY_REF = "package.json";
 
 interface LoadedInventory extends Record<string, unknown> {
   readonly inventory: ArchitectureInventory;
@@ -33,14 +29,9 @@ export type InventoryLoadResult =
  * Loads the deterministic inventory from the target project.
  *
  * The published workflow cannot import `factory/arch`, so the inventory must
- * arrive through a repo-local script or a cached JSON artifact. A script that
- * exists but fails is never silently replaced by a stale cache or the generic
- * fallback: that is the fail-closed path the coverage contract requires.
- *
- * A target that has neither artifact — a non-TrailStep project — gets a
- * reduced inventory discovered from its own workspace/package/source roots.
- * The manifest is explicitly `available: false`, so the coverage matrix keeps
- * those cells unchecked instead of failing the whole ledger.
+ * arrive through a repo-local script or a cached JSON artifact. A missing
+ * artifact, a script that fails, or an unreadable artifact all fail closed:
+ * there is no reduced fallback ledger, matching the coverage contract.
  */
 export async function loadInventory(projectDirectory: string): Promise<InventoryLoadResult> {
   const scriptPath = join(projectDirectory, INVENTORY_SCRIPT_PATH);
@@ -75,12 +66,11 @@ export async function loadInventory(projectDirectory: string): Promise<Inventory
   }
 
   return {
-    ok: true,
-    loaded: {
-      inventory: buildFallbackInventory(projectDirectory),
-      source: "fallback",
-      ref: FALLBACK_INVENTORY_REF,
-    },
+    ok: false,
+    diagnostics: [
+      `no architecture inventory artifact found: expected ${INVENTORY_SCRIPT_PATH} or ${INVENTORY_CACHE_PATH}`,
+      "The inventory step fails closed rather than degrading to no coverage.",
+    ],
   };
 }
 

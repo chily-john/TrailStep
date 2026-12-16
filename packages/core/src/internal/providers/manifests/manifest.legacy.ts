@@ -37,6 +37,7 @@ export function parseLegacyProviderManifest(
   const model = parseLegacyModel(`${path}.model`, value.model, diagnostics);
   const thinking = parseLegacyThinking(`${path}.thinking`, value.thinking, diagnostics);
   const env = parseOptionalStringRecord(`${path}.env`, value.env, diagnostics);
+  const cwd = parseOptionalNonEmptyString(`${path}.cwd`, value.cwd, diagnostics);
 
   if (
     value.schemaVersion !== 1 ||
@@ -45,7 +46,8 @@ export function parseLegacyProviderManifest(
     working === undefined ||
     interactive === undefined ||
     model === undefined ||
-    thinking === undefined
+    thinking === undefined ||
+    cwd === null
   ) {
     return undefined;
   }
@@ -58,9 +60,9 @@ export function parseLegacyProviderManifest(
     interactive,
     model,
     thinking,
-    ...(typeof value.cwd === "string" ? { cwd: value.cwd } : {}),
-    ...(env === undefined ? {} : { env }),
-  } as TrailStepProviderManifest;
+    ...(cwd === undefined ? {} : { cwd }),
+    ...(env === undefined ? {} : { env: { values: env } }),
+  };
 }
 
 function parseLegacyInteractive(

@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { resolve } from "node:path";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
+  TrailStepProviderEnvironmentManifest,
+  TrailStepProviderManifest,
 } from "../../../../../contracts/agents/agents.types.js";
 import { TrailStepFailureError } from "../../../../../contracts/failures/failures.js";
 import type {
@@ -11,8 +12,9 @@ import type {
   InteractiveProcessRunner,
   ManagedSessionPromptInjectionMode,
 } from "../../../../../contracts/process/process.types.js";
-import { errorMessage, isNodeError, isRecord } from "../../../../../json/json.js";
+import { errorMessage, isNodeError } from "../../../../../json/json.js";
 import { resolveCliCommandForSpawn } from "../../../../providers/cli-runtime/process/process.js";
+import { writePromptRecord } from "../../../../run-store/artifacts/artifacts.js";
 import { terminateChildProcessTree, trackLiveChild } from "../child-process/child-process.js";
 import { renderCustomProviderArgs } from "../custom-provider/custom-provider.js";
 
@@ -71,8 +73,7 @@ export async function launchInteractiveAgentTarget(
       : "visible-inline-prompt";
 
     if (args.includes(options.promptFile)) {
-      await mkdir(dirname(options.promptFile), { recursive: true });
-      await writeFile(options.promptFile, options.prompt, "utf8");
+      await writePromptRecord({ promptFile: options.promptFile, content: options.prompt });
     }
 
     let result: InteractiveProcessResult;
@@ -80,12 +81,15 @@ export async function launchInteractiveAgentTarget(
       result = await (options.runner ?? spawnInteractiveProcess)({
         command,
         args,
-        cwd: options.cwd,
+        cwd:
+          manifestProvider.manifest.cwd === undefined
+            ? options.cwd
+            : resolve(options.cwd, manifestProvider.manifest.cwd),
         shell: false,
         stdio: "inherit",
         env: {
           ...definedEnv(options.env),
-          ...manifestEnvironmentValues(manifestProvider.manifest.env),
+          ...manifestEnvironmentValues(manifestProvider.manifest),
         },
         signal: options.signal,
       });
@@ -133,8 +137,7 @@ export async function launchInteractiveAgentTarget(
     : "visible-inline-prompt";
 
   if (args.includes(options.promptFile)) {
-    await mkdir(dirname(options.promptFile), { recursive: true });
-    await writeFile(options.promptFile, options.prompt, "utf8");
+    await writePromptRecord({ promptFile: options.promptFile, content: options.prompt });
   }
 
   const result = await (options.runner ?? spawnInteractiveProcess)({
@@ -194,15 +197,16 @@ function definedEnv(
   );
 }
 
-function manifestEnvironmentValues(value: unknown): Record<string, string> {
-  if (!isRecord(value)) {
-    return {};
-  }
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, string] => typeof entry[1] === "string",
-    ),
-  );
+function manifestEnvironmentValues(
+  manifest: Pick<TrailStepProviderManifest, "env">,
+): Readonly<Record<string, string>> {
+  return manifestEnvironmentValuesFromDeclaration(manifest.env);
+}
+
+function manifestEnvironmentValuesFromDeclaration(
+  env: TrailStepProviderEnvironmentManifest | undefined,
+): Readonly<Record<string, string>> {
+  return env?.values === undefined ? {} : { ...env.values };
 }
 
 const spawnInteractiveProcess: InteractiveProcessRunner = async ({

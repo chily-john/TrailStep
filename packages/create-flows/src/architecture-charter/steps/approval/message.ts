@@ -167,6 +167,9 @@ function renderReviewFindings(review: ArchitectureReviewResult): string {
     return "_No reviewer findings._";
   }
   return findings
-    .map((finding) => `- [${finding.category}] ${finding.location} — ${finding.requiredChange}`)
+    .map((finding) => {
+      const severity = finding.severity === "blocking" ? "blocking" : "advisory";
+      return `- [${severity}] [${finding.category}] ${finding.location} — ${finding.finding.trim()} Required change: ${finding.requiredChange}`;
+    })
     .join("\n");
 }

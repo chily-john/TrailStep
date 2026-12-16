@@ -62,10 +62,10 @@ describe("dead-code allowlist parsing", () => {
     expect(parsed.entries.map(({ surface }) => surface)).toEqual(["test", "internal"]);
 
     expect(messages(validEntry({ surface: "global" }))).toEqual([
-      expect.stringContaining('surface must be "public", "test" or "internal"'),
+      expect.stringContaining('surface must be "public", "test", "internal" or "other"'),
     ]);
     expect(messages(validEntry({ surface: true }))).toEqual([
-      expect.stringContaining('surface must be "public", "test" or "internal"'),
+      expect.stringContaining('surface must be "public", "test", "internal" or "other"'),
     ]);
   });
 
@@ -104,7 +104,7 @@ describe("dead-code allowlist parsing", () => {
 
     for (const surface of ["internal", "public", "test"] as const) {
       expect(messages({ ...withoutExpiry, surface }), surface).toEqual([
-        expect.stringContaining('expires is required unless surface is "test"'),
+        expect.stringContaining("expires is required unless surface is"),
       ]);
     }
     expect(
@@ -133,12 +133,45 @@ describe("dead-code allowlist parsing", () => {
     expect(parsed.entries[0]?.expires).toBe("2020-01-01");
   });
 
-  it("rejects a finding that is not an OI/BH id", () => {
+  it("rejects a finding that is not an OI/BH/AS id", () => {
     expect(messages(validEntry({ finding: "BUG-1" }))).toEqual([
       expect.stringContaining("not an OI/BH id"),
     ]);
     expect(parseAllowlist([validEntry({ finding: "BH4-1" })], TODAY).problems).toEqual([]);
     expect(parseAllowlist([validEntry({ finding: "OI-012" })], TODAY).problems).toEqual([]);
+    expect(parseAllowlist([validEntry({ finding: "AS13-5" })], TODAY).problems).toEqual([]);
+  });
+
+  it("accepts an other-surface entry with a kind and permanent test-only file fixtures", () => {
+    const withKind = validEntry({
+      surface: "other",
+      kind: "dependency",
+      file: "package.json",
+      symbol: "@trailstep/provider-pi",
+    });
+    const permanentFile: Record<string, unknown> = {
+      file: "packages/cli/src/test-support/fixture.ts",
+      symbol: "packages/cli/src/test-support/fixture.ts",
+      surface: "other",
+      kind: "file",
+      finding: "",
+      reason: "test-only fixture",
+    };
+    const parsed = parseAllowlist([withKind, permanentFile], TODAY);
+
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.entries[0]).toMatchObject({ surface: "other", kind: "dependency" });
+    expect(parsed.entries[1]?.expires).toBeNull();
+
+    expect(messages(validEntry({ surface: "other" }))).toEqual([
+      expect.stringContaining("kind must be a string naming the knip class"),
+    ]);
+    expect(messages(validEntry({ surface: "other", kind: "Bad Class" }))).toEqual([
+      expect.stringContaining("must be a lowercase knip class name"),
+    ]);
+    expect(messages(validEntry({ kind: "file" }))).toEqual([
+      'kind is only allowed with surface "other"',
+    ]);
   });
 
   it("rejects a file path that is not normalized repo-relative POSIX", () => {

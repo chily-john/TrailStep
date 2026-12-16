@@ -167,11 +167,18 @@ describe("runManifestWorkingProvider Windows shim resolution", () => {
   });
 });
 
-function twoPhaseManifestConfig(working: Record<string, unknown>): TrailStepConfig {
+function twoPhaseManifestConfig(
+  working: Record<string, unknown>,
+  extra: Record<string, unknown> = {},
+  source: Record<string, unknown> = {
+    type: "local-manifest",
+    path: "worker.trailstep-provider.json",
+  },
+): TrailStepConfig {
   return {
     providers: {
       worker: {
-        source: { type: "local-manifest", path: "worker.trailstep-provider.json" },
+        source,
         manifest: {
           schemaVersion: 1,
           id: "worker",
@@ -180,6 +187,7 @@ function twoPhaseManifestConfig(working: Record<string, unknown>): TrailStepConf
           interactive: { supported: false, reason: "No interactive mode" },
           model: { supported: true },
           thinking: { supported: true },
+          ...extra,
         },
       },
     },
@@ -1142,6 +1150,106 @@ describe("runManifestWorkingProvider provider rate limits", () => {
  * agent-process family's spawn outcome now; a caller must still see the same
  * `agent_provider_timeout` / `agent_provider_spawn_error` shapes it saw before.
  */
+describe("runManifestWorkingProvider manifest cwd and env.values", () => {
+  const providerCwdRelative = "./provider-root";
+  const manifestEnv = {
+    values: { MANIFEST_FLAG: "from-manifest", OVERRIDE_FLAG: "from-manifest" },
+  };
+  const legacySource = { type: "legacy-custom-provider" };
+
+  it("applies manifest cwd and env.values for a migrated legacy provider in the single-phase path", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trailstep-manifest-cwd-env-single-"));
+    const files = await createTwoPhaseFiles(dir);
+    const requests: WorkingAgentProcessRequest[] = [];
+    const { emit } = createMockEmit();
+
+    const output = await runManifestWorkingProvider({
+      config: twoPhaseManifestConfig(
+        {
+          supported: true,
+          command: "worker",
+          args: ["--prompt-file", "{{promptFile}}", "--output-file", "{{outputFile}}"],
+          output: { style: "provider-output-file" },
+        },
+        { cwd: providerCwdRelative, env: manifestEnv },
+        legacySource,
+      ),
+      step: twoPhaseStep(),
+      role: { size: "medium" },
+      cwd: dir,
+      env: { INHERITED_FLAG: "from-env", OVERRIDE_FLAG: "from-env" },
+      target: { provider: "worker" },
+      files,
+      renderedPrompt: "Do the work.",
+      timeoutMs: 30_000,
+      runner: async (request): Promise<WorkingAgentProcessResult> => {
+        requests.push(request);
+        await writeFile(request.outputFile, JSON.stringify({ answer: "single" }), "utf8");
+        return { exitCode: 0 };
+      },
+      emit,
+      runId: "test-run",
+      workflowId: "test-workflow",
+    });
+
+    expect(output).toEqual({ answer: "single" });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.cwd).toBe(join(dir, "provider-root"));
+    expect(requests[0]?.env).toEqual({
+      INHERITED_FLAG: "from-env",
+      OVERRIDE_FLAG: "from-manifest",
+      MANIFEST_FLAG: "from-manifest",
+    });
+  });
+
+  it("applies manifest cwd and env.values in both two-phase working spawns", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trailstep-manifest-cwd-env-two-phase-"));
+    const files = await createTwoPhaseFiles(dir);
+    const requests: WorkingAgentProcessRequest[] = [];
+    const { emit } = createMockEmit();
+
+    const output = await runManifestWorkingProvider({
+      config: twoPhaseManifestConfig(
+        envelopeFollowUpWorking(),
+        { cwd: providerCwdRelative, env: manifestEnv },
+        legacySource,
+      ),
+      step: twoPhaseStep(),
+      role: { size: "medium" },
+      cwd: dir,
+      env: { INHERITED_FLAG: "from-env", OVERRIDE_FLAG: "from-env" },
+      target: { provider: "worker" },
+      files,
+      renderedPrompt: "Do the review.",
+      timeoutMs: 30_000,
+      runner: async (request): Promise<WorkingAgentProcessResult> => {
+        requests.push(request);
+        if (requests.length === 1) {
+          return { exitCode: 0, stdout: "Raw work report." };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ result: JSON.stringify({ answer: "two-phase" }) }),
+        };
+      },
+      emit,
+      runId: "test-run",
+      workflowId: "test-workflow",
+    });
+
+    expect(output).toEqual({ answer: "two-phase" });
+    expect(requests).toHaveLength(2);
+    for (const request of requests) {
+      expect(request.cwd).toBe(join(dir, "provider-root"));
+      expect(request.env).toEqual({
+        INHERITED_FLAG: "from-env",
+        OVERRIDE_FLAG: "from-manifest",
+        MANIFEST_FLAG: "from-manifest",
+      });
+    }
+  });
+});
+
 describe("spawnManifestPhase failure shapes", () => {
   const base = {
     phase: "work" as const,

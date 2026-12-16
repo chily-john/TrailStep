@@ -24,15 +24,18 @@ export function validateInventory(value: unknown): InventoryValidation {
   if (inventory.schemaVersion !== 1) {
     diagnostics.push("inventory.schemaVersion must be 1");
   }
-  const manifestUnavailable = inventory.manifest?.available === false;
-  if (!Array.isArray(inventory.manifest?.ranks)) {
+  const manifest = inventory.manifest;
+  if (manifest?.available === false) {
+    diagnostics.push("inventory.manifest is marked unavailable");
+  }
+  if (!Array.isArray(manifest?.ranks)) {
     diagnostics.push("inventory.manifest.ranks is missing");
-  } else if (inventory.manifest.ranks.length === 0 && !manifestUnavailable) {
+  } else if (manifest.ranks.length === 0) {
     diagnostics.push("inventory.manifest.ranks is missing or empty");
   }
   if (!Array.isArray(inventory.analyzedRoots)) {
     diagnostics.push("inventory.analyzedRoots is missing");
-  } else if (inventory.analyzedRoots.length === 0 && !manifestUnavailable) {
+  } else if (inventory.analyzedRoots.length === 0) {
     diagnostics.push("inventory.analyzedRoots is missing or empty");
   }
   if (!Array.isArray(inventory.packages)) {

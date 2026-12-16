@@ -8,8 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   type TrstWatchParams,
@@ -35,7 +34,121 @@ import {
 } from "./trst-watch-fixtures.js";
 
 // Focused tests for the trst_watch tool. Fixtures live in trst-watch-fixtures.ts.
+// Node's timers/promises module is not intercepted by vitest fake timers, so
+// route the watch's poll sleep through the global setTimeout that fake timers
+// do control (preserving Node's AbortSignal contract). Every sleep call is
+// recorded so immediate-return tests can prove they never scheduled a poll.
+const observedSleeps = vi.hoisted(() => [] as number[]);
+vi.mock("node:timers/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:timers/promises")>();
+  const abortError = (): Error => {
+    const error = new Error("The operation was aborted");
+    error.name = "AbortError";
+    return error;
+  };
+  return {
+    ...actual,
+    setTimeout: (
+      ms: number,
+      _value?: unknown,
+      options?: { readonly signal?: AbortSignal },
+    ): Promise<void> => {
+      observedSleeps.push(ms);
+      return new Promise<void>((resolve, reject) => {
+        if (options?.signal?.aborted === true) {
+          reject(abortError());
+          return;
+        }
+        const timer = setTimeout(resolve, ms);
+        options?.signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            reject(abortError());
+          },
+          { once: true },
+        );
+      });
+    },
+  };
+});
+const realSetTimeout = globalThis.setTimeout;
+
+function useFakeClock(now = 0): void {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.setSystemTime(now);
+}
+
+async function waitForFakeTimerScheduled(): Promise<void> {
+  for (let attempt = 0; attempt < 1_000; attempt += 1) {
+    if (vi.getTimerCount() > 0) {
+      return;
+    }
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+  }
+  throw new Error("watch did not schedule a fake poll timer");
+}
+
+async function driveFakeTimersUntil<T>(
+  promise: Promise<T>,
+  options: { readonly stepMs?: number; readonly maxSteps?: number } = {},
+): Promise<T> {
+  const stepMs = options.stepMs ?? 20;
+  const maxSteps = options.maxSteps ?? 1_000;
+  let settled = false;
+  let value: T | undefined;
+  let failure: unknown;
+  void promise.then(
+    (result) => {
+      settled = true;
+      value = result;
+    },
+    (error: unknown) => {
+      settled = true;
+      failure = error;
+    },
+  );
+  for (let step = 0; step < maxSteps && !settled; step += 1) {
+    // Yield the real event loop so pending disk I/O completes and the next
+    // fake poll timer is scheduled before time advances.
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+    if (settled) break;
+    if (vi.getTimerCount() > 0) {
+      await vi.advanceTimersByTimeAsync(stepMs);
+    }
+  }
+  if (!settled) {
+    throw new Error("fake timers did not settle the watch within the step budget");
+  }
+  if (failure !== undefined) {
+    throw failure;
+  }
+  return value as T;
+}
+
+async function driveFakeTimersUntilCondition(
+  predicate: () => boolean,
+  stepMs = 20,
+  maxSteps = 1_000,
+): Promise<void> {
+  for (let step = 0; step < maxSteps; step += 1) {
+    if (predicate()) {
+      return;
+    }
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+    if (predicate()) {
+      return;
+    }
+    if (vi.getTimerCount() > 0) {
+      await vi.advanceTimersByTimeAsync(stepMs);
+    }
+  }
+  throw new Error("condition was not reached while driving fake timers");
+}
+
 afterEach(() => {
+  vi.useRealTimers();
+  observedSleeps.length = 0;
   cleanupSandboxes();
 });
 
@@ -52,12 +165,16 @@ describe("trst_watch attention contract", () => {
     ];
     appendLines(sandbox, lines);
 
+    useFakeClock();
+    observedSleeps.length = 0;
     const startedAt = Date.now();
     const result = await trst_watch({ runId: "run-1", maxWaitMs: 5000 }, quickOptions(sandbox));
-    const elapsed = Date.now() - startedAt;
 
-    // A parked run must never burn the poll budget.
-    expect(elapsed).toBeLessThan(2000);
+    // A parked run returns from its entry snapshot: no poll sleep was scheduled
+    // or consumed, so the returned promise resolved without burning real time.
+    expect(Date.now() - startedAt).toBe(0);
+    expect(observedSleeps).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
     expect(result.state).toBe("waiting");
     expect(result.lines).toEqual([]);
     expect(result.waits).toEqual([
@@ -166,11 +283,14 @@ describe("trst_watch attention contract", () => {
     writeLiveLock(sandbox);
     await trst_watch({ runId: "run-1" }, quickOptions(sandbox, 5000));
 
+    useFakeClock();
+    observedSleeps.length = 0;
     const startedAt = Date.now();
     const result = await trst_watch({ runId: "run-1", maxWaitMs: 0 }, quickOptions(sandbox, 5000));
-    const elapsed = Date.now() - startedAt;
 
-    expect(elapsed).toBeLessThan(500);
+    expect(Date.now() - startedAt).toBe(0);
+    expect(observedSleeps).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
     expect(result.state).toBe("in-progress");
     expect(result.requestedWaitMs).toBe(0);
     expect(result.effectiveWaitMs).toBe(0);
@@ -259,10 +379,14 @@ describe("trst_watch attention contract", () => {
     ]);
     writeLiveLock(sandbox);
 
+    useFakeClock();
+    observedSleeps.length = 0;
     const startedAt = Date.now();
     const result = await trst_watch({ runId: "run-1" }, quickOptions(sandbox, 5000));
 
-    expect(Date.now() - startedAt).toBeLessThan(2000);
+    expect(Date.now() - startedAt).toBe(0);
+    expect(observedSleeps).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
     expect(result.state).toBe("waiting");
     expect(result.waits).toHaveLength(1);
   });
@@ -292,15 +416,13 @@ describe("trst_watch attention contract", () => {
     // Advance the cursor so the terminal-wait call really has nothing new to read.
     await trst_watch({ runId: "run-1" }, quickOptions(sandbox, 5000));
 
-    const startedAt = Date.now();
-    const result = await trst_watch(
-      { runId: "run-1", waitFor: "terminal" },
-      quickOptions(sandbox, 300),
+    useFakeClock();
+    const result = await driveFakeTimersUntil(
+      trst_watch({ runId: "run-1", waitFor: "terminal" }, quickOptions(sandbox, 300)),
+      { stepMs: 50 },
     );
-    const elapsed = Date.now() - startedAt;
 
-    expect(elapsed).toBeGreaterThanOrEqual(250);
-    expect(elapsed).toBeLessThan(2000);
+    expect(Date.now()).toBe(300);
     expect(result.effectiveWaitMs).toBe(300);
     expect(result.state).toBe("waiting");
     expect(result.waits).toEqual([
@@ -322,20 +444,18 @@ describe("trst_watch attention contract", () => {
     // Advance the cursor so the terminal-wait call starts with nothing new.
     await trst_watch({ runId: "run-1" }, quickOptions(sandbox, 5000));
 
-    setTimeout(() => {
-      appendMoreLines(sandbox, [eventLine("step.progress", 3)]);
-    }, 30);
-
-    const startedAt = Date.now();
-    const result = await trst_watch(
+    useFakeClock();
+    const pending = trst_watch(
       { runId: "run-1", waitFor: "terminal" },
       quickOptions(sandbox, 3000),
     );
-    const elapsed = Date.now() - startedAt;
+    await waitForFakeTimerScheduled();
+    appendMoreLines(sandbox, [eventLine("step.progress", 3)]);
+    const result = await driveFakeTimersUntil(pending, { stepMs: 5 });
 
     // waitFor terminal only ignores the wait at call start: a new event still
     // ends the poll, and the honest state is waiting with the pending wait.
-    expect(elapsed).toBeLessThan(1500);
+    expect(Date.now()).toBeLessThan(3000);
     expect(result.state).toBe("waiting");
     expect(result.waits).toHaveLength(1);
   });
@@ -347,16 +467,15 @@ describe("trst_watch attention contract", () => {
     await trst_watch({ runId: "run-1" }, quickOptions(sandbox, 5000));
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 30);
-    const startedAt = Date.now();
-    const result = await trst_watch(
+    useFakeClock();
+    const pending = trst_watch(
       { runId: "run-1" },
       { ...quickOptions(sandbox, 5000), signal: controller.signal },
     );
-    clearTimeout(timer);
-    const elapsed = Date.now() - startedAt;
+    await waitForFakeTimerScheduled();
+    controller.abort();
+    const result = await pending;
 
-    expect(elapsed).toBeLessThan(1000);
     expect(result.effectiveWaitMs).toBe(5000);
     expect(result.state).toBe("in-progress");
     expect(result.progress?.newEvents).toBe(0);
@@ -375,20 +494,26 @@ describe("trst_watch progress hook and terminal failures", () => {
     await trst_watch({ runId: "run-1" }, quickOptions(sandbox));
 
     const calls: { at: number; progress: TrstWatchProgressEvent }[] = [];
-    const result = await trst_watch(
-      { runId: "run-1", maxWaitMs: 420 },
-      {
-        ...quickOptions(sandbox, 420),
-        progressCapable: true,
-        progressIntervalMs: 100,
-        onProgress: (progress) => {
-          calls.push({ at: Date.now(), progress });
+    useFakeClock();
+    const result = await driveFakeTimersUntil(
+      trst_watch(
+        { runId: "run-1", maxWaitMs: 420 },
+        {
+          ...quickOptions(sandbox, 420),
+          pollIntervalMs: 20,
+          progressCapable: true,
+          progressIntervalMs: 100,
+          onProgress: (progress) => {
+            calls.push({ at: Date.now(), progress });
+          },
         },
-      },
+      ),
+      { stepMs: 20 },
     );
 
     expect(result.state).toBe("in-progress");
     expect(result.effectiveWaitMs).toBe(420);
+    expect(calls[0]?.at).toBe(0);
     expect(calls.length).toBeGreaterThanOrEqual(3);
     expect(calls[0]?.progress).toEqual({
       state: "in-progress",
@@ -400,7 +525,7 @@ describe("trst_watch progress hook and terminal failures", () => {
     for (let index = 1; index < calls.length; index += 1) {
       const previous = calls[index - 1]?.at ?? 0;
       const current = calls[index]?.at ?? 0;
-      expect(current - previous).toBeGreaterThanOrEqual(80);
+      expect(current - previous).toBeGreaterThanOrEqual(100);
     }
   });
 
@@ -412,10 +537,12 @@ describe("trst_watch progress hook and terminal failures", () => {
 
     const controller = new AbortController();
     let calls = 0;
+    useFakeClock();
     const watching = trst_watch(
       { runId: "run-1", maxWaitMs: 5000 },
       {
         ...quickOptions(sandbox, 5000),
+        pollIntervalMs: 20,
         progressCapable: true,
         progressIntervalMs: 50,
         signal: controller.signal,
@@ -425,14 +552,15 @@ describe("trst_watch progress hook and terminal failures", () => {
       },
     );
 
-    await sleep(160);
+    await driveFakeTimersUntilCondition(() => calls >= 2, 20);
     controller.abort();
     const callsAtAbort = calls;
     const result = await watching;
-    await sleep(150);
+    await vi.advanceTimersByTimeAsync(150);
 
     expect(result.state).toBe("in-progress");
     expect(result.progress?.newEvents).toBe(0);
+    expect(callsAtAbort).toBeGreaterThanOrEqual(2);
     expect(calls).toBe(callsAtAbort);
   });
 
@@ -568,16 +696,19 @@ describe("trst_watch cursor, resolution, and long-poll compatibility", () => {
     const first = await trst_watch({ runId: "run-1" }, quickOptions(sandbox));
     expect(first.progress?.newEvents).toBe(1);
 
+    useFakeClock();
     const startedAt = Date.now();
-    const idle = await trst_watch({ runId: "run-1" }, quickOptions(sandbox, 250));
+    const idle = await driveFakeTimersUntil(
+      trst_watch({ runId: "run-1" }, quickOptions(sandbox, 250)),
+      { stepMs: 50 },
+    );
     const elapsed = Date.now() - startedAt;
 
     expect(idle.progress?.newEvents).toBe(0);
     expect(idle.cursor).toBe(first.cursor);
-    // Real polling, not an instant fake return and not one fixed sleep of a
-    // 20-30 s constant: the budget was actually waited out.
-    expect(elapsed).toBeGreaterThanOrEqual(200);
-    expect(elapsed).toBeLessThan(2000);
+    // Fake-clock budget was actually waited out by the poll loop, not an
+    // instant return and not one fixed sleep of a 20-30 s constant.
+    expect(elapsed).toBe(250);
   });
 
   it("long-poll returns early once new events appear mid-poll", async () => {
@@ -586,18 +717,16 @@ describe("trst_watch cursor, resolution, and long-poll compatibility", () => {
     writeLiveLock(sandbox);
     await trst_watch({ runId: "run-1" }, quickOptions(sandbox));
 
-    setTimeout(() => {
-      appendMoreLines(sandbox, [eventLine("step.completed", 2)]);
-    }, 30);
-
-    const startedAt = Date.now();
-    const result = await trst_watch({ runId: "run-1" }, quickOptions(sandbox, 3000));
-    const elapsed = Date.now() - startedAt;
+    useFakeClock();
+    const pending = trst_watch({ runId: "run-1" }, quickOptions(sandbox, 3000));
+    await waitForFakeTimerScheduled();
+    appendMoreLines(sandbox, [eventLine("step.completed", 2)]);
+    const result = await driveFakeTimersUntil(pending, { stepMs: 5 });
 
     expect(result.progress?.newEvents).toBe(1);
     expect(result.progress?.lastEventType).toBe("step.completed");
     expect(result.state).toBe("in-progress");
-    expect(elapsed).toBeLessThan(1500);
+    expect(Date.now()).toBeLessThan(3000);
   });
 
   it("ignores an event-less live running track snapshot and reports unknown-run-state", async () => {

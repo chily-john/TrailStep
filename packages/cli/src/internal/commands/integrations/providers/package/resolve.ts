@@ -1,6 +1,8 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
+import { parseTrailStepProviderManifest } from "@trailstep/core";
+
 import type {
   CliCommandContext,
   PackageCommandRunner,
@@ -20,7 +22,6 @@ import {
 import { isNodeError, isRecord } from "../../../../project/config/config.js";
 import { projectScope } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
-import { parseProviderManifest } from "./manifest.js";
 import type {
   LoadedProviderDefinition,
   ProviderManifestWithStoredMetadata,
@@ -229,7 +230,7 @@ async function readLocalManifest(
   }
 
   const diagnostics: string[] = [];
-  const manifest = parseProviderManifest("manifest", value, diagnostics);
+  const manifest = parseTrailStepProviderManifest("manifest", value, diagnostics);
   if (manifest === undefined || diagnostics.length > 0) {
     throw new CliUsageError(
       `Invalid provider manifest at ${manifestPath}:\n${diagnostics.join("\n")}`,

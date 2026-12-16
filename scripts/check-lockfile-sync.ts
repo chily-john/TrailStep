@@ -1,12 +1,21 @@
-// Verifies pnpm-lock.yaml importer specifiers match every workspace package.json.
+// Verifies pnpm-lock.yaml importer specifiers and its `settings` block match the
+// workspace manifests and the declared pnpm settings.
 //
 // Catches manifest/lockfile drift locally and in CI *before* `pnpm install --frozen-lockfile`
-// fails with a cryptic ERR_PNPM_OUTDATED_LOCKFILE. The two drift modes seen in practice:
+// fails with a cryptic ERR_PNPM_OUTDATED_LOCKFILE. The drift modes seen in practice:
 //   - a manifest specifier changed without running `pnpm install` (lockfile stale)
 //   - the lockfile regenerated on a dirty tree, so it records specifiers from uncommitted
 //     package.json changes that are not part of the commit (lockfile over-recorded)
+//   - a `settings` block that disagrees with the declared pnpm settings or the pnpm defaults
+//     (for example autoInstallPeers true in the lockfile while config says false, or an
+//     inert legacy .npmrc key that pnpm ignores)
 // Fix for both: run `pnpm install` on a CLEAN tree whose manifest changes are already
 // committed, then commit the updated pnpm-lock.yaml.
+//
+// Settings source of truth (pnpm 10+): `pnpm-workspace.yaml` declared settings override
+// legacy `.npmrc` keys, and otherwise pnpm's defaults apply. The lockfile freezes the
+// effective settings that affect resolution; we compare only settings the lockfile records
+// (or that config explicitly declares) so unknown future keys are never guessed.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -53,6 +62,186 @@ function unquote(value: string): string {
     return trimmed.slice(1, -1);
   }
   return trimmed;
+}
+
+type SettingValue = string | boolean | number;
+
+const LOCKFILE_SETTING_DEFAULTS: Readonly<Record<string, SettingValue>> = {
+  autoInstallPeers: true,
+  excludeLinksFromLockfile: false,
+};
+
+const NPMRC_SETTING_NAMES: Readonly<Record<string, string>> = {
+  "auto-install-peers": "autoInstallPeers",
+  "exclude-links-from-lockfile": "excludeLinksFromLockfile",
+  "inject-workspace-packages": "injectWorkspacePackages",
+  "dedupe-direct-deps": "dedupeDirectDeps",
+  "peers-suffix-max-length": "peersSuffixMaxLength",
+};
+
+function parseSettingValue(raw: string): SettingValue {
+  const value = unquote(raw);
+  if (value === "true") {
+    return true;
+  }
+  if (value === "false") {
+    return false;
+  }
+  if (/^-?\d+(?:\.\d+)?$/u.test(value)) {
+    return Number(value);
+  }
+  return value;
+}
+
+function settingKey(name: string): string {
+  const mapped = NPMRC_SETTING_NAMES[name];
+  if (mapped !== undefined) {
+    return mapped;
+  }
+  return name.replace(/-([a-z])/gu, (_, letter: string) => letter.toUpperCase());
+}
+
+function parseLockfileSettings(lockfileText: string): Map<string, SettingValue> {
+  const lines = lockfileText.split(/\r?\n/u);
+  const settings = new Map<string, SettingValue>();
+  let inSettings = false;
+
+  for (const line of lines) {
+    if (/^settings:\s*$/u.test(line)) {
+      inSettings = true;
+      continue;
+    }
+    if (inSettings && line.length > 0 && !/^\s/u.test(line)) {
+      break;
+    }
+    if (!inSettings) {
+      continue;
+    }
+    const match = /^ {2}([A-Za-z0-9_-]+):\s*(.+?)\s*$/u.exec(line);
+    if (match?.[1] !== undefined && match[2] !== undefined) {
+      settings.set(match[1], parseSettingValue(match[2]));
+    }
+  }
+
+  return settings;
+}
+
+function tryReadText(file: string): string | undefined {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * pnpm-workspace.yaml settings: top-level scalar keys and a nested `settings:`
+ * block (both camelCase and kebab-case keys are accepted and normalized).
+ */
+function parseWorkspaceSettings(text: string | undefined): Map<string, SettingValue> {
+  const settings = new Map<string, SettingValue>();
+  if (text === undefined) {
+    return settings;
+  }
+  let inSettingsBlock = false;
+  for (const line of text.split(/\r?\n/u)) {
+    if (/^settings:\s*$/u.test(line)) {
+      inSettingsBlock = true;
+      continue;
+    }
+    if (inSettingsBlock) {
+      if (/^\s+/u.test(line)) {
+        const nested = /^\s+([A-Za-z0-9_-]+):\s*(.+?)\s*$/u.exec(line);
+        if (nested?.[1] !== undefined && nested[2] !== undefined) {
+          settings.set(settingKey(nested[1]), parseSettingValue(nested[2]));
+        }
+        continue;
+      }
+      inSettingsBlock = false;
+    }
+    if (!/^\s/u.test(line) && !line.trimStart().startsWith("#")) {
+      const match = /^([A-Za-z0-9_-]+):\s*(.+?)\s*$/u.exec(line);
+      if (match?.[1] !== undefined && match[2] !== undefined) {
+        settings.set(settingKey(match[1]), parseSettingValue(match[2]));
+      }
+    }
+  }
+  return settings;
+}
+
+function parseNpmrcSettings(text: string | undefined): Map<string, SettingValue> {
+  const settings = new Map<string, SettingValue>();
+  if (text === undefined) {
+    return settings;
+  }
+  for (const line of text.split(/\r?\n/u)) {
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#") || trimmed.startsWith(";")) {
+      continue;
+    }
+    const separator = trimmed.indexOf("=");
+    if (separator <= 0) {
+      continue;
+    }
+    const rawKey = trimmed.slice(0, separator).trim();
+    const rawValue = trimmed.slice(separator + 1).trim();
+    const key = settingKey(rawKey);
+    if (
+      NPMRC_SETTING_NAMES[rawKey] !== undefined ||
+      Object.hasOwn(LOCKFILE_SETTING_DEFAULTS, key)
+    ) {
+      settings.set(key, parseSettingValue(rawValue));
+    }
+  }
+  return settings;
+}
+
+function settingsProblems(
+  lockfileSettings: Map<string, SettingValue>,
+  workspaceSettings: Map<string, SettingValue>,
+  npmrcSettings: Map<string, SettingValue>,
+): string[] {
+  const problems: string[] = [];
+  const keys = new Set<string>([
+    ...lockfileSettings.keys(),
+    ...workspaceSettings.keys(),
+    ...npmrcSettings.keys(),
+  ]);
+  for (const key of [...keys].sort()) {
+    const declaredByWorkspace = workspaceSettings.get(key);
+    const declaredByNpmrc = npmrcSettings.get(key);
+    const hasDeclared = declaredByWorkspace !== undefined || declaredByNpmrc !== undefined;
+    const expected =
+      declaredByWorkspace ?? declaredByNpmrc ?? LOCKFILE_SETTING_DEFAULTS[key] ?? undefined;
+    if (expected === undefined) {
+      continue;
+    }
+    const actual = lockfileSettings.get(key);
+    if (actual === undefined) {
+      // Only settings pnpm freezes in the lockfile are required when declared;
+      // workspace-only settings such as minimumReleaseAge never appear there.
+      if (hasDeclared && Object.hasOwn(LOCKFILE_SETTING_DEFAULTS, key)) {
+        problems.push(
+          `pnpm-lock.yaml settings > ${key} is declared (${String(expected)}) but missing from the lockfile`,
+        );
+      }
+      continue;
+    }
+    if (actual !== expected) {
+      const source =
+        declaredByWorkspace !== undefined
+          ? "pnpm-workspace.yaml"
+          : declaredByNpmrc !== undefined
+            ? ".npmrc"
+            : "pnpm default";
+      problems.push(
+        `pnpm-lock.yaml settings > ${key} mismatch (lockfile: ${String(actual)}, expected: ${String(
+          expected,
+        )} from ${source})`,
+      );
+    }
+  }
+  return problems;
 }
 
 function parseLockfileImporters(lockfileText: string): Map<string, Importer> {
@@ -142,8 +331,15 @@ function lockfileSpecifiers(importer: Importer | undefined): Map<string, Lockfil
   return specifiers;
 }
 
-const importers = parseLockfileImporters(readFileSync(join(root, "pnpm-lock.yaml"), "utf8"));
-const problems: string[] = [];
+const lockfileText = readFileSync(join(root, "pnpm-lock.yaml"), "utf8");
+const importers = parseLockfileImporters(lockfileText);
+const problems: string[] = [
+  ...settingsProblems(
+    parseLockfileSettings(lockfileText),
+    parseWorkspaceSettings(tryReadText(join(root, "pnpm-workspace.yaml"))),
+    parseNpmrcSettings(tryReadText(join(root, ".npmrc"))),
+  ),
+];
 
 for (const directory of workspacePackageDirectories()) {
   const manifest = JSON.parse(
@@ -191,4 +387,4 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-console.log("pnpm-lock.yaml is in sync with all workspace manifests.");
+console.log("pnpm-lock.yaml is in sync with all workspace manifests and settings.");

@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -60,15 +59,22 @@ async function writeStubCliEntry(): Promise<string> {
   return stubPath;
 }
 
-async function spawnMcpClient(
+interface SpawnMcpOptions {
+  readonly homeDir?: string;
+  readonly env?: Record<string, string>;
+  readonly cwd?: string;
+  readonly argv?: readonly string[];
+}
+
+interface SpawnedMcpServer {
+  readonly client: Client;
+  readonly pid: number | null;
+}
+
+async function spawnMcpServer(
   projectDir: string,
-  options: {
-    readonly homeDir?: string;
-    readonly env?: Record<string, string>;
-    readonly cwd?: string;
-    readonly argv?: readonly string[];
-  } = {},
-): Promise<Client> {
+  options: SpawnMcpOptions = {},
+): Promise<SpawnedMcpServer> {
   const entryPath = await writeMcpEntry(options.argv ?? ["mcp", "--project", projectDir]);
   const stubCliEntry = await writeStubCliEntry();
   const transport = new StdioClientTransport({
@@ -85,13 +91,16 @@ async function spawnMcpClient(
   });
   const client = new Client({ name: "trailstep-mcp-test", version: "0.0.0" });
   await client.connect(transport);
-  return client;
+  return { client, pid: transport.pid };
+}
+
+async function spawnMcpClient(projectDir: string, options: SpawnMcpOptions = {}): Promise<Client> {
+  return (await spawnMcpServer(projectDir, options)).client;
 }
 
 afterAll(async () => {
-  // Windows holds the spawned stdio server handles briefly after client.close();
-  // delay + retry so cleanup does not EBUSY on rmdir.
-  await sleep(250);
+  // On Windows the spawned stdio server handles release briefly after
+  // client.close(); rm retries cover that EBUSY window without a fixed sleep.
   await rm(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
@@ -101,12 +110,16 @@ describe("mcp command (foreground stdio server)", () => {
     await mkdir(join(projectDir, ".git"), { recursive: true });
 
     // Handshake (initialize) must succeed via the real MCP client.
-    const client = await spawnMcpClient(projectDir);
+    const { client, pid } = await spawnMcpServer(projectDir);
+    if (pid === null) {
+      throw new Error("spawned MCP server has no pid");
+    }
     try {
-      // Server stays alive across sequential round-trips (no quick exit).
+      // Server stays alive across sequential round-trips: verify the actual
+      // server process is still alive after the first round-trip (no quick exit).
       const tools = await client.listTools();
       const toolNames = tools.tools.map((tool) => tool.name);
-      await sleep(200);
+      expect(() => process.kill(pid, 0)).not.toThrow();
       const toolsStillAlive = await client.listTools();
       expect(toolNames).toEqual(toolsStillAlive.tools.map((tool) => tool.name));
       for (const expected of ["trst_run_workflow"]) {

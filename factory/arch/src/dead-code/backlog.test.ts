@@ -51,7 +51,12 @@ function backlogOf(options: {
     readonly testProblems: readonly string[];
   };
 }) {
-  const evaluation = evaluateDeadCode(options.findings, options.allowlist ?? [], TODAY);
+  const evaluation = evaluateDeadCode(
+    options.findings,
+    options.allowlist ?? [],
+    TODAY,
+    options.other ?? [],
+  );
 
   return buildBacklog({
     allowlistPath: "dead-code.allowlist.json",
@@ -64,7 +69,6 @@ function backlogOf(options: {
       testRoots: 0,
       testProblems: [],
     },
-    other: options.other ?? [],
     allowlistProblems: options.problems ?? [],
     knipConfig: REVIEW,
   });
@@ -90,6 +94,9 @@ describe("dead-code backlog", () => {
       expired: 0,
       stale: 0,
       allowlistEntries: 1,
+      otherFindings: 0,
+      otherAllowed: 0,
+      otherUnallowlisted: 0,
     });
     expect(backlog.byKind).toEqual({ export: 3, type: 1 });
     expect(backlog.trees.map(({ id, root, count }) => ({ id, root, count }))).toEqual([

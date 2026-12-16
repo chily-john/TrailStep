@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { main } from "../../../../../invocation/invocation.js";
 import { markProjectRoot } from "../../../../../test-support/project-root-fixture.js";
 import { resolveCommand } from "../../../registry/command-registry.js";
+import { readRegistration } from "../package/package.js";
 
 function tmpDir(task: { readonly id: string }): string {
   const dir = resolve(
@@ -83,6 +84,53 @@ describe("providersCommand", () => {
           manifest: validManifest,
         },
       },
+    });
+  });
+  it("parses local manifests through core so core-only manifest fields survive", async ({
+    task,
+  }) => {
+    const cwd = tmpDir(task);
+    const manifestPath = resolve(cwd, "providers", "my-agent.trailstep-provider.json");
+    const manifestWithHygiene = {
+      ...validManifest,
+      hygiene: { tools: { flag: "--tools" }, skills: { disableFlag: "--no-skills" } },
+    };
+    await writeJson(manifestPath, manifestWithHygiene);
+    const command = resolveCommand(["providers", "add", manifestPath, "--scope", "project"]);
+
+    const exitCode = await command.run(
+      command.parseArgs(["providers", "add", manifestPath, "--scope", "project"]) as never,
+      { cwd, io: { writeLine: () => undefined, writeError: () => undefined } },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      providers: {
+        "my-agent": {
+          source: { type: "local-manifest", path: manifestPath },
+          manifest: manifestWithHygiene,
+        },
+      },
+    });
+  });
+
+  it("preserves env.values when env required/optional declarations coexist", () => {
+    const registration = readRegistration({
+      source: { type: "local-manifest", path: "./providers/my-agent.trailstep-provider.json" },
+      manifest: {
+        ...validManifest,
+        env: {
+          required: ["MY_AGENT_API_KEY"],
+          optional: ["MY_AGENT_FEATURE"],
+          values: { STATIC_FLAG: "on" },
+        },
+      },
+    });
+
+    expect(registration?.manifest.env).toEqual({
+      required: ["MY_AGENT_API_KEY"],
+      optional: ["MY_AGENT_FEATURE"],
+      values: { STATIC_FLAG: "on" },
     });
   });
 

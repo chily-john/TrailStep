@@ -23,11 +23,14 @@ async function acceptedCharter(): Promise<string> {
   return readFile(new URL("./fixtures/accepted/architecture/charter.md", import.meta.url), "utf8");
 }
 
-async function acceptedContext(): Promise<ResolvedArchitectureContext> {
+async function acceptedContext(
+  declaresMechanicalRules = true,
+): Promise<ResolvedArchitectureContext> {
   const resolved = resolveArchitectureContext({
     refs: FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS,
     files: { "charter.md": await acceptedCharter() },
     stepId: "feature-implementation",
+    declaresMechanicalRules,
   });
   if (!resolved.ok) {
     throw new Error(resolved.failure.message);
@@ -118,7 +121,8 @@ const PROMPT_CASES: Record<FeatureImplementationArchitectureStepId, PromptCase> 
   },
   "implement-green": {
     kind: "prompt",
-    build: () => implementGreenPrompt({ input: { currentStory: story, attempt: 1 } }),
+    build: (architectureContext) =>
+      implementGreenPrompt({ input: { currentStory: story, attempt: 1, architectureContext } }),
   },
   "story-doctor": {
     kind: "prompt",
@@ -273,7 +277,7 @@ describe("feature-implementation mechanical architecture rules", () => {
     }
   });
 
-  it("renders the section exactly once in every declaring prompt", async () => {
+  it("renders the section exactly once in every declaring prompt when the target declares it", async () => {
     const context = await acceptedContext();
 
     for (const stepId of MECHANICAL_RULES_STEPS) {
@@ -285,6 +289,17 @@ describe("feature-implementation mechanical architecture rules", () => {
       expect(mechanicalRuleSections(prompt), `${stepId} section count`).toHaveLength(1);
       expect(prompt).toContain("pnpm arch:check --changed");
       expect(prompt).toContain("Normative source:");
+    }
+  });
+
+  it("injects no mechanical rules into a target project that declares none", async () => {
+    const context = await acceptedContext(false);
+
+    for (const stepId of MECHANICAL_RULES_STEPS) {
+      const prompt = promptFor(stepId, context);
+      expect(prompt, `${stepId} must render a prompt`).toBeDefined();
+      expect(mechanicalRuleSections(prompt ?? ""), `${stepId} section count`).toHaveLength(0);
+      expect(prompt ?? "").not.toContain("pnpm arch:check --changed");
     }
   });
 

@@ -10,7 +10,7 @@
  * convenience barrel, so a module that stops exporting a name breaks here
  * rather than silently disappearing from the capability surface.
  *
- * `test-fixtures.ts` stays off the door: it is test support, not a surface.
+ * Test fixtures live under `test/fixtures`, outside the server surface.
  * `vite-plugin.ts` reaches for `vite` with `import type` alone, so re-exporting
  * it here adds no runtime dependency on the bundler.
  */

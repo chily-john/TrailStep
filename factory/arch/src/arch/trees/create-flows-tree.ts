@@ -73,6 +73,9 @@ export const CREATE_FLOWS_TREE = {
   layer: "products",
   root: "packages/create-flows",
   tsconfig: "packages/create-flows/tsconfig.json",
+  // Test-only fixtures now live in the cross-cutting test/ folder; the include
+  // glob is what brings them into the analyzed set.
+  include: ["test/**/*.ts"],
   gate: "block",
   ranks: CREATE_FLOWS_RANKS,
   // The ten prompt fragments are imported with Vite's `?raw` query. They are

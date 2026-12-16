@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import {
+  contractEvents,
+  loadContractMatrix,
+} from "../../../../test/fixtures/run-state-contract-fixtures.js";
 import type { Event } from "../../../contracts/events/events.types.js";
 import type { RunState } from "../../../contracts/run-state/run-state.types.js";
 import {
@@ -15,7 +18,6 @@ import {
   runWorkflow,
   step,
 } from "../../../index.js";
-import { contractEvents, loadContractMatrix } from "../../evidence/run-state-contract-fixtures.js";
 import { readRunEvents } from "../artifacts/artifacts.js";
 import { acquireRunLock, releaseRunLock } from "../run-lock/run-lock.js";
 import {

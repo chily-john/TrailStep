@@ -15,10 +15,6 @@ overrides:
 importers:
 
   .:
-    dependencies:
-      '@trailstep/provider-pi':
-        specifier: workspace:*
-        version: link:packages/provider-pi
     devDependencies:
       '@biomejs/biome':
         specifier: ^2.5.8

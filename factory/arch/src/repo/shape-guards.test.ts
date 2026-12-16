@@ -1135,10 +1135,13 @@ describe("8. run-state single writer (INV-1)", () => {
 
   it("production track.json/branches/<id>.json writers are gone; fixture builders are the only legacy synthesizers", () => {
     const fixtureWriters = new Set([
-      "packages/core/src/internal/evidence/archive/evidence-fixtures.ts",
-      "packages/core/src/internal/evidence/run-state-contract-fixtures.ts",
-      "packages/core/src/internal/run-store/lifecycle/lifecycle.test-support.ts",
+      "packages/core/test/fixtures/evidence-fixtures.ts",
+      "packages/core/test/fixtures/run-state-contract-fixtures.ts",
+      "packages/core/test/fixtures/lifecycle.test-support.ts",
     ]);
+    for (const fixture of fixtureWriters) {
+      expect(existsSync(path.join(REPO_ROOT, fixture)), fixture).toBe(true);
+    }
     const legacyTrackMentions = productionFiles
       .filter((file) => /["'`]track\.json["'`]/.test(file.source))
       .map((file) => file.path)

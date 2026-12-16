@@ -505,6 +505,7 @@ const CHANGED_SCOPE: Readonly<Record<StrictRuleId, ChangedScope>> = {
   // the touched file's own folder: editing a file inside an unlicensed folder
   // blocks, editing a sibling folder does not.
   "N-4": "own-folder",
+  "N-5": "file",
   "M-6": "file",
   "T-1": "file",
   "T-2": "file",

@@ -372,10 +372,7 @@ export const DEFAULT_PROVIDER_EVIDENCE_LIMITS: ProviderEvidenceLimits = {
  */
 export function parseProviderEvidenceAdapter(value: unknown): ProviderEvidenceAdapterParseResult {
   if (isPlainObject(value) === false) {
-    return {
-      status: "malformed",
-      diagnostics: [{ path: "/", message: "must be a plain object" }],
-    };
+    return { status: "malformed", diagnostics: [{ path: "/", message: "must be a plain object" }] };
   }
 
   const record = value as Record<string, unknown>;
@@ -436,7 +433,6 @@ export function parseProviderUsageEvidenceRequest(
   if (isPlainObject(value) === false) {
     return { status: "malformed", diagnostics: [{ path: "/", message: "must be a plain object" }] };
   }
-
   const record = value as Record<string, unknown>;
   const kind = record.kind;
   const schemaVersion = record.schemaVersion;
@@ -470,8 +466,12 @@ export function parseProviderUsageEvidenceRequest(
   }
 
   const diagnostics = providerUsageEvidenceRequestSchema.diagnostics(value);
-  if (diagnostics.length > 0) {
-    return { status: "malformed", diagnostics };
+  const signalDiagnostics =
+    record.signal === undefined || record.signal instanceof AbortSignal
+      ? []
+      : [{ path: "/signal", message: "must be an AbortSignal when present" }];
+  if (diagnostics.length > 0 || signalDiagnostics.length > 0) {
+    return { status: "malformed", diagnostics: [...diagnostics, ...signalDiagnostics] };
   }
 
   return { status: "valid", request: sanitizeProviderUsageEvidenceRequest(record) };
@@ -485,7 +485,6 @@ export function parseProviderUsageEvidence(value: unknown): ProviderUsageEvidenc
   if (isPlainObject(value) === false) {
     return { status: "malformed", diagnostics: [{ path: "/", message: "must be a plain object" }] };
   }
-
   const record = value as Record<string, unknown>;
   const kind = record.kind;
   const schemaVersion = record.schemaVersion;
@@ -553,6 +552,7 @@ function sanitizeProviderUsageEvidenceRequest(
         : { dispatch: sanitizeDispatch(candidate.dispatch as Record<string, unknown>) }),
     })),
     limits: sanitizeLimits(input.limits as Record<string, unknown>),
+    ...(input.signal === undefined ? {} : { signal: input.signal as AbortSignal }),
   };
 }
 

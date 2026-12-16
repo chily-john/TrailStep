@@ -91,9 +91,14 @@ export async function loadArchitectureContext({
   }
 
   const architectureRoot = join(projectDirectory, ARCHITECTURE_DIRECTORY);
-  if ((await readOptionalText(join(architectureRoot, README_PATH))) === undefined) {
+  const architectureReadme = await readOptionalText(join(architectureRoot, README_PATH));
+  if (architectureReadme === undefined) {
     return { ok: false, failure: architectureContextMissingFailure(stepId, projectDirectory) };
   }
+  const declaresMechanicalRules = await projectDeclaresMechanicalRules(
+    projectDirectory,
+    architectureReadme,
+  );
 
   const files: Record<string, string> = {};
   const attempted = new Set<string>();
@@ -109,7 +114,59 @@ export async function loadArchitectureContext({
     }
   }
 
-  return resolveArchitectureContext({ refs, files, stepId });
+  return resolveArchitectureContext({ refs, files, stepId, declaresMechanicalRules });
+}
+
+/**
+ * The target project declares TrailStep's mechanical gate only when its own
+ * architecture or manifest/config positively says so: an `arch:check` script
+ * in its root package manifest, the repo-local inventory script, or an
+ * architecture README that documents the gate command. Arbitrary target
+ * projects declare none and receive no TrailStep rule vocabulary: negated or
+ * unrelated mentions of "mechanical rules" or an "Architecture gate" heading
+ * do not count.
+ */
+async function projectDeclaresMechanicalRules(
+  projectDirectory: string,
+  architectureReadme: string,
+): Promise<boolean> {
+  if (readmeDeclaresTrailStepGate(architectureReadme)) {
+    return true;
+  }
+  if (
+    (await readOptionalText(join(projectDirectory, "scripts", "arch-inventory.ts"))) !== undefined
+  ) {
+    return true;
+  }
+  const packageJson = await readOptionalText(join(projectDirectory, "package.json"));
+  if (packageJson === undefined) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(packageJson) as { readonly scripts?: Record<string, unknown> };
+    return typeof parsed.scripts?.["arch:check"] === "string";
+  } catch {
+    return false;
+  }
+}
+
+const TRAILSTEP_GATE_COMMAND =
+  /\b(?:pnpm|npm\s+run|yarn|npx)\s+arch:check\b|\bnode\s+scripts\/arch-inventory(?:\.ts)?\b/iu;
+const NEGATED_GATE_MENTION =
+  /\b(?:do not|does not|did not|don't|doesn't|never|not|no|without|avoid|won't|isn't|aren't)\b/iu;
+
+function readmeDeclaresTrailStepGate(architectureReadme: string): boolean {
+  for (const line of architectureReadme.split(/\r?\n/u)) {
+    const match = TRAILSTEP_GATE_COMMAND.exec(line);
+    if (match === null) {
+      continue;
+    }
+    const prefix = line.slice(0, match.index);
+    if (!NEGATED_GATE_MENTION.test(prefix)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function readOptionalText(path: string): Promise<string | undefined> {

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ViteDevServer } from "vite";
 import { describe, expect, vi } from "vitest";
 
-import { it } from "./test-fixtures";
+import { it } from "../../test/fixtures/dashboard-test-fixtures";
 import { trailstepDashboardPlugin } from "./vite-plugin";
 
 const workflowStartedEvent = {

@@ -22,18 +22,16 @@ export function parseSettings(
   const settings: Record<string, unknown> = { ...value };
 
   if (value.retry !== undefined) {
-    if (!isRecord(value.retry)) {
-      diagnostics.push(`${path}.retry must be an object when present.`);
-      delete settings.retry;
-    } else if (value.retry.maxAttempts === undefined && value.retry.retryOn === undefined) {
+    const retry = parseRetrySettings(`${path}.retry`, value.retry, diagnostics);
+    if (retry === undefined) {
       delete settings.retry;
     } else {
-      const retry: RetryPolicyInput = {
-        ...(value.retry.maxAttempts === undefined ? {} : { maxAttempts: value.retry.maxAttempts }),
-        ...(value.retry.retryOn === undefined ? {} : { retryOn: value.retry.retryOn }),
-      };
       settings.retry = retry;
     }
+  }
+
+  if (value.spawnRetry !== undefined) {
+    validateSpawnRetrySettings(`${path}.spawnRetry`, value.spawnRetry, diagnostics);
   }
 
   if (value.timeout !== undefined && typeof value.timeout !== "number") {
@@ -56,6 +54,78 @@ export function parseSettings(
   }
 
   return settings;
+}
+
+function parseRetrySettings(
+  path: string,
+  value: unknown,
+  diagnostics: string[],
+): RetryPolicyInput | undefined {
+  if (!isRecord(value)) {
+    diagnostics.push(`${path} must be an object when present.`);
+    return undefined;
+  }
+  if (value.maxAttempts === undefined && value.retryOn === undefined) {
+    return undefined;
+  }
+
+  const retry: { maxAttempts?: number; retryOn?: "transient" | "always" } = {};
+  if (value.maxAttempts !== undefined) {
+    if (
+      typeof value.maxAttempts !== "number" ||
+      !Number.isInteger(value.maxAttempts) ||
+      value.maxAttempts < 1
+    ) {
+      diagnostics.push(`${path}.maxAttempts must be an integer greater than or equal to 1.`);
+    } else {
+      retry.maxAttempts = value.maxAttempts;
+    }
+  }
+  if (value.retryOn !== undefined) {
+    if (value.retryOn !== "transient" && value.retryOn !== "always") {
+      diagnostics.push(`${path}.retryOn must be either "transient" or "always".`);
+    } else {
+      retry.retryOn = value.retryOn;
+    }
+  }
+  return retry;
+}
+
+function validateSpawnRetrySettings(path: string, value: unknown, diagnostics: string[]): void {
+  if (!isRecord(value)) {
+    diagnostics.push(`${path} must be an object when present.`);
+    return;
+  }
+  if (
+    value.maxAttempts !== undefined &&
+    (typeof value.maxAttempts !== "number" ||
+      !Number.isInteger(value.maxAttempts) ||
+      value.maxAttempts < 1)
+  ) {
+    diagnostics.push(`${path}.maxAttempts must be an integer greater than or equal to 1.`);
+  }
+  if (
+    value.baseDelayMs !== undefined &&
+    (typeof value.baseDelayMs !== "number" ||
+      !Number.isFinite(value.baseDelayMs) ||
+      value.baseDelayMs < 0)
+  ) {
+    diagnostics.push(`${path}.baseDelayMs must be a non-negative finite number.`);
+  }
+  if (
+    value.factor !== undefined &&
+    (typeof value.factor !== "number" || !Number.isFinite(value.factor) || value.factor < 1)
+  ) {
+    diagnostics.push(`${path}.factor must be a finite number greater than or equal to 1.`);
+  }
+  if (
+    value.maxDelayMs !== undefined &&
+    (typeof value.maxDelayMs !== "number" ||
+      !Number.isFinite(value.maxDelayMs) ||
+      value.maxDelayMs < 0)
+  ) {
+    diagnostics.push(`${path}.maxDelayMs must be a non-negative finite number.`);
+  }
 }
 
 const EVIDENCE_PROVIDER_ID_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._-]*$";

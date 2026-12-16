@@ -191,6 +191,57 @@ describe("loadBundleWorkflow", () => {
     ).rejects.toThrow(/package not found.*@acme\/missing/i);
   });
 
+  it("resolves package root workflows through the shared module fallback", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", `${task.id}-module`);
+    const packageDir = join(cwd, "node_modules", "@acme", "workflows");
+    await mkdir(packageDir, { recursive: true });
+    await writeJson(join(cwd, "package.json"), {
+      name: "consumer",
+      dependencies: { "@acme/workflows": "1.0.0" },
+    });
+    await writeJson(join(packageDir, "package.json"), {
+      name: "@acme/workflows",
+      type: "module",
+      module: "./entry.mjs",
+    });
+    await writeFile(join(packageDir, "entry.mjs"), workflowModuleSource, "utf8");
+
+    await expect(listBundleWorkflowNames("@acme/workflows", { cwd })).resolves.toEqual([
+      "reviewWorkflow",
+    ]);
+    await expect(
+      loadBundleWorkflow(
+        { packageName: "@acme/workflows", workflowName: "reviewWorkflow" },
+        { cwd },
+      ),
+    ).resolves.toMatchObject({ workflow: { id: "reviewWorkflow" } });
+  });
+
+  it("resolves package root workflows through the shared index.js fallback", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", `${task.id}-index`);
+    const packageDir = join(cwd, "node_modules", "@acme", "workflows");
+    await mkdir(packageDir, { recursive: true });
+    await writeJson(join(cwd, "package.json"), {
+      name: "consumer",
+      dependencies: { "@acme/workflows": "1.0.0" },
+    });
+    await writeJson(join(packageDir, "package.json"), {
+      name: "@acme/workflows",
+      type: "module",
+    });
+    await writeFile(join(packageDir, "index.js"), workflowModuleSource, "utf8");
+
+    await expect(listBundleWorkflowNames("@acme/workflows", { cwd })).resolves.toEqual([
+      "reviewWorkflow",
+    ]);
+    await expect(
+      loadBundleWorkflow(
+        { packageName: "@acme/workflows", workflowName: "reviewWorkflow" },
+        { cwd },
+      ),
+    ).resolves.toMatchObject({ workflow: { id: "reviewWorkflow" } });
+  });
+
   it("fails clearly when the manifest metadata is missing", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", task.id);
     const packageDir = join(cwd, "local-workflows");

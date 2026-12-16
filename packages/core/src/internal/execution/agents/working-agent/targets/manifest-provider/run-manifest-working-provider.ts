@@ -33,7 +33,13 @@ import { appendStderrArtifact } from "../../attempts/attempts.js";
 import { detectProviderRateLimit, providerRateLimitFailure } from "../../failures/failures.js";
 import { defaultManifestWorkingArgs, optionalNonEmptyString } from "./manifest-working-args.js";
 import { writeCapturedStdoutOutput } from "./manifest-working-output.js";
-import { outputFileSize, spawnManifestPhase, tailString } from "./manifest-working-spawn.js";
+import {
+  outputFileSize,
+  resolveManifestWorkingCwd,
+  resolveManifestWorkingEnv,
+  spawnManifestPhase,
+  tailString,
+} from "./manifest-working-spawn.js";
 import { runTwoPhaseManifestWorking } from "./manifest-working-two-phase.js";
 
 export async function runManifestWorkingProvider<TOutput extends PlainObject>(options: {
@@ -82,6 +88,8 @@ export async function runManifestWorkingProvider<TOutput extends PlainObject>(op
 
   const thinking = options.target.thinking ?? options.role.thinking;
   const model = optionalNonEmptyString(options.target.model);
+  const providerCwd = resolveManifestWorkingCwd(options.cwd, manifest);
+  const providerEnv = resolveManifestWorkingEnv(options.env, manifest);
   const spawnRetry =
     options.spawnRetry ??
     resolveSpawnRetryPolicy({
@@ -208,13 +216,14 @@ export async function runManifestWorkingProvider<TOutput extends PlainObject>(op
       provider: options.target.provider,
       command: working.command,
       args,
-      cwd: options.cwd,
+      cwd: providerCwd,
       model,
       promptFile: options.files.promptFile,
       outputFile: options.files.outputFile,
       stdio: captureStdout ? "pipe" : "inherit",
       runner: options.runner,
-      env: options.env,
+      env: providerEnv ?? options.env,
+      ...(providerEnv === undefined ? {} : { childEnv: providerEnv }),
       signal: options.signal,
       timeoutMs: options.timeoutMs,
       ...(options.progress === undefined ? {} : { progress: options.progress }),

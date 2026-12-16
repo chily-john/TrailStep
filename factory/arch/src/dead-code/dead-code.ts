@@ -20,7 +20,8 @@
  * - Required-by-rule: a symbol the strict N-3 concept roster requires to stay
  *   exported. Never a deletion candidate.
  * - Internal dead export: the fix backlog. `--fail-on-unallowlisted` fails on
- *   this list only.
+ *   this list and on unallowlisted non-symbol `other` findings (files,
+ *   dependencies, duplicates, ...).
  * - Allowlist: `dead-code.allowlist.json` at the repo root, beside `knip.jsonc`.
  *   It is repo-wide policy for this lane, so it sits with the lane's config
  *   rather than inside the checker package; `knip.jsonc`'s header comment is

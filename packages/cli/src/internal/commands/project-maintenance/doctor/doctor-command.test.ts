@@ -351,7 +351,7 @@ describe("doctor command", () => {
     expect(errors).toEqual([]);
   });
 
-  it("skips unreadable targets without crashing", async ({ task }) => {
+  it("reports unreadable scan targets and exits non-zero", async ({ task }) => {
     const cwd = tmpDir(task, "unreadable-target");
     await writeJson(join(cwd, "package.json"), {
       dependencies: { "@trailstep/core": "1.0.0" },
@@ -376,9 +376,11 @@ describe("doctor command", () => {
       ],
     });
 
-    expect(exitCode).toBe(0);
-    expect(lines).toEqual(["No TrailStep deprecation findings."]);
-    expect(errors).toEqual([]);
+    expect(exitCode).toBe(1);
+    expect(lines).toEqual([]);
+    expect(errors.join("\n")).toContain("Doctor could not scan");
+    expect(errors.join("\n")).toContain("missing.mjs");
+    expect(errors.join("\n")).toContain("Doctor could not complete all deprecation scans.");
   });
 
   it("does not detect an aliased import even when a matching manifest entry exists", async ({

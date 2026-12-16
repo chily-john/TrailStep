@@ -43,9 +43,12 @@ export const BUILT_IN_SPAWN_RETRY_POLICY: SpawnRetryPolicy = {
 export function resolveSpawnRetryPolicy(
   options: ResolveSpawnRetryPolicyOptions = {},
 ): SpawnRetryPolicy {
-  return validateSpawnRetryPolicy(
-    firstConfiguredPolicy(options.step, options.workflow, options.global) ?? {},
-  );
+  return validateSpawnRetryPolicy({
+    maxAttempts: firstConfiguredField("maxAttempts", options),
+    baseDelayMs: firstConfiguredField("baseDelayMs", options),
+    factor: firstConfiguredField("factor", options),
+    maxDelayMs: firstConfiguredField("maxDelayMs", options),
+  });
 }
 
 export function validateSpawnRetryPolicy(input: SpawnRetryPolicyInput): SpawnRetryPolicy {
@@ -91,8 +94,15 @@ export async function sleep(ms: number): Promise<void> {
   });
 }
 
-function firstConfiguredPolicy(
-  ...policies: readonly (SpawnRetryPolicyInput | undefined)[]
-): SpawnRetryPolicyInput | undefined {
-  return policies.find((policy) => policy !== undefined && Object.keys(policy).length > 0);
+function firstConfiguredField(
+  field: keyof SpawnRetryPolicyInput,
+  options: ResolveSpawnRetryPolicyOptions,
+): unknown {
+  for (const policy of [options.step, options.workflow, options.global]) {
+    const value = policy?.[field];
+    if (value !== undefined) {
+      return value;
+    }
+  }
+  return undefined;
 }

@@ -51,12 +51,12 @@ interface PersistedInventoryArtifact extends Record<string, unknown> {
  * Brownfield runs get one unchecked cell per package, manifest group/rank,
  * forbidden peer, rule (including the delegated G7), durable artifact, doc
  * anchor and named source. Greenfield runs have no repository ledger and skip
- * the step. A project without the TrailStep script or cache gets a generic
- * fallback ledger: discovered workspace/package/source roots are real cells,
- * while the unavailable manifest and scorecard stay `unchecked:
- * source-unavailable`. The step fails closed only when an inventory artifact
- * exists but cannot be read; a missing optional source is a
- * `source-unavailable` cell, never `out-of-scope`.
+ * the step. Brownfield runs fail closed with
+ * `architecture_charter_inventory_unavailable` when the TrailStep script or
+ * cache is missing or unreadable, or when the cached inventory carries an
+ * unavailable manifest or empty analyzed roots: there is no generic fallback
+ * ledger. Individual unavailable roots the inventory did enumerate still show
+ * as `unchecked: source-unavailable`, never `out-of-scope`.
  */
 export function createInventoryStep(
   options: InventoryStepOptions,

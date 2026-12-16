@@ -32,7 +32,12 @@ export type {
   StepArtifactPaths,
   WaitArtifactPaths,
 } from "./step-artifacts.js";
-export { resolveStepArtifactPaths, resolveWaitArtifactPaths } from "./step-artifacts.js";
+export {
+  resolveStepArtifactPaths,
+  resolveWaitArtifactPaths,
+  writePromptRecord,
+  writeStepOutput,
+} from "./step-artifacts.js";
 export type {
   WaitAnswerPersistence,
   WaitAnswerRejectionReason,

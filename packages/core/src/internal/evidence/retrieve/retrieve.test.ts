@@ -2,9 +2,14 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import {
+  event,
+  makeRunsRoot,
+  project,
+  sourceRef,
+  writeRun,
+} from "../../../../test/fixtures/evidence-fixtures.js";
 import type { Event } from "../../../contracts/events/events.types.js";
-import { event, makeRunsRoot, project, sourceRef, writeRun } from "../archive/evidence-fixtures.js";
 import { inspectRunEvidence } from "../inspect/inspect.js";
 import { listRunEvidence } from "../list/list.js";
 import { retrieveEvidence } from "./retrieve.js";

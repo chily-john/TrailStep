@@ -52,19 +52,14 @@ export function createProviderEvidenceRegistry(
 export async function invokeProviderEvidenceAdapter(
   options: InvokeProviderEvidenceAdapterOptions,
 ): Promise<ProviderEvidenceInvocationResult> {
-  const originalRequest = options.request;
-  const { signal, ...serializableRequest } = originalRequest;
-  const requestParse = parseProviderUsageEvidenceRequest(serializableRequest);
+  const requestParse = parseProviderUsageEvidenceRequest(options.request);
   if (requestParse.status === "unsupported-version") {
     return { status: "unsupported", diagnostics: requestParse.diagnostics };
   }
   if (requestParse.status === "malformed") {
     return unavailable("malformed-request", "provider evidence request failed V1 validation");
   }
-  const request: ProviderUsageEvidenceRequestV1 = {
-    ...requestParse.request,
-    ...(signal === undefined ? {} : { signal }),
-  };
+  const request: ProviderUsageEvidenceRequestV1 = requestParse.request;
 
   const entry = options.registry.get(request.provider.registrationId);
   if (entry === undefined) {

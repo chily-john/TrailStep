@@ -10,8 +10,9 @@
  *   `(file, symbol)`.
  * - **other findings** — unused files, dependencies, duplicate-export groups,
  *   enum/namespace members, unresolved/unlisted imports, and any future knip
- *   key this module does not know yet. They are reported (grouped by kind) but
- *   stay outside the allowlist: a whole-file finding has no symbol to name.
+ *   key this module does not know yet. They join the `other` allowlist surface
+ *   by `(kind, file, symbol)`, so whole-file, dependency and duplicate classes
+ *   are gated with the same expiry discipline as symbols.
  *
  * Malformed input throws: a knip report this module cannot read is an
  * operational error (exit 2), never a silently smaller backlog.

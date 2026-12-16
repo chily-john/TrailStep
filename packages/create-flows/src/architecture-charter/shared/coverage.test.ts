@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fixtureInventory } from "../steps/inventory/fixtures.js";
+import { fixtureInventory } from "../../../test/fixtures/architecture-charter/inventory-fixtures.js";
 import { buildInitialCoverage, coverageKey, mergeCoverage, summarizeCoverage } from "./coverage.js";
 import { renderCoverageMatrix, renderUnchecked } from "./render.js";
 

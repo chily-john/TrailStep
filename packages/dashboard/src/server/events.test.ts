@@ -2,9 +2,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, vi } from "vitest";
-
+import { it } from "../../test/fixtures/dashboard-test-fixtures";
 import { readDashboardRunEvents, streamRunEvents } from "./events";
-import { it } from "./test-fixtures";
 
 describe("dashboard event helpers", () => {
   it("maps resume_target_not_found to an empty event list", async ({ cwd }) => {

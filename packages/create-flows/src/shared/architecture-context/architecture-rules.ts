@@ -1,3 +1,4 @@
+import type { ResolvedArchitectureContext } from "./architecture-context.types.js";
 import architectureRulesFragment from "./architecture-rules.md?raw";
 import type { FeatureImplementationArchitectureStepId } from "./feature-implementation-refs.js";
 
@@ -30,9 +31,17 @@ export function declaresArchitectureRules(
   return DECLARING_STEPS.has(stepId);
 }
 
-/** The section text for a declaring step, or `""` for every other step. */
+/**
+ * The section text for a declaring step, or `""` when the step does not
+ * declare it or the target project does not declare the mechanical gate. The
+ * rules are TrailStep-specific; an arbitrary target project receives none.
+ */
 export function architectureRulesSectionForStep(
   stepId: FeatureImplementationArchitectureStepId,
+  architectureContext?: Pick<ResolvedArchitectureContext, "mechanicalRulesDeclared">,
 ): string {
-  return declaresArchitectureRules(stepId) ? ARCHITECTURE_RULES_SECTION : "";
+  if (!declaresArchitectureRules(stepId) || architectureContext?.mechanicalRulesDeclared !== true) {
+    return "";
+  }
+  return ARCHITECTURE_RULES_SECTION;
 }

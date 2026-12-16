@@ -113,6 +113,10 @@ export async function resumeBlockedStoryRoute(
   }
 
   if (blockedPhase === "implement-green") {
+    const architecture = await requireArchitectureContext("implement-green");
+    if (!architecture.ok) {
+      return fail(architecture.failure);
+    }
     await state.set(STORY_STATE_KEYS.activePhase, "implement-green");
     const attempt = await incrementStoryPhaseAttempt("implement-green");
     return implementGreenStep({
@@ -125,6 +129,7 @@ export async function resumeBlockedStoryRoute(
       failedValidationSummary: latestValidation?.summary,
       failedValidationCommands: latestValidation?.commands,
       implementationContext: await loadStoryPhaseContext("implement-green"),
+      architectureContext: architecture.context,
     });
   }
 
@@ -200,6 +205,10 @@ export async function replayPersistedRetryRoute(
   }
 
   if (routerState.route === "retrying") {
+    const architecture = await requireArchitectureContext("implement-green");
+    if (!architecture.ok) {
+      return fail(architecture.failure);
+    }
     await state.set(STORY_STATE_KEYS.activeStory, activeStory);
     await state.set(STORY_STATE_KEYS.activePhase, "implement-green");
     const attempt = await incrementStoryPhaseAttempt("implement-green");
@@ -217,6 +226,7 @@ export async function replayPersistedRetryRoute(
       failedValidationCommands:
         reason === "failed-validation" ? routerState.latestValidation?.commands : undefined,
       implementationContext: await loadStoryPhaseContext("implement-green"),
+      architectureContext: architecture.context,
     });
   }
 

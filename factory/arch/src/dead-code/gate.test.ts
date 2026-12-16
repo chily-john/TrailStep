@@ -146,4 +146,32 @@ describe("dead-code allowlist join", () => {
 
     expect(evaluation.allowed.map((item) => item.surface)).toEqual(["internal"]);
   });
+
+  it("joins other findings by kind, file and symbol and expires their entries", () => {
+    const other = [
+      { kind: "file", file: "a.ts", symbol: "a.ts" },
+      { kind: "dependency", file: "package.json", symbol: "left-pad" },
+    ];
+    const allowlist = [
+      entry("a.ts", "a.ts", {
+        surface: "other",
+        kind: "file",
+        finding: "",
+        reason: "test-only fixture",
+        expires: null,
+      }),
+      entry("package.json", "left-pad", {
+        surface: "other",
+        kind: "dependency",
+        expires: "2020-01-01",
+      }),
+    ];
+
+    const evaluation = evaluateDeadCode([], allowlist, TODAY, other);
+
+    expect(evaluation.otherAllowed).toEqual([other[0]]);
+    expect(evaluation.otherUnallowlisted).toEqual([other[1]]);
+    expect(evaluation.expired.map(({ symbol }) => symbol)).toEqual(["left-pad"]);
+    expect(evaluation.stale).toEqual([]);
+  });
 });

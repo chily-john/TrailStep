@@ -55,6 +55,7 @@ export function createDraftStep(
             diagnostics: routing.diagnostics,
             invalidRevision: output,
           },
+          coverageCorrection: undefined,
         });
       }
 
@@ -77,6 +78,7 @@ export function createDraftStep(
 
         return options.nextDraft({
           ...input,
+          routingCorrection: undefined,
           coverageCorrection: {
             invalidRuleRefs: coverageRefs.invalidRuleRefs,
             invalidManifestGroups: coverageRefs.invalidManifestGroups,

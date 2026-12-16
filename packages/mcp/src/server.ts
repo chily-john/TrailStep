@@ -159,7 +159,7 @@ export const tools: readonly McpToolDefinition[] = [
   {
     name: MCP_TOOL_NAMES.resume,
     description:
-      "Start (or continue) a run's `continue` in the background and return as soon as it has begun. Does not wait for the run to finish — follow it with `trst_watch`, which blocks until the run settles, needs an answer, new events arrive, or the budget expires. Required: runId. The result reports the continue status (completed / waiting / cancelled / failed / running) derived from the run's event trail, background: true while the continue is still executing, and an error when the continue did not start.",
+      "Start (or continue) a run's `continue` in the background and return as soon as it has begun. Does not wait for the run to finish — follow it with `trst_watch`, which blocks until the run settles, needs an answer, new events arrive, or the budget expires. Required: runId. The result reports the continue status (completed / waiting / cancelled / failed / running / already-running) derived from the run's event trail, background: true while the continue is still executing, alreadyRunning: true when a live continue already owns the run (no second child is spawned), and an error when the continue did not start.",
     inputSchema: {
       type: "object",
       properties: {

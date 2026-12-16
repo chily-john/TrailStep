@@ -1,9 +1,6 @@
 import { readFile } from "node:fs/promises";
 
 import { describe, expect, it } from "vitest";
-
-import type { RunEvidenceRunRef } from "../../../contracts/evidence/evidence.js";
-import { parseRunEvidence } from "../../../contracts/evidence/evidence.js";
 import {
   event,
   makeRunsRoot,
@@ -12,7 +9,9 @@ import {
   sourceRef,
   writeArchive,
   writeRun,
-} from "../archive/evidence-fixtures.js";
+} from "../../../../test/fixtures/evidence-fixtures.js";
+import type { RunEvidenceRunRef } from "../../../contracts/evidence/evidence.js";
+import { parseRunEvidence } from "../../../contracts/evidence/evidence.js";
 import { inspectRunEvidence } from "../inspect/inspect.js";
 import { listRunEvidence } from "../list/list.js";
 import { retrieveEvidence } from "../retrieve/retrieve.js";

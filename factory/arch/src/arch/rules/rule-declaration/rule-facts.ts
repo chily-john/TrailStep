@@ -34,14 +34,29 @@ import {
  *
  * The artifact-unowned detector is a literal heuristic over production source
  * (`"<name>.json|jsonl|lock"`), deliberately narrow: it catches an artifact
- * file the fact table forgot to declare without requiring a type checker. A
+ * file the fact table forgot to declare without requiring a type checker. It
+ * only considers full artifact-name literals: project manifests/toolchain and
+ * project config files are not durable run artifacts, a template placeholder
+ * (`${id}.state.json`, `<id>.json`) is not a concrete artifact name, and a
+ * dot-leading literal that is only a suffix of a declared artifact pattern
+ * (`.manifest.json` for `<runId>.manifest.json`) is a path fragment, not a
+ * second artifact; a bare filename like `state.json` still flags even when a
+ * declared artifact happens to end with it. A
  * tree that declares no facts and no rule homes is left alone (non-core trees
  * opt in by shipping their own table); a declared table makes the rule active.
  */
 
 const ARTIFACT_LITERAL = /["'`]([^"'`\s]+\.(?:json|jsonl|lock))["'`]/gu;
-/** Generic project manifests/toolchain files, never durable run artifacts. */
-const NON_DURABLE_NAMES = new Set(["package.json", "tsconfig.json", "jsconfig.json"]);
+/** Project manifests, toolchain files, and project config, never durable run artifacts. */
+const NON_DURABLE_NAMES = new Set([
+  "package.json",
+  "tsconfig.json",
+  "jsconfig.json",
+  "config.json",
+  "config-local.json",
+]);
+/** Source template or documentation placeholders are not concrete artifact names. */
+const TEMPLATE_PLACEHOLDER = /<[^>]+>|\$\{[^}]+\}/u;
 const FIXTURE_HELPER_SUFFIX = "-fixtures.ts";
 const SUPPORT_HELPER_SUFFIX = ".test-support.ts";
 
@@ -119,7 +134,16 @@ function artifactLiterals(
       if (NON_DURABLE_NAMES.has(basename)) {
         continue;
       }
+      if (TEMPLATE_PLACEHOLDER.test(literal)) {
+        continue;
+      }
       if (matchesAnyArtifact(factMatchers, literal)) {
+        continue;
+      }
+      if (
+        literal.startsWith(".") &&
+        factMatchers.some((matcher) => matcher.artifact.endsWith(literal))
+      ) {
         continue;
       }
       if (!unowned.has(basename)) {

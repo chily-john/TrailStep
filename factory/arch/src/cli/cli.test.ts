@@ -155,22 +155,26 @@ interface HarnessOptions {
   readonly adapters?: readonly EngineLanguageAdapter[];
   /** Tree-relative reasoned exclusions. */
   readonly exclude?: ArchTree["exclude"];
+  /** Overrides the fixture manifest facts table (N-5 probes). */
+  readonly facts?: typeof FIXTURE_MANIFEST.facts;
 }
 
 function harness(files: Readonly<Record<string, string>>, options: HarnessOptions = {}): Harness {
+  const policy =
+    options.facts === undefined ? FIXTURE_MANIFEST : { ...FIXTURE_MANIFEST, facts: options.facts };
   const fixture = buildFixtureGraph(
     options.adapters === undefined ? { files } : { files, adapters: options.adapters },
-    FIXTURE_MANIFEST,
+    policy,
   );
   cleanup.push(fixture.cleanup);
-  const diagnostics = runRules(fixture.graph, FIXTURE_MANIFEST);
+  const diagnostics = runRules(fixture.graph, policy);
   const info = {
     id: "fixture",
     layer: "fixture",
     gate: options.gate ?? "block",
     root: options.root ?? "",
   } as const;
-  const treeScorecard = buildTreeScorecard(fixture.graph, FIXTURE_MANIFEST, diagnostics, info);
+  const treeScorecard = buildTreeScorecard(fixture.graph, policy, diagnostics, info);
   // The fixture project root is the tree root, so the changed-mode mapping can
   // resolve `src/...` files without a fake workspace layout. The registry is a
   // fixture registry, not the real one, and the harness stubs coverage.
@@ -199,11 +203,11 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
         graph: fixture.graph,
         diagnostics,
         scorecard: treeScorecard,
-        placement: measurePlacement(fixture.graph, FIXTURE_MANIFEST),
+        placement: measurePlacement(fixture.graph, policy),
       },
     ],
     packages: { diagnostics: [] },
-    scorecard: buildScorecard(FIXTURE_MANIFEST, [treeScorecard]),
+    scorecard: buildScorecard(policy, [treeScorecard]),
   };
   let out = "";
   let err = "";
@@ -1139,6 +1143,38 @@ describe("architecture CLI", () => {
         properties: { treeId: "fixture" },
       }),
     ]);
+  });
+
+  it("changed mode blocks a touched N-5 duplicate-writer fact and ignores untouched ones", () => {
+    const duplicatedFacts = [
+      {
+        name: "owner record",
+        artifact: "owner.json",
+        writers: ["src/contracts/owner/owner.ts", "src/contracts/owner/owner.ts"],
+        readers: ["src/contracts/owner/owner.ts"],
+      },
+    ];
+    const blocking = harness(BASE_TREE, { facts: duplicatedFacts });
+    expect(
+      runCli(
+        ["--changed", "--json"],
+        blocking.deps({ git: dirtyGit(["src/contracts/owner/owner.ts"]) }),
+      ),
+    ).toBe(1);
+    const diagnostics = JSON.parse(blocking.stdout()) as {
+      rule: string;
+      file: string;
+      message: string;
+    }[];
+    expect(diagnostics).toEqual([
+      expect.objectContaining({ rule: "N-5", file: "src/contracts/owner/owner.ts" }),
+    ]);
+    expect(diagnostics[0]?.message).toContain("fact-multiple-writers");
+
+    const untouched = harness(BASE_TREE, { facts: duplicatedFacts });
+    expect(
+      runCli(["--changed"], untouched.deps({ git: dirtyGit(["src/contracts/owner/private.ts"]) })),
+    ).toBe(0);
   });
 
   it("changed mode fails closed on a touched source file outside every tree", () => {

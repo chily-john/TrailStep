@@ -282,7 +282,7 @@ export const FACTORY_ARCH_CONCEPT_ROSTER = [
       {
         types: ["FolderNameDeclaration", "TestQualityDeclaration"],
         reason:
-          "FolderNameDeclaration licenses a folder *basename* (N-4's lexicon, per subtree) while TestQualityDeclaration licenses one file and one `TestQualityCheck` (T-3/T-4); the shared members are the exception vocabulary, not one concept, and merging would widen a folder licence to a test finding",
+          "FolderNameDeclaration licenses a folder *basename* (N-4's lexicon, per subtree) while TestQualityDeclaration licenses one file and one `TestQualityCheck` (T-3); the shared members are the exception vocabulary, not one concept, and merging would widen a folder licence to a test finding",
       },
     ],
   },

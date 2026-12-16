@@ -262,7 +262,7 @@ function summaryLines(backlog: DeadCodeBacklog, backlogPath: string): string[] {
     `dead-code: ${count("unbacked symbol", backlog.counts.findings)} in ${count("file", backlog.counts.files)}: ${count("export", backlog.byKind.export)}, ${count("type", backlog.byKind.type)}`,
     `dead-code: allowed ${backlog.counts.allowed} / unallowlisted ${backlog.counts.unallowlisted} / expired ${backlog.counts.expired}; allowlist ${count("entry", backlog.counts.allowlistEntries)}, ${count("stale entry", backlog.counts.stale)}`,
     `dead-code: public surface ${count("package", backlog.surface.packages.length)}, ${count("unresolved chain", backlog.surface.problems.length)}; test surface ${count("test root", backlog.surface.testRoots)}, ${count("unresolved chain", backlog.surface.testProblems.length)}`,
-    `dead-code: other ${backlog.other.length}${other === "" ? "" : ` (${other})`}`,
+    `dead-code: other ${backlog.counts.otherFindings} (allowed ${backlog.counts.otherAllowed} / unallowlisted ${backlog.counts.otherUnallowlisted})${other === "" ? "" : ` (${other})`}`,
     `dead-code: backlog ${backlogPath}`,
     `dead-code: knip.jsonc ${count("exemption", review.entries.length)} reviewed, ${review.unreviewed.length} unreviewed, ${review.missing.length} missing, ${count("entry", review.migrate.length)} to migrate`,
   ];
@@ -286,6 +286,11 @@ function gateFailures(
   if (options.failOnUnallowlisted && backlog.surface.internal.unallowlisted > 0) {
     failures.push(
       `${count("internal dead export", backlog.surface.internal.unallowlisted)} (--fail-on-unallowlisted)`,
+    );
+  }
+  if (options.failOnUnallowlisted && backlog.counts.otherUnallowlisted > 0) {
+    failures.push(
+      `${count("unallowlisted other finding", backlog.counts.otherUnallowlisted)} (--fail-on-unallowlisted)`,
     );
   }
 
@@ -405,6 +410,7 @@ function runDeadCode(options: DeadCodeRunOptions, io: DeadCodeIo): number {
       classified,
       measurement.allowlist.entries,
       measurement.today,
+      measurement.findings.other,
     );
     const backlog = buildBacklog({
       allowlistPath: displayPath(options.repoRoot, options.allowlistPath),
@@ -417,7 +423,6 @@ function runDeadCode(options: DeadCodeRunOptions, io: DeadCodeIo): number {
         testRoots: measurement.testSurface.roots.length,
         testProblems: measurement.testSurface.problems,
       },
-      other: measurement.findings.other,
       allowlistProblems: measurement.allowlist.problems,
       knipConfig: measurement.knipConfig,
     });

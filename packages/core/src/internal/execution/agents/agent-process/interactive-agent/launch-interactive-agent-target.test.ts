@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { TrailStepProviderManifest } from "../../../../../contracts/agents/agents.types.js";
 import { launchInteractiveAgentTarget } from "./launch-interactive-agent-target.js";
 
 describe("launchInteractiveAgentTarget", () => {
@@ -106,8 +105,10 @@ describe("launchInteractiveAgentTarget", () => {
               model: { supported: false },
               thinking: { supported: false },
               env: {
-                MANIFEST_TOKEN: "from-manifest",
-              } as unknown as TrailStepProviderManifest["env"],
+                values: {
+                  MANIFEST_TOKEN: "from-manifest",
+                },
+              },
             },
           },
         },

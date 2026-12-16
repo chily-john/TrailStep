@@ -200,10 +200,7 @@ const CORE_FACTS = [
   {
     name: "step output",
     artifact: "steps/<NNNN>/output.json",
-    writers: [
-      "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-output.ts",
-      "packages/core/src/internal/execution/sub-prompts/run-sub-prompt.ts",
-    ],
+    writers: ["packages/core/src/internal/run-store/artifacts/step-artifacts.ts"],
     readers: [
       "packages/core/src/internal/execution/agents/step-agent-output/read-working-agent-output.ts",
       "packages/core/src/internal/execution/interactive-session/interactive-session-protocol.ts",
@@ -212,12 +209,7 @@ const CORE_FACTS = [
   {
     name: "prompt record",
     artifact: "steps/<NNNN>/prompt.md",
-    writers: [
-      "packages/core/src/internal/execution/agents/working-agent/run-working-agent-command.ts",
-      "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-prompts.ts",
-      "packages/core/src/internal/execution/agents/agent-process/interactive-agent/run-interactive-agent-command.ts",
-      "packages/core/src/internal/execution/agents/agent-process/interactive-agent/launch-interactive-agent-target.ts",
-    ],
+    writers: ["packages/core/src/internal/run-store/artifacts/step-artifacts.ts"],
     readers: [
       "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-args.ts",
       "packages/core/src/internal/execution/agents/working-agent/targets/custom-provider/build-working-agent-args.ts",
@@ -327,7 +319,7 @@ const CORE_RULE_HOMES = [
 ] as const;
 
 /**
- * T-3/T-4's expiring per-file allowlist (shared policy, kept with the tree
+ * T-3's expiring per-file allowlist (shared policy, kept with the tree
  * bodies so `manifest.ts` stays under the Biome file-line cap). The eleven
  * entries are the reviewed T-3c no-production-edge exemptions for tests whose
  * subject is repository content, a subprocess, a component or test support;

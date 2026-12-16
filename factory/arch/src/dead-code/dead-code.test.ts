@@ -146,6 +146,37 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
   };
 }
 
+function otherEntry(
+  kind: string,
+  file: string,
+  symbol: string,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    file,
+    symbol,
+    surface: "other",
+    kind,
+    finding: "AS13-5",
+    reason: "waiting on removal",
+    expires: "2027-01-10",
+    ...overrides,
+  };
+}
+
+function fixtureOtherEntries(): Record<string, unknown>[] {
+  return [
+    otherEntry("dependency", "package.json", "@trailstep/provider-pi"),
+    otherEntry("duplicate", "packages/core/src/dup.ts", "alpha|beta"),
+    otherEntry(
+      "file",
+      "packages/cli/src/test-support/fixture.ts",
+      "packages/cli/src/test-support/fixture.ts",
+      { finding: "", reason: "test-only fixture", expires: undefined },
+    ),
+  ].map(({ expires, ...rest }) => (expires === undefined ? rest : { ...rest, expires }));
+}
+
 function backlogFrom(fake: FakeIo): DeadCodeBacklog {
   const text = fake.written.get(BACKLOG);
   if (text === undefined) {
@@ -266,6 +297,7 @@ describe("dead-code runner", () => {
           surface: "test",
         }),
         entry({ file: "scripts/arch-inventory.ts", symbol: "buildInventory" }),
+        ...fixtureOtherEntries(),
       ]),
       [CONFIG]: committedKnipConfig,
     });
@@ -420,6 +452,71 @@ describe("dead-code runner", () => {
     const io = { ...fake.io, runKnip: () => ({ json: { nope: true }, exitCode: 0 }) };
 
     expect(runDeadCodeCli(options(), io)).toBe(2);
+  });
+});
+
+describe("dead-code other-class gate", () => {
+  it("fails the strict gate on one unallowlisted other finding even when all symbol findings are allowlisted", () => {
+    // Seed only the other classes that are NOT the target of this proof; the
+    // unused test-support file is deliberately left unallowlisted.
+    const fullOther = fixtureOtherEntries();
+    const fake = fakeIo({
+      [ALLOWLIST]: allowlistText([
+        entry({ symbol: "orphanExport", surface: "public" }),
+        entry({ file: "packages/core/src/anchor.ts", symbol: "OrphanType", surface: "public" }),
+        entry({
+          file: "packages/cli/src/internal/thing/thing.ts",
+          symbol: "SecondType",
+          surface: "test",
+        }),
+        entry({ file: "scripts/arch-inventory.ts", symbol: "buildInventory" }),
+        ...fullOther.slice(0, 2),
+      ]),
+      [CONFIG]: committedKnipConfig,
+    });
+
+    const exit = runDeadCodeCli(options({ gate: true, failOnUnallowlisted: true }), fake.io);
+    const backlog = backlogFrom(fake);
+
+    expect(exit).toBe(1);
+    expect(fake.stderr.join("")).toContain("unallowlisted other finding");
+    expect(backlog.counts).toMatchObject({
+      otherFindings: 3,
+      otherAllowed: 2,
+      otherUnallowlisted: 1,
+    });
+    expect(backlog.surface.internal.unallowlisted).toBe(0);
+  });
+
+  it("passes the strict gate once every other finding is allowlisted and fails when one entry expires", () => {
+    const allowlist = [
+      entry({ symbol: "orphanExport", surface: "public" }),
+      entry({ file: "packages/core/src/anchor.ts", symbol: "OrphanType", surface: "public" }),
+      entry({
+        file: "packages/cli/src/internal/thing/thing.ts",
+        symbol: "SecondType",
+        surface: "test",
+      }),
+      entry({ file: "scripts/arch-inventory.ts", symbol: "buildInventory" }),
+      ...fixtureOtherEntries(),
+    ];
+    const passing = fakeIo({
+      [ALLOWLIST]: allowlistText(allowlist),
+      [CONFIG]: committedKnipConfig,
+    });
+    expect(runDeadCodeCli(options({ gate: true, failOnUnallowlisted: true }), passing.io)).toBe(0);
+    expect(passing.stderr.join("")).toContain("gate passed");
+
+    const expiredAllowlist = allowlist.map((item) =>
+      item.symbol === "@trailstep/provider-pi" ? { ...item, expires: "2020-01-01" } : item,
+    );
+    const failing = fakeIo({
+      [ALLOWLIST]: allowlistText(expiredAllowlist),
+      [CONFIG]: committedKnipConfig,
+    });
+    expect(runDeadCodeCli(options({ gate: true, failOnUnallowlisted: true }), failing.io)).toBe(1);
+    expect(failing.stderr.join("")).toContain("expired allowlist entry");
+    expect(failing.stderr.join("")).toContain("unallowlisted other finding");
   });
 });
 

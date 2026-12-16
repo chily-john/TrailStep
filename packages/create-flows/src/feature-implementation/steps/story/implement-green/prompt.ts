@@ -1,5 +1,8 @@
 import { type Document, jsonSchema, promptSections, section } from "@trailstep/authoring";
-import { architectureRulesSectionForStep } from "../../../../shared/architecture-context/architecture-context.js";
+import {
+  architectureRulesSectionForStep,
+  type ResolvedArchitectureContext,
+} from "../../../../shared/architecture-context/architecture-context.js";
 import type {
   ExploreStoryOutput,
   ImplementGreenOutput,
@@ -22,6 +25,7 @@ export interface ImplementGreenInput extends Record<string, unknown> {
   readonly requiredImprovements?: readonly string[];
   readonly failedValidationSummary?: string;
   readonly failedValidationCommands?: readonly ImplementGreenValidationCommand[];
+  readonly architectureContext?: ResolvedArchitectureContext;
 }
 
 export const implementGreenOutput = jsonSchema<ImplementGreenOutput>({
@@ -54,7 +58,7 @@ export function implementGreenPrompt({ input }: { readonly input: ImplementGreen
     section("Exploration summary", input.explorationBrief?.summary ?? "Not provided."),
     section("Red-test summary", input.redTestSummary?.summary ?? "Not provided."),
     section("Red evidence", input.redTestSummary?.redEvidence ?? "Not provided."),
-    architectureRulesSectionForStep("implement-green"),
+    architectureRulesSectionForStep("implement-green", input.architectureContext),
     input.previousReviewSummary
       ? section(
           "Previous review summary",

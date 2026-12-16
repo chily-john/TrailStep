@@ -44,6 +44,21 @@ describe("resolveSpawnRetryPolicy", () => {
     });
   });
 
+  it("resolves each field independently across tiers", () => {
+    expect(
+      resolveSpawnRetryPolicy({
+        global: { maxAttempts: 1, baseDelayMs: 1000, factor: 2, maxDelayMs: 9000 },
+        workflow: { baseDelayMs: 5000, factor: 4 },
+        step: { maxAttempts: 3 },
+      }),
+    ).toEqual({
+      maxAttempts: 3,
+      baseDelayMs: 5000,
+      factor: 4,
+      maxDelayMs: 9000,
+    });
+  });
+
   it("falls back to built-in defaults", () => {
     expect(resolveSpawnRetryPolicy()).toEqual(BUILT_IN_SPAWN_RETRY_POLICY);
   });

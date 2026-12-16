@@ -6,7 +6,7 @@ import { fakeOutputFileHandler, runWorkflow, tmpProject } from "@trailstep/trail
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { baseRevisionResult } from "./architecture-charter/fixtures.js";
+import { baseRevisionResult } from "../test/fixtures/architecture-charter/fixtures.js";
 import * as createFlows from "./index.js";
 import { type DeclaredWorkflowRouting, type WorkflowRoute, workflows } from "./workflows.js";
 

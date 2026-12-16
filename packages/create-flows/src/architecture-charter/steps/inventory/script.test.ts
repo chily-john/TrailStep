@@ -34,7 +34,11 @@ interface InventoryRuleHome {
   readonly home: string;
 }
 
-describe.skipIf(!existsSync(scriptPath))("scripts/arch-inventory.ts", () => {
+describe("scripts/arch-inventory.ts", () => {
+  it("exists at the repo-local path the inventory step expects", () => {
+    expect(existsSync(scriptPath)).toBe(true);
+  });
+
   it("emits byte-identical JSON for the same tree", async () => {
     const first = await runInventory();
     const second = await runInventory();
@@ -55,9 +59,11 @@ describe.skipIf(!existsSync(scriptPath))("scripts/arch-inventory.ts", () => {
     expect(inventory.rules.find((rule) => rule.id === "G7")).toMatchObject({ owner: "knip" });
     expect(inventory.durableArtifacts.map((artifact) => artifact.name)).toContain("events.jsonl");
     expect(inventory.facts.map((fact) => fact.name)).toContain("run events");
-    expect(inventory.facts.find((fact) => fact.name === "step output")?.writers).toContain(
-      "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-output.ts",
-    );
+    // D5 added the single step-output writer seam in step-artifacts.ts; the manifest
+    // declares that one writer rather than the two former call sites.
+    expect(inventory.facts.find((fact) => fact.name === "step output")?.writers).toEqual([
+      "packages/core/src/internal/run-store/artifacts/step-artifacts.ts",
+    ]);
     expect(inventory.facts.find((fact) => fact.name === "wait answer")?.writers).toEqual([
       "packages/core/src/internal/run-store/artifacts/wait-artifacts.ts",
     ]);

@@ -33,6 +33,8 @@ export type {
   TrailStepMcpConfig,
   TrailStepProviderEnvironmentManifest,
   TrailStepProviderFollowUpManifest,
+  TrailStepProviderHookCapability,
+  TrailStepProviderHooksManifest,
   TrailStepProviderHygieneCapability,
   TrailStepProviderHygieneManifest,
   TrailStepProviderInteractiveManifest,

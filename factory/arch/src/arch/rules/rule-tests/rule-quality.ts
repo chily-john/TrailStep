@@ -12,15 +12,14 @@ import {
 } from "../kernel/kernel.js";
 
 /**
- * T-3 (a test that cannot fail) and T-4 (a fixture field with no producer).
+ * T-3 (a test that cannot fail).
  *
  * T-3 is strict since W8-B: the mechanical checks (T-3a, T-3b, T-3d) block and
  * T-3c's heuristic is exempted per file through the declared allowlist where a
  * test legitimately exercises repository content, a subprocess, or shared
- * test support instead of a production import. T-4 stays report-only by design
- * because its key heuristic cannot prove producer absence.
+ * test support instead of a production import.
  *
- * Both live in `rule-tests/` because they read test bodies; the graph index
+ * It lives in `rule-tests/` because it reads test bodies; the graph index
  * already separates the test set from production.
  *
  * False-positive policy (design §3.3): structural exemptions are code and are
@@ -71,7 +70,7 @@ interface QualityFinding {
  * The structural exemptions, declared once: a fixture subtree is test data, a
  * `*.test-support.ts` helper is scaffolding (its own assertions are not the
  * test), and a `*-fixtures.ts` module is a fixture. None of them is a T-3
- * subject or a T-4 producer.
+ * subject.
  */
 function isStructuralExemption(index: RuleIndex, file: string): boolean {
   if (isFixturePath(index, file)) {
@@ -89,7 +88,7 @@ function qualityTestFiles(index: RuleIndex): readonly string[] {
     .sort();
 }
 
-/** The production files T-4 reads as potential producers. */
+/** The production files T-3 reads as possible production edge targets. */
 function qualityProductionFiles(index: RuleIndex): readonly string[] {
   return index.productionFiles
     .map((file) => file.path)
@@ -319,7 +318,7 @@ function licenses(manifest: ArchManifest, finding: QualityFinding): boolean {
  */
 function finish(
   manifest: ArchManifest,
-  rule: "T-3" | "T-4",
+  rule: "T-3",
   findings: readonly QualityFinding[],
 ): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
@@ -447,147 +446,4 @@ export function t3TestQuality(
   }
 
   return finish(manifest, "T-3", findings);
-}
-
-/** The first location a test writes one object-literal key. */
-interface KeyLocation {
-  readonly file: string;
-  readonly line: number;
-  readonly column: number;
-}
-
-/** One production module's occurrence set for T-4's key heuristic. */
-interface ProductionScan {
-  readonly mentions: ReadonlySet<string>;
-  readonly writes: ReadonlySet<string>;
-}
-
-function isPropertyName(node: ts.PropertyName): node is ts.Identifier | ts.StringLiteral {
-  return ts.isIdentifier(node) || ts.isStringLiteralLike(node);
-}
-
-/**
- * One production module's key vocabulary. A *mention* is a property-position
- * occurrence — `.spawnErrorCode`, `"spawnErrorCode"` (including an element
- * access), a destructured binding — never a same-named local or function
- * identifier: a word match is not a read, and counting bare identifiers made
- * every single-letter fixture key a finding. A *write* is an object-literal
- * property assignment or shorthand, i.e. a module that produces the field.
- */
-function scanProduction(sourceFile: ts.SourceFile): ProductionScan {
-  const mentions = new Set<string>();
-  const writes = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    if (ts.isPropertyAccessExpression(node)) {
-      mentions.add(node.name.text);
-    } else if (ts.isStringLiteralLike(node)) {
-      mentions.add(node.text);
-    } else if (ts.isBindingElement(node)) {
-      const name = node.propertyName ?? node.name;
-      if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) {
-        mentions.add(name.text);
-      }
-    }
-    if (ts.isPropertyAssignment(node) && isPropertyName(node.name)) {
-      mentions.add(node.name.text);
-      writes.add(node.name.text);
-    } else if (ts.isShorthandPropertyAssignment(node)) {
-      mentions.add(node.name.text);
-      writes.add(node.name.text);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return { mentions, writes };
-}
-
-/**
- * T-4: a fixture field with no producer. A key a test writes as an object
- * literal property is reported when exactly one production module in the tree
- * reads it (a property-position occurrence) and no production module assigns
- * it — the shape AS2-5's `spawnErrorCode` has (one classifier reads it, nothing
- * writes it). The message names that module, so the author sees the field has a
- * reader and no writer. Keys no module reads, keys a module writes, a bare
- * same-named identifier, and fixture or test-support modules are silent; this
- * is a key heuristic, never a proof.
- */
-export function t4FixtureFieldProducer(
-  graph: ArchGraph,
-  manifest: ArchManifest,
-  context: RuleContext,
-): Diagnostic[] {
-  const index = buildRuleIndex(graph, manifest);
-  const keyLocations = new Map<string, KeyLocation>();
-  for (const testPath of qualityTestFiles(index)) {
-    const sourceText = context.readSource(testPath);
-    if (sourceText === undefined) {
-      continue;
-    }
-    const sourceFile = ts.createSourceFile(testPath, sourceText, ts.ScriptTarget.Latest, true);
-    const visit = (node: ts.Node): void => {
-      const name =
-        ts.isPropertyAssignment(node) && ts.isIdentifier(node.name)
-          ? node.name
-          : ts.isShorthandPropertyAssignment(node)
-            ? node.name
-            : undefined;
-      if (name !== undefined && !keyLocations.has(name.text)) {
-        const position = sourceFile.getLineAndCharacterOfPosition(name.getStart(sourceFile));
-        keyLocations.set(name.text, {
-          file: testPath,
-          line: position.line + 1,
-          column: position.character + 1,
-        });
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(sourceFile);
-  }
-  if (keyLocations.size === 0) {
-    return [];
-  }
-
-  const readers = new Map<string, string[]>();
-  const writers = new Set<string>();
-  for (const productionPath of qualityProductionFiles(index)) {
-    const sourceText = context.readSource(productionPath);
-    if (sourceText === undefined) {
-      continue;
-    }
-    const scan = scanProduction(
-      ts.createSourceFile(productionPath, sourceText, ts.ScriptTarget.Latest, true),
-    );
-    for (const key of scan.mentions) {
-      if (!keyLocations.has(key)) {
-        continue;
-      }
-      readers.set(key, [...(readers.get(key) ?? []), productionPath]);
-    }
-    for (const key of scan.writes) {
-      if (keyLocations.has(key)) {
-        writers.add(key);
-      }
-    }
-  }
-
-  const findings: QualityFinding[] = [];
-  for (const [key, location] of [...keyLocations].sort(([left], [right]) =>
-    left < right ? -1 : left > right ? 1 : 0,
-  )) {
-    const modules = readers.get(key) ?? [];
-    if (modules.length !== 1 || writers.has(key)) {
-      continue;
-    }
-    const reader = modules[0] as string;
-    findings.push({
-      check: "fixture-field-without-producer",
-      file: location.file,
-      line: location.line,
-      column: location.column,
-      target: reader,
-      message: `"${key}" is written only by a test; its only production reader is ${reader} and no module writes it. Add the field to the module that writes it, or assert the producer's real shape.`,
-    });
-  }
-
-  return finish(manifest, "T-4", findings);
 }

@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Event } from "../../contracts/events/events.types.js";
-import type { EvidenceExecutionState } from "../../contracts/evidence/evidence.js";
+import type { Event } from "../../src/contracts/events/events.types.js";
+import type { EvidenceExecutionState } from "../../src/contracts/evidence/evidence.js";
 
 // Test-only fixtures for the authoritative run-state contract matrix. This
 // module is imported by test files only; it is not reachable from the package
@@ -74,7 +74,7 @@ export interface ContractMatrix {
 /** Load the one shared matrix. The relative URL keeps it dependency-free. */
 export function loadContractMatrix(): ContractMatrix {
   const text = readFileSync(
-    new URL("../../../test-fixtures/run-state-contract.json", import.meta.url),
+    new URL("../../test-fixtures/run-state-contract.json", import.meta.url),
     "utf8",
   );
   return JSON.parse(text) as ContractMatrix;

@@ -6,8 +6,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   classifyRunState,
   type Event,
+  isPidAlive,
   type RunStateClassification,
   readRunEventsSince,
+  readRunLock,
   toPublicWatchRunState,
 } from "@trailstep/core";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
@@ -100,9 +102,28 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
 
     const writeEvent = createWatchEventWriter(args.outputMode, context);
     // The shared classifier folds state from the trail plus the run lock, so
-    // liveness changes stay observable every poll.
+    // liveness changes stay observable every poll. Everything else reads the
+    // trail incrementally from the last byte cursor; classification is reused
+    // while neither the trail nor the run lock nor its owner's liveness changed,
+    // so idle polls stay O(1) instead of rescanning the accumulated trail every
+    // 50 ms.
     const observedEvents: Event[] = [];
+    const writeJsonSnapshot = (classification: RunStateClassification): void => {
+      if (args.outputMode !== "json") {
+        return;
+      }
+      context.io.writeLine(
+        JSON.stringify({
+          runId: args.runNameOrRunDir,
+          runDir: resolved.runDir,
+          state: toPublicWatchRunState(classification),
+          events: observedEvents,
+        }),
+      );
+    };
     let offset = 0;
+    let lastClassification: RunStateClassification | undefined;
+    let lastClassificationKey: string | undefined;
 
     while (true) {
       const readState = await readRunEventsSinceOrEmpty(
@@ -116,24 +137,44 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
       const events = readState.entries.map((entry) => entry.event);
       observedEvents.push(...events);
 
-      for (const event of events) {
-        writeEvent(event);
+      if (args.outputMode !== "json") {
+        for (const event of events) {
+          writeEvent(event);
+        }
       }
 
-      const classification = await classifyRunState({
-        runDir: resolved.runDir,
-        events: observedEvents,
-      });
+      const lock = await readRunLock(resolved.runDir);
+      // A stale lock file keeps the same pid/startedAt/nonce after its owner
+      // dies, so pid liveness must be part of the cache key or live->dead never
+      // reclassifies and watch hangs instead of settling as crashed.
+      const lockSignature =
+        lock === undefined
+          ? "none"
+          : `${lock.pid}:${lock.startedAt}:${lock.nonce}:${isPidAlive(lock.pid) ? "live" : "dead"}`;
+      const classificationKey = `${offset}:${observedEvents.length}:${lockSignature}`;
+      let classification = lastClassification;
+      if (classification === undefined || lastClassificationKey !== classificationKey) {
+        classification = await classifyRunState({
+          runDir: resolved.runDir,
+          events: observedEvents,
+          lock: lock ?? null,
+        });
+        lastClassification = classification;
+        lastClassificationKey = classificationKey;
+      }
+
       const stop = describeWatchStop(classification);
       if (stop !== undefined) {
+        writeJsonSnapshot(classification);
         if (stop.message !== undefined) {
-          // Stop reasons go to stderr so --json/--jsonl stdout stays events-only.
+          // Stop reasons go to stderr so stdout stays machine-readable.
           context.io.writeError(stop.message);
         }
         return stop.exitCode;
       }
 
       if (!args.follow) {
+        writeJsonSnapshot(classification);
         return 0;
       }
 
@@ -146,7 +187,7 @@ function createWatchEventWriter(
   outputMode: WatchCommandArgs["outputMode"],
   context: CliCommandContext,
 ): (event: Event) => void {
-  if (outputMode === "json" || outputMode === "jsonl") {
+  if (outputMode === "jsonl") {
     return (event) => context.io.writeLine(JSON.stringify(event));
   }
 

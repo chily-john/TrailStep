@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { baseDecision, baseProposal } from "../../fixtures.js";
+import {
+  baseDecision,
+  baseProposal,
+} from "../../../../test/fixtures/architecture-charter/fixtures.js";
 import type { ArchitectureProposal } from "../../shared/schemas.js";
 import { synthesizeDuplicationFindings } from "./duplication.js";
 import { normalizeReviewResult } from "./route.js";

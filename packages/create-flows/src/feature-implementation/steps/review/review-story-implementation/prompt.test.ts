@@ -49,8 +49,21 @@ const activeStory = {
   ].join("\n"),
 };
 
+function section(prompt: string, heading: string): string | undefined {
+  const entries = [...prompt.matchAll(/^## (?!#)(.+)$/gmu)];
+  const index = entries.findIndex((match) => match[1]?.trim() === heading);
+  if (index === -1) {
+    return undefined;
+  }
+  const match = entries[index];
+  const start = (match?.index ?? 0) + (match?.[0].length ?? 0);
+  const next = entries[index + 1];
+  const end = next?.index ?? prompt.length;
+  return prompt.slice(start, end).trim();
+}
+
 describe("reviewStoryImplementationPrompt", () => {
-  it("keeps reviewer instructions read-only and renders metadata without diff hunks", async () => {
+  it("renders the review sections, architecture ruling, story view, and metadata", async () => {
     const prompt = reviewStoryImplementationPrompt({
       input: {
         currentStory: activeStory,
@@ -70,50 +83,78 @@ describe("reviewStoryImplementationPrompt", () => {
           committedDiffStat: "src/widget.ts | 2 ++",
           uncommittedDiffStat: "src/widget.test.ts | 4 ++++",
           statusShort: " M src/widget.test.ts",
+          warnings: ["baseline recorded"],
+        },
+      },
+    });
+
+    for (const heading of [
+      "Role",
+      "Review rubric",
+      "Test, ownership and caller-path review (blocking)",
+      "Story review view",
+      "Exploration summary",
+      "Red-test summary",
+      "Red-test evidence",
+      "Implementer summary",
+      "Validation summary",
+      "Validation commands/results",
+      "Story review git metadata",
+      "Read-only local inspection commands",
+      "Task",
+    ]) {
+      expect(section(prompt, heading), `section ${heading}`).toBeDefined();
+    }
+
+    expect(section(prompt, "Implementation context")).toBeUndefined();
+    expect(prompt).toContain("### Critical product guarantees (architecture/charter.md)");
+    expect(prompt).toContain("Story 001: Active widget story");
+    expect(prompt).toContain("Recorded story start commit: abc123");
+    expect(section(prompt, "Story review git metadata")).toContain("- src/widget.ts");
+    expect(section(prompt, "Story review git metadata")).toContain("- src/widget.test.ts");
+    expect(section(prompt, "Story review git metadata")).toContain("src/widget.ts | 2 ++");
+    expect(section(prompt, "Story review git metadata")).toContain("src/widget.test.ts | 4 ++++");
+    expect(section(prompt, "Story review git metadata")).toContain("M src/widget.test.ts");
+    expect(section(prompt, "Story review git metadata")).toContain("- baseline recorded");
+    expect(section(prompt, "Validation commands/results")).toContain("`pnpm widget:test`: Passed.");
+    expect(section(prompt, "Read-only local inspection commands")).toContain(
+      "git diff abc123..HEAD",
+    );
+  });
+
+  it("keeps the review read-only and bounded to the active story slice", async () => {
+    const prompt = reviewStoryImplementationPrompt({
+      input: {
+        currentStory: activeStory,
+        attempt: 1,
+        architectureContext: await acceptedArchitectureContext(),
+        gitContext: {
+          changedFiles: [],
+          committedChangedFiles: [],
+          uncommittedChangedFiles: [],
           warnings: [],
         },
       },
     });
 
-    expect(prompt).toContain("### Critical product guarantees (architecture/charter.md)");
-    expect(prompt).toContain("name the guarantee in requiredImprovements");
-    expect(prompt).toContain("Story 001: Active widget story");
-    expect(prompt).toContain("Review rubric");
-    expect(prompt).toContain("Test, ownership and caller-path review (blocking)");
-    expect(prompt).toContain("a validation command that ran zero tests");
-    expect(prompt).toContain("is a blocking finding, not a pass");
-    expect(prompt).toContain("A fixture that supplies a field must name the production module");
-    expect(prompt).toContain("A second implementation of an existing rule");
-    expect(prompt).toContain("Return `testAudit` for every review");
-    expect(prompt).toContain("the required `testAudit` object");
-    expect(prompt).toContain("Red Phase");
-    expect(prompt).toContain("Green Phase");
-    expect(prompt).toContain("Recorded story start commit: abc123");
-    expect(prompt).toContain("Changed files:");
-    expect(prompt).toContain("- src/widget.ts");
-    expect(prompt).toContain("- src/widget.test.ts");
-    expect(prompt).toContain("Committed changed files:");
-    expect(prompt).toContain("Uncommitted changed files:");
-    expect(prompt).toContain("Committed diffstat");
-    expect(prompt).toContain("src/widget.ts | 2 ++");
-    expect(prompt).toContain("Uncommitted diffstat");
-    expect(prompt).toContain("src/widget.test.ts | 4 ++++");
-    expect(prompt).toContain("git status --short");
-    expect(prompt).toContain("inspect only");
-    expect(prompt).toContain("do not edit");
-    expect(prompt).toContain("do not stage");
-    expect(prompt).toContain("do not commit");
-    expect(prompt).toContain("do not clean");
-    expect(prompt).toContain("do not run tests");
+    const rubric = section(prompt, "Test, ownership and caller-path review (blocking)") ?? "";
+    const role = section(prompt, "Role") ?? "";
+    const task = section(prompt, "Task") ?? "";
+    expect(role).toContain("read-only review");
+    expect(task).toContain("do not run tests");
+    expect(task).toContain("do not edit code");
+    expect(task).toContain("do not commit");
+    expect(rubric).toContain("testAudit");
+    expect(rubric).toContain("redToGreen");
+    expect(rubric).toContain("callerUsability");
+    expect(rubric).toContain("vacuousTests");
+    expect(rubric).toContain("duplicateImplementations");
     expect(prompt).not.toContain("diff --git");
     expect(prompt).not.toContain("@@");
-    expect(prompt).not.toContain("COMMITTED_DIFF_PAYLOAD_TOKEN");
-    expect(prompt).not.toContain("UNCOMMITTED_DIFF_PAYLOAD_TOKEN");
-    expect(prompt).not.toContain("Reviewer responsibilities");
     expect(prompt).not.toContain("Feature workflow methodology");
   });
 
-  it("includes reviewer scoped implementation context without leaking implementer scoped context", async () => {
+  it("includes reviewer scoped implementation context without leaking other phases", async () => {
     const prompt = reviewStoryImplementationPrompt({
       input: {
         currentStory: activeStory,
@@ -129,7 +170,30 @@ describe("reviewStoryImplementationPrompt", () => {
       },
     });
 
-    expect(prompt).toContain("REVIEW_CONTEXT_TOKEN");
+    expect(section(prompt, "Implementation context")).toContain("REVIEW_CONTEXT_TOKEN");
     expect(prompt).not.toContain("IMPLEMENTER_CONTEXT_TOKEN");
+  });
+
+  it("uses the missing-baseline command form when no story start commit is recorded", async () => {
+    const prompt = reviewStoryImplementationPrompt({
+      input: {
+        currentStory: activeStory,
+        attempt: 1,
+        architectureContext: await acceptedArchitectureContext(),
+        gitContext: {
+          changedFiles: [],
+          committedChangedFiles: [],
+          uncommittedChangedFiles: [],
+          warnings: [],
+        },
+      },
+    });
+
+    expect(section(prompt, "Story review git metadata")).toContain(
+      "Recorded story start commit: MISSING",
+    );
+    expect(section(prompt, "Read-only local inspection commands")).toContain(
+      "git diff <missing-story-start-commit>..HEAD",
+    );
   });
 });

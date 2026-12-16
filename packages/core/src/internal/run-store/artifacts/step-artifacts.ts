@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 export interface WaitArtifactPaths {
   readonly requestFile: string;
@@ -47,6 +48,31 @@ export function resolveStepArtifactPaths(options: {
     runRelativeStepDir,
     runRelativeSessionDescriptionFile,
   };
+}
+
+/**
+ * The single writer seam for step prompt records (working-agent `prompt.md`,
+ * interactive `prompt.txt`, and sub-prompt `prompt.txt`). Every execution path
+ * writes prompt files through here so N-5 sees one writer module.
+ */
+export async function writePromptRecord(options: {
+  readonly promptFile: string;
+  readonly content: string;
+}): Promise<void> {
+  await mkdir(dirname(options.promptFile), { recursive: true });
+  await writeFile(options.promptFile, options.content, "utf8");
+}
+
+/**
+ * The single writer seam for step output artifacts (`output.json`), shared by
+ * the working-agent captured-output path and the sub-prompt path.
+ */
+export async function writeStepOutput(options: {
+  readonly outputFile: string;
+  readonly content: string;
+}): Promise<void> {
+  await mkdir(dirname(options.outputFile), { recursive: true });
+  await writeFile(options.outputFile, options.content, "utf8");
 }
 
 export function resolveWaitArtifactPaths(options: {

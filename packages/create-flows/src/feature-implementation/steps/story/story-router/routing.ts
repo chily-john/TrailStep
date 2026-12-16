@@ -11,6 +11,7 @@ import type { ReviewResult } from "../../../shared/story/story.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
+  requireArchitectureContext,
   reviewPasses,
   STORY_STATE_KEYS,
   type StoryRouterState,
@@ -90,6 +91,10 @@ export async function routeFailedReview(currentStory?: Document): Promise<Contin
     retryLimit: MAX_STORY_REVIEW_ATTEMPTS,
     review,
   });
+  const architecture = await requireArchitectureContext("implement-green");
+  if (!architecture.ok) {
+    return fail(architecture.failure);
+  }
   const attempt = await incrementStoryPhaseAttempt("implement-green");
   return implementGreenStep({
     currentStory: activeStory,
@@ -99,6 +104,7 @@ export async function routeFailedReview(currentStory?: Document): Promise<Contin
     previousReviewSummary: review.summary,
     requiredImprovements: review.requiredImprovements,
     implementationContext: await loadStoryPhaseContext("implement-green"),
+    architectureContext: architecture.context,
   });
 }
 
@@ -205,6 +211,10 @@ export async function routeFailedValidation(currentStory?: Document): Promise<Co
     });
   }
 
+  const architecture = await requireArchitectureContext("implement-green");
+  if (!architecture.ok) {
+    return fail(architecture.failure);
+  }
   const attempt = await incrementStoryPhaseAttempt("implement-green");
   return implementGreenStep({
     currentStory: activeStory,
@@ -214,6 +224,7 @@ export async function routeFailedValidation(currentStory?: Document): Promise<Co
     failedValidationSummary: validation.summary,
     failedValidationCommands: validation.commands,
     implementationContext: await loadStoryPhaseContext("implement-green"),
+    architectureContext: architecture.context,
   });
 }
 

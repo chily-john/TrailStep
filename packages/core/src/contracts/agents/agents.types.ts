@@ -32,6 +32,8 @@ export type {
   ProviderHygieneArgs,
   TrailStepProviderEnvironmentManifest,
   TrailStepProviderFollowUpManifest,
+  TrailStepProviderHookCapability,
+  TrailStepProviderHooksManifest,
   TrailStepProviderHygieneCapability,
   TrailStepProviderHygieneManifest,
   TrailStepProviderInteractiveManifest,

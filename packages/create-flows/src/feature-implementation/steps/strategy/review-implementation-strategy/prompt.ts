@@ -51,7 +51,7 @@ export function reviewImplementationStrategyPrompt({
     fragments.methodology,
     fragments.implementationStrategyFormat,
     architectureSection(REVIEW_ARCHITECTURE_REFS, input.architectureContext),
-    architectureRulesSectionForStep("review-implementation-strategy"),
+    architectureRulesSectionForStep("review-implementation-strategy", input.architectureContext),
     section("Feature doc", input.featureDoc.content),
     section("Implementation strategy under review", input.implementationStrategy.content),
     section(

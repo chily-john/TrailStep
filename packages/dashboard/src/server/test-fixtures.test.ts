@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { afterAll, expect } from "vitest";
 
-import { it } from "./test-fixtures";
+import { it } from "../../test/fixtures/dashboard-test-fixtures";
 
 const roots: string[] = [];
 

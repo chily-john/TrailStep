@@ -57,6 +57,20 @@ describe("discoverWorkflows", () => {
     expect(resolvePackageEntryFilePath({}, packageDir)).toBe(join(packageDir, "index.js"));
   });
 
+  it("resolves nested export conditions through the shared entrypoint resolver", () => {
+    const packageDir = resolve("node_modules", ".tmp-trailstep-entry-tests", "package");
+
+    expect(
+      resolvePackageEntryFilePath(
+        { exports: { ".": { default: { node: "./dist/node.mjs" } } } },
+        packageDir,
+      ),
+    ).toBe(join(packageDir, "dist", "node.mjs"));
+    expect(
+      resolvePackageEntryFilePath({ exports: { import: "./dist/condition.mjs" } }, packageDir),
+    ).toBe(join(packageDir, "dist", "condition.mjs"));
+  });
+
   it("discovers named continuation workflow exports from trailstep-workflow packages", async ({
     task,
   }) => {

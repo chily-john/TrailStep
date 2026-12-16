@@ -15,19 +15,22 @@
  * - `symbol` is the exported name knip reported.
  * - `surface` says which V-10 list the entry suppresses: `internal` (the fix
  *   backlog, the default when omitted), `test` (test-support API, never a
- *   deletion candidate), or `public` (the declared public surface). The default
- *   keeps every pre-PA3 entry meaning what it meant; an entry that targets one
- *   list never suppresses a finding in the other.
- * - `finding` is an OI/BH id from `architecture/open-issues.md` or the bug hunt.
- *   It may be empty only for `reason: "test-only fixture"`, which is permanent
- *   by definition.
+ *   deletion candidate), `public` (the declared public surface), or `other`
+ *   (non-symbol knip classes — files, dependencies, duplicates, ...). The
+ *   default keeps every pre-PA3 entry meaning what it meant; an entry that
+ *   targets one list never suppresses a finding in another.
+ * - `kind` names the knip class for an `other` entry (for example `file` or
+ *   `dependency`); it is required there and forbidden on symbol entries.
+ * - `finding` is an OI/BH id from `architecture/open-issues.md` or the bug hunt,
+ *   or an AS sweep finding id. It may be empty only for
+ *   `reason: "test-only fixture"`, which is permanent by definition.
  * - `expires` is an ISO calendar date no more than 90 days out (the amendment's
  *   anti-gaming ceiling). Comparing UTC day numbers makes the check
  *   timezone-safe: a machine west of UTC cannot buy an extra day, and an
  *   entry is valid through the end of its own UTC date. It is required for
- *   `internal` and `public` entries; a `test` entry with reason exactly
- *   `test-only fixture` may omit it and is then permanent. An explicit date
- *   always expires, including on a test entry.
+ *   `internal`, `public` and `other` entries; a `test` entry (or a whole-file
+ *   `other` entry of kind `file`) with reason exactly `test-only fixture` may
+ *   omit it and is then permanent. An explicit date always expires.
  *
  * Parsing is fail-closed but never throws on bad entries: it returns the valid
  * entries plus one problem per defect. Gate mode fails on any problem, report
@@ -47,14 +50,17 @@ const MILLISECONDS_PER_DAY = 86_400_000;
 /** `YYYY-MM-DD`, the only accepted expiry form. */
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 
-/** The finding ids this repo uses: `OI-003` from open issues, `BH4-1` from the bug hunt. */
-const FINDING_ID = /^(?:OI-\d+|BH\d+(?:-\d+)?)$/u;
+/** The finding ids this repo uses: `OI-003`, `BH4-1`, or a sweep id like `AS13-5`. */
+const FINDING_ID = /^(?:OI-\d+|BH\d+(?:-\d+)?|AS\d+-\d+)$/u;
+
+/** A knip class name for `other` entries, e.g. `file`, `dependency`, `duplicate`. */
+const OTHER_KIND = /^[a-z][a-z0-9-]*$/u;
 
 const REQUIRED_FIELDS = ["file", "symbol", "finding", "reason"] as const;
-const OPTIONAL_FIELDS = ["surface", "expires"] as const;
+const OPTIONAL_FIELDS = ["surface", "kind", "expires"] as const;
 
-/** The three V-10 lists an entry can suppress. */
-export type AllowlistSurface = "public" | "test" | "internal";
+/** The four V-10 lists an entry can suppress. */
+export type AllowlistSurface = "public" | "test" | "internal" | "other";
 
 /** One allowlist entry after validation. */
 export interface AllowlistEntry {
@@ -62,6 +68,8 @@ export interface AllowlistEntry {
   readonly symbol: string;
   /** `internal` when the entry omits the optional field. */
   readonly surface: AllowlistSurface;
+  /** The knip finding class for an `other` entry; absent on symbol entries. */
+  readonly kind?: string;
   readonly finding: string;
   readonly reason: string;
   /** `YYYY-MM-DD` (inclusive in UTC), or `null` when permanent. */
@@ -163,9 +171,25 @@ function entryProblems(value: Record<string, unknown>, today: string): string[] 
     value.surface !== undefined &&
     value.surface !== "public" &&
     value.surface !== "test" &&
-    value.surface !== "internal"
+    value.surface !== "internal" &&
+    value.surface !== "other"
   ) {
-    problems.push(`surface must be "public", "test" or "internal" (omitted means "internal")`);
+    problems.push(
+      `surface must be "public", "test", "internal" or "other" (omitted means "internal")`,
+    );
+  }
+
+  const kind = typeof value.kind === "string" ? value.kind : null;
+  if (value.surface === "other") {
+    if (kind === null) {
+      problems.push('kind must be a string naming the knip class when surface is "other"');
+    } else if (!OTHER_KIND.test(kind)) {
+      problems.push(
+        `kind ${JSON.stringify(kind)} must be a lowercase knip class name (e.g. file, dependency)`,
+      );
+    }
+  } else if (value.kind !== undefined) {
+    problems.push('kind is only allowed with surface "other"');
   }
 
   const file = typeof value.file === "string" ? value.file : null;
@@ -204,11 +228,13 @@ function entryProblems(value: Record<string, unknown>, today: string): string[] 
   }
 
   const permanent =
-    value.surface === "test" && reason === TEST_ONLY_FIXTURE_REASON && value.expires === undefined;
+    reason === TEST_ONLY_FIXTURE_REASON &&
+    value.expires === undefined &&
+    (value.surface === "test" || (value.surface === "other" && value.kind === "file"));
   if (value.expires === undefined) {
     if (!permanent) {
       problems.push(
-        `expires is required unless surface is "test" and reason is ${JSON.stringify(TEST_ONLY_FIXTURE_REASON)}`,
+        `expires is required unless surface is "test" (or an other file entry) and reason is ${JSON.stringify(TEST_ONLY_FIXTURE_REASON)}`,
       );
     }
   } else if (typeof value.expires !== "string") {
@@ -269,15 +295,17 @@ export function parseAllowlist(input: unknown, today: string): ParsedAllowlist {
       return;
     }
 
+    const surface = (value.surface ?? "internal") as AllowlistSurface;
     const entry: AllowlistEntry = {
       file: value.file as string,
       symbol: value.symbol as string,
-      surface: (value.surface ?? "internal") as AllowlistSurface,
+      surface,
+      ...(surface === "other" ? { kind: value.kind as string } : {}),
       finding: value.finding as string,
       reason: value.reason as string,
       expires: typeof value.expires === "string" ? value.expires : null,
     };
-    const key = `${entry.surface}\u0000${entry.file}\u0000${entry.symbol}`;
+    const key = `${entry.surface}\u0000${entry.kind ?? ""}\u0000${entry.file}\u0000${entry.symbol}`;
     const earlier = firstEntry.get(key);
     if (earlier !== undefined) {
       problems.push({

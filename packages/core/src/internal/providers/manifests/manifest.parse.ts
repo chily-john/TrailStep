@@ -1,6 +1,8 @@
 import type {
   TrailStepProviderEnvironmentManifest,
   TrailStepProviderFollowUpManifest,
+  TrailStepProviderHookCapability,
+  TrailStepProviderHooksManifest,
   TrailStepProviderHygieneCapability,
   TrailStepProviderHygieneManifest,
   TrailStepProviderInteractiveManifest,
@@ -19,6 +21,7 @@ import { isRecord } from "../../../json/json.js";
 import {
   parseOptionalNonEmptyString,
   parseOptionalStringArray,
+  parseOptionalStringRecord,
   parseRequiredString,
   parseRequiredStringArray,
   parseSupportedObject,
@@ -68,7 +71,9 @@ function parseManifest(
   const model = parseModel(`${path}.model`, value.model, diagnostics);
   const thinking = parseThinking(`${path}.thinking`, value.thinking, diagnostics);
   const env = parseEnvironment(`${path}.env`, value.env, diagnostics);
+  const cwd = parseOptionalNonEmptyString(`${path}.cwd`, value.cwd, diagnostics);
   const hygiene = parseHygiene(`${path}.hygiene`, value.hygiene, diagnostics);
+  const hooks = parseHooks(`${path}.hooks`, value.hooks, diagnostics);
 
   if (
     value.schemaVersion !== 1 ||
@@ -79,7 +84,9 @@ function parseManifest(
     model === undefined ||
     thinking === undefined ||
     env === null ||
-    hygiene === null
+    cwd === null ||
+    hygiene === null ||
+    hooks === null
   ) {
     return undefined;
   }
@@ -93,8 +100,9 @@ function parseManifest(
     model,
     thinking,
     ...(env === undefined ? {} : { env }),
+    ...(cwd === undefined ? {} : { cwd }),
     ...(hygiene === undefined ? {} : { hygiene }),
-    ...(isRecord(value.hooks) ? { hooks: value.hooks } : {}),
+    ...(hooks === undefined ? {} : { hooks }),
   };
 }
 
@@ -242,12 +250,67 @@ function parseEnvironment(
   const start = diagnostics.length;
   const required = parseOptionalStringArray(`${path}.required`, value.required, diagnostics);
   const optional = parseOptionalStringArray(`${path}.optional`, value.optional, diagnostics);
+  const values = parseOptionalStringRecord(`${path}.values`, value.values, diagnostics);
   if (diagnostics.length > start) {
     return null;
   }
   return {
     ...(required === undefined ? {} : { required }),
     ...(optional === undefined ? {} : { optional }),
+    ...(values === undefined ? {} : { values }),
+  };
+}
+
+function parseHooks(
+  path: string,
+  value: unknown,
+  diagnostics: string[],
+): TrailStepProviderHooksManifest | undefined | null {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    diagnostics.push(`${path} must be an object when present.`);
+    return null;
+  }
+
+  const extractOutput = parseHookCapability(
+    `${path}.extractOutput`,
+    value.extractOutput,
+    diagnostics,
+  );
+  const repairOutput = parseHookCapability(`${path}.repairOutput`, value.repairOutput, diagnostics);
+  if (extractOutput === null || repairOutput === null) {
+    return null;
+  }
+
+  return {
+    ...(extractOutput === undefined ? {} : { extractOutput }),
+    ...(repairOutput === undefined ? {} : { repairOutput }),
+  };
+}
+
+function parseHookCapability(
+  path: string,
+  value: unknown,
+  diagnostics: string[],
+): TrailStepProviderHookCapability | undefined | null {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isRecord(value) || typeof value.supported !== "boolean") {
+    diagnostics.push(`${path} must be an object with a boolean supported field when present.`);
+    return null;
+  }
+  const source = parseOptionalNonEmptyString(`${path}.source`, value.source, diagnostics);
+  const reason = parseOptionalNonEmptyString(`${path}.reason`, value.reason, diagnostics);
+  if (source === null || reason === null) {
+    return null;
+  }
+  return {
+    supported: value.supported,
+    ...(source === undefined ? {} : { source }),
+    ...(reason === undefined ? {} : { reason }),
   };
 }
 

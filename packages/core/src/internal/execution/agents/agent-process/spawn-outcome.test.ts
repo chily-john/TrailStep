@@ -32,9 +32,22 @@ describe("spawnWorkingAgentProcess", () => {
       args: ["-e", "setInterval(() => {}, 1000)"],
       stdio: "pipe",
       signal: controller.signal,
+      // Abort deterministically once the child has actually spawned instead of
+      // racing a wall-clock timer against process start-up.
+      progress: {
+        markSpawned: () => controller.abort(),
+        recordOutput: () => undefined,
+        markExited: () => undefined,
+        snapshot: () => ({
+          elapsedMs: 0,
+          outputBytes: 0,
+          msSinceLastOutput: 0,
+          exited: false,
+        }),
+        isStalled: () => false,
+      },
     });
 
-    setTimeout(() => controller.abort(), 50);
     const result = await pending;
 
     expect(result.exitCode).not.toBe(0);

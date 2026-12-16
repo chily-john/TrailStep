@@ -174,27 +174,71 @@ async function importPackage(
   return import(pathToFileURL(entryPath).href) as Promise<Record<string, unknown>>;
 }
 
-export function resolvePackageEntryFilePath(packageJson: PackageJson, packageDir: string): string {
-  return resolve(packageDir, getImportEntryPoint(packageJson));
+export interface ResolvedPackageEntrypoint {
+  readonly entrypoint: string;
+  readonly path: string;
+  /** True when exports/module/main declared the entry; false for the index.js default. */
+  readonly explicit: boolean;
 }
 
-function getImportEntryPoint(packageJson: PackageJson): string {
-  if (typeof packageJson.exports === "string") {
-    return packageJson.exports;
+/**
+ * The one package-entrypoint fallback shared by workflow discovery and bundle
+ * resolution: exports (`.` targets) > module > main > ./index.js.
+ */
+export function resolvePackageEntrypoint(
+  packageJson: PackageJson,
+  packageDir: string,
+): ResolvedPackageEntrypoint {
+  const declared =
+    readPackageExportEntrypoint(packageJson.exports) ?? packageJson.module ?? packageJson.main;
+  const entrypoint = declared ?? "./index.js";
+  return { entrypoint, path: resolve(packageDir, entrypoint), explicit: declared !== undefined };
+}
+
+export function resolvePackageEntryFilePath(packageJson: PackageJson, packageDir: string): string {
+  return resolvePackageEntrypoint(packageJson, packageDir).path;
+}
+
+/**
+ * The one package-exports entrypoint resolver shared with bundle resolution.
+ * Follows the export condition order the Node ESM resolver uses for these
+ * packages, including nested condition objects.
+ */
+function readPackageExportEntrypoint(exportsValue: unknown): string | undefined {
+  if (typeof exportsValue === "string") {
+    return exportsValue;
+  }
+  if (!isPlainObject(exportsValue)) {
+    return undefined;
   }
 
-  if (isPlainObject(packageJson.exports)) {
-    const rootExport = packageJson.exports["."];
-    if (typeof rootExport === "string") {
-      return rootExport;
-    }
-    if (isPlainObject(rootExport)) {
-      const importExport = rootExport.import;
-      if (typeof importExport === "string") {
-        return importExport;
-      }
+  const dotExport = exportsValue["."];
+  if (dotExport !== undefined) {
+    return readPackageExportTarget(dotExport);
+  }
+
+  const keys = Object.keys(exportsValue);
+  if (keys.some((key) => key.startsWith("."))) {
+    return undefined;
+  }
+
+  return readPackageExportTarget(exportsValue);
+}
+
+function readPackageExportTarget(target: unknown): string | undefined {
+  if (typeof target === "string") {
+    return target;
+  }
+  if (!isPlainObject(target)) {
+    return undefined;
+  }
+
+  for (const condition of ["import", "default", "node"] as const) {
+    const conditionTarget = readPackageExportTarget(target[condition]);
+    if (conditionTarget !== undefined) {
+      return conditionTarget;
     }
   }
 
-  return packageJson.module ?? packageJson.main ?? "./index.js";
+  return undefined;
 }

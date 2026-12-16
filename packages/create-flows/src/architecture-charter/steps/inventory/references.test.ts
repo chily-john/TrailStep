@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { baseProposal } from "../../fixtures.js";
+import { baseProposal } from "../../../../test/fixtures/architecture-charter/fixtures.js";
+import { fixtureInventory } from "../../../../test/fixtures/architecture-charter/inventory-fixtures.js";
 import { buildInitialCoverage, mergeCoverage } from "../../shared/coverage.js";
 import type { ArchitectureProposal } from "../../shared/schemas.js";
-import { fixtureInventory } from "./fixtures.js";
 import {
   findRuleRestatements,
   findUncitedCoveredCells,

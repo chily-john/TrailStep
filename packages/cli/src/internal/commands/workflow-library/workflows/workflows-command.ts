@@ -1,8 +1,12 @@
 import { refreshRegisteredWorkflowMcpTools } from "../../../agents/mcp/registration/registration.js";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
-import type { ConfigScopeLocation } from "../../../project/config/config.js";
-import { mutateConfigScope, writeConfigScopeErrors } from "../../../project/config/config.js";
+import type { ConfigScopeLocation, ConfigScopePlan } from "../../../project/config/config.js";
+import {
+  mutateConfigScope,
+  mutateConfigScopes,
+  writeConfigScopeErrors,
+} from "../../../project/config/config.js";
 import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompts.js";
 import { projectScope } from "../../../project/scope/scope.js";
 import type { WorkflowRegistryContext } from "../../../workflow-vocabulary/workflow-vocabulary.js";
@@ -353,21 +357,37 @@ async function applyRename(
     projectRoot: (await projectScope(context)).projectRoot,
     homeDir: context.homeDir,
   };
-  const result = await mutateConfigScope(selected.scope, location, (config) =>
-    moveWorkflowRegistryEntryInConfig(
-      config,
-      selected.namespace,
-      selected.name,
-      newNamespace,
-      newName,
-      selected.targetRef,
-    ),
-  );
+  const plans: ConfigScopePlan[] = [
+    {
+      scope: selected.scope,
+      mutate: (config) =>
+        moveWorkflowRegistryEntryInConfig(
+          config,
+          selected.namespace,
+          selected.name,
+          newNamespace,
+          newName,
+          selected.targetRef,
+        ),
+    },
+  ];
+  if (collisionScope !== undefined && collisionScope !== selected.scope) {
+    plans.push({
+      scope: collisionScope,
+      mutate: (config) => deleteWorkflowRegistryEntryFromConfig(config, newNamespace, newName),
+    });
+  }
+  const result = await mutateConfigScopes({ ...location, plans });
   writeConfigScopeErrors(context.io, result.errors);
 
   context.io.writeLine(
     `Renamed ${selected.scope}: ${selected.namespace}/${selected.name} -> ${newNamespace}/${newName}`,
   );
+  if (collisionScope !== undefined && collisionScope !== selected.scope) {
+    context.io.writeLine(
+      `Removed colliding ${newNamespace}/${newName} from ${collisionScope} config.`,
+    );
+  }
   await refreshMcpToolJsonForRegistryChange(context, registryContext);
 
   return selected.packageMetadata === undefined

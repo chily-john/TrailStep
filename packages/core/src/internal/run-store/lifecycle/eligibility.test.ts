@@ -3,13 +3,6 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import {
-  applyStorageLifecycle,
-  archiveRun,
-  assessStorageEligibility,
-  deleteRun,
-  planStorageLifecycle,
-} from "./lifecycle.js";
-import {
   writeActiveRun,
   writeEventlessTerminalRun,
   writeFinishingRun,
@@ -18,7 +11,14 @@ import {
   writeReopenedRun,
   writeRunLockWithPid,
   writeTerminalRun,
-} from "./lifecycle.test-support.js";
+} from "../../../../test/fixtures/lifecycle.test-support.js";
+import {
+  applyStorageLifecycle,
+  archiveRun,
+  assessStorageEligibility,
+  deleteRun,
+  planStorageLifecycle,
+} from "./lifecycle.js";
 
 describe("storage eligibility", () => {
   it("preserves eventless runs with no event trail and refuses automatic/direct archive", async ({

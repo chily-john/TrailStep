@@ -3,10 +3,10 @@ import { manifest, type TestQualityDeclaration } from "../../manifest.js";
 import { FIXTURE_MANIFEST, type FixtureCase, runRuleOnFixture } from "../shared/shared.js";
 
 /**
- * T-3/T-4 semantics, pinned per check. Every case is a graph fixture, so the
+ * T-3 semantics, pinned per check. Every case is a graph fixture, so the
  * read seam is in-memory and the assertions never touch the real tree. The
- * design's seeds are here literally: the T-3b tautology, the empty callback,
- * and AS2-5's `spawnErrorCode` (one reader, no writer).
+ * design's seeds are here literally: the T-3b tautology and the empty
+ * callback.
  */
 
 const OWNER = "src/runtime/owner/owner.ts";
@@ -328,58 +328,5 @@ describe("T-3 testQuality allowlist", () => {
     expect(
       diagnostics.filter((entry) => entry.message.startsWith("test-quality-allowlist-invalid")),
     ).toHaveLength(1);
-  });
-});
-
-describe("T-4: a fixture field with no producer", () => {
-  const READER =
-    "export const readCode = (details: { spawnErrorCode?: unknown }): unknown =>\n  details.spawnErrorCode;\n";
-  const TEST_WRITES_KEY = `import { expect, it } from "vitest";\nimport { readCode } from "./owner.js";\nit("code", () => {\n  expect(readCode({ spawnErrorCode: "EAGAIN" })).toBeDefined();\n});\n`;
-
-  function t4(fixtureCase: FixtureCase) {
-    return runRuleOnFixture("T-4", fixtureCase);
-  }
-
-  it("reports AS2-5's shape and names the single reader", () => {
-    const diagnostics = t4(fixture(TEST_WRITES_KEY, READER));
-
-    expect(diagnostics).toHaveLength(1);
-    expect(diagnostics[0]).toMatchObject({
-      rule: "T-4",
-      severity: "report",
-      set: "report",
-      file: OWNER_TEST,
-      target: OWNER,
-      fix: manifest.rules["T-4"].fix,
-      docAnchor: manifest.rules["T-4"].anchor,
-    });
-    expect(diagnostics[0]?.message).toContain('"spawnErrorCode"');
-    expect(diagnostics[0]?.message).toContain("no module writes it");
-  });
-
-  it("leaves a key the production module writes alone", () => {
-    expect(
-      t4(fixture(TEST_WRITES_KEY, 'export const owner = { spawnErrorCode: "EAGAIN" };\n')),
-    ).toEqual([]);
-  });
-
-  it("leaves a key more than one production module mentions alone", () => {
-    const fixtureCase: FixtureCase = {
-      includeTests: true,
-      files: {
-        [OWNER]: READER,
-        "src/runtime/owner/other.ts":
-          "export const alsoReads = (value: { spawnErrorCode: string }) =>\n  value.spawnErrorCode;\n",
-        [OWNER_TEST]: TEST_WRITES_KEY,
-      },
-    };
-    expect(t4(fixtureCase)).toEqual([]);
-  });
-
-  it("does not treat a string-literal map key as a fixture field", () => {
-    const fixtureCase = fixture(
-      `import { expect, it } from "vitest";\n${IMPORT_OWNER}it("map", () => {\n  expect({ "./owner.ts": owner }["./owner.ts"]).toBe(1);\n});\n`,
-    );
-    expect(t4(fixtureCase)).toEqual([]);
   });
 });

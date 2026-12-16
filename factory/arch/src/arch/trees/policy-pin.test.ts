@@ -450,7 +450,7 @@ const PINNED_FACTORY_ARCH_CONCEPTS = [
       {
         types: ["FolderNameDeclaration", "TestQualityDeclaration"],
         reason:
-          "FolderNameDeclaration licenses a folder *basename* (N-4's lexicon, per subtree) while TestQualityDeclaration licenses one file and one `TestQualityCheck` (T-3/T-4); the shared members are the exception vocabulary, not one concept, and merging would widen a folder licence to a test finding",
+          "FolderNameDeclaration licenses a folder *basename* (N-4's lexicon, per subtree) while TestQualityDeclaration licenses one file and one `TestQualityCheck` (T-3); the shared members are the exception vocabulary, not one concept, and merging would widen a folder licence to a test finding",
       },
     ],
   },
@@ -1032,10 +1032,8 @@ const PINNED_TREES = [
       {
         name: "step output",
         artifact: "steps/<NNNN>/output.json",
-        writers: [
-          "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-output.ts",
-          "packages/core/src/internal/execution/sub-prompts/run-sub-prompt.ts",
-        ],
+        // DRAIN3 D5 collapses the step-output writer to one shared seam.
+        writers: ["packages/core/src/internal/run-store/artifacts/step-artifacts.ts"],
         readers: [
           "packages/core/src/internal/execution/agents/step-agent-output/read-working-agent-output.ts",
           "packages/core/src/internal/execution/interactive-session/interactive-session-protocol.ts",
@@ -1044,12 +1042,8 @@ const PINNED_TREES = [
       {
         name: "prompt record",
         artifact: "steps/<NNNN>/prompt.md",
-        writers: [
-          "packages/core/src/internal/execution/agents/working-agent/run-working-agent-command.ts",
-          "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-prompts.ts",
-          "packages/core/src/internal/execution/agents/agent-process/interactive-agent/run-interactive-agent-command.ts",
-          "packages/core/src/internal/execution/agents/agent-process/interactive-agent/launch-interactive-agent-target.ts",
-        ],
+        // DRAIN3 D5 collapses the prompt-record writer to one shared seam.
+        writers: ["packages/core/src/internal/run-store/artifacts/step-artifacts.ts"],
         readers: [
           "packages/core/src/internal/execution/agents/working-agent/targets/manifest-provider/manifest-working-args.ts",
           "packages/core/src/internal/execution/agents/working-agent/targets/custom-provider/build-working-agent-args.ts",
@@ -1229,7 +1223,9 @@ const PINNED_TREES = [
     layer: "products",
     root: "packages/create-flows",
     tsconfig: "packages/create-flows/tsconfig.json",
-    include: [],
+    // DRAIN3 D6 (test infra): moved test fixtures under test/ enter the tree
+    // through this include.
+    include: ["test/**/*.ts"],
     exclude: [],
     sourceExtensions: null,
     adapters: [{ id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" }],
@@ -1251,7 +1247,9 @@ const PINNED_TREES = [
     layer: "products",
     root: "packages/dashboard",
     tsconfig: "packages/dashboard/tsconfig.json",
-    include: [],
+    // DRAIN3 D6 (test infra): moved test fixtures under test/ enter the tree
+    // through this include.
+    include: ["test/**/*.ts"],
     exclude: [],
     sourceExtensions: null,
     // PF9 S2: the SFCs are a declared component surface, not a
@@ -1486,6 +1484,9 @@ function observedTreeFields(trees: readonly ArchTree[]): string[] {
  * scope changes, and only the full content makes either visible in review.
  * `manifest-validation.test.ts` pins the paths; this table pins the content.
  */
+// DRAIN3 D6 (test infra): the root vitest.config.ts became shared
+// vitest.shared.ts and every package gained a vitest.config.ts, so the
+// toolchain exclusions grow 10 -> 17 entries.
 const PINNED_SOURCE_OUT_OF_SCOPE = [
   {
     path: "scripts/**",
@@ -1493,8 +1494,9 @@ const PINNED_SOURCE_OUT_OF_SCOPE = [
       "Pre-install entry points run before `pnpm install`; `node:` imports only, not package source.",
   },
   {
-    path: "vitest.config.ts",
-    reason: "Root test-runner config; toolchain, not analyzed source.",
+    path: "vitest.shared.ts",
+    reason:
+      "Shared test-runner base config imported by every package; toolchain, not analyzed source.",
   },
   {
     path: "packages/core/vitest.config.ts",
@@ -1513,11 +1515,39 @@ const PINNED_SOURCE_OUT_OF_SCOPE = [
     reason: "Package test-runner config; toolchain, not analyzed source.",
   },
   {
+    path: "packages/dashboard/vitest.config.ts",
+    reason: "Package test-runner config; toolchain, not analyzed source.",
+  },
+  {
+    path: "packages/mcp/vitest.config.ts",
+    reason: "Package test-runner config; toolchain, not analyzed source.",
+  },
+  {
+    path: "packages/provider-claude/vitest.config.ts",
+    reason: "Package test-runner config; toolchain, not analyzed source.",
+  },
+  {
+    path: "packages/provider-codex/vitest.config.ts",
+    reason: "Package test-runner config; toolchain, not analyzed source.",
+  },
+  {
+    path: "packages/provider-gemini/vitest.config.ts",
+    reason: "Package test-runner config; toolchain, not analyzed source.",
+  },
+  {
     path: "packages/provider-pi/vitest.config.ts",
     reason: "Package test-runner config; toolchain, not analyzed source.",
   },
   {
     path: "packages/sub-agents/vitest.config.ts",
+    reason: "Package test-runner config; toolchain, not analyzed source.",
+  },
+  {
+    path: "packages/trailtest/vitest.config.ts",
+    reason: "Package test-runner config; toolchain, not analyzed source.",
+  },
+  {
+    path: "factory/arch/vitest.config.ts",
     reason: "Package test-runner config; toolchain, not analyzed source.",
   },
   {
@@ -1542,10 +1572,10 @@ const PINNED_BUDGETS = {
 } as const;
 
 /**
- * The rule table's order and every severity: 19 strict, 3 report (G3, G6 and
- * W1-A's T-4 plus W3-C's N-5) and 3 review (S-3, M-2, M-7). G7 is deliberately
- * absent (knip owns dead exports), so it cannot appear here — `Record<RuleId,
- * RuleSeverity>` would reject it.
+ * The rule table's order and every severity: 20 strict, 2 report (G3, G6) and
+ * 3 review (S-3, M-2, M-7). DRAIN3 D5 promoted N-5 to strict and removed T-4.
+ * G7 is deliberately absent (knip owns dead exports), so it cannot appear here
+ * — `Record<RuleId, RuleSeverity>` would reject it.
  */
 const PINNED_RULE_SEVERITY = {
   G1: "strict",
@@ -1566,14 +1596,13 @@ const PINNED_RULE_SEVERITY = {
   "N-1": "strict",
   "N-3": "strict",
   "N-4": "strict",
-  "N-5": "report",
+  "N-5": "strict",
   "M-2": "review",
   "M-6": "strict",
   "M-7": "review",
   "T-1": "strict",
   "T-2": "strict",
   "T-3": "strict",
-  "T-4": "report",
 } as const satisfies Readonly<Record<RuleId, RuleSeverity>>;
 
 /** Demotion is the only shaving mechanism; the floor and both preconditions. */
@@ -1677,7 +1706,7 @@ describe("policy content pin", () => {
     expect(Object.hasOwn(manifest.rules, "G7")).toBe(false);
   });
 
-  it("pins the T-3/T-4 allowlist: the 11 reviewed T-3c exemptions and review date", () => {
+  it("pins the T-3 allowlist: the 11 reviewed T-3c exemptions and review date", () => {
     // The structural exemptions live in the rule; the declared table is only for
     // a measured false positive, so an entry here is a reviewed decision. The
     // eleven entries are T-3c (no production import edge) exemptions for tests

@@ -20,7 +20,7 @@
  */
 
 import { type AllowlistEntry, type AllowlistSurface, dayNumber } from "./allowlist.js";
-import type { DeadCodeFinding } from "./knip-report.js";
+import type { DeadCodeFinding, OtherFinding } from "./knip-report.js";
 import type { ClassificationSurface } from "./public-surface/public-surface.js";
 
 /** A finding carrying the list it belongs to. */
@@ -32,6 +32,10 @@ export interface SurfaceFinding extends DeadCodeFinding {
 export interface DeadCodeEvaluation {
   readonly allowed: readonly SurfaceFinding[];
   readonly unallowlisted: readonly SurfaceFinding[];
+  /** Non-symbol findings covered by an unexpired `other` entry. */
+  readonly otherAllowed: readonly OtherFinding[];
+  /** Non-symbol findings with no entry or an expired one; these are the other fix backlog. */
+  readonly otherUnallowlisted: readonly OtherFinding[];
   readonly expired: readonly AllowlistEntry[];
   readonly stale: readonly AllowlistEntry[];
 }
@@ -42,6 +46,16 @@ function entryKey(
   symbol: string,
 ): string {
   return `${surface}\u0000${file}\u0000${symbol}`;
+}
+
+function otherKey(kind: string, file: string, symbol: string): string {
+  return `other\u0000${kind}\u0000${file}\u0000${symbol}`;
+}
+
+function entryMatchKey(entry: AllowlistEntry): string {
+  return entry.surface === "other"
+    ? otherKey(entry.kind ?? "", entry.file, entry.symbol)
+    : entryKey(entry.surface, entry.file, entry.symbol);
 }
 
 function compareEntries(left: AllowlistEntry, right: AllowlistEntry): number {
@@ -61,20 +75,34 @@ function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-/** Splits findings and entries by coverage and expiry; no I/O, no clock. */
+/**
+ * Splits findings and entries by coverage and expiry; no I/O, no clock.
+ *
+ * Symbol findings join their public/test/internal surface list; non-symbol
+ * `other` findings (unused files, dependencies, duplicates, ...) join an
+ * allowlist entry by `(kind, file, symbol)` under the `other` surface. Both
+ * classes share the expired/stale accounting, so an expired exception re-enters
+ * its backlog and an unmatched exception is reported stale.
+ */
 export function evaluateDeadCode(
   findings: readonly (DeadCodeFinding & { readonly surface?: ClassificationSurface })[],
   allowlist: readonly AllowlistEntry[],
   today: string,
+  otherFindings: readonly OtherFinding[] = [],
 ): DeadCodeEvaluation {
   const todayDay = dayNumber(today);
   if (Number.isNaN(todayDay)) {
     throw new Error(`today must be an ISO date (YYYY-MM-DD), got ${JSON.stringify(today)}`);
   }
 
-  const byKey = new Map<string, AllowlistEntry>();
+  const symbolEntries = new Map<string, AllowlistEntry>();
+  const otherEntries = new Map<string, AllowlistEntry>();
   for (const entry of allowlist) {
-    byKey.set(entryKey(entry.surface, entry.file, entry.symbol), entry);
+    if (entry.surface === "other") {
+      otherEntries.set(otherKey(entry.kind ?? "", entry.file, entry.symbol), entry);
+    } else {
+      symbolEntries.set(entryKey(entry.surface, entry.file, entry.symbol), entry);
+    }
   }
 
   const matched = new Set<string>();
@@ -83,12 +111,12 @@ export function evaluateDeadCode(
   for (const finding of findings) {
     const surface = finding.surface ?? "internal";
     const key = entryKey(surface, finding.file, finding.symbol);
-    const entry = byKey.get(key);
+    const entry = symbolEntries.get(key);
     if (entry === undefined) {
       unallowlisted.push({ ...finding, surface });
       continue;
     }
-    matched.add(key);
+    matched.add(entryMatchKey(entry));
     if (isExpired(entry, todayDay)) {
       unallowlisted.push({ ...finding, surface });
     } else {
@@ -96,14 +124,27 @@ export function evaluateDeadCode(
     }
   }
 
+  const otherAllowed: OtherFinding[] = [];
+  const otherUnallowlisted: OtherFinding[] = [];
+  for (const finding of otherFindings) {
+    const key = otherKey(finding.kind, finding.file, finding.symbol);
+    const entry = otherEntries.get(key);
+    if (entry === undefined) {
+      otherUnallowlisted.push(finding);
+      continue;
+    }
+    matched.add(key);
+    if (isExpired(entry, todayDay)) {
+      otherUnallowlisted.push(finding);
+    } else {
+      otherAllowed.push(finding);
+    }
+  }
+
   const expired = allowlist.filter((entry) => isExpired(entry, todayDay)).sort(compareEntries);
   const stale = allowlist
-    .filter(
-      (entry) =>
-        !isExpired(entry, todayDay) &&
-        !matched.has(entryKey(entry.surface, entry.file, entry.symbol)),
-    )
+    .filter((entry) => !isExpired(entry, todayDay) && !matched.has(entryMatchKey(entry)))
     .sort(compareEntries);
 
-  return { allowed, unallowlisted, expired, stale };
+  return { allowed, unallowlisted, otherAllowed, otherUnallowlisted, expired, stale };
 }

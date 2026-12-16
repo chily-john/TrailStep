@@ -107,15 +107,6 @@ const COMMITTED_KNIP_REVIEW: readonly KnipConfigReviewEntry[] = [
   },
   {
     workspace: ".",
-    scope: "ignore",
-    pattern: "packages/core/src/internal/evidence/run-state-contract-fixtures.ts",
-    category: "test-only-fixture",
-    verdict: "migrate",
-    reason:
-      "Its only consumers are core's *.test.ts files, so it is a dead *file* to production knip. The allowlist keys on (file, symbol) and cannot retire a file finding; migrate it to `test-only fixture` symbol entries once V-10 grows a file-level shape.",
-  },
-  {
-    workspace: ".",
     scope: "ignore-dependencies",
     pattern: "add-mcp",
     category: "runtime-resolved",
@@ -140,15 +131,6 @@ const COMMITTED_KNIP_REVIEW: readonly KnipConfigReviewEntry[] = [
     verdict: "keep",
     reason:
       "Vite plugin loaded by vite.config.ts only; the Vite plugin is disabled for knip itself.",
-  },
-  {
-    workspace: "packages/dashboard",
-    scope: "project-exception",
-    pattern: "src/server/test-fixtures.ts",
-    category: "test-only-fixture",
-    verdict: "migrate",
-    reason:
-      "Imported only by dashboard tests; a file-level finding until V-10 covers files, then migrate its exports to `test-only fixture` entries.",
   },
   {
     workspace: "factory/arch",

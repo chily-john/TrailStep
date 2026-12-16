@@ -2,6 +2,7 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { writeTerminalRun } from "../../../../test/fixtures/lifecycle.test-support.js";
 import {
   applyStorageLifecycle,
   archiveRun,
@@ -11,7 +12,6 @@ import {
   restoreArchivedRun,
   unpinRun,
 } from "./lifecycle.js";
-import { writeTerminalRun } from "./lifecycle.test-support.js";
 
 describe("storage mutations", () => {
   it("rejects pin and unpin for archived or missing runs", async ({ task }) => {

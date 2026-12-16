@@ -4,6 +4,7 @@ import {
   type ArchitectureFileContents,
   type ArchitectureRef,
   type ArchitectureResolution,
+  type ResolvedArchitectureContext,
   type ResolvedArchitectureRef,
 } from "./architecture-context.types.js";
 import { architectureFilePath, charterSlug, parseArchitectureRef } from "./refs.js";
@@ -19,6 +20,8 @@ export interface ResolveArchitectureContextOptions {
   readonly files: ArchitectureFileContents;
   /** Step whose declared refs these are. Used in failure messages only. */
   readonly stepId: string;
+  /** Set only when the target project declares the TrailStep mechanical gate. */
+  readonly declaresMechanicalRules?: boolean;
 }
 
 interface TitledDocument {
@@ -40,6 +43,7 @@ export function resolveArchitectureContext({
   refs,
   files,
   stepId,
+  declaresMechanicalRules,
 }: ResolveArchitectureContextOptions): ArchitectureResolution {
   const resolved: ResolvedArchitectureRef[] = [];
 
@@ -114,7 +118,12 @@ export function resolveArchitectureContext({
     });
   }
 
-  return { ok: true, context: { refs: resolved } };
+  const context: ResolvedArchitectureContext =
+    declaresMechanicalRules === true
+      ? { refs: resolved, mechanicalRulesDeclared: true }
+      : { refs: resolved };
+
+  return { ok: true, context };
 }
 
 /** Splits a charter into its `## ` sections; `###` subsections stay inside their section. */

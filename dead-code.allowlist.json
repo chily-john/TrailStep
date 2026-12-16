@@ -1,1 +1,43 @@
-[]
+[
+  {
+    "file": "packages/cli/src/internal/packages/providers/provider-evidence-loader.ts",
+    "symbol": "packages/cli/src/internal/packages/providers/provider-evidence-loader.ts",
+    "surface": "other",
+    "kind": "file",
+    "finding": "AS13-5",
+    "reason": "Accepted ARCH-003 opt-in evidence-loader extension point with no productive CLI caller yet; wiring it into a command is a product decision, so removal is deferred to that decision.",
+    "expires": "2027-02-15"
+  },
+  {
+    "file": "packages/cli/src/test-support/project-root-fixture.ts",
+    "symbol": "packages/cli/src/test-support/project-root-fixture.ts",
+    "surface": "other",
+    "kind": "file",
+    "finding": "",
+    "reason": "test-only fixture"
+  },
+  {
+    "file": "packages/cli/src/test-support/provider-fixtures.ts",
+    "symbol": "packages/cli/src/test-support/provider-fixtures.ts",
+    "surface": "other",
+    "kind": "file",
+    "finding": "",
+    "reason": "test-only fixture"
+  },
+  {
+    "file": "packages/cli/src/test-support/test-support.ts",
+    "symbol": "packages/cli/src/test-support/test-support.ts",
+    "surface": "other",
+    "kind": "file",
+    "finding": "",
+    "reason": "test-only fixture"
+  },
+  {
+    "file": "packages/core/src/internal/execution/run-workflow/run-workflow.test-support.ts",
+    "symbol": "packages/core/src/internal/execution/run-workflow/run-workflow.test-support.ts",
+    "surface": "other",
+    "kind": "file",
+    "finding": "",
+    "reason": "test-only fixture"
+  }
+]

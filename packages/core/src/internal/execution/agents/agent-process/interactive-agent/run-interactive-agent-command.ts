@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
+  TrailStepProviderEnvironmentManifest,
+  TrailStepProviderManifest,
   WorkflowAgentRole,
 } from "../../../../../contracts/agents/agents.types.js";
 import { TrailStepFailureError } from "../../../../../contracts/failures/failures.js";
@@ -13,10 +15,13 @@ import type {
 } from "../../../../../contracts/process/process.types.js";
 import type { Schema } from "../../../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../../../json/json.js";
-import { errorMessage, isRecord } from "../../../../../json/json.js";
+import { errorMessage } from "../../../../../json/json.js";
 import { resolveCliCommandForSpawn } from "../../../../providers/cli-runtime/process/process.js";
 import { resolveAgentTargets } from "../../../../providers/targeting/targeting.js";
-import type { StepArtifactPaths } from "../../../../run-store/artifacts/artifacts.js";
+import {
+  type StepArtifactPaths,
+  writePromptRecord,
+} from "../../../../run-store/artifacts/artifacts.js";
 import { reportUnexpectedFailure } from "../../../failures/failures.js";
 import {
   isInteractiveCompleted,
@@ -157,8 +162,7 @@ async function runInteractiveAgentTarget(options: {
     });
 
     if (args.includes(files.promptFile)) {
-      await mkdir(dirname(files.promptFile), { recursive: true });
-      await writeFile(files.promptFile, prompt, "utf8");
+      await writePromptRecord({ promptFile: files.promptFile, content: prompt });
     }
 
     return await runProcessUntilExitOrCompletion({
@@ -182,12 +186,15 @@ async function runInteractiveAgentTarget(options: {
         await (options.runner ?? spawnInteractiveProcess)({
           command,
           args,
-          cwd: executionCwd,
+          cwd:
+            manifestProvider.manifest.cwd === undefined
+              ? executionCwd
+              : resolve(executionCwd, manifestProvider.manifest.cwd),
           shell: false,
           stdio: "inherit",
           env: {
             ...env,
-            ...manifestEnvironmentValues(manifestProvider.manifest.env),
+            ...manifestEnvironmentValues(manifestProvider.manifest),
             TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile,
           },
           signal: abortController.signal,
@@ -225,8 +232,7 @@ async function runInteractiveAgentTarget(options: {
   });
 
   if (args.includes(files.promptFile)) {
-    await mkdir(dirname(files.promptFile), { recursive: true });
-    await writeFile(files.promptFile, prompt, "utf8");
+    await writePromptRecord({ promptFile: files.promptFile, content: prompt });
   }
 
   return await runProcessUntilExitOrCompletion({
@@ -271,15 +277,16 @@ function definedEnv(
   );
 }
 
-function manifestEnvironmentValues(value: unknown): Record<string, string> {
-  if (!isRecord(value)) {
-    return {};
-  }
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, string] => typeof entry[1] === "string",
-    ),
-  );
+function manifestEnvironmentValues(
+  manifest: Pick<TrailStepProviderManifest, "env">,
+): Readonly<Record<string, string>> {
+  return manifestEnvironmentValuesFromDeclaration(manifest.env);
+}
+
+function manifestEnvironmentValuesFromDeclaration(
+  env: TrailStepProviderEnvironmentManifest | undefined,
+): Readonly<Record<string, string>> {
+  return env?.values === undefined ? {} : { ...env.values };
 }
 
 async function runProcessUntilExitOrCompletion(options: {

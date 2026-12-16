@@ -2,75 +2,207 @@ import { describe, expect, it } from "vitest";
 
 import * as providerCodex from "./index.js";
 
-describe("@trailstep/provider-codex exports", () => {
-  it("exports the codex provider manifest with package-owned official-provider semantics", () => {
-    expect(providerCodex).toHaveProperty("trailstepProvider");
-    expect(providerCodex.trailstepProvider).toMatchObject({
-      manifest: {
-        id: "codex",
-        displayName: "Codex",
-        model: { supported: true, flag: "-m" },
-        thinking: {
-          supported: true,
-          flag: "-c model_reasoning_effort",
-          levels: ["low", "medium", "high", "xhigh"],
-        },
-        hygiene: {
-          mcp: { disableFlag: "--config=mcp_servers={}" },
-          extensions: { disableFlag: "--disable=plugins" },
-        },
-        working: {
-          supported: true,
-          command: "codex",
-          args: [
-            "exec",
-            "-o",
-            "{{outputFile}}",
-            "{{#model}}",
-            "-m",
-            "{{model}}",
-            "{{/model}}",
-            "{{#thinking}}",
-            "-c",
-            "model_reasoning_effort={{thinking}}",
-            "{{/thinking}}",
-            "{{tools}}",
-            "{{skills}}",
-            "{{mcpArgs}}",
-            "{{extensionsArgs}}",
-            "{{contextFilesArgs}}",
-            "@{{promptFile}}",
-          ],
-          followUp: {
-            supported: false,
-            reason: "codex exec cannot pin a new session id for a follow-up resume",
-          },
-          prompt: { kind: "prompt-file", reference: "at-prefixed-argument" },
-          output: { style: "provider-output-file" },
-        },
-        interactive: {
-          supported: true,
-          command: "codex",
-          modelFlag: "--model",
-        },
-      },
-      hooks: {
-        extractOutput: { supported: false },
-        repairOutput: { supported: false },
-      },
-    });
-  });
-});
+interface ProviderManifestShape {
+  readonly id: string;
+  readonly displayName: string;
+  readonly working: {
+    readonly supported: boolean;
+    readonly command?: string;
+    readonly args?: readonly string[];
+    readonly prompt?: { readonly kind?: string; readonly reference?: string };
+    readonly output?: {
+      readonly style?: string;
+      readonly parsing?: { readonly resultField?: string };
+    };
+    readonly followUp?: {
+      readonly supported: boolean;
+      readonly reason?: string;
+      readonly sessionIdFlag?: string;
+      readonly resumeArgs?: readonly string[];
+    };
+  };
+  readonly interactive: {
+    readonly supported: boolean;
+    readonly command?: string;
+    readonly modelFlag?: string;
+    readonly requiresSystemPromptFile?: boolean;
+    readonly systemPromptFileFlag?: string;
+  };
+  readonly model: { readonly supported: boolean; readonly flag?: string; readonly reason?: string };
+  readonly thinking: {
+    readonly supported: boolean;
+    readonly flag?: string;
+    readonly levels?: readonly string[];
+    readonly reason?: string;
+  };
+  readonly hygiene?: {
+    readonly tools?: HygieneCapability;
+    readonly skills?: HygieneCapability;
+    readonly mcp?: HygieneCapability;
+    readonly extensions?: HygieneCapability;
+    readonly contextFiles?: HygieneCapability;
+    readonly contextSuppression?: HygieneCapability;
+  };
+}
 
-describe("@trailstep/provider-codex hygiene capabilities", () => {
-  it("declares supported execution fields as real single-token argv flags", () => {
-    const hygiene = providerCodex.trailstepProvider.manifest.hygiene;
-    expect(Object.keys(hygiene).sort()).toEqual(["extensions", "mcp"]);
-    const declaredFlags = [hygiene.mcp.disableFlag, hygiene.extensions.disableFlag];
-    expect(declaredFlags.length).toBeGreaterThan(0);
-    for (const flag of declaredFlags) {
-      expect(flag.length, "hygiene flags must be non-empty").toBeGreaterThan(0);
-      expect(flag, "hygiene flags must be single argv tokens").toMatch(/^\S+$/u);
+interface HygieneCapability {
+  readonly flag?: string;
+  readonly disableFlag?: string;
+  readonly enableFlag?: string;
+  readonly supported?: boolean;
+  readonly reason?: string;
+}
+
+interface CoreProvidersApi {
+  readonly parseTrailStepProviderManifest: (
+    path: string,
+    value: unknown,
+    diagnostics: string[],
+  ) => Record<string, unknown> | undefined;
+  readonly buildProviderHygieneArgs: (options: {
+    readonly execution: {
+      readonly tools: "*" | readonly string[];
+      readonly skills: readonly string[];
+      readonly mcp: boolean;
+      readonly extensions: readonly string[];
+      readonly contextFiles: boolean | "project-only";
+    };
+    readonly hygiene?: unknown;
+  }) => Record<string, readonly string[] | undefined>;
+}
+
+// Same core parser the `trailstep providers inspect` path uses; loaded from
+// workspace source so the package tests do not need a built @trailstep/core.
+const core = (await import(
+  new URL("../../core/src/index.ts", import.meta.url).href
+)) as CoreProvidersApi;
+
+const manifest = providerCodex.trailstepProvider.manifest as unknown as ProviderManifestShape;
+const execution = {
+  tools: ["probe-tool"],
+  skills: [],
+  mcp: false,
+  extensions: [],
+  contextFiles: false,
+} as const;
+
+function splitFlag(flag: string): readonly string[] {
+  const tokens = flag.split(/\s+/u).filter(Boolean);
+  expect(tokens.length, `flag "${flag}" must produce argv tokens`).toBeGreaterThan(0);
+  return tokens;
+}
+
+function restriction(capability: HygieneCapability | undefined): readonly string[] {
+  if (capability === undefined) {
+    throw new Error("declared capability is missing");
+  }
+  const flag = capability.disableFlag ?? capability.flag;
+  expect(flag, "declared capability must carry a restriction flag").toBeDefined();
+  return splitFlag(flag ?? "");
+}
+
+function between(args: readonly string[], open: string, close: string): readonly string[] {
+  const start = args.indexOf(open);
+  const end = args.indexOf(close);
+  expect(start, `${open} present`).toBeGreaterThanOrEqual(0);
+  expect(end, `${close} after ${open}`).toBeGreaterThan(start);
+  return args.slice(start + 1, end);
+}
+
+describe("@trailstep/provider-codex manifest", () => {
+  it("parses through the core manifest parser and preserves the exported capabilities", () => {
+    const diagnostics: string[] = [];
+    const parsed = core.parseTrailStepProviderManifest(
+      "trailstepProvider.manifest",
+      manifest,
+      diagnostics,
+    );
+    expect(diagnostics).toEqual([]);
+    expect(parsed).toBeDefined();
+    expect(parsed?.id).toBe("codex");
+    expect(parsed?.displayName).toBe(manifest.displayName);
+    expect(parsed?.working).toEqual(manifest.working);
+    expect(parsed?.interactive).toEqual(manifest.interactive);
+    expect(parsed?.model).toEqual(manifest.model);
+    expect(parsed?.thinking).toEqual(manifest.thinking);
+    expect(parsed?.hygiene).toEqual(manifest.hygiene);
+  });
+
+  it("wires model, thinking, interactive, and follow-up flags into the manifest templates", () => {
+    const args = [...(manifest.working.args ?? [])];
+    expect(manifest.working.supported).toBe(true);
+    expect(manifest.working.command).toBeTruthy();
+    expect(manifest.working.prompt?.kind).toBe("prompt-file");
+    expect(args).toContain("@{{promptFile}}");
+    expect(["provider-output-file", "stdout-json-envelope", "stdout-jsonl-transcript"]).toContain(
+      manifest.working.output?.style,
+    );
+    if (manifest.working.output?.style === "provider-output-file") {
+      expect(args).toContain("{{outputFile}}");
+    }
+
+    expect(manifest.model.supported).toBe(true);
+    const modelBlock = between(args, "{{#model}}", "{{/model}}");
+    expect(modelBlock.join(" ")).toContain("{{model}}");
+    if (manifest.model.flag !== undefined) {
+      expect(splitFlag(manifest.model.flag).length).toBeGreaterThan(0);
+      expect(modelBlock.join(" ")).toContain(manifest.model.flag);
+    }
+
+    expect(manifest.thinking.supported).toBe(true);
+    expect((manifest.thinking.levels ?? []).length).toBeGreaterThan(0);
+    const thinkingBlock = between(args, "{{#thinking}}", "{{/thinking}}");
+    expect(thinkingBlock.join(" ")).toContain("{{thinking}}");
+    if (manifest.thinking.flag !== undefined) {
+      expect(splitFlag(manifest.thinking.flag).length).toBeGreaterThan(0);
+      expect(thinkingBlock.join(" ")).toContain(manifest.thinking.flag);
+    }
+
+    expect(manifest.interactive.supported).toBe(true);
+    expect(manifest.interactive.command).toBeTruthy();
+    expect(splitFlag(manifest.interactive.modelFlag ?? "").length).toBeGreaterThan(0);
+
+    const followUp = manifest.working.followUp;
+    if (followUp === undefined) {
+      throw new Error("follow-up capability must be declared");
+    }
+    expect(followUp.supported).toBe(false);
+    expect(followUp.reason).toBeTruthy();
+    expect(followUp.sessionIdFlag).toBeUndefined();
+    expect(followUp.resumeArgs).toBeUndefined();
+  });
+
+  it("renders every declared hygiene flag into core argv fragments", () => {
+    const hygiene = manifest.hygiene;
+    if (hygiene === undefined) {
+      throw new Error("hygiene capability block must be declared");
+    }
+    const rendered = core.buildProviderHygieneArgs({ execution, hygiene });
+    expect(rendered.tools).toEqual(
+      hygiene.tools === undefined ? undefined : [...restriction(hygiene.tools), "probe-tool"],
+    );
+    expect(rendered.skills).toEqual(
+      hygiene.skills === undefined ? undefined : [...restriction(hygiene.skills)],
+    );
+    expect(rendered.mcpArgs).toEqual(
+      hygiene.mcp === undefined ? undefined : [...restriction(hygiene.mcp)],
+    );
+    expect(rendered.extensionsArgs).toEqual(
+      hygiene.extensions === undefined ? undefined : [...restriction(hygiene.extensions)],
+    );
+    const contextFiles = hygiene.contextFiles ?? hygiene.contextSuppression;
+    expect(rendered.contextFilesArgs).toEqual(
+      contextFiles === undefined ? undefined : [...restriction(contextFiles)],
+    );
+    const args = [...(manifest.working.args ?? [])];
+    for (const placeholder of [
+      "{{tools}}",
+      "{{skills}}",
+      "{{mcpArgs}}",
+      "{{extensionsArgs}}",
+      "{{contextFilesArgs}}",
+    ]) {
+      expect(args).toContain(placeholder);
     }
   });
 });

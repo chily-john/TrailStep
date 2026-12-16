@@ -14,9 +14,7 @@
     // Generated output and local runtime artifacts are never source.
     "**/dist/**",
     "**/.turbo/**",
-    "**/.trailstep/**",
-    // Test-only contract fixture module: its only consumers are core's *.test.ts files.
-    "packages/core/src/internal/evidence/run-state-contract-fixtures.ts"
+    "**/.trailstep/**"
   ],
   "ignoreDependencies": [
     // Runtime-resolved through `createRequire` via @trailstep/mcp for the CLI's add-mcp spawn;
@@ -27,8 +25,8 @@
     ".": {
       // Root scripts are entry points invoked by package.json `node scripts/*.ts` commands,
       // which knip's static script parser does not resolve to files.
-      "entry": ["scripts/*.ts!", "vitest.config.ts!"],
-      "project": ["scripts/**/*.ts!", "*.ts!"]
+      "entry": ["scripts/*.ts!"],
+      "project": ["scripts/**/*.ts!"]
     },
     "packages/*": {
       // Public barrel is the only production entry; tests are dev entries so their imports
@@ -51,11 +49,12 @@
       "project": [
         "src/**/*.{ts,svelte}!",
         "!src/**/*.test.ts!",
-        // Dev-server tooling (Vite plugin + run-event streaming) and test fixtures are not
+        // Dev-server tooling (Vite plugin + run-event streaming) is not
         // production runtime code: reachable only from vite.config.ts or *.test.ts.
+        // Test fixtures live outside src under test/.
         "src/server/events.ts",
         "src/server/vite-plugin.ts",
-        "src/server/test-fixtures.ts",
+        "test/**/*.ts",
         "*.{ts,js}!",
         "index.html!"
       ]

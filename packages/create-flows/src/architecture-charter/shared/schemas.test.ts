@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { baseFutureExpansion, baseProposal, baseRevisionResult } from "../fixtures.js";
+import {
+  baseFutureExpansion,
+  baseProposal,
+  baseRevisionResult,
+} from "../../../test/fixtures/architecture-charter/fixtures.js";
 import {
   architectureCharterInput,
   architectureCharterOutput,

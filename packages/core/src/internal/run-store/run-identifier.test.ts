@@ -251,7 +251,10 @@ describe("canonical run identifier validation", () => {
   it("trims trailing dots and spaces without quadratic backtracking", () => {
     // CodeQL js/polynomial-redos: `/[. ]+$/u` backtracks quadratically on a long
     // run of dots/spaces that does not end the value, and the value is
-    // caller-supplied. Linear scanning keeps this instant.
+    // caller-supplied. Linear scanning keeps this instant; measured ~0.05 ms
+    // per 100k-character input on this tree. The 1 s bound is an unavoidable
+    // CPU-time regression guard for a quadratic scan (which would take minutes
+    // at this length), not a benchmark.
     const adversarial = `run${" ".repeat(100_000)}tail`;
     const startedAt = performance.now();
     expect(isReservedRunsRootEntry(adversarial)).toBe(false);

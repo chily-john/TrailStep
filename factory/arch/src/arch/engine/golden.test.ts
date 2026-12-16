@@ -184,11 +184,18 @@ const GOLDEN = {
 // re-anchors 277/1173/669/504 -> 277/1174/670/504: one production value edge.
 // Drain2 run-store containment hardening re-anchors 277/1174/670/504 ->
 // 277/1175/671/504: event-log.ts imports resolveContainedRunArtifactPath.
+// DRAIN3 D1..D5 re-anchors 277/1175/671/504 -> 277/1180/677/503: five
+// production edges (six value, one type removed) from D5's shared
+// `writePromptRecord` / `writeStepOutput` seams in `step-artifacts.ts` and
+// D1's core provider/config imports; no production file moved.
+// DRAIN3 D6 (test infra) moves three fixture modules out of core/src into
+// core/test/fixtures, so the production graph shrinks 277/1180/677/503 ->
+// 274/1176/677/499 (four type edges leave with the moved fixture modules).
 const MEASURED = {
-  files: 277,
-  edges: 1175,
-  valueEdges: 671,
-  typeEdges: 504,
+  files: 274,
+  edges: 1176,
+  valueEdges: 677,
+  typeEdges: 499,
 } as const;
 
 function expectWithin(
@@ -257,8 +264,9 @@ describe("golden graph for the real tree", () => {
   }, 30_000);
 
   it("builds the full core/src graph in under four seconds", () => {
-    // The production tree did NOT grow in drain2: it is still 277 files /
-    // 1175 edges. Measured best-of-3 wall time is ~650 ms unloaded and ~2.5 s
+    // DRAIN3 D6 shrank the production tree to 274 files / 1176 edges by moving
+    // the fixture modules out of core/src. Measured best-of-3 wall time is
+    // ~650 ms unloaded and ~2.5 s
     // under a cold parallel `pnpm verify --force` (scheduler contention). The
     // 4 s bound leaves headroom for that cold-parallel case while still
     // catching a real regression (6x measured unloaded time); it is a

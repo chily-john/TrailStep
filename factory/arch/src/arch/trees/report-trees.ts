@@ -53,7 +53,13 @@ export const REPORT_PACKAGE_TREES = [
   { id: "authoring", layer: "surfaces", gate: "block" },
   // PF12 promotes dashboard: the SFC is a component node, so no resolution
   // error holds the tree back.
-  { id: "dashboard", layer: "products", adapters: DASHBOARD_ADAPTERS, gate: "block" },
+  {
+    id: "dashboard",
+    layer: "products",
+    include: ["test/**/*.ts"],
+    adapters: DASHBOARD_ADAPTERS,
+    gate: "block",
+  },
   // S4 fixes the tools front door and promotes mcp to the blocking gate.
   {
     id: "mcp",

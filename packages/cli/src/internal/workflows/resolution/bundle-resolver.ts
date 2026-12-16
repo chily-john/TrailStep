@@ -5,14 +5,13 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { isPlainObject, type Workflow } from "@trailstep/core";
-import { isWorkflow } from "../discovery/discovery.js";
+import { isWorkflow, type PackageJson, resolvePackageEntrypoint } from "../discovery/discovery.js";
 import type { BundleWorkflowReference } from "../reference/reference.js";
 import { listDirectWorkflowExports } from "./direct-file-resolver.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
 
 export interface LoadBundleWorkflowOptions {
   readonly cwd: string;
-  readonly freshImport?: boolean;
 }
 
 export interface BundleWorkflowSpecifier {
@@ -31,8 +30,6 @@ interface PackageRootWorkflowExport {
   readonly workflow: Workflow;
 }
 
-let freshImportCounter = 0;
-
 export async function loadBundleWorkflow(
   specifier: BundleWorkflowSpecifier,
   options: LoadBundleWorkflowOptions,
@@ -42,7 +39,7 @@ export async function loadBundleWorkflow(
   const packageJson = await readPackageJson(packageJsonPath, specifier.packageName);
   const workflows = readOptionalBundleWorkflowManifest(packageJson, specifier.packageName);
   if (workflows === undefined) {
-    return loadPackageRootBundleWorkflow(specifier, options, packageJson, packageDir);
+    return loadPackageRootBundleWorkflow(specifier, packageJson, packageDir);
   }
   const target = workflows[specifier.workflowName];
 
@@ -57,7 +54,7 @@ export async function loadBundleWorkflow(
   let workflowModule: Record<string, unknown>;
 
   try {
-    workflowModule = (await importFileUrl(modulePath, options)) as Record<string, unknown>;
+    workflowModule = (await importFileUrl(modulePath)) as Record<string, unknown>;
   } catch (error) {
     throw new WorkflowResolutionError(
       `Unable to import bundle workflow module: ${modulePath} from ${specifier.packageName}#${specifier.workflowName}`,
@@ -101,12 +98,7 @@ export async function listBundleWorkflowNames(
 
   try {
     return (
-      await listPackageRootWorkflowExports(
-        packageName,
-        options,
-        packageJson,
-        dirname(packageJsonPath),
-      )
+      await listPackageRootWorkflowExports(packageName, packageJson, dirname(packageJsonPath))
     ).map((entry) => entry.name);
   } catch (error) {
     const staticWorkflowNames = await listStaticPackageRootWorkflowExportNames(
@@ -177,13 +169,11 @@ async function readPackageJson(path: string, packageName: string): Promise<unkno
 
 async function loadPackageRootBundleWorkflow(
   specifier: BundleWorkflowSpecifier,
-  options: LoadBundleWorkflowOptions,
   packageJson: unknown,
   packageDir: string,
 ): Promise<ResolvedBundleWorkflow> {
   const workflowExports = await listPackageRootWorkflowExports(
     specifier.packageName,
-    options,
     packageJson,
     packageDir,
   );
@@ -199,14 +189,13 @@ async function loadPackageRootBundleWorkflow(
 
 async function listPackageRootWorkflowExports(
   packageName: string,
-  options: LoadBundleWorkflowOptions,
   packageJson: unknown,
   packageDir: string,
 ): Promise<readonly PackageRootWorkflowExport[]> {
   const entrypointPath = resolvePackageEntrypointPath(packageJson, packageDir, packageName);
   let workflowModule: Record<string, unknown>;
   try {
-    workflowModule = (await importFileUrl(entrypointPath, options)) as Record<string, unknown>;
+    workflowModule = (await importFileUrl(entrypointPath)) as Record<string, unknown>;
   } catch (error) {
     throw new WorkflowResolutionError(
       `Unable to import bundle package entrypoint: ${entrypointPath} from ${packageName}`,
@@ -287,57 +276,18 @@ function resolvePackageEntrypointPath(
     );
   }
 
-  const exportedEntrypoint = readPackageExportEntrypoint(packageJson.exports);
-  if (exportedEntrypoint !== undefined) {
-    return resolvePackageRelativeEntrypoint(exportedEntrypoint, packageDir, packageName);
+  const resolved = resolvePackageEntrypoint(packageJson as PackageJson, packageDir);
+  if (resolved.explicit) {
+    return resolvePackageRelativeEntrypoint(resolved.entrypoint, packageDir, packageName);
   }
-
-  if (typeof packageJson.main === "string") {
-    return resolvePackageRelativeEntrypoint(packageJson.main, packageDir, packageName);
+  // No declared exports/module/main: the shared ./index.js fallback is only a
+  // bundle entry when it exists; otherwise the package exposes no workflows.
+  if (existsSync(resolved.path)) {
+    return resolved.path;
   }
-
   throw new WorkflowResolutionError(
     `Missing trailstep.workflows manifest metadata in bundle package: ${packageName}`,
   );
-}
-
-function readPackageExportEntrypoint(exportsValue: unknown): string | undefined {
-  if (typeof exportsValue === "string") {
-    return exportsValue;
-  }
-  if (!isPlainObject(exportsValue)) {
-    return undefined;
-  }
-
-  const dotExport = exportsValue["."];
-  if (dotExport !== undefined) {
-    return readPackageExportTarget(dotExport);
-  }
-
-  const keys = Object.keys(exportsValue);
-  if (keys.some((key) => key.startsWith("."))) {
-    return undefined;
-  }
-
-  return readPackageExportTarget(exportsValue);
-}
-
-function readPackageExportTarget(target: unknown): string | undefined {
-  if (typeof target === "string") {
-    return target;
-  }
-  if (!isPlainObject(target)) {
-    return undefined;
-  }
-
-  for (const condition of ["import", "default", "node"] as const) {
-    const conditionTarget = readPackageExportTarget(target[condition]);
-    if (conditionTarget !== undefined) {
-      return conditionTarget;
-    }
-  }
-
-  return undefined;
 }
 
 function resolvePackageRelativeEntrypoint(
@@ -354,13 +304,8 @@ function resolvePackageRelativeEntrypoint(
   return resolve(packageDir, entrypoint);
 }
 
-async function importFileUrl(path: string, options: LoadBundleWorkflowOptions): Promise<unknown> {
-  const moduleUrl = pathToFileURL(path);
-  if (options.freshImport === true) {
-    freshImportCounter += 1;
-    moduleUrl.searchParams.set("trailstepImport", `${freshImportCounter}`);
-  }
-  return import(moduleUrl.href);
+async function importFileUrl(path: string): Promise<unknown> {
+  return import(pathToFileURL(path).href);
 }
 
 function createResolvedBundleWorkflow(

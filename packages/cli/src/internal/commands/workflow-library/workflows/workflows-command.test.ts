@@ -406,6 +406,59 @@ describe("workflowsCommand", () => {
     ) as unknown;
     expect(config).toEqual({ workflows: { project: { reviewed: "./review.mjs" } } });
   });
+  it("removes a colliding entry in another scope when the rename overwrite is confirmed", async ({
+    task,
+  }) => {
+    const cwd = tmpDir(task);
+    await writeJson(join(cwd, ".trailstep", "config.json"), {
+      workflows: { project: { review: "./review.mjs" } },
+    });
+    await writeJson(join(cwd, ".trailstep", "config-local.json"), {
+      workflows: { project: { scratch: "./local.mjs" } },
+    });
+    await writeJson(join(cwd, "package.json"), { name: "consumer" });
+
+    const lines: string[] = [];
+    let actionMenuVisits = 0;
+    const exitCode = await workflowsCommand.run(workflowsCommand.parseArgs(["workflows"]), {
+      cwd,
+      homeDir: tmpDir(task),
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      prompts: {
+        select: async (prompt, choices) => {
+          if (prompt === "Select a workflow to edit") {
+            return (
+              choices.find((choice) => choice.includes("project/review")) ?? (choices[0] as string)
+            );
+          }
+          if (prompt === "Select an action") {
+            actionMenuVisits += 1;
+            return actionMenuVisits === 1 ? "Name: review" : "Exit";
+          }
+          if (prompt === "project/scratch already exists in local config. Overwrite?") {
+            return "yes";
+          }
+          throw new Error(`Unexpected select prompt: ${prompt}`);
+        },
+        text: async (prompt) => {
+          if (prompt === "New name") {
+            return "scratch";
+          }
+          throw new Error(`Unexpected text prompt: ${prompt}`);
+        },
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(lines).toContain("Renamed project: project/review -> project/scratch");
+    expect(lines).toContain("Removed colliding project/scratch from local config.");
+    expect(await readJson(join(cwd, ".trailstep", "config.json"))).toEqual({
+      workflows: { project: { scratch: "./review.mjs" } },
+    });
+    expect(await readJson(join(cwd, ".trailstep", "config-local.json"))).toEqual({
+      workflows: {},
+    });
+  });
 
   it("renames package-backed workflow metadata with the selected registration", async ({
     task,

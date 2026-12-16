@@ -2,16 +2,16 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-import { readRunEvents } from "../artifacts/artifacts.js";
-import { classifyRunState } from "../summaries/summaries.js";
-import { readArchiveManifest } from "./archive.js";
-import { applyStorageLifecycle, archiveRun, deleteRun, restoreArchivedRun } from "./lifecycle.js";
 import {
   gunzipAsync,
   writeLegacyArchiveWithoutTrack,
   writeTerminalRun,
   writeTrackArtifacts,
-} from "./lifecycle.test-support.js";
+} from "../../../../test/fixtures/lifecycle.test-support.js";
+import { readRunEvents } from "../artifacts/artifacts.js";
+import { classifyRunState } from "../summaries/summaries.js";
+import { readArchiveManifest } from "./archive.js";
+import { applyStorageLifecycle, archiveRun, deleteRun, restoreArchivedRun } from "./lifecycle.js";
 
 describe("storage archive and restore", () => {
   it("restores archived run files explicitly and removes archive copies", async ({ task }) => {

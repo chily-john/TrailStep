@@ -1,10 +1,11 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import type { AgentPrompt } from "../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../json/json.js";
 import { normalizeShape } from "../../authoring/shape/shape.js";
 import type { PromptTemplateSource, SubPromptOptions } from "../../authoring/step/step.js";
+import { writePromptRecord, writeStepOutput } from "../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../run-store/events/events.js";
 import { runContextStorage } from "../../run-store/run-context/run-context.js";
 import {
@@ -133,7 +134,7 @@ export async function runSubPrompt<
   });
 
   await mkdir(artifactPaths.subPromptDir, { recursive: true });
-  await writeFile(artifactPaths.promptFile, renderedPrompt, "utf8");
+  await writePromptRecord({ promptFile: artifactPaths.promptFile, content: renderedPrompt });
 
   const resolvedRole = resolveWorkflowAgentRole({
     agent: options.agent,
@@ -222,7 +223,10 @@ export async function runSubPrompt<
           });
 
     const output = outputSchema.assert(rawOutput, "subPrompt output");
-    await writeFile(artifactPaths.outputFile, `${JSON.stringify(output, null, 2)}\n`, "utf8");
+    await writeStepOutput({
+      outputFile: artifactPaths.outputFile,
+      content: `${JSON.stringify(output, null, 2)}\n`,
+    });
 
     await context.emit(
       createEvent({

@@ -123,9 +123,9 @@ function legacyCustomProvidersAsRegistrations(
           model: provider.model ?? { supported: false },
           thinking: provider.thinking ?? { supported: false },
           ...(provider.cwd === undefined ? {} : { cwd: provider.cwd }),
-          ...(provider.env === undefined ? {} : { env: provider.env }),
+          ...(provider.env === undefined ? {} : { env: { values: provider.env } }),
         },
-      } as TrailStepProviderRegistration,
+      } satisfies TrailStepProviderRegistration,
     ]),
   );
 }

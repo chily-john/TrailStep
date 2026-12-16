@@ -1,6 +1,6 @@
-import type { TrailStepProviderManifest } from "@trailstep/core";
+import { parseTrailStepProviderManifest, type TrailStepProviderManifest } from "@trailstep/core";
 import { isRecord } from "../../../../project/config/config.js";
-import { parseLegacyProviderManifest, parseProviderManifest } from "./manifest.js";
+import { parseLegacyProviderManifest } from "./manifest.js";
 import type {
   ProviderManifestWithStoredMetadata,
   TrailStepProviderRegistration,
@@ -21,7 +21,7 @@ export function readRegistration(
   const manifest =
     source.type === "legacy-custom-provider"
       ? parseLegacyProviderManifest("manifest", value.manifest, diagnostics)
-      : parseProviderManifest("manifest", value.manifest, diagnostics);
+      : parseTrailStepProviderManifest("manifest", value.manifest, diagnostics);
   if (manifest === undefined || diagnostics.length > 0) {
     return undefined;
   }
@@ -74,7 +74,10 @@ function withStoredManifestMetadata(
   storedManifest: Record<string, unknown>,
 ): ProviderManifestWithStoredMetadata {
   const environment = parseEnvironmentDeclarations(storedManifest.environment);
-  const env = parseEnvironmentDeclarations(storedManifest.env);
+  const env = mergeEnvironmentDeclarations(
+    manifest.env,
+    parseEnvironmentDeclarations(storedManifest.env),
+  );
   const interactiveCommand = isRecord(storedManifest.interactive)
     ? parseOptionalString(storedManifest.interactive.command)
     : undefined;
@@ -93,6 +96,16 @@ export function requiredEnvironmentVariables(
   manifest: ProviderManifestWithStoredMetadata,
 ): readonly string[] {
   return [...(manifest.environment?.required ?? []), ...(manifest.env?.required ?? [])];
+}
+
+function mergeEnvironmentDeclarations(
+  parsed: TrailStepProviderManifest["env"],
+  stored: TrailStepProviderManifest["env"],
+): TrailStepProviderManifest["env"] {
+  if (parsed === undefined && stored === undefined) {
+    return undefined;
+  }
+  return { ...parsed, ...stored };
 }
 
 function parseEnvironmentDeclarations(

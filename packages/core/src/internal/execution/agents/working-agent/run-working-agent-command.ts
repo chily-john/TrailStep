@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import type {
   TrailStepAgentTarget,
   TrailStepConfig,
@@ -20,6 +20,7 @@ import {
   sleep,
   spawnRetryDelayMs,
 } from "../../../providers/targeting/targeting.js";
+import { writePromptRecord } from "../../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import {
   createSpawnFailureScope,
@@ -86,16 +87,15 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
       stepIndex: options.stepIndex,
     });
   await mkdir(files.stepDir, { recursive: true });
-  await writeFile(
-    files.promptFile,
-    buildWorkingAgentPrompt({
+  await writePromptRecord({
+    promptFile: files.promptFile,
+    content: buildWorkingAgentPrompt({
       prompt: options.renderedPrompt,
       outputFile: files.outputFile,
       outputSchema: options.step.output.jsonSchema,
       captureMode: options.step.output.captureMode,
     }),
-    "utf8",
-  );
+  });
 
   const failures: WorkingAgentAttemptFailure[] = [];
   let lastAttemptTransient = false;

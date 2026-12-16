@@ -492,6 +492,128 @@ describe("parseTrailStepConfig", () => {
     }
   });
 
+  it("normalises legacy customProviders cwd and env into the typed manifest shape", () => {
+    const parsed = parseTrailStepConfig({
+      version: 1,
+      customProviders: {
+        local: {
+          binary: "local-agent",
+          cwd: "/tmp/provider-root",
+          env: { API_KEY: "secret", required: "not-an-array" },
+        },
+      },
+      agents: { default: [{ provider: "local" }] },
+    });
+
+    const registration = parsed.providers.local;
+    expect(registration).toBeDefined();
+    if (registration === undefined) {
+      throw new Error("Expected legacy customProvider registration to be present.");
+    }
+    expect(registration.source).toEqual({ type: "legacy-custom-provider" });
+    expect(registration.manifest.cwd).toBe("/tmp/provider-root");
+    expect(registration.manifest.env).toEqual({
+      values: { API_KEY: "secret", required: "not-an-array" },
+    });
+    expect(registration.manifest.env?.required).toBeUndefined();
+    expect(parsed.customProviders.local).toEqual({
+      binary: "local-agent",
+      cwd: "/tmp/provider-root",
+      env: { API_KEY: "secret", required: "not-an-array" },
+    });
+  });
+
+  it("normalises a stored legacy-custom-provider manifest env map and cwd", () => {
+    const parsed = parseTrailStepConfig({
+      version: 1,
+      providers: {
+        local: {
+          source: { type: "legacy-custom-provider" },
+          manifest: {
+            schemaVersion: 1,
+            id: "local",
+            displayName: "local",
+            working: {
+              supported: true,
+              command: "local-agent",
+              prompt: { kind: "prompt-file" },
+              output: { style: "provider-output-file" },
+            },
+            interactive: { supported: true, command: "local-agent", args: ["{{prompt}}"] },
+            model: { supported: false },
+            thinking: { supported: false },
+            cwd: "./agents/local",
+            env: { API_KEY: "secret" },
+          },
+        },
+      },
+      agents: { default: [{ provider: "local" }] },
+    });
+
+    expect(parsed.providers.local?.manifest.cwd).toBe("./agents/local");
+    expect(parsed.providers.local?.manifest.env).toEqual({ values: { API_KEY: "secret" } });
+  });
+
+  it("validates retry and spawnRetry settings at parse time with full config paths", () => {
+    try {
+      parseTrailStepConfig({
+        version: 1,
+        customProviders: {},
+        agents: {},
+        settings: {
+          retry: { maxAttempts: "2", retryOn: "sometimes" },
+          spawnRetry: {
+            maxAttempts: 0,
+            baseDelayMs: -1,
+            factor: 0.5,
+            maxDelayMs: Number.POSITIVE_INFINITY,
+          },
+        },
+        workflows: {
+          review: {
+            settings: {
+              retry: { maxAttempts: 1.5 },
+              spawnRetry: { factor: 0.5 },
+            },
+          },
+        },
+      });
+      throw new Error("Expected parseTrailStepConfig to reject invalid retry settings.");
+    } catch (error) {
+      expect(error).toBeInstanceOf(TrailStepFailureError);
+      expect((error as TrailStepFailureError).failure.code).toBe("validation_failed");
+      expect((error as TrailStepFailureError).failure.details).toEqual({
+        diagnostics: [
+          "settings.retry.maxAttempts must be an integer greater than or equal to 1.",
+          'settings.retry.retryOn must be either "transient" or "always".',
+          "settings.spawnRetry.maxAttempts must be an integer greater than or equal to 1.",
+          "settings.spawnRetry.baseDelayMs must be a non-negative finite number.",
+          "settings.spawnRetry.factor must be a finite number greater than or equal to 1.",
+          "settings.spawnRetry.maxDelayMs must be a non-negative finite number.",
+          "workflows.review.settings.retry.maxAttempts must be an integer greater than or equal to 1.",
+          "workflows.review.settings.spawnRetry.factor must be a finite number greater than or equal to 1.",
+        ],
+      });
+    }
+  });
+
+  it("rejects non-object spawnRetry settings at parse time", () => {
+    try {
+      parseTrailStepConfig({
+        version: 1,
+        customProviders: {},
+        agents: {},
+        settings: { spawnRetry: "fast" },
+      });
+      throw new Error("Expected parseTrailStepConfig to reject non-object spawnRetry.");
+    } catch (error) {
+      expect(error).toBeInstanceOf(TrailStepFailureError);
+      expect((error as TrailStepFailureError).failure.details).toEqual({
+        diagnostics: ["settings.spawnRetry must be an object when present."],
+      });
+    }
+  });
+
   it("requires the unified custom provider and agent mapping keys", () => {
     expect(() =>
       parseTrailStepConfig({

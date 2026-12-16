@@ -94,8 +94,7 @@ export type RuleId =
   | "M-7"
   | "T-1"
   | "T-2"
-  | "T-3"
-  | "T-4";
+  | "T-3";
 
 /**
  * Strict rules that run ONCE over the whole package boundary (G9), never as a
@@ -106,18 +105,17 @@ export type RepoLevelRuleId = "G9";
 export const REPO_LEVEL_RULE_IDS = ["G9"] as const satisfies readonly RepoLevelRuleId[];
 
 /**
- * The closed T-3/T-4 check vocabulary. A `testQuality` declaration names one
+ * The closed T-3 check vocabulary. A `testQuality` declaration names one
  * check, so an exemption cannot silence a different finding on the same file.
  */
 export type TestQualityCheck =
   | "test-no-assertion"
   | "test-tautology"
   | "test-no-production-call"
-  | "test-empty-body"
-  | "fixture-field-without-producer";
+  | "test-empty-body";
 
 /**
- * One declared T-3/T-4 exemption (anonymous-design §3.3: the V-10 discipline,
+ * One declared T-3 exemption (anonymous-design §3.3: the V-10 discipline,
  * never a per-file magic comment). `finding` is required — a declaration
  * without an OI/BH id is rejected, and a blank one is itself a diagnostic —
  * and `expires` stops licensing once it is before the table's `reviewedOn`.
@@ -134,7 +132,7 @@ export interface TestQualityDeclaration {
 }
 
 /**
- * The T-3/T-4 expiring allowlist. Structural exemptions (fixture roots,
+ * The T-3 expiring allowlist. Structural exemptions (fixture roots,
  * `*.test-support.ts`, `*-fixtures.ts`) live in the rule as code and are
  * declared once; this table is only for a measured false positive, which is
  * why it is empty at green.
@@ -261,7 +259,7 @@ export interface ArchManifest {
     };
   };
   readonly exemptions: readonly Exemption[];
-  /** T-3/T-4's expiring allowlist; empty at green (see `TestQualityPolicy`). */
+  /** T-3's expiring allowlist; empty at green (see `TestQualityPolicy`). */
   readonly testQuality: TestQualityPolicy;
   readonly demotionProtocol: {
     /** Minimum false-positive diagnostics before a demotion is admissible. */
@@ -314,17 +312,17 @@ export interface ArchRegistry extends ArchManifest {
  * receive; it is the only path by which a rule sees tree data.
  *
  * Severity sets (rev 4 decision 1, S4 adds G9, PD1 promotes V-6b, PB18
- * promotes N-3 and N-4, W1-A adds report-only T-3/T-4, W8-B promotes T-3):
+ * promotes N-3 and N-4, W1-A adds report-only T-3/T-4, W8-B promotes T-3,
+ * D5 promotes N-5 and removes T-4):
  * strict = G1, G2, G4, G5, G8, G9 (repo-level, once per invocation), S-5, S-6,
- * S-9, V-4, V-6, V-6b, N-1, N-3, N-4, M-6, T-1, T-2, T-3; report = G3, G6,
- * N-5, T-4; review = M-2, M-7, S-3. G7 is absent (knip owns it). T-4 stays
- * report-only because its key heuristic cannot prove producer absence; N-5
- * keeps report-only at its current 8 report diagnostics: six artifact-unowned
- * literal-heuristic hits (`config.json`, `config-local.json`, `.manifest.json`,
- * `<branchId>.state.json`, `${branchId}.state.json`, and the legacy-track
- * snapshot mention in continue-retry's recovery message) plus the two
- * honest fact-multiple-writers reports for the prompt-record and step-output
- * facts whose real writers span several execution modules.
+ * S-9, V-4, V-6, V-6b, N-1, N-3, N-4, N-5, M-6, T-1, T-2, T-3; report = G3,
+ * G6; review = M-2, M-7, S-3. G7 is absent (knip owns it). D5 gave the two
+ * genuinely multi-writer facts (prompt record and step output) one shared
+ * writer seam each (`writePromptRecord`/`writeStepOutput` in
+ * `run-store/artifacts/step-artifacts.ts`), narrowed N-5's artifact-literal
+ * heuristic to exclude project config files, template placeholders and
+ * declared-artifact suffix fragments, and removed T-4's unprovable-key
+ * heuristic from the manifest altogether.
  * V-6b was report-only per the placement-doctrine amendment §3.2 until the
  * declaration-level tightening measured 0 violations; that is the promotion
  * condition, so it is strict. N-3 and N-4 were report-only per §3.3 and §6
@@ -389,7 +387,6 @@ export const manifest = deepFreeze({
     "T-1",
     "T-2",
     "T-3",
-    "T-4",
   ],
 
   rules: {
@@ -490,11 +487,11 @@ export const manifest = deepFreeze({
         "Strict since PB18: the glossary placements and the overlap resolutions landed, and the report measured 0 violations, which is the amendment's §5 promotion condition. Checks roster coverage (owner module and listed symbols), duplicate type names, and >=70% member overlap across modules (score = shared members / the larger type, printed in the diagnostic). A roster entry may declare a pair `distinctFrom` with its reason (the engine's graph vocabulary mirrors tree policy on purpose); that silences the one measured pair, and the declaration is reported stale once either type is gone or the overlap disappears, so it cannot outlive the distinction. Inline-literal restatement of a concept constructor is NOT detected: a sound check needs a type checker, and a property-name match would be a word match, so the rule skips it rather than approximating.",
     },
     "N-5": {
-      severity: "report",
+      severity: "strict",
       anchor: "N-5 — one writer per durable fact",
       fix: "Declare one writer and at least one reader for every durable fact; give each durable artifact exactly one fact and split directory facts into per-file facts.",
       notes:
-        "Report-only in W3-C: every durable fact names its declared writer(s) and readers, every declared writer is a production module in the tree that contains a write primitive, every declared reader exists in the tree, every declared fact has a reader, every declared rule home exists as production source with its rule's owning symbols, and every durable artifact literal in production source matches a declared fact. Duplicate writers, missing/non-writing writers, missing readers, unowned artifacts and stale rule homes are counted now; the remaining artifact-unowned matches are the literal heuristic's non-durable config/template hits and the two multi-writer facts are reported honestly. Promotion to strict is a separate reviewed slice.",
+        "Strict since D5: every durable fact names its single writer module and readers, every declared writer is a production module in the tree that contains a write primitive, every declared reader exists in the tree, every declared fact has a reader, every declared rule home exists as production source with its rule's owning symbols, and every durable artifact literal in production source matches a declared fact. The artifact-unowned literal heuristic only considers full artifact names: project manifests/toolchain and project config files (`package.json`, `tsconfig.json`, `jsconfig.json`, `config.json`, `config-local.json`) are not durable run artifacts, template placeholders (angle-bracket `<id>.json` or interpolation placeholders) are not concrete names, and a literal that is only a suffix of a declared artifact pattern (`.manifest.json` for `<runId>.manifest.json`) is a fragment. The prompt-record and step-output facts have one writer seam each (`writePromptRecord` and `writeStepOutput` in `run-store/artifacts/step-artifacts.ts`).",
     },
     "N-4": {
       severity: "strict",
@@ -535,13 +532,6 @@ export const manifest = deepFreeze({
       notes:
         "Strict since W8-B: the mechanical checks block (no assertion call, a value asserted against itself, an empty it/test body; two identically-called functions are the determinism idiom, not a tautology). T-3c's no-production-edge heuristic is exempted per file through the declared allowlist where a test legitimately proves repository content, subprocess behavior, or shared test support instead of a production import. Assertion vocabulary is closed: a call whose callee is `expect`, `assert`/`assert.*`, or `strictEqual`/`deepEqual`/`deepStrictEqual`/`equal`. Structural exemptions are code, declared once: fixture subtrees, `*.test-support.ts` and `*-fixtures.ts`. A per-file exemption needs a `testQuality` declaration with an OI/BH `finding` and an `expires` date, and an invalid or expired declaration is itself a diagnostic.",
     },
-    "T-4": {
-      severity: "report",
-      anchor: "T-4 — a fixture field with no producer",
-      fix: "Add the field to the module that writes it, or assert the producer's real shape; a fixture field no production module writes is not a test.",
-      notes:
-        "Report-only by design (§3.3): the check is a key heuristic, not a producer proof. A test-written object key is reported when exactly one production module mentions it and no production module assigns it, and the message names that module so the author can see the field has a reader and no writer. Keys a module writes, keys no module mentions, and fixture/test-support modules are silent. Mock-own-return beyond this key heuristic is not detectable here.",
-    },
   },
 
   budgets: {
@@ -568,7 +558,7 @@ export const manifest = deepFreeze({
   // ranks), so it needs no path exemption.
   exemptions: [],
 
-  // T-3/T-4's allowlist lives with the shared tree bodies so this file stays
+  // T-3's allowlist lives with the shared tree bodies so this file stays
   // under the Biome file-line cap; the comments and entries are pinned there.
   testQuality: TEST_QUALITY_POLICY,
 
@@ -630,8 +620,9 @@ export const manifest = deepFreeze({
         "Pre-install entry points run before `pnpm install`; `node:` imports only, not package source.",
     },
     {
-      path: "vitest.config.ts",
-      reason: "Root test-runner config; toolchain, not analyzed source.",
+      path: "vitest.shared.ts",
+      reason:
+        "Shared test-runner base config imported by every package; toolchain, not analyzed source.",
     },
     {
       path: "packages/core/vitest.config.ts",
@@ -650,11 +641,39 @@ export const manifest = deepFreeze({
       reason: "Package test-runner config; toolchain, not analyzed source.",
     },
     {
+      path: "packages/dashboard/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "packages/mcp/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "packages/provider-claude/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "packages/provider-codex/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "packages/provider-gemini/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
       path: "packages/provider-pi/vitest.config.ts",
       reason: "Package test-runner config; toolchain, not analyzed source.",
     },
     {
       path: "packages/sub-agents/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "packages/trailtest/vitest.config.ts",
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    },
+    {
+      path: "factory/arch/vitest.config.ts",
       reason: "Package test-runner config; toolchain, not analyzed source.",
     },
     {

@@ -2,12 +2,12 @@ import type { TrailStepProviderManifest } from "@trailstep/core";
 import type { LoadedProviderPackageDefinition } from "../../../../packages/providers/providers.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 
-export type ProviderManifestWithStoredMetadata = TrailStepProviderManifest & {
+export type ProviderManifestWithStoredMetadata = Omit<TrailStepProviderManifest, "hooks"> & {
   readonly environment?: {
     readonly required?: readonly string[];
     readonly optional?: readonly string[];
   };
-  readonly hooks?: Record<string, unknown>;
+  readonly hooks?: NonNullable<TrailStepProviderManifest["hooks"]> | Record<string, unknown>;
 };
 
 export interface TrailStepProviderRegistration {

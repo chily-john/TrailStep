@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -97,6 +100,76 @@ describe("loadArchitectureContext", () => {
     });
 
     expect(result).toEqual({ ok: true, context: { refs: [] } });
+  });
+
+  it("detects a target project's own mechanical-gate declaration and ignores undeclared projects", async () => {
+    const undeclared = await loadArchitectureContext({
+      projectDirectory: acceptedProject,
+      stepId: STEP_ID,
+      refs: [],
+    });
+    expect(undeclared.ok).toBe(true);
+    if (undeclared.ok) {
+      expect(undeclared.context.mechanicalRulesDeclared).toBeUndefined();
+    }
+
+    const declaredCwd = await mkdtemp(join(tmpdir(), "trailstep-arch-declared-"));
+    await mkdir(join(declaredCwd, "architecture"), { recursive: true });
+    await writeFile(
+      join(declaredCwd, "architecture", "README.md"),
+      "# Architecture\n\nGate: `pnpm arch:check --check`.\n",
+      "utf8",
+    );
+    const declared = await loadArchitectureContext({
+      projectDirectory: declaredCwd,
+      stepId: STEP_ID,
+      refs: [],
+    });
+    expect(declared.ok).toBe(true);
+    if (declared.ok) {
+      expect(declared.context.mechanicalRulesDeclared).toBe(true);
+    }
+
+    const manifestCwd = await mkdtemp(join(tmpdir(), "trailstep-arch-manifest-"));
+    await mkdir(join(manifestCwd, "architecture"), { recursive: true });
+    await writeFile(join(manifestCwd, "architecture", "README.md"), "# Architecture\n", "utf8");
+    await writeFile(
+      join(manifestCwd, "package.json"),
+      JSON.stringify({ name: "fixture", scripts: { "arch:check": "node gate.mjs" } }),
+      "utf8",
+    );
+    const manifestDeclared = await loadArchitectureContext({
+      projectDirectory: manifestCwd,
+      stepId: STEP_ID,
+      refs: [],
+    });
+    expect(manifestDeclared.ok).toBe(true);
+    if (manifestDeclared.ok) {
+      expect(manifestDeclared.context.mechanicalRulesDeclared).toBe(true);
+    }
+  });
+
+  it("ignores negated or unrelated README mentions of mechanical rules or an architecture gate", async () => {
+    const readmes = [
+      "# Architecture\n\nWe do not use mechanical rules or any arch:check gate.\n",
+      "# Architecture\n\n## Architecture gate\n\nRun make lint.\n",
+      "# Architecture\n\nOur mechanical rules: use 2-space indent.\n",
+    ];
+
+    for (const readme of readmes) {
+      const cwd = await mkdtemp(join(tmpdir(), "trailstep-arch-undeclared-"));
+      await mkdir(join(cwd, "architecture"), { recursive: true });
+      await writeFile(join(cwd, "architecture", "README.md"), readme, "utf8");
+      const result = await loadArchitectureContext({
+        projectDirectory: cwd,
+        stepId: STEP_ID,
+        refs: [],
+      });
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.context.mechanicalRulesDeclared, readme).toBeUndefined();
+      }
+    }
   });
 
   it("does not require decisions/ when no decision ref is declared", async () => {

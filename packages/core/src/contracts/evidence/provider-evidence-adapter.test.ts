@@ -105,6 +105,23 @@ describe("provider evidence contract parsing", () => {
     }
   });
 
+  it("preserves a declared AbortSignal and rejects a non-signal value", () => {
+    const controller = new AbortController();
+    const parsed = parseProviderUsageEvidenceRequest({ ...request(), signal: controller.signal });
+    expect(parsed.status).toBe("valid");
+    if (parsed.status === "valid") {
+      expect(parsed.request.signal).toBe(controller.signal);
+    }
+
+    const malformed = parseProviderUsageEvidenceRequest({ ...request(), signal: "abort" });
+    expect(malformed.status).toBe("malformed");
+    if (malformed.status === "malformed") {
+      expect(malformed.diagnostics).toEqual([
+        { path: "/signal", message: "must be an AbortSignal when present" },
+      ]);
+    }
+  });
+
   it("distinguishes future request versions from malformed V1 requests", () => {
     const future = { ...request(), schemaVersion: 2 };
     expect(parseProviderUsageEvidenceRequest(future).status).toBe("unsupported-version");

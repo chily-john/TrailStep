@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { WorkflowCancellationError } from "../../../../cancellation/cancellation.js";
 import { runWithStepControl } from "./control.js";
@@ -23,7 +23,9 @@ describe("runWithStepControl", () => {
     const failure = new Error("boom");
     rejectRun?.(failure);
 
-    await vi.waitFor(() => expect(reported).toEqual([failure]));
+    // The rejection reaction is a synchronous microtask; one turn proves it ran.
+    await Promise.resolve();
+    expect(reported).toEqual([failure]);
   });
 
   it("keeps abort-related rejections quiet", async () => {
@@ -46,8 +48,34 @@ describe("runWithStepControl", () => {
     aborted.name = "AbortError";
     rejectRun?.(aborted);
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The catch reaction runs in the next microtask; an erroneous report would
+    // be pushed synchronously from it, so one turn observes the full effect.
+    await Promise.resolve();
     expect(reported).toEqual([]);
+  });
+
+  it("rejects a never-settling step at the deadline instead of hanging", async () => {
+    let aborted = false;
+    const control = runWithStepControl({
+      stepId: "uncooperative-do",
+      timeoutMs: 25,
+      readCancellation: async () => undefined,
+      run: (signal) => {
+        signal.addEventListener("abort", () => {
+          aborted = true;
+        });
+        return new Promise<never>(() => undefined);
+      },
+    });
+
+    await expect(control).rejects.toMatchObject({
+      failure: {
+        code: "step_timeout",
+        message: "Step uncooperative-do timed out after 25ms.",
+        details: { stepId: "uncooperative-do", timeoutMs: 25 },
+      },
+    });
+    expect(aborted).toBe(true);
   });
 
   it("does not report a failure that propagates to the caller", async () => {
@@ -65,7 +93,7 @@ describe("runWithStepControl", () => {
       }),
     ).rejects.toBe(failure);
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await Promise.resolve();
     expect(reported).toEqual([]);
   });
 });

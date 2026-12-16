@@ -45,6 +45,13 @@ export interface ResolvedArchitectureRef {
  */
 export interface ResolvedArchitectureContext {
   readonly refs: readonly ResolvedArchitectureRef[];
+  /**
+   * True only when the target project's accepted architecture or manifest
+   * declares the TrailStep mechanical architecture gate. Absent/false means
+   * the project declares none, so mechanical rules are never injected into its
+   * prompts.
+   */
+  readonly mechanicalRulesDeclared?: boolean;
 }
 
 export type ArchitectureResolution =

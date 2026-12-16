@@ -321,6 +321,94 @@ describe("trst_resume starts the continue detached and returns in bounded time",
     expect(elapsed).toBeLessThan(9000);
   }, 20_000);
 
+  it("returns already-running when a live continue holds the run lock without spawning", async () => {
+    const dir = await makeTempDir("trst-resume-live-lock");
+    const runDir = join(dir, "run");
+    await writeStartedRun(runDir);
+    await writeFile(
+      join(runDir, "run.lock"),
+      JSON.stringify({
+        schemaVersion: 1,
+        runId: "run",
+        pid: process.pid,
+        startedAt: new Date().toISOString(),
+        lastHeartbeatAt: new Date().toISOString(),
+        nonce: "live-lock",
+      }),
+      "utf8",
+    );
+    const spawnLog = join(dir, "spawned.log");
+    const fakeCli = join(dir, "should-not-spawn.mjs");
+    await writeFile(
+      fakeCli,
+      `import { appendFileSync } from "node:fs"; appendFileSync(${JSON.stringify(spawnLog)}, "spawned\\n");`,
+      "utf8",
+    );
+
+    const result = await trstResume({
+      runId: runDir,
+      env: { TRAILSTEP_CLI_ENTRY: fakeCli },
+      verifyStartTimeoutMs: 500,
+    });
+
+    expect(result).toMatchObject({
+      resumed: true,
+      runDir,
+      status: "already-running",
+      background: true,
+      alreadyRunning: true,
+    });
+    expect(result.error).toBeUndefined();
+    await sleep(100);
+    expect(existsSync(spawnLog)).toBe(false);
+  }, 20_000);
+
+  it("spawns only one continue when two resumes race on the same run", async () => {
+    const dir = await makeTempDir("trst-resume-concurrent");
+    const runDir = join(dir, "run");
+    await writeStartedRun(runDir);
+    const spawnLog = join(dir, "spawned.log");
+    const fakeCli = join(dir, "slow-start-cli.mjs");
+    await writeFile(
+      fakeCli,
+      [
+        'import { appendFileSync } from "node:fs";',
+        `appendFileSync(${JSON.stringify(spawnLog)}, "spawned\\n");`,
+        "await new Promise((resolve) => setTimeout(resolve, 150));",
+        'appendFileSync(new URL("events.jsonl", "file://" + process.argv[3] + "/"), JSON.stringify({ id: "evt-done", runId: "run", workflowId: "wf", type: "workflow.completed", timestamp: new Date().toISOString(), schemaVersion: "v0", payload: {} }) + "\\n");',
+        "process.exit(0);",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const [first, second] = await Promise.all([
+      trstResume({
+        runId: runDir,
+        env: { TRAILSTEP_CLI_ENTRY: fakeCli },
+        verifyStartTimeoutMs: 3000,
+      }),
+      trstResume({
+        runId: runDir,
+        env: { TRAILSTEP_CLI_ENTRY: fakeCli },
+        verifyStartTimeoutMs: 3000,
+      }),
+    ]);
+
+    // Exactly one caller spawned the child; the other attached to it.
+    const spawnLines = (await readFile(spawnLog, "utf8")).trim().split("\n").filter(Boolean);
+    expect(spawnLines).toHaveLength(1);
+    const results = [first, second];
+    const attached = results.filter((result) => result.alreadyRunning === true);
+    expect(attached).toHaveLength(1);
+    expect(attached[0]?.status).toBe("already-running");
+    expect(attached[0]?.background).toBe(true);
+    expect(attached[0]?.resumed).toBe(true);
+    const spawned = results.find((result) => result.alreadyRunning !== true);
+    expect(spawned?.resumed).toBe(true);
+    expect(spawned?.error).toBeUndefined();
+  }, 20_000);
+
   it("merges caller env over process.env for the background continue", async () => {
     const root = await makeTempDir("trst-resume-detached-env");
     const runsRoot = join(root, "custom-runs");

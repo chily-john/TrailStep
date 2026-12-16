@@ -5,7 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { JSONRPCMessage, ProgressNotification } from "@modelcontextprotocol/sdk/types.js";
 import { tmpProject } from "@trailstep/trailtest";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createServer,
@@ -21,6 +21,101 @@ import {
 // Every sandbox comes from tmpProject(), which cleans itself up on exit.
 
 const clients: Client[] = [];
+const realSetTimeout = globalThis.setTimeout;
+
+// Node's timers/promises module is not intercepted by vitest fake timers, so
+// route the watch's poll sleep through the global setTimeout that fake timers
+// do control (preserving Node's AbortSignal contract).
+vi.mock("node:timers/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:timers/promises")>();
+  const abortError = (): Error => {
+    const error = new Error("The operation was aborted");
+    error.name = "AbortError";
+    return error;
+  };
+  return {
+    ...actual,
+    setTimeout: (
+      ms: number,
+      _value?: unknown,
+      options?: { readonly signal?: AbortSignal },
+    ): Promise<void> =>
+      new Promise<void>((resolve, reject) => {
+        if (options?.signal?.aborted === true) {
+          reject(abortError());
+          return;
+        }
+        const timer = setTimeout(resolve, ms);
+        options?.signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            reject(abortError());
+          },
+          { once: true },
+        );
+      }),
+  };
+});
+
+function useFakeClock(now = 0): void {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.setSystemTime(now);
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function driveFakeTimersUntilCondition(
+  predicate: () => boolean,
+  stepMs = 20,
+  maxSteps = 1_000,
+): Promise<void> {
+  for (let step = 0; step < maxSteps; step += 1) {
+    if (predicate()) {
+      return;
+    }
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+    if (predicate()) {
+      return;
+    }
+    if (vi.getTimerCount() > 0) {
+      await vi.advanceTimersByTimeAsync(stepMs);
+    }
+  }
+  throw new Error("condition was not reached while driving fake timers");
+}
+
+async function driveFakeTimersUntil<T>(promise: Promise<T>, stepMs = 20): Promise<T> {
+  let settled = false;
+  let value: T | undefined;
+  let failure: unknown;
+  void promise.then(
+    (result) => {
+      settled = true;
+      value = result;
+    },
+    (error: unknown) => {
+      settled = true;
+      failure = error;
+    },
+  );
+  for (let step = 0; step < 1_000 && !settled; step += 1) {
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+    if (settled) break;
+    if (vi.getTimerCount() > 0) {
+      await vi.advanceTimersByTimeAsync(stepMs);
+    }
+  }
+  if (!settled) {
+    throw new Error("fake timers did not settle the request within the step budget");
+  }
+  if (failure !== undefined) {
+    throw failure;
+  }
+  return value as T;
+}
 
 interface ServerTestOptions {
   readonly progressIntervalMs?: number;
@@ -159,18 +254,6 @@ function writeRunTrail(
     }),
     "utf8",
   );
-}
-
-async function waitFor<T>(read: () => T | undefined, timeoutMs = 3000): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const value = read();
-    if (value !== undefined) {
-      return value;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error("timed out waiting for test condition");
 }
 
 function firstText(result: Awaited<ReturnType<Client["callTool"]>>): string {
@@ -555,27 +638,34 @@ describe("MCP server contract", () => {
       arguments: { runId: "run-progress", maxWaitMs: 0 },
     });
     let callbacks = 0;
-    const call = await traced.client.callTool(
-      { name: "trst_watch", arguments: { runId: "run-progress", maxWaitMs: 600 } },
-      undefined,
-      {
-        onprogress: () => {
-          callbacks += 1;
-        },
-      },
-    );
+    useFakeClock();
+    try {
+      const call = await driveFakeTimersUntil(
+        traced.client.callTool(
+          { name: "trst_watch", arguments: { runId: "run-progress", maxWaitMs: 600 } },
+          undefined,
+          {
+            onprogress: () => {
+              callbacks += 1;
+            },
+          },
+        ),
+      );
 
-    expect(call.isError).toBeFalsy();
-    const payload = JSON.parse(firstText(call)) as {
-      state?: string;
-      effectiveWaitMs?: number;
-    };
-    expect(payload.state).toBe("in-progress");
-    expect(payload.effectiveWaitMs).toBe(600);
-    // The SDK only invokes onprogress for a notification whose token matches
-    // the request's registered token, so callbacks prove token matching too.
-    expect(callbacks).toBeGreaterThanOrEqual(2);
-    expect(traced.progressNotifications.length).toBeGreaterThanOrEqual(2);
+      expect(call.isError).toBeFalsy();
+      const payload = JSON.parse(firstText(call)) as {
+        state?: string;
+        effectiveWaitMs?: number;
+      };
+      expect(payload.state).toBe("in-progress");
+      expect(payload.effectiveWaitMs).toBe(600);
+      // The SDK only invokes onprogress for a notification whose token matches
+      // the request's registered token, so callbacks prove token matching too.
+      expect(callbacks).toBeGreaterThanOrEqual(2);
+      expect(traced.progressNotifications.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      vi.useRealTimers();
+    }
 
     const tokens = new Set(
       traced.progressNotifications.map((notification) => notification.params.progressToken),
@@ -603,10 +693,13 @@ describe("MCP server contract", () => {
       name: "trst_watch",
       arguments: { runId: "run-controls", maxWaitMs: 0 },
     });
-    await traced.client.callTool(
-      { name: "trst_watch", arguments: { runId: "run-controls", maxWaitMs: 600 } },
-      undefined,
-      { onprogress: () => undefined },
+    useFakeClock();
+    await driveFakeTimersUntil(
+      traced.client.callTool(
+        { name: "trst_watch", arguments: { runId: "run-controls", maxWaitMs: 600 } },
+        undefined,
+        { onprogress: () => undefined },
+      ),
     );
 
     expect(traced.progressNotifications.length).toBeGreaterThanOrEqual(1);
@@ -628,10 +721,13 @@ describe("MCP server contract", () => {
       name: "trst_watch",
       arguments: { runId: "run-blank", maxWaitMs: 0 },
     });
-    await traced.client.callTool(
-      { name: "trst_watch", arguments: { runId: "run-blank", maxWaitMs: 600 } },
-      undefined,
-      { onprogress: () => undefined },
+    useFakeClock();
+    await driveFakeTimersUntil(
+      traced.client.callTool(
+        { name: "trst_watch", arguments: { runId: "run-blank", maxWaitMs: 600 } },
+        undefined,
+        { onprogress: () => undefined },
+      ),
     );
 
     expect(traced.progressNotifications.length).toBeGreaterThanOrEqual(1);
@@ -756,6 +852,7 @@ describe("MCP server contract", () => {
       const progressMessages = (): ProgressNotification[] =>
         received.filter(isProgressNotification);
 
+      useFakeClock();
       await clientTransport.send({
         jsonrpc: "2.0",
         id: 77,
@@ -767,7 +864,7 @@ describe("MCP server contract", () => {
         },
       });
 
-      await waitFor(() => progressMessages().length >= 2 || undefined);
+      await driveFakeTimersUntilCondition(() => progressMessages().length >= 2, 10);
       expect(
         progressMessages().every(
           (notification) => notification.params.progressToken === "abort-token",
@@ -780,16 +877,17 @@ describe("MCP server contract", () => {
         params: { requestId: 77, reason: "test abort" },
       });
       const countAtAbort = progressMessages().length;
-      const cancelledAt = Date.now();
 
       // The SDK suppresses the JSON-RPC response for an aborted request, so the
       // observable proof that the handler returned normally (rather than
       // hanging) is its cursor write. The normal snapshot shape itself is
       // covered by trst-watch.test.ts.
       const cursorFile = path.join(projectDir, ".trailstep", "mcp", ".cursor", "run-abort.json");
-      await waitFor(() => (fs.existsSync(cursorFile) ? true : undefined), 1000);
-      expect(Date.now() - cancelledAt).toBeLessThan(1000);
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await driveFakeTimersUntilCondition(() => fs.existsSync(cursorFile), 10);
+      // Deterministic drain: the handler has returned once the cursor exists;
+      // advancing fake time proves no further notification arrives after abort.
+      await vi.advanceTimersByTimeAsync(1_000);
+      await new Promise<void>((resolve) => setImmediate(resolve));
 
       expect(progressMessages().length).toBe(countAtAbort);
       expect(JSON.parse(fs.readFileSync(cursorFile, "utf8"))).toEqual({

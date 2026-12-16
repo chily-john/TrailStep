@@ -41,8 +41,5 @@
     "turbo": "^2.10.10",
     "typescript": "^5.8.3",
     "vitest": "^5.1.0"
-  },
-  "dependencies": {
-    "@trailstep/provider-pi": "workspace:*"
   }
 }

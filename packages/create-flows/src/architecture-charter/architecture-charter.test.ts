@@ -4,8 +4,13 @@ import { dirname, join } from "node:path";
 
 import { runWorkflow } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
+import {
+  baseFutureExpansion,
+  baseProposal,
+  baseProposalWithFutureExpansion,
+} from "../../test/fixtures/architecture-charter/fixtures.js";
+import { fixtureInventory } from "../../test/fixtures/architecture-charter/inventory-fixtures.js";
 import { architectureCharter } from "./architecture-charter.js";
-import { baseFutureExpansion, baseProposal, baseProposalWithFutureExpansion } from "./fixtures.js";
 import { buildInitialCoverage } from "./shared/coverage.js";
 import type {
   ArchitectureCandidateQuestion,
@@ -16,7 +21,6 @@ import type {
   DraftOpenQuestion,
 } from "./shared/schemas.js";
 import type { ArchitectureInventory } from "./shared/step-io.types.js";
-import { fixtureInventory } from "./steps/inventory/fixtures.js";
 
 const trailstepConfig = {
   version: 1,
@@ -921,7 +925,7 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     expect(waits).toHaveLength(1);
     expect(waits[0]?.message).toContain("The ownership boundary regressed.");
     expect(waits[0]?.message).toContain(
-      "- [contract] charter.boundaries — Re-raise the unresolved finding at charter.boundaries as a blocking finding, or verify it as addressed only after the revision actually fixes it.",
+      "- [blocking] [contract] charter.boundaries — The reviewer recorded verification status regressed for the previously raised blocking finding at charter.boundaries, but no blocking finding re-raises it. An unfixed blocking finding cannot pass. Required change: Re-raise the unresolved finding at charter.boundaries as a blocking finding, or verify it as addressed only after the revision actually fixes it.",
     );
     expect(waits[0]?.message).toContain(
       "The draft budget was exhausted after 3 draft attempt(s) in review cycle 1 with 1 blocking finding(s) still outstanding; acceptance is the human's call.",
@@ -959,7 +963,7 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
       expect(waits).toHaveLength(1);
       expect(waits[0]?.message).toContain("Third review.");
       expect(waits[0]?.message).toContain(
-        "- [contract] charter.boundaries — Re-raise the unresolved finding at charter.boundaries as a blocking finding, or verify it as addressed only after the revision actually fixes it.",
+        `- [blocking] [contract] charter.boundaries — The reviewer recorded verification status ${status} for the previously raised blocking finding at charter.boundaries, but no blocking finding re-raises it. An unfixed blocking finding cannot pass. Required change: Re-raise the unresolved finding at charter.boundaries as a blocking finding, or verify it as addressed only after the revision actually fixes it.`,
       );
       expect(waits[0]?.message).toContain(
         "The draft budget was exhausted after 3 draft attempt(s) in review cycle 1 with 1 blocking finding(s) still outstanding; acceptance is the human's call.",
@@ -1037,7 +1041,7 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     expect(waits).toHaveLength(1);
     expect(waits[0]?.message).toContain("No blocking findings; one polish note.");
     expect(waits[0]?.message).toContain(
-      "- [other] charter.purpose — Tighten the purpose sentence.",
+      "- [advisory] [other] charter.purpose — The purpose sentence could be shorter. Required change: Tighten the purpose sentence.",
     );
     expect(waits[0]?.message).toContain("treated advisory-only findings as a pass");
     expect(await listStepDirs(result.runDir, "draft-proposal")).toHaveLength(1);
@@ -2239,7 +2243,7 @@ describe("architecture-charter V1.5 coverage and authority", () => {
     }
   });
 
-  it("builds a fallback ledger when a brownfield project has no inventory artifacts", async () => {
+  it("fails closed when a brownfield project has no inventory artifacts", async () => {
     const { result, discoveryPrompts } = await runHarness({
       mode: "brownfield",
       projectFiles: {
@@ -2259,24 +2263,16 @@ describe("architecture-charter V1.5 coverage and authority", () => {
       checkpointAnswers: [{ action: "accept" }],
     });
 
-    expect(result.status).toBe("success");
-    if (result.status !== "success") {
-      throw new Error(result.failure.message);
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("expected a missing inventory artifact to fail closed");
     }
-
-    expect(discoveryPrompts[0]).toContain('"manifestAvailable": false');
-    expect(discoveryPrompts[0]).toContain("`source/manifest` — unchecked (source-unavailable)");
-    expect(discoveryPrompts[0]).toContain("`package/task-store` — unchecked");
-
-    const inventoryDirs = await listStepDirs(result.runDir, "inventory");
-    const inventoryDir = inventoryDirs[0];
-    if (inventoryDir === undefined) {
-      throw new Error("expected an inventory step directory");
-    }
-    const inventoryJson = JSON.parse(
-      await readFile(join(result.runDir, "steps", inventoryDir, "inventory.json"), "utf8"),
-    ) as { readonly manifest: { readonly available?: boolean } };
-    expect(inventoryJson.manifest.available).toBe(false);
+    expect(result.failure.code).toBe("architecture_charter_inventory_unavailable");
+    expect(JSON.stringify(result.failure.details)).toContain("scripts/arch-inventory.ts");
+    expect(JSON.stringify(result.failure.details)).toContain(
+      ".trailstep/arch/architecture-inventory.json",
+    );
+    expect(discoveryPrompts).toEqual([]);
   });
 
   it("skips the ledger for greenfield and still renders an empty unchecked set", async () => {
@@ -2300,6 +2296,71 @@ describe("architecture-charter V1.5 coverage and authority", () => {
     expect(output.limits?.uncheckedPath).toBeDefined();
     const unchecked = await readFile(output.limits?.uncheckedPath ?? "", "utf8");
     expect(unchecked).toContain("No unchecked cells");
+  });
+
+  it("clears stale correction context between bounded correction passes", async () => {
+    const base = baseProposal();
+    const firstDecision = base.decisions[0];
+    if (firstDecision === undefined) {
+      throw new Error("the base proposal must carry one decision");
+    }
+    const invalidCoverage: ArchitectureProposal = {
+      ...base,
+      decisions: [{ ...firstDecision, ruleRefs: ["G99"] }],
+    };
+
+    const { result, draftPrompts } = await runHarness({
+      mode: "brownfield",
+      inventory: fixtureInventory(),
+      discoveryOutputs: [
+        discovery("User: Inspect the repository.", { coverage: fixtureCoverage() }),
+      ],
+      workingOutputs: [
+        {
+          kind: "draft",
+          output: revision(base, {
+            needsUserInput: true,
+            blockingQuestionIds: ["ARCH-Q-999"],
+          }),
+        },
+        { kind: "draft", output: revision(invalidCoverage) },
+        {
+          kind: "draft",
+          output: revision(base, {
+            needsUserInput: true,
+            blockingQuestionIds: ["ARCH-Q-998"],
+          }),
+        },
+        {
+          kind: "draft",
+          output: revision(base, {
+            needsUserInput: true,
+            blockingQuestionIds: ["ARCH-Q-998"],
+          }),
+        },
+      ],
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("expected the second routing violation to fail");
+    }
+    expect(result.failure.code).toBe("architecture_charter_revision_routing_invalid");
+    expect(draftPrompts).toHaveLength(4);
+
+    expect(draftPrompts[1]).toContain("Routing correction required");
+    expect(draftPrompts[1]).not.toContain("Coverage reference correction required");
+    expect(draftPrompts[1]).toContain("ARCH-Q-999");
+
+    expect(draftPrompts[2]).toContain("Coverage reference correction required");
+    expect(draftPrompts[2]).not.toContain("Routing correction required");
+
+    expect(draftPrompts[3]).toContain("Routing correction required");
+    expect(draftPrompts[3]).not.toContain("Coverage reference correction required");
+    expect(draftPrompts[3]).toContain("ARCH-Q-998");
+
+    expect(JSON.stringify(result.failure.details)).toContain("ARCH-Q-998");
+    expect(JSON.stringify(result.failure.details)).not.toContain("ARCH-Q-999");
   });
 
   it("corrects an unresolved ruleRef once, then fails with coverage_invalid", async () => {

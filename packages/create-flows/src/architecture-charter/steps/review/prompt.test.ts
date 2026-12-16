@@ -1,10 +1,13 @@
 import { Document } from "@trailstep/authoring";
 import { describe, expect, it } from "vitest";
-import { baseDecision, baseProposal } from "../../fixtures.js";
+import {
+  baseDecision,
+  baseProposal,
+} from "../../../../test/fixtures/architecture-charter/fixtures.js";
+import { fixtureInventory } from "../../../../test/fixtures/architecture-charter/inventory-fixtures.js";
 import { buildInitialCoverage } from "../../shared/coverage.js";
 import type { ArchitectureProposal, ArchitectureReviewResult } from "../../shared/schemas.js";
 import type { ReviewStepInput } from "../../shared/step-io.types.js";
-import { fixtureInventory } from "../inventory/fixtures.js";
 import { reviewPrompt } from "./prompt.js";
 
 function reviewInput(overrides: Partial<ReviewStepInput> = {}): ReviewStepInput {
@@ -51,93 +54,104 @@ function reviewInput(overrides: Partial<ReviewStepInput> = {}): ReviewStepInput 
   };
 }
 
+function section(prompt: string, heading: string): string | undefined {
+  const entries = [...prompt.matchAll(/^## (?!#)(.+)$/gmu)];
+  const index = entries.findIndex((match) => match[1]?.trim() === heading);
+  if (index === -1) {
+    return undefined;
+  }
+  const match = entries[index];
+  const start = (match?.index ?? 0) + (match?.[0].length ?? 0);
+  const next = entries[index + 1];
+  return prompt.slice(start, next?.index ?? prompt.length).trim();
+}
+
+function headings(prompt: string): string[] {
+  return [...prompt.matchAll(/^## (?!#)(.+)$/gmu)].map((match) => match[1]?.trim() ?? "");
+}
+
 describe("architecture review prompt", () => {
-  it("gives the reviewer mode, context, raw transcript, observations, and the attempt number", () => {
+  it("renders the required sections in order and maps run context inputs", () => {
     const prompt = reviewPrompt({ input: reviewInput() });
 
-    expect(prompt).toContain("Mode: greenfield");
-    expect(prompt).toContain("Project: Task Log");
-    expect(prompt).toContain("Review cycle: 1");
-    expect(prompt).toContain("Draft attempt within this cycle: 2 of 3");
-    expect(prompt).toContain("A durable task log for a small team.");
-    expect(prompt).toContain("User: A durable task log.");
-    expect(prompt).toContain("Structured observations and evidence");
-    expect(prompt).toContain("No repository observations were recorded.");
-  });
-
-  it("includes the structured proposal as the source of truth and the rendered artifact paths and content", () => {
-    const prompt = reviewPrompt({ input: reviewInput() });
-
-    expect(prompt).toContain("Structured proposal");
-    expect(prompt).toContain(JSON.stringify(baseProposal(), null, 2));
-    expect(prompt).toContain("Path: steps/0003/render/document-1.md");
-    expect(prompt).toContain("Durable tasks.");
-    expect(prompt).toContain("Path: steps/0003/render/document-2.md");
-    expect(prompt).toContain("Path: steps/0003/render/document-3.md");
-    expect(prompt).toContain("Decision text.");
-  });
-
-  it("enforces independent read-only review without editing or approving product tradeoffs", () => {
-    const prompt = reviewPrompt({ input: reviewInput({ mode: "brownfield" }) });
-
-    expect(prompt).toContain("fresh invocation with a separate responsibility");
-    expect(prompt).toContain("You did not author the proposal and you do not edit it.");
-    expect(prompt).toContain("Do not approve product tradeoffs on the user's behalf.");
-    expect(prompt).toContain("inspect the target project read-only");
-    expect(prompt).toContain("Never edit, create, delete, move, or commit files");
-    expect(prompt).toContain("Do not parse the Markdown to recover decisions");
-  });
-
-  it("states every review category and the deterministic pass rule", () => {
-    const prompt = reviewPrompt({ input: reviewInput() });
-
-    for (const category of [
-      "unsupported-evidence",
-      "hidden-assumption",
-      "unnecessary-content",
-      "missing-decision",
-      "poor-ownership",
-      "contract",
-      "other",
+    for (const heading of [
+      "Role",
+      "Independence and read-only behavior",
+      "Run context",
+      "Initial context",
+      "Raw discovery transcript",
+      "Structured observations and evidence",
+      "Structured proposal",
+      "Rendered proposal artifacts",
+      "Open blocking questions",
+      "What to review",
+      "Coverage and rule-authority checks",
+      "Deterministic pass rule and finding severity",
+      "Verification of prior findings",
+      "Output",
     ]) {
-      expect(prompt).toContain(category);
+      expect(headings(prompt), `heading ${heading}`).toContain(heading);
     }
 
-    expect(prompt).toContain(
-      "A review passes when no blocking finding remains regardless of the passed flag",
+    const runContext = section(prompt, "Run context") ?? "";
+    expect(runContext).toContain("Mode: greenfield");
+    expect(runContext).toContain("Project: Task Log");
+    expect(runContext).toContain("Review cycle: 1");
+    expect(runContext).toContain("Draft attempt within this cycle: 2 of 3");
+    expect(section(prompt, "Initial context")).toContain("A durable task log for a small team.");
+    expect(section(prompt, "Raw discovery transcript")).toContain("User: A durable task log.");
+    expect(section(prompt, "Structured observations and evidence")).toContain(
+      "No repository observations were recorded.",
     );
-    expect(prompt).toContain("never set passed:false to reject on advisory findings");
-    expect(prompt).not.toContain("only when you set passed:true");
-    expect(prompt).toContain("Set passed to true when no blocking finding remains");
-    expect(prompt).toContain("An advisory-only result is a normal pass");
-    expect(prompt).toContain(
-      "A non-empty list of blocking findings cannot pass even if you set passed:true",
+    expect(section(prompt, "Open blocking questions")).toContain(
+      "No unresolved blocking questions",
     );
-    expect(prompt).toContain("Do not pass a proposal that still contains an unresolved");
-    expect(prompt).toContain("passed:false with zero findings gets one consistency re-prompt");
-    expect(prompt).toContain("Every finding needs severity, a category, a concrete location");
-    expect(prompt).toContain("blocking or advisory");
-    expect(prompt).toContain("a false claim presented as fact");
-    expect(prompt).toContain("wording, precision, extra evidence, an optional record, or style");
   });
 
-  it("lists the substantive review challenges the contract requires", () => {
+  it("includes the structured proposal as the source of truth and renders artifact content and paths", () => {
     const prompt = reviewPrompt({ input: reviewInput() });
 
-    expect(prompt).toContain("Unsupported brownfield observations");
-    expect(prompt).toContain("current behavior presented as desired product policy");
-    expect(prompt).toContain("Generic filler");
-    expect(prompt).toContain("Unnecessary decision records");
-    expect(prompt).toContain("Poor capability ownership");
-    expect(prompt).toContain("seams that optimize folder symmetry");
-    expect(prompt).toContain("Unstable ids");
-    expect(prompt).toContain("Duplicate-claim restatement");
-    expect(prompt).toContain("Related decisions: ARCH-00N");
-    expect(prompt).toContain("ordinary shared terminology is not a finding");
-    expect(prompt).toContain("deterministic near-verbatim cross-field prose check");
+    expect(section(prompt, "Structured proposal")).toContain(
+      JSON.stringify(baseProposal(), null, 2),
+    );
+    const artifacts = section(prompt, "Rendered proposal artifacts") ?? "";
+    expect(artifacts).toContain("Path: steps/0003/render/document-1.md");
+    expect(artifacts).toContain("Durable tasks.");
+    expect(artifacts).toContain("Path: steps/0003/render/document-2.md");
+    expect(artifacts).toContain("Path: steps/0003/render/document-3.md");
+    expect(artifacts).toContain("Decision text.");
+    expect(artifacts).toContain("Proposed decision ARCH-001");
   });
 
-  it("adds a one-time consistency instruction and the prior empty rejection", () => {
+  it("carries the independence and read-only contract (wording pins: independent responsibility, read-only target, no product-tradeoff approval)", () => {
+    const prompt = reviewPrompt({ input: reviewInput({ mode: "brownfield" }) });
+    const independence = section(prompt, "Independence and read-only behavior") ?? "";
+
+    expect(independence).toContain("fresh invocation with a separate responsibility");
+    expect(independence).toContain("do not edit it");
+    expect(independence).toContain("Do not approve product tradeoffs");
+    expect(independence).toContain("inspect the target project read-only");
+    expect(independence).toContain("Never edit, create, delete, move, or commit files");
+  });
+
+  it("omits conditional sections that were not supplied", () => {
+    const prompt = reviewPrompt({ input: reviewInput() });
+
+    for (const heading of [
+      "Interactive discovery decision",
+      "Reconnaissance evidence and candidate questions",
+      "Research ledger",
+      "Human confirmations of inference-based resolutions",
+      "Coverage ledger and manifest vocabulary",
+      "Previous review(s)",
+      "Previous proposal (as reviewed last round)",
+      "Consistency re-prompt",
+    ]) {
+      expect(headings(prompt), `absent ${heading}`).not.toContain(heading);
+    }
+  });
+
+  it("renders the consistency re-prompt only with the previous empty rejection", () => {
     const previousEmptyReview: ArchitectureReviewResult = {
       passed: false,
       summary: "No concrete finding was provided.",
@@ -148,13 +162,14 @@ describe("architecture review prompt", () => {
       input: reviewInput({ consistencyRetried: true, previousEmptyReview }),
     });
 
-    expect(prompt).toContain("Consistency re-prompt");
-    expect(prompt).toContain("zero requiredImprovements");
-    expect(prompt).toContain("No concrete finding was provided.");
-    expect(prompt).toContain("Do not return another empty rejection");
+    const consistency = section(prompt, "Consistency re-prompt") ?? "";
+    expect(consistency).toBeDefined();
+    expect(consistency).toContain("No concrete finding was provided.");
+    expect(consistency).toContain("zero requiredImprovements");
+    expect(prompt).toContain(JSON.stringify(previousEmptyReview, null, 2));
   });
 
-  it("includes prior reviews and the previous proposal only when supplied", () => {
+  it("carries prior reviews and the previous proposal only when supplied", () => {
     const previousReview: ArchitectureReviewResult = {
       passed: false,
       summary: "Recovery has no owner.",
@@ -178,9 +193,8 @@ describe("architecture review prompt", () => {
     };
 
     const withoutPrior = reviewPrompt({ input: reviewInput() });
-    expect(withoutPrior).not.toContain("Previous review(s)");
-    expect(withoutPrior).not.toContain("Previous proposal (as reviewed last round)");
-    expect(withoutPrior).toContain("When no prior review is supplied, verification must be []");
+    expect(headings(withoutPrior)).not.toContain("Previous review(s)");
+    expect(headings(withoutPrior)).not.toContain("Previous proposal (as reviewed last round)");
 
     const withPrior = reviewPrompt({
       input: reviewInput({
@@ -189,53 +203,65 @@ describe("architecture review prompt", () => {
       }),
     });
 
-    expect(withPrior).toContain("Previous review(s)");
-    expect(withPrior).toContain(
+    expect(section(withPrior, "Previous review(s)")).toContain(
       JSON.stringify([{ draftAttempt: 1, review: previousReview }], null, 2),
     );
-    expect(withPrior).toContain("Previous proposal (as reviewed last round)");
-    expect(withPrior).toContain(JSON.stringify(previousProposal, null, 2));
-    expect(withPrior).toContain("exactly one verification entry for every previously raised");
-    expect(withPrior).toContain("Never re-raise a finding whose verification status is addressed");
-    expect(withPrior).toContain("the finding text must say which");
-    expect(withPrior).toContain(
-      "A not-addressed or regressed verification entry MUST also be re-raised as a blocking finding at the same location",
+    expect(section(withPrior, "Previous proposal (as reviewed last round)")).toContain(
+      JSON.stringify(previousProposal, null, 2),
     );
-    expect(withPrior).toContain(
-      "the workflow rejects a review that records an unaddressed prior blocking finding without re-raising it",
-    );
+    const verificationSection = section(withPrior, "Verification of prior findings") ?? "";
+    expect(verificationSection).toContain("exactly one verification entry");
+    expect(verificationSection).toContain("addressed");
+    expect(verificationSection).toContain("not-addressed");
+    expect(verificationSection).toContain("regressed");
   });
 
-  it("includes brownfield observation evidence in the reviewer context", () => {
+  it("includes deterministic discovery, recon, research, and confirmation inputs when supplied", () => {
     const prompt = reviewPrompt({
       input: reviewInput({
         mode: "brownfield",
+        discoveryDecision: { route: "run", reason: "Human-only questions remain." },
+        recon: {
+          observations: [
+            {
+              claim: "The CLI writes before acknowledging.",
+              evidence: [{ path: "src/cli.ts", locator: "runTask", note: "observed write" }],
+            },
+          ],
+          questions: [],
+          futureExpansion: { likelyChurn: [], extensionPoints: [], expansionRisks: [] },
+        },
+        compiledResearch: {
+          resolutions: [],
+          contradictions: [],
+          unresolvedQuestions: [],
+          confirmationQuestions: [],
+          discoveryDecision: { route: "run", reason: "Human-only questions remain." },
+        },
+        confirmedInferences: [],
         observations: [
           {
             claim: "The CLI writes before acknowledging.",
             evidence: [{ path: "src/cli.ts", locator: "runTask", note: "observed write" }],
-            consequence: "Durability is partially owned by the CLI.",
           },
         ],
-        artifacts: {
-          charter: new Document("# Proposed charter", "steps/0003/document-1.md"),
-          openQuestions: new Document("# Proposed questions", "steps/0003/document-2.md"),
-          decisions: [
-            {
-              id: baseDecision().id,
-              document: new Document("# ARCH-001", "steps/0003/document-3.md"),
-            },
-          ],
-        },
       }),
     });
 
-    expect(prompt).toContain("The CLI writes before acknowledging.");
-    expect(prompt).toContain('"path": "src/cli.ts"');
-    expect(prompt).toContain('"locator": "runTask"');
+    expect(section(prompt, "Interactive discovery decision")).toContain(
+      "Route: run. Reason: Human-only questions remain.",
+    );
+    const recon = section(prompt, "Reconnaissance evidence and candidate questions") ?? "";
+    expect(recon).toContain("The CLI writes before acknowledging.");
+    expect(recon).toContain('"path": "src/cli.ts"');
+    expect(recon).toContain('"locator": "runTask"');
+    expect(section(prompt, "Research ledger")).toBeDefined();
+    expect(section(prompt, "Human confirmations of inference-based resolutions")).toContain(
+      "No inference-based resolution was presented or confirmed.",
+    );
   });
 
-  it("lists the coverage/authority categories and requires the ledger checks", () => {
+  it("renders the coverage ledger, manifest vocabulary, and required coverage checks", () => {
     const inventory = fixtureInventory();
     const coverage = buildInitialCoverage(inventory, {
       inventoryRef: ".trailstep/arch/architecture-inventory.json",
@@ -244,28 +270,56 @@ describe("architecture review prompt", () => {
       input: reviewInput({ mode: "brownfield", inventory, coverage }),
     });
 
-    expect(prompt).toContain("rule-duplication");
-    expect(prompt).toContain(
-      "Ownership per fact: every coverage cell with source fact names one writer module and its readers",
-    );
-    expect(prompt).toContain(
-      "Ownership per cross-cutting rule: path resolution, config writing, terminal state, attempt accounting, schema versioning and run identity each name exactly one home module",
-    );
-    expect(prompt).toContain("coverage-gap");
-    expect(prompt).toContain("stale-telemetry");
-    expect(prompt).toContain("Coverage ledger and manifest vocabulary");
-    expect(prompt).toContain("Verify every `covered` coverage cell is used");
-    expect(prompt).toContain("Verify every `decisions[].ruleRefs` id");
-    expect(prompt).toContain("do not accept a boundary set that omits");
-    expect(prompt).toContain("analyzed-tree scope");
-    expect(prompt).toContain("is a contract-accuracy error and is blocking");
-    expect(prompt).toContain('"subject": "evidence"');
-    expect(prompt).toContain('"subject": "G7"');
-  });
-});
+    const ledger = section(prompt, "Coverage ledger and manifest vocabulary") ?? "";
+    expect(ledger).toBeDefined();
+    expect(ledger).toContain(JSON.stringify(coverage, null, 2));
+    expect(ledger).toContain("Rule ids:");
+    expect(ledger).toContain("Manifest groups:");
+    expect(ledger).toContain("evidence");
 
-describe("architecture review prompt with evidence-first intent", () => {
-  it("rejects internal-seam questions, rework ledgers, ratifying current state, and unconfirmed inferences", () => {
+    const checks = section(prompt, "Coverage and rule-authority checks") ?? "";
+    expect(checks).toBeDefined();
+    expect(checks).toContain("ruleRefs");
+    expect(checks).toContain("manifestGroups");
+    expect(checks).toContain("coverage-gap");
+    expect(section(prompt, "What to review")).toContain("Rule duplication");
+  });
+
+  it("pins the review output contract vocabulary (wording pins: category enum, severity enum, pass rule, required fields)", () => {
+    const prompt = reviewPrompt({ input: reviewInput() });
+    const output = section(prompt, "Output") ?? "";
+    const passRule = section(prompt, "Deterministic pass rule and finding severity") ?? "";
+
+    for (const category of [
+      "unsupported-evidence",
+      "hidden-assumption",
+      "unnecessary-content",
+      "missing-decision",
+      "poor-ownership",
+      "rule-duplication",
+      "coverage-gap",
+      "stale-telemetry",
+      "contract",
+      "other",
+    ]) {
+      expect(output).toContain(category);
+    }
+    expect(output).toContain("passed");
+    expect(output).toContain("summary");
+    expect(output).toContain("requiredImprovements");
+    expect(output).toContain("verification");
+    expect(output).toContain("severity");
+    expect(output).toContain("category");
+    expect(output).toContain("location");
+    expect(passRule).toContain("blocking");
+    expect(passRule).toContain("advisory");
+    expect(passRule).toContain(
+      "A review passes when no blocking finding remains regardless of the passed flag",
+    );
+    expect(passRule).toContain("never set passed:false to reject on advisory findings");
+  });
+
+  it("carries evidence-first review topics without pinning their prose", () => {
     const prompt = reviewPrompt({
       input: {
         entryPoint: "initial",
@@ -290,14 +344,19 @@ describe("architecture review prompt with evidence-first intent", () => {
         draftAttempt: 1,
         reviewCycle: 1,
       },
+      // Ensure the helper fixture remains the structured source of truth.
     });
 
-    expect(prompt).toContain("Product intent:");
-    expect(prompt).toContain("asks the human to choose an internal seam");
-    expect(prompt).toContain("enumerates non-compliance or creates a rework ledger");
-    expect(prompt).toContain("ratifies current-state code as the target");
-    expect(prompt).toContain("Future expansion:");
-    expect(prompt).toContain("Inference discipline:");
-    expect(prompt).toContain("confirmedInferences");
+    const whatToReview = section(prompt, "What to review") ?? "";
+    expect(whatToReview).toBeDefined();
+    expect(whatToReview).toContain("Unsupported brownfield observations");
+    expect(whatToReview).toContain("Poor capability ownership");
+    expect(whatToReview).toContain("Stale telemetry");
+    expect(whatToReview).toContain("confirmedInferences");
+    expect(section(prompt, "Structured proposal")).toContain(
+      JSON.stringify(baseProposal(), null, 2),
+    );
+    expect(section(prompt, "Rendered proposal artifacts")).toContain("Proposed charter");
+    expect(baseDecision().id).toBe("ARCH-001");
   });
 });

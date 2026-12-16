@@ -46,24 +46,22 @@ describe("knip config review", () => {
     expect(review.configPath).toBe("knip.jsonc");
     expect(review.unreviewed).toEqual([]);
     expect(review.missing).toEqual([]);
+    // DRAIN3 D6 (test infra): moving the fixture modules out of production src
+    // (core fixtures to test/fixtures, dashboard test-fixtures to test/) removes
+    // the two whole-file knip exceptions, so the review entries drop 10 -> 8 and
+    // only the repo-shape guard folder still migrates.
     expect(review.entries.map(({ scope, pattern }) => `${scope} ${pattern}`)).toEqual([
       "ignore **/.trailstep/**",
       "ignore **/.turbo/**",
       "ignore **/dist/**",
-      "ignore packages/core/src/internal/evidence/run-state-contract-fixtures.ts",
       "ignore-dependencies add-mcp",
       "project-exception src/arch/validation/manifest-validation.ts",
       "project-exception src/repo/**/*.ts",
       "project-exception src/server/events.ts",
-      "project-exception src/server/test-fixtures.ts",
       "project-exception src/server/vite-plugin.ts",
     ]);
     // The migration list is the amendment's fix-pass input, not a silent pass.
-    expect(review.migrate.map(({ pattern }) => pattern)).toEqual([
-      "packages/core/src/internal/evidence/run-state-contract-fixtures.ts",
-      "src/repo/**/*.ts",
-      "src/server/test-fixtures.ts",
-    ]);
+    expect(review.migrate.map(({ pattern }) => pattern)).toEqual(["src/repo/**/*.ts"]);
     expect(review.entries.every((entry) => entry.reason.trim() !== "")).toBe(true);
   });
 

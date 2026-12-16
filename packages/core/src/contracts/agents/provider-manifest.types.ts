@@ -49,13 +49,19 @@ export interface TrailStepProviderManifest {
   readonly thinking: TrailStepProviderThinkingManifest;
   readonly env?: TrailStepProviderEnvironmentManifest;
   /**
+   * Default working directory for the provider CLI, resolved relative to the
+   * step execution cwd when relative. Legacy custom-provider entries are
+   * normalised into this same manifest field at parse time.
+   */
+  readonly cwd?: string;
+  /**
    * Optional capability mapping describing which CLI flags this provider
    * uses to render a step's lean execution context ({{tools}}, {{skills}},
    * {{mcpArgs}}, {{extensionsArgs}}, {{contextFilesArgs}} argv templates).
    * Unknown keys are ignored for forward/back-compat.
    */
   readonly hygiene?: TrailStepProviderHygieneManifest;
-  readonly hooks?: Record<string, unknown>;
+  readonly hooks?: TrailStepProviderHooksManifest;
 }
 
 export type TrailStepProviderPromptFileReferenceStyle = "at-prefixed-argument";
@@ -109,6 +115,27 @@ export interface TrailStepProviderInteractiveManifest {
 export interface TrailStepProviderEnvironmentManifest {
   readonly required?: readonly string[];
   readonly optional?: readonly string[];
+  /**
+   * Literal environment values set on provider processes (over the inherited
+   * environment). Legacy custom-provider `env` maps normalise into this field
+   * at parse time so variable names such as `required` cannot collide with
+   * the declaration fields above.
+   */
+  readonly values?: Readonly<Record<string, string>>;
+}
+
+export interface TrailStepProviderHookCapability {
+  /** Whether the provider implements this hook. `false` disables it. */
+  readonly supported: boolean;
+  /** Optional marker naming where the hook implementation lives. */
+  readonly source?: string;
+  /** Why the hook is unsupported. Never executed. */
+  readonly reason?: string;
+}
+
+export interface TrailStepProviderHooksManifest {
+  readonly extractOutput?: TrailStepProviderHookCapability;
+  readonly repairOutput?: TrailStepProviderHookCapability;
 }
 
 export interface TrailStepProviderModelDiscoveryManifest {

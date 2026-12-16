@@ -1,5 +1,9 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
-import type { TrailStepAgentTarget } from "../../../../../../contracts/agents/agents.types.js";
+import { resolve } from "node:path";
+import type {
+  TrailStepAgentTarget,
+  TrailStepProviderManifest,
+} from "../../../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import type { Event } from "../../../../../../contracts/events/events.types.js";
 import { TrailStepFailureError } from "../../../../../../contracts/failures/failures.js";
@@ -48,6 +52,8 @@ export async function spawnFormatWithTransientRetry(options: {
   readonly runner?: WorkingAgentProcessRunner;
   /** Environment consulted for Windows PATH resolution. */
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Child environment override, already merged with inherited values. */
+  readonly childEnv?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
   readonly attempt: number;
@@ -145,6 +151,7 @@ export async function spawnFormatWithTransientRetry(options: {
           stdio: options.captureStdout ? "pipe" : "inherit",
           runner: options.runner,
           env: options.env,
+          ...(options.childEnv === undefined ? {} : { childEnv: options.childEnv }),
           signal: options.signal,
           timeoutMs: options.timeoutMs,
           ...(options.progress === undefined ? {} : { progress: options.progress }),
@@ -242,6 +249,29 @@ export async function spawnFormatWithTransientRetry(options: {
   }
 }
 
+export function resolveManifestWorkingCwd(
+  executionCwd: string,
+  manifest: TrailStepProviderManifest,
+): string {
+  return manifest.cwd === undefined ? executionCwd : resolve(executionCwd, manifest.cwd);
+}
+
+export function resolveManifestWorkingEnv(
+  inherited: Readonly<Record<string, string | undefined>> | undefined,
+  manifest: TrailStepProviderManifest,
+): Readonly<Record<string, string>> | undefined {
+  const values = manifest.env?.values;
+  if (values === undefined) {
+    return undefined;
+  }
+  const defined = Object.fromEntries(
+    Object.entries(inherited ?? {}).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
+  return { ...defined, ...values };
+}
+
 export function tailString(
   value: string | undefined,
   limit = STDERR_TAIL_LIMIT,
@@ -266,6 +296,8 @@ export async function spawnManifestPhase(options: {
   readonly runner?: WorkingAgentProcessRunner;
   /** Environment consulted for Windows PATH resolution. */
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Child environment override, already merged with inherited values. */
+  readonly childEnv?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
   readonly progress?: AgentProgressTracker;
@@ -303,6 +335,7 @@ export async function spawnManifestPhase(options: {
       promptFile: options.promptFile,
       outputFile: options.outputFile,
       ...(options.model === undefined ? {} : { model: options.model }),
+      ...(options.childEnv === undefined ? {} : { env: options.childEnv }),
       signal: controller.signal,
       ...(options.progress === undefined ? {} : { progress: options.progress }),
     });

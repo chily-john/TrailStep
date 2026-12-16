@@ -5,6 +5,13 @@ import {
 } from "../../../../cancellation/cancellation.js";
 import { reportUnexpectedFailure } from "../../../../failures/failures.js";
 
+/**
+ * After the timeout aborts the step, wait at most this long for the aborted
+ * attempt to finish its own cleanup and event writes. A runner that ignores
+ * the abort signal must still fail with `step_timeout` instead of hanging.
+ */
+const STEP_TIMEOUT_SETTLEMENT_GRACE_MS = 250;
+
 export async function runWithStepControl<T>(options: {
   readonly stepId: string;
   readonly timeoutMs?: number;
@@ -20,6 +27,7 @@ export async function runWithStepControl<T>(options: {
 
   const abortController = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  let timeoutSettlementGrace: ReturnType<typeof setTimeout> | undefined;
   let stopCancellationWatch: (() => void) | undefined;
 
   const runPromise = options.run(abortController.signal);
@@ -29,6 +37,7 @@ export async function runWithStepControl<T>(options: {
   // the race is still pending the rejection propagates to the caller and must
   // not be reported twice.
   let raceSettled = false;
+  let timedOut = false;
   void runPromise.catch((error: unknown) => {
     if (!raceSettled) {
       return;
@@ -52,15 +61,48 @@ export async function runWithStepControl<T>(options: {
     });
   });
 
-  const raced: Array<Promise<T> | Promise<never>> = [runPromise, cancellationPromise];
+  // Once the timeout fires, the step promise's own rejection must not win the
+  // race (its failure would replace the timeout outcome). It is still awaited
+  // by the timeout promise so the aborted attempt's cleanup finishes before
+  // the timeout is reported.
+  const racedRunPromise = runPromise.then(
+    (value) => (timedOut ? new Promise<never>(() => undefined) : value),
+    (error: unknown) => {
+      if (timedOut) {
+        return new Promise<never>(() => undefined);
+      }
+      throw error;
+    },
+  );
+
+  const raced: Array<Promise<T> | Promise<never>> = [racedRunPromise, cancellationPromise];
 
   if (options.timeoutMs !== undefined) {
     const timeoutMs = options.timeoutMs;
     raced.push(
       new Promise<never>((_, reject) => {
         timeout = setTimeout(() => {
+          timedOut = true;
           abortController.abort();
-          reject(stepTimeoutFailure(options.stepId, timeoutMs));
+          // A terminal outcome must close the event trail. Wait for the
+          // aborted attempt's own catch/cleanup (which records its
+          // agent.attemptFailed and awaits the disk write) before reporting
+          // the timeout, so no event is appended after step.failed or
+          // workflow.failed. Provider runners receive the abort signal and
+          // are expected to settle promptly; a short bounded grace is the
+          // last resort for anything that ignores the abort signal.
+          const settleGrace = setTimeout(() => {
+            reject(stepTimeoutFailure(options.stepId, timeoutMs));
+          }, STEP_TIMEOUT_SETTLEMENT_GRACE_MS);
+          timeoutSettlementGrace = settleGrace;
+          const finishTimeout = (): void => {
+            clearTimeout(settleGrace);
+            if (timeoutSettlementGrace === settleGrace) {
+              timeoutSettlementGrace = undefined;
+            }
+            reject(stepTimeoutFailure(options.stepId, timeoutMs));
+          };
+          void runPromise.then(finishTimeout, finishTimeout);
         }, timeoutMs);
       }),
     );
@@ -73,6 +115,9 @@ export async function runWithStepControl<T>(options: {
     stopCancellationWatch?.();
     if (timeout !== undefined) {
       clearTimeout(timeout);
+    }
+    if (timeoutSettlementGrace !== undefined) {
+      clearTimeout(timeoutSettlementGrace);
     }
   }
 }

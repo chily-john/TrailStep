@@ -55,31 +55,31 @@
         }
       },
       {
+        "id": "gemma-4-31b-free",
+        "provider": "openai",
+        "model": "google/gemma-4-31b-it:free",
+        "api_key": "your-openrouter-api-key",
+        "api_base": "https://openrouter.ai/api/v1",
+        "extra_headers": {
+          "HTTP-Referer": "https://github.com/chily-john/trailstep",
+          "X-Title": "TrailStep OpenViking"
+        }
+      },
+      {
+        "id": "gemma-4-26b-a4b-free",
+        "provider": "openai",
+        "model": "google/gemma-4-26b-a4b-it:free",
+        "api_key": "your-openrouter-api-key",
+        "api_base": "https://openrouter.ai/api/v1",
+        "extra_headers": {
+          "HTTP-Referer": "https://github.com/chily-john/trailstep",
+          "X-Title": "TrailStep OpenViking"
+        }
+      },
+      {
         "id": "openrouter-free",
         "provider": "openai",
         "model": "openrouter/free",
-        "api_key": "your-openrouter-api-key",
-        "api_base": "https://openrouter.ai/api/v1",
-        "extra_headers": {
-          "HTTP-Referer": "https://github.com/chily-john/trailstep",
-          "X-Title": "TrailStep OpenViking"
-        }
-      },
-      {
-        "id": "minimax-free",
-        "provider": "openai",
-        "model": "minimax/minimax-m3.1-flash:free",
-        "api_key": "your-openrouter-api-key",
-        "api_base": "https://openrouter.ai/api/v1",
-        "extra_headers": {
-          "HTTP-Referer": "https://github.com/chily-john/trailstep",
-          "X-Title": "TrailStep OpenViking"
-        }
-      },
-      {
-        "id": "gemma-4-free",
-        "provider": "openai",
-        "model": "google/gemma-4-26b-a4b-it:free",
         "api_key": "your-openrouter-api-key",
         "api_base": "https://openrouter.ai/api/v1",
         "extra_headers": {

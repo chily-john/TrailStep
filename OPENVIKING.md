@@ -11,14 +11,15 @@ of git — only `OPENVIKING.md` and `ov.conf.example` are committed.
 
 ## Model choices
 
-> **Current machine profile (2026-12-11).** This dev machine runs the *opposite* split from the
-> template below: the VLM and query planner run locally on Ollama (`ollama/qwen3.5:9b`, planner
-> `ollama/guoxuter/ov_intent_analysis_sft:v7_q8`, provider `litellm`, `max_concurrent: 1`), and
-> embeddings run hosted on OpenRouter (`qwen/qwen3-embedding-8b` truncated to `dimension: 1024`,
-> collection `context_openrouter`). Swapping the VLM or planner needs **no** reindex — it only changes
-> how new abstracts and overviews are written. Swapping the embedding model or its dimension does
-> (see *Rebuilding after a model change*), because the vector collection is per embedding model.
-> Generation was the API cost; the embedder is under a cent a day.
+> **Current machine profile (2026-12-17).** This dev machine runs both the VLM and the embeddings
+> hosted on OpenRouter: the VLM uses the free credential chain below (`nvidia/nemotron-3.5-super-vl:free`
+> primary, then `google/gemma-4-31b-it:free`, `google/gemma-4-26b-a4b-it:free`, and `openrouter/free`),
+> and embeddings use `qwen/qwen3-embedding-8b` truncated to `dimension: 1024` in collection
+> `context_openrouter`. The query planner still points at local Ollama
+> (`ollama/guoxuter/ov_intent_analysis_sft:v7_q8`), though intent retrieval is disabled. Swapping the
+> VLM or planner needs **no** reindex — it only changes how new abstracts and overviews are written.
+> Swapping the embedding model or its dimension does (see *Rebuilding after a model change*), because
+> the vector collection is per embedding model.
 >
 > The template below stays the reference for a new machine.
 
@@ -48,10 +49,10 @@ free models.
   account), so `vlm.credentials` chains several free models in priority
   order. OpenViking fails over to the next credential on 429/5xx and fails
   back after `failback_timeout_seconds`:
-  1. `nvidia/nemotron-3.5-super-vl:free` — primary
-  2. `openrouter/free` — auto-router onto whichever free model has capacity
-  3. `minimax/minimax-m3.1-flash:free` — separate daily pool
-  4. `google/gemma-4-26b-a4b-it:free` — Google's pool (often exhausted)
+  1. `nvidia/nemotron-3.5-super-vl:free` — primary (1M ctx, text/image/video, structured outputs)
+  2. `google/gemma-4-31b-it:free` — 256K ctx, multimodal, structured outputs
+  3. `google/gemma-4-26b-a4b-it:free` — 4B active MoE, fast, same capabilities
+  4. `openrouter/free` — last-resort auto-router
 
   Each `credentials[]` entry must repeat `api_key`, `api_base` and
   `extra_headers` — credential entries do **not** inherit them from the

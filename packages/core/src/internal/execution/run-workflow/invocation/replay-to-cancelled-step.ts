@@ -4,7 +4,7 @@ import type { PlainObject } from "../../../../json/json.js";
 import type { StepNode } from "../../../authoring/step/step.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
-import { replayCompletedSteps } from "../../resume/resume.js";
+import { nonIdempotentReplayRefusal, replayCompletedSteps } from "../../resume/resume.js";
 
 /**
  * Replay target for retrying a cancelled run.
@@ -106,6 +106,18 @@ export async function replayToCancelledStep<
   });
   if (replay.status === "failure") {
     return replay;
+  }
+
+  // The cancelled attempt is being re-executed from its start. When its do
+  // phase is explicitly non-idempotent and the cancelled attempt is in the
+  // trail, retry must refuse instead of silently running the side effect again.
+  const nonIdempotentRefusal = nonIdempotentReplayRefusal({
+    node: replay.node,
+    events: options.events.slice(attemptStartIndex, options.cancelledEventIndex + 1),
+    stepId: cancelledStepId,
+  });
+  if (nonIdempotentRefusal) {
+    return { status: "failure", failure: nonIdempotentRefusal };
   }
 
   return {

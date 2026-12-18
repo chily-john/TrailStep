@@ -2,15 +2,26 @@ import type { Event } from "../../../../contracts/events/events.types.js";
 import type { Failure } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { isPlainObject } from "../../../../json/json.js";
-import type { StepNode, WaitPhase } from "../../../authoring/step/step.js";
-import { getStepPhases } from "../../../authoring/step/step.js";
-import { resolveStepOutputSchema } from "../../continuation/continuation.js";
+import type { StepNode } from "../../../authoring/step/step.js";
+import {
+  resolveStepOutputSchema,
+  waitPhaseMatchesId,
+  walkStepPhases,
+} from "../../continuation/continuation.js";
 import { readWaitId, resumeFailure } from "./replay-wait-events.js";
+
+interface ReplayWaitingStepPrefixStop {
+  readonly phaseIndex: number;
+  readonly phaseValue: PlainObject;
+  readonly waitOutputs: Record<string, PlainObject>;
+  readonly seenWaitIds: readonly string[];
+}
 
 /**
  * Replays the phases of the waiting step that come before the pending wait, so
  * the resumed run continues with the same phase value and wait outputs the
- * original run had.
+ * original run had. The phase loop, duplicate-wait rule, and dynamic wait
+ * matching are shared with live execution and completed-step replay.
  */
 export async function replayWaitingStepPrefix(options: {
   readonly node: StepNode;
@@ -55,23 +66,17 @@ export async function replayWaitingStepPrefix(options: {
       typeof event.payload.waitId === "string",
   );
 
-  let phaseValue = options.node.config.input;
   let promptOutputIndex = 0;
   let satisfiedWaitIndex = 0;
-  const waitOutputs = Object.create(null) as Record<string, PlainObject>;
-  const seenWaitIds: string[] = [];
 
-  for (const [phaseIndex, phase] of getStepPhases(options.node).entries()) {
-    if (phase.kind === "display") {
-      continue;
-    }
-
-    if (phase.kind === "prompt") {
+  const result = await walkStepPhases<ReplayWaitingStepPrefixStop>({
+    stepNode: options.node,
+    onPrompt: async ({ phase }) => {
       const completedEvent = promptOutputs[promptOutputIndex];
       promptOutputIndex += 1;
       if (!completedEvent || !isPlainObject(completedEvent.payload.output)) {
         return {
-          status: "failure",
+          kind: "failure",
           failure: resumeFailure(
             "continue_missing_step_output",
             `Step ${options.node.config.id} has no recorded prompt output before wait ${waitId ?? "<missing>"}.`,
@@ -82,37 +87,43 @@ export async function replayWaitingStepPrefix(options: {
       const outputSchema = resolveStepOutputSchema(phase);
       if (!outputSchema) {
         return {
-          status: "failure",
+          kind: "failure",
           failure: resumeFailure(
             "continue_output_schema_unresolvable",
             `Step ${options.node.config.id} has no resolvable output schema to continue with.`,
           ),
         };
       }
-      phaseValue = outputSchema.assert(
-        completedEvent.payload.output,
-        `step ${options.node.config.id} output`,
-      );
-      continue;
-    }
-
-    if (phase.kind === "wait") {
+      return {
+        kind: "continue",
+        phaseValue: outputSchema.assert(
+          completedEvent.payload.output,
+          `step ${options.node.config.id} output`,
+        ),
+      };
+    },
+    onWait: async ({ phase, phaseValue, phaseIndex, waitOutputs, seenWaitIds }) => {
       const isTargetPhase =
         targetPhaseIndex === undefined
-          ? await waitPhaseMatches(phase, {
-              phaseValue,
-              waitOutputs,
-              input: options.node.config.input,
+          ? await waitPhaseMatchesId(
+              phase,
+              {
+                input: options.node.config.input,
+                output: phaseValue,
+                waits: waitOutputs,
+              },
               waitId,
-            })
+            )
           : phaseIndex === targetPhaseIndex;
       if (isTargetPhase) {
         return {
-          status: "success",
-          phaseIndex,
-          phaseValue,
-          waitOutputs,
-          seenWaitIds,
+          kind: "stop",
+          stop: {
+            phaseIndex,
+            phaseValue,
+            waitOutputs,
+            seenWaitIds: [...seenWaitIds],
+          },
         };
       }
 
@@ -124,37 +135,50 @@ export async function replayWaitingStepPrefix(options: {
           : undefined;
       if (!satisfiedWaitId || !isPlainObject(satisfiedEvent?.payload.output)) {
         return {
-          status: "failure",
+          kind: "failure",
           failure: resumeFailure(
             "continue_missing_wait_output",
             `Step ${options.node.config.id} has no recorded satisfied wait output before wait ${waitId ?? "<missing>"}.`,
           ),
         };
       }
-
-      if (seenWaitIds.includes(satisfiedWaitId)) {
-        return {
-          status: "failure",
-          failure: resumeFailure(
-            "continue_duplicate_wait_id",
-            `Step ${options.node.config.id} has duplicate wait id '${satisfiedWaitId}'.`,
-          ),
-        };
-      }
-      seenWaitIds.push(satisfiedWaitId);
-      waitOutputs[satisfiedWaitId] = satisfiedEvent.payload.output;
-      continue;
-    }
-
-    return {
-      status: "failure",
+      return {
+        kind: "satisfied",
+        waitId: satisfiedWaitId,
+        output: satisfiedEvent.payload.output,
+      };
+    },
+    onDo: async () => ({
+      kind: "failure",
       failure: resumeFailure(
         "continue_wait_after_do",
         `Pending wait ${waitId ?? "<missing>"} occurs after step ${options.node.config.id}'s do phase.`,
       ),
+    }),
+    onMissingDo: () => ({
+      status: "failure",
+      failure: resumeFailure(
+        "continue_wait_not_reachable",
+        `Pending wait ${waitId ?? "<missing>"} was not found in step ${options.node.config.id}.`,
+      ),
+    }),
+  });
+
+  if (result.status === "stopped") {
+    return { status: "success", ...result.stop };
+  }
+  if (result.status === "failure") {
+    return result;
+  }
+  if (result.status === "duplicate-wait") {
+    return {
+      status: "failure",
+      failure: resumeFailure(
+        "continue_duplicate_wait_id",
+        `Step ${options.node.config.id} has duplicate wait id '${result.waitId}'.`,
+      ),
     };
   }
-
   return {
     status: "failure",
     failure: resumeFailure(
@@ -162,38 +186,4 @@ export async function replayWaitingStepPrefix(options: {
       `Pending wait ${waitId ?? "<missing>"} was not found in step ${options.node.config.id}.`,
     ),
   };
-}
-
-async function waitPhaseMatches(
-  phase: WaitPhase,
-  context: {
-    readonly phaseValue: PlainObject;
-    readonly waitOutputs: Readonly<Record<string, PlainObject>>;
-    readonly input: PlainObject;
-    readonly waitId: string | undefined;
-  },
-): Promise<boolean> {
-  if (!context.waitId) {
-    return false;
-  }
-
-  if (phase.options !== undefined) {
-    return false;
-  }
-
-  const wait =
-    typeof phase.wait === "function"
-      ? await (
-          phase.wait as (waitContext: {
-            readonly input: PlainObject;
-            readonly output: PlainObject;
-            readonly waits: Readonly<Record<string, PlainObject>>;
-          }) => unknown | Promise<unknown>
-        )({
-          input: context.input,
-          output: context.phaseValue,
-          waits: context.waitOutputs,
-        })
-      : phase.wait;
-  return isPlainObject(wait) && wait.id === context.waitId;
 }

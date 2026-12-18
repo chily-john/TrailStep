@@ -16,3 +16,12 @@ export type {
   RunContinuationResult,
   StepPostContinuations,
 } from "./step.types.js";
+export {
+  type StepPhaseDoAction,
+  type StepPhasePromptAction,
+  type StepPhaseWaitAction,
+  type StepPhaseWalkOptions,
+  type StepPhaseWalkResult,
+  walkStepPhases,
+  withWaitsDoContext,
+} from "./step-phases/step-phases.js";

@@ -9,7 +9,7 @@ import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
 import { withStepContext } from "../../../run-store/run-context/run-context.js";
-import { resolveStepOutputSchema } from "../../continuation/continuation.js";
+import { resolveStepOutputSchema, walkStepPhases } from "../../continuation/continuation.js";
 import {
   readCompletedInteractiveOutput,
   waitForInteractiveCompletion,
@@ -244,36 +244,32 @@ async function continueAfterPromptPhase(
   stepNode: Extract<ContinuationResult, { kind: "step" }>,
   promptOutput: PlainObject,
 ): Promise<ContinuationResult> {
-  let phaseValue = stepNode.config.input;
   let consumedPromptOutput = false;
-  let nextNode: ContinuationResult | undefined;
-
-  for (const phase of getStepPhases(stepNode)) {
-    if (phase.kind === "display" || phase.kind === "wait") {
-      continue;
-    }
-
-    if (nextNode !== undefined) {
-      throw new Error(`step ${stepNode.config.id} has executable phases after a do phase`);
-    }
-
-    if (phase.kind === "prompt") {
+  const result = await walkStepPhases<never>({
+    stepNode,
+    onPrompt: async () => {
       if (consumedPromptOutput) {
         throw new Error(`step ${stepNode.config.id} cannot reattach multiple prompt phases`);
       }
-      phaseValue = promptOutput;
       consumedPromptOutput = true;
-      continue;
-    }
+      return { kind: "continue", phaseValue: promptOutput };
+    },
+    onDo: async ({ phase, phaseValue }) => ({
+      kind: "node",
+      node: await phase.onOutput(phaseValue, stepNode.config.input),
+    }),
+    onExecutablePhaseAfterDo: () => {
+      throw new Error(`step ${stepNode.config.id} has executable phases after a do phase`);
+    },
+    onMissingDo: () => {
+      throw new Error(`step ${stepNode.config.id} has no do phase`);
+    },
+  });
 
-    nextNode = await phase.onOutput(phaseValue, stepNode.config.input);
+  if (result.status === "completed") {
+    return result.node;
   }
-
-  if (nextNode === undefined) {
-    throw new Error(`step ${stepNode.config.id} has no do phase`);
-  }
-
-  return nextNode;
+  throw new Error(`step ${stepNode.config.id} phase walk ended unexpectedly with ${result.status}`);
 }
 
 function resumeFailure(code: string, message: string): Failure {

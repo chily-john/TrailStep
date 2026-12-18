@@ -1,5 +1,5 @@
 import type { Event } from "../../../../contracts/events/events.types.js";
-import { type Failure, TrailStepFailureError } from "../../../../contracts/failures/failures.js";
+import type { Failure } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult, ParallelNode, StepNode } from "../../../authoring/step/step.js";
 import {
@@ -12,9 +12,10 @@ import {
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
-import { withStepContext } from "../../../run-store/run-context/run-context.js";
+import { runContextStorage, withStepContext } from "../../../run-store/run-context/run-context.js";
 import { deriveRunState, matchPlannedBranch } from "../../../run-store/run-state/run-state.js";
-import { resolveStepOutputSchema } from "../../continuation/continuation.js";
+import { claimWaitId, resolveStepOutputSchema } from "../../continuation/continuation.js";
+import { replayStepPhases } from "./replay-step-phases.js";
 
 /**
  * Walks a workflow's `start(...)` continuation forward through its recorded
@@ -40,12 +41,114 @@ export async function replayCompletedSteps<
    * tree), it is replayed from instead of recomputing `workflow.start(input)`.
    */
   readonly startNode?: ContinuationResult;
+  /**
+   * Optional branch identity for a nested parallel produced dynamically by a
+   * completed step's `do` returning `parallel()/[]`. When the completed history
+   * leaves the walker at that parallel node, its recorded branch is selected
+   * by branchKey instead of failing as step-id drift.
+   */
+  readonly targetBranchKey?: string;
 }): Promise<
   | { readonly status: "success"; readonly node: StepNode }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
-  let node: ContinuationResult =
-    options.startNode ?? options.workflow.start(options.input as TInput);
+  const walked = await walkCompletedHistory({
+    startNode: options.startNode ?? options.workflow.start(options.input as TInput),
+    events: options.events,
+    runDir: options.runDir,
+  });
+  if (walked.status === "failure") {
+    return walked;
+  }
+
+  let node = walked.node;
+  if (options.targetBranchKey !== undefined && isParallelNode(node)) {
+    const match = matchPlannedBranch(
+      node,
+      options.targetBranchKey,
+      plannedBranchBasePath(options.targetBranchKey),
+    );
+    if (match !== undefined) {
+      node = match.node;
+    }
+  }
+
+  if (!isStepNode(node) || node.config.id !== options.targetStepId) {
+    return {
+      status: "failure",
+      failure: replayFailure(
+        "resume_step_id_drift",
+        `Target step ${options.targetStepId} is not the next live step.`,
+      ),
+    };
+  }
+
+  // Re-entering the target step re-executes its do phase. When that phase is
+  // explicitly non-idempotent and the trail shows the step already failed an
+  // attempt, replay must refuse rather than silently run it again.
+  const nonIdempotentRefusal = nonIdempotentReplayRefusal({
+    node,
+    events: options.events,
+    stepId: options.targetStepId,
+  });
+  if (nonIdempotentRefusal) {
+    return { status: "failure", failure: nonIdempotentRefusal };
+  }
+
+  return { status: "success", node };
+}
+
+/**
+ * Resolves a nested branch node produced dynamically by a completed step's
+ * `do` returning `parallel()/[]` (or a continuation array). The declarative
+ * start tree cannot name such a branch, so completed history is replayed to
+ * the parallel node and matched by the branch's recorded branchKey. Returns
+ * undefined when the branch cannot be matched (caller reports the branch
+ * not-found failure).
+ */
+export async function resolveBranchNodeFromHistory(options: {
+  readonly startNode: ContinuationResult;
+  readonly events: readonly Event[];
+  readonly runDir: string;
+  readonly branchKey: string;
+}): Promise<
+  | { readonly status: "success"; readonly node: ContinuationResult | undefined }
+  | { readonly status: "failure"; readonly failure: Failure }
+> {
+  const walked = await walkCompletedHistory({
+    startNode: options.startNode,
+    events: options.events,
+    runDir: options.runDir,
+  });
+  if (walked.status === "failure") {
+    return walked;
+  }
+  // Branch resolution replays completed ancestor `do` phases to rebuild a
+  // dynamic parallel node. Replay mutations are never persisted, and the live
+  // branches that run next must see the durable state rather than replay-left
+  // in-memory mutations.
+  const runContext = runContextStorage.getStore();
+  if (runContext !== undefined) {
+    await runContext.state.hydratePersisted();
+    await runContext.globalState.hydratePersisted();
+  }
+  const match = matchPlannedBranch(
+    walked.node,
+    options.branchKey,
+    plannedBranchBasePath(options.branchKey),
+  );
+  return { status: "success", node: match?.node };
+}
+
+async function walkCompletedHistory(options: {
+  readonly startNode: ContinuationResult;
+  readonly events: readonly Event[];
+  readonly runDir: string;
+}): Promise<
+  | { readonly status: "success"; readonly node: ContinuationResult }
+  | { readonly status: "failure"; readonly failure: Failure }
+> {
+  let node: ContinuationResult = options.startNode;
   const completedAttempts = pairCompletedStepAttempts(options.events);
   const branchKeyByBranchId = readBranchKeys(options.events);
   let pendingParallel: PendingParallelJoin | undefined;
@@ -219,38 +322,17 @@ export async function replayCompletedSteps<
     node = await joinParallel(pendingParallel);
   }
 
-  if (!isStepNode(node) || node.config.id !== options.targetStepId) {
-    return {
-      status: "failure",
-      failure: replayFailure(
-        "resume_step_id_drift",
-        `Target step ${options.targetStepId} is not the next live step.`,
-      ),
-    };
-  }
-
-  // Re-entering the target step re-executes its do phase. When that phase is
-  // explicitly non-idempotent and the trail shows the step already failed an
-  // attempt, replay must refuse rather than silently run it again.
-  const nonIdempotentRefusal = nonIdempotentReplayRefusal({
-    node,
-    events: options.events,
-    stepId: options.targetStepId,
-  });
-  if (nonIdempotentRefusal) {
-    return { status: "failure", failure: nonIdempotentRefusal };
-  }
-
   return { status: "success", node };
 }
 
 /**
  * Refusal for replaying a step whose do phase is explicitly non-idempotent
- * after the trail already shows a failed attempt for it.
+ * after the trail already shows a failed, cancelled, or attempt-failed attempt
+ * for it.
  *
- * Shared by the resume path (which replays the full trail) and the manual
- * retry path (whose replay window excludes the failure event itself, so it
- * must consult the full trail).
+ * Shared by the resume path (which replays the full trail), the manual retry
+ * path (whose replay window excludes the failure event itself, so it must
+ * consult the full trail), and cancelled-run retry.
  */
 export function nonIdempotentReplayRefusal(options: {
   readonly node: StepNode;
@@ -276,7 +358,9 @@ function targetHasFailedAttempt(events: readonly Event[], stepId: string): boole
   return events.some(
     (event) =>
       event.stepId === stepId &&
-      (event.type === "step.failed" || event.type === "step.attemptFailed"),
+      (event.type === "step.failed" ||
+        event.type === "step.attemptFailed" ||
+        event.type === "step.cancelled"),
   );
 }
 
@@ -285,67 +369,6 @@ function nonIdempotentReplayFailure(stepId: string): Failure {
     "resume_non_idempotent_step",
     `Refusing to re-execute step '${stepId}': its do phase is marked non-idempotent (.do(fn, { idempotent: false })). Replay would have to run that phase again, and the event trail does not record the continuation it produced, so it cannot be skipped safely. Re-author the phase as idempotent (the default .do(fn)), or start a fresh run instead of resuming/retrying.`,
   );
-}
-
-async function replayStepPhases(
-  stepNode: StepNode,
-  recordedPromptOutput?: PlainObject,
-  recordedWaitOutputs: Readonly<Record<string, PlainObject>> = {},
-): Promise<ContinuationResult> {
-  let phaseValue = stepNode.config.input;
-  let usedRecordedPromptOutput = false;
-  let nextNode: ContinuationResult | undefined;
-
-  for (const phase of getStepPhases(stepNode)) {
-    if (phase.kind === "display" || phase.kind === "wait") {
-      continue;
-    }
-
-    if (nextNode !== undefined) {
-      throw new TrailStepFailureError({
-        code: "resume_replay_invalid_phase_order",
-        message: `Step ${stepNode.config.id} cannot be replayed: it has executable phases after a do phase.`,
-        details: {
-          stepId: stepNode.config.id,
-          hint: "A do phase must be the last phase of a step. This run cannot be resumed automatically; re-run the workflow.",
-        },
-      });
-    }
-
-    if (phase.kind === "prompt") {
-      if (recordedPromptOutput === undefined || usedRecordedPromptOutput) {
-        throw new TrailStepFailureError({
-          code: "resume_replay_missing_step_output",
-          message: `Step ${stepNode.config.id} cannot be replayed: it has no recorded output to replay a prompt phase.`,
-          details: {
-            stepId: stepNode.config.id,
-            hint: "The event trail does not record the agent output this prompt phase produced. Re-run the workflow to regenerate it.",
-          },
-        });
-      }
-      phaseValue = recordedPromptOutput;
-      usedRecordedPromptOutput = true;
-      continue;
-    }
-
-    nextNode = await phase.onOutput(
-      withWaitsDoContext(phaseValue, recordedWaitOutputs),
-      stepNode.config.input,
-    );
-  }
-
-  if (nextNode === undefined) {
-    throw new TrailStepFailureError({
-      code: "resume_replay_missing_do_phase",
-      message: `Step ${stepNode.config.id} cannot be replayed: it has no do phase.`,
-      details: {
-        stepId: stepNode.config.id,
-        hint: "A replayable step needs a do phase to produce its continuation. This run cannot be resumed automatically; re-run the workflow.",
-      },
-    });
-  }
-
-  return nextNode;
 }
 
 interface PendingParallelJoin {
@@ -486,13 +509,14 @@ function readCompletedStepWaitOutputs(options: {
   readonly events: readonly Event[];
   readonly attempt: CompletedStepAttempt;
 }):
-  | { readonly status: "success"; readonly waitOutputs: Readonly<Record<string, PlainObject>> }
+  | { readonly status: "success"; readonly waitOutputs: Record<string, PlainObject> }
   | { readonly status: "failure"; readonly failure: Failure } {
   const inStepEvents = options.events.slice(
     options.attempt.startedEventIndex + 1,
     options.attempt.completedEventIndex,
   );
   const waitOutputs = Object.create(null) as Record<string, PlainObject>;
+  const seenWaitIds = new Set<string>();
 
   for (const event of inStepEvents) {
     if (event.type !== "wait.satisfied" || event.stepId !== options.attempt.stepId) {
@@ -511,7 +535,7 @@ function readCompletedStepWaitOutputs(options: {
       };
     }
 
-    if (Object.hasOwn(waitOutputs, waitId)) {
+    if (!claimWaitId(seenWaitIds, waitId)) {
       return {
         status: "failure",
         failure: replayFailure(
@@ -524,35 +548,6 @@ function readCompletedStepWaitOutputs(options: {
   }
 
   return { status: "success", waitOutputs };
-}
-
-function withWaitsDoContext(
-  output: PlainObject,
-  waits: Readonly<Record<string, PlainObject>>,
-): PlainObject {
-  return new Proxy(output, {
-    get(target, property, receiver) {
-      if (property === "output") {
-        return target;
-      }
-      if (property === "waits") {
-        return waits;
-      }
-      return Reflect.get(target, property, receiver);
-    },
-    has(target, property) {
-      return property === "output" || property === "waits" || Reflect.has(target, property);
-    },
-    getOwnPropertyDescriptor(target, property) {
-      if (property === "output") {
-        return { configurable: true, enumerable: false, value: target };
-      }
-      if (property === "waits") {
-        return { configurable: true, enumerable: false, value: waits };
-      }
-      return Reflect.getOwnPropertyDescriptor(target, property);
-    },
-  });
 }
 
 function replayFailure(code: string, message: string): Failure {

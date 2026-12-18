@@ -107,6 +107,7 @@ async function prepareResume<TInput extends PlainObject, TOutput extends PlainOb
     return { status: "failure", failure: replay.failure };
   }
   await options.runContext.state.hydratePersisted();
+  await options.runContext.globalState.hydratePersisted();
 
   const workflowInput = assertWorkflowInput(inputSchema, replay.input);
   await options.emit(

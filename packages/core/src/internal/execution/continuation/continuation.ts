@@ -6,4 +6,15 @@ export type {
   RunContinuationResult,
   WaitingWait,
 } from "./run-continuation/run-continuation.js";
-export { runContinuation } from "./run-continuation/run-continuation.js";
+export {
+  claimWaitId,
+  runContinuation,
+  type StepPhaseDoAction,
+  type StepPhasePromptAction,
+  type StepPhaseWaitAction,
+  type StepPhaseWalkOptions,
+  type StepPhaseWalkResult,
+  waitPhaseMatchesId,
+  walkStepPhases,
+  withWaitsDoContext,
+} from "./run-continuation/run-continuation.js";

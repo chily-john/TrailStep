@@ -1,5 +1,4 @@
 import type { PlainObject } from "../../../../../../json/json.js";
-import { isPlainObject } from "../../../../../../json/json.js";
 import type {
   ContinuationResult,
   DisplayPhase,
@@ -7,13 +6,13 @@ import type {
   StepNode,
   WaitPhase,
 } from "../../../../../authoring/step/step.js";
-import { getStepPhases } from "../../../../../authoring/step/step.js";
 import {
   type CancellationMarker,
   throwIfCancellationRequested,
 } from "../../../../cancellation/cancellation.js";
 import type { HandleWaitResult, ResumedWaitDetails, WaitingWait } from "../../wait/wait.js";
 import { throwIfStepTimedOut } from "./control.js";
+import { type StepPhaseWaitAction, walkStepPhases, withWaitsDoContext } from "./step-phase-walk.js";
 
 export type RunStepPhasesResult =
   | { readonly status: "continued"; readonly node: ContinuationResult }
@@ -49,113 +48,90 @@ export async function runStepPhases(options: {
   };
 }): Promise<RunStepPhasesResult> {
   const { stepNode } = options;
-  let phaseValue = options.resume?.phaseValue ?? stepNode.config.input;
-  let nextNode: ContinuationResult | undefined;
-  const waitOutputs: Record<string, PlainObject> =
-    options.sharedWaitOutputs ?? createWaitOutputMap(options.resume?.waitOutputs);
-  const seenWaitIds = new Set<string>(options.resume?.seenWaitIds ?? []);
-  const phases = getStepPhases(stepNode);
-  assertNoDuplicateStaticWaitIds(phases, stepNode.config.id);
-
-  for (const [phaseIndex, phase] of phases.entries()) {
-    if (phaseIndex < (options.resume?.startPhaseIndex ?? 0)) {
-      continue;
-    }
+  const stepId = stepNode.config.id;
+  const checkCancellation = async (): Promise<void> => {
     throwIfCancellationRequested(await options.readCancellation());
+  };
+  const checkAfterPhase = async (): Promise<void> => {
+    await checkCancellation();
+    throwIfStepTimedOut(options.signal, stepId, options.timeoutMs);
+  };
 
-    if (phase.kind === "display") {
+  const result = await walkStepPhases<never>({
+    stepNode,
+    validateStaticWaitIds: true,
+    ...(options.resume === undefined
+      ? {}
+      : {
+          initialPhaseValue: options.resume.phaseValue,
+          resumeStartPhaseIndex: options.resume.startPhaseIndex,
+          initialSeenWaitIds: options.resume.seenWaitIds,
+        }),
+    ...(options.sharedWaitOutputs === undefined
+      ? { resumeWaitOutputs: options.resume?.waitOutputs }
+      : { waitOutputs: options.sharedWaitOutputs }),
+    beforePhase: checkCancellation,
+    afterPhase: checkAfterPhase,
+    beforeWaitingReturn: checkCancellation,
+    onDisplay: async ({ phase, phaseValue, phaseIndex }) => {
       await options.emitDisplay(phase, phaseValue, phaseIndex);
-      throwIfCancellationRequested(await options.readCancellation());
-      throwIfStepTimedOut(options.signal, stepNode.config.id, options.timeoutMs);
-      continue;
-    }
-
-    if (phase.kind === "wait") {
+    },
+    onWait: async ({ phase, phaseValue, phaseIndex, waitOutputs, nextNode }) => {
       if (nextNode !== undefined) {
-        throw waitAfterDoError(stepNode.config.id);
+        throw waitAfterDoError(stepId);
       }
-      const waitResult =
-        options.resume !== undefined && phaseIndex === options.resume.startPhaseIndex
-          ? options.resume.wait.kind === "check"
-            ? await options.handleWait(
-                phase,
-                phaseValue,
-                phaseIndex,
-                waitOutputs,
-                options.resume.wait.waitId,
-              )
-            : await options.handleResumedWait(options.resume.wait)
-          : await options.handleWait(phase, phaseValue, phaseIndex, waitOutputs);
-      const waitId = waitResult.status === "waiting" ? waitResult.wait.waitId : waitResult.waitId;
-      if (seenWaitIds.has(waitId)) {
-        throw new Error(`step ${stepNode.config.id} has duplicate wait id '${waitId}'`);
+      if (options.resume !== undefined && phaseIndex === options.resume.startPhaseIndex) {
+        if (options.resume.wait.kind === "check") {
+          return toWaitAction(
+            await options.handleWait(
+              phase,
+              phaseValue,
+              phaseIndex,
+              waitOutputs,
+              options.resume.wait.waitId,
+            ),
+          );
+        }
+        return toWaitAction(await options.handleResumedWait(options.resume.wait));
       }
-      seenWaitIds.add(waitId);
+      return toWaitAction(await options.handleWait(phase, phaseValue, phaseIndex, waitOutputs));
+    },
+    onPrompt: async ({ phase, phaseIndex }) => {
+      const output = await options.dispatchPrompt(phase, phaseIndex);
+      return { kind: "continue", phaseValue: output };
+    },
+    onDo: async ({ phase, phaseValue, waitOutputs }) => {
+      const node = await phase.onOutput(
+        withWaitsDoContext(phaseValue, waitOutputs),
+        stepNode.config.input,
+      );
+      return { kind: "node", node };
+    },
+    onExecutablePhaseAfterDo: ({ stepId: failedStepId }) => {
+      throw new Error(`step ${failedStepId} has executable phases after a do phase`);
+    },
+    onMissingDo: () => {
+      throw new Error(`step ${stepId} has no do phase`);
+    },
+  });
 
-      if (waitResult.status === "waiting") {
-        throwIfCancellationRequested(await options.readCancellation());
-        return waitResult;
-      }
-
-      waitOutputs[waitResult.waitId] = waitResult.output;
-      throwIfCancellationRequested(await options.readCancellation());
-      throwIfStepTimedOut(options.signal, stepNode.config.id, options.timeoutMs);
-      continue;
-    }
-
-    if (nextNode !== undefined) {
-      throw new Error(`step ${stepNode.config.id} has executable phases after a do phase`);
-    }
-
-    if (phase.kind === "prompt") {
-      phaseValue = await options.dispatchPrompt(phase, phaseIndex);
-      throwIfCancellationRequested(await options.readCancellation());
-      throwIfStepTimedOut(options.signal, stepNode.config.id, options.timeoutMs);
-      continue;
-    }
-
-    nextNode = await phase.onOutput(
-      withWaitsDoContext(phaseValue, waitOutputs),
-      stepNode.config.input,
-    );
-    throwIfCancellationRequested(await options.readCancellation());
-    throwIfStepTimedOut(options.signal, stepNode.config.id, options.timeoutMs);
+  if (result.status === "completed") {
+    return { status: "continued", node: result.node };
   }
-
-  if (nextNode === undefined) {
-    throw new Error(`step ${stepNode.config.id} has no do phase`);
+  if (result.status === "waiting") {
+    return { status: "waiting", wait: result.wait };
   }
-
-  return { status: "continued", node: nextNode };
+  if (result.status === "duplicate-wait") {
+    throw new Error(`step ${result.stepId} has duplicate wait id '${result.waitId}'`);
+  }
+  throw new Error(`step ${stepId} phase walk ended unexpectedly with ${result.status}`);
 }
 
-function assertNoDuplicateStaticWaitIds(phases: readonly unknown[], stepId: string): void {
-  const seenWaitIds = new Set<string>();
-  for (const phase of phases) {
-    if (!isPlainObject(phase) || phase.kind !== "wait") {
-      continue;
-    }
-    const wait = phase.wait;
-    if (typeof wait === "function" || !isPlainObject(wait) || typeof wait.id !== "string") {
-      continue;
-    }
-    if (seenWaitIds.has(wait.id)) {
-      throw new Error(`step ${stepId} has duplicate wait id '${wait.id}'`);
-    }
-    seenWaitIds.add(wait.id);
+function toWaitAction(result: HandleWaitResult): StepPhaseWaitAction<never> {
+  if (result.status === "waiting") {
+    return { kind: "waiting", wait: result.wait };
   }
-}
-
-function createWaitOutputMap(
-  source: Readonly<Record<string, PlainObject>> | undefined,
-): Record<string, PlainObject> {
-  const waitOutputs = Object.create(null) as Record<string, PlainObject>;
-  if (source !== undefined) {
-    for (const [waitId, output] of Object.entries(source)) {
-      waitOutputs[waitId] = output;
-    }
-  }
-  return waitOutputs;
+  return { kind: "satisfied", waitId: result.waitId, output: result.output };
 }
 
 function waitAfterDoError(stepId: string): Error {
@@ -164,33 +140,4 @@ function waitAfterDoError(stepId: string): Error {
   );
   error.name = "WaitAfterDoError";
   return error;
-}
-
-function withWaitsDoContext(
-  output: PlainObject,
-  waits: Readonly<Record<string, PlainObject>>,
-): PlainObject {
-  return new Proxy(output, {
-    get(target, property, receiver) {
-      if (property === "output") {
-        return target;
-      }
-      if (property === "waits") {
-        return waits;
-      }
-      return Reflect.get(target, property, receiver);
-    },
-    has(target, property) {
-      return property === "output" || property === "waits" || Reflect.has(target, property);
-    },
-    getOwnPropertyDescriptor(target, property) {
-      if (property === "output") {
-        return { configurable: true, enumerable: false, value: target };
-      }
-      if (property === "waits") {
-        return { configurable: true, enumerable: false, value: waits };
-      }
-      return Reflect.getOwnPropertyDescriptor(target, property);
-    },
-  });
 }

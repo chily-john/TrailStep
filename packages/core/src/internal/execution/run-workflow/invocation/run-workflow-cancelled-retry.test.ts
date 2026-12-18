@@ -160,6 +160,44 @@ describe("runWorkflow retry of a cancelled run", () => {
     });
   });
 
+  it("refuses to retry a cancelled non-idempotent step instead of re-running its do phase", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-cancelled-retry-non-idempotent-"));
+    const runName = "cancelled-retry-non-idempotent";
+    const runDir = await writeCancelledRun({
+      cwd,
+      runName,
+      workflowId: "cancelled-retry-workflow",
+    });
+    let reviewCalls = 0;
+    const workflow: Workflow = {
+      id: "cancelled-retry-workflow",
+      start(input) {
+        return step({ id: "prepare" }).do(() =>
+          step({ id: "review" }).do(
+            () => {
+              reviewCalls += 1;
+              return done({ ok: true });
+            },
+            { idempotent: false },
+          )({}),
+        )(input);
+      },
+    };
+
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir, kind: "manual" },
+      cwd,
+    });
+
+    expect(retried.status).toBe("failure");
+    if (retried.status !== "failure") {
+      throw new Error("Expected retrying a non-idempotent cancelled step to fail.");
+    }
+    expect(retried.failure.code).toBe("resume_non_idempotent_step");
+    expect(reviewCalls).toBe(0);
+  });
+
   it("reports a clear failure when a cancelled run has no cancelled step to retry", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-cancelled-retry-empty-"));
     const runName = "cancelled-retry-empty";

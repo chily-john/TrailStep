@@ -166,4 +166,30 @@ describe("queued state persistence failures", () => {
     await expect(globalState.get("ready")).resolves.toBe(true);
     await expect(globalState.set("value", 7)).resolves.toBeUndefined();
   });
+
+  it("global-state: persist false updates the cache without writing", async () => {
+    const writes: RunState[] = [];
+    const globalState = createQueuedGlobalState({
+      read: async () => ({ a: 1 }),
+      write: async (next) => {
+        writes.push({ ...next });
+      },
+    });
+
+    await globalState.set("b", 2);
+    expect(writes).toEqual([{ a: 1, b: 2 }]);
+
+    await globalState.set("c", 3, { persist: false });
+    await expect(
+      globalState.update<number>("b", (current) => (current ?? 0) + 1, {
+        persist: false,
+      }),
+    ).resolves.toBe(3);
+    expect(writes).toEqual([{ a: 1, b: 2 }]);
+    await expect(globalState.get("b")).resolves.toBe(3);
+    await expect(globalState.get("c")).resolves.toBe(3);
+
+    await globalState.update<number>("d", () => 4);
+    expect(writes.at(-1)).toEqual({ a: 1, b: 3, c: 3, d: 4 });
+  });
 });

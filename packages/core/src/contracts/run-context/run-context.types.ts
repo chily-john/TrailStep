@@ -43,7 +43,11 @@ export interface RunContextState {
 }
 
 export interface RunContextGlobalState extends RunContextState {
-  update<T = unknown>(key: string, updater: (current: T | undefined) => T | Promise<T>): Promise<T>;
+  update<T = unknown>(
+    key: string,
+    updater: (current: T | undefined) => T | Promise<T>,
+    options?: { readonly persist?: boolean },
+  ): Promise<T>;
 }
 
 /**

@@ -9,7 +9,9 @@ import {
   document,
   done,
   type Event,
+  globalState,
   type StepFactory,
+  state,
   step,
   type Workflow,
 } from "../src/api/authoring.js";
@@ -657,6 +659,58 @@ describe("runWorkflow resume", () => {
     expect(replayedDoc).toBeInstanceOf(Document);
     expect(replayedDoc?.content).toBe("# Draft\n\nOriginal live-captured draft.");
     expect(replayedDoc?.path).toBe(documentPath);
+  });
+
+  it("resumes a completed step's globalState and state mutations once", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-resume-global-state-once-"));
+    let shouldFail = true;
+    const laterStep = step({ id: "later" }).do(async () => {
+      if (shouldFail) {
+        throw new Error("later step failed");
+      }
+      return done({
+        g: await globalState.get<number>("g"),
+        h: await globalState.get<number>("h"),
+        s: await state.get<number>("s"),
+      });
+    });
+    const firstStep = step({ id: "first" }).do(async () => {
+      await globalState.set("g", ((await globalState.get<number>("g")) ?? 0) + 1);
+      await globalState.update<number>("h", (current) => (current ?? 0) + 1);
+      await state.set("s", ((await state.get<number>("s")) ?? 0) + 1);
+      return laterStep({});
+    });
+    const workflow: Workflow<Record<string, never>, { g: number; h: number; s: number }> = {
+      id: "resume-global-state-once-workflow",
+      outputShape: { g: "number", h: "number", s: "number" },
+      start(input) {
+        return firstStep(input);
+      },
+    };
+
+    const failed = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "resume-global-state-once",
+      cwd,
+    });
+    expect(failed.status).toBe("failure");
+
+    shouldFail = false;
+    const resumed = await runWorkflow({ workflow, resume: { runDir: failed.runDir } });
+
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(resumed.failure.message);
+    }
+    expect(resumed.output).toEqual({ g: 1, h: 1, s: 1 });
+    expect(JSON.parse(await readFile(join(failed.runDir, "global-state.json"), "utf8"))).toEqual({
+      g: 1,
+      h: 1,
+    });
+    expect(JSON.parse(await readFile(join(failed.runDir, "state.json"), "utf8"))).toEqual({
+      s: 1,
+    });
   });
 
   it("overwrites a document(...) file on disk with the second run's content when its step is retried after resume", async () => {

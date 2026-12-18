@@ -28,6 +28,55 @@ export async function resolveWaitDefinition(
   return await resolveInputWait(context);
 }
 
+/**
+ * The single owner of the duplicate-wait rule: claims a wait id in the shared
+ * seen-set, returning false when the id was already claimed. Live execution,
+ * completed-step replay, and wait-prefix replay all route duplicate detection
+ * through this helper.
+ */
+export function claimWaitId(seen: Set<string>, waitId: string): boolean {
+  if (seen.has(waitId)) {
+    return false;
+  }
+  seen.add(waitId);
+  return true;
+}
+
+/** The first duplicate static wait id in a step's phases, if any. */
+export function findStaticDuplicateWaitId(phases: readonly unknown[]): string | undefined {
+  const seen = new Set<string>();
+  for (const phase of phases) {
+    if (!isPlainObject(phase) || phase.kind !== "wait") {
+      continue;
+    }
+    const wait = (phase as { readonly wait?: unknown }).wait;
+    if (typeof wait === "function" || !isPlainObject(wait) || typeof wait.id !== "string") {
+      continue;
+    }
+    if (!claimWaitId(seen, wait.id)) {
+      return wait.id;
+    }
+  }
+  return undefined;
+}
+
+/** The single owner of dynamic wait matching for a legacy wait event without a phaseIndex. */
+export async function waitPhaseMatchesId(
+  phase: WaitPhase,
+  context: {
+    readonly input: PlainObject;
+    readonly output: PlainObject;
+    readonly waits: Readonly<Record<string, PlainObject>>;
+  },
+  waitId: string | undefined,
+): Promise<boolean> {
+  if (!waitId || phase.options !== undefined) {
+    return false;
+  }
+  const wait = await resolveWaitDefinition(phase, context);
+  return isPlainObject(wait) && wait.id === waitId;
+}
+
 export function createCheckWaitHelpers<
   TWaitOutput extends PlainObject,
 >(): CheckWaitHelpers<TWaitOutput> {

@@ -9,12 +9,13 @@ import {
   done,
   type Event,
   fail,
+  globalState,
   jsonSchema,
   state,
   step,
   type Workflow,
 } from "../../../api/authoring.js";
-import { parseTrailStepConfig, runWorkflow } from "../../../index.js";
+import { type PlainObject, parseTrailStepConfig, runWorkflow } from "../../../index.js";
 
 function isBranchStateEvent(event: Event): boolean {
   return event.type === "branch.created" || event.type === "branch.statusChanged";
@@ -189,6 +190,142 @@ describe("runWorkflow retry", () => {
       readonly token?: string;
     };
     expect(persistedState.token).toBe("original");
+  });
+
+  it("manual retry persists a replayed completed step's globalState and state mutations once", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-retry-global-state-once-"));
+    let shouldFail = true;
+    const laterStep = step({ id: "later" }).do(async () => {
+      if (shouldFail) {
+        throw new Error("later step failed");
+      }
+      return done({
+        g: await globalState.get<number>("g"),
+        h: await globalState.get<number>("h"),
+        s: await state.get<number>("s"),
+      });
+    });
+    const firstStep = step({ id: "first" }).do(async () => {
+      await globalState.set("g", ((await globalState.get<number>("g")) ?? 0) + 1);
+      await globalState.update<number>("h", (current) => (current ?? 0) + 1);
+      await state.set("s", ((await state.get<number>("s")) ?? 0) + 1);
+      return laterStep({});
+    });
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "retry-global-state-once-workflow",
+      start(input) {
+        return firstStep(input);
+      },
+    };
+
+    const failed = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "retry-global-state-once",
+      cwd,
+    });
+    expect(failed.status).toBe("failure");
+    await expect(readFile(join(failed.runDir, "global-state.json"), "utf8")).resolves.toContain(
+      '"g": 1',
+    );
+
+    shouldFail = false;
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir: failed.runDir, kind: "manual" },
+      cwd,
+    });
+
+    expect(retried.status).toBe("success");
+    if (retried.status !== "success") {
+      throw new Error(retried.failure.message);
+    }
+    expect(retried.output).toEqual({ g: 1, h: 1, s: 1 });
+    expect(JSON.parse(await readFile(join(failed.runDir, "global-state.json"), "utf8"))).toEqual({
+      g: 1,
+      h: 1,
+    });
+    expect(JSON.parse(await readFile(join(failed.runDir, "state.json"), "utf8"))).toEqual({
+      s: 1,
+    });
+  });
+
+  it("manual retry restores persisted globalState when replay validation fails", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-retry-restore-global-state-"));
+    const runName = "retry-restore-global-state";
+    const runDir = join(cwd, ".trailstep", "runs", runName);
+    await mkdir(runDir, { recursive: true });
+    await writeFile(
+      join(runDir, "global-state.json"),
+      `${JSON.stringify({ g: 11, h: 22 }, null, 2)}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(runDir, "state.json"),
+      `${JSON.stringify({ token: "original" }, null, 2)}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${[
+        event({
+          id: "workflow-started",
+          runId: runName,
+          workflowId: "retry-restore-global-state-workflow",
+          type: "workflow.started",
+          payload: { input: {} },
+        }),
+        event({
+          id: "prepare-started",
+          runId: runName,
+          workflowId: "retry-restore-global-state-workflow",
+          stepId: "prepare",
+          type: "step.started",
+        }),
+        event({
+          id: "prepare-completed",
+          runId: runName,
+          workflowId: "retry-restore-global-state-workflow",
+          stepId: "prepare",
+          type: "step.completed",
+        }),
+        event({
+          id: "work-started",
+          runId: runName,
+          workflowId: "retry-restore-global-state-workflow",
+          stepId: "work",
+          type: "step.started",
+        }),
+      ]
+        .map((persistedEvent) => JSON.stringify(persistedEvent))
+        .join("\n")}\n`,
+      "utf8",
+    );
+
+    const workflow: Workflow<Record<string, never>, { g: number }> = {
+      id: "retry-restore-global-state-workflow",
+      inputShape: {},
+      outputShape: { g: "number" },
+      start(input) {
+        return step({ id: "prepare" }).do(async () => {
+          await globalState.set("g", 12);
+          await globalState.update<number>("h", (current) => (current ?? 0) + 1);
+          await state.set("token", "mutated-during-replay");
+          return done({ g: 12 });
+        })(input);
+      },
+    };
+
+    const retried = await runWorkflow({ workflow, retry: { runDir, kind: "manual" }, cwd });
+
+    expect(retried.status).toBe("failure");
+    expect(JSON.parse(await readFile(join(runDir, "global-state.json"), "utf8"))).toEqual({
+      g: 11,
+      h: 22,
+    });
+    await expect(readFile(join(runDir, "state.json"), "utf8")).resolves.toBe(
+      `${JSON.stringify({ token: "original" }, null, 2)}\n`,
+    );
   });
 
   it("manual retry targets a step that returned fail", async () => {

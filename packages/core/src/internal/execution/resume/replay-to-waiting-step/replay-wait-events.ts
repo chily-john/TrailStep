@@ -9,23 +9,31 @@ export { findLatestPendingWait } from "../../../run-store/events/events.js";
 
 /**
  * Build the event view `replayCompletedSteps` uses for a branch-scoped
- * resume. Other branches' step/wait terminal events are dropped so they can
- * never pair into this branch's replay walk (parallel branches may reuse the
- * same step ids), while their `step.started` events are kept with synthetic
- * step ids so the global `step.started` ordinal — and therefore each replayed
- * step's true step artifact index — is unchanged. Events without a branchId
- * (run-level or pre-split events) pass through untouched.
+ * resume. Ancestor branch events are kept (a branch created by a completed
+ * step's `do` returning `parallel()/[]` can only be reconstructed by replaying
+ * its ancestor steps), while other sibling branches' step/wait events are
+ * dropped so they can never pair into this branch's replay walk (parallel
+ * branches may reuse the same step ids). Sibling `step.started` events are
+ * kept with synthetic step ids so the global `step.started` ordinal — and
+ * therefore each replayed step's true step artifact index — is unchanged.
+ * Events without a branchId (run-level or pre-split events) pass through
+ * untouched.
  */
 export function branchScopedReplayEvents(
   events: readonly Event[],
   branchId: string,
 ): readonly Event[] {
+  const ancestorBranchIds = readAncestorBranchIds(events, branchId);
   let foreignOrdinal = 0;
   const scoped: Event[] = [];
   for (const event of events) {
     const eventBranchId =
       typeof event.payload.branchId === "string" ? event.payload.branchId : undefined;
-    if (eventBranchId === undefined || eventBranchId === branchId) {
+    if (
+      eventBranchId === undefined ||
+      eventBranchId === branchId ||
+      ancestorBranchIds.has(eventBranchId)
+    ) {
       scoped.push(event);
       continue;
     }
@@ -35,6 +43,30 @@ export function branchScopedReplayEvents(
     }
   }
   return scoped;
+}
+
+function readAncestorBranchIds(events: readonly Event[], branchId: string): ReadonlySet<string> {
+  const parentByBranchId = new Map<string, string | undefined>();
+  for (const event of events) {
+    if (event.type !== "branch.created") {
+      continue;
+    }
+    const createdBranchId = event.payload.branchId;
+    if (typeof createdBranchId !== "string") {
+      continue;
+    }
+    const parentBranchId =
+      typeof event.payload.parentBranchId === "string" ? event.payload.parentBranchId : undefined;
+    parentByBranchId.set(createdBranchId, parentBranchId);
+  }
+
+  const ancestors = new Set<string>();
+  let current = parentByBranchId.get(branchId);
+  while (current !== undefined && !ancestors.has(current)) {
+    ancestors.add(current);
+    current = parentByBranchId.get(current);
+  }
+  return ancestors;
 }
 
 /** Index of the `step.started` event that owns the pending wait's step. */

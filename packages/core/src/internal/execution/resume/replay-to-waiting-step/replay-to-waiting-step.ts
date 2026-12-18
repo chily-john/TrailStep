@@ -190,6 +190,8 @@ export async function replayToWaitingStep<
     };
   }
 
+  const recordedBranchKey =
+    scopeBranchId === undefined ? undefined : readRecordedBranchKey(options.events, scopeBranchId);
   const resolvedBranchNode =
     scopeBranchId === undefined
       ? undefined
@@ -197,9 +199,7 @@ export async function replayToWaitingStep<
           workflow: options.workflow,
           input,
           branchId: scopeBranchId,
-          ...(readRecordedBranchKey(options.events, scopeBranchId) === undefined
-            ? {}
-            : { branchKey: readRecordedBranchKey(options.events, scopeBranchId) }),
+          ...(recordedBranchKey === undefined ? {} : { branchKey: recordedBranchKey }),
         });
   const replaySourceEvents = options.events.slice(0, targetStepStartedIndex);
   // A wait on a post-join branch cannot be resolved from the workflow's
@@ -220,6 +220,7 @@ export async function replayToWaitingStep<
     targetStepId: pendingWait.stepId,
     runDir: options.runDir,
     ...(resolvedBranchNode === undefined ? {} : { startNode: resolvedBranchNode }),
+    ...(recordedBranchKey === undefined ? {} : { targetBranchKey: recordedBranchKey }),
   });
   if (replay.status === "failure") {
     return replay;

@@ -87,6 +87,7 @@ export async function prepareContinue<TInput extends PlainObject, TOutput extend
       return { status: "failure", failure: replay.failure };
     }
     await options.runContext.state.hydratePersisted();
+    await options.runContext.globalState.hydratePersisted();
 
     const workflowInput = assertWorkflowInput(inputSchema, replay.input);
     await options.emit(
@@ -203,6 +204,8 @@ export async function prepareContinue<TInput extends PlainObject, TOutput extend
 
   // Reuse the first answered branch's replay already computed above instead of
   // replaying the same branch a second time just to emit workflow.resumed.
+  await options.runContext.state.hydratePersisted();
+  await options.runContext.globalState.hydratePersisted();
   const firstAnsweredBranchId = branchesToResume[0];
   const firstReplay =
     firstAnsweredBranchId === undefined
@@ -301,6 +304,7 @@ export async function prepareRetry<TInput extends PlainObject, TOutput extends P
       return { status: "failure", failure: replay.failure };
     }
     await options.runContext.state.hydratePersisted();
+    await options.runContext.globalState.hydratePersisted();
 
     const workflowInput = assertWorkflowInput(inputSchema, replay.input);
     await options.emit(
@@ -335,6 +339,7 @@ export async function prepareRetry<TInput extends PlainObject, TOutput extends P
     return { status: "failure", failure: replay.failure };
   }
   await options.runContext.state.hydratePersisted();
+  await options.runContext.globalState.hydratePersisted();
 
   const workflowInput = assertWorkflowInput(inputSchema, replay.input);
   await options.emit(

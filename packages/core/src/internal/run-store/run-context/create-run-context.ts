@@ -248,11 +248,14 @@ export function createQueuedGlobalState(options: {
     async update<T = unknown>(
       key: string,
       updater: (current: T | undefined) => T | Promise<T>,
+      updateOptions: { readonly persist?: boolean } = {},
     ): Promise<T> {
       return await enqueueMutation(async (state) => {
         const updated = await updater(state[key] as T | undefined);
         state[key] = updated;
-        await options.write(state);
+        if (updateOptions.persist !== false) {
+          await options.write(state);
+        }
         return updated;
       });
     },

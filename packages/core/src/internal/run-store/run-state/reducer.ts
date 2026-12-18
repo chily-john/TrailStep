@@ -416,6 +416,7 @@ export function reduceRunState(state: RunState, event: Event): RunState {
         ...(failure === undefined ? {} : { failure }),
         ...(message === undefined ? {} : { message }),
         ...(splitSource === undefined ? {} : { splitSource }),
+        ...(payload.pendingPostJoin === true ? { pendingPostJoin: true } : {}),
         ...(latestStepIndex === undefined ? {} : { latestStepIndex }),
         ...(latestStepId === undefined ? {} : { latestStepId }),
         ...(terminalKind === undefined ||

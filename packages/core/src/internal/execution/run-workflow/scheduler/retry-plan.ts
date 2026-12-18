@@ -1,4 +1,5 @@
 import type { Event } from "../../../../contracts/events/events.types.js";
+import type { Failure } from "../../../../contracts/failures/failures.js";
 import type { RunStateBranch } from "../../../../contracts/run-state/run-state.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult, ParallelFailurePolicy } from "../../../authoring/step/step.js";
@@ -9,6 +10,7 @@ import {
   matchPlannedBranch,
 } from "../../../run-store/run-state/run-state.js";
 import type { RunContinuationResult } from "../../continuation/continuation.js";
+import { resolveBranchNodeFromHistory } from "../../resume/resume.js";
 import { invalidArrayCandidateFailure, isRunnableBranchCandidate } from "./branch-identity.js";
 import type { BranchState, QueuedBranch, RunWorkflowTrackRetryOptions } from "./scheduler.types.js";
 
@@ -71,12 +73,22 @@ export async function createPersistedTrackRetryPlan(input: {
       ? (input.nodes as unknown as ContinuationResult)
       : (input.nodes[0] as ContinuationResult);
 
+  const parentBranchIds = new Set(
+    branches
+      .map((branch) => branch.parentBranchId)
+      .filter((parentBranchId): parentBranchId is string => parentBranchId !== undefined),
+  );
   const selection = await selectPersistedBranchesForRetry(branches, input.track, input.runDir);
   if (selection.status === "failure") {
     return selection;
   }
 
   const queue: QueuedBranch[] = [];
+  const resolvedBranchNodes = new Map<
+    string,
+    | { readonly status: "success"; readonly node: ContinuationResult | undefined }
+    | { readonly status: "failure"; readonly failure: Failure }
+  >();
   for (const branch of branches) {
     if (!selection.branchIds.has(branch.branchId)) {
       continue;
@@ -85,7 +97,7 @@ export async function createPersistedTrackRetryPlan(input: {
       continue;
     }
 
-    if (branch.status === "split") {
+    if (branch.status === "split" || parentBranchIds.has(branch.branchId)) {
       return {
         status: "failure",
         failure: {
@@ -107,8 +119,27 @@ export async function createPersistedTrackRetryPlan(input: {
       branch.wait = undefined;
     }
     const branchKey = branchKeyByBranchId.get(branch.branchId);
-    const node =
+    let node =
       branchKey === undefined ? undefined : matchPlannedBranch(plannedStart, branchKey)?.node;
+    if (node === undefined && branchKey !== undefined) {
+      let resolved = resolvedBranchNodes.get(branchKey);
+      if (resolved === undefined) {
+        resolved = await resolveBranchNodeFromHistory({
+          startNode: plannedStart,
+          events,
+          runDir: input.runDir,
+          branchKey,
+        });
+        resolvedBranchNodes.set(branchKey, resolved);
+      }
+      if (resolved.status === "failure") {
+        return {
+          status: "failure",
+          failure: { status: "failure", failure: resolved.failure },
+        };
+      }
+      node = resolved.node;
+    }
     if (node === undefined) {
       return {
         status: "failure",
@@ -202,11 +233,20 @@ async function selectPersistedBranchesForRetry(
   | { readonly status: "failure"; readonly failure: RunContinuationResult }
 > {
   if (track === undefined) {
+    const parentBranchIds = new Set(
+      branches
+        .map((branch) => branch.parentBranchId)
+        .filter((parentBranchId): parentBranchId is string => parentBranchId !== undefined),
+    );
     return {
       status: "success",
       branchIds: new Set(
         branches
-          .filter((branch) => ["failed", "waiting", "cancelled"].includes(branch.status))
+          .filter(
+            (branch) =>
+              ["failed", "waiting", "cancelled"].includes(branch.status) &&
+              !parentBranchIds.has(branch.branchId),
+          )
           .map((branch) => branch.branchId),
       ),
     };

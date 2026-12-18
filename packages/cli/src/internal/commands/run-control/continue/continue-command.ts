@@ -3,11 +3,10 @@ import { basename, isAbsolute, relative, resolve } from "node:path";
 
 import {
   atomicWriteJson,
+  authoring,
   clearCancellationMarker,
-  type Event,
   findAnsweredParallelBranches,
   isPlainObject,
-  jsonSchema,
   type PlainObject,
   readCancellationMarker,
   readInteractiveSessionProtocol,
@@ -32,6 +31,9 @@ import {
 import { findActiveInteractiveSessions } from "./active-interactive-sessions.js";
 import type { ContinueCommandArgs } from "./continue-command.types.js";
 import { parseContinueInvocation } from "./parse-continue-invocation.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 interface InteractiveSessionProtocol {
   readonly raw: Record<string, unknown>;
@@ -488,7 +490,7 @@ function parsePlainJsonObject(label: string, source: string): PlainObject {
 }
 
 function validateOutput(output: PlainObject, outputSchema: Record<string, unknown>): void {
-  const schema = jsonSchema<PlainObject>(outputSchema);
+  const schema = authoring.jsonSchema<PlainObject>(outputSchema);
   const diagnostics = schema.diagnostics(output);
   if (diagnostics.length > 0) {
     throw new CliInputError(

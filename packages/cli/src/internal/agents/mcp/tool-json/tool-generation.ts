@@ -3,14 +3,17 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { dirname, join, resolve } from "node:path";
 
 import {
+  type authoring,
   MCP_TOOL_JSON_SUPPORTED_SCHEMA_VERSION,
   normalizeShape,
   type PlainObject,
-  type Schema,
-  type ShapeInput,
   serializeOrdered,
   validateStructural,
 } from "@trailstep/core";
+
+type Schema<T extends Record<string, unknown> = Record<string, unknown>> = authoring.Schema<T>;
+type ShapeInput<T extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.ShapeInput<T>;
 
 /**
  * Per-workflow MCP tool JSON generation (`.trailstep/mcp/trst_<id>.json`).

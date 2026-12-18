@@ -2,12 +2,8 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  appendEvent,
-  createEvent,
-  type Event,
-  findAnsweredParallelBranches,
-} from "../src/index.js";
+import type { Event } from "../src/api/authoring.js";
+import { appendEvent, createEvent, findAnsweredParallelBranches } from "../src/index.js";
 import { hasSupportedRootParallelTrackRetryMetadata } from "../src/internal/execution/run-workflow/invocation/parallel-track.js";
 
 const WORKFLOW_ID = "workflow-1";

@@ -8,7 +8,8 @@ async function writeTemplateWorkflow(cwd: string): Promise<void> {
   await mkdir(workflowDir, { recursive: true });
   await writeFile(
     join(workflowDir, "delegate.mjs"),
-    `import { done, jsonSchema } from '@trailstep/core';
+    `import { authoring } from '@trailstep/core';
+    const { done, jsonSchema } = authoring;
     export default {
       id: 'delegate',
       input: jsonSchema({

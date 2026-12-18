@@ -2,14 +2,16 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { jsonSchema, runWorkflow, type Workflow } from "@trailstep/core";
+import { runWorkflow } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import {
   type ContinuationArray,
   defineWorkflow,
   done,
   isWorkflowInvocationNode,
+  jsonSchema,
   step,
+  type Workflow,
 } from "./index.js";
 
 interface GreetingInput extends Record<string, unknown> {

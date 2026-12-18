@@ -3,13 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-import {
-  done,
-  type Event,
-  type PlainObject,
-  TrailStepFailureError,
-  type Workflow,
-} from "../../../../index.js";
+import { done, type Event, type Workflow } from "../../../../api/authoring.js";
+import { type PlainObject, TrailStepFailureError } from "../../../../index.js";
 import type { ContinuationResult, StepNode, StepPhase } from "../../../authoring/step/step.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import { replayCompletedSteps } from "./replay-completed-steps.js";

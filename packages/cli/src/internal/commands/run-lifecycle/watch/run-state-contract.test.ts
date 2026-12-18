@@ -3,10 +3,13 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Event } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 // The CLI consumer of the authoritative run-state contract matrix. The same
 // JSON is read by the core and MCP tests; every expectation here is a literal

@@ -13,7 +13,8 @@ async function writeRetryWorkflow(cwd: string): Promise<void> {
     `import { access } from 'node:fs/promises';
     import { dirname, join } from 'node:path';
     import { fileURLToPath } from 'node:url';
-    import { document, done, step } from '@trailstep/core';
+    import { authoring } from '@trailstep/core';
+    const { document, done, step } = authoring;
     const workflowDir = dirname(fileURLToPath(import.meta.url));
     const schema = {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
@@ -57,7 +58,8 @@ async function writeWaitingWorkflow(cwd: string): Promise<void> {
   await mkdir(join(cwd, "workflows"), { recursive: true });
   await writeFile(
     join(cwd, "workflows", "waiting.mjs"),
-    `import { done, step } from '@trailstep/core';
+    `import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
     const schema = {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],

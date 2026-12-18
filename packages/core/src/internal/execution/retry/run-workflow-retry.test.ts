@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
 import {
   type ContinuationResult,
   document,
@@ -11,12 +10,11 @@ import {
   type Event,
   fail,
   jsonSchema,
-  parseTrailStepConfig,
-  runWorkflow,
   state,
   step,
   type Workflow,
-} from "../../../index.js";
+} from "../../../api/authoring.js";
+import { parseTrailStepConfig, runWorkflow } from "../../../index.js";
 
 function isBranchStateEvent(event: Event): boolean {
   return event.type === "branch.created" || event.type === "branch.statusChanged";

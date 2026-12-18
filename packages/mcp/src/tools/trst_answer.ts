@@ -10,7 +10,7 @@
  * plus the exact submitted recommendation, unmodified.
  */
 import {
-  type Event,
+  type authoring,
   isPlainObject,
   type PlainObject,
   persistWaitAnswer,
@@ -25,6 +25,9 @@ import {
 } from "@trailstep/core";
 
 import { type ContinueRunner, type TrstResumeResult, trstResume } from "./trst_resume.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 export interface TrstAnswerOptions {
   /** Run name (under the runs root) or run directory path. */

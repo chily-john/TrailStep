@@ -296,12 +296,25 @@ function runWorkflowExportViolations(source: string, path: string): string[] {
   return failures;
 }
 
-/** Type-only names authoring re-exports from core, keyed by exported name. */
+/**
+ * Type-only names authoring exports, keyed by exported name: either type-only
+ * re-exports from core or local exported type aliases/interfaces over the core
+ * namespace.
+ */
 function coreTypeExports(source: string, path: string): Set<string> {
   const sourceFile = parseSourceFile(source, path);
   const exported = new Set<string>();
 
   for (const statement of sourceFile.statements) {
+    if (
+      (ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) &&
+      hasExportModifier(statement) &&
+      statement.name !== undefined
+    ) {
+      exported.add(statement.name.text);
+      continue;
+    }
+
     if (!ts.isExportDeclaration(statement)) {
       continue;
     }

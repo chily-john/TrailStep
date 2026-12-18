@@ -1,4 +1,4 @@
-import type { Event } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 import { runWorkflow } from "@trailstep/core";
 
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
@@ -14,6 +14,9 @@ import { createTerminalEventLogger, writeRunWorkflowRef } from "../../observe/ob
 import { generateRunName } from "./generate-run-name.js";
 import { parseRunInvocation } from "./parse-run-invocation.js";
 import type { RunCommandArgs } from "./run-command.types.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 export const runCommand: CliCommand<RunCommandArgs> = {
   name: "run",

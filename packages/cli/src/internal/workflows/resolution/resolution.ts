@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 
-import type { Workflow } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 
 import { loadTrailStepProjectConfig } from "../../project/config/config.js";
 import type {
@@ -20,6 +20,11 @@ import { findRegisteredWorkflowEntryInScopes } from "../registry/registry.js";
 import { hasBundleWorkflowManifest, loadBundleWorkflow } from "./bundle-resolver.js";
 import { loadDirectWorkflowFile } from "./direct-file-resolver.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
+
+type Workflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.Workflow<TInput, TOutput>;
 
 export type { BundleWorkflowSpecifier } from "./bundle-resolver.js";
 export {

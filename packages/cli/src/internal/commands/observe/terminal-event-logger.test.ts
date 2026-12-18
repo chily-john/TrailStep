@@ -1,7 +1,10 @@
-import type { Event } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
 import { createTerminalEventLogger } from "./terminal-event-logger.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 function event(overrides: Partial<Event>): Event {
   return {

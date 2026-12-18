@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import type { Event } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 import { readRunEvents } from "@trailstep/core";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -15,6 +15,9 @@ import {
   writeLiveLockFile,
   writeTrack,
 } from "./trst-watch-fixtures.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 // The MCP consumer of the authoritative run-state contract matrix. The same
 // JSON is read by the core and CLI tests, so a drift in this surface fails

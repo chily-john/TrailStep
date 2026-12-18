@@ -4,9 +4,14 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { isPlainObject, isRecord, type Workflow } from "@trailstep/core";
+import { type authoring, isPlainObject, isRecord } from "@trailstep/core";
 
 import { isWorkflow } from "./workflow-validator.js";
+
+type Workflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.Workflow<TInput, TOutput>;
 
 export { isWorkflow } from "./workflow-validator.js";
 

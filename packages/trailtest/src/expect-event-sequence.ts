@@ -1,4 +1,7 @@
-import type { Event } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 /**
  * Assert that `expected` appears as an ordered subsequence of `events`

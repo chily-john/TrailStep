@@ -1,6 +1,13 @@
-import type { Event, InteractiveProcessRunner, WorkingAgentProcessRunner } from "@trailstep/core";
+import type {
+  authoring,
+  InteractiveProcessRunner,
+  WorkingAgentProcessRunner,
+} from "@trailstep/core";
 import type { TrailStepDeprecationEntry } from "./deprecation-entry.types.js";
 import type { SkillsCliProcessRunner, SkillsCliResolver } from "./skills-resolver.types.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 export type { TrailStepDeprecationEntry } from "./deprecation-entry.types.js";
 export type { CommandFlagParserOptions, CommandFlags, ParsedCommandFlag } from "./flags.js";

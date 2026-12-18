@@ -4,14 +4,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  done,
-  type Event,
-  runWorkflow,
-  step,
-  TrailStepFailureError,
-  type Workflow,
-} from "../src/index.js";
+import { done, type Event, step, type Workflow } from "../src/api/authoring.js";
+import { runWorkflow, TrailStepFailureError } from "../src/index.js";
 import {
   isRetryableStepFailure,
   shouldRetryStepFailure,

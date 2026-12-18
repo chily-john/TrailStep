@@ -14,7 +14,8 @@ async function writeDirectWorkflowFile(cwd: string): Promise<void> {
   await mkdir(workflowDir, { recursive: true });
   await writeFile(
     join(workflowDir, "review.mjs"),
-    `import { done, step } from '@trailstep/core';
+    `import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
     const schema = {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
@@ -40,7 +41,8 @@ async function writeInputEchoWorkflowFile(cwd: string): Promise<void> {
   await mkdir(workflowDir, { recursive: true });
   await writeFile(
     join(workflowDir, "input-echo.mjs"),
-    `import { done, jsonSchema, step } from '@trailstep/core';
+    `import { authoring } from '@trailstep/core';
+    const { done, jsonSchema, step } = authoring;
     export default {
       id: 'input-echo',
       input: jsonSchema({
@@ -95,7 +97,8 @@ async function writeWaitingWorkflowFile(cwd: string): Promise<void> {
   await mkdir(workflowDir, { recursive: true });
   await writeFile(
     join(workflowDir, "waiting.mjs"),
-    `import { done, step } from '@trailstep/core';
+    `import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
     const schema = {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
@@ -170,7 +173,8 @@ async function writeRegisteredWorkflowFile(
   await mkdir(workflowDir, { recursive: true });
   await writeFile(
     join(workflowDir, `${workflowName}.mjs`),
-    `import { done, step } from '@trailstep/core';
+    `import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
     const schema = {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
@@ -229,7 +233,8 @@ async function writeBundleWorkflowPackage(cwd: string): Promise<void> {
   });
   await writeFile(
     join(packageDir, "index.mjs"),
-    `import { done, step } from '@trailstep/core';
+    `import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
     const schema = {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
@@ -287,7 +292,8 @@ async function writeGlobalBundleWorkflowPackage(homeDir: string): Promise<void> 
   });
   await writeFile(
     join(packageDir, "index.mjs"),
-    `import { done, step } from '@trailstep/core';
+    `import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
     const schema = {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
@@ -324,7 +330,8 @@ async function writeWorkflowPackage(cwd: string): Promise<void> {
   });
   await writeFile(
     join(packageDir, "index.mjs"),
-    `import { done, step } from '@trailstep/core';
+    `import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
     const schema = {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
@@ -545,7 +552,8 @@ describe("run command", () => {
     await writeFile(
       join(root, "workflows", "review.mjs"),
       [
-        "import { done, state, step } from '@trailstep/core';",
+        "import { authoring } from '@trailstep/core';",
+        "const { done, state, step } = authoring;",
         "export const review = {",
         "  id: 'review',",
         "  inputShape: {},",

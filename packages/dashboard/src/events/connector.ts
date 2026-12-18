@@ -1,6 +1,9 @@
-import type { Event } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 import type { DashboardRunSummary } from "../server/server";
 import { type DashboardEventsState, reduceDashboardEvents } from "./reducer";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 interface DashboardRunsResponse {
   readonly runs: readonly DashboardRunSummary[];

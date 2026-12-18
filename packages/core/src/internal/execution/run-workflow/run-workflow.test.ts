@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-import type { Event } from "../../../contracts/events/events.types.js";
 import {
   done,
   fail,
@@ -11,7 +10,8 @@ import {
   type StepFactory,
   step,
   workflow as workflowInput,
-} from "../../../index.js";
+} from "../../../api/authoring.js";
+import type { Event } from "../../../contracts/events/events.types.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
 import { readRunEvents } from "../../run-store/artifacts/artifacts.js";
 import { listPendingWaits } from "../../run-store/events/wait-events.js";

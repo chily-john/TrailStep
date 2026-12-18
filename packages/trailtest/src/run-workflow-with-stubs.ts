@@ -1,15 +1,16 @@
-import {
-  type DefinedWorkflow,
-  defineWorkflow,
-  done,
-  type PlainObject,
-  type Result,
-  runWorkflow,
-  type Workflow,
-} from "@trailstep/core";
+import { authoring, type PlainObject, type Result, runWorkflow } from "@trailstep/core";
 
 import { type FakeOutputRouteInput, fakeOutputFileHandler } from "./fake-output-file-handler.js";
 import { tmpProject } from "./sandbox.js";
+
+type DefinedWorkflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.DefinedWorkflow<TInput, TOutput>;
+type Workflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.Workflow<TInput, TOutput>;
 
 export interface RunWorkflowWithStubsOptions {
   /** Canned agent-step outputs keyed by step id (matched against the step's `outputFile` path). */
@@ -57,8 +58,8 @@ export function stubSubWorkflow<TOutput extends PlainObject = PlainObject>(
   id: string,
   output: TOutput,
 ): DefinedWorkflow<PlainObject, TOutput> {
-  return defineWorkflow<PlainObject, TOutput>({
+  return authoring.defineWorkflow<PlainObject, TOutput>({
     id,
-    start: () => done(output),
+    start: () => authoring.done(output),
   });
 }

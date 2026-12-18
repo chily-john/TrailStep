@@ -44,7 +44,7 @@ import type {
  * When the inferred input type has no required keys, the argument is
  * optional (`stepA()`) and defaults to `{}`.
  */
-interface StepBuilder {
+export interface StepBuilder {
   display(
     content?: StepDisplayContent<PlainObject, PlainObject>,
     options?: PlainObject,
@@ -68,7 +68,7 @@ interface StepBuilder {
   ): FluentStepFactory<TInput, TInput>;
 }
 
-interface PromptedStepBuilder<
+export interface PromptedStepBuilder<
   TInput extends PlainObject = PlainObject,
   TOutput extends PlainObject = PlainObject,
 > {
@@ -91,7 +91,7 @@ interface PromptedStepBuilder<
   ): FluentStepFactory<TInput, TOutput>;
 }
 
-type FluentStepFactory<
+export type FluentStepFactory<
   TInput extends PlainObject = PlainObject,
   TOutput extends PlainObject = PlainObject,
 > = StepFactory<TInput, TOutput> & {

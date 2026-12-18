@@ -9,12 +9,11 @@ import {
   document,
   done,
   type Event,
-  parseTrailStepConfig,
-  runWorkflow,
   type StepFactory,
   step,
   type Workflow,
-} from "../src/index.js";
+} from "../src/api/authoring.js";
+import { parseTrailStepConfig, runWorkflow } from "../src/index.js";
 import {
   appendEvent,
   createRunDirectory,

@@ -4,15 +4,8 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
-
-import {
-  done,
-  type InteractiveProcessRunner,
-  jsonSchema,
-  runWorkflow,
-  step,
-  type Workflow,
-} from "../../../../../index.js";
+import { done, jsonSchema, step, type Workflow } from "../../../../../api/authoring.js";
+import { type InteractiveProcessRunner, runWorkflow } from "../../../../../index.js";
 import { resolveStepArtifactPaths } from "../../../../run-store/artifacts/artifacts.js";
 import { runInteractiveAgentCommand } from "./run-interactive-agent-command.js";
 

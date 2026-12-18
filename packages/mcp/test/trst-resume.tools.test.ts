@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Event } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 import { afterAll, describe, expect, it } from "vitest";
 
 import {
@@ -12,6 +12,9 @@ import {
   statusFromEvents,
   trstResume,
 } from "../src/tools/trst_resume.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 let tempRoot: string | undefined;
 

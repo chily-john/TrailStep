@@ -1,7 +1,7 @@
 import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { Event, LatestUnresolvedFailure } from "@trailstep/core";
+import type { authoring, LatestUnresolvedFailure } from "@trailstep/core";
 import {
   defaultRunsRoot,
   isPlainObject,
@@ -9,6 +9,9 @@ import {
   readRunEvents,
   selectLatestUnresolvedFailure,
 } from "@trailstep/core";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 interface RunSummary {
   readonly runId: string;

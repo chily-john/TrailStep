@@ -3,17 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Document, done, jsonSchema, step, type Workflow } from "../../../../api/authoring.js";
 import {
-  Document,
-  done,
-  jsonSchema,
   parseTrailStepConfig,
   parseTrailStepProviderManifest,
   runWorkflow,
-  step,
   type TrailStepAgentTarget,
   type TrailStepProviderManifest,
-  type Workflow,
   type WorkingAgentProcessRequest,
   type WorkingAgentProcessRunner,
 } from "../../../../index.js";

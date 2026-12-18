@@ -3,17 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
-import {
-  done,
-  type Event,
-  fail,
-  type PlainObject,
-  parallel,
-  runWorkflow,
-  step,
-  type Workflow,
-} from "../../../index.js";
+import { done, type Event, fail, parallel, step, type Workflow } from "../../../api/authoring.js";
+import { type PlainObject, runWorkflow } from "../../../index.js";
 import { readDerivedBranch, readDerivedRunState } from "./run-workflow.test-support.js";
 
 async function readRunEvents(runDir: string): Promise<readonly Event[]> {

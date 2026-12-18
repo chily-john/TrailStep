@@ -1257,7 +1257,8 @@ describe("main", () => {
     await writeFile(
       join(packageDir, "index.mjs"),
       [
-        "import { done, step } from '@trailstep/core';",
+        "import { authoring } from '@trailstep/core';",
+        "const { done, step } = authoring;",
         "export const reviewFeature = {",
         "  id: 'reviewFeature',",
         "  inputShape: { ok: 'boolean' },",
@@ -1319,7 +1320,8 @@ describe("main", () => {
     await writeFile(
       join(packageDir, "index.mjs"),
       [
-        "import { done, step } from '@trailstep/core';",
+        "import { authoring } from '@trailstep/core';",
+        "const { done, step } = authoring;",
         "export const reviewFeature = {",
         "  id: 'reviewFeature',",
         "  inputShape: { ok: 'boolean' },",

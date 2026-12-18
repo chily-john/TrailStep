@@ -33,7 +33,8 @@ async function writeWaitingWorkflowFile(
     join(workflowDir, "waiting.mjs"),
     `import { readFile, writeFile } from 'node:fs/promises';
     import { join } from 'node:path';
-    import { done, step } from '@trailstep/core';
+    import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
     const schema = {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
@@ -92,7 +93,8 @@ async function writeCheckWaitingWorkflowFile(cwd: string): Promise<void> {
     join(workflowDir, "check-waiting.mjs"),
     `import { readFile, writeFile } from 'node:fs/promises';
     import { join } from 'node:path';
-    import { done, step } from '@trailstep/core';
+    import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
     const schema = {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
@@ -130,7 +132,8 @@ async function writeParallelWaitingWorkflowFile(cwd: string): Promise<void> {
   await mkdir(workflowDir, { recursive: true });
   await writeFile(
     join(workflowDir, "parallel-waiting.mjs"),
-    `import { defineWorkflow, done, parallel, step } from '@trailstep/core';
+    `import { authoring } from '@trailstep/core';
+    const { defineWorkflow, done, parallel, step } = authoring;
     const schema = {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],

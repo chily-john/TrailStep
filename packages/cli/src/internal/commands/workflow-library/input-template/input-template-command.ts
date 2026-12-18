@@ -1,8 +1,13 @@
-import { isPlainObject, type Workflow } from "@trailstep/core";
+import { type authoring, isPlainObject } from "@trailstep/core";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
 import { workflowInputSchema } from "../../input/input.js";
+
+type Workflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.Workflow<TInput, TOutput>;
 
 interface InputTemplateArgs {
   readonly workflowId: string;

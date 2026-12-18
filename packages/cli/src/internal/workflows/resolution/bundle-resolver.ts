@@ -4,11 +4,16 @@ import { createRequire } from "node:module";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { isPlainObject, type Workflow } from "@trailstep/core";
+import { type authoring, isPlainObject } from "@trailstep/core";
 import { isWorkflow, type PackageJson, resolvePackageEntrypoint } from "../discovery/discovery.js";
 import type { BundleWorkflowReference } from "../reference/reference.js";
 import { listDirectWorkflowExports } from "./direct-file-resolver.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
+
+type Workflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.Workflow<TInput, TOutput>;
 
 export interface LoadBundleWorkflowOptions {
   readonly cwd: string;

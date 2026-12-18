@@ -2,9 +2,9 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type AgentAdapterObject, jsonSchema, runWorkflow } from "@trailstep/core";
+import { type AgentAdapterObject, runWorkflow } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
-import { defineWorkflow, done, step } from "./index.js";
+import { defineWorkflow, done, jsonSchema, step } from "./index.js";
 
 describe("authoring agent step prompt rendering", () => {
   it("splits an agent prompt into adapter messages before a custom adapter is called", async () => {

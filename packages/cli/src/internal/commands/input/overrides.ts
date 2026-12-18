@@ -1,6 +1,11 @@
-import { isPlainObject, normalizeShape, type PlainObject, type Workflow } from "@trailstep/core";
+import { type authoring, isPlainObject, normalizeShape, type PlainObject } from "@trailstep/core";
 import type { InputOverride } from "./input.types.js";
 import { CliInputError } from "./load-input.js";
+
+type Workflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.Workflow<TInput, TOutput>;
 
 export function applyInputOverrides(
   baseInput: PlainObject,

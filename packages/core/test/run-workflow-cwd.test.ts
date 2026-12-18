@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-import { done, promptTemplate, state, step } from "../src/index.js";
+import { done, promptTemplate, state, step } from "../src/api/authoring.js";
 import type { Workflow } from "../src/internal/authoring/workflow/workflow.js";
 import { runWorkflow } from "../src/internal/execution/run-workflow/run-workflow.js";
 

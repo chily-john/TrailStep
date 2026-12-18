@@ -56,8 +56,8 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
+  type authoring,
   classifyRunState,
-  type Event,
   isNodeError,
   isPlainObject,
   type RunStateClassification,
@@ -71,6 +71,9 @@ import {
   validateRunIdentifier,
   waitEventBranchId,
 } from "@trailstep/core";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 export type TrstWatchVerbosity = "brief" | "normal" | "full";
 

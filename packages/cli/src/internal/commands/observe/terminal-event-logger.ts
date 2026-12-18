@@ -1,6 +1,9 @@
-import type { Event } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 
 import type { TrailStepCliIo } from "../../command-contract/command-contract.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 export function createTerminalEventLogger(io: TrailStepCliIo): (event: Event) => void {
   return (event) => {

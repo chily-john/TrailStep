@@ -30,7 +30,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
-  type Event,
+  type authoring,
   findLifecycleTerminalEvent,
   isPidAlive,
   listCurrentPendingWaits,
@@ -45,6 +45,9 @@ import {
 } from "@trailstep/core";
 
 import { resolveCliEntry, TRAILSTEP_CLI_ENTRY_ENV } from "./cli-entry.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 export { resolveCliEntry };
 

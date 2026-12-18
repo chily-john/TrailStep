@@ -2,10 +2,13 @@ import { spawn } from "node:child_process";
 import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import type { Event } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { main } from "../../../../index.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 // node:timers/promises is not intercepted by vitest fake timers; route the
 // watch command's poll sleep through global setTimeout so fake timers drive it.

@@ -3,14 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { done, step, subPrompt, type Workflow } from "../../../api/authoring.js";
 import {
-  done,
   parseTrailStepConfig,
   runWorkflow,
-  step,
-  subPrompt,
-  type Workflow,
   type WorkingAgentProcessRequest,
 } from "../../../index.js";
 

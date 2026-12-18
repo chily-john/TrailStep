@@ -1,6 +1,9 @@
-import { type Event, findPendingWaitsById } from "@trailstep/core";
+import { type authoring, findPendingWaitsById } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import { findLatestPendingWait } from "./wait-run.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 function waitEvent(options: {
   readonly type: Event["type"];

@@ -1,6 +1,6 @@
 import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Event } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import { main } from "../../../../index.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
@@ -9,6 +9,9 @@ import type {
   TrailStepCliIo,
 } from "../../../command-contract/command-contract.js";
 import { answerCommand } from "./answer-command.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 function waitEvent(options: {
   readonly type: Event["type"];

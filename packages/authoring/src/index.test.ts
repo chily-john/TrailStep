@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import * as Authoring from "./index.js";
@@ -160,3 +164,102 @@ describe("@trailstep/authoring exports", () => {
     expect(assertPublicSubPromptTypes).toBeTypeOf("function");
   });
 });
+
+describe("@trailstep/authoring surface lock", () => {
+  it("has a deterministic sorted surface file", () => {
+    const surface = readAuthoringSurface();
+
+    expect(surface.schemaVersion).toBe(1);
+    expect(surface.names.length).toBeGreaterThan(0);
+    expect(new Set(surface.names).size).toBe(surface.names.length);
+    expect(surface.names).toEqual([...surface.names].sort());
+  });
+
+  it("exports exactly the authoritative authoring surface names", () => {
+    const surface = readAuthoringSurface();
+    const actual = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
+
+    expect(surfaceDiff(actual, surface.names)).toEqual({ added: [], removed: [] });
+  });
+
+  it("fails the equality assertion on a seeded added export", () => {
+    const surface = readAuthoringSurface();
+    const actual = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
+
+    expect(surfaceDiff([...actual, "seededAddedExport"], surface.names)).toEqual({
+      added: ["seededAddedExport"],
+      removed: [],
+    });
+  });
+
+  it("fails the equality assertion on a seeded removed export", () => {
+    const surface = readAuthoringSurface();
+    const actual = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
+    const removedName = surface.names[0];
+    if (removedName === undefined) {
+      throw new Error("authoring surface list must not be empty");
+    }
+
+    expect(
+      surfaceDiff(
+        actual.filter((name) => name !== removedName),
+        surface.names,
+      ),
+    ).toEqual({ added: [], removed: [removedName] });
+  });
+});
+
+interface AuthoringSurface {
+  readonly schemaVersion: number;
+  readonly names: readonly string[];
+}
+
+function readAuthoringSurface(): AuthoringSurface {
+  const surfacePath = path.resolve(import.meta.dirname, "../../../factory/authoring.surface.json");
+  return JSON.parse(readFileSync(surfacePath, "utf8")) as AuthoringSurface;
+}
+
+/**
+ * Reads the package-root export set through the TypeScript checker so values
+ * and types are compared as one sorted name list.
+ */
+function exportedNamesOf(entryFile: string): string[] {
+  const repoRoot = path.resolve(import.meta.dirname, "../../..");
+  const program = ts.createProgram([entryFile], {
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    target: ts.ScriptTarget.ES2022,
+    skipLibCheck: true,
+    types: ["node"],
+    noEmit: true,
+    baseUrl: repoRoot,
+    paths: {
+      "@trailstep/core": [path.join(repoRoot, "packages/core/src/index.ts")],
+    },
+  });
+  const sourceFile = program.getSourceFile(entryFile);
+  const checker = program.getTypeChecker();
+  const moduleSymbol =
+    sourceFile === undefined ? undefined : checker.getSymbolAtLocation(sourceFile);
+  if (sourceFile === undefined || moduleSymbol === undefined) {
+    throw new Error(`unable to read export surface from ${entryFile}`);
+  }
+
+  return checker
+    .getExportsOfModule(moduleSymbol)
+    .map((symbol) => symbol.name)
+    .sort();
+}
+
+/** Names present on one side only; both lists must describe the same set. */
+function surfaceDiff(
+  actual: readonly string[],
+  expectedNames: readonly string[],
+): { readonly added: readonly string[]; readonly removed: readonly string[] } {
+  const expected = new Set(expectedNames);
+  const actualNames = new Set(actual);
+  return {
+    added: actual.filter((name) => !expected.has(name)).sort(),
+    removed: expectedNames.filter((name) => !actualNames.has(name)).sort(),
+  };
+}

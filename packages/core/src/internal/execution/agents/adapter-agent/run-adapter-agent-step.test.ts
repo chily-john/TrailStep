@@ -4,15 +4,17 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import {
-  type AgentAdapter,
   done,
   jsonSchema,
-  type PlainObject,
-  parseTrailStepConfig,
   promptTemplate,
-  runWorkflow,
   step,
   type Workflow,
+} from "../../../../api/authoring.js";
+import {
+  type AgentAdapter,
+  type PlainObject,
+  parseTrailStepConfig,
+  runWorkflow,
   type WorkingAgentProcessRequest,
 } from "../../../../index.js";
 import { writeCancellationMarker } from "../../cancellation/cancellation.js";

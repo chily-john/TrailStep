@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
+  type authoring,
   classifyRunState,
-  type Event,
   isPidAlive,
   type RunStateClassification,
   readRunEventsSince,
@@ -21,6 +21,9 @@ import {
 import { projectScope, runDirectoryFor } from "../../../project/scope/scope.js";
 import { CliInputError } from "../../input/input.js";
 import { createTerminalEventLogger } from "../../observe/observe.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 interface WatchCommandArgs {
   readonly runNameOrRunDir: string;

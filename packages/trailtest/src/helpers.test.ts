@@ -2,8 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import type { Event, Workflow, WorkingAgentProcessRequest } from "@trailstep/core";
-import { defineWorkflow, done, step } from "@trailstep/core";
+import { authoring, type WorkingAgentProcessRequest } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -15,6 +14,13 @@ import {
   tmpGitRepo,
   tmpProject,
 } from "./index.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
+type Workflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.Workflow<TInput, TOutput>;
 
 function agentRequest(outputFile: string): WorkingAgentProcessRequest {
   return {
@@ -40,12 +46,13 @@ const agentWorkflow: Workflow<{ task: string }, { answer: string }> = {
   outputShape: { answer: "string" },
   agents: { reviewer: { size: "small" } },
   start(input) {
-    return step({ id: "review" })
+    return authoring
+      .step({ id: "review" })
       .prompt(({ input }) => `Review ${input.task}.`, {
         agent: "reviewer",
         output: { answer: "string" },
       })
-      .do((output) => done(output))(input);
+      .do((output) => authoring.done(output))(input);
   },
 };
 
@@ -208,7 +215,7 @@ describe("runWorkflowWithStubs", () => {
     timeout: WORKFLOW_TIMEOUT_MS,
   }, async () => {
     const sub = stubSubWorkflow<{ ok: boolean }>("inner-workflow", { ok: true });
-    const wrapper = defineWorkflow<{ rounds: number }, { ok: boolean }>({
+    const wrapper = authoring.defineWorkflow<{ rounds: number }, { ok: boolean }>({
       id: "wrapper-workflow",
       inputShape: { rounds: "number" },
       outputShape: { ok: "boolean" },

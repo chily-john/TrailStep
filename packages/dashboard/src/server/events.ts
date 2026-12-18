@@ -1,5 +1,8 @@
-import type { Event } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 import { isFailureLikeError, readFailureCode, readRunEvents } from "@trailstep/core";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 export async function readDashboardRunEvents(runDir: string): Promise<Event[]> {
   try {

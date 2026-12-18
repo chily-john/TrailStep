@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { done, jsonSchema, runWorkflow, step, type Workflow } from "../src/index.js";
+import { done, jsonSchema, step, type Workflow } from "../src/api/authoring.js";
+import { runWorkflow } from "../src/index.js";
 import {
   cancellationPayload,
   readCancellationMarker,

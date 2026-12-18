@@ -7,17 +7,10 @@ import {
   contractEvents,
   loadContractMatrix,
 } from "../../../../test/fixtures/run-state-contract-fixtures.js";
+import { defineWorkflow, done, parallel, step } from "../../../api/authoring.js";
 import type { Event } from "../../../contracts/events/events.types.js";
 import type { RunState } from "../../../contracts/run-state/run-state.types.js";
-import {
-  classifyRunState,
-  defineWorkflow,
-  done,
-  listRunSummaries,
-  parallel,
-  runWorkflow,
-  step,
-} from "../../../index.js";
+import { classifyRunState, listRunSummaries, runWorkflow } from "../../../index.js";
 import { readRunEvents } from "../artifacts/artifacts.js";
 import { acquireRunLock, releaseRunLock } from "../run-lock/run-lock.js";
 import {

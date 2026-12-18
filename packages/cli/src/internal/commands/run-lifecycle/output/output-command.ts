@@ -1,5 +1,5 @@
 import {
-  type Event,
+  type authoring,
   findLifecycleTerminalEvent,
   isPlainObject,
   selectCurrentLifecycleCycle,
@@ -8,6 +8,9 @@ import type { CliCommand, CliCommandContext } from "../../../command-contract/co
 import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
 import { runDirectoryFor } from "../../../project/scope/scope.js";
 import { findLatestPendingWait, readEventsForRun } from "../../observe/observe.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 interface OutputCommandArgs {
   readonly runNameOrRunDir: string;

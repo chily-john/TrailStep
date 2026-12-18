@@ -1,30 +1,20 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 
 import type { AgentAdapter, AgentAdapterRequest } from "./contracts/agents/agents.types.js";
 import * as core from "./index.js";
 import {
-  absoluteDone,
-  absoluteFail,
-  defineWorkflow,
-  done,
-  isAbsoluteDoneNode,
-  isAbsoluteFailNode,
-  isWorkflowInvocationNode,
-  jsonSchema,
+  authoring,
   launchInteractiveAgentTarget,
-  notify,
   resolveCliCommandForSpawn,
   runWorkflow,
   selectLatestUnresolvedFailure,
   startAgentHeartbeat,
-  step,
-  subPrompt,
-  workflow,
 } from "./index.js";
 
 describe("@trailstep/core public API", () => {
@@ -46,10 +36,10 @@ describe("@trailstep/core public API", () => {
 
   it("exports runtime APIs and agent adapter contracts from the public entrypoint", () => {
     expect(runWorkflow).toBeTypeOf("function");
-    expect(jsonSchema).toBeTypeOf("function");
-    expect(notify.progress).toBeTypeOf("function");
+    expect(authoring.jsonSchema).toBeTypeOf("function");
+    expect(authoring.notify.progress).toBeTypeOf("function");
     expect(selectLatestUnresolvedFailure).toBeTypeOf("function");
-    expect(workflow.input).toBeTypeOf("function");
+    expect(authoring.workflow.input).toBeTypeOf("function");
 
     type PublicLatestUnresolvedFailure = import("./index.js").LatestUnresolvedFailure;
     const retryTarget = null as unknown as PublicLatestUnresolvedFailure;
@@ -84,26 +74,23 @@ describe("@trailstep/core public API", () => {
   });
 
   it("exports callable workflow authoring and continuation node APIs", () => {
-    expect(defineWorkflow).toBeTypeOf("function");
-    expect(absoluteDone).toBeTypeOf("function");
-    expect(absoluteFail).toBeTypeOf("function");
-    expect(isWorkflowInvocationNode).toBeTypeOf("function");
-    expect(isAbsoluteDoneNode).toBeTypeOf("function");
-    expect(isAbsoluteFailNode).toBeTypeOf("function");
+    expect(authoring.defineWorkflow).toBeTypeOf("function");
+    expect(authoring.absoluteDone).toBeTypeOf("function");
+    expect(authoring.absoluteFail).toBeTypeOf("function");
+    expect(authoring.isWorkflowInvocationNode).toBeTypeOf("function");
+    expect(authoring.isAbsoluteDoneNode).toBeTypeOf("function");
+    expect(authoring.isAbsoluteFailNode).toBeTypeOf("function");
 
-    type PublicDefinedWorkflow = import("./index.js").DefinedWorkflow<
+    type PublicDefinedWorkflow = authoring.DefinedWorkflow<{ value: number }, { ok: boolean }>;
+    type PublicWorkflowInvocationNode = authoring.WorkflowInvocationNode<
       { value: number },
       { ok: boolean }
     >;
-    type PublicWorkflowInvocationNode = import("./index.js").WorkflowInvocationNode<
-      { value: number },
-      { ok: boolean }
-    >;
-    type PublicWorkflowInvocationOptions = import("./index.js").WorkflowInvocationOptions;
-    type PublicRunnableContinuationNode = import("./index.js").RunnableContinuationNode;
-    type PublicContinuationArray = import("./index.js").ContinuationArray;
-    type PublicAbsoluteDoneNode = import("./index.js").AbsoluteDoneNode<{ ok: boolean }>;
-    type PublicAbsoluteFailNode = import("./index.js").AbsoluteFailNode;
+    type PublicWorkflowInvocationOptions = authoring.WorkflowInvocationOptions;
+    type PublicRunnableContinuationNode = authoring.RunnableContinuationNode;
+    type PublicContinuationArray = authoring.ContinuationArray;
+    type PublicAbsoluteDoneNode = authoring.AbsoluteDoneNode<{ ok: boolean }>;
+    type PublicAbsoluteFailNode = authoring.AbsoluteFailNode;
 
     expectTypeOnly<PublicDefinedWorkflow>();
     expectTypeOnly<PublicWorkflowInvocationNode>();
@@ -115,15 +102,15 @@ describe("@trailstep/core public API", () => {
   });
 
   it("exports subPrompt and preserves the intended curried type surface", () => {
-    expect(subPrompt).toBeTypeOf("function");
+    expect(authoring.subPrompt).toBeTypeOf("function");
 
     const assertPublicSubPromptTypes = () => {
-      const output = jsonSchema<{ answer: string }>({
+      const output = authoring.jsonSchema<{ answer: string }>({
         type: "object",
         properties: { answer: { type: "string" } },
         required: ["answer"],
       });
-      const requiredInputSubPrompt = subPrompt<{ path: string }, { answer: string }>(
+      const requiredInputSubPrompt = authoring.subPrompt<{ path: string }, { answer: string }>(
         ({ input }) => `Read ${input.path}`,
         { output },
       );
@@ -132,9 +119,12 @@ describe("@trailstep/core public API", () => {
       requiredInputSubPrompt();
 
       // biome-ignore lint/complexity/noBannedTypes: public subPrompt authoring supports `{}` as the no-required-input type.
-      const optionalInputSubPrompt = subPrompt<{}, { answer: string }>("Answer briefly.", {
-        output,
-      });
+      const optionalInputSubPrompt = authoring.subPrompt<{}, { answer: string }>(
+        "Answer briefly.",
+        {
+          output,
+        },
+      );
       optionalInputSubPrompt();
       optionalInputSubPrompt({});
 
@@ -143,28 +133,29 @@ describe("@trailstep/core public API", () => {
         agent: "researcher",
         adapter: async () => undefined,
         maxSubPrompts: 3,
-      } satisfies import("./index.js").SubPromptOptions<{ answer: string }>;
+      } satisfies authoring.SubPromptOptions<{ answer: string }>;
       const subPromptOptionsWithMode = {
         // @ts-expect-error subPrompt options intentionally do not support prompt mode selection.
         mode: "working",
-      } satisfies import("./index.js").SubPromptOptions<{
+      } satisfies authoring.SubPromptOptions<{
         answer: string;
       }>;
       const promptOptions = {
         mode: "interactive",
         maxSubPrompts: 3,
-      } satisfies import("./index.js").PromptOptions<{ answer: string }>;
+      } satisfies authoring.PromptOptions<{ answer: string }>;
       const waitOptions = {
         id: "approval",
         kind: "input",
         message: "Approve?",
         output: { approved: "boolean" },
-      } satisfies import("./index.js").WaitDefinition<{ approved: boolean }>;
-      step({ id: "approval" })
+      } satisfies authoring.WaitDefinition<{ approved: boolean }>;
+      authoring
+        .step({ id: "approval" })
         .prompt<{ task: string }, { answer: string }>("Answer.", { output })
         .wait(({ output }) => ({ ...waitOptions, message: `Approve ${output.answer}?` }))
         .do(({ output, waits }, input) =>
-          done({ final: `${input.task}:${output.answer}:${waits.approval?.approved}` }),
+          authoring.done({ final: `${input.task}:${output.answer}:${waits.approval?.approved}` }),
         );
 
       return { promptOptions, subPromptOptions, subPromptOptionsWithMode, waitOptions };
@@ -275,8 +266,78 @@ describe("@trailstep/core ambient environment boundary", () => {
   });
 });
 
+describe("@trailstep/core root surface exclusivity", () => {
+  it("exports no @trailstep/authoring surface name at the core package root", () => {
+    const surface = readAuthoringSurface();
+    const coreRootExports = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
+
+    expect(surface.names.length).toBeGreaterThan(0);
+    expect(coreRootExports).toContain("authoring");
+    expect(coreRootSurfaceCollisions(coreRootExports, surface.names)).toEqual([]);
+  });
+
+  it("fails the intersection assertion when a root export collides with the surface list", () => {
+    const surface = readAuthoringSurface();
+    const collisionName = surface.names[0];
+    if (collisionName === undefined) {
+      throw new Error("authoring surface list must not be empty");
+    }
+    const coreRootExports = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
+
+    expect(coreRootSurfaceCollisions([...coreRootExports, collisionName], surface.names)).toEqual([
+      collisionName,
+    ]);
+  });
+});
+
 function expectTypeOnly<T>(): void {
   expect(null as unknown as T).toBeNull();
+}
+
+interface AuthoringSurface {
+  readonly schemaVersion: number;
+  readonly names: readonly string[];
+}
+
+function readAuthoringSurface(): AuthoringSurface {
+  const surfacePath = path.resolve(import.meta.dirname, "../../../factory/authoring.surface.json");
+  return JSON.parse(readFileSync(surfacePath, "utf8")) as AuthoringSurface;
+}
+
+/**
+ * Reads the package-root export set through the TypeScript checker so both
+ * value exports and type-only exports are compared as one sorted name list.
+ */
+function exportedNamesOf(entryFile: string): string[] {
+  const program = ts.createProgram([entryFile], {
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    target: ts.ScriptTarget.ES2022,
+    skipLibCheck: true,
+    types: ["node"],
+    noEmit: true,
+  });
+  const sourceFile = program.getSourceFile(entryFile);
+  const checker = program.getTypeChecker();
+  const moduleSymbol =
+    sourceFile === undefined ? undefined : checker.getSymbolAtLocation(sourceFile);
+  if (sourceFile === undefined || moduleSymbol === undefined) {
+    throw new Error(`unable to read export surface from ${entryFile}`);
+  }
+
+  return checker
+    .getExportsOfModule(moduleSymbol)
+    .map((symbol) => symbol.name)
+    .sort();
+}
+
+/** Names exported from both the core root and the authoring surface list. */
+function coreRootSurfaceCollisions(
+  coreRootExports: readonly string[],
+  surfaceNames: readonly string[],
+): string[] {
+  const surface = new Set(surfaceNames);
+  return coreRootExports.filter((name) => surface.has(name)).sort();
 }
 
 async function listSourceFiles(directory: string): Promise<string[]> {

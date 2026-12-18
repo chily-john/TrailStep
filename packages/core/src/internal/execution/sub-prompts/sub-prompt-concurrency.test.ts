@@ -3,16 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
-import {
-  type AgentAdapter,
-  done,
-  jsonSchema,
-  runWorkflow,
-  step,
-  subPrompt,
-  type Workflow,
-} from "../../../index.js";
+import { done, jsonSchema, step, subPrompt, type Workflow } from "../../../api/authoring.js";
+import { type AgentAdapter, runWorkflow } from "../../../index.js";
 
 const answerShape = jsonSchema<{ answer: string }>({
   type: "object",

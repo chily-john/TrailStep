@@ -55,6 +55,11 @@ export type {
   WaitPhase,
   WorkflowInvocationOptions,
 } from "./continuation.types.js";
+export type {
+  FluentStepFactory,
+  PromptedStepBuilder,
+  StepBuilder,
+} from "./step-node.js";
 export {
   absoluteDone,
   absoluteFail,

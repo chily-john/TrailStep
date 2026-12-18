@@ -3,17 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
 import {
   defineWorkflow,
   done,
   type Event,
-  type PlainObject,
   parallel,
-  runWorkflow,
   step,
   type Workflow,
-} from "../../../../index.js";
+} from "../../../../api/authoring.js";
+import { type PlainObject, runWorkflow } from "../../../../index.js";
 import { readRunEvents } from "../../../run-store/artifacts/artifacts.js";
 import { replayToWaitingStep } from "./replay-to-waiting-step.js";
 

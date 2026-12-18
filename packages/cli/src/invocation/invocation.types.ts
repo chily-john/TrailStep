@@ -1,4 +1,8 @@
-import type { Event, InteractiveProcessRunner, WorkingAgentProcessRunner } from "@trailstep/core";
+import type {
+  authoring,
+  InteractiveProcessRunner,
+  WorkingAgentProcessRunner,
+} from "@trailstep/core";
 
 import type {
   PackageCommandRunner,
@@ -8,6 +12,9 @@ import type {
   TrailStepCliPrompts,
   TrailStepDeprecationEntry,
 } from "../internal/command-contract/command-contract.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 // Canonical definition is `command-contract.ts` (rank 0); this module keeps the
 // historical export path for `invocation.ts`, `api/invocation.ts` and `index.ts`.

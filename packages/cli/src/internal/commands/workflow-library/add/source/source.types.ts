@@ -1,10 +1,15 @@
-import type { Workflow } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 import type { WorkflowPackageRegistryMetadata } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import type {
   InstalledNpmWorkflowPackage,
   WorkflowPackageInstallSnapshot,
 } from "../../../../workflows/packages/packages.js";
 import type { BundleWorkflowSpecifier } from "../../../../workflows/resolution/resolution.js";
+
+type Workflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.Workflow<TInput, TOutput>;
 
 /**
  * A registry target produced by source resolution. Defined here (not with the

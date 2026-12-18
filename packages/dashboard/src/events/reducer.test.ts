@@ -1,7 +1,10 @@
-import type { Event } from "@trailstep/core";
+import type { authoring } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
 import { reduceDashboardEvents } from "./reducer";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 // Same millisecond, as in a real trail (`step.completed` followed by the next
 // `step.started`). The ids sort the opposite way lexically, so a timestamp+id

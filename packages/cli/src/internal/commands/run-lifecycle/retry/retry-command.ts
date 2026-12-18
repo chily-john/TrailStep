@@ -1,6 +1,6 @@
 import {
+  type authoring,
   clearCancellationMarker,
-  type Event,
   isPlainObject,
   type PlainObject,
   type RunWorkflowTrackRetryOptions,
@@ -23,6 +23,9 @@ import { createTerminalEventLogger, writeRunWorkflowRef } from "../../observe/ob
 import { listEligibleRetryRuns } from "./eligible-retry-runs.js";
 import { parseRetryInvocation } from "./parse-retry-invocation.js";
 import type { RetryCommandArgs } from "./retry-command.types.js";
+
+type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
+  authoring.Event<TPayload>;
 
 export const retryCommand: CliCommand<RetryCommandArgs> = {
   name: "retry",

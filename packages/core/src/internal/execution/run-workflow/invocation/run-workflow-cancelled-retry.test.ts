@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
-import { done, type Event, runWorkflow, step, type Workflow } from "../../../../index.js";
+import { done, type Event, step, type Workflow } from "../../../../api/authoring.js";
+import { runWorkflow } from "../../../../index.js";
 import {
   readCancellationMarker,
   writeCancellationMarker,

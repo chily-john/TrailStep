@@ -3,8 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
-import * as Core from "../../../index.js";
 import {
   absoluteDone,
   absoluteFail,
@@ -12,14 +10,14 @@ import {
   done,
   type Event,
   fail,
-  type PlainObject,
+  globalState,
   parallel,
-  runWorkflow,
   state,
   step,
-  TrailStepFailureError,
   type Workflow,
-} from "../../../index.js";
+} from "../../../api/authoring.js";
+import * as Core from "../../../index.js";
+import { type PlainObject, runWorkflow, TrailStepFailureError } from "../../../index.js";
 import { readDerivedBranch, readDerivedTrack } from "./run-workflow.test-support.js";
 
 function readJsonObject(path: string): Promise<Record<string, unknown>> {
@@ -1068,14 +1066,6 @@ describe("runWorkflow parallel tracks", () => {
 
   it("manual retry preserves completed sibling branches and retries the failed branch", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-parallel-retry-preserve-sibling-"));
-    const globalState = (
-      Core as unknown as {
-        readonly globalState?: {
-          get<T>(key: string): Promise<T | undefined>;
-          update<T>(key: string, updater: (current: T | undefined) => T | Promise<T>): Promise<T>;
-        };
-      }
-    ).globalState;
     const sideEffects: string[] = [];
     let shouldFailBranchB = true;
 
@@ -3358,15 +3348,6 @@ describe("runWorkflow parallel tracks", () => {
 
   it("lets parallel branches atomically claim unique shared items with globalState.update", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-global-state-claims-"));
-    const globalState = (
-      Core as unknown as {
-        readonly globalState?: {
-          get<T>(key: string): Promise<T | undefined>;
-          set(key: string, value: unknown): Promise<void>;
-          update<T>(key: string, updater: (current: T | undefined) => T | Promise<T>): Promise<T>;
-        };
-      }
-    ).globalState;
 
     type ClaimState = {
       readonly remaining: readonly string[];
@@ -3433,15 +3414,6 @@ describe("runWorkflow parallel tracks", () => {
 
   it("shares globalState between a parent branch step and a workflow invocation branch", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-global-state-invocation-"));
-    const globalState = (
-      Core as unknown as {
-        readonly globalState?: {
-          get<T>(key: string): Promise<T | undefined>;
-          set(key: string, value: unknown): Promise<void>;
-          update<T>(key: string, updater: (current: T | undefined) => T | Promise<T>): Promise<T>;
-        };
-      }
-    ).globalState;
 
     const childStep = step({ id: "child-global-state-step" }).do(async () => {
       expect(globalState).toBeDefined();
@@ -3497,15 +3469,6 @@ describe("runWorkflow parallel tracks", () => {
 
   it("keeps state branch-local while sibling branches share globalState", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-branch-local-state-"));
-    const globalState = (
-      Core as unknown as {
-        readonly globalState?: {
-          get<T>(key: string): Promise<T | undefined>;
-          set(key: string, value: unknown): Promise<void>;
-          update<T>(key: string, updater: (current: T | undefined) => T | Promise<T>): Promise<T>;
-        };
-      }
-    ).globalState;
 
     const setAndReadStep = step({ id: "set-and-read-branch-state" }).do(
       async (input: { readonly branch: string }) => {
@@ -3568,7 +3531,6 @@ describe("runWorkflow parallel tracks", () => {
 
   it("proves the main parallel track path end-to-end with artifacts and sequential compatibility", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-parallel-tracer-bullet-"));
-    const globalState = Core.globalState;
     type ClaimState = {
       readonly remaining: readonly string[];
       readonly claimed: readonly string[];

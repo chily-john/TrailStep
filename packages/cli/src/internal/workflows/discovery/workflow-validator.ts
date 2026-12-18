@@ -1,4 +1,9 @@
-import { isPlainObject, type Workflow } from "@trailstep/core";
+import { type authoring, isPlainObject } from "@trailstep/core";
+
+type Workflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.Workflow<TInput, TOutput>;
 
 export function isWorkflow(value: unknown): value is Workflow {
   if (!isWorkflowLikeObject(value)) {

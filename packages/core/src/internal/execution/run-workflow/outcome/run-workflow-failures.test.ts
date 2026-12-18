@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
 import {
   absoluteDone,
   absoluteFail,
@@ -12,14 +11,12 @@ import {
   type Event,
   fail,
   jsonSchema,
-  type PlainObject,
   parallel,
-  type Result,
-  runWorkflow,
   type Schema,
   step,
   type Workflow,
-} from "../../../../index.js";
+} from "../../../../api/authoring.js";
+import { type PlainObject, type Result, runWorkflow } from "../../../../index.js";
 
 function withoutBranchStateEvents<T extends { readonly type: string }>(
   events: readonly T[],

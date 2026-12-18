@@ -2,12 +2,17 @@ import { stat } from "node:fs/promises";
 import { extname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { isPlainObject, type Workflow } from "@trailstep/core";
+import { type authoring, isPlainObject } from "@trailstep/core";
 import { tsImport } from "tsx/esm/api";
 
 import { CliUsageError } from "../../command-contract/command-contract.js";
 import { isWorkflow } from "../discovery/discovery.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
+
+type Workflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.Workflow<TInput, TOutput>;
 
 export interface LoadDirectWorkflowFileOptions {
   readonly cwd: string;

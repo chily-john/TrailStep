@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
-
-import { done, jsonSchema, runWorkflow, step, type Workflow } from "../../../../index.js";
+import { done, jsonSchema, step, type Workflow } from "../../../../api/authoring.js";
+import { runWorkflow } from "../../../../index.js";
 
 // Capture the real timers before any fake-timer installation in this file.
 const realSetTimeout = globalThis.setTimeout;

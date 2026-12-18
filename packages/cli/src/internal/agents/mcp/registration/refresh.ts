@@ -2,11 +2,11 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import {
+  type authoring,
   isNodeError,
   MCP_TOOL_JSON_SUPPORTED_SCHEMA_VERSION,
   normalizeShape,
   validateStructural,
-  type Workflow,
 } from "@trailstep/core";
 
 import { listRegisteredWorkflowEntries } from "../../../workflows/registry/registry.js";
@@ -18,6 +18,11 @@ import {
   mcpToolJsonPathForWorkflowId,
   mcpToolSourceHash,
 } from "../tool-json/tool-json.js";
+
+type Workflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.Workflow<TInput, TOutput>;
 
 /**
  * Regenerates `.trailstep/mcp/trst_<id>.json` for every registered workflow

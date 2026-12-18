@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, join, posix } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { discoverProjectRoots } from "./repo.js";
@@ -29,8 +29,12 @@ const AUTHORING_INDEX = "packages/authoring/src/index.ts";
 const REQUIRED_AUTHORING_TYPES = ["Event", "Failure"] as const;
 const TRAILTEST_DIRECTORY = "packages/trailtest";
 const WORKSPACE_SCOPE = "@trailstep/";
-const WORKSPACE_PACKAGE_NAMES = new Set(
-  discoverProjectRoots(repoRoot).packages.map((pkg) => pkg.name),
+const WORKSPACE_PACKAGES = discoverProjectRoots(repoRoot).packages.filter(
+  (pkg) => pkg.path !== ".",
+);
+const WORKSPACE_PACKAGE_NAMES = new Set(WORKSPACE_PACKAGES.map((pkg) => pkg.name));
+const WORKSPACE_PACKAGE_NAMES_BY_PATH = new Map(
+  WORKSPACE_PACKAGES.map((pkg) => [posix.normalize(pkg.path), pkg.name]),
 );
 
 const DEPENDENCY_FIELDS = [
@@ -40,7 +44,8 @@ const DEPENDENCY_FIELDS = [
   "optionalDependencies",
 ] as const;
 
-const TYPESCRIPT_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts"]);
+const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs"]);
+const SKIPPED_SOURCE_DIRECTORIES = new Set(["dist", "node_modules"]);
 
 interface DependencyManifest {
   dependencies?: Record<string, string>;
@@ -124,17 +129,17 @@ function workspaceDependencyViolations(
   ];
 }
 
-/** Every TypeScript source file under a repo-relative directory, sorted by path. */
+/** Every TypeScript/JavaScript source file under a repo-relative directory, sorted by path. */
 function sourceFiles(directory: string): SourceText[] {
   return readdirSync(join(repoRoot, directory), { withFileTypes: true })
     .flatMap((entry) => {
       const path = `${directory}/${entry.name}`;
 
       if (entry.isDirectory()) {
-        return sourceFiles(path);
+        return SKIPPED_SOURCE_DIRECTORIES.has(entry.name) ? [] : sourceFiles(path);
       }
 
-      if (!TYPESCRIPT_EXTENSIONS.has(extname(entry.name))) {
+      if (!SOURCE_EXTENSIONS.has(extname(entry.name))) {
         return [];
       }
 
@@ -143,18 +148,77 @@ function sourceFiles(directory: string): SourceText[] {
     .sort((left, right) => left.path.localeCompare(right.path));
 }
 
+function scriptKindForPath(path: string): ts.ScriptKind {
+  const extension = extname(path);
+
+  if (extension === ".tsx") {
+    return ts.ScriptKind.TSX;
+  }
+
+  if (extension === ".js" || extension === ".mjs" || extension === ".cjs") {
+    return ts.ScriptKind.JS;
+  }
+
+  return ts.ScriptKind.TS;
+}
+
 function parseSourceFile(source: string, path: string): ts.SourceFile {
-  return ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  return ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, scriptKindForPath(path));
+}
+
+function isCreateRequireCallee(expression: ts.Expression): boolean {
+  if (ts.isIdentifier(expression)) {
+    return expression.text === "createRequire";
+  }
+
+  return ts.isPropertyAccessExpression(expression) && expression.name.text === "createRequire";
+}
+
+function isCreateRequireCall(node: ts.Expression): boolean {
+  return ts.isCallExpression(node) && isCreateRequireCallee(node.expression);
+}
+
+function createRequireBindings(sourceFile: ts.SourceFile): ReadonlySet<string> {
+  const names = new Set<string>();
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      node.initializer !== undefined &&
+      isCreateRequireCall(node.initializer)
+    ) {
+      for (const name of bindingNames(node.name)) {
+        names.add(name);
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return names;
+}
+
+function isRequireCall(node: ts.CallExpression, bindings: ReadonlySet<string>): boolean {
+  const callee = node.expression;
+
+  if (ts.isIdentifier(callee)) {
+    return callee.text === "require" || bindings.has(callee.text);
+  }
+
+  return isCreateRequireCall(callee);
 }
 
 /**
  * Module specifiers only: import/export declarations, import-equals, dynamic
- * import call expressions and import types. Prose, comments and string
- * literals that merely mention the package name are never specifiers, so the
- * scan cannot fail on documentation or recorded fixtures.
+ * import call expressions, import types, and literal require/createRequire
+ * calls. Prose, comments and non-specifier string literals that merely
+ * mention the package name are never collected, so the scan cannot fail on
+ * documentation or recorded fixtures.
  */
 function moduleSpecifiers(sourceText: SourceText): string[] {
   const sourceFile = parseSourceFile(sourceText.source, sourceText.path);
+  const requireBindings = createRequireBindings(sourceFile);
   const specifiers = new Set<string>();
 
   const add = (node: ts.Node | undefined): void => {
@@ -174,8 +238,13 @@ function moduleSpecifiers(sourceText: SourceText): string[] {
       ts.isExternalModuleReference(node.moduleReference)
     ) {
       add(node.moduleReference.expression);
-    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      add(node.arguments[0]);
+    } else if (ts.isCallExpression(node)) {
+      if (
+        node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        isRequireCall(node, requireBindings)
+      ) {
+        add(node.arguments[0]);
+      }
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
       add(node.argument.literal);
     }
@@ -192,13 +261,175 @@ function isWorkspaceDependencyName(name: string): boolean {
   return name.startsWith(WORKSPACE_SCOPE) || WORKSPACE_PACKAGE_NAMES.has(name);
 }
 
+function isWorkspaceSpecifierTarget(name: string): boolean {
+  return WORKSPACE_PACKAGE_NAMES.has(name) || name.startsWith(WORKSPACE_SCOPE);
+}
+
+/** Package name of a registry/npm/workspace alias specifier, without its range. */
+function packageNameFromRegistrySpecifier(specifier: string): string | undefined {
+  const value = specifier.trim();
+
+  if (value === "" || value === "*" || value === "^" || value === "~") {
+    return undefined;
+  }
+
+  if (/^[~^0-9]/.test(value) || value.startsWith(".") || value.startsWith("/")) {
+    return undefined;
+  }
+
+  if (value.startsWith("@")) {
+    const slash = value.indexOf("/");
+
+    if (slash === -1) {
+      return undefined;
+    }
+
+    const scope = value.slice(0, slash);
+    const remainder = value.slice(slash + 1);
+    const at = remainder.indexOf("@");
+    const name = at === -1 ? remainder : remainder.slice(0, at);
+
+    return name === "" ? undefined : `${scope}/${name}`;
+  }
+
+  const at = value.indexOf("@");
+  const name = at <= 0 ? value : value.slice(0, at);
+
+  return name === "" ? undefined : name;
+}
+
+function isLocalPathSpecifier(specifier: string): boolean {
+  const value = specifier.trim();
+
+  return (
+    value.startsWith(".") ||
+    value.startsWith("/") ||
+    value.startsWith("packages/") ||
+    value.startsWith("factory/") ||
+    value.includes("/packages/") ||
+    value.includes("/factory/")
+  );
+}
+
+function workspacePackageForLocalSpecifier(
+  baseDirectory: string,
+  specifier: string,
+): string | undefined {
+  let value = specifier.trim();
+
+  for (const protocol of ["workspace:", "link:", "file:", "portal:"]) {
+    if (value.startsWith(protocol)) {
+      value = value.slice(protocol.length);
+      break;
+    }
+  }
+
+  if (!isLocalPathSpecifier(value)) {
+    return undefined;
+  }
+
+  const normalized =
+    value.startsWith("packages/") || value.startsWith("factory/") || value.startsWith("/")
+      ? posix.normalize(value)
+      : posix.normalize(posix.join(baseDirectory, value));
+
+  return WORKSPACE_PACKAGE_NAMES_BY_PATH.get(normalized);
+}
+
+/** Workspace package a dependency spec resolves to, including pnpm aliases and local paths. */
+function workspaceTargetForDependency(
+  baseDirectory: string,
+  dependencyName: string,
+  version: string,
+): string | undefined {
+  const spec = version.trim();
+
+  if (spec.startsWith("workspace:")) {
+    const remainder = spec.slice("workspace:".length).trim();
+    const localTarget = workspacePackageForLocalSpecifier(baseDirectory, remainder);
+
+    if (localTarget !== undefined) {
+      return localTarget;
+    }
+
+    if (remainder === "*" || remainder === "^" || remainder === "~" || /^\d/.test(remainder)) {
+      return WORKSPACE_PACKAGE_NAMES.has(dependencyName) ? dependencyName : undefined;
+    }
+
+    const target = packageNameFromRegistrySpecifier(remainder);
+    return target !== undefined && isWorkspaceSpecifierTarget(target) ? target : undefined;
+  }
+
+  if (spec.startsWith("npm:")) {
+    const target = packageNameFromRegistrySpecifier(spec.slice("npm:".length));
+    return target !== undefined && isWorkspaceSpecifierTarget(target) ? target : undefined;
+  }
+
+  const localTarget = workspacePackageForLocalSpecifier(baseDirectory, spec);
+  if (localTarget !== undefined) {
+    return localTarget;
+  }
+
+  const target = packageNameFromRegistrySpecifier(spec);
+  return target !== undefined && isWorkspaceSpecifierTarget(target) ? target : undefined;
+}
+
+function manifestWorkspaceAliases(
+  manifest: DependencyManifest,
+  baseDirectory: string = TRAILTEST_DIRECTORY,
+): ReadonlyMap<string, string> {
+  const aliases = new Map<string, string>();
+
+  for (const field of DEPENDENCY_FIELDS) {
+    for (const [name, version] of Object.entries(manifest[field] ?? {})) {
+      const target = workspaceTargetForDependency(baseDirectory, name, version);
+
+      if (target !== undefined && target !== name) {
+        aliases.set(name, target);
+      }
+    }
+  }
+
+  return aliases;
+}
+
+function dependencySpecViolation(name: string, version: string): string | undefined {
+  const spec = version.trim();
+
+  if (spec.startsWith("workspace:")) {
+    return `uses the workspace protocol (${JSON.stringify(spec)})`;
+  }
+
+  if (spec.startsWith("link:") || spec.startsWith("file:") || spec.startsWith("portal:")) {
+    return `uses a local protocol (${JSON.stringify(spec)})`;
+  }
+
+  if (spec.includes(WORKSPACE_SCOPE)) {
+    return `references ${WORKSPACE_SCOPE} (${JSON.stringify(spec)})`;
+  }
+
+  const target = workspaceTargetForDependency(TRAILTEST_DIRECTORY, name, spec);
+  if (target !== undefined) {
+    return `resolves to workspace package "${target}"`;
+  }
+
+  if (isLocalPathSpecifier(spec)) {
+    return `references a local path (${JSON.stringify(spec)})`;
+  }
+
+  return undefined;
+}
+
 /**
  * `@trailstep/trailtest` is a core-only rung: it may declare only
  * `@trailstep/core` as a workspace production dependency, never authoring or
- * another workspace package on any edge (including peer metadata).
+ * another workspace package on any edge (including peer metadata), and no
+ * other dependency may use a workspace/local/alias specifier that targets a
+ * workspace package.
  */
 function trailtestDependencyViolations(manifest: DependencyManifest): string[] {
   const failures: string[] = [];
+  const aliases = manifestWorkspaceAliases(manifest);
 
   for (const field of DEPENDENCY_FIELDS) {
     for (const [name, version] of Object.entries(manifest[field] ?? {})) {
@@ -217,14 +448,28 @@ function trailtestDependencyViolations(manifest: DependencyManifest): string[] {
           `${TRAILTEST_DIRECTORY}/package.json: ${field} declares workspace package "${name}". ` +
             "Fix: @trailstep/trailtest must depend only on @trailstep/core.",
         );
+        continue;
+      }
+
+      const problem = dependencySpecViolation(name, version);
+
+      if (problem !== undefined) {
+        failures.push(
+          `${TRAILTEST_DIRECTORY}/package.json: ${field} declares dependency "${name}": ${JSON.stringify(version)} ${problem}. ` +
+            "Fix: @trailstep/trailtest must depend only on @trailstep/core.",
+        );
       }
     }
   }
 
   for (const name of Object.keys(manifest.peerDependenciesMeta ?? {})) {
-    if (name === CORE_PACKAGE || isWorkspaceDependencyName(name)) {
+    const aliasTarget = aliases.get(name);
+
+    if (name === CORE_PACKAGE || isWorkspaceDependencyName(name) || aliasTarget !== undefined) {
+      const detail =
+        aliasTarget === undefined ? "" : `, an alias of workspace package "${aliasTarget}"`;
       failures.push(
-        `${TRAILTEST_DIRECTORY}/package.json: peerDependenciesMeta declares "${name}". ` +
+        `${TRAILTEST_DIRECTORY}/package.json: peerDependenciesMeta declares "${name}"${detail}. ` +
           "Fix: @trailstep/trailtest must depend only on @trailstep/core.",
       );
     }
@@ -263,21 +508,61 @@ function workspacePackageForSpecifier(specifier: string): string | undefined {
   return pkg === undefined || scope === undefined ? specifier : `${scope}/${pkg}`;
 }
 
+function manifestAliasTarget(
+  specifier: string,
+  aliases: ReadonlyMap<string, string>,
+): string | undefined {
+  let matchedAlias: string | undefined;
+  let matchedTarget: string | undefined;
+
+  for (const [alias, target] of aliases) {
+    if (specifier !== alias && !specifier.startsWith(`${alias}/`)) {
+      continue;
+    }
+
+    if (matchedAlias === undefined || alias.length > matchedAlias.length) {
+      matchedAlias = alias;
+      matchedTarget = target;
+    }
+  }
+
+  return matchedTarget;
+}
+
 /**
  * `@trailstep/trailtest` source and test files may import only
- * `@trailstep/core`, never authoring or another workspace package.
+ * `@trailstep/core`, never authoring or another workspace package, including
+ * manifest workspace aliases and require/createRequire literal specifiers.
  */
-function trailtestImportViolations(files: readonly SourceText[]): string[] {
+function trailtestImportViolations(
+  files: readonly SourceText[],
+  manifest: DependencyManifest = readManifest(TRAILTEST_DIRECTORY),
+): string[] {
+  const aliases = manifestWorkspaceAliases(manifest);
+
   return files.flatMap((file) =>
     moduleSpecifiers(file).flatMap((specifier) => {
       const workspacePackage = workspacePackageForSpecifier(specifier);
 
-      if (workspacePackage === undefined || specifier === CORE_PACKAGE) {
+      if (workspacePackage !== undefined) {
+        if (specifier === CORE_PACKAGE) {
+          return [];
+        }
+
+        return [
+          `${file.path}: imports "${specifier}". ` +
+            `Fix: @trailstep/trailtest must import only "${CORE_PACKAGE}" from the workspace.`,
+        ];
+      }
+
+      const aliasTarget = manifestAliasTarget(specifier, aliases);
+
+      if (aliasTarget === undefined || aliasTarget === CORE_PACKAGE) {
         return [];
       }
 
       return [
-        `${file.path}: imports "${specifier}". ` +
+        `${file.path}: imports "${specifier}", a manifest alias of workspace package "${aliasTarget}". ` +
           `Fix: @trailstep/trailtest must import only "${CORE_PACKAGE}" from the workspace.`,
       ];
     }),
@@ -737,6 +1022,13 @@ describe("authoring export surface", () => {
 });
 
 describe("@trailstep/trailtest core-only dependency", () => {
+  const aliasManifest: DependencyManifest = {
+    dependencies: {
+      [CORE_PACKAGE]: WORKSPACE_PROTOCOL,
+      "authoring-alias": "workspace:@trailstep/authoring@*",
+    },
+  };
+
   it("keeps the trailtest manifest on @trailstep/core only", () => {
     const manifest = readManifest(TRAILTEST_DIRECTORY);
 
@@ -771,6 +1063,61 @@ describe("@trailstep/trailtest core-only dependency", () => {
     );
   });
 
+  it.each(DEPENDENCY_FIELDS)("rejects a workspace alias dependency on %s", (field) => {
+    const baseDependencies = { [CORE_PACKAGE]: WORKSPACE_PROTOCOL };
+    const aliasDependency = { "authoring-alias": "workspace:@trailstep/authoring@*" };
+    const manifest: DependencyManifest =
+      field === "dependencies"
+        ? { dependencies: { ...baseDependencies, ...aliasDependency } }
+        : { dependencies: baseDependencies, [field]: aliasDependency };
+    const failures = trailtestDependencyViolations(manifest);
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain(
+      `${TRAILTEST_DIRECTORY}/package.json: ${field} declares dependency "authoring-alias"`,
+    );
+    expect(failures[0]).toContain("must depend only on @trailstep/core");
+  });
+
+  it("rejects a workspace alias dependency named by peerDependenciesMeta", () => {
+    const manifest: DependencyManifest = {
+      dependencies: { [CORE_PACKAGE]: WORKSPACE_PROTOCOL },
+      peerDependencies: { "authoring-alias": "workspace:@trailstep/authoring@*" },
+      peerDependenciesMeta: { "authoring-alias": { optional: true } },
+    };
+    const failures = trailtestDependencyViolations(manifest);
+    const metaFailures = failures.filter((failure) =>
+      failure.includes(
+        'peerDependenciesMeta declares "authoring-alias", an alias of workspace package "@trailstep/authoring"',
+      ),
+    );
+
+    expect(metaFailures).toHaveLength(1);
+    expect(metaFailures[0]).toContain("must depend only on @trailstep/core");
+  });
+
+  it.each([
+    ["an npm alias", "npm:@trailstep/authoring@*"],
+    ["a link protocol", "link:../authoring"],
+    ["a file protocol", "file:../authoring"],
+    ["a portal protocol", "portal:../authoring"],
+    ["a relative path", "../authoring"],
+    ["a packages path", "packages/authoring"],
+    ["a workspace alias of another workspace package", "workspace:@trailstep/cli@*"],
+  ])("rejects a dependency alias using %s", (_label, version) => {
+    const manifest: DependencyManifest = {
+      dependencies: { [CORE_PACKAGE]: WORKSPACE_PROTOCOL },
+      devDependencies: { "authoring-alias": version },
+    };
+    const failures = trailtestDependencyViolations(manifest);
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain(
+      `${TRAILTEST_DIRECTORY}/package.json: devDependencies declares dependency "authoring-alias"`,
+    );
+    expect(failures[0]).toContain("must depend only on @trailstep/core");
+  });
+
   it("rejects any other workspace package on a trailtest dependency edge", () => {
     const manifest: DependencyManifest = {
       dependencies: {
@@ -797,15 +1144,19 @@ describe("@trailstep/trailtest core-only dependency", () => {
     }
   });
 
-  it("imports only @trailstep/core across all trailtest source and test files", () => {
-    const files = sourceFiles(`${TRAILTEST_DIRECTORY}/src`);
+  it("imports only @trailstep/core across all trailtest TS/JS files outside dist and node_modules", () => {
+    const files = sourceFiles(TRAILTEST_DIRECTORY);
     const paths = new Set(files.map((file) => file.path));
 
-    // The scan must cover both production files and tests.
+    // The scan must cover production files, tests and config outside src.
     expect(paths.has(`${TRAILTEST_DIRECTORY}/src/index.ts`)).toBe(true);
     expect(paths.has(`${TRAILTEST_DIRECTORY}/src/run-workflow-with-stubs.ts`)).toBe(true);
     expect(paths.has(`${TRAILTEST_DIRECTORY}/src/helpers.test.ts`)).toBe(true);
-    expect(files.length).toBeGreaterThanOrEqual(7);
+    expect(paths.has(`${TRAILTEST_DIRECTORY}/vitest.config.ts`)).toBe(true);
+    expect(files.length).toBeGreaterThanOrEqual(8);
+    expect(
+      [...paths].some((path) => path.includes("/dist/") || path.includes("/node_modules/")),
+    ).toBe(false);
 
     expect(trailtestImportViolations(files).join("\n")).toBe("");
   }, 30_000);
@@ -846,8 +1197,65 @@ describe("@trailstep/trailtest core-only dependency", () => {
       `${TRAILTEST_DIRECTORY}/src/fixture.ts`,
       'import { x } from "@trailstep/cli";',
     ],
+    [
+      "an authoring subpath import",
+      `${TRAILTEST_DIRECTORY}/src/fixture.ts`,
+      'import { step } from "@trailstep/authoring/dist/index.js";',
+    ],
   ])("rejects %s of a non-core workspace package", (_label, path, source) => {
     const failures = trailtestImportViolations([{ path, source }]);
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain(path);
+    expect(failures[0]).toContain('must import only "@trailstep/core"');
+  });
+
+  it.each([
+    ["a production alias import", `${TRAILTEST_DIRECTORY}/src/fixture.ts`],
+    ["a test alias import", `${TRAILTEST_DIRECTORY}/src/fixture.test.ts`],
+  ])("rejects %s through a manifest workspace alias", (_label, path) => {
+    const failures = trailtestImportViolations(
+      [{ path, source: 'import { step } from "authoring-alias";' }],
+      aliasManifest,
+    );
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain(path);
+    expect(failures[0]).toContain('imports "authoring-alias"');
+    expect(failures[0]).toContain('workspace package "@trailstep/authoring"');
+    expect(failures[0]).toContain('must import only "@trailstep/core"');
+  });
+
+  it.each([
+    [
+      "require",
+      `${TRAILTEST_DIRECTORY}/src/fixture.ts`,
+      'const step = require("@trailstep/authoring");',
+    ],
+    [
+      "createRequire with a bound callee",
+      `${TRAILTEST_DIRECTORY}/src/fixture.test.ts`,
+      [
+        'import { createRequire } from "node:module";',
+        "const load = createRequire(import.meta.url);",
+        'const step = load("@trailstep/authoring");',
+      ].join("\n"),
+    ],
+    [
+      "a direct createRequire call",
+      `${TRAILTEST_DIRECTORY}/src/fixture.test.ts`,
+      [
+        'import { createRequire } from "node:module";',
+        'const step = createRequire(import.meta.url)("@trailstep/authoring");',
+      ].join("\n"),
+    ],
+    [
+      "require of a manifest alias",
+      `${TRAILTEST_DIRECTORY}/src/fixture.test.ts`,
+      'const step = require("authoring-alias");',
+    ],
+  ])("rejects %s specifiers of a non-core workspace package", (_label, path, source) => {
+    const failures = trailtestImportViolations([{ path, source }], aliasManifest);
 
     expect(failures).toHaveLength(1);
     expect(failures[0]).toContain(path);

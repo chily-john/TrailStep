@@ -101,10 +101,12 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
 // FX1 (R1 run-state review fixes) re-anchors 277/1175/670/505 ->
 // 277/1172/668/504: run-state writer/test-support imports removed and the
 // continue-retry recovery helper adds no new module edges; no file move.
-// A17 PS-C1 (D13 surface lock) locks the authoring surface behind
-// core/src/api/authoring.ts, adding five production edges (two value, three
-// type): 274/1176/677/499 -> 274/1181/679/502. The tolerance windows keep
-// their original widths and follow the measurement.
+// DRAIN3 D6 (test infra, described below) had already reduced production
+// files 277 -> 274 and edges to 1176/677/499; A17 PS-C1 (D13 surface lock)
+// locks the authoring surface behind core/src/api/authoring.ts, adding five
+// production edges (two value, three type): 274/1176/677/499 ->
+// 274/1181/679/502. The tolerance windows keep their original widths and
+// follow the measurement.
 const GOLDEN = {
   files: { expected: 274, delta: 5 },
   edges: { expected: 1181, delta: 15 },

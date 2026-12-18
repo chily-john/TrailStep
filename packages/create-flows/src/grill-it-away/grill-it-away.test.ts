@@ -1,8 +1,7 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { initGitRepoInto, runWorkflow } from "@trailstep/trailtest";
+import { initGitRepoInto, runWorkflow, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { grillItAway } from "./grill-it-away.js";
@@ -51,7 +50,7 @@ async function handleNonGreenStoryPhase(request: {
 }
 
 async function createGrillItAwayProject(prefix: string): Promise<string> {
-  const cwd = await mkdtemp(join(tmpdir(), prefix));
+  const cwd = tmpProject(prefix);
   await mkdir(join(cwd, "architecture"), { recursive: true });
   await writeFile(
     join(cwd, "architecture", "README.md"),

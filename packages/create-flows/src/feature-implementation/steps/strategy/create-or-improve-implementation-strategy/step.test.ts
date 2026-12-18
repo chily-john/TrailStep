@@ -1,9 +1,7 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
 
 import { defineWorkflow, state, step, type Workflow } from "@trailstep/authoring";
-import { runWorkflow } from "@trailstep/trailtest";
+import { runWorkflow, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { featureImplementationAgents } from "../../../../shared/agent-roles.js";
@@ -119,7 +117,7 @@ const FAILING_REVIEW = {
 
 describe("createOrImproveImplementationStrategyStep architecture hand-off", () => {
   it("verifies the reviewer's own refs instead of trusting the planner's context", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-strategy-architecture-"));
+    const cwd = tmpProject("trailstep-strategy-architecture-");
     const restoreRefs = mutateReviewerRefs([
       ...architectureRefsForStep("review-implementation-strategy"),
       UNDECLARED_REVIEWER_REF,
@@ -166,7 +164,7 @@ describe("createOrImproveImplementationStrategyStep architecture hand-off", () =
   });
 
   it("checks the reviewer's refs again on the failed-review retry path", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-strategy-retry-"));
+    const cwd = tmpProject("trailstep-strategy-retry-");
     let plannerPrompts = 0;
     let restoreRefs: (() => void) | undefined;
 

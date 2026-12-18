@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { tmpProject } from "@trailstep/trailtest";
 
 import { describe, expect, it } from "vitest";
 
@@ -31,7 +31,7 @@ function artifacts(
 }
 
 async function projectDirectory(): Promise<string> {
-  return await mkdtemp(join(tmpdir(), "trailstep-architecture-publish-"));
+  return tmpProject("trailstep-architecture-publish-");
 }
 
 describe("planArchitecturePublication", () => {

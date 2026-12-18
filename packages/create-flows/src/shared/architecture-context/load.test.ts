@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tmpProject } from "@trailstep/trailtest";
 
 import { describe, expect, it } from "vitest";
 
@@ -113,7 +113,7 @@ describe("loadArchitectureContext", () => {
       expect(undeclared.context.mechanicalRulesDeclared).toBeUndefined();
     }
 
-    const declaredCwd = await mkdtemp(join(tmpdir(), "trailstep-arch-declared-"));
+    const declaredCwd = tmpProject("trailstep-arch-declared-");
     await mkdir(join(declaredCwd, "architecture"), { recursive: true });
     await writeFile(
       join(declaredCwd, "architecture", "README.md"),
@@ -130,7 +130,7 @@ describe("loadArchitectureContext", () => {
       expect(declared.context.mechanicalRulesDeclared).toBe(true);
     }
 
-    const manifestCwd = await mkdtemp(join(tmpdir(), "trailstep-arch-manifest-"));
+    const manifestCwd = tmpProject("trailstep-arch-manifest-");
     await mkdir(join(manifestCwd, "architecture"), { recursive: true });
     await writeFile(join(manifestCwd, "architecture", "README.md"), "# Architecture\n", "utf8");
     await writeFile(
@@ -157,7 +157,7 @@ describe("loadArchitectureContext", () => {
     ];
 
     for (const readme of readmes) {
-      const cwd = await mkdtemp(join(tmpdir(), "trailstep-arch-undeclared-"));
+      const cwd = tmpProject("trailstep-arch-undeclared-");
       await mkdir(join(cwd, "architecture"), { recursive: true });
       await writeFile(join(cwd, "architecture", "README.md"), readme, "utf8");
       const result = await loadArchitectureContext({

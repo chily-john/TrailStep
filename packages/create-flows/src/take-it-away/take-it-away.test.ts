@@ -1,11 +1,10 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { done, type Event, step, type Workflow } from "@trailstep/authoring";
-import { initGitRepoInto, runWorkflow } from "@trailstep/trailtest";
+import { initGitRepoInto, runWorkflow, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { createFeatureDocStep } from "../feature-implementation/steps/bootstrap/create-feature-doc/step.js";
@@ -36,7 +35,7 @@ async function git(cwd: string, args: readonly string[]): Promise<string> {
 }
 
 async function createTakeItAwayProject(): Promise<string> {
-  const cwd = await mkdtemp(join(tmpdir(), "trailstep-take-it-away-"));
+  const cwd = tmpProject("trailstep-take-it-away-");
   await writeArchitectureFixture(cwd);
   return cwd;
 }
@@ -159,7 +158,7 @@ async function handleNonGreenStoryPhase(request: {
 
 describe("take-it-away", () => {
   it("fails closed with architecture_context_missing before create-feature-doc when the project has no architecture tree", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-take-it-away-bare-"));
+    const cwd = tmpProject("trailstep-take-it-away-bare-");
     const agentRequests: string[] = [];
 
     const result = await runWorkflow({
@@ -588,7 +587,7 @@ describe("take-it-away", () => {
   });
 
   it("manual retry replays a completed story preflight without re-checking a now-dirty worktree", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-take-it-away-preflight-replay-"));
+    const cwd = tmpProject("trailstep-take-it-away-preflight-replay-");
     initGitRepoInto(cwd);
     await mkdir(join(cwd, ".trailstep", "runs", "preflight-replay-run"), { recursive: true });
     const baseline = await git(cwd, ["rev-parse", "HEAD"]);
@@ -683,7 +682,7 @@ describe("take-it-away", () => {
   });
 
   it("repairs stale completed-story state before routing the next story", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-take-it-away-stale-story-"));
+    const cwd = tmpProject("trailstep-take-it-away-stale-story-");
     initGitRepoInto(cwd);
     await mkdir(join(cwd, ".trailstep", "runs", "stale-story-run"), { recursive: true });
 

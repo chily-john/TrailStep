@@ -1,10 +1,9 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { ContinuationResult } from "@trailstep/authoring";
 import { defineWorkflow, state, step, type Workflow } from "@trailstep/authoring";
-import { runWorkflow } from "@trailstep/trailtest";
+import { runWorkflow, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { featureImplementationAgents } from "../../../../shared/agent-roles.js";
@@ -218,7 +217,7 @@ function startAtReview(
 
 describe("routeFailedReviewStep with the planning checkpoint disabled", () => {
   it("re-enters the planner at attempt + 1 with the same review and exhausts at five", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-route-disabled-"));
+    const cwd = tmpProject("trailstep-route-disabled-");
     const context = await architectureContextWith();
     const plannerPrompts: string[] = [];
     let reviewerPrompts = 0;
@@ -262,7 +261,7 @@ describe("routeFailedReviewStep with the planning checkpoint disabled", () => {
   });
 
   it("fails with the typed architecture code when the reviewer's refs are missing", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-route-disabled-refs-"));
+    const cwd = tmpProject("trailstep-route-disabled-refs-");
     const missingRef = "charter#critical-product-guarantees" as const;
     const context = await architectureContextWith(
       FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS.filter((ref) => ref !== missingRef),
@@ -307,7 +306,7 @@ describe("routeFailedReviewStep with the planning checkpoint disabled", () => {
 
 describe("strategyReviewCheckpointStep with the planning checkpoint enabled", () => {
   it("names the failed review and offers revise, approve and abort", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-route-wait-"));
+    const cwd = tmpProject("trailstep-route-wait-");
     const context = await architectureContextWith();
 
     const { result, waits } = await drive({
@@ -342,7 +341,7 @@ describe("strategyReviewCheckpointStep with the planning checkpoint enabled", ()
   });
 
   it("revise restarts the planner at attempt 1 with the human notes and loops to a new wait id", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-route-revise-"));
+    const cwd = tmpProject("trailstep-route-revise-");
     const context = await architectureContextWith();
     const plannerPrompts: string[] = [];
     let reviewerPrompts = 0;
@@ -399,7 +398,7 @@ describe("strategyReviewCheckpointStep with the planning checkpoint enabled", ()
   });
 
   it("abort fails with the notes and asks no further prompt", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-route-abort-"));
+    const cwd = tmpProject("trailstep-route-abort-");
     const context = await architectureContextWith();
     let plannerPrompts = 0;
     let reviewerPrompts = 0;
@@ -439,7 +438,7 @@ describe("strategyReviewCheckpointStep with the planning checkpoint enabled", ()
   });
 
   it("approve overrides the reviewer, prompts the slicer and continues to the planning checkpoint", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-route-approve-"));
+    const cwd = tmpProject("trailstep-route-approve-");
     const context = await architectureContextWith();
     const slicerPrompts: string[] = [];
     let reviewerPrompts = 0;
@@ -485,7 +484,7 @@ describe("strategyReviewCheckpointStep with the planning checkpoint enabled", ()
   });
 
   it("fails with the slicer's typed architecture code when approve cannot render them", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-route-approve-refs-"));
+    const cwd = tmpProject("trailstep-route-approve-refs-");
     const missingRef = "charter#credible-near-term-axes-of-variation" as const;
     const context = await architectureContextWith(
       FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS.filter((ref) => ref !== missingRef),
@@ -529,7 +528,7 @@ describe("strategyReviewCheckpointStep with the planning checkpoint enabled", ()
   });
 
   it("fails with the planner's typed architecture code when revise cannot render them", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-route-revise-refs-"));
+    const cwd = tmpProject("trailstep-route-revise-refs-");
     const missingPlannerRef = "charter#critical-product-guarantees" as const;
     const context = await architectureContextWith(
       FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS.filter((ref) => ref !== missingPlannerRef),
@@ -573,7 +572,7 @@ describe("strategyReviewCheckpointStep with the planning checkpoint enabled", ()
   });
 
   it("fails closed on an invalid checkpoint answer", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-route-invalid-"));
+    const cwd = tmpProject("trailstep-route-invalid-");
     const context = await architectureContextWith();
     let plannerPrompts = 0;
 
@@ -615,7 +614,7 @@ describe("the existing planning checkpoint", () => {
   }
 
   it("still rejects an abort with the human notes", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-plan-checkpoint-abort-"));
+    const cwd = tmpProject("trailstep-plan-checkpoint-abort-");
     const context = await architectureContextWith();
 
     const { result, waits } = await drive({
@@ -643,7 +642,7 @@ describe("the existing planning checkpoint", () => {
   });
 
   it("still revises the plan and suppresses the next planning pause", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-plan-checkpoint-revise-"));
+    const cwd = tmpProject("trailstep-plan-checkpoint-revise-");
     const context = await architectureContextWith();
     const notes = "Restart from the tracer bullet.";
     const plannerPrompts: string[] = [];
@@ -690,7 +689,7 @@ describe("the existing planning checkpoint", () => {
   });
 
   it("still approves into the story router", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-plan-checkpoint-approve-"));
+    const cwd = tmpProject("trailstep-plan-checkpoint-approve-");
     const context = await architectureContextWith();
 
     const { result, waits } = await drive({
@@ -718,7 +717,7 @@ describe("the existing planning checkpoint", () => {
   });
 
   it("still skips the pause when the checkpoint is disabled", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-plan-checkpoint-disabled-"));
+    const cwd = tmpProject("trailstep-plan-checkpoint-disabled-");
     const context = await architectureContextWith();
 
     const { result, waits } = await drive({
@@ -746,7 +745,7 @@ describe("the existing planning checkpoint", () => {
 
 describe("planningCheckpointStep input", () => {
   it("is reachable directly with the existing implementation-doc message", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-plan-checkpoint-direct-"));
+    const cwd = tmpProject("trailstep-plan-checkpoint-direct-");
     const context = await architectureContextWith();
     const implementationDocument = { path: "implementation-doc.md", content: implementationDoc };
 

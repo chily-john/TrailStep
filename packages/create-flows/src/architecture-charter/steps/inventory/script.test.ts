@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { tmpProject } from "@trailstep/trailtest";
 
 import { describe, expect, it } from "vitest";
 
@@ -74,9 +74,11 @@ describe("scripts/arch-inventory.ts", () => {
   });
 
   it("emits the explicit fallback when the manifest declares no facts", async () => {
-    const root = await mkdtemp(join(tmpdir(), "trailstep-inventory-fallback-"));
+    const root = tmpProject("trailstep-inventory-fallback-");
     const files: Record<string, string> = {
       "package.json": '{"name":"fallback-fixture","private":true}\n',
+      "pnpm-workspace.yaml": 'packages:\n  - "factory/*"\n',
+      "factory/arch/package.json": '{"name":"@trailstep/factory-arch","private":true}\n',
       "factory/arch/src/arch/manifest.ts":
         'export const manifest = { ranks: [], unrankedGroups: [], typeOnlyFamilies: [], ruleOrder: [], rules: {}, docUri: "fixture", budgets: {} };\n',
     };

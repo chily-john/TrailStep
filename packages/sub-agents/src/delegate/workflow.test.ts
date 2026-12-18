@@ -1,10 +1,9 @@
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { initGitRepoInto, runWorkflow } from "@trailstep/trailtest";
+import { initGitRepoInto, runWorkflow, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { delegate, delegateExplore, delegateImplement, delegateReview } from "./workflow.js";
@@ -27,7 +26,7 @@ async function git(cwd: string, args: readonly string[]): Promise<string> {
 }
 
 async function initGitRepo(): Promise<string> {
-  const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-git-"));
+  const cwd = tmpProject("trailstep-delegate-git-");
   return initGitRepoInto(cwd, {
     initialBranch: "main",
     gitignore: false,
@@ -56,7 +55,7 @@ async function branchExists(cwd: string, branch: string): Promise<boolean> {
 
 describe("delegate", () => {
   it("completes in one turn with typed output and observable display/notify events", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-single-"));
+    const cwd = tmpProject("trailstep-delegate-single-");
 
     const result = await runWorkflow({
       workflow: delegate,
@@ -103,7 +102,7 @@ describe("delegate", () => {
   });
 
   it("carries caller-supplied architecture rulings into every turn", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-architecture-"));
+    const cwd = tmpProject("trailstep-delegate-architecture-");
     const architecture = `## Project architecture
 
 ### Critical product guarantees (architecture/charter.md)
@@ -150,7 +149,7 @@ ARCH_TOKEN: run continuity is a disk read.`;
   });
 
   it("asks multiple questions within one run and returns to delegate turns after answers", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-questions-"));
+    const cwd = tmpProject("trailstep-delegate-questions-");
     let turns = 0;
 
     const first = await runWorkflow({
@@ -267,7 +266,7 @@ ARCH_TOKEN: run continuity is a disk read.`;
   });
 
   it("does not share delegate memory across separate runs", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-memory-"));
+    const cwd = tmpProject("trailstep-delegate-memory-");
     let secondPrompt = "";
 
     const first = await runWorkflow({
@@ -314,7 +313,7 @@ ARCH_TOKEN: run continuity is a disk read.`;
   });
 
   it("blocks clearly when maxTurns would be exceeded", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-max-turns-"));
+    const cwd = tmpProject("trailstep-delegate-max-turns-");
     let calls = 0;
 
     const result = await runWorkflow({
@@ -352,7 +351,7 @@ ARCH_TOKEN: run continuity is a disk read.`;
   });
 
   it("applies focused defaults for specialized delegate workflows", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-specialized-"));
+    const cwd = tmpProject("trailstep-delegate-specialized-");
     const seenPrompts: string[] = [];
 
     for (const workflow of [delegateExplore, delegateReview, delegateImplement]) {
@@ -384,7 +383,7 @@ ARCH_TOKEN: run continuity is a disk read.`;
   });
 
   it("honors optional cwd for delegate agent turns", async () => {
-    const projectCwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-cwd-"));
+    const projectCwd = tmpProject("trailstep-delegate-cwd-");
     const delegateCwd = join(projectCwd, "delegate-cwd");
     await mkdir(delegateCwd, { recursive: true });
     const seenCwds: string[] = [];
@@ -411,7 +410,7 @@ ARCH_TOKEN: run continuity is a disk read.`;
   });
 
   it("blocks clearly when cwd and managed worktree are both requested", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-conflict-"));
+    const cwd = tmpProject("trailstep-delegate-conflict-");
 
     const result = await runWorkflow({
       workflow: delegate,
@@ -695,7 +694,7 @@ ARCH_TOKEN: run continuity is a disk read.`;
   });
 
   it("validates delegate turn output shape", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-invalid-output-"));
+    const cwd = tmpProject("trailstep-delegate-invalid-output-");
 
     const result = await runWorkflow({
       workflow: delegate,
@@ -769,7 +768,7 @@ const leanTrailstepConfig = {
 
 describe("delegate lean execution context", () => {
   it("emits lean hygiene args for the delegate turn when the provider declares capabilities", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-lean-"));
+    const cwd = tmpProject("trailstep-delegate-lean-");
     const capturedArgs: (readonly string[] | undefined)[] = [];
 
     const result = await runWorkflow({

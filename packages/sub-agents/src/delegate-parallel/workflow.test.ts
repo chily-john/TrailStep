@@ -1,8 +1,7 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { initGitRepoInto, runWorkflow } from "@trailstep/trailtest";
+import { initGitRepoInto, runWorkflow, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { delegateParallelInputShape } from "./schema.js";
@@ -136,7 +135,7 @@ TASK_ARCH_TOKEN: override ruling.`;
   });
 
   it("fans out to mode-specific delegate workflows with task-based requested branches and aggregate output", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-parallel-"));
+    const cwd = tmpProject("trailstep-delegate-parallel-");
     const requestedBranches: string[] = [];
     const promptFiles: string[] = [];
 
@@ -211,7 +210,7 @@ TASK_ARCH_TOKEN: override ruling.`;
   });
 
   it("renders shared architecture into every task prompt and honors per-task overrides", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-parallel-architecture-"));
+    const cwd = tmpProject("trailstep-delegate-parallel-architecture-");
     const shared = `## Project architecture
 
 SHARED_ARCH_TOKEN: run continuity is a disk read.`;
@@ -266,7 +265,7 @@ TASK_ARCH_TOKEN: only this task sees these rulings.`;
   });
 
   it("renders no architecture section when neither shared nor task architecture is supplied", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-parallel-no-architecture-"));
+    const cwd = tmpProject("trailstep-delegate-parallel-no-architecture-");
     let prompt = "";
 
     const result = await runWorkflow({
@@ -298,7 +297,7 @@ TASK_ARCH_TOKEN: only this task sees these rulings.`;
   });
 
   it("fails fast when a delegated branch fails under current scheduler semantics", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-parallel-fail-fast-"));
+    const cwd = tmpProject("trailstep-delegate-parallel-fail-fast-");
     const requestedBranches: string[] = [];
     const attempts: string[] = [];
 
@@ -361,7 +360,7 @@ TASK_ARCH_TOKEN: only this task sees these rulings.`;
   });
 
   it("propagates managed worktree defaults to each task before delegate execution", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-delegate-parallel-worktrees-"));
+    const cwd = tmpProject("trailstep-delegate-parallel-worktrees-");
     await initializeGitRepository(cwd);
     const executionCwds: string[] = [];
 

@@ -1,11 +1,10 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { state, step, type Workflow } from "@trailstep/authoring";
-import { initGitRepoInto, runWorkflow } from "@trailstep/trailtest";
+import { initGitRepoInto, runWorkflow, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { normalizeTakeItAwayWorkflowOptions } from "../../../../shared/input-schema.js";
@@ -33,9 +32,9 @@ async function createRepoWithBareOrigin(initialBranch = "main"): Promise<{
   readonly repo: string;
   readonly bare: string;
 }> {
-  const repo = await mkdtemp(join(tmpdir(), "trailstep-open-pr-repo-"));
+  const repo = tmpProject("trailstep-open-pr-repo-");
   initGitRepoInto(repo, { initialBranch });
-  const bare = await mkdtemp(join(tmpdir(), "trailstep-open-pr-origin-"));
+  const bare = tmpProject("trailstep-open-pr-origin-");
   await git(bare, ["init", "--bare"]);
   await git(repo, ["remote", "add", "origin", bare]);
   return { repo, bare };
@@ -90,7 +89,7 @@ describe("openPullRequestStep", () => {
     await git(repo, ["commit", "-m", "story 001"]);
     const localHead = await git(repo, ["rev-parse", "HEAD"]);
 
-    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(
       binDir,
       'if [ "$1" = "pr" ] && [ "$2" = "list" ]; then\n  echo "https://example.test/pr/1"\n  exit 0\nfi\necho "unexpected gh call: $*" >&2\nexit 1',
@@ -124,7 +123,7 @@ describe("openPullRequestStep", () => {
 
   it("refuses the base branch before pushing or calling gh", async () => {
     const { repo, bare } = await createRepoWithBareOrigin("main");
-    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
     const originalPath = process.env.PATH;
     process.env.PATH = `${binDir}:${originalPath ?? ""}`;
@@ -154,7 +153,7 @@ describe("openPullRequestStep", () => {
 
   it("refuses the default branch when origin/HEAD is unset and leaves origin refs unchanged", async () => {
     const { repo, bare } = await createRepoWithBareOrigin("master");
-    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
     const originalPath = process.env.PATH;
     process.env.PATH = `${binDir}:${originalPath ?? ""}`;
@@ -190,7 +189,7 @@ describe("openPullRequestStep", () => {
     await git(repo, ["commit", "-m", "story 001"]);
     const localHead = await git(repo, ["rev-parse", "HEAD"]);
 
-    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(
       binDir,
       [
@@ -243,8 +242,8 @@ describe("openPullRequestStep", () => {
   });
 
   it("reports disabled without touching git or gh", async () => {
-    const repo = await mkdtemp(join(tmpdir(), "trailstep-open-pr-disabled-"));
-    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const repo = tmpProject("trailstep-open-pr-disabled-");
+    const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
     const originalPath = process.env.PATH;
     process.env.PATH = `${binDir}:${originalPath ?? ""}`;
@@ -273,7 +272,7 @@ describe("openPullRequestStep", () => {
     await git(repo, ["add", "widget.txt"]);
     await git(repo, ["commit", "-m", "story 001"]);
 
-    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
     const originalPath = process.env.PATH;
     process.env.PATH = `${binDir}:${originalPath ?? ""}`;
@@ -307,7 +306,7 @@ describe("openPullRequestStep", () => {
     await git(repo, ["commit", "-m", "story 001"]);
     await git(repo, ["remote", "set-url", "origin", `${bare}-missing`]);
 
-    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
     const originalPath = process.env.PATH;
     process.env.PATH = `${binDir}:${originalPath ?? ""}`;
@@ -341,7 +340,7 @@ describe("openPullRequestStep", () => {
     await git(repo, ["commit", "-m", "story 001"]);
     const localHead = await git(repo, ["rev-parse", "HEAD"]);
 
-    const binDir = await mkdtemp(join(tmpdir(), "trailstep-open-pr-bin-"));
+    const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(
       binDir,
       [

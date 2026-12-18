@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tmpProject } from "@trailstep/trailtest";
 
 import { describe, expect, it } from "vitest";
 
@@ -12,7 +12,7 @@ import { INVENTORY_CACHE_PATH, loadInventory } from "./source.js";
 const repoRoot = fileURLToPath(new URL("../../../../../..", import.meta.url));
 
 async function projectWith(content: unknown): Promise<string> {
-  const cwd = await mkdtemp(join(tmpdir(), "trailstep-inventory-source-"));
+  const cwd = tmpProject("trailstep-inventory-source-");
   const path = join(cwd, INVENTORY_CACHE_PATH);
   await mkdir(join(cwd, ".trailstep", "arch"), { recursive: true });
   await writeFile(path, typeof content === "string" ? content : JSON.stringify(content), "utf8");
@@ -48,7 +48,7 @@ describe("inventory source", () => {
   });
 
   it("fails closed when neither the script nor the cache exists", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-inventory-fallback-"));
+    const cwd = tmpProject("trailstep-inventory-fallback-");
     await writeFile(
       join(cwd, "package.json"),
       `${JSON.stringify({ name: "fixture-single-package", version: "0.0.0" })}\n`,

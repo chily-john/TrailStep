@@ -1,11 +1,10 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { promisify } from "node:util";
 
-import { initGitRepoInto, runWorkflow } from "@trailstep/trailtest";
+import { initGitRepoInto, runWorkflow, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 import {
   baseDecision,
@@ -166,7 +165,7 @@ function fixtureCoverage(): readonly CoverageCell[] {
 }
 
 async function createProject(): Promise<string> {
-  const cwd = await mkdtemp(join(tmpdir(), "trailstep-architecture-charter-e2e-"));
+  const cwd = tmpProject("trailstep-architecture-charter-e2e-");
   await mkdir(join(cwd, "src"), { recursive: true });
   await mkdir(join(cwd, "docs", "architecture"), { recursive: true });
   await writeFile(

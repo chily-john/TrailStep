@@ -1,9 +1,5 @@
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
 import { defineWorkflow, done, fail, state, step } from "@trailstep/authoring";
-import { runWorkflow } from "@trailstep/trailtest";
+import { runWorkflow, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import type {
@@ -30,7 +26,7 @@ const context: ResolvedArchitectureContext = {
 };
 
 async function runRequireStep(seed: SeedState) {
-  const cwd = await mkdtemp(join(tmpdir(), "trailstep-require-architecture-"));
+  const cwd = tmpProject("trailstep-require-architecture-");
   const requireStep = step({ id: "require-architecture-context" }).do(async () => {
     if (seed.context !== undefined) {
       await state.set(STORY_STATE_KEYS.architectureContext, seed.context);

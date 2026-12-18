@@ -1,9 +1,8 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { defineWorkflow, state, step } from "@trailstep/authoring";
-import { runWorkflow } from "@trailstep/trailtest";
+import { runWorkflow, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import type {
@@ -18,7 +17,7 @@ import {
 
 describe("buildDeterministicContextPreflightBrief", () => {
   it("extracts bounded deterministic context without blocking on missing context", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-context-preflight-"));
+    const cwd = tmpProject("trailstep-context-preflight-");
     await mkdir(join(cwd, "packages", "create-flows"), { recursive: true });
     await writeFile(
       join(cwd, "packages", "create-flows", "package.json"),
@@ -59,7 +58,7 @@ describe("buildDeterministicContextPreflightBrief", () => {
   });
 
   it("does not recommend broad package-manager fallbacks when package hints are absent", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-context-preflight-no-hints-"));
+    const cwd = tmpProject("trailstep-context-preflight-no-hints-");
     const brief = await buildDeterministicContextPreflightBrief({
       cwd,
       currentStory: {
@@ -80,7 +79,7 @@ describe("buildDeterministicContextPreflightBrief", () => {
   });
 
   it("recommends only explicit runnable command items and ignores prose mentions", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "trailstep-context-preflight-commands-"));
+    const cwd = tmpProject("trailstep-context-preflight-commands-");
     const brief = await buildDeterministicContextPreflightBrief({
       cwd,
       currentStory: {
@@ -118,7 +117,7 @@ async function runPreflightHandOff(seed: {
   readonly context: ResolvedArchitectureContext;
   readonly recordedRefs: readonly ArchitectureRef[];
 }) {
-  const cwd = await mkdtemp(join(tmpdir(), "trailstep-preflight-architecture-"));
+  const cwd = tmpProject("trailstep-preflight-architecture-");
   const seedStep = step({ id: "seed-story-loop-architecture-state" }).do(async () => {
     await state.set(STORY_STATE_KEYS.architectureContext, seed.context);
     await state.set(STORY_STATE_KEYS.architectureRefs, seed.recordedRefs);

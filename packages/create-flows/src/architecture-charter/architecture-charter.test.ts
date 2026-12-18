@@ -1,8 +1,7 @@
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { runWorkflow } from "@trailstep/trailtest";
+import { runWorkflow, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 import {
   baseFutureExpansion,
@@ -335,7 +334,7 @@ async function runHarness(options: {
   readonly reviewPrompts: readonly string[];
   readonly waits: readonly { readonly waitId: string; readonly message: string }[];
 }> {
-  const cwd = await mkdtemp(join(tmpdir(), "trailstep-architecture-charter-"));
+  const cwd = tmpProject("trailstep-architecture-charter-");
   for (const [path, content] of Object.entries(options.projectFiles ?? {})) {
     const absolute = join(cwd, path);
     await mkdir(dirname(absolute), { recursive: true });

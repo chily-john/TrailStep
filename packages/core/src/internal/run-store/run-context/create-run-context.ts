@@ -147,8 +147,7 @@ export function createQueuedRunState(options: {
     },
     async hydratePersisted(): Promise<void> {
       const persisted = await options.read();
-      const state = await ensureLoaded();
-      cache = { ...state, ...persisted };
+      cache = { ...persisted };
     },
     async set(
       key: string,
@@ -228,6 +227,11 @@ export function createQueuedGlobalState(options: {
     async hydratePersisted(): Promise<void> {
       await enqueueMutation(async (state) => {
         const persisted = await options.read();
+        for (const key of Object.keys(state)) {
+          if (!Object.hasOwn(persisted, key)) {
+            delete state[key];
+          }
+        }
         for (const [key, value] of Object.entries(persisted)) {
           state[key] = value;
         }

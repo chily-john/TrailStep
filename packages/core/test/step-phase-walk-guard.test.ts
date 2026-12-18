@@ -33,6 +33,25 @@ function collectProductionSources(root: string): readonly { relative: string; co
   return files;
 }
 
+const WAIT_MATCHER_HOME = "continuation/run-continuation/wait/validation.ts";
+
+/**
+ * Any wait-definition matcher/resolver outside the single wait home would be a
+ * second implementation of the "which wait phase does this id name" rule. The
+ * check is name-independent: it flags comparisons of a wait definition's id
+ * against a wait-id parameter, regardless of what the duplicate is called.
+ */
+function findDuplicateWaitMatchers(
+  sources: readonly { readonly relative: string; readonly content: string }[],
+): readonly string[] {
+  const idComparison =
+    /(?:\bwait\??\.id\b|\.[iI]d)\s*[!=]==?\s*[^;\n]*\b[wW]ait[Ii]d\b|\b[wW]ait[Ii]d\b\s*[!=]==?\s*[^;\n]*\.[iI]d\b/;
+  return sources
+    .filter((source) => source.relative !== WAIT_MATCHER_HOME)
+    .filter((source) => idComparison.test(source.content))
+    .map((source) => source.relative);
+}
+
 describe("step-phase walker single-home guard", () => {
   it("rejects duplicate static wait ids before any phase runs", async () => {
     const duplicateWait = {
@@ -90,7 +109,8 @@ describe("step-phase walker single-home guard", () => {
           /\bfunction waitPhaseMatchesId\b/.test(source.content),
       )
       .map((source) => source.relative);
-    expect(waitRuleDefinitions).toEqual(["continuation/run-continuation/wait/validation.ts"]);
+    expect(waitRuleDefinitions).toEqual([WAIT_MATCHER_HOME]);
+    expect(findDuplicateWaitMatchers(sources)).toEqual([]);
 
     const phaseLoops = sources
       .filter(
@@ -116,5 +136,22 @@ describe("step-phase walker single-home guard", () => {
       expect(source, `${consumer} must exist`).toBeDefined();
       expect(source?.content).toMatch(/walkStepPhases\s*(?:<[^>]*>\s*)?\(/);
     }
+  });
+
+  it("flags a renamed duplicate wait matcher outside the single home", () => {
+    const seeded = [
+      {
+        relative: "resume/legacy-wait-matcher.ts",
+        content:
+          "export function legacyWaitMatches(phase: WaitPhase, waitId: string) { return phase.wait.id === waitId; }",
+      },
+      {
+        relative: WAIT_MATCHER_HOME,
+        content:
+          "export async function waitPhaseMatchesId(phase: WaitPhase, waitId: string) { return (await resolveWaitDefinition(phase)).id === waitId; }",
+      },
+    ];
+    expect(findDuplicateWaitMatchers(seeded)).toEqual(["resume/legacy-wait-matcher.ts"]);
+    expect(findDuplicateWaitMatchers(seeded.slice(1))).toEqual([]);
   });
 });

@@ -44,3 +44,11 @@ export function currentRunContext(): RunContext {
 
   return runContext;
 }
+
+/**
+ * Single home for the "completed-step replay must not persist mutations"
+ * predicate shared by the run-state and global-state handles.
+ */
+export function isReplayingCompletedStep(): boolean {
+  return currentRunContext().currentStep?.replay?.kind === "completed-step";
+}

@@ -6,6 +6,7 @@ export {
 } from "./reattach-in-progress-step/reattach-in-progress-step.js";
 export {
   nonIdempotentReplayRefusal,
+  recordedBranchKeyForStep,
   replayCompletedSteps,
   resolveBranchNodeFromHistory,
 } from "./replay-completed-steps/replay-completed-steps.js";

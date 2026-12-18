@@ -12,7 +12,10 @@ import {
 } from "../../../run-store/events/events.js";
 import { withStepContext } from "../../../run-store/run-context/run-context.js";
 import { deriveRunState } from "../../../run-store/run-state/run-state.js";
-import { replayCompletedSteps } from "../replay-completed-steps/replay-completed-steps.js";
+import {
+  recordedBranchKeyForStep,
+  replayCompletedSteps,
+} from "../replay-completed-steps/replay-completed-steps.js";
 import {
   branchScopedReplayEvents,
   findLatestPendingWait,
@@ -191,7 +194,9 @@ export async function replayToWaitingStep<
   }
 
   const recordedBranchKey =
-    scopeBranchId === undefined ? undefined : readRecordedBranchKey(options.events, scopeBranchId);
+    scopeBranchId === undefined
+      ? recordedBranchKeyForStep(options.events, pendingWait.stepId)
+      : readRecordedBranchKey(options.events, scopeBranchId);
   const resolvedBranchNode =
     scopeBranchId === undefined
       ? undefined

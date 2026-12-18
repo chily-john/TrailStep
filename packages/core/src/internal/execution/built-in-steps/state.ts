@@ -1,4 +1,7 @@
-import { currentRunContext } from "../../run-store/run-context/run-context.js";
+import {
+  currentRunContext,
+  isReplayingCompletedStep,
+} from "../../run-store/run-context/run-context.js";
 
 /**
  * Ambient handle onto the active run's identity and durable key-value store.
@@ -15,7 +18,7 @@ export const state = {
   async set(key: string, value: unknown): Promise<void> {
     const context = currentRunContext();
     await context.state.set(key, value, {
-      persist: context.currentStep?.replay?.kind !== "completed-step",
+      persist: !isReplayingCompletedStep(),
     });
   },
   get id(): string {
@@ -34,7 +37,7 @@ export const state = {
     return currentRunContext().executionCwd ?? currentRunContext().cwd;
   },
   get isReplayingCompletedStep(): boolean {
-    return currentRunContext().currentStep?.replay?.kind === "completed-step";
+    return isReplayingCompletedStep();
   },
   get projectCwd(): string | undefined {
     return currentRunContext().projectCwd;

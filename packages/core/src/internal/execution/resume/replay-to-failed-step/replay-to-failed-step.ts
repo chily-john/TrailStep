@@ -4,7 +4,10 @@ import type { PlainObject } from "../../../../json/json.js";
 import type { StepNode } from "../../../authoring/step/step.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
-import { replayCompletedSteps } from "../replay-completed-steps/replay-completed-steps.js";
+import {
+  recordedBranchKeyForStep,
+  replayCompletedSteps,
+} from "../replay-completed-steps/replay-completed-steps.js";
 
 export async function replayToFailedStep<
   TInput extends PlainObject,
@@ -112,12 +115,14 @@ export async function replayToFailedStep<
     };
   }
 
+  const targetBranchKey = recordedBranchKeyForStep(options.events, failedStepEvent.stepId);
   const replay = await replayCompletedSteps({
     workflow: options.workflow,
     events: options.events,
     input,
     targetStepId: failedStepEvent.stepId,
     runDir: options.runDir,
+    ...(targetBranchKey === undefined ? {} : { targetBranchKey }),
   });
   if (replay.status === "failure") {
     return replay;

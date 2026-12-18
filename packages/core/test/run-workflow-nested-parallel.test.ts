@@ -283,4 +283,278 @@ describe("nested do-parallel recoverability", () => {
     expect(resumed.failure.code).toBe("retry_parallel_post_join_unsupported");
     expect(runs.waiting).toBe(0);
   });
+
+  it("continues and retries a waiting leaf two do-parallel levels deep", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-depth2-continue-"));
+    let leafRuns = 0;
+    const waitingLeaf = step({ id: "depth2-leaf" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve depth-2 leaf?",
+        output: { approved: "boolean" },
+      })
+      .do((input: PlainObject) => {
+        leafRuns += 1;
+        const waits = (input as { readonly waits?: Record<string, PlainObject> }).waits;
+        return done({ approved: waits?.approval?.approved === true });
+      });
+    const quick = step({ id: "depth2-quick" }).do(() => done({ quick: true }));
+    const mid = step({ id: "depth2-mid" }).do(() => parallel([waitingLeaf({}), quick({})]));
+    const sibling = step({ id: "depth2-sibling" }).do(() => done({ sibling: true }));
+    const root = step({ id: "depth2-root" }).do(() => parallel([mid({}), sibling({})]));
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "depth2-nested-continue-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "depth2-nested-continue",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected depth-2 waiting leaf to park");
+    }
+    expect(leafRuns).toBe(0);
+    await writeNestedApproval(waiting.runDir, waiting.wait.artifactPaths.answerFile);
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(`${resumed.failure.code}: ${resumed.failure.message}`);
+    }
+    expect(leafRuns).toBe(1);
+    expect(resumed.output).toEqual({ approved: true });
+  });
+
+  it("retries a failed leaf two do-parallel levels deep", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-depth2-retry-"));
+    let shouldFail = true;
+    let leafRuns = 0;
+    const failingLeaf = step({ id: "depth2-retry-leaf" }).do(() => {
+      leafRuns += 1;
+      if (shouldFail) {
+        throw new Error("depth-2 leaf failed");
+      }
+      return done({ recovered: true });
+    });
+    const quick = step({ id: "depth2-retry-quick" }).do(() => done({ quick: true }));
+    const mid = step({ id: "depth2-retry-mid" }).do(() => parallel([failingLeaf({}), quick({})]));
+    const sibling = step({ id: "depth2-retry-sibling" }).do(() => done({ sibling: true }));
+    const root = step({ id: "depth2-retry-root" }).do(() => parallel([mid({}), sibling({})]));
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "depth2-nested-retry-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const failed = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "depth2-nested-retry",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(failed.status).toBe("failure");
+    expect(leafRuns).toBe(1);
+
+    shouldFail = false;
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir: failed.runDir, kind: "manual" },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(retried.status).toBe("success");
+    if (retried.status !== "success") {
+      throw new Error(`${retried.failure.code}: ${retried.failure.message}`);
+    }
+    expect(leafRuns).toBe(2);
+    expect(retried.output).toEqual({ recovered: true });
+  });
+
+  it("continues a waiting leaf three do-parallel levels deep", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-depth3-continue-"));
+    let leafRuns = 0;
+    const waitingLeaf = step({ id: "depth3-leaf" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve depth-3 leaf?",
+        output: { approved: "boolean" },
+      })
+      .do((input: PlainObject) => {
+        leafRuns += 1;
+        const waits = (input as { readonly waits?: Record<string, PlainObject> }).waits;
+        return done({ approved: waits?.approval?.approved === true });
+      });
+    const leafQuick = step({ id: "depth3-quick" }).do(() => done({ quick: true }));
+    const inner = step({ id: "depth3-mid" }).do(() => parallel([waitingLeaf({}), leafQuick({})]));
+    const innerSibling = step({ id: "depth3-mid-sibling" }).do(() => done({ innerSibling: true }));
+    const middle = step({ id: "depth3-outer" }).do(() => parallel([inner({}), innerSibling({})]));
+    const outerSibling = step({ id: "depth3-outer-sibling" }).do(() =>
+      done({ outerSibling: true }),
+    );
+    const root = step({ id: "depth3-root" }).do(() => parallel([middle({}), outerSibling({})]));
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "depth3-nested-continue-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "depth3-nested-continue",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected depth-3 waiting leaf to park");
+    }
+    await writeNestedApproval(waiting.runDir, waiting.wait.artifactPaths.answerFile);
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(`${resumed.failure.code}: ${resumed.failure.message}`);
+    }
+    expect(leafRuns).toBe(1);
+    expect(resumed.output).toEqual({ approved: true });
+  });
+
+  it("retries a failed leaf three do-parallel levels deep", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-depth3-retry-"));
+    let shouldFail = true;
+    let leafRuns = 0;
+    const failingLeaf = step({ id: "depth3-retry-leaf" }).do(() => {
+      leafRuns += 1;
+      if (shouldFail) {
+        throw new Error("depth-3 leaf failed");
+      }
+      return done({ recovered: true });
+    });
+    const leafQuick = step({ id: "depth3-retry-quick" }).do(() => done({ quick: true }));
+    const inner = step({ id: "depth3-retry-mid" }).do(() =>
+      parallel([failingLeaf({}), leafQuick({})]),
+    );
+    const innerSibling = step({ id: "depth3-retry-mid-sibling" }).do(() =>
+      done({ innerSibling: true }),
+    );
+    const middle = step({ id: "depth3-retry-outer" }).do(() =>
+      parallel([inner({}), innerSibling({})]),
+    );
+    const outerSibling = step({ id: "depth3-retry-outer-sibling" }).do(() =>
+      done({ outerSibling: true }),
+    );
+    const root = step({ id: "depth3-retry-root" }).do(() =>
+      parallel([middle({}), outerSibling({})]),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "depth3-nested-retry-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const failed = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "depth3-nested-retry",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(failed.status).toBe("failure");
+    expect(leafRuns).toBe(1);
+
+    shouldFail = false;
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir: failed.runDir, kind: "manual" },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(retried.status).toBe("success");
+    if (retried.status !== "success") {
+      throw new Error(`${retried.failure.code}: ${retried.failure.message}`);
+    }
+    expect(leafRuns).toBe(2);
+    expect(retried.output).toEqual({ recovered: true });
+  });
+
+  it("continues a wait in a depth-2 branch post join", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-depth2-post-wait-"));
+    const approval = step({ id: "depth2-post-approval" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve depth-2 post join?",
+        output: { approved: "boolean" },
+      })
+      .do((input: PlainObject) => {
+        const waits = (input as { readonly waits?: Record<string, PlainObject> }).waits;
+        return done({ approved: waits?.approval?.approved === true });
+      });
+    const branchA = step({ id: "depth2-post-a" }).do(() => done({ a: true }));
+    const branchB = step({ id: "depth2-post-b" }).do(() => done({ b: true }));
+    const mid = step({ id: "depth2-post-mid" }).do(() =>
+      parallel([branchA({}), branchB({})]).post(({ branches }) =>
+        step({ id: "depth2-post-join" }).do(() => approval({}))({
+          branches: Object.keys(branches as Record<string, unknown>),
+        }),
+      ),
+    );
+    const sibling = step({ id: "depth2-post-sibling" }).do(() => done({ sibling: true }));
+    const root = step({ id: "depth2-post-root" }).do(() => parallel([mid({}), sibling({})]));
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "depth2-nested-post-wait-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "depth2-nested-post-wait",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected depth-2 post-join wait to park");
+    }
+    await writeNestedApproval(waiting.runDir, waiting.wait.artifactPaths.answerFile);
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(`${resumed.failure.code}: ${resumed.failure.message}`);
+    }
+    expect(resumed.output).toEqual({ approved: true });
+  });
 });

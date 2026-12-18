@@ -167,6 +167,28 @@ describe("queued state persistence failures", () => {
     await expect(globalState.set("value", 7)).resolves.toBeUndefined();
   });
 
+  it("hydratePersisted replaces the cache and drops replay-only keys", async () => {
+    const runState = createQueuedRunState({
+      read: async () => ({ kept: "durable" }),
+      write: async () => {},
+    });
+    await runState.set("kept", "mutated", { persist: false });
+    await runState.set("replay-only", true, { persist: false });
+    await runState.hydratePersisted();
+    await expect(runState.get("kept")).resolves.toBe("durable");
+    await expect(runState.get("replay-only")).resolves.toBeUndefined();
+
+    const globalState = createQueuedGlobalState({
+      read: async () => ({ kept: "durable" }),
+      write: async () => {},
+    });
+    await globalState.set("kept", "mutated", { persist: false });
+    await globalState.set("replay-only", true, { persist: false });
+    await globalState.hydratePersisted();
+    await expect(globalState.get("kept")).resolves.toBe("durable");
+    await expect(globalState.get("replay-only")).resolves.toBeUndefined();
+  });
+
   it("global-state: persist false updates the cache without writing", async () => {
     const writes: RunState[] = [];
     const globalState = createQueuedGlobalState({

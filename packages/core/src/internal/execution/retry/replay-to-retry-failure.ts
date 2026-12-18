@@ -4,7 +4,11 @@ import type { PlainObject } from "../../../json/json.js";
 import type { StepNode } from "../../authoring/step/step.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
 import { selectLatestUnresolvedFailure } from "../../run-store/summaries/summaries.js";
-import { nonIdempotentReplayRefusal, replayCompletedSteps } from "../resume/resume.js";
+import {
+  nonIdempotentReplayRefusal,
+  recordedBranchKeyForStep,
+  replayCompletedSteps,
+} from "../resume/resume.js";
 
 export async function replayToRetryFailure<
   TInput extends PlainObject,
@@ -64,6 +68,7 @@ export async function replayToRetryFailure<
     };
   }
 
+  const targetBranchKey = recordedBranchKeyForStep(options.events, failure.stepId);
   const replay = await replayCompletedSteps({
     workflow: options.workflow,
     events: eventsBeforeRetryTarget(
@@ -75,6 +80,7 @@ export async function replayToRetryFailure<
     input: failure.workflowInput,
     targetStepId: failure.stepId,
     runDir: options.runDir,
+    ...(targetBranchKey === undefined ? {} : { targetBranchKey }),
   });
   if (replay.status === "failure") {
     return replay;

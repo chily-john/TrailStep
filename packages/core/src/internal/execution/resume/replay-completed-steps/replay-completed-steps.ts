@@ -55,6 +55,8 @@ export async function replayCompletedSteps<
     startNode: options.startNode ?? options.workflow.start(options.input as TInput),
     events: options.events,
     runDir: options.runDir,
+    targetStepId: options.targetStepId,
+    ...(options.targetBranchKey === undefined ? {} : { targetBranchKey: options.targetBranchKey }),
   });
   if (walked.status === "failure") {
     return walked;
@@ -126,6 +128,7 @@ export async function resolveBranchNodeFromHistory(options: {
     startNode: options.startNode,
     events: options.events,
     runDir: options.runDir,
+    targetBranchKey: options.branchKey,
   });
   if (walked.status === "failure") {
     return walked;

@@ -776,6 +776,302 @@ describe("nested do-parallel recoverability", () => {
     expect(leafRuns).toBe(1);
   });
 
+  it("retries a failing sibling after a completed direct-split invocation branch", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-direct-split-sibling-retry-"));
+    let doneRuns = 0;
+    let quickRuns = 0;
+    let sibRuns = 0;
+    let shouldFail = true;
+    let releaseSibling: (() => void) | undefined;
+    const siblingGate = new Promise<void>((resolve) => {
+      releaseSibling = resolve;
+    });
+    const releaseWhenInvocationComplete = (): void => {
+      if (doneRuns === 1 && quickRuns === 1) {
+        releaseSibling?.();
+      }
+    };
+    const doneLeaf = step({ id: "direct-split-sib-done" }).do(() => {
+      doneRuns += 1;
+      releaseWhenInvocationComplete();
+      return done({ done: true });
+    });
+    const quickLeaf = step({ id: "direct-split-sib-quick" }).do(() => {
+      quickRuns += 1;
+      releaseWhenInvocationComplete();
+      return done({ quick: true });
+    });
+    const invoked = defineWorkflow({
+      id: "invoked-direct-sibling-parallel",
+      start: () => parallel([doneLeaf({}), quickLeaf({})]),
+    });
+    const sibling = step({ id: "direct-split-sib-sibling" }).do(async () => {
+      sibRuns += 1;
+      await siblingGate;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      if (shouldFail) {
+        throw new Error("sibling failed");
+      }
+      return done({ sib: true });
+    });
+    const root = step({ id: "direct-split-sib-root" }).do(() =>
+      parallel([invoked({}), sibling({})]),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "direct-split-sibling-retry-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const failed = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "direct-split-sibling-retry",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+    expect(failed.status).toBe("failure");
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibRuns).toBe(1);
+
+    shouldFail = false;
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir: failed.runDir, kind: "manual" },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(retried.status).toBe("success");
+    if (retried.status !== "success") {
+      throw new Error(`${retried.failure.code}: ${retried.failure.message}`);
+    }
+    expect(retried.output).toEqual({ sib: true });
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibRuns).toBe(2);
+  });
+
+  it("continues a waiting sibling after a completed direct-split invocation branch", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-direct-split-sibling-continue-"));
+    let doneRuns = 0;
+    let quickRuns = 0;
+    let sibRuns = 0;
+    const doneLeaf = step({ id: "direct-split-wait-done" }).do(() => {
+      doneRuns += 1;
+      return done({ done: true });
+    });
+    const quickLeaf = step({ id: "direct-split-wait-quick" }).do(() => {
+      quickRuns += 1;
+      return done({ quick: true });
+    });
+    const invoked = defineWorkflow({
+      id: "invoked-direct-wait-parallel",
+      start: () => parallel([doneLeaf({}), quickLeaf({})]),
+    });
+    const sibling = step({ id: "direct-split-wait-sibling" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve sibling?",
+        output: { approved: "boolean" },
+      })
+      .do((input: PlainObject) => {
+        sibRuns += 1;
+        const waits = (input as { readonly waits?: Record<string, PlainObject> }).waits;
+        return done({ sib: waits?.approval?.approved === true });
+      });
+    const root = step({ id: "direct-split-wait-root" }).do(() =>
+      parallel([invoked({}), sibling({})]),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "direct-split-sibling-continue-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "direct-split-sibling-continue",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected sibling wait to park");
+    }
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibRuns).toBe(0);
+    await writeNestedApproval(waiting.runDir, waiting.wait.artifactPaths.answerFile);
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(`${resumed.failure.code}: ${resumed.failure.message}`);
+    }
+    expect(resumed.output).toEqual({ sib: true });
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibRuns).toBe(1);
+  });
+
+  it("retries a failing sibling after a completed step-split invocation branch", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-step-split-sibling-retry-"));
+    let doneRuns = 0;
+    let quickRuns = 0;
+    let sibRuns = 0;
+    let shouldFail = true;
+    let releaseSibling: (() => void) | undefined;
+    const siblingGate = new Promise<void>((resolve) => {
+      releaseSibling = resolve;
+    });
+    const releaseWhenInvocationComplete = (): void => {
+      if (doneRuns === 1 && quickRuns === 1) {
+        releaseSibling?.();
+      }
+    };
+    const doneLeaf = step({ id: "step-split-sib-done" }).do(() => {
+      doneRuns += 1;
+      releaseWhenInvocationComplete();
+      return done({ done: true });
+    });
+    const quickLeaf = step({ id: "step-split-sib-quick" }).do(() => {
+      quickRuns += 1;
+      releaseWhenInvocationComplete();
+      return done({ quick: true });
+    });
+    const invoked = defineWorkflow({
+      id: "invoked-step-sibling-parallel",
+      start: () =>
+        step({ id: "step-split-sib-inner" }).do(() => parallel([doneLeaf({}), quickLeaf({})]))({}),
+    });
+    const sibling = step({ id: "step-split-sib-sibling" }).do(async () => {
+      sibRuns += 1;
+      await siblingGate;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      if (shouldFail) {
+        throw new Error("sibling failed");
+      }
+      return done({ sib: true });
+    });
+    const root = step({ id: "step-split-sib-root" }).do(() => parallel([invoked({}), sibling({})]));
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "step-split-sibling-retry-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const failed = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "step-split-sibling-retry",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+    expect(failed.status).toBe("failure");
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibRuns).toBe(1);
+
+    shouldFail = false;
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir: failed.runDir, kind: "manual" },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(retried.status).toBe("success");
+    if (retried.status !== "success") {
+      throw new Error(`${retried.failure.code}: ${retried.failure.message}`);
+    }
+    expect(retried.output).toEqual({ sib: true });
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibRuns).toBe(2);
+  });
+
+  it("continues a waiting sibling after a completed step-split invocation branch", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-step-split-sibling-continue-"));
+    let doneRuns = 0;
+    let quickRuns = 0;
+    let sibRuns = 0;
+    const doneLeaf = step({ id: "step-split-wait-done" }).do(() => {
+      doneRuns += 1;
+      return done({ done: true });
+    });
+    const quickLeaf = step({ id: "step-split-wait-quick" }).do(() => {
+      quickRuns += 1;
+      return done({ quick: true });
+    });
+    const invoked = defineWorkflow({
+      id: "invoked-step-wait-parallel",
+      start: () =>
+        step({ id: "step-split-wait-inner" }).do(() => parallel([doneLeaf({}), quickLeaf({})]))({}),
+    });
+    const sibling = step({ id: "step-split-wait-sibling" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve sibling?",
+        output: { approved: "boolean" },
+      })
+      .do((input: PlainObject) => {
+        sibRuns += 1;
+        const waits = (input as { readonly waits?: Record<string, PlainObject> }).waits;
+        return done({ sib: waits?.approval?.approved === true });
+      });
+    const root = step({ id: "step-split-wait-root" }).do(() =>
+      parallel([invoked({}), sibling({})]),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "step-split-sibling-continue-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "step-split-sibling-continue",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected sibling wait to park");
+    }
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibRuns).toBe(0);
+    await writeNestedApproval(waiting.runDir, waiting.wait.artifactPaths.answerFile);
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(`${resumed.failure.code}: ${resumed.failure.message}`);
+    }
+    expect(resumed.output).toEqual({ sib: true });
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibRuns).toBe(1);
+  });
+
   it("refuses multiple nested waiting branch continue explicitly instead of partial success", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-nested-multi-wait-"));
     let aRuns = 0;

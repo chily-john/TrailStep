@@ -35,6 +35,7 @@ export interface CompletedWalkContext {
   readonly branchKeyByBranchId: ReadonlyMap<string, string>;
   readonly branchNodes: Map<string, ContinuationResult>;
   readonly consumed: Set<number>;
+  readonly targetBranchId?: string;
 }
 
 export interface BranchContainer {

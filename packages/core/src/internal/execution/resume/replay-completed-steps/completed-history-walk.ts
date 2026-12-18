@@ -4,6 +4,7 @@ import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult } from "../../../authoring/step/step.js";
 import { isStepNode } from "../../../authoring/step/step.js";
 import {
+  type BranchRecord,
   branchContainer,
   branchHasChildBranches,
   type CompletedStepAttempt,
@@ -33,6 +34,8 @@ export async function walkCompletedHistory(options: {
   readonly startNode: ContinuationResult;
   readonly events: readonly Event[];
   readonly runDir: string;
+  readonly targetStepId?: string;
+  readonly targetBranchKey?: string;
 }): Promise<
   | {
       readonly status: "success";
@@ -52,27 +55,45 @@ export async function walkCompletedHistory(options: {
       completedBranchIds.add(branchId);
     }
   }
+  const targetBranchId = resolveTargetBranchId({
+    events: options.events,
+    branchRecords,
+    ...(options.targetStepId === undefined ? {} : { targetStepId: options.targetStepId }),
+    ...(options.targetBranchKey === undefined ? {} : { targetBranchKey: options.targetBranchKey }),
+  });
   for (const record of branchRecords.values()) {
     // A nested branch record with child branches but no completed step attempt
     // on that branch split directly from a non-step continuation (for example
     // a workflow invocation whose start returns parallel()). Replay cannot
-    // reconstruct that split from completed steps, so refuse explicitly rather
-    // than misattributing a descendant attempt or drifting off the target.
+    // reconstruct that split from completed steps, so refuse explicitly when
+    // the target being resolved is inside that nested branch. A completed
+    // nested invocation branch that is only a sibling of the target must not
+    // poison recovery of an unrelated retry/continue target.
     if (record.parentBranchId === undefined) {
       continue;
     }
     if (!branchHasChildBranches(branchRecords, record.branchId)) {
       continue;
     }
-    if (!completedBranchIds.has(record.branchId)) {
-      return {
-        status: "failure",
-        failure: replayFailure(
-          "resume_nested_branch_unsupported",
-          `Completed branch ${record.branchId} splits into nested branches through a continuation replay cannot reconstruct.`,
-        ),
-      };
+    if (completedBranchIds.has(record.branchId)) {
+      continue;
     }
+    if (
+      !isBranchTargetAncestor({
+        branchId: record.branchId,
+        ...(targetBranchId === undefined ? {} : { targetBranchId }),
+        branchRecords,
+      })
+    ) {
+      continue;
+    }
+    return {
+      status: "failure",
+      failure: replayFailure(
+        "resume_nested_branch_unsupported",
+        `Completed branch ${record.branchId} splits into nested branches through a continuation replay cannot reconstruct.`,
+      ),
+    };
   }
 
   const context: CompletedWalkContext = {
@@ -83,6 +104,7 @@ export async function walkCompletedHistory(options: {
     branchKeyByBranchId,
     branchNodes,
     consumed: new Set<number>(),
+    ...(targetBranchId === undefined ? {} : { targetBranchId }),
   };
 
   const startContainer = branchContainer(options.startNode);
@@ -99,6 +121,49 @@ export async function walkCompletedHistory(options: {
     return walked;
   }
   return { status: "success", node: walked.node, branchNodes };
+}
+
+function resolveTargetBranchId(options: {
+  readonly events: readonly Event[];
+  readonly branchRecords: ReadonlyMap<string, BranchRecord>;
+  readonly targetStepId?: string;
+  readonly targetBranchKey?: string;
+}): string | undefined {
+  if (options.targetBranchKey !== undefined) {
+    for (const record of options.branchRecords.values()) {
+      if (record.branchKey === options.targetBranchKey) {
+        return record.branchId;
+      }
+    }
+  }
+  if (options.targetStepId !== undefined) {
+    for (let index = options.events.length - 1; index >= 0; index -= 1) {
+      const event = options.events[index];
+      if (event?.stepId !== options.targetStepId) {
+        continue;
+      }
+      const branchId = readAttemptBranchId(event);
+      if (branchId !== undefined) {
+        return branchId;
+      }
+    }
+  }
+  return undefined;
+}
+
+function isBranchTargetAncestor(options: {
+  readonly branchId: string;
+  readonly targetBranchId?: string;
+  readonly branchRecords: ReadonlyMap<string, BranchRecord>;
+}): boolean {
+  const { targetBranchId, branchRecords } = options;
+  if (targetBranchId === undefined) {
+    return false;
+  }
+  return (
+    options.branchId === targetBranchId ||
+    isStrictDescendantBranch(targetBranchId, options.branchId, branchRecords)
+  );
 }
 
 async function walkAttempts(options: {
@@ -244,6 +309,31 @@ async function foldParallelBranch(options: {
   const branchId = match.branchId;
   if (branchHasChildBranches(context.branchRecords, branchId)) {
     if (!isStepNode(match.node)) {
+      if (
+        !isBranchTargetAncestor({
+          branchId,
+          ...(context.targetBranchId === undefined
+            ? {}
+            : { targetBranchId: context.targetBranchId }),
+          branchRecords: context.branchRecords,
+        })
+      ) {
+        const recordedOutput = await readParallelBranchOutput(
+          context.events,
+          branchId,
+          attempt.completedEvent,
+        );
+        if (!recordedOutput) {
+          return {
+            status: "failure",
+            failure: replayFailure(
+              "resume_missing_step_output",
+              `Completed parallel branch ${branchId} has no recorded output to resume from.`,
+            ),
+          };
+        }
+        return { status: "success", output: recordedOutput };
+      }
       return {
         status: "failure",
         failure: replayFailure(

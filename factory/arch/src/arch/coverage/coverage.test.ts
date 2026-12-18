@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import path from "node:path";
+import path, { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { findRepoRoot } from "../../repo/repo.js";
 import { type ArchRegistry, manifest, treeManifest } from "../manifest.js";
@@ -32,6 +32,11 @@ afterEach(() => {
 function tempRepo(): string {
   const root = mkdtempSync(path.join(tmpdir(), "arch-coverage-"));
   tempRoots.push(root);
+  writeFileSync(
+    join(root, "pnpm-workspace.yaml"),
+    'packages:\n  - "packages/*"\n  - "factory/*"\n',
+    "utf8",
+  );
   return root;
 }
 
@@ -130,6 +135,53 @@ describe("coverage guard", () => {
     const root = tempRepo();
     coveredPackage(root);
     expect(coverageProblems(registry([tree("packages/a")]), root)).toEqual([]);
+  });
+
+  it("discovers a package under a new top-level workspace root instead of escaping the gate", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writeFileSync(
+      join(root, "pnpm-workspace.yaml"),
+      'packages: ["packages/*", "tools/*"]\n',
+      "utf8",
+    );
+    writePackage(root, "tools/new-package");
+    writeTsconfig(root, "tools/new-package", ["src/**/*.ts"]);
+    writeFile(root, "tools/new-package/src/index.ts", "export const fresh = 1;\n");
+
+    const problems = coverageProblems(registry([tree("packages/a")]), root);
+    expect(problems).toContainEqual(
+      expect.objectContaining({
+        code: "package-unlisted",
+        message: expect.stringContaining('"tools/new-package"'),
+      }),
+    );
+  });
+
+  it("ignores generated coverage only at the tree root, never a nested source folder", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writeFile(root, "packages/a/coverage/generated.js", "generated output\n");
+    writeFile(root, "packages/a/coverage-tmp/generated.js", "generated output\n");
+    writeFile(root, "packages/a/src/coverage/helper.ts", "export const helper = 1;\n");
+    writeTsconfig(root, "packages/a", ["src/a.ts"]);
+    const base = tree("packages/a");
+
+    expect(enumeratedTreeFiles(base, root)).toContain("packages/a/src/coverage/helper.ts");
+    expect(enumeratedTreeFiles(base, root)).not.toContain("packages/a/coverage/generated.js");
+    expect(enumeratedTreeFiles(base, root)).not.toContain("packages/a/coverage-tmp/generated.js");
+    expect(coverageProblems(registry([base]), root)).toContainEqual(
+      expect.objectContaining({
+        code: "source-file-uncovered",
+        message: expect.stringContaining('"packages/a/src/coverage/helper.ts"'),
+      }),
+    );
+    expect(
+      coverageProblems(
+        registry([{ ...base, include: ["src/coverage/**/*.ts"], exclude: [] } as ArchTree]),
+        root,
+      ),
+    ).toEqual([]);
   });
 
   it("fails closed on an unlisted workspace package", () => {
@@ -478,8 +530,10 @@ describe("coverage guard", () => {
     // is exercised by the fixture tests above), but no real package is exempt.
     expect(manifest.coverageExemptions).toEqual([]);
 
+    const packages = discoverWorkspacePackages(REPO_ROOT);
+    expect(packages).toContain("factory/arch");
     const treeRoots = new Set(manifest.trees.map((tree) => tree.root));
-    for (const packageRoot of discoverWorkspacePackages(REPO_ROOT)) {
+    for (const packageRoot of packages) {
       expect(treeRoots.has(packageRoot), packageRoot).toBe(true);
     }
   });

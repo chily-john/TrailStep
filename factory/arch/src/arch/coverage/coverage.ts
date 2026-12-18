@@ -6,11 +6,12 @@
  * recorded out of scope with a reason. The tsconfig only decides which files
  * the analyzer *can* see; a file the tsconfig silently omits still fails here.
  *
- * Workspace packages are discovered from `packages/*` and `factory/*`
- * `package.json` files. A package is covered when it is exactly one tree root
+ * Workspace packages are discovered from the single workspace-layout reader
+ * (`pnpm-workspace.yaml` / root `package.json#workspaces`), never from a
+ * hardcoded root list. A package is covered when it is exactly one tree root
  * or carries a `coverageExemption` with a reason; an unlisted package is an
- * operational error in every CLI mode (exit 2), so a new package cannot be
- * silently invisible to the checker.
+ * operational error in every CLI mode (exit 2), so a new package or a new
+ * top-level workspace root cannot be silently invisible to the checker.
  *
  * One circular import is deliberate: `coverage.ts` imports the tree helpers,
  * and the registry (`manifest.ts`) imports the tree data, but neither imports
@@ -30,6 +31,7 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { workspacePackageDirectories } from "../../repo/repo.js";
 import { treeManifest } from "../arch.js";
 import {
   buildGraph,
@@ -59,20 +61,23 @@ export interface CoverageProblem {
   readonly message: string;
 }
 
-/** Directories that never hold analyzed package source. */
+/** Directories that never hold analyzed package source, at any depth. */
 const IGNORED_DIRECTORY_NAMES = new Set([
   "node_modules",
   "dist",
-  "coverage",
   ".turbo",
   ".git",
   ".trailstep",
   ".vite",
-  "coverage-tmp",
 ]);
 
-/** The workspace roots that declare packages in `pnpm-workspace.yaml`. */
-const WORKSPACE_DIRECTORIES = ["packages", "factory"] as const;
+/**
+ * Generated tool output directories that are skipped only at the tree/package
+ * root (`<tree>/coverage`, `<tree>/coverage-tmp`). A real source folder named
+ * `coverage` nested deeper (`factory/arch/src/arch/coverage/`) is analyzed
+ * source and must never be silently omitted.
+ */
+const ROOT_GENERATED_DIRECTORY_NAMES = new Set(["coverage", "coverage-tmp"]);
 
 /**
  * Recursively lists files under `directory`, skipping build/tooling output.
@@ -91,6 +96,7 @@ const WORKSPACE_DIRECTORIES = ["packages", "factory"] as const;
 function walkFiles(
   directory: string,
   ancestors: ReadonlySet<string> = new Set(),
+  isTreeRoot = true,
 ): readonly string[] {
   const realDirectory = realpathSync(directory);
   if (ancestors.has(realDirectory)) {
@@ -109,10 +115,13 @@ function walkFiles(
       );
     }
     if (stats.isDirectory()) {
-      if (IGNORED_DIRECTORY_NAMES.has(entry.name)) {
+      if (
+        IGNORED_DIRECTORY_NAMES.has(entry.name) ||
+        (isTreeRoot && ROOT_GENERATED_DIRECTORY_NAMES.has(entry.name))
+      ) {
         continue;
       }
-      files.push(...walkFiles(absolute, branch));
+      files.push(...walkFiles(absolute, branch, false));
     } else if (stats.isFile()) {
       files.push(absolute);
     }
@@ -121,27 +130,13 @@ function walkFiles(
 }
 
 /**
- * The workspace package roots (`packages/<pkg>`, `factory/<pkg>`), sorted and
- * `/`-separated. A package is a directory with a `package.json`; a directory
- * without one is not a workspace package and is not the guard's business.
+ * The workspace package roots, derived from the single workspace-layout
+ * reader (workspace patterns + discovered manifests), sorted and
+ * `/`-separated. A directory without a package manifest is not a workspace
+ * package and is not the guard's business.
  */
 export function discoverWorkspacePackages(root: string): readonly string[] {
-  const packages: string[] = [];
-  for (const workspace of WORKSPACE_DIRECTORIES) {
-    const directory = path.join(root, workspace);
-    if (!existsSync(directory)) {
-      continue;
-    }
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (!entry.isDirectory()) {
-        continue;
-      }
-      if (existsSync(path.join(directory, entry.name, "package.json"))) {
-        packages.push(path.posix.join(workspace, entry.name));
-      }
-    }
-  }
-  return packages.sort(compareStrings);
+  return [...workspacePackageDirectories(root)].sort(compareStrings);
 }
 
 /**

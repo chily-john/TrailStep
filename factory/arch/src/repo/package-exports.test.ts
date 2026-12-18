@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -7,6 +7,7 @@ import {
   type PackageExportsShape,
   packageExportsViolations,
 } from "./package-exports.js";
+import { workspacePackageDirectories } from "./repo.js";
 import { findRepoRoot } from "./root.js";
 
 const repoRoot = findRepoRoot();
@@ -24,23 +25,17 @@ const CLEAN_EXPORTS = {
   },
 };
 
-/** Every directory under `packages/` that holds a package manifest. */
+/** Every workspace package directory that holds a package manifest. */
 function packageManifests(): PackageManifestShape[] {
-  return readdirSync(join(repoRoot, "packages"), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .flatMap((entry) => {
-      const directory = `packages/${entry.name}`;
-      let source: string;
-
+  return workspacePackageDirectories(repoRoot)
+    .flatMap((directory) => {
       try {
-        source = readFileSync(join(repoRoot, directory, "package.json"), "utf8");
+        const source = readFileSync(join(repoRoot, directory, "package.json"), "utf8");
+        const manifest = JSON.parse(source) as PackageExportsShape;
+        return [{ directory, manifest }];
       } catch {
         return [];
       }
-
-      const manifest = JSON.parse(source) as PackageExportsShape;
-
-      return [{ directory, manifest }];
     })
     .sort((left, right) => left.directory.localeCompare(right.directory));
 }

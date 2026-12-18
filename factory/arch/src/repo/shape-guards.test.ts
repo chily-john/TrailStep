@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { manifest, TREES, treeManifest } from "../arch/arch.js";
@@ -9,7 +8,7 @@ import {
   collectSpecifiers,
   type EdgeKind,
 } from "../arch/engine/engine.js";
-import { findRepoRoot } from "./repo.js";
+import { findRepoRoot, workspacePackageDirectories } from "./repo.js";
 
 /**
  * Cheap repo-shape guards: tests, not new rules. Each guard runs over the real
@@ -24,16 +23,6 @@ import { findRepoRoot } from "./repo.js";
  */
 
 const REPO_ROOT = findRepoRoot();
-
-interface InventoryModule {
-  readonly discoverProjectRoots: (root: string) => {
-    readonly packages: readonly { readonly path: string }[];
-  };
-}
-
-const inventoryModule = (await import(
-  pathToFileURL(path.join(REPO_ROOT, "scripts", "arch-inventory.ts")).href
-)) as InventoryModule;
 
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"] as const;
 /**
@@ -129,13 +118,9 @@ function walk(directory: string, accept: (name: string) => boolean, depth = 0): 
   return found;
 }
 
-/** Every workspace package root, from the single repository inventory reader. */
+/** Every workspace package root, from the single workspace-layout reader. */
 function workspacePackageRoots(): readonly string[] {
-  return inventoryModule
-    .discoverProjectRoots(REPO_ROOT)
-    .packages.map((pkg) => pkg.path)
-    .filter((pkg) => pkg !== ".")
-    .sort(compare);
+  return workspacePackageDirectories(REPO_ROOT).slice().sort(compare);
 }
 
 /** One package walk, partitioned into TypeScript sources and SFC importers. */

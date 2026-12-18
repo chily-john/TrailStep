@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -12,6 +11,7 @@ import {
   SHARED_FORBIDDEN_COMPILER_OPTIONS,
   sharedTsconfigViolations,
 } from "./package-tsconfig.js";
+import { workspacePackageDirectories as discoverWorkspacePackageDirectories } from "./repo.js";
 import { findRepoRoot } from "./root.js";
 
 /** The only sanctioned non-canonical config: Svelte needs Bundler resolution and Svelte types. */
@@ -21,23 +21,9 @@ const DASHBOARD_EXEMPTION = new Map([
 
 const repoRoot = findRepoRoot();
 
-interface InventoryModule {
-  readonly discoverProjectRoots: (root: string) => {
-    readonly packages: readonly { readonly path: string }[];
-  };
-}
-
-const inventoryModule = (await import(
-  pathToFileURL(join(repoRoot, "scripts", "arch-inventory.ts")).href
-)) as InventoryModule;
-
-/** Every workspace package directory discovered by the single inventory reader. */
+/** Every workspace package directory discovered by the single layout reader. */
 function workspacePackageDirectories(): string[] {
-  return inventoryModule
-    .discoverProjectRoots(repoRoot)
-    .packages.map((pkg) => pkg.path)
-    .filter((path) => path !== ".")
-    .sort();
+  return [...discoverWorkspacePackageDirectories(repoRoot)];
 }
 
 /**

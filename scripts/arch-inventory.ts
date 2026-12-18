@@ -23,11 +23,33 @@
  * never records what the code means.
  */
 
-import type { Dirent } from "node:fs";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
+import type {
+  DiscoveredProjectRoots,
+  UnavailableRoot,
+  WorkspacePackage,
+} from "../factory/arch/src/repo/root.js";
+
+// The workspace reader lives in the architecture-tooling package because it is
+// consumed by both the gates and the pre-install scripts. The script loads it
+// through one computed URL (the documented pre-install boundary seam) instead
+// of a relative import, which the pre-install guard forbids.
+const workspaceModule = (await import(
+  new URL("../factory/arch/src/repo/root.ts", import.meta.url).href
+)) as {
+  readonly discoverProjectRoots: (root: string) => DiscoveredProjectRoots;
+  readonly workspacePackagePathForName: (root: string, packageName: string) => string | undefined;
+};
+
+export type {
+  DiscoveredProjectRoots,
+  UnavailableRoot,
+  WorkspacePackage,
+} from "../factory/arch/src/repo/root.js";
 
 interface ManifestGroup {
   readonly name: string;
@@ -99,13 +121,8 @@ interface ManifestTree {
   readonly unrankedGroups: readonly ManifestUnrankedGroup[];
 }
 
-interface InventoryPackage {
-  readonly name: string;
-  readonly path: string;
-  readonly private: boolean;
-  readonly exports: readonly string[];
-  readonly workspaceDependencies: readonly string[];
-}
+/** One workspace package, re-exported as the inventory's package contract. */
+export type InventoryPackage = WorkspacePackage;
 
 interface InventoryManifestGroup {
   readonly name: string;
@@ -120,7 +137,7 @@ interface InventoryManifestRank {
   readonly groups: readonly InventoryManifestGroup[];
 }
 
-interface InventoryRule {
+export interface InventoryRule {
   readonly id: string;
   readonly severity: "strict" | "report" | "review" | "doc";
   readonly owner: string;
@@ -129,12 +146,12 @@ interface InventoryRule {
   readonly anchor?: string;
 }
 
-interface InventoryDurableArtifact {
+export interface InventoryDurableArtifact {
   readonly name: string;
   readonly source: string;
 }
 
-interface InventoryFact {
+export interface InventoryFact {
   readonly name: string;
   readonly artifact: string;
   readonly writers: readonly string[];
@@ -142,7 +159,7 @@ interface InventoryFact {
   readonly note?: string;
 }
 
-interface InventoryRuleHome {
+export interface InventoryRuleHome {
   readonly rule: string;
   readonly home: string;
   readonly note?: string;
@@ -153,12 +170,9 @@ interface InventoryRuleHome {
  * Each gap becomes an unchecked coverage cell instead of disappearing from
  * the denominator.
  */
-interface InventoryUnavailableRoot {
-  readonly path: string;
-  readonly reason: string;
-}
+export type InventoryUnavailableRoot = UnavailableRoot;
 
-interface ArchitectureInventory {
+export interface ArchitectureInventory {
   readonly schemaVersion: 1;
   readonly packages: readonly InventoryPackage[];
   /**
@@ -268,32 +282,6 @@ export const DOC_VOCABULARY = {
   },
 } as const;
 
-const SOURCE_ROOT_NAMES = ["src", "app", "cmd", "lib"] as const;
-const CODE_EXTENSIONS = new Set([
-  ".ts",
-  ".tsx",
-  ".mts",
-  ".cts",
-  ".js",
-  ".jsx",
-  ".mjs",
-  ".cjs",
-  ".go",
-  ".rs",
-  ".py",
-  ".java",
-  ".kt",
-  ".cs",
-  ".rb",
-  ".php",
-  ".swift",
-  ".c",
-  ".cc",
-  ".cpp",
-  ".h",
-  ".hpp",
-]);
-
 function range(prefix: string, from: number, to: number): readonly string[] {
   const ids: string[] = [];
   for (let value = from; value <= to; value += 1) {
@@ -315,311 +303,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Strips a YAML `#` comment without touching a `#` inside quotes. */
-function stripYamlComment(line: string): string {
-  let quote: "'" | '"' | undefined;
-  for (let index = 0; index < line.length; index += 1) {
-    const character = line[index];
-    if (quote !== undefined) {
-      if (character === quote) {
-        quote = undefined;
-      }
-      continue;
-    }
-    if (character === "'" || character === '"') {
-      quote = character;
-    } else if (character === "#") {
-      return line.slice(0, index);
-    }
-  }
-  return line;
-}
+/** Delegates to the single workspace-layout reader. */
+export const discoverProjectRoots = workspaceModule.discoverProjectRoots;
 
-function unquote(value: string): string {
-  const trimmed = value.trim();
-  if (
-    trimmed.length >= 2 &&
-    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-      (trimmed.startsWith("'") && trimmed.endsWith("'")))
-  ) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
-}
-
-/**
- * Workspace declarations from `pnpm-workspace.yaml` and the root
- * `package.json` (`workspaces` as an array or `{ packages: [] }`). Supporting
- * both keeps the script usable outside a pnpm-only repository.
- */
-function readWorkspacePatterns(root: string): readonly string[] {
-  const patterns: string[] = [];
-
-  const pnpmPath = join(root, "pnpm-workspace.yaml");
-  if (existsSync(pnpmPath)) {
-    let insidePackages = false;
-    let packagesIndent = 0;
-    for (const rawLine of readFileSync(pnpmPath, "utf8").split(/\r?\n/u)) {
-      const line = stripYamlComment(rawLine);
-      const trimmed = line.trim();
-      if (trimmed === "") {
-        continue;
-      }
-      const indent = line.length - line.trimStart().length;
-      if (!insidePackages) {
-        if (/^packages:\s*$/u.test(trimmed)) {
-          insidePackages = true;
-          packagesIndent = indent;
-        }
-        continue;
-      }
-      if (indent <= packagesIndent && !trimmed.startsWith("-")) {
-        insidePackages = false;
-        continue;
-      }
-      const match = /^-\s*(.+)$/u.exec(trimmed);
-      if (match?.[1] !== undefined) {
-        patterns.push(unquote(match[1]));
-      }
-    }
-  }
-
-  const packagePath = join(root, "package.json");
-  if (existsSync(packagePath)) {
-    try {
-      const manifest = readJson(packagePath);
-      if (isRecord(manifest)) {
-        const workspaces = manifest.workspaces;
-        const entries = Array.isArray(workspaces)
-          ? workspaces
-          : isRecord(workspaces) && Array.isArray(workspaces.packages)
-            ? workspaces.packages
-            : [];
-        for (const entry of entries) {
-          if (typeof entry === "string") {
-            patterns.push(entry);
-          }
-        }
-      }
-    } catch {
-      // A malformed root manifest is not a workspace declaration.
-    }
-  }
-
-  return [
-    ...new Set(patterns.map((pattern) => pattern.trim()).filter((pattern) => pattern !== "")),
-  ];
-}
-
-/**
- * Expands an exact directory or a single-level `dir/*` workspace glob.
- * Returns `null` for a deeper glob: the caller records an unchecked
- * source-unavailable root instead of silently expanding it to zero.
- */
-function expandWorkspacePattern(root: string, pattern: string): readonly string[] | null {
-  const normalized = pattern.trim().replace(/^\.\//u, "").replace(/\/+$/u, "");
-  if (normalized === "" || normalized === ".") {
-    return ["."];
-  }
-  if (!normalized.includes("*")) {
-    return [normalized];
-  }
-  if (!normalized.endsWith("/*") || normalized.slice(0, -2).includes("*")) {
-    return null;
-  }
-  const base = normalized.slice(0, -2);
-  const directory = join(root, base);
-  if (!existsSync(directory)) {
-    return [];
-  }
-  return readdirSync(directory, { withFileTypes: true })
-    .filter(
-      (entry) =>
-        entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules",
-    )
-    .map((entry) => `${base}/${entry.name}`)
-    .sort();
-}
-
-/** Depth-limited source scan; enough to tell a code root from an empty folder. */
-function hasSourceCode(directory: string, depth = 0): boolean {
-  if (depth > 5 || !existsSync(directory)) {
-    return false;
-  }
-  let entries: Dirent[];
-  try {
-    entries = readdirSync(directory, { withFileTypes: true });
-  } catch {
-    return false;
-  }
-  for (const entry of entries) {
-    if (entry.isFile()) {
-      const dot = entry.name.lastIndexOf(".");
-      if (dot > 0 && CODE_EXTENSIONS.has(entry.name.slice(dot))) {
-        return true;
-      }
-      continue;
-    }
-    if (
-      entry.isDirectory() &&
-      !entry.name.startsWith(".") &&
-      entry.name !== "node_modules" &&
-      entry.name !== "dist" &&
-      entry.name !== "build" &&
-      hasSourceCode(join(directory, entry.name), depth + 1)
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function readPackageAt(root: string, relativePath: string): InventoryPackage | null {
-  const manifestPath = join(root, relativePath, "package.json");
-  if (!existsSync(manifestPath)) {
-    return null;
-  }
-  let manifest: unknown;
-  try {
-    manifest = readJson(manifestPath);
-  } catch {
-    return null;
-  }
-  if (!isRecord(manifest)) {
-    return null;
-  }
-
-  const declaredName =
-    typeof manifest.name === "string" && manifest.name.trim() !== "" ? manifest.name : undefined;
-  const name = declaredName ?? (relativePath === "." ? "(root)" : relativePath);
-
-  const exportsValue = manifest.exports;
-  const exportsSubpaths = isRecord(exportsValue)
-    ? Object.keys(exportsValue).sort()
-    : typeof exportsValue === "string"
-      ? ["."]
-      : [];
-
-  const workspaceDependencies: string[] = [];
-  for (const field of ["dependencies", "devDependencies", "peerDependencies"] as const) {
-    const value = manifest[field];
-    if (!isRecord(value)) {
-      continue;
-    }
-    for (const [dependency, version] of Object.entries(value)) {
-      if (typeof version === "string" && version.startsWith("workspace:")) {
-        workspaceDependencies.push(dependency);
-      }
-    }
-  }
-
-  return {
-    name,
-    path: relativePath === "." ? "." : relativePath,
-    private: manifest.private === true,
-    exports: [...new Set(exportsSubpaths)].sort(),
-    workspaceDependencies: [...new Set(workspaceDependencies)].sort(),
-  };
-}
-
-/**
- * Service roots that sit beside a root package (`services/<name>` with source
- * code and no own manifest). Conventional top-level names (`src`, `app`,
- * `cmd`, `lib`) belong to the root package itself and are not separate roots
- * here.
- */
-function discoverSiblingSourceRoots(root: string): readonly string[] {
-  const roots: string[] = [];
-  const servicesRoot = join(root, "services");
-  if (existsSync(servicesRoot)) {
-    for (const entry of readdirSync(servicesRoot, { withFileTypes: true })) {
-      if (
-        entry.isDirectory() &&
-        !entry.name.startsWith(".") &&
-        entry.name !== "node_modules" &&
-        !existsSync(join(servicesRoot, entry.name, "package.json")) &&
-        hasSourceCode(join(servicesRoot, entry.name))
-      ) {
-        roots.push(`services/${entry.name}`);
-      }
-    }
-  }
-  return roots.sort();
-}
-
-function discoverSourceRoots(root: string): readonly string[] {
-  const roots: string[] = [];
-  for (const name of SOURCE_ROOT_NAMES) {
-    if (hasSourceCode(join(root, name))) {
-      roots.push(name);
-    }
-  }
-  roots.push(...discoverSiblingSourceRoots(root));
-  return roots.sort();
-}
-
-interface DiscoveredProjectRoots {
-  readonly packages: readonly InventoryPackage[];
-  readonly sourceRoots: readonly string[];
-  readonly unavailableRoots: readonly InventoryUnavailableRoot[];
-}
-
-/**
- * General root discovery. A workspace declaration wins; when it produces no
- * package, a root package is the single package; when the repository is not
- * package-shaped at all, top-level source roots become the denominator.
- * Sibling service roots are discovered beside a root package, and roots that
- * were declared or matched but could not be enumerated are returned as
- * `unavailableRoots` rather than silently dropped.
- */
-export function discoverProjectRoots(root: string): DiscoveredProjectRoots {
-  const patterns = readWorkspacePatterns(root);
-  const expansions = patterns.map((pattern) => ({
-    pattern,
-    paths: expandWorkspacePattern(root, pattern),
-  }));
-  const workspacePaths = [
-    ...new Set(expansions.flatMap((expansion) => expansion.paths ?? [])),
-  ].sort();
-
-  const unavailableRoots: InventoryUnavailableRoot[] = expansions
-    .filter((expansion): expansion is { pattern: string; paths: null } => expansion.paths === null)
-    .map((expansion) => ({
-      path: expansion.pattern,
-      reason: `source-unavailable: unsupported workspace glob "${expansion.pattern}" (only exact paths and single-level <dir>/* are expanded)`,
-    }));
-
-  const packages: InventoryPackage[] = [];
-  for (const path of workspacePaths) {
-    const pkg = readPackageAt(root, path);
-    if (pkg !== null) {
-      packages.push(pkg);
-      continue;
-    }
-    unavailableRoots.push({
-      path,
-      reason: existsSync(join(root, path, "package.json"))
-        ? `source-unavailable: ${path}/package.json could not be parsed as a package manifest`
-        : `${path} has no package.json; the workspace member is not a package root`,
-    });
-  }
-  packages.sort((left, right) => left.name.localeCompare(right.name));
-
-  const rootPackage = readPackageAt(root, ".");
-  const siblingSourceRoots = discoverSiblingSourceRoots(root);
-  if (packages.length > 0) {
-    return {
-      packages,
-      sourceRoots: rootPackage === null ? discoverSourceRoots(root) : siblingSourceRoots,
-      unavailableRoots,
-    };
-  }
-
-  if (rootPackage !== null) {
-    return { packages: [rootPackage], sourceRoots: siblingSourceRoots, unavailableRoots };
-  }
-
-  return { packages: [], sourceRoots: discoverSourceRoots(root), unavailableRoots };
+/** The script's exported callable surface: the one contract consumers cast to. */
+export interface ArchInventoryApi {
+  readonly DOC_VOCABULARY: typeof DOC_VOCABULARY;
+  readonly buildInventory: (root: string) => Promise<ArchitectureInventory>;
+  readonly discoverProjectRoots: (root: string) => DiscoveredProjectRoots;
+  readonly readWiring: (root: string) => ArchitectureInventory["wiring"];
 }
 
 function computeAnalyzedRoots(manifest: ArchManifest): readonly string[] {
@@ -834,56 +526,50 @@ export function readWiring(root: string): ArchitectureInventory["wiring"] {
   };
 }
 
-let typeScriptSiblingHooksRegistered = false;
-
-/**
- * Native Node runs this `.ts` entry directly but does not rewrite the `.js`
- * specifiers TypeScript emits: `factory/arch/src/arch/manifest.ts` imports
- * `./trees/trees.js`, and only `trees/trees.ts` exists on disk. Register a
- * resolver that retries a missing JavaScript specifier as its TypeScript
- * sibling, scoped to `factory/arch/src` so nothing else in the process changes
- * resolution.
- *
- * This mirrors `factory/arch/typescript-loader.mjs` instead of importing it:
- * the script is also imported in-process by `arch-inventory.test.ts`, and the
- * committed loader mutates resolution for the whole process with no path
- * scope. Registration is lazy, so merely importing the script has no effect.
- */
-function registerTypeScriptSiblingResolve(): void {
-  if (typeScriptSiblingHooksRegistered) {
-    return;
+function loadManifest(root: string): ArchManifest {
+  const packageRoot = workspaceModule.workspacePackagePathForName(root, "@trailstep/factory-arch");
+  if (packageRoot === undefined) {
+    throw new Error(
+      `cannot read the target project's manifest module: workspace layout names no @trailstep/factory-arch package`,
+    );
   }
-  typeScriptSiblingHooksRegistered = true;
-  registerHooks({
-    resolve(specifier, context, nextResolve) {
-      const parent = context.parentURL;
-      if (
-        parent === undefined ||
-        !parent.startsWith("file:") ||
-        !specifier.startsWith(".") ||
-        !/(?:^|\/)factory\/arch\/src\//u.test(new URL(parent).pathname)
-      ) {
-        return nextResolve(specifier, context);
-      }
-      const url = new URL(specifier, parent);
-      if (!url.pathname.endsWith(".js")) {
-        return nextResolve(specifier, context);
-      }
-      const sourceUrl = new URL(url.href);
-      sourceUrl.pathname = `${url.pathname.slice(0, -".js".length)}.ts`;
-      return !existsSync(url) && existsSync(sourceUrl)
-        ? { url: sourceUrl.href, shortCircuit: true }
-        : nextResolve(specifier, context);
-    },
-  });
+  const manifestPath = join(root, packageRoot, "src", "arch", "manifest.ts");
+  if (!existsSync(manifestPath)) {
+    throw new Error(`cannot read the target project's manifest module at ${manifestPath}`);
+  }
+  const loaderUrl = new URL("../factory/arch/typescript-loader.mjs", import.meta.url).href;
+  const script = `const { manifest } = await import(${JSON.stringify(pathToFileURL(manifestPath).href)}); process.stdout.write(JSON.stringify(manifest));`;
+  const result = spawnSync(
+    process.execPath,
+    ["--import", loaderUrl, "--input-type=module", "-e", script],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (result.error !== undefined) {
+    throw new Error(
+      `cannot load the target project's manifest from ${manifestPath}: ${result.error.message}`,
+    );
+  }
+  if (result.status !== 0) {
+    throw new Error(
+      `cannot load the target project's manifest from ${manifestPath}: ${(result.stderr ?? "").trim() || `exit ${String(result.status)}`}`,
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result.stdout);
+  } catch {
+    throw new Error(
+      `the target project's manifest module at ${manifestPath} did not report a parseable manifest`,
+    );
+  }
+  if (!isRecord(parsed)) {
+    throw new Error(`the target project's manifest module at ${manifestPath} reported no manifest`);
+  }
+  return parsed as unknown as ArchManifest;
 }
 
 export async function buildInventory(root: string): Promise<ArchitectureInventory> {
-  registerTypeScriptSiblingResolve();
-  const manifestModule = (await import(
-    pathToFileURL(join(root, "factory", "arch", "src", "arch", "manifest.ts")).href
-  )) as { readonly manifest: ArchManifest };
-  const manifest = manifestModule.manifest;
+  const manifest = loadManifest(root);
 
   const discovered = discoverProjectRoots(root);
   const analyzedRoots = computeAnalyzedRoots(manifest);
@@ -947,6 +633,23 @@ function isMainModule(): boolean {
 
 if (isMainModule()) {
   const root = resolve(process.cwd());
-  const inventory = await buildInventory(root);
-  process.stdout.write(`${JSON.stringify(inventory, null, 2)}\n`);
+  if (process.argv.includes("--workspace-roots")) {
+    const discovered = discoverProjectRoots(root);
+    if (discovered.unavailableRoots.length > 0) {
+      process.stderr.write(
+        `workspace roots must be enumerable: ${JSON.stringify(discovered.unavailableRoots)}\n`,
+      );
+      process.exit(1);
+    }
+    const directories = discovered.packages
+      .map((pkg) => pkg.path)
+      .filter((path) => path !== ".")
+      .sort();
+    for (const directory of directories) {
+      process.stdout.write(`${directory}\n`);
+    }
+  } else {
+    const inventory = await buildInventory(root);
+    process.stdout.write(`${JSON.stringify(inventory, null, 2)}\n`);
+  }
 }

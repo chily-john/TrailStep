@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ArchRegistry, ArchTree } from "../arch/arch.js";
+import { workspacePackagePathForName } from "../repo/repo.js";
 import { createGitRunner, type GitRunner } from "./changed.js";
 import type { ArchReport, ArchReportPaths } from "./report.js";
 
@@ -302,16 +303,28 @@ export interface RatchetSeams {
  * repo's `.js`-to-`.ts` loader resolves the manifest's relative imports.
  */
 function loadPolicyFromCheckout(repoRoot: string, loaderRoot: string): RatchetPolicy {
-  const manifestPath = path.join(repoRoot, "factory", "arch", "src", "arch", "manifest.ts");
+  const basePackageRoot = workspacePackagePathForName(repoRoot, "@trailstep/factory-arch");
+  if (basePackageRoot === undefined) {
+    throw new Error(
+      `base checkout at ${repoRoot} has no committed manifest module: the workspace layout names no @trailstep/factory-arch package; cannot load its architecture policy`,
+    );
+  }
+  const manifestPath = path.join(repoRoot, basePackageRoot, "src", "arch", "manifest.ts");
   if (!existsSync(manifestPath)) {
     throw new Error(
       `base checkout at ${repoRoot} has no committed manifest module at ${manifestPath}; cannot load its architecture policy`,
     );
   }
-  const loaderPath = path.join(loaderRoot, "factory", "arch", "typescript-loader.mjs");
+  const loaderPackageRoot = workspacePackagePathForName(loaderRoot, "@trailstep/factory-arch");
+  const loaderPath =
+    loaderPackageRoot === undefined
+      ? ""
+      : path.join(loaderRoot, loaderPackageRoot, "typescript-loader.mjs");
   const script = `const { manifest } = await import(${JSON.stringify(pathToFileURL(manifestPath).href)}); process.stdout.write(JSON.stringify(manifest));`;
   const args = [
-    ...(existsSync(loaderPath) ? ["--import", pathToFileURL(loaderPath).href] : []),
+    ...(loaderPath !== "" && existsSync(loaderPath)
+      ? ["--import", pathToFileURL(loaderPath).href]
+      : []),
     "--input-type=module",
     "-e",
     script,

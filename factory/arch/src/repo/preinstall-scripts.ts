@@ -106,6 +106,19 @@ export function relativeSpecifiers(source: string): string[] {
 }
 
 /**
+ * Type-only declarations (`import type ... from`, `export type ... from`) are
+ * erased by Node's TypeScript stripping, so they never need a pre-install
+ * module graph. A script may therefore use a relative specifier solely to
+ * carry a shared type contract; runtime relative imports remain rejected.
+ */
+const TYPE_ONLY_STATEMENT = /\b(?:import|export)\s+type\b[\s\S]*?\bfrom\s*(['"])[^'"]+\1\s*;?/gu;
+
+/** Relative specifiers that survive into the pre-install runtime. */
+export function runtimeRelativeSpecifiers(source: string): string[] {
+  return relativeSpecifiers(source.replace(TYPE_ONLY_STATEMENT, ""));
+}
+
+/**
  * Paths a root manifest script invokes directly as `node scripts/<file>`.
  * Used to prove every documented pre-install entry point still exists.
  */

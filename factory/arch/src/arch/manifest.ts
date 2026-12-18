@@ -25,6 +25,7 @@
  * and never from a hardcoded folder list.
  */
 
+import { repoPackagePathForId, repoPackagePathForName } from "../repo/repo.js";
 import type {
   ArchConventions,
   ConceptEntry,
@@ -333,6 +334,26 @@ export interface ArchRegistry extends ArchManifest {
  * scope is still the core pilot: strictness changes the verdict, not the set
  * of trees that declare a lexicon.
  */
+/** The workspace package root for a tree id, derived from the layout reader. */
+function treePackageRoot(id: string): string {
+  const path = repoPackagePathForId(id);
+  if (path === undefined) {
+    throw new Error(`workspace package for tree "${id}" was not discovered by the layout reader`);
+  }
+  return path;
+}
+
+/** The workspace package root for the checker's own private package. */
+function factoryArchPackageRoot(): string {
+  const path = repoPackagePathForName("@trailstep/factory-arch");
+  if (path === undefined) {
+    throw new Error(
+      "workspace package @trailstep/factory-arch was not discovered by the layout reader",
+    );
+  }
+  return path;
+}
+
 export const manifest = deepFreeze({
   // D8: package layers are project data (low → high). Each tree names one by
   // id; no rule may hardcode a count, an id, or a package name.
@@ -624,65 +645,36 @@ export const manifest = deepFreeze({
       reason:
         "Shared test-runner base config imported by every package; toolchain, not analyzed source.",
     },
+    ...(
+      [
+        "core",
+        "authoring",
+        "cli",
+        "create-flows",
+        "dashboard",
+        "mcp",
+        "provider-claude",
+        "provider-codex",
+        "provider-gemini",
+        "provider-pi",
+        "sub-agents",
+        "trailtest",
+      ] as const
+    ).map((id) => ({
+      path: `${treePackageRoot(id)}/vitest.config.ts`,
+      reason: "Package test-runner config; toolchain, not analyzed source.",
+    })),
     {
-      path: "packages/core/vitest.config.ts",
+      path: `${factoryArchPackageRoot()}/vitest.config.ts`,
       reason: "Package test-runner config; toolchain, not analyzed source.",
     },
     {
-      path: "packages/authoring/vitest.config.ts",
-      reason: "Package test-runner config; toolchain, not analyzed source.",
-    },
-    {
-      path: "packages/cli/vitest.config.ts",
-      reason: "Package test-runner config; toolchain, not analyzed source.",
-    },
-    {
-      path: "packages/create-flows/vitest.config.ts",
-      reason: "Package test-runner config; toolchain, not analyzed source.",
-    },
-    {
-      path: "packages/dashboard/vitest.config.ts",
-      reason: "Package test-runner config; toolchain, not analyzed source.",
-    },
-    {
-      path: "packages/mcp/vitest.config.ts",
-      reason: "Package test-runner config; toolchain, not analyzed source.",
-    },
-    {
-      path: "packages/provider-claude/vitest.config.ts",
-      reason: "Package test-runner config; toolchain, not analyzed source.",
-    },
-    {
-      path: "packages/provider-codex/vitest.config.ts",
-      reason: "Package test-runner config; toolchain, not analyzed source.",
-    },
-    {
-      path: "packages/provider-gemini/vitest.config.ts",
-      reason: "Package test-runner config; toolchain, not analyzed source.",
-    },
-    {
-      path: "packages/provider-pi/vitest.config.ts",
-      reason: "Package test-runner config; toolchain, not analyzed source.",
-    },
-    {
-      path: "packages/sub-agents/vitest.config.ts",
-      reason: "Package test-runner config; toolchain, not analyzed source.",
-    },
-    {
-      path: "packages/trailtest/vitest.config.ts",
-      reason: "Package test-runner config; toolchain, not analyzed source.",
-    },
-    {
-      path: "factory/arch/vitest.config.ts",
-      reason: "Package test-runner config; toolchain, not analyzed source.",
-    },
-    {
-      path: "factory/arch/launch.mjs",
+      path: `${factoryArchPackageRoot()}/launch.mjs`,
       reason:
         "Node launcher shim for the committed TS loader; a `.mjs` script, outside the source extensions.",
     },
     {
-      path: "factory/arch/typescript-loader.mjs",
+      path: `${factoryArchPackageRoot()}/typescript-loader.mjs`,
       reason: "Node module-resolution hook; a `.mjs` script, outside the source extensions.",
     },
   ],

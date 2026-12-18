@@ -7,6 +7,7 @@ import {
   importedSpecifiers,
   preinstallScriptPaths,
   relativeSpecifiers,
+  runtimeRelativeSpecifiers,
   SCRIPT_ENTRYPOINT_FLOOR,
   scriptAllowlistViolations,
 } from "./preinstall-scripts.js";
@@ -41,7 +42,7 @@ describe("pre-install scripts", () => {
   it("rejects a relative import in a pre-install script", () => {
     const source = 'import { readFileSync } from "./repo-files.js";\n';
 
-    expect(relativeSpecifiers(source)).toEqual(["./repo-files.js"]);
+    expect(runtimeRelativeSpecifiers(source)).toEqual(["./repo-files.js"]);
 
     const [specifier] = relativeSpecifiers(source);
     const message = relativeSpecifierFailure("scripts/fixture.ts", specifier ?? "");
@@ -52,16 +53,34 @@ describe("pre-install scripts", () => {
   });
 
   it("rejects relative export-from specifiers too", () => {
-    expect(relativeSpecifiers('export { x } from "../shared/x.js";')).toEqual(["../shared/x.js"]);
+    expect(runtimeRelativeSpecifiers('export { x } from "../shared/x.js";')).toEqual([
+      "../shared/x.js",
+    ]);
+  });
+
+  it("allows type-only relative contracts erased by Node type stripping", () => {
+    const source =
+      'import type { A } from "./contract.js";\nexport type { B } from "../other/contract.js";\n';
+
+    expect(relativeSpecifiers(source)).toEqual(["./contract.js", "../other/contract.js"]);
+    expect(runtimeRelativeSpecifiers(source)).toEqual([]);
+  });
+
+  it("still rejects a runtime import beside a type-only contract", () => {
+    const source = 'import type { A } from "./contract.js";\nimport { b } from "./runtime.js";\n';
+
+    expect(runtimeRelativeSpecifiers(source)).toEqual(["./runtime.js"]);
   });
 
   it("rejects side-effect relative imports", () => {
-    expect(relativeSpecifiers('import "./secret.js";\n')).toEqual(["./secret.js"]);
-    expect(relativeSpecifiers("import './single-quoted.js';\n")).toEqual(["./single-quoted.js"]);
+    expect(runtimeRelativeSpecifiers('import "./secret.js";\n')).toEqual(["./secret.js"]);
+    expect(runtimeRelativeSpecifiers("import './single-quoted.js';\n")).toEqual([
+      "./single-quoted.js",
+    ]);
   });
 
   it("rejects dynamic relative imports", () => {
-    expect(relativeSpecifiers('const secret = await import("./secret.js");')).toEqual([
+    expect(runtimeRelativeSpecifiers('const secret = await import("./secret.js");')).toEqual([
       "./secret.js",
     ]);
     expect(importedSpecifiers("const secret = await import( './secret.js' );")).toEqual([
@@ -113,7 +132,7 @@ describe("pre-install scripts", () => {
     expect(files.length).toBeGreaterThan(0);
 
     const failures = files.flatMap((file) => {
-      const specifiers = relativeSpecifiers(readFileSync(join(repoRoot, file), "utf8"));
+      const specifiers = runtimeRelativeSpecifiers(readFileSync(join(repoRoot, file), "utf8"));
       return specifiers.map((specifier) => relativeSpecifierFailure(file, specifier));
     });
 
@@ -237,13 +256,16 @@ afterEach(() => {
   }
 });
 
-function lockfile(settings: string): string {
+function lockfile(settings: string, overrides?: string): string {
   return [
     "lockfileVersion: '9.0'",
     "",
     "settings:",
     ...settings.split("\n").map((line) => `  ${line}`),
     "",
+    ...(overrides === undefined
+      ? []
+      : ["overrides:", ...overrides.split("\n").map((line) => `  ${line}`), ""]),
     "importers:",
     "",
     "  .:",
@@ -337,5 +359,83 @@ describe("check-lockfile-sync settings", () => {
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("expected: false from .npmrc");
+  });
+});
+
+describe("check-lockfile-sync overrides", () => {
+  const WORKSPACE_WITH_OVERRIDES = "packages: []\noverrides:\n  esbuild: 0.28.1\n";
+
+  it("accepts a lockfile whose overrides match pnpm-workspace.yaml", () => {
+    const root = fixture({
+      lockfile: lockfile(
+        "autoInstallPeers: true\nexcludeLinksFromLockfile: false",
+        "esbuild: 0.28.1",
+      ),
+      workspace: WORKSPACE_WITH_OVERRIDES,
+    });
+
+    const result = runCheck(root);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("in sync with all workspace manifests and settings");
+  });
+
+  it("fails on an overrides value drift even when importers and settings match", () => {
+    const root = fixture({
+      lockfile: lockfile(
+        "autoInstallPeers: true\nexcludeLinksFromLockfile: false",
+        "esbuild: 0.27.0",
+      ),
+      workspace: WORKSPACE_WITH_OVERRIDES,
+    });
+
+    const result = runCheck(root);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "overrides > esbuild mismatch (lockfile: 0.27.0, expected: 0.28.1 from pnpm-workspace.yaml)",
+    );
+  });
+
+  it("fails when a declared override is missing from the lockfile", () => {
+    const root = fixture({
+      lockfile: lockfile("autoInstallPeers: true\nexcludeLinksFromLockfile: false"),
+      workspace: WORKSPACE_WITH_OVERRIDES,
+    });
+
+    const result = runCheck(root);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "overrides > esbuild is declared (0.28.1) but missing from the lockfile",
+    );
+  });
+
+  it("fails when the lockfile records an override the workspace does not declare", () => {
+    const root = fixture({
+      lockfile: lockfile(
+        "autoInstallPeers: true\nexcludeLinksFromLockfile: false",
+        "left-pad: 1.3.0",
+      ),
+      workspace: "packages: []\n",
+    });
+
+    const result = runCheck(root);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "overrides > left-pad is recorded (1.3.0) but not declared in pnpm-workspace.yaml",
+    );
+  });
+});
+
+describe("refresh-openviking-index script mode", () => {
+  it("is tracked executable so direct invocation matches OPENVIKING.md", () => {
+    const result = spawnSync("git", ["ls-files", "-s", "scripts/refresh-openviking-index.sh"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim().split(/\s+/u)[0]).toBe("100755");
   });
 });

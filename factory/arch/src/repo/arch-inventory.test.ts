@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import type { DiscoveredProjectRoots } from "./repo.js";
 import { findRepoRoot } from "./root.js";
 
 interface DocVocabulary {
@@ -22,33 +23,21 @@ interface DocVocabulary {
   };
 }
 
-interface DiscoveredRoots {
-  readonly packages: readonly {
-    readonly name: string;
-    readonly path: string;
-    readonly private: boolean;
-  }[];
-  readonly sourceRoots: readonly string[];
-  readonly unavailableRoots: readonly { readonly path: string; readonly reason: string }[];
-}
-
-interface BuildInventory {
-  readonly schemaVersion: 1;
-  readonly facts?: readonly {
-    readonly name: string;
-    readonly artifact: string;
-    readonly writers: readonly string[];
-    readonly readers: readonly string[];
-  }[];
-  readonly ruleHomes?: readonly { readonly rule: string; readonly home: string }[];
-  readonly durableArtifacts: readonly { readonly name: string; readonly source: string }[];
-  readonly analyzedRoots: readonly string[];
-}
-
 interface ScriptModule {
   readonly DOC_VOCABULARY: DocVocabulary;
-  readonly buildInventory: (root: string) => Promise<BuildInventory>;
-  readonly discoverProjectRoots: (root: string) => DiscoveredRoots;
+  readonly buildInventory: (root: string) => Promise<{
+    readonly schemaVersion: 1;
+    readonly facts?: readonly {
+      readonly name: string;
+      readonly artifact: string;
+      readonly writers: readonly string[];
+      readonly readers: readonly string[];
+    }[];
+    readonly ruleHomes?: readonly { readonly rule: string; readonly home: string }[];
+    readonly durableArtifacts: readonly { readonly name: string; readonly source: string }[];
+    readonly analyzedRoots: readonly string[];
+  }>;
+  readonly discoverProjectRoots: (root: string) => DiscoveredProjectRoots;
   readonly readWiring: (root: string) => {
     readonly knip: {
       readonly present: boolean;
@@ -177,6 +166,45 @@ describe("arch inventory workspace discovery", () => {
       private: true,
     });
     expect(roots.sourceRoots).toEqual([]);
+  });
+
+  it("reads a flow-style pnpm-workspace.yaml packages list", async () => {
+    const root = await project({
+      "pnpm-workspace.yaml": 'packages: ["packages/*", "tools/*"]\n',
+      "packages/alpha/package.json": packageJson("@fixture/alpha"),
+      "tools/beta/package.json": packageJson("@fixture/beta"),
+    });
+
+    const roots = script.discoverProjectRoots(root);
+    expect(roots.packages.map((pkg) => pkg.path)).toEqual(["packages/alpha", "tools/beta"]);
+    expect(roots.unavailableRoots).toEqual([]);
+  });
+
+  it("reports a conditional root exports object as the single '.' surface", async () => {
+    const root = await project({
+      "pnpm-workspace.yaml": 'packages: ["packages/*"]\n',
+      "packages/conditional/package.json": packageJson("@fixture/conditional", {
+        exports: {
+          import: "./dist/index.js",
+          types: "./dist/index.d.ts",
+        },
+      }),
+      "packages/subpaths/package.json": packageJson("@fixture/subpaths", {
+        exports: {
+          ".": { import: "./dist/index.js", types: "./dist/index.d.ts" },
+          "./package.json": "./package.json",
+        },
+      }),
+    });
+
+    const roots = script.discoverProjectRoots(root);
+    expect(roots.packages.find((pkg) => pkg.name === "@fixture/conditional")?.exports).toEqual([
+      ".",
+    ]);
+    expect(roots.packages.find((pkg) => pkg.name === "@fixture/subpaths")?.exports).toEqual([
+      ".",
+      "./package.json",
+    ]);
   });
 
   it("reads npm workspaces declared as an array", async () => {
@@ -383,6 +411,8 @@ describe("arch inventory declared facts", () => {
 
   it("emits an explicit fallback artifact entry when the manifest declares no facts", async () => {
     const root = await project({
+      "pnpm-workspace.yaml": 'packages:\n  - "factory/*"\n',
+      "factory/arch/package.json": packageJson("@trailstep/factory-arch", { private: true }),
       "factory/arch/src/arch/manifest.ts":
         'export const manifest = { ranks: [], unrankedGroups: [], typeOnlyFamilies: [], ruleOrder: [], rules: {}, docUri: "fixture", budgets: {} };\n',
     });

@@ -3,24 +3,15 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { ArchInventoryApi } from "./arch-inventory.js";
+
 const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
   encoding: "utf8",
 }).trim();
 
-interface InventoryModule {
-  readonly discoverProjectRoots: (root: string) => {
-    readonly packages: readonly {
-      readonly name: string;
-      readonly path: string;
-      readonly private: boolean;
-    }[];
-    readonly unavailableRoots: readonly { readonly path: string; readonly reason: string }[];
-  };
-}
-
 const inventoryModule = (await import(
   new URL("./arch-inventory.ts", import.meta.url).href
-)) as InventoryModule;
+)) as ArchInventoryApi;
 
 type PublicPackage = { name: string; directory: string; requiredFiles?: readonly string[] };
 
@@ -53,7 +44,7 @@ function discoverPublicPackages(): PublicPackage[] {
     `workspace roots must be enumerable: ${JSON.stringify(discovered.unavailableRoots)}`,
   );
   return discovered.packages
-    .filter((pkg) => pkg.path.startsWith("packages/") && !pkg.private)
+    .filter((pkg) => pkg.path !== "." && !pkg.private)
     .map((pkg) => {
       const requiredFiles = requiredFilesByPackage.get(pkg.name);
       return {
@@ -101,7 +92,11 @@ function assertExplicitPackageSet(publicPackages: readonly PublicPackage[]): voi
   );
 
   for (const pkg of publicPackages) {
-    assert.match(pkg.directory, /^packages\/[^/]+$/u, `${pkg.directory} must be a packages/* root`);
+    assert.notEqual(
+      pkg.directory,
+      ".",
+      `${pkg.name} must be a workspace package root, not the repository root`,
+    );
     assert.notEqual(
       readJson(`${pkg.directory}/package.json`).private,
       true,

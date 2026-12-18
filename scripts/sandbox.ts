@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import type { ArchInventoryApi } from "./arch-inventory.js";
+
 // Ephemeral full-project repro: builds a fresh sandbox project under the OS
 // tmpdir, drives the local CLI build (never a global `trailstep`) through
 // init -> fixture workflow -> workflows list -> run -> output -> doctor -> MCP
@@ -21,9 +23,27 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // own .trailstep/config.json from resolving.
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const cliEntry = join(root, "packages", "cli", "dist", "index.js");
-const coreDist = join(root, "packages", "core", "dist", "index.js");
-const mcpServerDist = join(root, "packages", "mcp", "dist", "server.js");
+
+const inventoryModule = (await import(
+  new URL("./arch-inventory.ts", import.meta.url).href
+)) as ArchInventoryApi;
+const workspacePackages = new Map(
+  inventoryModule.discoverProjectRoots(root).packages.map((pkg) => [pkg.name, pkg.path]),
+);
+
+function packageDir(packageName: string): string {
+  const directory = workspacePackages.get(packageName);
+  if (directory === undefined) {
+    throw new Error(
+      `workspace package ${packageName} is not discovered by the workspace inventory`,
+    );
+  }
+  return directory;
+}
+
+const cliEntry = join(root, packageDir("@trailstep/cli"), "dist", "index.js");
+const coreDist = join(root, packageDir("@trailstep/core"), "dist", "index.js");
+const mcpServerDist = join(root, packageDir("@trailstep/mcp"), "dist", "server.js");
 
 const FIXTURE_PACKAGE = "@sandbox/trailstep-review-fixture";
 const FIXTURE_REF = `${FIXTURE_PACKAGE}:review`;
@@ -371,7 +391,7 @@ async function doctorStage(sandbox: string, env: NodeJS.ProcessEnv): Promise<voi
 }
 
 async function mcpStage(sandbox: string, home: string): Promise<void> {
-  const mcpRequire = createRequire(join(root, "packages", "mcp", "package.json"));
+  const mcpRequire = createRequire(join(root, packageDir("@trailstep/mcp"), "package.json"));
   let sdkPackage: { exports?: Record<string, { import?: unknown }> };
   let sdkRoot: string;
   try {

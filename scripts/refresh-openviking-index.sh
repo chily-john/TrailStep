@@ -2,8 +2,9 @@
 # Refresh the OpenViking index for the TrailStep repo in chunks.
 #
 # WHAT THIS SCRIPT DOES
-#   * syncs CODE TREES ONLY (packages/*, scripts, .github, .changeset and
-#     AGENTS.md) into viking://resources/trailstep/...
+#   * syncs CODE TREES ONLY (every workspace package root discovered from the
+#     workspace declaration, plus scripts, .github, .changeset and AGENTS.md)
+#     into viking://resources/trailstep/...
 #   * NEVER writes to the canonical docs URI viking://resources/trailstep/docs
 #   * offers a read-only export lane (--export-docs [path]) that snapshots the
 #     canonical docs out of OpenViking into a local .ovpack file with `ov export`
@@ -158,12 +159,15 @@ Also note the symlink trap: .claude / .agents / .pi must stay in the
 
   note "=== refreshing code trees only ==="
 
-  # packages
-  for d in packages/*/; do
-    [ -d "$d" ] || continue
-    name="$(basename "$d")"
-    sync_dir "./$d" "$ROOT/packages/$name"
-  done
+  # workspace packages, discovered from the single workspace-layout reader
+  local roots
+  if ! roots="$(node "$REPO_ROOT/scripts/arch-inventory.ts" --workspace-roots)"; then
+    fail "could not enumerate workspace package roots from $REPO_ROOT"
+  fi
+  while IFS= read -r workspace_root; do
+    [ -n "$workspace_root" ] || continue
+    sync_dir "./$workspace_root" "$ROOT/$workspace_root"
+  done <<< "$roots"
 
   # other code trees
   sync_dir "./scripts" "$ROOT/scripts"

@@ -1,23 +1,18 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { workspacePackageDirectories } from "./repo.js";
 import { findRepoRoot } from "./root.js";
 
 const repoRoot = findRepoRoot();
 
 function factoryPackageDirectories(): string[] {
-  return readdirSync(join(repoRoot, "factory"), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => `factory/${entry.name}`)
-    .filter((directory) => {
-      try {
-        readFileSync(join(repoRoot, directory, "package.json"));
-        return true;
-      } catch {
-        return false;
-      }
-    })
-    .sort();
+  return workspacePackageDirectories(repoRoot).filter((directory) => {
+    const manifest = JSON.parse(
+      readFileSync(join(repoRoot, directory, "package.json"), "utf8"),
+    ) as { name?: string };
+    return manifest.name?.startsWith("@trailstep/factory-") === true;
+  });
 }
 
 describe("factory packages", () => {

@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+import type { ArchInventoryApi } from "./arch-inventory.js";
 
 const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
   encoding: "utf8",
 }).trim();
+
+const inventoryModule = (await import(
+  new URL("./arch-inventory.ts", import.meta.url).href
+)) as ArchInventoryApi;
 
 function readText(path: string): string {
   return readFileSync(join(root, path), "utf8");
@@ -66,15 +72,13 @@ function assertNoTrackedLocalArtifacts(): void {
 }
 
 function assertPackageFilesExcludeLocalArtifacts(): void {
-  const packageJsonPaths = ["package.json"];
-  for (const directoryEntry of readdirSync(join(root, "packages"), { withFileTypes: true })) {
-    if (directoryEntry.isDirectory()) {
-      const packageJsonPath = `packages/${directoryEntry.name}/package.json`;
-      if (existsSync(join(root, packageJsonPath))) {
-        packageJsonPaths.push(packageJsonPath);
-      }
-    }
-  }
+  const discovered = inventoryModule.discoverProjectRoots(root);
+  const packageJsonPaths = [
+    "package.json",
+    ...discovered.packages
+      .filter((pkg) => pkg.path !== ".")
+      .map((pkg) => `${pkg.path}/package.json`),
+  ];
 
   const localArtifactPatterns = [
     /^\.trailstep(?:\/|$)/u,

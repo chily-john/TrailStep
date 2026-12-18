@@ -3,6 +3,7 @@
  * ladder of its own shares one neutral shape.
  */
 
+import { repoPackagePathForId } from "../../repo/repo.js";
 import { MCP_CONCEPT_ROSTER, SUB_AGENTS_CONCEPT_ROSTER } from "./concept-roster.js";
 import { CORE_CONVENTIONS } from "./core-trees.js";
 import type { ArchTree, ConceptEntry, LanguageAdapter, TreeGate } from "./tree-types.js";
@@ -83,7 +84,12 @@ export const REPORT_PACKAGE_TREES = [
 
 /** Builds one package tree; every generated tree starts with no dispatchers. */
 export function reportTree(spec: ReportTreeSpec): ArchTree {
-  const root = `packages/${spec.id}`;
+  const root = repoPackagePathForId(spec.id);
+  if (root === undefined) {
+    throw new Error(
+      `workspace package for tree "${spec.id}" was not discovered by the layout reader`,
+    );
+  }
   const tree: ArchTree = {
     id: spec.id,
     layer: spec.layer,

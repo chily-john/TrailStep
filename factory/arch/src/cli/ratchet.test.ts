@@ -118,7 +118,20 @@ function ratchetGit(
       mkdirSync(target, { recursive: true });
       writeFileSync(path.join(target, "marker.txt"), "base\n");
       if (options.manifestSource !== undefined) {
-        const manifestPath = path.join(target, "factory", "arch", "src", "arch", "manifest.ts");
+        mkdirSync(target, { recursive: true });
+        writeFileSync(
+          path.join(target, "pnpm-workspace.yaml"),
+          'packages:\n  - "factory/*"\n',
+          "utf8",
+        );
+        const packageRoot = path.join(target, "factory", "arch");
+        mkdirSync(packageRoot, { recursive: true });
+        writeFileSync(
+          path.join(packageRoot, "package.json"),
+          JSON.stringify({ name: "@trailstep/factory-arch", private: true }),
+          "utf8",
+        );
+        const manifestPath = path.join(packageRoot, "src", "arch", "manifest.ts");
         mkdirSync(path.dirname(manifestPath), { recursive: true });
         writeFileSync(manifestPath, options.manifestSource, "utf8");
       }

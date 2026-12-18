@@ -545,7 +545,11 @@ describe("real registry", () => {
     // ratchet/G1 test coverage imports the manifest/G1 policy helpers).
     // Drain2 fix-now batch C3 (arch checker) re-anchors 408 -> 410 (two edges
     // from the checker's modified modules and tests); files hold at 148/99/49.
-    expect(factory.edges.total).toBe(410);
+    // A17 PS-C7 (workspace layout single source) re-anchors 410 -> 423: the
+    // factory-arch tree now consumes the shared workspace-layout reader from
+    // coverage, report trees, ratchet, manifest policy paths, dead-code
+    // discovery and the repo guards; files hold at 148/99/49, strict stays 0.
+    expect(factory.edges.total).toBe(423);
     expect(factory.strictViolations).toBe(0);
     expect(factory.gate).toBe("block");
 
@@ -1265,8 +1269,12 @@ describe("real registry", () => {
     // DRAIN3 D7 (timing-test conversions) re-anchors aggregate edges 3300 ->
     // 3301 (core +1 test import edge from the moved parallel-track fixture).
     // FX8/FX9 (R9/R10 review fixes) re-anchor aggregate edges 3301 -> 3302.
+    // A17 PS-C7 (workspace layout single source) re-anchors aggregate edges
+    // 3302 -> 3315 (factory-arch +13: shared layout-reader imports from
+    // coverage, report trees, ratchet, manifest policy paths, dead-code
+    // discovery and repo guards); files hold at 1087 and strict stays 0.
     expect(report.scorecard.files.total).toBe(1087);
-    expect(report.scorecard.edges.total).toBe(3302);
+    expect(report.scorecard.edges.total).toBe(3315);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

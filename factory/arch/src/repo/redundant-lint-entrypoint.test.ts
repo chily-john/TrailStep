@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -7,9 +7,8 @@ import {
   type PackageManifestShape,
   type WorkspacePackageShape,
 } from "./redundant-lint-entrypoint.js";
+import { workspacePackageDirectories } from "./repo.js";
 import { findRepoRoot } from "./root.js";
-
-const WORKSPACE_ROOTS = ["packages", "factory"];
 
 const repoRoot = findRepoRoot();
 
@@ -17,28 +16,12 @@ function readManifest(relativePath: string): PackageManifestShape {
   return JSON.parse(readFileSync(join(repoRoot, relativePath), "utf8")) as PackageManifestShape;
 }
 
-/** Every directory under `packages/` or `factory/` that holds a package manifest. */
+/** Every workspace package directory that holds a package manifest. */
 function workspaceManifests(): WorkspacePackageShape[] {
-  const packages: WorkspacePackageShape[] = [];
-
-  for (const workspaceRoot of WORKSPACE_ROOTS) {
-    for (const entry of readdirSync(join(repoRoot, workspaceRoot), { withFileTypes: true })) {
-      if (!entry.isDirectory()) {
-        continue;
-      }
-
-      const directory = `${workspaceRoot}/${entry.name}`;
-      try {
-        readFileSync(join(repoRoot, directory, "package.json"));
-      } catch {
-        continue;
-      }
-
-      packages.push({ directory, manifest: readManifest(`${directory}/package.json`) });
-    }
-  }
-
-  return packages.sort((left, right) => left.directory.localeCompare(right.directory));
+  return workspacePackageDirectories(repoRoot).map((directory) => ({
+    directory,
+    manifest: readManifest(`${directory}/package.json`),
+  }));
 }
 
 function realViolations(): LintEntrypointViolation[] {

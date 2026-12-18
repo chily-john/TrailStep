@@ -20,18 +20,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const root = process.cwd();
+import type { ArchInventoryApi } from "./arch-inventory.js";
 
-interface InventoryModule {
-  readonly discoverProjectRoots: (root: string) => {
-    readonly packages: readonly { readonly path: string }[];
-    readonly unavailableRoots: readonly { readonly path: string; readonly reason: string }[];
-  };
-}
+const root = process.cwd();
 
 const inventoryModule = (await import(
   new URL("./arch-inventory.ts", import.meta.url).href
-)) as InventoryModule;
+)) as ArchInventoryApi;
 
 const depGroups = ["dependencies", "devDependencies", "optionalDependencies"] as const;
 
@@ -244,6 +239,112 @@ function settingsProblems(
   return problems;
 }
 
+/** A YAML mapping block (overrides) as key -> raw scalar value. */
+function parseMappingBlock(text: string | undefined, section: string): Map<string, string> {
+  const entries = new Map<string, string>();
+  if (text === undefined) {
+    return entries;
+  }
+  const lines = text.split(/\r?\n/u);
+  let inSection = false;
+  for (const rawLine of lines) {
+    const line = stripYamlComment(rawLine);
+    const trimmed = line.trim();
+    if (trimmed === "") {
+      continue;
+    }
+    if (!inSection) {
+      if (new RegExp(`^${section}:\\s*$`, "u").test(trimmed) && !/^\s/u.test(line)) {
+        inSection = true;
+      }
+      continue;
+    }
+    if (!/^\s/u.test(line) || !trimmed.includes(":")) {
+      inSection = false;
+      continue;
+    }
+    const separator = trimmed.indexOf(":");
+    const key = unquote(trimmed.slice(0, separator));
+    const value = unquote(trimmed.slice(separator + 1));
+    if (key !== "" && value !== "") {
+      entries.set(key, value);
+    }
+  }
+  return entries;
+}
+
+function stripYamlComment(line: string): string {
+  let quote: "'" | '"' | undefined;
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index];
+    if (quote !== undefined) {
+      if (character === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (character === "'" || character === '"') {
+      quote = character;
+    } else if (character === "#") {
+      return line.slice(0, index);
+    }
+  }
+  return line;
+}
+
+function overridesProblems(
+  lockfileText: string,
+  workspaceText: string | undefined,
+  rootManifestText: string | undefined,
+): string[] {
+  const lockOverrides = parseMappingBlock(lockfileText, "overrides");
+  const workspaceOverrides = parseMappingBlock(workspaceText, "overrides");
+  const manifestOverrides = new Map<string, string>();
+  if (rootManifestText !== undefined) {
+    try {
+      const manifest = JSON.parse(rootManifestText) as { pnpm?: { overrides?: unknown } };
+      const declared = manifest.pnpm?.overrides;
+      if (declared !== null && typeof declared === "object" && !Array.isArray(declared)) {
+        for (const [key, value] of Object.entries(declared)) {
+          if (typeof value === "string") {
+            manifestOverrides.set(key, value);
+          }
+        }
+      }
+    } catch {
+      // A malformed root manifest is reported through the lockfile-sync gate
+      // elsewhere; overrides comparison simply falls back to the workspace.
+    }
+  }
+  const expectedOverrides = new Map<string, string>([
+    ...manifestOverrides.entries(),
+    ...workspaceOverrides.entries(),
+  ]);
+  const problems: string[] = [];
+  const keys = new Set<string>([...lockOverrides.keys(), ...expectedOverrides.keys()]);
+  for (const key of [...keys].sort()) {
+    const expected = expectedOverrides.get(key);
+    const actual = lockOverrides.get(key);
+    if (expected === undefined) {
+      problems.push(
+        `pnpm-lock.yaml overrides > ${key} is recorded (${String(actual)}) but not declared in pnpm-workspace.yaml or package.json pnpm.overrides (stale lockfile override; run pnpm install on a clean tree)`,
+      );
+    } else if (actual === undefined) {
+      problems.push(
+        `pnpm-lock.yaml overrides > ${key} is declared (${expected}) but missing from the lockfile`,
+      );
+    } else if (actual !== expected) {
+      const source = workspaceOverrides.has(key)
+        ? "pnpm-workspace.yaml"
+        : "package.json pnpm.overrides";
+      problems.push(
+        `pnpm-lock.yaml overrides > ${key} mismatch (lockfile: ${actual}, expected: ${expected} from ${source})`,
+      );
+    }
+  }
+  return problems;
+}
+
 function parseLockfileImporters(lockfileText: string): Map<string, Importer> {
   const lines = lockfileText.split(/\r?\n/u);
   const importers = new Map<string, Importer>();
@@ -338,6 +439,11 @@ const problems: string[] = [
     parseLockfileSettings(lockfileText),
     parseWorkspaceSettings(tryReadText(join(root, "pnpm-workspace.yaml"))),
     parseNpmrcSettings(tryReadText(join(root, ".npmrc"))),
+  ),
+  ...overridesProblems(
+    lockfileText,
+    tryReadText(join(root, "pnpm-workspace.yaml")),
+    tryReadText(join(root, "package.json")),
   ),
 ];
 

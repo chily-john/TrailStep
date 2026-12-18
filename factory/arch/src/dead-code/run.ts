@@ -21,6 +21,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { TREES } from "../arch/arch.js";
+import { workspacePackageDirectories } from "../repo/repo.js";
 import { type ParsedAllowlist, parseAllowlist, todayIso } from "./allowlist.js";
 import { buildBacklog, type DeadCodeBacklog } from "./backlog.js";
 import { evaluateDeadCode } from "./gate.js";
@@ -53,7 +54,8 @@ interface DeadCodeIo {
   readonly tryReadText: (file: string) => string | undefined;
   readonly writeText: (file: string, text: string) => void;
   readonly runKnip: (repoRoot: string) => KnipRun;
-  readonly listDirectories: (dir: string) => readonly string[];
+  /** Workspace package roots from the single layout reader. */
+  readonly listWorkspacePackages: () => readonly string[];
   /** Every file under `dir`, recursively, repo-relative and sorted. */
   readonly listFiles: (dir: string) => readonly string[];
   readonly stdout: (text: string) => void;
@@ -164,16 +166,7 @@ function defaultDeadCodeIo(repoRoot: string): DeadCodeIo {
       writeFileSync(file, text);
     },
     runKnip: runKnipProduction,
-    listDirectories: (dir) => {
-      try {
-        return readdirSync(path.resolve(repoRoot, dir), { withFileTypes: true })
-          .filter((entry) => entry.isDirectory())
-          .map((entry) => entry.name)
-          .sort();
-      } catch {
-        return [];
-      }
-    },
+    listWorkspacePackages: () => workspacePackageDirectories(repoRoot),
     listFiles,
     stdout: (text) => process.stdout.write(text),
     stderr: (text) => process.stderr.write(text),
@@ -223,12 +216,12 @@ function measure(options: DeadCodeRunOptions, io: DeadCodeIo): Measurement {
     findings: readKnipReport(knip.json),
     publicSurface: measureDeclaredPublicSurface({
       readText: io.tryReadText,
-      listDirectories: io.listDirectories,
+      listWorkspacePackages: io.listWorkspacePackages,
       listFiles: io.listFiles,
     }),
     testSurface: measureTestConsumedSurface(TREES, {
       readText: io.tryReadText,
-      listDirectories: io.listDirectories,
+      listWorkspacePackages: io.listWorkspacePackages,
       listFiles: io.listFiles,
     }),
     requiredByRule: buildRequiredByRuleMatcher(TREES, {

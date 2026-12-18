@@ -20,25 +20,16 @@ function siteKey(file: string, symbol: string): string {
 
 function ioFromFiles(files: Record<string, string>): SurfaceIo {
   const readText = (file: string): string | undefined => files[file];
-  const directories = (dir: string): readonly string[] => {
-    const prefix = `${dir}/`;
-    const names = new Set<string>();
-    for (const file of Object.keys(files)) {
-      if (!file.startsWith(prefix)) {
-        continue;
-      }
-      const remainder = file.slice(prefix.length);
-      const [name] = remainder.split("/");
-      if (name !== undefined && remainder.includes("/")) {
-        names.add(name);
-      }
-    }
-    return [...names].sort();
-  };
-
   return {
     readText,
-    listDirectories: directories,
+    listWorkspacePackages: () =>
+      [
+        ...new Set(
+          Object.keys(files)
+            .filter((file) => file.endsWith("/package.json"))
+            .map((file) => file.slice(0, -"/package.json".length)),
+        ),
+      ].sort(),
     listFiles: (dir) => {
       const prefix = `${dir}/`;
       return Object.keys(files)

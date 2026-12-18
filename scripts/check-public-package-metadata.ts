@@ -1,24 +1,13 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-interface InventoryPackage {
-  readonly name: string;
-  readonly path: string;
-  readonly private: boolean;
-}
-
-interface InventoryModule {
-  readonly discoverProjectRoots: (root: string) => {
-    readonly packages: readonly InventoryPackage[];
-    readonly unavailableRoots: readonly { readonly path: string; readonly reason: string }[];
-  };
-}
+import type { ArchInventoryApi } from "./arch-inventory.js";
 
 const inventoryModule = (await import(
   new URL("./arch-inventory.ts", import.meta.url).href
-)) as InventoryModule;
+)) as ArchInventoryApi;
 
 const expectedRepository = {
   type: "git",
@@ -54,10 +43,6 @@ function assertFile(root: string, path: string): void {
   assert.ok(existsSync(join(root, path)), `Expected ${path} to exist`);
 }
 
-function packageDirectoryFor(packageName: string): string {
-  return packageName.replace("@trailstep/", "");
-}
-
 function expectedCaretPeerRange(
   manifestByName: Map<string, Manifest>,
   packageName: string,
@@ -80,7 +65,7 @@ function assertNoPostinstallScripts(packageManifests: Manifest[]): void {
   }
 }
 
-function assertPublicNpmMetadata(root: string, manifest: Manifest): void {
+function assertPublicNpmMetadata(root: string, manifest: Manifest, packagePath: string): void {
   assertPublicPackageVersion(manifest);
   assert.equal(manifest.license, "Apache-2.0", `${manifest.name} must use Apache-2.0`);
   assert.deepEqual(
@@ -121,9 +106,8 @@ function assertPublicNpmMetadata(root: string, manifest: Manifest): void {
     `${manifest.name} must export types`,
   );
 
-  const directory = packageDirectoryFor(manifest.name);
-  assertFile(root, `packages/${directory}/README.md`);
-  assertFile(root, `packages/${directory}/LICENSE`);
+  assertFile(root, posix.join(packagePath, "README.md"));
+  assertFile(root, posix.join(packagePath, "LICENSE"));
 }
 
 function assertPublicPackageVersion(manifest: Manifest): void {
@@ -151,40 +135,50 @@ function verifyPublicPackageMetadata(root: string): void {
     `workspace roots must be enumerable: ${JSON.stringify(discovered.unavailableRoots)}`,
   );
 
-  const packageEntries = discovered.packages.filter((pkg) => pkg.path.startsWith("packages/"));
-  assert.ok(packageEntries.length > 0, "workspace must contain at least one packages/* package");
+  const workspacePackages = discovered.packages.filter((pkg) => pkg.path !== ".");
+  const publishablePackages = workspacePackages.filter((pkg) => pkg.private !== true);
+  assert.ok(
+    publishablePackages.length > 0,
+    "workspace must contain at least one publishable package",
+  );
 
-  const packageManifests = packageEntries.map((pkg) =>
+  // A release root is any top-level workspace directory that holds at least
+  // one publishable package. Private packages in that root still carry the
+  // release naming and Changesets-ignore contract; a maintenance-only root
+  // (the private `factory/` packages) is out of scope for publish metadata.
+  const releaseRoots = new Set(
+    publishablePackages.map((pkg) => pkg.path.split("/")[0] ?? pkg.path),
+  );
+  const releasePackages = workspacePackages.filter((pkg) =>
+    releaseRoots.has(pkg.path.split("/")[0] ?? pkg.path),
+  );
+  assert.ok(releasePackages.length > 0, "release roots must contain at least one package");
+
+  const releaseManifests = releasePackages.map((pkg) =>
     readJson<Manifest>(root, `${pkg.path}/package.json`),
   );
-  const manifestByName = new Map(packageManifests.map((manifest) => [manifest.name, manifest]));
+  const manifestByName = new Map(releaseManifests.map((manifest) => [manifest.name, manifest]));
 
-  for (const pkg of packageEntries) {
+  for (const pkg of releasePackages) {
     const manifest = readJson<Manifest>(root, `${pkg.path}/package.json`);
     assert.equal(
       manifest.name,
-      `@trailstep/${pkg.path.slice("packages/".length)}`,
+      `@trailstep/${basename(pkg.path)}`,
       `${pkg.path}/package.json must name @trailstep/<directory>`,
     );
   }
 
-  assertNoPostinstallScripts([rootPackage, ...packageManifests]);
+  assertNoPostinstallScripts([rootPackage, ...releaseManifests]);
 
-  const publishablePackageNames = packageManifests
-    .filter((manifest) => manifest.private !== true)
-    .map((manifest) => manifest.name)
-    .sort();
-  const unpublishedPackageNames = packageManifests
-    .filter((manifest) => manifest.private === true)
-    .map((manifest) => manifest.name)
+  const unpublishedPackageNames = releasePackages
+    .filter((pkg) => pkg.private === true)
+    .map((pkg) => pkg.name)
     .sort();
 
-  assert.ok(publishablePackageNames.length > 0, "workspace must contain a publishable package");
-
-  for (const packageName of publishablePackageNames) {
-    const manifest = manifestByName.get(packageName);
-    assert.ok(manifest, `${packageName} manifest must exist`);
-    assertPublicNpmMetadata(root, manifest);
+  for (const pkg of publishablePackages) {
+    const manifest = manifestByName.get(pkg.name);
+    assert.ok(manifest, `${pkg.name} manifest must exist`);
+    assertPublicNpmMetadata(root, manifest, pkg.path);
   }
 
   for (const packageName of unpublishedPackageNames) {

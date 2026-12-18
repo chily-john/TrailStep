@@ -21,7 +21,8 @@ export interface PublishedPackage {
 /** The file-system seam; every path is repo-relative POSIX. */
 export interface SurfaceIo {
   readonly readText: (file: string) => string | undefined;
-  readonly listDirectories: (dir: string) => readonly string[];
+  /** Workspace package roots (repo-relative POSIX), from the single layout reader. */
+  readonly listWorkspacePackages: () => readonly string[];
   /** Every file under `dir`, recursively, repo-relative and sorted. */
   readonly listFiles: (dir: string) => readonly string[];
 }
@@ -42,9 +43,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Reads `packages/<name>/package.json` and returns every workspace package. A
- * malformed manifest or a published package without `src/index.ts` throws:
- * the lane cannot classify safely with a hole in the surface.
+ * Reads every workspace package manifest returned by the shared layout reader
+ * and returns the workspace and its published subset. A malformed manifest or
+ * a published package without `src/index.ts` throws: the lane cannot classify
+ * safely with a hole in the surface.
  */
 export function discoverWorkspacePackages(io: SurfaceIo): Discovery {
   const workspace: {
@@ -55,9 +57,8 @@ export function discoverWorkspacePackages(io: SurfaceIo): Discovery {
   }[] = [];
   const published: PublishedPackage[] = [];
 
-  const directories = [...io.listDirectories("packages")].sort();
-  for (const name of directories) {
-    const dir = path.posix.join("packages", name);
+  const directories = [...io.listWorkspacePackages()].sort();
+  for (const dir of directories) {
     const manifestText = io.readText(path.posix.join(dir, "package.json"));
     if (manifestText === undefined) {
       continue;

@@ -854,6 +854,7 @@ describe("architecture CLI", () => {
     const root = mkdtempSync(path.join(tmpdir(), "arch-unlisted-"));
     cleanup.push(() => rmSync(root, { recursive: true, force: true }));
     mkdirSync(path.join(root, "packages", "unlisted"), { recursive: true });
+    writeFileSync(path.join(root, "pnpm-workspace.yaml"), 'packages:\n  - "packages/*"\n', "utf8");
     writeFileSync(path.join(root, "packages", "unlisted", "package.json"), "{}\n");
 
     const test = harness(BASE_TREE);

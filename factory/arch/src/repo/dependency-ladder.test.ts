@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { discoverProjectRoots } from "./repo.js";
 import { findRepoRoot } from "./root.js";
 
 /**
@@ -18,20 +18,6 @@ import { findRepoRoot } from "./root.js";
  */
 
 const repoRoot = findRepoRoot();
-
-interface InventoryModule {
-  readonly discoverProjectRoots: (root: string) => {
-    readonly packages: readonly {
-      readonly name: string;
-      readonly path: string;
-      readonly private: boolean;
-    }[];
-  };
-}
-
-const inventoryModule = (await import(
-  pathToFileURL(join(repoRoot, "scripts", "arch-inventory.ts")).href
-)) as InventoryModule;
 
 const CORE_PACKAGE = "@trailstep/core";
 const AUTHORING_PACKAGE = "@trailstep/authoring";
@@ -76,9 +62,8 @@ function readManifest(directory: string): DependencyManifest {
  * new flow package cannot escape the ladder guards.
  */
 function flowPackageDirectories(): readonly string[] {
-  return inventoryModule
-    .discoverProjectRoots(repoRoot)
-    .packages.filter((pkg) => pkg.path.startsWith("packages/") && !pkg.private)
+  return discoverProjectRoots(repoRoot)
+    .packages.filter((pkg) => pkg.path !== "." && !pkg.private)
     .filter((pkg) => {
       const manifest = readManifest(pkg.path);
       return (

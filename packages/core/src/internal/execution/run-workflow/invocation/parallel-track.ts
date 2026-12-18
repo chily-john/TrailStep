@@ -88,6 +88,36 @@ export async function findAnsweredParallelBranches(
   }
 }
 
+/**
+ * Branch ids of multiple simultaneously waiting branches on a nested parallel
+ * split. Single-continuation wait resume can only replay one branch, so
+ * resuming these together is unsupported; callers must refuse explicitly
+ * rather than completing with one branch's output and leaving the others
+ * waiting. Flat root splits route through the scheduler track resume instead.
+ */
+export async function findNestedMultipleWaitingBranches(
+  events: readonly Event[],
+): Promise<readonly string[] | undefined> {
+  const state = deriveRunState(events);
+  if (!state.splitOccurred) {
+    return undefined;
+  }
+  const rootBranchId =
+    state.branches.find((branch) => branch.parentBranchId === undefined)?.branchId ??
+    state.rootBranchId;
+  const waitingBranches = state.branches.filter((branch) => branch.status === "waiting");
+  if (waitingBranches.length < 2) {
+    return undefined;
+  }
+  const hasNestedWaiting = waitingBranches.some(
+    (branch) => branch.parentBranchId !== undefined && branch.parentBranchId !== rootBranchId,
+  );
+  if (!hasNestedWaiting) {
+    return undefined;
+  }
+  return waitingBranches.map((branch) => branch.branchId);
+}
+
 /** The persisted `workflow.started` input a continue/retry track resumes from. */
 export function readWorkflowStartedInput(events: readonly Event[]): PlainObject | undefined {
   const started = events.find((event) => event.type === "workflow.started");

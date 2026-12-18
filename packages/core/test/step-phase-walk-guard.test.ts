@@ -33,23 +33,58 @@ function collectProductionSources(root: string): readonly { relative: string; co
   return files;
 }
 
-const WAIT_MATCHER_HOME = "continuation/run-continuation/wait/validation.ts";
+const WAIT_HOME_DIR = "continuation/run-continuation/wait/";
+const WAIT_MATCHER_HOME = `${WAIT_HOME_DIR}validation.ts`;
 
 /**
- * Any wait-definition matcher/resolver outside the single wait home would be a
- * second implementation of the "which wait phase does this id name" rule. The
- * check is name-independent: it flags comparisons of a wait definition's id
- * against a wait-id parameter, regardless of what the duplicate is called.
+ * Any wait-definition matcher/resolver outside the wait home would be a second
+ * implementation of the "which wait phase does this id name" rule. The check
+ * is name-independent: it flags wait-id comparisons regardless of parameter or
+ * local names, destructured wait-id aliases, and duplicate wait-definition
+ * resolver logic that does not share the canonical function name.
  */
 function findDuplicateWaitMatchers(
   sources: readonly { readonly relative: string; readonly content: string }[],
 ): readonly string[] {
-  const idComparison =
-    /(?:\bwait\??\.id\b|\.[iI]d)\s*[!=]==?\s*[^;\n]*\b[wW]ait[Ii]d\b|\b[wW]ait[Ii]d\b\s*[!=]==?\s*[^;\n]*\.[iI]d\b/;
   return sources
-    .filter((source) => source.relative !== WAIT_MATCHER_HOME)
-    .filter((source) => idComparison.test(source.content))
+    .filter((source) => !source.relative.startsWith(WAIT_HOME_DIR))
+    .filter((source) => containsDuplicateWaitLogic(source.content))
     .map((source) => source.relative);
+}
+
+function containsDuplicateWaitLogic(content: string): boolean {
+  // A wait definition id compared against any variable name (renamed params,
+  // locals such as `resolvedWait.id === expected`, or destructured ids).
+  const waitIdComparison =
+    /(?:\.\s*wait\b[^;\n]*?\.\s*id\b|\b[\w$]*[Ww]ait[\w$]*\s*\??\.\s*id\b|\bwait\s*\??\.\s*id\b)\s*[!=]==?|[!=]==?\s*(?:\.\s*wait\b[^;\n]*?\.\s*id\b|\b[\w$]*[Ww]ait[\w$]*\s*\??\.\s*id\b|\bwait\s*\??\.\s*id\b)/;
+  if (waitIdComparison.test(content)) {
+    return true;
+  }
+  if (destructuredWaitIdCompared(content)) {
+    return true;
+  }
+  // A second resolver implementation: checking whether a phase wait is a
+  // function, invoking it, or returning it, without using the wait home.
+  const duplicateResolver =
+    /typeof\s+[\w$.?]+\s*\.\s*wait\s*[!=]==?\s*["']function["']|\.\s*wait\s*\(|return\s+[\w$.?]+\s*\.\s*wait\b/;
+  return duplicateResolver.test(content);
+}
+
+function destructuredWaitIdCompared(content: string): boolean {
+  const destructure = /\{([^}\n]*)\}\s*=\s*(?:await\s+)?[^;\n]*(?:\bwait\b|\.wait\b)/gi;
+  for (const match of content.matchAll(destructure)) {
+    const fields = match[1] ?? "";
+    const aliasMatch = fields.match(/\bid\b(?:\s*:\s*([A-Za-z_$][\w$]*))?/);
+    if (aliasMatch === null) {
+      continue;
+    }
+    const alias = aliasMatch[1] ?? "id";
+    const aliasComparison = new RegExp(`\\b${alias}\\b\\s*[!=]==?|[!=]==?\\s*\\b${alias}\\b`);
+    if (aliasComparison.test(content)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 describe("step-phase walker single-home guard", () => {
@@ -138,20 +173,41 @@ describe("step-phase walker single-home guard", () => {
     }
   });
 
-  it("flags a renamed duplicate wait matcher outside the single home", () => {
+  it("flags renamed, destructured, and resolver-duplicate wait logic outside the single home", () => {
+    const home = {
+      relative: WAIT_MATCHER_HOME,
+      content:
+        "export async function waitPhaseMatchesId(phase: WaitPhase, waitId: string) { return (await resolveWaitDefinition(phase)).id === waitId; }",
+    };
     const seeded = [
       {
-        relative: "resume/legacy-wait-matcher.ts",
+        relative: "resume/renamed-param-matcher.ts",
         content:
-          "export function legacyWaitMatches(phase: WaitPhase, waitId: string) { return phase.wait.id === waitId; }",
+          "export function legacyWaitMatches(phase: WaitPhase, expected: string) { return phase.wait.id === expected; }",
       },
       {
-        relative: WAIT_MATCHER_HOME,
+        relative: "resume/renamed-local-matcher.ts",
         content:
-          "export async function waitPhaseMatchesId(phase: WaitPhase, waitId: string) { return (await resolveWaitDefinition(phase)).id === waitId; }",
+          "export function legacyLocalMatches(phase: WaitPhase, id: string) { const resolvedWait = phase.wait; return resolvedWait.id === id; }",
       },
+      {
+        relative: "resume/destructured-matcher.ts",
+        content:
+          "export function legacyDestructuredMatches(phase: WaitPhase, expected: string) { const { id: waitIdValue } = phase.wait; return waitIdValue === expected; }",
+      },
+      {
+        relative: "resume/duplicate-resolver.ts",
+        content:
+          "export function legacyResolve(phase: WaitPhase, ctx: unknown) { if (typeof phase.wait !== 'function') return phase.wait; return phase.wait(ctx); }",
+      },
+      home,
     ];
-    expect(findDuplicateWaitMatchers(seeded)).toEqual(["resume/legacy-wait-matcher.ts"]);
-    expect(findDuplicateWaitMatchers(seeded.slice(1))).toEqual([]);
+    expect(findDuplicateWaitMatchers(seeded)).toEqual([
+      "resume/renamed-param-matcher.ts",
+      "resume/renamed-local-matcher.ts",
+      "resume/destructured-matcher.ts",
+      "resume/duplicate-resolver.ts",
+    ]);
+    expect(findDuplicateWaitMatchers([home])).toEqual([]);
   });
 });

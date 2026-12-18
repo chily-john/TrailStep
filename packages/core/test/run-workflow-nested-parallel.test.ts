@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-import { done, parallel, step, type Workflow } from "../src/api/authoring.js";
+import { defineWorkflow, done, parallel, step, type Workflow } from "../src/api/authoring.js";
 import { runWorkflow } from "../src/index.js";
 import { readRunEvents } from "../src/internal/run-store/artifacts/artifacts.js";
 import { deriveRunState } from "../src/internal/run-store/run-state/run-state.js";
@@ -556,5 +556,298 @@ describe("nested do-parallel recoverability", () => {
       throw new Error(`${resumed.failure.code}: ${resumed.failure.message}`);
     }
     expect(resumed.output).toEqual({ approved: true });
+  });
+
+  it("refuses direct-split workflow invocation branch continue explicitly", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-direct-split-continue-"));
+    let leafRuns = 0;
+    const waitingLeaf = step({ id: "direct-split-leaf" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve direct-split leaf?",
+        output: { approved: "boolean" },
+      })
+      .do(() => {
+        leafRuns += 1;
+        return done({ approved: true });
+      });
+    const quick = step({ id: "direct-split-quick" }).do(() => done({ quick: true }));
+    const invoked = defineWorkflow({
+      id: "invoked-direct-parallel",
+      start: () => parallel([waitingLeaf({}), quick({})]),
+    });
+    const sibling = step({ id: "direct-split-sibling" }).do(() => done({ sibling: true }));
+    const root = step({ id: "direct-split-root" }).do(() => parallel([invoked({}), sibling({})]));
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "direct-split-invocation-continue-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "direct-split-continue",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected direct-split waiting leaf to park");
+    }
+    expect(leafRuns).toBe(0);
+    await writeNestedApproval(waiting.runDir, waiting.wait.artifactPaths.answerFile);
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(resumed.status).toBe("failure");
+    if (resumed.status !== "failure") {
+      throw new Error("expected direct-split continue to be refused explicitly");
+    }
+    expect(resumed.failure.code).toBe("resume_nested_branch_unsupported");
+    expect(leafRuns).toBe(0);
+  });
+
+  it("refuses direct-split workflow invocation branch retry explicitly", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-direct-split-retry-"));
+    let shouldFail = true;
+    let leafRuns = 0;
+    const failingLeaf = step({ id: "direct-split-retry-leaf" }).do(() => {
+      leafRuns += 1;
+      if (shouldFail) {
+        throw new Error("direct-split leaf failed");
+      }
+      return done({ recovered: true });
+    });
+    const quick = step({ id: "direct-split-retry-quick" }).do(() => done({ quick: true }));
+    const invoked = defineWorkflow({
+      id: "invoked-direct-parallel-retry",
+      start: () => parallel([failingLeaf({}), quick({})]),
+    });
+    const sibling = step({ id: "direct-split-retry-sibling" }).do(() => done({ sibling: true }));
+    const root = step({ id: "direct-split-retry-root" }).do(() =>
+      parallel([invoked({}), sibling({})]),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "direct-split-invocation-retry-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const failed = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "direct-split-retry",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(failed.status).toBe("failure");
+    expect(leafRuns).toBe(1);
+
+    shouldFail = false;
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir: failed.runDir, kind: "manual" },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(retried.status).toBe("failure");
+    if (retried.status !== "failure") {
+      throw new Error("expected direct-split retry to be refused explicitly");
+    }
+    expect(retried.failure.code).toBe("resume_nested_branch_unsupported");
+    expect(leafRuns).toBe(1);
+  });
+
+  it("refuses step-split workflow invocation branch continue explicitly", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-step-split-continue-"));
+    let leafRuns = 0;
+    const waitingLeaf = step({ id: "step-split-leaf" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve step-split leaf?",
+        output: { approved: "boolean" },
+      })
+      .do(() => {
+        leafRuns += 1;
+        return done({ approved: true });
+      });
+    const quick = step({ id: "step-split-quick" }).do(() => done({ quick: true }));
+    const invoked = defineWorkflow({
+      id: "invoked-step-parallel",
+      start: () =>
+        step({ id: "step-split-inner" }).do(() => parallel([waitingLeaf({}), quick({})]))({}),
+    });
+    const sibling = step({ id: "step-split-sibling" }).do(() => done({ sibling: true }));
+    const root = step({ id: "step-split-root" }).do(() => parallel([invoked({}), sibling({})]));
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "step-split-invocation-continue-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "step-split-continue",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected step-split waiting leaf to park");
+    }
+    expect(leafRuns).toBe(0);
+    await writeNestedApproval(waiting.runDir, waiting.wait.artifactPaths.answerFile);
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(resumed.status).toBe("failure");
+    if (resumed.status !== "failure") {
+      throw new Error("expected step-split continue to be refused explicitly");
+    }
+    expect(resumed.failure.code).toBe("resume_nested_branch_unsupported");
+    expect(leafRuns).toBe(0);
+  });
+
+  it("refuses step-split workflow invocation branch retry explicitly", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-step-split-retry-"));
+    let shouldFail = true;
+    let leafRuns = 0;
+    const failingLeaf = step({ id: "step-split-retry-leaf" }).do(() => {
+      leafRuns += 1;
+      if (shouldFail) {
+        throw new Error("step-split leaf failed");
+      }
+      return done({ recovered: true });
+    });
+    const quick = step({ id: "step-split-retry-quick" }).do(() => done({ quick: true }));
+    const invoked = defineWorkflow({
+      id: "invoked-step-parallel-retry",
+      start: () =>
+        step({ id: "step-split-retry-inner" }).do(() => parallel([failingLeaf({}), quick({})]))({}),
+    });
+    const sibling = step({ id: "step-split-retry-sibling" }).do(() => done({ sibling: true }));
+    const root = step({ id: "step-split-retry-root" }).do(() =>
+      parallel([invoked({}), sibling({})]),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "step-split-invocation-retry-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const failed = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "step-split-retry",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(failed.status).toBe("failure");
+    expect(leafRuns).toBe(1);
+
+    shouldFail = false;
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir: failed.runDir, kind: "manual" },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(retried.status).toBe("failure");
+    if (retried.status !== "failure") {
+      throw new Error("expected step-split retry to be refused explicitly");
+    }
+    expect(retried.failure.code).toBe("resume_nested_branch_unsupported");
+    expect(leafRuns).toBe(1);
+  });
+
+  it("refuses multiple nested waiting branch continue explicitly instead of partial success", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-nested-multi-wait-"));
+    let aRuns = 0;
+    let bRuns = 0;
+    const leafA = step({ id: "multi-wait-a" })
+      .wait({
+        id: "approve-a",
+        kind: "input",
+        message: "Approve branch A?",
+        output: { approved: "boolean" },
+      })
+      .do(() => {
+        aRuns += 1;
+        return done({ id: "multi-wait-a", approved: true });
+      });
+    const quickA = step({ id: "multi-wait-qa" }).do(() => done({ quick: "a" }));
+    const leafB = step({ id: "multi-wait-b" })
+      .wait({
+        id: "approve-b",
+        kind: "input",
+        message: "Approve branch B?",
+        output: { approved: "boolean" },
+      })
+      .do(() => {
+        bRuns += 1;
+        return done({ id: "multi-wait-b", approved: true });
+      });
+    const quickB = step({ id: "multi-wait-qb" }).do(() => done({ quick: "b" }));
+    const midA = step({ id: "multi-wait-mid-a" }).do(() => parallel([leafA({}), quickA({})]));
+    const midB = step({ id: "multi-wait-mid-b" }).do(() => parallel([leafB({}), quickB({})]));
+    const root = step({ id: "multi-wait-root" }).do(() => parallel([midA({}), midB({})]));
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "nested-multi-wait-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "nested-multi-wait",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected both nested waiting leaves to park");
+    }
+    const state = await readDerivedRunState(waiting.runDir);
+    const waitingBranches = state.branches.filter((branch) => branch.status === "waiting");
+    expect(waitingBranches).toHaveLength(2);
+    for (const branch of waitingBranches) {
+      const answerFile = branch.wait?.artifactPaths.answerFile;
+      if (answerFile === undefined) {
+        throw new Error(`expected waiting branch ${branch.branchId} to record answer paths`);
+      }
+      await writeNestedApproval(waiting.runDir, answerFile);
+    }
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(resumed.status).toBe("failure");
+    if (resumed.status !== "failure") {
+      throw new Error("expected multiple nested waiting branches to be refused explicitly");
+    }
+    expect(resumed.failure.code).toBe("resume_nested_branch_unsupported");
+    expect(aRuns).toBe(0);
+    expect(bRuns).toBe(0);
   });
 });

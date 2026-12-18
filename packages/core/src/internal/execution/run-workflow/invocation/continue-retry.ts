@@ -11,6 +11,7 @@ import { readWaitArtifactPaths, readWaitId, replayToWaitingStep } from "../../re
 import { replayToRetryFailure } from "../../retry/retry.js";
 import {
   findAnsweredParallelBranches,
+  findNestedMultipleWaitingBranches,
   findPostJoinPendingWait,
   hasSupportedRootParallelTrackRetryMetadata,
   readWorkflowStartedInput,
@@ -73,6 +74,22 @@ export async function prepareContinue<TInput extends PlainObject, TOutput extend
   // replayable through the single-continuation path.
   const postJoinWait = await findPostJoinPendingWait(options.previousEvents);
   if (!hasParallelTrack || postJoinWait !== undefined) {
+    if (!hasParallelTrack) {
+      const nestedWaitingBranchIds = await findNestedMultipleWaitingBranches(
+        options.previousEvents,
+      );
+      if (nestedWaitingBranchIds !== undefined) {
+        return {
+          status: "failure",
+          failure: {
+            code: "resume_nested_branch_unsupported",
+            message: `Multiple nested waiting branches (${nestedWaitingBranchIds.join(
+              ", ",
+            )}) cannot be resumed together by single-continuation resume; this nested parallel wait continue is unsupported.`,
+          },
+        };
+      }
+    }
     const replay = await replayWithoutClobberingStateOnFailure(options.runDir, () =>
       replayToWaitingStep({
         workflow: options.workflow,

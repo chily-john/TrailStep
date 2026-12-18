@@ -146,6 +146,13 @@ export function createQueuedRunState(options: {
       return state[key] as T | undefined;
     },
     async hydratePersisted(): Promise<void> {
+      // Run-state hydration replaces the cache directly instead of queuing on
+      // writeQueue. Replay/continue call sites hydrate between replay and live
+      // steps, before any pending run-state write exists; a later persisted
+      // `set` then writes the hydrated durable cache (replay-only keys gone).
+      // Global-state hydration is serialized through mutationQueue because
+      // global state mutations themselves are queued; keep this precondition
+      // in mind if run-state hydration is ever called with a pending write.
       const persisted = await options.read();
       cache = { ...persisted };
     },
@@ -225,6 +232,9 @@ export function createQueuedGlobalState(options: {
       return state[key] as T | undefined;
     },
     async hydratePersisted(): Promise<void> {
+      // Queued behind every pending global-state mutation so hydration observes
+      // a settled cache; a later persisted `set` writes only the durable keys
+      // restored here (replay-only keys are deleted in place).
       await enqueueMutation(async (state) => {
         const persisted = await options.read();
         for (const key of Object.keys(state)) {

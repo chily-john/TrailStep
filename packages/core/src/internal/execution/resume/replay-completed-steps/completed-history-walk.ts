@@ -45,6 +45,36 @@ export async function walkCompletedHistory(options: {
   const branchKeyByBranchId = readBranchKeys(options.events);
   const branchRecords = readBranchRecords(options.events);
   const branchNodes = new Map<string, ContinuationResult>();
+  const completedBranchIds = new Set<string>();
+  for (const attempt of completedAttempts) {
+    const branchId = readAttemptBranchId(attempt.completedEvent);
+    if (branchId !== undefined) {
+      completedBranchIds.add(branchId);
+    }
+  }
+  for (const record of branchRecords.values()) {
+    // A nested branch record with child branches but no completed step attempt
+    // on that branch split directly from a non-step continuation (for example
+    // a workflow invocation whose start returns parallel()). Replay cannot
+    // reconstruct that split from completed steps, so refuse explicitly rather
+    // than misattributing a descendant attempt or drifting off the target.
+    if (record.parentBranchId === undefined) {
+      continue;
+    }
+    if (!branchHasChildBranches(branchRecords, record.branchId)) {
+      continue;
+    }
+    if (!completedBranchIds.has(record.branchId)) {
+      return {
+        status: "failure",
+        failure: replayFailure(
+          "resume_nested_branch_unsupported",
+          `Completed branch ${record.branchId} splits into nested branches through a continuation replay cannot reconstruct.`,
+        ),
+      };
+    }
+  }
+
   const context: CompletedWalkContext = {
     allAttempts: completedAttempts,
     events: options.events,

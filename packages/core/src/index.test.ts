@@ -288,6 +288,42 @@ describe("@trailstep/core root surface exclusivity", () => {
       collisionName,
     ]);
   });
+
+  it("exports exactly the pinned core root authoring namespace members", () => {
+    const surface = readAuthoringSurface();
+    const entryFile = path.resolve(import.meta.dirname, "index.ts");
+    const actual = namespaceMembersOf(entryFile, "authoring");
+
+    expect(surface.coreAuthoringNamespace.length).toBeGreaterThan(0);
+    expect(actual).toContain("defineWorkflow");
+    expect(actual).toContain("Event");
+    expect(surfaceDiff(actual, surface.coreAuthoringNamespace)).toEqual({ added: [], removed: [] });
+  });
+
+  it("fails the namespace equality assertion on a seeded added member", () => {
+    const surface = readAuthoringSurface();
+    const actual = namespaceMembersOf(path.resolve(import.meta.dirname, "index.ts"), "authoring");
+
+    expect(
+      surfaceDiff([...actual, "seededAddedNamespaceMember"], surface.coreAuthoringNamespace),
+    ).toEqual({ added: ["seededAddedNamespaceMember"], removed: [] });
+  });
+
+  it("fails the namespace equality assertion on a seeded removed member", () => {
+    const surface = readAuthoringSurface();
+    const actual = namespaceMembersOf(path.resolve(import.meta.dirname, "index.ts"), "authoring");
+    const removedName = surface.coreAuthoringNamespace[0];
+    if (removedName === undefined) {
+      throw new Error("core authoring namespace list must not be empty");
+    }
+
+    expect(
+      surfaceDiff(
+        actual.filter((name) => name !== removedName),
+        surface.coreAuthoringNamespace,
+      ),
+    ).toEqual({ added: [], removed: [removedName] });
+  });
 });
 
 function expectTypeOnly<T>(): void {
@@ -297,6 +333,7 @@ function expectTypeOnly<T>(): void {
 interface AuthoringSurface {
   readonly schemaVersion: number;
   readonly names: readonly string[];
+  readonly coreAuthoringNamespace: readonly string[];
 }
 
 function readAuthoringSurface(): AuthoringSurface {
@@ -329,6 +366,59 @@ function exportedNamesOf(entryFile: string): string[] {
     .getExportsOfModule(moduleSymbol)
     .map((symbol) => symbol.name)
     .sort();
+}
+
+/**
+ * Reads the value+type member set of one exported namespace on the entry file
+ * through the TypeScript checker, following the export alias to the module it
+ * re-exports so transitive members are included.
+ */
+function namespaceMembersOf(entryFile: string, exportName: string): string[] {
+  const program = ts.createProgram([entryFile], {
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    target: ts.ScriptTarget.ES2022,
+    skipLibCheck: true,
+    types: ["node"],
+    noEmit: true,
+  });
+  const sourceFile = program.getSourceFile(entryFile);
+  const checker = program.getTypeChecker();
+  const moduleSymbol =
+    sourceFile === undefined ? undefined : checker.getSymbolAtLocation(sourceFile);
+  if (sourceFile === undefined || moduleSymbol === undefined) {
+    throw new Error(`unable to read export surface from ${entryFile}`);
+  }
+
+  const namespaceExport = checker
+    .getExportsOfModule(moduleSymbol)
+    .find((symbol) => symbol.name === exportName);
+  if (namespaceExport === undefined) {
+    throw new Error(`unable to find namespace export "${exportName}" in ${entryFile}`);
+  }
+
+  const target =
+    (namespaceExport.flags & ts.SymbolFlags.Alias) !== 0
+      ? checker.getAliasedSymbol(namespaceExport)
+      : namespaceExport;
+
+  return checker
+    .getExportsOfModule(target)
+    .map((symbol) => symbol.name)
+    .sort();
+}
+
+/** Names present on one side only; both lists must describe the same set. */
+function surfaceDiff(
+  actual: readonly string[],
+  expectedNames: readonly string[],
+): { readonly added: readonly string[]; readonly removed: readonly string[] } {
+  const expected = new Set(expectedNames);
+  const actualNames = new Set(actual);
+  return {
+    added: actual.filter((name) => !expected.has(name)).sort(),
+    removed: expectedNames.filter((name) => !actualNames.has(name)).sort(),
+  };
 }
 
 /** Names exported from both the core root and the authoring surface list. */

@@ -101,11 +101,15 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
 // FX1 (R1 run-state review fixes) re-anchors 277/1175/670/505 ->
 // 277/1172/668/504: run-state writer/test-support imports removed and the
 // continue-retry recovery helper adds no new module edges; no file move.
+// A17 PS-C1 (D13 surface lock) locks the authoring surface behind
+// core/src/api/authoring.ts, adding five production edges (two value, three
+// type): 274/1176/677/499 -> 274/1181/679/502. The tolerance windows keep
+// their original widths and follow the measurement.
 const GOLDEN = {
-  files: { expected: 277, delta: 5 },
-  edges: { expected: 1172, delta: 15 },
-  valueEdges: { expected: 668, delta: 10 },
-  typeEdges: { expected: 504, delta: 10 },
+  files: { expected: 274, delta: 5 },
+  edges: { expected: 1181, delta: 15 },
+  valueEdges: { expected: 679, delta: 10 },
+  typeEdges: { expected: 502, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -193,9 +197,9 @@ const GOLDEN = {
 // 274/1176/677/499 (four type edges leave with the moved fixture modules).
 const MEASURED = {
   files: 274,
-  edges: 1176,
-  valueEdges: 677,
-  typeEdges: 499,
+  edges: 1181,
+  valueEdges: 679,
+  typeEdges: 502,
 } as const;
 
 function expectWithin(

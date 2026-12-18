@@ -173,6 +173,11 @@ describe("@trailstep/authoring surface lock", () => {
     expect(surface.names.length).toBeGreaterThan(0);
     expect(new Set(surface.names).size).toBe(surface.names.length);
     expect(surface.names).toEqual([...surface.names].sort());
+    expect(surface.coreAuthoringNamespace.length).toBeGreaterThan(0);
+    expect(new Set(surface.coreAuthoringNamespace).size).toBe(
+      surface.coreAuthoringNamespace.length,
+    );
+    expect(surface.coreAuthoringNamespace).toEqual([...surface.coreAuthoringNamespace].sort());
   });
 
   it("exports exactly the authoritative authoring surface names", () => {
@@ -212,6 +217,7 @@ describe("@trailstep/authoring surface lock", () => {
 interface AuthoringSurface {
   readonly schemaVersion: number;
   readonly names: readonly string[];
+  readonly coreAuthoringNamespace: readonly string[];
 }
 
 function readAuthoringSurface(): AuthoringSurface {

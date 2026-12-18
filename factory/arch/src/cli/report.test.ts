@@ -437,10 +437,14 @@ describe("real registry", () => {
     // DRAIN3 D7 (timing-test conversions) re-anchors 1501 -> 1502: the produced
     // parallel-track fixture moved to core/test and now imports the real event
     // constructor/append helper through `src/index.js` (+1 test import edge).
+    // A17 PS-C1 (D13 surface lock) re-anchors 1502 -> 1521: core/src/api/authoring.ts
+    // adds five production edges (two value, three type) behind the core-root
+    // `authoring` namespace seam, and the consumer/test import rewrites add
+    // fourteen test edges; files hold at 394/277/117.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
     expect(core.files).toEqual({ total: 394, production: 277, tests: 117, components: 0 });
-    expect(core.edges.total).toBe(1502);
+    expect(core.edges.total).toBe(1521);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -895,7 +899,9 @@ describe("real registry", () => {
       // still declared in `schema.ts` and imported there by its real consumer.
       // Files stay 16.
       { id: "sub-agents", files: 16, edges: 26, strict: 0 },
-      { id: "trailtest", files: 7, edges: 8, strict: 0 },
+      // A17 PS-C1 adds the trailtest export-surface test and its one import
+      // edge to the package index: edges 8 -> 9; files hold at 7.
+      { id: "trailtest", files: 7, edges: 9, strict: 0 },
     ]);
 
     // The analyzed set per tree, literal and measured at this commit. Each
@@ -1273,8 +1279,11 @@ describe("real registry", () => {
     // 3302 -> 3315 (factory-arch +13: shared layout-reader imports from
     // coverage, report trees, ratchet, manifest policy paths, dead-code
     // discovery and repo guards); files hold at 1087 and strict stays 0.
+    // A17 PS-C1 re-anchors aggregate edges 3315 -> 3335: core +19 (five
+    // production edges behind the api/authoring.ts seam plus fourteen test
+    // edges) and trailtest +1 (its export-surface test); files hold at 1087.
     expect(report.scorecard.files.total).toBe(1087);
-    expect(report.scorecard.edges.total).toBe(3315);
+    expect(report.scorecard.edges.total).toBe(3335);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

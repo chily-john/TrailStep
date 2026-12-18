@@ -27,6 +27,11 @@ const RUN_WORKFLOW = "runWorkflow";
 
 const AUTHORING_INDEX = "packages/authoring/src/index.ts";
 const REQUIRED_AUTHORING_TYPES = ["Event", "Failure"] as const;
+const TRAILTEST_DIRECTORY = "packages/trailtest";
+const WORKSPACE_SCOPE = "@trailstep/";
+const WORKSPACE_PACKAGE_NAMES = new Set(
+  discoverProjectRoots(repoRoot).packages.map((pkg) => pkg.name),
+);
 
 const DEPENDENCY_FIELDS = [
   "dependencies",
@@ -183,6 +188,102 @@ function moduleSpecifiers(sourceText: SourceText): string[] {
   return [...specifiers];
 }
 
+function isWorkspaceDependencyName(name: string): boolean {
+  return name.startsWith(WORKSPACE_SCOPE) || WORKSPACE_PACKAGE_NAMES.has(name);
+}
+
+/**
+ * `@trailstep/trailtest` is a core-only rung: it may declare only
+ * `@trailstep/core` as a workspace production dependency, never authoring or
+ * another workspace package on any edge (including peer metadata).
+ */
+function trailtestDependencyViolations(manifest: DependencyManifest): string[] {
+  const failures: string[] = [];
+
+  for (const field of DEPENDENCY_FIELDS) {
+    for (const [name, version] of Object.entries(manifest[field] ?? {})) {
+      if (name === CORE_PACKAGE) {
+        if (field !== "dependencies" || version !== WORKSPACE_PROTOCOL) {
+          failures.push(
+            `${TRAILTEST_DIRECTORY}/package.json: ${field} declares "${CORE_PACKAGE}": ${JSON.stringify(version)}. ` +
+              "Fix: @trailstep/trailtest keeps @trailstep/core only as a workspace production dependency.",
+          );
+        }
+        continue;
+      }
+
+      if (isWorkspaceDependencyName(name)) {
+        failures.push(
+          `${TRAILTEST_DIRECTORY}/package.json: ${field} declares workspace package "${name}". ` +
+            "Fix: @trailstep/trailtest must depend only on @trailstep/core.",
+        );
+      }
+    }
+  }
+
+  for (const name of Object.keys(manifest.peerDependenciesMeta ?? {})) {
+    if (name === CORE_PACKAGE || isWorkspaceDependencyName(name)) {
+      failures.push(
+        `${TRAILTEST_DIRECTORY}/package.json: peerDependenciesMeta declares "${name}". ` +
+          "Fix: @trailstep/trailtest must depend only on @trailstep/core.",
+      );
+    }
+  }
+
+  if (manifest.dependencies?.[CORE_PACKAGE] === undefined) {
+    failures.push(
+      `${TRAILTEST_DIRECTORY}/package.json: dependencies["${CORE_PACKAGE}"] is missing. ` +
+        `Fix: declare "${CORE_PACKAGE}": "${WORKSPACE_PROTOCOL}".`,
+    );
+  }
+
+  return failures;
+}
+
+function workspacePackageForSpecifier(specifier: string): string | undefined {
+  let match: string | undefined;
+
+  for (const name of WORKSPACE_PACKAGE_NAMES) {
+    if (specifier === name || specifier.startsWith(`${name}/`)) {
+      if (match === undefined || name.length > match.length) {
+        match = name;
+      }
+    }
+  }
+
+  if (match !== undefined) {
+    return match;
+  }
+
+  if (!specifier.startsWith(WORKSPACE_SCOPE)) {
+    return undefined;
+  }
+
+  const [scope, pkg] = specifier.split("/");
+  return pkg === undefined || scope === undefined ? specifier : `${scope}/${pkg}`;
+}
+
+/**
+ * `@trailstep/trailtest` source and test files may import only
+ * `@trailstep/core`, never authoring or another workspace package.
+ */
+function trailtestImportViolations(files: readonly SourceText[]): string[] {
+  return files.flatMap((file) =>
+    moduleSpecifiers(file).flatMap((specifier) => {
+      const workspacePackage = workspacePackageForSpecifier(specifier);
+
+      if (workspacePackage === undefined || specifier === CORE_PACKAGE) {
+        return [];
+      }
+
+      return [
+        `${file.path}: imports "${specifier}". ` +
+          `Fix: @trailstep/trailtest must import only "${CORE_PACKAGE}" from the workspace.`,
+      ];
+    }),
+  );
+}
+
 function coreImportViolations(files: readonly SourceText[]): string[] {
   return files.flatMap((file) =>
     moduleSpecifiers(file)
@@ -296,20 +397,108 @@ function runWorkflowExportViolations(source: string, path: string): string[] {
   return failures;
 }
 
+interface CoreImportBindings {
+  readonly namespaces: ReadonlySet<string>;
+  readonly named: ReadonlyMap<string, string>;
+}
+
+function coreImportBindings(sourceFile: ts.SourceFile): CoreImportBindings {
+  const namespaces = new Set<string>();
+  const named = new Map<string, string>();
+
+  for (const statement of sourceFile.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== CORE_PACKAGE ||
+      statement.importClause?.namedBindings === undefined
+    ) {
+      continue;
+    }
+
+    const bindings = statement.importClause.namedBindings;
+
+    if (ts.isNamespaceImport(bindings)) {
+      namespaces.add(bindings.name.text);
+      continue;
+    }
+
+    for (const element of bindings.elements) {
+      named.set(element.name.text, element.propertyName?.text ?? element.name.text);
+    }
+  }
+
+  return { namespaces, named };
+}
+
+function leftmostIdentifier(name: ts.EntityName): ts.Identifier | undefined {
+  return ts.isIdentifier(name) ? name : leftmostIdentifier(name.left);
+}
+
+function isCoreNamespaceBinding(identifier: ts.Identifier, bindings: CoreImportBindings): boolean {
+  return (
+    bindings.namespaces.has(identifier.text) || bindings.named.get(identifier.text) === "authoring"
+  );
+}
+
+/**
+ * Whether a local exported type alias's right-hand side proves it aliases the
+ * named type on the core authoring namespace (for example
+ * `authoring.Event<TPayload>`), or a type imported by that name from core.
+ */
+function typeNodeReferencesCoreType(
+  typeNode: ts.TypeNode,
+  exportedName: string,
+  bindings: CoreImportBindings,
+): boolean {
+  let matches = false;
+
+  const visit = (node: ts.Node): void => {
+    if (matches) {
+      return;
+    }
+
+    if (ts.isTypeReferenceNode(node)) {
+      const typeName = node.typeName;
+
+      if (ts.isQualifiedName(typeName)) {
+        const root = leftmostIdentifier(typeName);
+        if (
+          root !== undefined &&
+          isCoreNamespaceBinding(root, bindings) &&
+          typeName.right.text === exportedName
+        ) {
+          matches = true;
+        }
+      } else if (bindings.named.get(typeName.text) === exportedName) {
+        matches = true;
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(typeNode);
+  return matches;
+}
+
 /**
  * Type-only names authoring exports, keyed by exported name: either type-only
- * re-exports from core or local exported type aliases/interfaces over the core
- * namespace.
+ * re-exports from core or local exported type aliases whose right-hand side
+ * explicitly resolves to the named type on core's authoring namespace (or a
+ * core type import). Local interfaces or unrelated aliases do not qualify.
  */
 function coreTypeExports(source: string, path: string): Set<string> {
   const sourceFile = parseSourceFile(source, path);
+  const bindings = coreImportBindings(sourceFile);
   const exported = new Set<string>();
 
   for (const statement of sourceFile.statements) {
     if (
-      (ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) &&
+      ts.isTypeAliasDeclaration(statement) &&
       hasExportModifier(statement) &&
-      statement.name !== undefined
+      statement.name !== undefined &&
+      typeNodeReferencesCoreType(statement.type, statement.name.text, bindings)
     ) {
       exported.add(statement.name.text);
       continue;
@@ -519,5 +708,160 @@ describe("authoring export surface", () => {
     const source = 'export type { Event, Failure } from "./local.js";';
 
     expect(missingCoreTypeExports(source, AUTHORING_INDEX)).toHaveLength(2);
+  });
+
+  it.each([
+    [
+      "local interface and unrelated alias",
+      ["export interface Event { foo: string }", "export type Failure = unknown;"].join("\n"),
+    ],
+    [
+      "aliases of a non-core namespace",
+      [
+        'import * as local from "./local.js";',
+        "export type Event = local.Event;",
+        "export type Failure = local.Failure;",
+      ].join("\n"),
+    ],
+    [
+      "aliases of a core namespace that is not the authoring namespace",
+      [
+        'import { other } from "@trailstep/core";',
+        "export type Event = other.Event;",
+        "export type Failure = other.Failure;",
+      ].join("\n"),
+    ],
+  ])("rejects Event/Failure without core provenance: %s", (_label, source) => {
+    expect(missingCoreTypeExports(source, AUTHORING_INDEX)).toHaveLength(2);
+  });
+});
+
+describe("@trailstep/trailtest core-only dependency", () => {
+  it("keeps the trailtest manifest on @trailstep/core only", () => {
+    const manifest = readManifest(TRAILTEST_DIRECTORY);
+
+    expect(trailtestDependencyViolations(manifest).join("\n")).toBe("");
+  });
+
+  it.each(DEPENDENCY_FIELDS)("rejects @trailstep/authoring added to %s", (field) => {
+    const baseDependencies = { [CORE_PACKAGE]: WORKSPACE_PROTOCOL };
+    const manifest: DependencyManifest =
+      field === "dependencies"
+        ? { dependencies: { ...baseDependencies, [AUTHORING_PACKAGE]: WORKSPACE_PROTOCOL } }
+        : { dependencies: baseDependencies, [field]: { [AUTHORING_PACKAGE]: WORKSPACE_PROTOCOL } };
+    const failures = trailtestDependencyViolations(manifest);
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain(
+      `${TRAILTEST_DIRECTORY}/package.json: ${field} declares workspace package "@trailstep/authoring"`,
+    );
+    expect(failures[0]).toContain("must depend only on @trailstep/core");
+  });
+
+  it("rejects @trailstep/authoring added to peerDependenciesMeta", () => {
+    const manifest: DependencyManifest = {
+      dependencies: { [CORE_PACKAGE]: WORKSPACE_PROTOCOL },
+      peerDependenciesMeta: { [AUTHORING_PACKAGE]: { optional: true } },
+    };
+    const failures = trailtestDependencyViolations(manifest);
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain(
+      `${TRAILTEST_DIRECTORY}/package.json: peerDependenciesMeta declares "@trailstep/authoring"`,
+    );
+  });
+
+  it("rejects any other workspace package on a trailtest dependency edge", () => {
+    const manifest: DependencyManifest = {
+      dependencies: {
+        [CORE_PACKAGE]: WORKSPACE_PROTOCOL,
+        "@trailstep/cli": WORKSPACE_PROTOCOL,
+      },
+    };
+    const failures = trailtestDependencyViolations(manifest);
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain('declares workspace package "@trailstep/cli"');
+  });
+
+  it("rejects core declared as a peer, dev or optional dependency", () => {
+    for (const field of ["peerDependencies", "devDependencies", "optionalDependencies"] as const) {
+      const manifest: DependencyManifest = {
+        dependencies: { [CORE_PACKAGE]: WORKSPACE_PROTOCOL },
+        [field]: { [CORE_PACKAGE]: WORKSPACE_PROTOCOL },
+      };
+      const failures = trailtestDependencyViolations(manifest);
+
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toContain(`${field} declares "@trailstep/core"`);
+    }
+  });
+
+  it("imports only @trailstep/core across all trailtest source and test files", () => {
+    const files = sourceFiles(`${TRAILTEST_DIRECTORY}/src`);
+    const paths = new Set(files.map((file) => file.path));
+
+    // The scan must cover both production files and tests.
+    expect(paths.has(`${TRAILTEST_DIRECTORY}/src/index.ts`)).toBe(true);
+    expect(paths.has(`${TRAILTEST_DIRECTORY}/src/run-workflow-with-stubs.ts`)).toBe(true);
+    expect(paths.has(`${TRAILTEST_DIRECTORY}/src/helpers.test.ts`)).toBe(true);
+    expect(files.length).toBeGreaterThanOrEqual(7);
+
+    expect(trailtestImportViolations(files).join("\n")).toBe("");
+  }, 30_000);
+
+  it.each([
+    [
+      "a production value import",
+      `${TRAILTEST_DIRECTORY}/src/fixture.ts`,
+      'import { step } from "@trailstep/authoring";',
+    ],
+    [
+      "a test value import",
+      `${TRAILTEST_DIRECTORY}/src/fixture.test.ts`,
+      'import { step } from "@trailstep/authoring";',
+    ],
+    [
+      "a test type import",
+      `${TRAILTEST_DIRECTORY}/src/fixture.test.ts`,
+      'import type { Event } from "@trailstep/authoring";',
+    ],
+    [
+      "a test re-export",
+      `${TRAILTEST_DIRECTORY}/src/fixture.test.ts`,
+      'export { Event } from "@trailstep/authoring";',
+    ],
+    [
+      "a test dynamic import",
+      `${TRAILTEST_DIRECTORY}/src/fixture.test.ts`,
+      'const m = await import("@trailstep/authoring");',
+    ],
+    [
+      "a test import type",
+      `${TRAILTEST_DIRECTORY}/src/fixture.test.ts`,
+      'type T = import("@trailstep/authoring").Event;',
+    ],
+    [
+      "another workspace package from production",
+      `${TRAILTEST_DIRECTORY}/src/fixture.ts`,
+      'import { x } from "@trailstep/cli";',
+    ],
+  ])("rejects %s of a non-core workspace package", (_label, path, source) => {
+    const failures = trailtestImportViolations([{ path, source }]);
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain(path);
+    expect(failures[0]).toContain('must import only "@trailstep/core"');
+  });
+
+  it("ignores prose and comments that mention @trailstep/authoring", () => {
+    const source = [
+      'const prose = "@trailstep/authoring is the flow rung";',
+      '// import { step } from "@trailstep/authoring";',
+    ].join("\n");
+
+    expect(
+      trailtestImportViolations([{ path: `${TRAILTEST_DIRECTORY}/src/fixture.test.ts`, source }]),
+    ).toEqual([]);
   });
 });

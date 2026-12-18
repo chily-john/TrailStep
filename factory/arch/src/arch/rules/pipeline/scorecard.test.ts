@@ -187,8 +187,11 @@ describe("golden scorecard over packages/core/src", () => {
     // 1180/677/503: D5's shared `writePromptRecord`/`writeStepOutput` seams in
     // `step-artifacts.ts` plus D1's core provider/config imports. DRAIN3 D6
     // (test infra) moves the fixture modules out of src, dropping four type
-    // edges: 1180/677/503 -> 1176/677/499.
-    expect(first.edges.production).toEqual({ total: 1176, value: 677, type: 499 });
+    // edges: 1180/677/503 -> 1176/677/499. A17 PS-C1 (D13 surface lock)
+    // re-anchors 1176/677/499 -> 1181/679/502: core/src/api/authoring.ts
+    // re-exports the contracts and execution seam (two value, three type
+    // edges); files stay 274.
+    expect(first.edges.production).toEqual({ total: 1181, value: 679, type: 502 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

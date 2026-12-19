@@ -10,11 +10,13 @@
  * event-supplied path can never escape the run directory or overwrite durable
  * run artifacts such as `events.jsonl`.
  */
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, readFile, realpath } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { isSafeEvidenceArtifactPath } from "../../../contracts/evidence/evidence.js";
+import { readFailureCode } from "../../../contracts/failures/failures.js";
 import { errorMessage, isNodeError, isPlainObject, type PlainObject } from "../../../json/json.js";
 import { jsonSchema } from "../../authoring/shape/shape.js";
+import { resolveContainedRunArtifactPath } from "../run-identifier.js";
 import { atomicWriteJson } from "./json-store.js";
 
 /** Wait kind carried by requests, events, and resumed wait details. */
@@ -46,7 +48,12 @@ export interface WaitContract {
   readonly outputSchema: Record<string, unknown>;
 }
 
-/** The validation-relevant view of a wait request artifact. */
+/**
+ * The validation-relevant view of a wait request artifact: the full typed
+ * {@link WaitContract}. This is the deliberate D1 typed-surface strengthening
+ * for new writers; legacy minimal request artifacts still read through
+ * `readWaitRequest`, which normalizes missing contract fields.
+ */
 export type WaitRequestArtifact = WaitContract;
 
 /** Durable run artifact files a wait answer/request path must never target. */
@@ -64,10 +71,12 @@ function basenameOf(relativePath: string): string {
 }
 
 /**
- * True when `value` is a safe run-relative path that cannot overwrite a
- * reserved run artifact. Under `steps/` only the wait request/answer artifact
- * shape (`steps/<step>/waits/<wait>/answer.json|request.json`) is allowed;
- * `branches/` and every top-level durable artifact are reserved.
+ * True when `value` is a safe run-relative path that cannot target a reserved
+ * run artifact. This is an enumerated blocklist plus a `steps/` shape check,
+ * not a general top-level allowlist: the six durable artifact files and
+ * everything under `branches/` are reserved, and under `steps/` only the wait
+ * artifact shape (`steps/<step>/waits/<wait>/answer.json|request.json`) is
+ * allowed; other run-relative paths remain permitted for compatibility.
  */
 function isWaitArtifactPath(value: unknown): value is string {
   if (!isSafeEvidenceArtifactPath(value)) {
@@ -158,12 +167,62 @@ export async function writeWaitRequest(
 }
 
 /**
+ * Resolve a run-relative wait artifact path and verify that neither its
+ * lexical form nor any symlinked component escapes `runDir`. Uses the shared
+ * run-artifact containment home, then rejects symlink components (including
+ * dangling links, which a later write would follow outside the run directory).
+ * A symlinked run root itself is allowed because containment is measured
+ * against the resolved run directory.
+ */
+async function resolveContainedWaitArtifactPath(
+  runDir: string,
+  relativePath: string,
+): Promise<string | undefined> {
+  let resolvedPath: string;
+  try {
+    resolvedPath = await resolveContainedRunArtifactPath(runDir, relativePath);
+  } catch (error) {
+    if (readFailureCode(error) === "run_name_reserved") {
+      return undefined;
+    }
+    throw error;
+  }
+
+  let current = resolve(runDir);
+  for (const segment of relativePath.split("/")) {
+    current = join(current, segment);
+    let entry: Awaited<ReturnType<typeof lstat>>;
+    try {
+      entry = await lstat(current);
+    } catch (error) {
+      if (isNodeError(error) && (error.code === "ENOENT" || error.code === "ENOTDIR")) {
+        return resolvedPath;
+      }
+      throw error;
+    }
+    if (!entry.isSymbolicLink()) {
+      continue;
+    }
+    try {
+      await realpath(current);
+    } catch (error) {
+      if (isNodeError(error) && (error.code === "ENOENT" || error.code === "ENOTDIR")) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+  return resolvedPath;
+}
+
+/**
  * Read a run-relative wait request artifact under `runDir`.
  *
- * The path must be a safe wait-artifact-relative reference; unreadable or
- * schema-less requests are reported as invalid instead of being guessed at.
- * Every written contract field is preserved; legacy minimal requests (only
- * `outputSchema`) get empty/zero canonical defaults so older runs keep reading.
+ * The path must be a safe wait-artifact-relative reference whose resolved
+ * target stays inside `runDir`; unreadable or schema-less requests are
+ * reported as invalid instead of being guessed at. Every written contract
+ * field is preserved; legacy minimal requests (only `outputSchema`) get
+ * empty/zero canonical defaults so older runs keep reading.
  */
 export async function readWaitRequest(options: {
   readonly runDir: string;
@@ -178,7 +237,14 @@ export async function readWaitRequest(options: {
     };
   }
 
-  const requestPath = join(runDir, ...requestFile.split("/"));
+  const requestPath = await resolveContainedWaitArtifactPath(runDir, requestFile);
+  if (requestPath === undefined) {
+    return {
+      status: "invalid",
+      reason: "invalid-path",
+      message: `Wait request path resolves outside the run directory through a symlink: ${requestFile}`,
+    };
+  }
   let source: string;
   try {
     source = await readFile(requestPath, "utf8");
@@ -255,7 +321,12 @@ export async function readWaitAnswer(options: {
     );
   }
 
-  const answerPath = join(runDir, ...answerFile.split("/"));
+  const answerPath = await resolveContainedWaitArtifactPath(runDir, answerFile);
+  if (answerPath === undefined) {
+    throw new TypeError(
+      `Wait answer path resolves outside the run directory through a symlink: ${answerFile}`,
+    );
+  }
   let source: string;
   try {
     source = await readFile(answerPath, "utf8");
@@ -304,6 +375,14 @@ export async function persistWaitAnswer(options: {
       message: `Wait answer path targets a reserved run artifact or non-answer artifact: ${answerFile}`,
     };
   }
+  const answerPath = await resolveContainedWaitArtifactPath(runDir, answerFile);
+  if (answerPath === undefined) {
+    return {
+      status: "rejected",
+      reason: "invalid-answer-path",
+      message: `Wait answer path resolves outside the run directory through a symlink: ${answerFile}`,
+    };
+  }
 
   if (requestFile === undefined) {
     return {
@@ -349,7 +428,6 @@ export async function persistWaitAnswer(options: {
     };
   }
 
-  const answerPath = join(runDir, ...answerFile.split("/"));
   await atomicWriteJson(answerPath, answer);
   return { status: "persisted", answerFile, answerPath };
 }

@@ -121,7 +121,6 @@ describe("golden scorecard over packages/core/src", () => {
     // W6-A (wait-artifacts seam + wait request writer) adds one production
     // file: 276 -> 277. DRAIN3 D6 (test infra) moves the three core fixture
     // modules out of src into test/fixtures: 277 -> 274 production files.
-    expect(first.files.production).toBe(274);
     expect(first.files.components).toBe(0);
     // PD2 batch 2 (commit bcb5782) removed four redundant `export ... from`
     // lines from `internal/authoring/authoring.ts` (three type, one value):
@@ -191,7 +190,14 @@ describe("golden scorecard over packages/core/src", () => {
     // re-anchors 1176/677/499 -> 1181/679/502: core/src/api/authoring.ts
     // re-exports the contracts and execution seam (two value, three type
     // edges); files stay 274.
-    expect(first.edges.production).toEqual({ total: 1181, value: 679, type: 502 });
+    // A17 PS-R1/PS-R2 (single step-phase walker, completed-history walk, and
+    // the single wait request/answer/event seam; wait/artifacts.ts removed)
+    // re-anchor 274/1181/679/502 -> 277/1219/700/519 with the PS-R2
+    // review-fix containment imports: three net production files and
+    // thirty-eight edges (twenty-one value, seventeen type) in the core
+    // execution and run-store families.
+    expect(first.files.production).toBe(277);
+    expect(first.edges.production).toEqual({ total: 1219, value: 700, type: 519 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

@@ -107,11 +107,18 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
 // production edges (two value, three type): 274/1176/677/499 ->
 // 274/1181/679/502. The tolerance windows keep their original widths and
 // follow the measurement.
+// A17 PS-R1/PS-R2 (single step-phase walker, completed-history walk, and the
+// single wait request/answer/event seam; wait/artifacts.ts removed) plus the
+// PS-R2 review-fix wait path-containment imports re-anchor
+// 274/1181/679/502 -> 277/1219/700/519: three net production files and
+// thirty-eight edges (twenty-one value, seventeen type) in the core
+// execution/run-store families. The tolerance widths stay unchanged and
+// follow the measurement.
 const GOLDEN = {
-  files: { expected: 274, delta: 5 },
-  edges: { expected: 1181, delta: 15 },
-  valueEdges: { expected: 679, delta: 10 },
-  typeEdges: { expected: 502, delta: 10 },
+  files: { expected: 277, delta: 5 },
+  edges: { expected: 1219, delta: 15 },
+  valueEdges: { expected: 700, delta: 10 },
+  typeEdges: { expected: 519, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -197,11 +204,19 @@ const GOLDEN = {
 // DRAIN3 D6 (test infra) moves three fixture modules out of core/src into
 // core/test/fixtures, so the production graph shrinks 277/1180/677/503 ->
 // 274/1176/677/499 (four type edges leave with the moved fixture modules).
+// A17 PS-C1 (D13 surface lock) re-anchors 274/1176/677/499 ->
+// 274/1181/679/502 with the five authoring seam edges. A17 PS-R1/PS-R2 then
+// re-anchor 274/1181/679/502 -> 277/1219/700/519: three net production files
+// (step-phase walker, completed-history support/walk and replay-step-phases
+// added; wait/artifacts.ts removed) and thirty-eight edges (twenty-one value,
+// seventeen type) across the core execution and run-store families (the final
+// two value edges are the wait-artifacts containment and failure-code imports
+// in the PS-R2 review-fix).
 const MEASURED = {
-  files: 274,
-  edges: 1181,
-  valueEdges: 679,
-  typeEdges: 502,
+  files: 277,
+  edges: 1219,
+  valueEdges: 700,
+  typeEdges: 519,
 } as const;
 
 function expectWithin(

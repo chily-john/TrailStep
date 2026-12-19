@@ -441,10 +441,16 @@ describe("real registry", () => {
     // adds five production edges (two value, three type) behind the core-root
     // `authoring` namespace seam, and the consumer/test import rewrites add
     // fourteen test edges; files hold at 394/277/117.
+    // A17 PS-R1/PS-R2 (step-phase walker, completed-history walk, the single
+    // wait request/answer/event seam, and the PS-R2 review-fix containment
+    // imports) re-anchor core files 394/277/117 -> 400/280/120 (+3 production
+    // and +3 test files) and total edges 1521 -> 1576 (+55: production
+    // 1181 -> 1223 including the three test-support files in the report tree's
+    // analysis, test edges 340 -> 353).
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
-    expect(core.files).toEqual({ total: 394, production: 277, tests: 117, components: 0 });
-    expect(core.edges.total).toBe(1521);
+    expect(core.files).toEqual({ total: 400, production: 280, tests: 120, components: 0 });
+    expect(core.edges.total).toBe(1576);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -926,9 +932,10 @@ describe("real registry", () => {
         // W6-A/W6-B add two production files and two tests: 392/277/115.
         // Drain2 fix-now batch C1..C9 adds `json/ajv-schema.test.ts`:
         // 393/277/116 files. DRAIN3 D5 adds `manifest-working-output.test.ts`:
-        // 394/277/117 files.
+        // 394/277/117 files. A17 PS-R1/PS-R2 re-anchor 394/277/117 ->
+        // 400/280/120 files (three production + three test files).
         id: "core",
-        files: { total: 394, production: 277, tests: 117, components: 0 },
+        files: { total: 400, production: 280, tests: 120, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1282,8 +1289,11 @@ describe("real registry", () => {
     // A17 PS-C1 re-anchors aggregate edges 3315 -> 3335: core +19 (five
     // production edges behind the api/authoring.ts seam plus fourteen test
     // edges) and trailtest +1 (its export-surface test); files hold at 1087.
-    expect(report.scorecard.files.total).toBe(1087);
-    expect(report.scorecard.edges.total).toBe(3335);
+    // A17 PS-R1/PS-R2 and the PS-R2 review-fix re-anchor aggregate files
+    // 1087 -> 1093 (core +3 production, +3 test) and edges 3335 -> 3390
+    // (core +55); strict stays 0.
+    expect(report.scorecard.files.total).toBe(1093);
+    expect(report.scorecard.edges.total).toBe(3390);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

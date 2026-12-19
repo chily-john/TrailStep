@@ -1,4 +1,4 @@
-import { access, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -123,6 +123,24 @@ describe("wait request artifacts", () => {
       readWaitRequest({ runDir, requestFile: "steps/0001-a/waits/w/request.json" }),
     ).resolves.toMatchObject({ status: "invalid", reason: "missing-output-schema" });
   });
+
+  it("rejects a request path that escapes the run directory through a symlink", async () => {
+    const root = await makeRunDir("wait-request-symlink");
+    const runDir = join(root, "run");
+    const outside = join(root, "outside");
+    await mkdir(join(runDir, "steps/0001-a/waits"), { recursive: true });
+    await mkdir(outside, { recursive: true });
+    const requestFile = "steps/0001-a/waits/w/request.json";
+    await writeFile(join(outside, "request.json"), '{"outputSchema":{}}\n', "utf8");
+    await symlink(outside, join(runDir, "steps/0001-a/waits/w"));
+
+    const read = await readWaitRequest({ runDir, requestFile });
+    expect(read).toEqual({
+      status: "invalid",
+      reason: "invalid-path",
+      message: `Wait request path resolves outside the run directory through a symlink: ${requestFile}`,
+    });
+  });
 });
 
 describe("readWaitAnswer", () => {
@@ -230,6 +248,67 @@ describe("persistWaitAnswer", () => {
       message: "Wait answer failed schema validation: /approved must be boolean",
     });
     await expect(pathExists(join(runDir, ...answerFile.split("/")))).resolves.toBe(false);
+  });
+
+  it("rejects an answer path that escapes the run directory through a symlink", async () => {
+    const root = await makeRunDir("wait-answer-symlink");
+    const runDir = join(root, "run");
+    const outside = join(root, "outside");
+    const requestFile = "steps/0001-publish/waits/safe/request.json";
+    await writeCanonicalRequest(runDir, requestFile);
+    await mkdir(outside, { recursive: true });
+    await mkdir(join(runDir, "steps/0001-publish/waits"), { recursive: true });
+    await symlink(outside, join(runDir, "steps/0001-publish/waits/approval"));
+    const answerFile = "steps/0001-publish/waits/approval/answer.json";
+
+    const result = await persistWaitAnswer({
+      runDir,
+      requestFile,
+      answerFile,
+      answer: { approved: true },
+    });
+
+    expect(result).toEqual({
+      status: "rejected",
+      reason: "invalid-answer-path",
+      message: `Wait answer path resolves outside the run directory through a symlink: ${answerFile}`,
+    });
+    await expect(pathExists(join(outside, "answer.json"))).resolves.toBe(false);
+    await expect(
+      readWaitAnswer({
+        runDir,
+        answerFile,
+        outputSchema: approvalSchema,
+        label: "step publish wait approval answer",
+      }),
+    ).rejects.toThrow(/resolves outside the run directory through a symlink/u);
+  });
+
+  it("allows a symlinked run directory when artifacts resolve inside it", async () => {
+    const root = await makeRunDir("wait-answer-symlinked-run");
+    const realRunDir = join(root, "real-run");
+    const linkedRunDir = join(root, "linked-run");
+    await mkdir(realRunDir, { recursive: true });
+    await symlink(realRunDir, linkedRunDir);
+    const requestFile = "steps/0001-publish/waits/approval/request.json";
+    const answerFile = "steps/0001-publish/waits/approval/answer.json";
+    await writeCanonicalRequest(linkedRunDir, requestFile);
+
+    const result = await persistWaitAnswer({
+      runDir: linkedRunDir,
+      requestFile,
+      answerFile,
+      answer: { approved: true },
+    });
+
+    expect(result).toEqual({
+      status: "persisted",
+      answerFile,
+      answerPath: join(linkedRunDir, ...answerFile.split("/")),
+    });
+    await expect(readFile(join(realRunDir, ...answerFile.split("/")), "utf8")).resolves.toBe(
+      `${JSON.stringify({ approved: true }, null, 2)}\n`,
+    );
   });
 
   it("rejects an answer path outside the run directory without writing (AS11-7)", async () => {

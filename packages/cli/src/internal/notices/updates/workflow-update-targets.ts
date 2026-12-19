@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { PackageCommandRunner } from "../../command-contract/command-contract.js";
 import {
   fetchNpmPackageMetadata,
+  installedPackageDirectoryPath,
   packageInstallRootForMetadata,
 } from "../../packages/installer/installer.js";
 import type {
@@ -343,7 +344,10 @@ async function readInstalledPackageVersion(
 ): Promise<string | undefined> {
   try {
     const manifest = JSON.parse(
-      await readFile(join(installRoot, "node_modules", packageName, "package.json"), "utf8"),
+      await readFile(
+        join(installedPackageDirectoryPath(installRoot, packageName), "package.json"),
+        "utf8",
+      ),
     ) as Record<string, unknown>;
     return typeof manifest.version === "string" ? manifest.version : undefined;
   } catch {

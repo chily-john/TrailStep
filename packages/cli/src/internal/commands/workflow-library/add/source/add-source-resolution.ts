@@ -5,9 +5,10 @@ import type { CliCommandContext } from "../../../../command-contract/command-con
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import {
   createPackageInstallSnapshot,
+  installedPackageDirectoryPath,
   type PackageInstallSnapshot,
   packageInstallRootForScope,
-  rollbackPackageInstall,
+  reportPackageInstallRollback,
 } from "../../../../packages/installer/installer.js";
 import { hasErrorCode, isRecord } from "../../../../project/config/config.js";
 import { promptMultiSelect, promptSelect } from "../../../../project/prompts/prompts.js";
@@ -68,7 +69,10 @@ export async function prepareAddSource(
     // an already-installed bundle or a package to install. Prefer the installed
     // bundle when it resolves at the scope's install root so re-adding stays
     // install-free; otherwise fall through and install `@latest`.
-    const installRoot = packageInstallRootForScope(scope, { projectRoot });
+    const installRoot = packageInstallRootForScope(scope, {
+      projectRoot,
+      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+    });
     try {
       const installedNames = await listBundleWorkflowNames(packageRef.packageName, {
         cwd: installRoot,
@@ -139,7 +143,10 @@ async function ensureNpmWorkflowPackageAvailable({
   headless,
 }: EnsureNpmWorkflowPackageAvailableOptions): Promise<EnsureNpmWorkflowPackageAvailableResult> {
   const projectRoot = (await projectScope(context)).projectRoot;
-  const installRoot = packageInstallRootForScope(scope, { projectRoot });
+  const installRoot = packageInstallRootForScope(scope, {
+    projectRoot,
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+  });
   const existingPackage = await readExistingInstalledNpmWorkflowPackage(
     packageRef,
     scope,
@@ -220,7 +227,7 @@ export async function readExistingInstalledNpmWorkflowPackage(
   try {
     parsed = JSON.parse(
       await readFile(
-        join(installRoot, "node_modules", ...packageRef.packageName.split("/"), "package.json"),
+        join(installedPackageDirectoryPath(installRoot, packageRef.packageName), "package.json"),
         "utf8",
       ),
     ) as unknown;
@@ -285,16 +292,12 @@ export async function reportPackageAddInstallCleanup(
     return;
   }
 
-  try {
-    await rollbackPackageInstall(preparedSource.installSnapshot);
-    context.io.writeError(
-      `Cleanup: rolled back package install for ${preparedSource.installedPackage.packageName} in ${preparedSource.installedPackage.installScope} scope.`,
-    );
-  } catch (cleanupError) {
-    context.io.writeError(
-      `Cleanup failed for package ${preparedSource.installedPackage.packageName} in ${preparedSource.installedPackage.installScope} scope: ${cleanupError instanceof Error ? cleanupError.message : "unknown error"}`,
-    );
-  }
+  await reportPackageInstallRollback(
+    preparedSource.installSnapshot,
+    preparedSource.installedPackage.packageName,
+    preparedSource.installedPackage.installScope,
+    context.io,
+  );
 }
 
 export function attachPackageMetadataToRegistryTargets(

@@ -218,6 +218,112 @@ describe("initCommand", () => {
     });
   });
 
+  it("rolls back an official provider install when the config write fails (PS-C5 A2)", async ({
+    task,
+  }) => {
+    const cwd = join(
+      "node_modules",
+      ".tmp-trailstep-init-command-tests",
+      `${task.id}-${randomUUID()}`,
+    );
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(cwd);
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    await mkdir(resolve(cwd, ".trailstep"), { recursive: true });
+    const brokenConfig = "{ this is not valid json\n";
+    await writeFile(configPath, brokenConfig, "utf8");
+    const errors: string[] = [];
+    const packageCommands: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+    const piManifest = {
+      schemaVersion: 1,
+      id: "pi",
+      displayName: "Pi",
+      working: {
+        supported: true,
+        command: "pi",
+        args: ["--prompt-file", "{{promptFile}}", "--output-file", "{{outputFile}}"],
+        prompt: { kind: "prompt-file" },
+        output: { style: "provider-output-file" },
+      },
+      interactive: { supported: false, reason: "Working-agent only." },
+      model: {
+        supported: true,
+        discovery: {
+          command: "pi",
+          args: ["--list-models"],
+          outputParser: "pi-list-models-table",
+        },
+      },
+      thinking: { supported: true, levels: ["low", "medium", "high", "xhigh", "max"] },
+    };
+    const command = resolveCommand(["init", "--scope", "project"]);
+
+    await expect(
+      command.run(command.parseArgs(["init", "--scope", "project"]) as never, {
+        cwd,
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+        prompts: {
+          async text(prompt) {
+            throw new Error(`Unexpected text prompt: ${prompt}`);
+          },
+          async select(prompt) {
+            if (prompt === "Provider") {
+              return "@trailstep/provider-pi";
+            }
+            if (prompt === "Model override") {
+              return "Use provider default";
+            }
+            if (prompt === "Reasoning/thinking override") {
+              return "Use provider default";
+            }
+            throw new Error(`Unexpected select prompt: ${prompt}`);
+          },
+          async confirm(prompt) {
+            if (prompt === "Configure another agent?") {
+              return false;
+            }
+            if (
+              prompt === "Install the TrailStep usage and authoring skills?" ||
+              prompt === "Configure recommended run artifact lifecycle storage?"
+            ) {
+              return false;
+            }
+            if (prompt.startsWith("Register the TrailStep MCP server")) {
+              return false;
+            }
+            throw new Error(`Unexpected confirm prompt: ${prompt}`);
+          },
+        },
+        packageCommandRunner: async (request) => {
+          packageCommands.push(request);
+          await writeFile(resolve(request.cwd, "package-lock.json"), "lockfile\n", "utf8");
+          await writeProviderPackage(
+            resolve(request.cwd, "node_modules", "@trailstep", "provider-pi"),
+            {
+              packageName: "@trailstep/provider-pi",
+              version: "1.0.0",
+              manifest: piManifest,
+            },
+          );
+          return { exitCode: 0, stdout: "added @trailstep/provider-pi@1.0.0" };
+        },
+      }),
+    ).rejects.toThrow(/Cannot update project config/);
+
+    expect(packageCommands).toHaveLength(1);
+    expect(errors.join("\n")).toMatch(
+      /Cleanup: rolled back package install for @trailstep\/provider-pi in project scope\./,
+    );
+    await expect(
+      stat(resolve(cwd, "node_modules", "@trailstep", "provider-pi")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(resolve(cwd, "package.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(resolve(cwd, "package-lock.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(readFile(configPath, "utf8")).resolves.toBe(brokenConfig);
+  });
+
   it("uses the shared provider-default-first agent setup flow", async ({ task }) => {
     const cwd = join(
       "node_modules",

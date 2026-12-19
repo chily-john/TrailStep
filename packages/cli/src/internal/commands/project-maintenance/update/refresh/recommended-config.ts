@@ -2,7 +2,10 @@ import { join } from "node:path";
 
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import type { UpdateScope } from "../../../../notices/updates/updates.js";
-import { packageInstallRootForMetadata } from "../../../../packages/installer/installer.js";
+import {
+  installedPackageDirectoryPath,
+  packageInstallRootForMetadata,
+} from "../../../../packages/installer/installer.js";
 import {
   configScopePath,
   loadConfigScope,
@@ -66,9 +69,10 @@ export async function planRecommendedConfigApplications(
     seenPackages.add(packageKey);
 
     const packageJsonPath = join(
-      packageInstallRootForMetadata(metadata, location),
-      "node_modules",
-      ...metadata.packageName.split("/"),
+      installedPackageDirectoryPath(
+        packageInstallRootForMetadata(metadata, location),
+        metadata.packageName,
+      ),
       "package.json",
     );
     const plan = await readRecommendedConfigPlanFromPackageJsonFile(

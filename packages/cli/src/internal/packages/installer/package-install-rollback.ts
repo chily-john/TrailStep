@@ -60,7 +60,29 @@ export async function createPackageInstallSnapshot({
   };
 }
 
-export async function rollbackPackageInstall(snapshot: PackageInstallSnapshot): Promise<void> {
+export async function discardPackageInstallSnapshot(
+  snapshot: PackageInstallSnapshot,
+): Promise<void> {
+  await removeDirectoryBackups(snapshot);
+}
+
+export async function reportPackageInstallRollback(
+  snapshot: PackageInstallSnapshot,
+  packageName: string,
+  scope: string,
+  io: { writeError(line: string): void },
+): Promise<void> {
+  try {
+    await rollbackPackageInstall(snapshot);
+    io.writeError(`Cleanup: rolled back package install for ${packageName} in ${scope} scope.`);
+  } catch (cleanupError) {
+    io.writeError(
+      `Cleanup failed for package ${packageName} in ${scope} scope: ${cleanupError instanceof Error ? cleanupError.message : "unknown error"}`,
+    );
+  }
+}
+
+async function rollbackPackageInstall(snapshot: PackageInstallSnapshot): Promise<void> {
   const failures: string[] = [];
 
   for (const file of snapshot.files) {

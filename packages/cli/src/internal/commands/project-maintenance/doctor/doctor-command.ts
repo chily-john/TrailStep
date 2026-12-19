@@ -16,7 +16,10 @@ import {
   resolveInstalledTrailStepVersions,
   scanWorkflowSourceForDeprecations,
 } from "../../../notices/deprecations/deprecations.js";
-import { packageInstallRootForMetadata } from "../../../packages/installer/installer.js";
+import {
+  installedPackageDirectoryPath,
+  packageInstallRootForMetadata,
+} from "../../../packages/installer/installer.js";
 import { hasErrorCode, loadConfigScope } from "../../../project/config/config.js";
 import {
   diffRecommendedConfig,
@@ -134,9 +137,10 @@ async function findRecommendedConfigWarnings(
     seenPackages.add(key);
 
     const packageJsonPath = join(
-      packageInstallRootForMetadata(metadata, registryContext),
-      "node_modules",
-      ...metadata.packageName.split("/"),
+      installedPackageDirectoryPath(
+        packageInstallRootForMetadata(metadata, registryContext),
+        metadata.packageName,
+      ),
       "package.json",
     );
     const plan = await readRecommendedConfigPlanFromPackageJsonFile(

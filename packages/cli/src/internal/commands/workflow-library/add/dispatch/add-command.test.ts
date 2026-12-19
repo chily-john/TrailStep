@@ -3392,6 +3392,113 @@ describe("addCommand", () => {
     });
   });
 
+  it("reuses an installed global package from a custom homeDir without installing (PS-C5 A1)", async ({
+    task,
+  }) => {
+    const root = join(
+      "node_modules",
+      ".tmp-trailstep-add-command-tests",
+      `${task.id}-${randomUUID()}`,
+    );
+    const cwd = join(root, "outside-node-project");
+    const homeDir = join(root, "home");
+    const packageStore = join(homeDir, ".trailstep", "packages");
+    const packageDir = join(packageStore, "node_modules", "@acme", "workflows");
+    await mkdir(cwd, { recursive: true });
+    await mkdir(packageDir, { recursive: true });
+    await writeJson(join(packageDir, "package.json"), {
+      name: "@acme/workflows",
+      version: "1.2.3",
+      type: "module",
+      exports: { "./package.json": "./package.json" },
+      trailstep: { workflows: { review: "./index.mjs#reviewWorkflow" } },
+    });
+    await writeFile(
+      join(packageDir, "index.mjs"),
+      "export const reviewWorkflow = { id: 'review', start: () => ({ kind: 'done', output: {} }) };\n",
+      "utf8",
+    );
+
+    const command = resolveCommand(["add", "@acme/workflows"]);
+    const exitCode = await command.run(
+      command.parseArgs(["add", "@acme/workflows", "--scope", "global", "--yes"]) as never,
+      {
+        cwd,
+        homeDir,
+        io: { writeLine: () => undefined, writeError: () => undefined },
+        packageCommandRunner: async () => {
+          throw new Error("package command runner should not be called for an installed package");
+        },
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(await readJson(join(homeDir, ".trailstep", "config.json"))).toMatchObject({
+      workflows: { global: { review: "@acme/workflows#review" } },
+    });
+  });
+
+  it("rolls back a global install in a custom homeDir when the global config write fails (PS-C5 A1)", async ({
+    task,
+  }) => {
+    const root = join(
+      "node_modules",
+      ".tmp-trailstep-add-command-tests",
+      `${task.id}-${randomUUID()}`,
+    );
+    const cwd = join(root, "outside-node-project");
+    const homeDir = join(root, "home");
+    const packageStore = join(homeDir, ".trailstep", "packages");
+    const packageDir = join(packageStore, "node_modules", "@acme", "workflows");
+    const configPath = join(homeDir, ".trailstep", "config.json");
+    const brokenConfig = "{ this is not json\n";
+    await mkdir(cwd, { recursive: true });
+    await mkdir(join(homeDir, ".trailstep"), { recursive: true });
+    await writeFile(configPath, brokenConfig, "utf8");
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["add", "@acme/workflows@latest", "--scope", "global", "--yes"],
+      cwd,
+      homeDir,
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+      packageCommandRunner: async () => {
+        await writeJson(join(packageStore, "package.json"), {
+          dependencies: { "@acme/workflows": "latest" },
+        });
+        await writeFile(join(packageStore, "package-lock.json"), "lockfile\n", "utf8");
+        await mkdir(packageDir, { recursive: true });
+        await writeJson(join(packageDir, "package.json"), {
+          name: "@acme/workflows",
+          version: "1.2.3",
+          type: "module",
+          exports: { "./package.json": "./package.json" },
+          trailstep: { workflows: { review: "./index.mjs#reviewWorkflow" } },
+        });
+        await writeFile(
+          join(packageDir, "index.mjs"),
+          "export const reviewWorkflow = { id: 'review', start: () => ({ kind: 'done', output: {} }) };\n",
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toContain(`Cannot update global config at ${configPath}`);
+    expect(errors.join("\n")).toMatch(
+      /Cleanup: rolled back package install for @acme\/workflows in global scope\./,
+    );
+    await expect(stat(packageDir)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(packageStore, "package.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(stat(join(packageStore, "package-lock.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(readFile(configPath, "utf8")).resolves.toBe(brokenConfig);
+  });
+
   it("adds a selected installed package bundle workflow by package ref", async ({ task }) => {
     const cwd = resolve(
       join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),

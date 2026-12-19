@@ -18,9 +18,14 @@ import {
   type TrailStepCliPrompts,
 } from "../../../command-contract/command-contract.js";
 import {
+  createPackageInstallSnapshot,
+  discardPackageInstallSnapshot,
   installedPackageDirectoryPath,
   installPackage,
   PackageInstallError,
+  type PackageInstallSnapshot,
+  packageInstallRootForScope,
+  reportPackageInstallRollback,
 } from "../../../packages/installer/installer.js";
 import {
   isOfficialProviderPackageName,
@@ -95,31 +100,44 @@ export const initCommand: CliCommand<InitCommandArgs> = {
     const configPath = configScopePath(scope, location);
     const config = (await loadConfigScope(scope, location)).value ?? {};
     context.io.writeLine(OFFICIAL_PROVIDER_ADD_GUIDANCE);
-    let nextConfig = await runAgentSetupWithOfficialProviderRegistration({
-      config,
-      agentName: "default",
-      scope,
-      context,
-    });
-
-    while (await shouldConfigureAnotherAgent(context)) {
-      const name = await promptText(
-        "Agent name",
-        undefined,
-        context.prompts,
-        "trailstep init requires an agent name.",
-      );
-      nextConfig = await runAgentSetupWithOfficialProviderRegistration({
-        config: nextConfig,
-        agentName: name,
+    const installedProviderSnapshots: InstalledProviderSnapshot[] = [];
+    let configResult: Awaited<ReturnType<typeof mutateConfigScope>>;
+    try {
+      let nextConfig = await runAgentSetupWithOfficialProviderRegistration({
+        config,
+        agentName: "default",
         scope,
         context,
+        installedProviderSnapshots,
       });
+
+      while (await shouldConfigureAnotherAgent(context)) {
+        const name = await promptText(
+          "Agent name",
+          undefined,
+          context.prompts,
+          "trailstep init requires an agent name.",
+        );
+        nextConfig = await runAgentSetupWithOfficialProviderRegistration({
+          config: nextConfig,
+          agentName: name,
+          scope,
+          context,
+          installedProviderSnapshots,
+        });
+      }
+
+      nextConfig = await configureStorageLifecyclePreset(nextConfig, context);
+      configResult = await mutateConfigScope(scope, location, () => nextConfig);
+    } catch (error) {
+      for (const entry of [...installedProviderSnapshots].reverse()) {
+        await reportPackageInstallRollback(entry.snapshot, entry.packageName, scope, context.io);
+      }
+      throw error;
     }
-
-    nextConfig = await configureStorageLifecyclePreset(nextConfig, context);
-
-    const configResult = await mutateConfigScope(scope, location, () => nextConfig);
+    for (const entry of installedProviderSnapshots) {
+      await discardPackageInstallSnapshot(entry.snapshot).catch(() => undefined);
+    }
     writeConfigScopeErrors(context.io, configResult.errors);
     context.io.writeLine(`Wrote TrailStep agent config to ${configPath}.`);
 
@@ -272,11 +290,17 @@ async function installTrailStepSkillOrThrow(
   }
 }
 
+interface InstalledProviderSnapshot {
+  readonly snapshot: PackageInstallSnapshot;
+  readonly packageName: string;
+}
+
 async function runAgentSetupWithOfficialProviderRegistration(options: {
   readonly config: Record<string, unknown>;
   readonly agentName: string;
   readonly scope: WorkflowRegistryScope;
   readonly context: CliCommandContext;
+  readonly installedProviderSnapshots: InstalledProviderSnapshot[];
 }): Promise<Record<string, unknown>> {
   const basePrompts = options.context.prompts;
   if (basePrompts === undefined) {
@@ -305,6 +329,7 @@ async function runAgentSetupWithOfficialProviderRegistration(options: {
         options.scope,
         options.context,
         projectRoot,
+        options.installedProviderSnapshots,
       )
     : nextConfig;
 }
@@ -331,7 +356,13 @@ async function registerOfficialProviderPackage(
   scope: WorkflowRegistryScope,
   context: CliCommandContext,
   projectRoot: string,
+  installedProviderSnapshots: InstalledProviderSnapshot[],
 ): Promise<Record<string, unknown>> {
+  const installRoot = packageInstallRootForScope(scope, {
+    projectRoot,
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+  });
+  const installSnapshot = await createPackageInstallSnapshot({ installRoot, packageName });
   let installed: Awaited<ReturnType<typeof installPackage>>;
   try {
     installed = await installPackage({
@@ -345,6 +376,7 @@ async function registerOfficialProviderPackage(
         : { packageCommandRunner: context.packageCommandRunner }),
     });
   } catch (error) {
+    await reportPackageInstallRollback(installSnapshot, packageName, scope, context.io);
     if (error instanceof PackageInstallError) {
       throw new CliUsageError(
         `Package install failed for ${packageName} with exit code ${error.exitCode}.${error.stderr ? `\n${error.stderr}` : ""}`,
@@ -353,9 +385,16 @@ async function registerOfficialProviderPackage(
     throw error;
   }
 
-  const provider = await loadProviderPackage(
-    installedPackageDirectoryPath(installed.installRoot, packageName),
-  );
+  let provider: Awaited<ReturnType<typeof loadProviderPackage>>;
+  try {
+    provider = await loadProviderPackage(
+      installedPackageDirectoryPath(installed.installRoot, packageName),
+    );
+  } catch (error) {
+    await reportPackageInstallRollback(installSnapshot, packageName, scope, context.io);
+    throw error;
+  }
+  installedProviderSnapshots.push({ snapshot: installSnapshot, packageName });
   const providers = toMutableRecord(config.providers);
   providers[provider.manifest.id] = {
     source: {

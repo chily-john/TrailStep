@@ -18,9 +18,11 @@ import {
 import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
+  discardProviderPackageInstallSnapshot,
   type ProviderReferrer,
   prepareProviderForAdd,
   readRegistration,
+  reportProviderPackageInstallCleanup,
   type TrailStepProviderManifest,
   type TrailStepProviderRegistration,
 } from "../package/package.js";
@@ -65,24 +67,40 @@ export async function addProvider(
   const location = await projectScopeLocation(context);
   const configPath = configScopePath(scope, location);
   const providerId = prepared.manifest.id;
-  const result = await mutateConfigScope(scope, location, (config) => {
-    const providers = toMutableRecord(config.providers);
-    if (Object.hasOwn(providers, providerId)) {
-      throw new CliUsageError(
-        `Provider ${providerId} already exists in ${scope} config. Remove it first or choose a different provider id.`,
-      );
-    }
-    if (Object.hasOwn(toMutableRecord(config.customProviders), providerId)) {
-      throw new CliUsageError(
-        `Provider ${providerId} conflicts with legacy customProviders.${providerId} in ${scope} config. Run trailstep providers migrate --scope ${scope} first.`,
-      );
-    }
-    providers[providerId] = {
-      source: prepared.source,
-      manifest: prepared.manifest,
-    } satisfies TrailStepProviderRegistration;
-    return { ...config, providers };
-  });
+  const installedPackageName =
+    prepared.source.type === "local-manifest" || prepared.source.type === "legacy-custom-provider"
+      ? prepared.manifest.id
+      : prepared.source.packageName;
+  let result: Awaited<ReturnType<typeof mutateConfigScope>>;
+  try {
+    result = await mutateConfigScope(scope, location, (config) => {
+      const providers = toMutableRecord(config.providers);
+      if (Object.hasOwn(providers, providerId)) {
+        throw new CliUsageError(
+          `Provider ${providerId} already exists in ${scope} config. Remove it first or choose a different provider id.`,
+        );
+      }
+      if (Object.hasOwn(toMutableRecord(config.customProviders), providerId)) {
+        throw new CliUsageError(
+          `Provider ${providerId} conflicts with legacy customProviders.${providerId} in ${scope} config. Run trailstep providers migrate --scope ${scope} first.`,
+        );
+      }
+      providers[providerId] = {
+        source: prepared.source,
+        manifest: prepared.manifest,
+      } satisfies TrailStepProviderRegistration;
+      return { ...config, providers };
+    });
+  } catch (error) {
+    await reportProviderPackageInstallCleanup(
+      prepared.installSnapshot,
+      installedPackageName,
+      scope,
+      context,
+    );
+    throw error;
+  }
+  await discardProviderPackageInstallSnapshot(prepared.installSnapshot);
   writeConfigScopeErrors(context.io, result.errors);
   context.io.writeLine(`Wrote provider ${providerId} to ${configPath}.`);
   writeProviderHookTrustWarning(context, prepared.hooksPresent);

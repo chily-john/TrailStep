@@ -24,7 +24,8 @@ export { fetchNpmPackageMetadata, NpmRegistryError } from "./npm-registry.js";
 export type { PackageInstallSnapshot } from "./package-install-rollback.js";
 export {
   createPackageInstallSnapshot,
-  rollbackPackageInstall,
+  discardPackageInstallSnapshot,
+  reportPackageInstallRollback,
 } from "./package-install-rollback.js";
 export type { PackageJsonDependencyUpdate } from "./package-json-rewrite.js";
 export { preserveRangeStyle, rewritePackageJsonDependencies } from "./package-json-rewrite.js";
@@ -335,9 +336,7 @@ export async function installPackage({
   return { installScope: scope, installRoot };
 }
 
-export async function listInstalledPackageManifests(
-  installRoot: string,
-): Promise<readonly InstalledPackageManifestCandidate[]> {
+export async function listInstalledPackageNames(installRoot: string): Promise<readonly string[]> {
   const nodeModulesDir = join(installRoot, "node_modules");
   let entries: Dirent<string>[];
   try {
@@ -349,26 +348,50 @@ export async function listInstalledPackageManifests(
     throw error;
   }
 
-  const candidates: InstalledPackageManifestCandidate[] = [];
+  const packageNames: string[] = [];
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name.startsWith(".")) {
       continue;
     }
 
     if (entry.name.startsWith("@")) {
-      candidates.push(...(await readScopedPackageManifestCandidates(nodeModulesDir, entry.name)));
+      const scopeDir = join(nodeModulesDir, entry.name);
+      let scopedEntries: Dirent<string>[];
+      try {
+        scopedEntries = await readdir(scopeDir, { withFileTypes: true, encoding: "utf8" });
+      } catch (error) {
+        if (hasErrorCode(error) && error.code === "ENOENT") {
+          continue;
+        }
+        throw error;
+      }
+      for (const scopedEntry of scopedEntries) {
+        if (scopedEntry.isDirectory() && !scopedEntry.name.startsWith(".")) {
+          packageNames.push(`${entry.name}/${scopedEntry.name}`);
+        }
+      }
       continue;
     }
 
+    packageNames.push(entry.name);
+  }
+
+  return packageNames;
+}
+
+export async function listInstalledPackageManifests(
+  installRoot: string,
+): Promise<readonly InstalledPackageManifestCandidate[]> {
+  const candidates: InstalledPackageManifestCandidate[] = [];
+  for (const packageName of await listInstalledPackageNames(installRoot)) {
     const candidate = await readPackageManifestCandidate(
-      join(nodeModulesDir, entry.name, "package.json"),
-      entry.name,
+      join(installedPackageDirectoryPath(installRoot, packageName), "package.json"),
+      packageName,
     );
     if (candidate !== undefined) {
       candidates.push(candidate);
     }
   }
-
   return candidates;
 }
 
@@ -401,38 +424,6 @@ async function ensurePackageJsonExists(installRoot: string): Promise<void> {
     await mkdir(installRoot, { recursive: true });
     await writeFile(packageJsonPath, "{}\n", "utf8");
   }
-}
-
-async function readScopedPackageManifestCandidates(
-  nodeModulesDir: string,
-  scopeName: string,
-): Promise<readonly InstalledPackageManifestCandidate[]> {
-  const scopeDir = join(nodeModulesDir, scopeName);
-  let entries: Dirent<string>[];
-  try {
-    entries = await readdir(scopeDir, { withFileTypes: true, encoding: "utf8" });
-  } catch (error) {
-    if (hasErrorCode(error) && error.code === "ENOENT") {
-      return [];
-    }
-    throw error;
-  }
-
-  const candidates: InstalledPackageManifestCandidate[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) {
-      continue;
-    }
-    const packageName = `${scopeName}/${entry.name}`;
-    const candidate = await readPackageManifestCandidate(
-      join(scopeDir, entry.name, "package.json"),
-      packageName,
-    );
-    if (candidate !== undefined) {
-      candidates.push(candidate);
-    }
-  }
-  return candidates;
 }
 
 async function readPackageManifestCandidate(

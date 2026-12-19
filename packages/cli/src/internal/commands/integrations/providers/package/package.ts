@@ -12,8 +12,10 @@ export {
   requiredEnvironmentVariables,
 } from "./registration.js";
 export {
+  discardProviderPackageInstallSnapshot,
   inspectInstalledProviderPackage,
   loadProviderDefinition,
   localSourceExists,
   prepareProviderForAdd,
+  reportProviderPackageInstallCleanup,
 } from "./resolve.js";

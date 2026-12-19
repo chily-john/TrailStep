@@ -6,11 +6,15 @@ import { parseTrailStepProviderManifest, type TrailStepProviderManifest } from "
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import {
+  createPackageInstallSnapshot,
+  discardPackageInstallSnapshot,
   installedPackageDirectoryPath,
   installPackage,
-  listInstalledPackageManifests,
+  listInstalledPackageNames,
   PackageInstallError,
+  type PackageInstallSnapshot,
   packageInstallRootForScope,
+  reportPackageInstallRollback,
 } from "../../../../packages/installer/installer.js";
 import {
   loadProviderPackage,
@@ -30,7 +34,10 @@ export async function prepareProviderForAdd(
   scope: WorkflowRegistryScope,
   context: CliCommandContext,
 ): Promise<
-  LoadedProviderDefinition & { readonly source: TrailStepProviderRegistration["source"] }
+  LoadedProviderDefinition & {
+    readonly source: TrailStepProviderRegistration["source"];
+    readonly installSnapshot?: PackageInstallSnapshot;
+  }
 > {
   const packageRef = (await localSourceExists(source, context))
     ? undefined
@@ -52,7 +59,18 @@ export async function prepareProviderForAdd(
   }
 
   const installed = await installProviderPackage(packageRef, scope, context);
-  const provider = await loadProviderPackage(installed.packageRoot);
+  let provider: Awaited<ReturnType<typeof loadProviderPackage>>;
+  try {
+    provider = await loadProviderPackage(installed.packageRoot);
+  } catch (error) {
+    await reportProviderPackageInstallCleanup(
+      installed.installSnapshot,
+      installed.packageName,
+      scope,
+      context,
+    );
+    throw error;
+  }
   return {
     ...provider,
     source: {
@@ -61,7 +79,29 @@ export async function prepareProviderForAdd(
       spec: source,
       ...(provider.version === undefined ? {} : { resolvedVersion: provider.version }),
     },
+    installSnapshot: installed.installSnapshot,
   };
+}
+
+export async function reportProviderPackageInstallCleanup(
+  installSnapshot: PackageInstallSnapshot | undefined,
+  packageName: string,
+  scope: WorkflowRegistryScope,
+  context: CliCommandContext,
+): Promise<void> {
+  if (installSnapshot === undefined) {
+    return;
+  }
+  await reportPackageInstallRollback(installSnapshot, packageName, scope, context.io);
+}
+
+export async function discardProviderPackageInstallSnapshot(
+  installSnapshot: PackageInstallSnapshot | undefined,
+): Promise<void> {
+  if (installSnapshot === undefined) {
+    return;
+  }
+  await discardPackageInstallSnapshot(installSnapshot);
 }
 
 export async function loadProviderDefinition(
@@ -127,12 +167,24 @@ async function installProviderPackage(
   packageRef: ProviderPackageRef,
   scope: WorkflowRegistryScope,
   context: CliCommandContext,
-): Promise<{ readonly packageRoot: string; readonly packageName: string }> {
+): Promise<{
+  readonly packageRoot: string;
+  readonly packageName: string;
+  readonly installSnapshot: PackageInstallSnapshot;
+}> {
   const projectRoot = (await projectScope(context)).projectRoot;
+  const installRoot = packageInstallRootForScope(scope, {
+    projectRoot,
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+  });
   const installedBefore =
     packageRef.packageName === undefined
-      ? await listInstalledProviderPackageNames(scope, projectRoot, context)
+      ? await listInstalledProviderPackageNames(installRoot)
       : [];
+  const installSnapshot = await createPackageInstallSnapshot({
+    installRoot,
+    ...(packageRef.packageName === undefined ? {} : { packageName: packageRef.packageName }),
+  });
   let installed: Awaited<ReturnType<typeof installPackage>>;
   try {
     installed = await installPackage({
@@ -146,6 +198,12 @@ async function installProviderPackage(
         : { packageCommandRunner: context.packageCommandRunner }),
     });
   } catch (error) {
+    await reportPackageInstallRollback(
+      installSnapshot,
+      packageRef.packageName ?? packageRef.requestedSpec,
+      scope,
+      context.io,
+    );
     if (error instanceof PackageInstallError) {
       throw new CliUsageError(
         `Package install failed for ${packageRef.requestedSpec} with exit code ${error.exitCode}.${error.stderr ? `\n${error.stderr}` : ""}`,
@@ -159,21 +217,12 @@ async function installProviderPackage(
   return {
     packageName,
     packageRoot: installedPackageDirectoryPath(installed.installRoot, packageName),
+    installSnapshot,
   };
 }
 
-async function listInstalledProviderPackageNames(
-  scope: WorkflowRegistryScope,
-  projectRoot: string,
-  context: CliCommandContext,
-): Promise<readonly string[]> {
-  const installRoot = packageInstallRootForScope(scope, {
-    projectRoot,
-    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
-  });
-  return (await listInstalledPackageManifests(installRoot)).map(
-    (candidate) => candidate.packageName,
-  );
+async function listInstalledProviderPackageNames(installRoot: string): Promise<readonly string[]> {
+  return await listInstalledPackageNames(installRoot);
 }
 
 async function findInstalledProviderPackageName(
@@ -181,9 +230,7 @@ async function findInstalledProviderPackageName(
   installedBefore: readonly string[],
 ): Promise<string> {
   const before = new Set(installedBefore);
-  const installedAfter = (await listInstalledPackageManifests(installRoot)).map(
-    (candidate) => candidate.packageName,
-  );
+  const installedAfter = await listInstalledPackageNames(installRoot);
   const added = installedAfter.filter((packageName) => !before.has(packageName));
   if (added.length === 1 && added[0] !== undefined) return added[0];
   if (installedAfter.length === 1 && installedAfter[0] !== undefined) return installedAfter[0];

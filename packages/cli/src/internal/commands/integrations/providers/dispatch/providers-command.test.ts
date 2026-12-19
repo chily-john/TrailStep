@@ -403,6 +403,107 @@ describe("providersCommand", () => {
     });
   });
 
+  it("rolls back a package install when the provider registration write fails (PS-C5 A2)", async ({
+    task,
+  }) => {
+    const cwd = tmpDir(task);
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    await writeJson(configPath, {
+      providers: {
+        "my-agent": {
+          source: { type: "local-manifest", path: "./existing.json" },
+          manifest: { ...validManifest, displayName: "Existing Agent" },
+        },
+      },
+    });
+    const originalRaw = await readFile(configPath, "utf8");
+    const errors: string[] = [];
+    const packageCommandRunner = vi.fn(async (request) => {
+      await writeJson(resolve(cwd, "package.json"), {
+        dependencies: { "@example/provider": "^1.2.0" },
+      });
+      await writeFile(resolve(cwd, "package-lock.json"), "lockfile\n", "utf8");
+      await writeProviderPackage(resolve(request.cwd, "node_modules", "@example", "provider"));
+      return { exitCode: 0 };
+    });
+    const command = resolveCommand([
+      "providers",
+      "add",
+      "@example/provider@^1.2.0",
+      "--scope",
+      "project",
+    ]);
+
+    const exitCode = await command.run(
+      command.parseArgs([
+        "providers",
+        "add",
+        "@example/provider@^1.2.0",
+        "--scope",
+        "project",
+      ]) as never,
+      {
+        cwd,
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+        packageCommandRunner,
+      },
+    );
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toContain("already exists in project config");
+    expect(errors.join("\n")).toMatch(
+      /Cleanup: rolled back package install for @example\/provider in project scope\./,
+    );
+    await expect(readFile(configPath, "utf8")).resolves.toBe(originalRaw);
+    await expect(stat(resolve(cwd, "node_modules", "@example", "provider"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(stat(resolve(cwd, "package.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(resolve(cwd, "package-lock.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
+  it("adds a github provider package despite an unrelated malformed installed manifest (PS-C5 A4)", async ({
+    task,
+  }) => {
+    const cwd = tmpDir(task);
+    await mkdir(resolve(cwd, "node_modules", "broken-package"), { recursive: true });
+    await writeFile(
+      resolve(cwd, "node_modules", "broken-package", "package.json"),
+      "{ not valid json\n",
+      "utf8",
+    );
+    const errors: string[] = [];
+    const packageCommandRunner = vi.fn(async (request) => {
+      await writeProviderPackage(resolve(request.cwd, "node_modules", "@example", "provider"));
+      return { exitCode: 0, stdout: "added @example/provider" };
+    });
+    const command = resolveCommand(["providers", "add", "github:owner/repo", "--scope", "project"]);
+
+    const exitCode = await command.run(
+      command.parseArgs(["providers", "add", "github:owner/repo", "--scope", "project"]) as never,
+      {
+        cwd,
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+        packageCommandRunner,
+      },
+    );
+
+    expect(exitCode, errors.join("\n")).toBe(0);
+    expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toMatchObject({
+      providers: {
+        "my-agent": {
+          source: {
+            type: "github",
+            packageName: "@example/provider",
+            spec: "github:owner/repo",
+          },
+        },
+      },
+    });
+  });
+
   it("add warns when the registered provider will execute provider package code through hooks", async ({
     task,
   }) => {

@@ -909,11 +909,14 @@ describe("real registry", () => {
     // recommended-config test: files 293 -> 294 and edges 815 -> 828; strict
     // stays 0. A17 PS-C5 moves the package-install kernel helpers (root,
     // listing, snapshot/rollback, installed-package path) into the installer
-    // owner folder and reroutes callers: files stay 294, edges 828 -> 832;
-    // strict stays 0.
+    // owner folder and reroutes callers: files stay 294, edges 828 -> 830;
+    // strict stays 0. The PS-C5 review-fix propagates homeDir through the add
+    // precheck, routes installed-package path joins through the kernel helper,
+    // adds kernel package-name listing and provider/init install rollback; no
+    // new import edges, so files hold at 294 and edges hold at 830.
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 294, edges: 832, strict: 0 },
+      { id: "cli", files: 294, edges: 830, strict: 0 },
       // PB13 aliases the publish step's result to the shared workflow-output
       // contract, so `steps/approval/publish.ts` imports the shared door:
       // 428 -> 429. Files stay 169.
@@ -1396,9 +1399,10 @@ describe("real registry", () => {
     // A17 PS-C4 adds one CLI test file and shared helper/diff imports:
     // aggregate files 1104 -> 1105 and edges 3437 -> 3450. A17 PS-C5 moves the
     // package-install kernel helpers within CLI and reroutes callers: files
-    // hold at 1105 and edges 3450 -> 3454.
+    // hold at 1105 and edges 3450 -> 3452. The PS-C5 review-fix adds no
+    // import edges, so files hold at 1105 and edges hold at 3452.
     expect(report.scorecard.files.total).toBe(1105);
-    expect(report.scorecard.edges.total).toBe(3454);
+    expect(report.scorecard.edges.total).toBe(3452);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

@@ -6,6 +6,9 @@
 /** Name of the per-project TrailStep state directory (e.g. `<cwd>/.trailstep`). */
 export const TRAILSTEP_DIR_NAME = ".trailstep";
 
+/** Reserved runs-root child that holds archived run payloads and manifests. */
+export const RUNS_ARCHIVE_DIR_NAME = ".archive";
+
 export function parseStorageLifecycleDurationDays(value: string): number | undefined {
   const match = /^(\d+(?:\.\d+)?)(ms|s|m|h|d|w)$/u.exec(value.trim());
   if (match === null) {

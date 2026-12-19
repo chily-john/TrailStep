@@ -464,11 +464,14 @@ describe("real registry", () => {
     // test-support/fixture-tree edges in the report analysis).
     // A17 PS-R5 review-fix re-anchors core total edges 1601 -> 1602 (+1 value:
     // wait-state imports the shared payloadString helper from branch-state);
-    // files hold at 405/283/122.
+    // files hold at 405/283/122. A17 PS-R6 consolidates the archive manifest
+    // parser/path builders in artifacts/paths and delegates evidence/lifecycle/
+    // summaries to them: total edges 1602 -> 1612 (+10 production: nine value,
+    // one type); files hold at 405/283/122.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
     expect(core.files).toEqual({ total: 405, production: 283, tests: 122, components: 0 });
-    expect(core.edges.total).toBe(1602);
+    expect(core.edges.total).toBe(1612);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -1325,8 +1328,10 @@ describe("real registry", () => {
     // including the three fixture-tree edges); strict stays 0.
     // A17 PS-R5 review-fix re-anchors aggregate edges 3415 -> 3416 (core +1
     // value for the shared payloadString import); files hold at 1098.
+    // A17 PS-R6 re-anchors aggregate edges 3416 -> 3426 (core +10 production
+    // edges for the single archive manifest/path owner); files hold at 1098.
     expect(report.scorecard.files.total).toBe(1098);
-    expect(report.scorecard.edges.total).toBe(3416);
+    expect(report.scorecard.edges.total).toBe(3426);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

@@ -1,55 +1,35 @@
 import { randomUUID } from "node:crypto";
 import { createReadStream, type Dirent } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 
-import { errorMessage, isNodeError, isPlainObject } from "../../../json/json.js";
-import { assessStorageEligibility, type StorageEligibilityAssessment } from "./eligibility.js";
+import { errorMessage, isNodeError } from "../../../json/json.js";
 import {
+  ARCHIVE_MANIFEST_SCHEMA_VERSION,
+  type ArchiveManifest,
+  type ArchiveManifestProblem,
+  type ArchiveManifestReadResult,
+  type ArchiveManifestScan,
+  archiveManifestEntryName,
   archiveManifestPath,
+  archiveManifestRunIdFromEntry,
   archivePayloadPath,
-  pathExists,
+  isArchiveManifestEntry,
+  parseArchiveManifest,
   storageArchiveDir,
-  validateStorageRunId,
-} from "./paths.js";
+} from "../artifacts/artifacts.js";
+import { RUNS_ROOT_STAGING_DIR_NAME } from "../run-store.js";
+import { assessStorageEligibility, type StorageEligibilityAssessment } from "./eligibility.js";
+import { pathExists, validateStorageRunId } from "./paths.js";
 
 const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);
 
-interface ArchiveManifest {
-  readonly schemaVersion: 1;
-  readonly runId: string;
-  readonly archivedAt: string;
-  readonly sourceRunDir: string;
-  readonly workflowId?: string;
-  readonly lastTimestamp?: string;
-  readonly status?: string;
-  readonly pinned?: boolean;
-}
-
 interface ArchivePayload {
   readonly manifest: ArchiveManifest;
   readonly files: readonly { readonly path: string; readonly contentBase64: string }[];
-}
-
-/** One archive manifest entry that could not be read or decoded. */
-export interface ArchiveManifestProblem {
-  readonly entry: string;
-  readonly message: string;
-}
-
-/** Result of reading one named archive manifest without throwing on corruption. */
-export interface ArchiveManifestReadResult {
-  readonly manifest?: ArchiveManifest;
-  readonly problem?: ArchiveManifestProblem;
-}
-
-/** Result of scanning the archive directory: valid manifests plus per-entry problems. */
-export interface ArchiveManifestScan {
-  readonly manifests: readonly ArchiveManifest[];
-  readonly problems: readonly ArchiveManifestProblem[];
 }
 
 export async function archiveRun(options: {
@@ -78,7 +58,7 @@ export async function archiveRun(options: {
   }
 
   const manifest: ArchiveManifest = {
-    schemaVersion: 1,
+    schemaVersion: ARCHIVE_MANIFEST_SCHEMA_VERSION,
     runId: options.runId,
     archivedAt: (options.now ?? new Date()).toISOString(),
     sourceRunDir: runDir,
@@ -129,6 +109,8 @@ async function writeFileAtomic(path: string, data: string | Buffer): Promise<voi
 export async function restoreArchivedRun(options: {
   readonly runsRoot: string;
   readonly runId: string;
+  /** Test seam for failure injection; production uses `writeFile`. */
+  readonly writeRestoreFile?: (target: string, data: Buffer) => Promise<void>;
 }): Promise<void> {
   const runDir = await validateStorageRunId(options.runsRoot, options.runId);
   const payloadPath = archivePayloadPath(options.runsRoot, options.runId);
@@ -141,15 +123,34 @@ export async function restoreArchivedRun(options: {
   const payload = JSON.parse(
     String(await gunzipAsync(await readFile(payloadPath))),
   ) as ArchivePayload;
-  await mkdir(runDir, { recursive: true });
-  for (const file of payload.files) {
+  const files = payload.files.map((file) => {
     const target = join(runDir, file.path);
-    if (!relative(runDir, target) || relative(runDir, target).startsWith("..")) {
+    const relativePath = relative(runDir, target);
+    if (!relativePath || relativePath.startsWith("..")) {
       throw new Error(`Archive for ${options.runId} contains an invalid path.`);
     }
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, Buffer.from(file.contentBase64, "base64"));
+    return { relativePath, content: Buffer.from(file.contentBase64, "base64") };
+  });
+  const stagingRoot = join(options.runsRoot, RUNS_ROOT_STAGING_DIR_NAME);
+  await mkdir(stagingRoot, { recursive: true });
+  const stagingDir = await mkdtemp(join(stagingRoot, "restore-"));
+  try {
+    for (const file of files) {
+      const target = join(stagingDir, file.relativePath);
+      await mkdir(dirname(target), { recursive: true });
+      if (options.writeRestoreFile === undefined) {
+        await writeFile(target, file.content);
+      } else {
+        await options.writeRestoreFile(target, file.content);
+      }
+    }
+    await rename(stagingDir, runDir);
+  } catch (error) {
+    await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+    await rmdir(stagingRoot).catch(() => undefined);
+    throw error;
   }
+  await rmdir(stagingRoot).catch(() => undefined);
   await rm(payloadPath, { force: true });
   await rm(manifestPath, { force: true });
 }
@@ -158,7 +159,7 @@ export async function readArchiveManifest(
   runsRoot: string,
   runId: string,
 ): Promise<ArchiveManifestReadResult> {
-  const entry = `${runId}.manifest.json`;
+  const entry = archiveManifestEntryName(runId);
   let text: string;
   try {
     text = await readFile(archiveManifestPath(runsRoot, runId), "utf8");
@@ -169,11 +170,12 @@ export async function readArchiveManifest(
     return {
       problem: {
         entry,
+        code: "unreadable",
         message: `archive manifest could not be read: ${errorMessage(error)}`,
       },
     };
   }
-  return parseArchiveManifest(entry, text);
+  return parseArchiveManifest(entry, runId, text);
 }
 
 export async function readArchiveManifests(runsRoot: string): Promise<ArchiveManifestScan> {
@@ -189,6 +191,7 @@ export async function readArchiveManifests(runsRoot: string): Promise<ArchiveMan
       problems: [
         {
           entry: storageArchiveDir(runsRoot),
+          code: "unreadable",
           message: `archive directory could not be read: ${errorMessage(error)}`,
         },
       ],
@@ -197,20 +200,25 @@ export async function readArchiveManifests(runsRoot: string): Promise<ArchiveMan
   const manifests: ArchiveManifest[] = [];
   const problems: ArchiveManifestProblem[] = [];
   const manifestEntries = entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".manifest.json"))
+    .filter((entry) => entry.isFile() && isArchiveManifestEntry(entry.name))
     .sort((left, right) => left.name.localeCompare(right.name));
   for (const entry of manifestEntries) {
+    const runId = archiveManifestRunIdFromEntry(entry.name);
+    if (runId === undefined) {
+      continue;
+    }
     let text: string;
     try {
-      text = await readFile(join(storageArchiveDir(runsRoot), entry.name), "utf8");
+      text = await readFile(archiveManifestPath(runsRoot, runId), "utf8");
     } catch (error) {
       problems.push({
         entry: entry.name,
+        code: "unreadable",
         message: `archive manifest could not be read: ${errorMessage(error)}`,
       });
       continue;
     }
-    const parsed = parseArchiveManifest(entry.name, text);
+    const parsed = parseArchiveManifest(entry.name, runId, text);
     if (parsed.problem !== undefined) {
       problems.push(parsed.problem);
     } else if (parsed.manifest !== undefined) {
@@ -218,56 +226,6 @@ export async function readArchiveManifests(runsRoot: string): Promise<ArchiveMan
     }
   }
   return { manifests, problems };
-}
-
-function parseArchiveManifest(entry: string, text: string): ArchiveManifestReadResult {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch (error) {
-    return {
-      problem: { entry, message: `archive manifest is not valid JSON: ${errorMessage(error)}` },
-    };
-  }
-  if (!isPlainObject(parsed)) {
-    return { problem: { entry, message: "archive manifest is not a JSON object." } };
-  }
-  if (parsed.schemaVersion !== 1) {
-    return { problem: { entry, message: "archive manifest has an unsupported schemaVersion." } };
-  }
-  if (typeof parsed.runId !== "string" || parsed.runId.length === 0) {
-    return { problem: { entry, message: "archive manifest runId must be a non-empty string." } };
-  }
-  if (typeof parsed.archivedAt !== "string") {
-    return { problem: { entry, message: "archive manifest archivedAt must be a string." } };
-  }
-  if (typeof parsed.sourceRunDir !== "string") {
-    return { problem: { entry, message: "archive manifest sourceRunDir must be a string." } };
-  }
-  if (parsed.workflowId !== undefined && typeof parsed.workflowId !== "string") {
-    return { problem: { entry, message: "archive manifest workflowId must be a string." } };
-  }
-  if (parsed.lastTimestamp !== undefined && typeof parsed.lastTimestamp !== "string") {
-    return { problem: { entry, message: "archive manifest lastTimestamp must be a string." } };
-  }
-  if (parsed.status !== undefined && typeof parsed.status !== "string") {
-    return { problem: { entry, message: "archive manifest status must be a string." } };
-  }
-  if (parsed.pinned !== undefined && typeof parsed.pinned !== "boolean") {
-    return { problem: { entry, message: "archive manifest pinned must be a boolean." } };
-  }
-  return {
-    manifest: {
-      schemaVersion: 1,
-      runId: parsed.runId,
-      archivedAt: parsed.archivedAt,
-      sourceRunDir: parsed.sourceRunDir,
-      ...(parsed.workflowId === undefined ? {} : { workflowId: parsed.workflowId }),
-      ...(parsed.lastTimestamp === undefined ? {} : { lastTimestamp: parsed.lastTimestamp }),
-      ...(parsed.status === undefined ? {} : { status: parsed.status }),
-      ...(parsed.pinned === undefined ? {} : { pinned: parsed.pinned }),
-    },
-  };
 }
 
 async function readDirectoryPayload(root: string): Promise<ArchivePayload["files"]> {

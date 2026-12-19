@@ -17,10 +17,14 @@ import { realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 import { TrailStepFailureError } from "../../contracts/failures/failures.js";
+import { RUNS_ARCHIVE_DIR_NAME } from "../../contracts/trailstep/trailstep.js";
 import { isNodeError } from "../../json/json.js";
 
 /** The one runs-root child that holds run creations in flight. */
 export const RUNS_ROOT_STAGING_DIR_NAME = ".staging";
+
+/** Run identifier shape accepted by evidence and archive-manifest names. */
+export const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
  * Trim trailing dots and spaces from one path component.
@@ -64,7 +68,7 @@ function trimTrailingDotsAndSpaces(value: string): string {
  */
 export function isReservedRunsRootEntry(name: string): boolean {
   const normalized = trimTrailingDotsAndSpaces(name).toLowerCase();
-  return normalized === ".archive" || normalized === RUNS_ROOT_STAGING_DIR_NAME;
+  return normalized === RUNS_ARCHIVE_DIR_NAME || normalized === RUNS_ROOT_STAGING_DIR_NAME;
 }
 
 /**

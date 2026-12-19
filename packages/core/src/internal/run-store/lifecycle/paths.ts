@@ -1,28 +1,14 @@
 import { stat } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { join } from "node:path";
 
 import { isNodeError } from "../../../json/json.js";
+import { storageArchiveDir } from "../artifacts/artifacts.js";
 import { validateRunIdentifier } from "../run-store.js";
 
-export function storageArchiveDir(runsRoot: string): string {
-  return join(runsRoot, ".archive");
-}
-
-export function isStorageArchivePath(runsRoot: string, runDir: string): boolean {
-  const archiveDir = storageArchiveDir(runsRoot);
-  return runDir === archiveDir || runDir.startsWith(`${archiveDir}${sep}`);
-}
+export { storageArchiveDir };
 
 export function storagePinPath(runDir: string): string {
   return join(runDir, ".trailstep-pin.json");
-}
-
-export function archivePayloadPath(runsRoot: string, runId: string): string {
-  return join(storageArchiveDir(runsRoot), `${runId}.json.gz`);
-}
-
-export function archiveManifestPath(runsRoot: string, runId: string): string {
-  return join(storageArchiveDir(runsRoot), `${runId}.manifest.json`);
 }
 
 export async function validateStorageRunId(runsRoot: string, runId: string): Promise<string> {

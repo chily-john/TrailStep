@@ -4,7 +4,16 @@ import { join } from "node:path";
 import type { Event } from "../../../contracts/events/events.types.js";
 import type { RunState, RunStateBranch } from "../../../contracts/run-state/run-state.types.js";
 import { errorMessage, isNodeError } from "../../../json/json.js";
-import { defaultRunsRoot, isReservedRunsRootEntry } from "../artifacts/artifacts.js";
+import {
+  archiveManifestPath,
+  archiveManifestRunIdFromEntry,
+  archivePayloadPath,
+  defaultRunsRoot,
+  isArchiveManifestEntry,
+  isReservedRunsRootEntry,
+  parseArchiveManifest,
+  storageArchiveDir,
+} from "../artifacts/artifacts.js";
 import {
   findLifecycleCycleStartIndex,
   findLifecycleTerminalEvent,
@@ -410,7 +419,7 @@ async function listArchivedRunSummaries(
   runsRoot: string,
   limits: { readonly maxRuns: number; readonly deadlineAt: number },
 ): Promise<RunSummary[]> {
-  const archiveDir = join(runsRoot, ".archive");
+  const archiveDir = storageArchiveDir(runsRoot);
   let entries: Dirent[];
   try {
     entries = await readdir(archiveDir, { withFileTypes: true });
@@ -424,34 +433,41 @@ async function listArchivedRunSummaries(
   const summaries: RunSummary[] = [];
   let scannedRuns = 0;
   for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith(".manifest.json")) {
+    if (!entry.isFile() || !isArchiveManifestEntry(entry.name)) {
       continue;
     }
     if (scannedRuns >= limits.maxRuns || Date.now() >= limits.deadlineAt) {
       break;
     }
     scannedRuns += 1;
+    const entryRunId = archiveManifestRunIdFromEntry(entry.name);
+    if (entryRunId === undefined) {
+      continue;
+    }
     try {
-      const manifest = JSON.parse(await readFile(join(archiveDir, entry.name), "utf8")) as {
-        readonly runId?: unknown;
-        readonly workflowId?: unknown;
-        readonly lastTimestamp?: unknown;
-      };
-      if (typeof manifest.runId === "string") {
+      const text = await readFile(archiveManifestPath(runsRoot, entryRunId), "utf8");
+      const parsed = parseArchiveManifest(entry.name, entryRunId, text);
+      if (parsed.problem !== undefined || parsed.manifest === undefined) {
         summaries.push({
-          runId: manifest.runId,
-          runDir: join(archiveDir, `${manifest.runId}.json.gz`),
-          status: "archived",
-          ...(typeof manifest.workflowId === "string" ? { workflowId: manifest.workflowId } : {}),
-          ...(typeof manifest.lastTimestamp === "string"
-            ? { lastTimestamp: manifest.lastTimestamp }
-            : {}),
+          runId: entryRunId,
+          runDir: archiveManifestPath(runsRoot, entryRunId),
+          status: "unknown",
+          warning: `Warning: Could not read archived run manifest ${entry.name}: ${parsed.problem?.message ?? "archive manifest could not be read."}`,
         });
+        continue;
       }
+      const manifest = parsed.manifest;
+      summaries.push({
+        runId: manifest.runId,
+        runDir: archivePayloadPath(runsRoot, manifest.runId),
+        status: "archived",
+        ...(manifest.workflowId === undefined ? {} : { workflowId: manifest.workflowId }),
+        ...(manifest.lastTimestamp === undefined ? {} : { lastTimestamp: manifest.lastTimestamp }),
+      });
     } catch (error) {
       summaries.push({
-        runId: entry.name.replace(/\.manifest\.json$/u, ""),
-        runDir: join(archiveDir, entry.name),
+        runId: entryRunId,
+        runDir: archiveManifestPath(runsRoot, entryRunId),
         status: "unknown",
         warning: `Warning: Could not read archived run manifest ${entry.name}: ${errorMessage(error)}`,
       });

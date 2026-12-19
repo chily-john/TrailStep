@@ -1512,3 +1512,103 @@ describe("listRunSummaries limits", () => {
     expect(expired).toEqual([]);
   });
 });
+
+describe("listRunSummaries archived manifests", () => {
+  async function writeArchiveManifestFixture(
+    entry: string,
+    text: string,
+  ): Promise<{
+    readonly cwd: string;
+    readonly runsRoot: string;
+  }> {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-summary-archive-"));
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    const archiveDir = join(runsRoot, ".archive");
+    await mkdir(archiveDir, { recursive: true });
+    await writeFile(join(archiveDir, entry), text, "utf8");
+    return { cwd, runsRoot };
+  }
+
+  it("summarizes a valid archived manifest with its payload path", async () => {
+    const { cwd, runsRoot } = await writeArchiveManifestFixture(
+      "valid-run.manifest.json",
+      `${JSON.stringify({
+        schemaVersion: 1,
+        runId: "valid-run",
+        workflowId: "workflow-a",
+        lastTimestamp: "2026-01-01T00:00:00.000Z",
+      })}\n`,
+    );
+
+    const summaries = await listRunSummaries({ cwd, runsRoot });
+    expect(summaries).toEqual([
+      expect.objectContaining({
+        runId: "valid-run",
+        runDir: join(runsRoot, ".archive", "valid-run.json.gz"),
+        status: "archived",
+        workflowId: "workflow-a",
+        lastTimestamp: "2026-01-01T00:00:00.000Z",
+      }),
+    ]);
+  });
+
+  it("warns with the shared parser problem for a malformed archived manifest", async () => {
+    const { cwd, runsRoot } = await writeArchiveManifestFixture(
+      "broken-manifest.manifest.json",
+      "{not json\n",
+    );
+
+    const summaries = await listRunSummaries({ cwd, runsRoot });
+    expect(summaries).toEqual([
+      expect.objectContaining({
+        runId: "broken-manifest",
+        runDir: join(runsRoot, ".archive", "broken-manifest.manifest.json"),
+        status: "unknown",
+        warning: expect.stringContaining(
+          "Warning: Could not read archived run manifest broken-manifest.manifest.json:",
+        ),
+      }),
+    ]);
+    expect(summaries[0]?.warning).toMatch(/not valid JSON/u);
+  });
+
+  it("warns for an unsupported archived manifest version", async () => {
+    const { cwd, runsRoot } = await writeArchiveManifestFixture(
+      "v2-archived.manifest.json",
+      `${JSON.stringify({
+        schemaVersion: 2,
+        runId: "v2-archived",
+        status: "completed",
+      })}\n`,
+    );
+
+    const summaries = await listRunSummaries({ cwd, runsRoot });
+    expect(summaries).toEqual([
+      expect.objectContaining({
+        runId: "v2-archived",
+        status: "unknown",
+        warning: expect.stringContaining("unsupported schemaVersion"),
+      }),
+    ]);
+  });
+
+  it("warns when an archived manifest runId disagrees with its file name", async () => {
+    const { cwd, runsRoot } = await writeArchiveManifestFixture(
+      "expected-run.manifest.json",
+      `${JSON.stringify({
+        schemaVersion: 1,
+        runId: "other-run",
+        status: "completed",
+      })}\n`,
+    );
+
+    const summaries = await listRunSummaries({ cwd, runsRoot });
+    expect(summaries).toEqual([
+      expect.objectContaining({
+        runId: "expected-run",
+        status: "unknown",
+        warning: expect.stringContaining("does not match its file name"),
+      }),
+    ]);
+  });
+});

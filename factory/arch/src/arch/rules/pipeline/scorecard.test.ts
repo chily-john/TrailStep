@@ -204,9 +204,11 @@ describe("golden scorecard over packages/core/src", () => {
     // and six type edges): 278/1222/705/517 -> 280/1233/710/523.
     // A17 PS-R5 review-fix adds one value edge for the shared payloadString
     // import (wait-state -> branch-state): 280/1233/710/523 ->
-    // 280/1234/711/523.
+    // 280/1234/711/523. A17 PS-R6 consolidates the archive manifest parser and
+    // path builders in artifacts/paths (consumed by evidence, lifecycle and
+    // summaries): 280/1234/711/523 -> 280/1244/720/524 (nine value, one type).
     expect(first.files.production).toBe(280);
-    expect(first.edges.production).toEqual({ total: 1234, value: 711, type: 523 });
+    expect(first.edges.production).toEqual({ total: 1244, value: 720, type: 524 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

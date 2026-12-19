@@ -11,10 +11,11 @@ import {
 } from "../../../contracts/evidence/evidence.js";
 import { isNodeError } from "../../../json/json.js";
 import { defaultRunsRoot } from "../../run-store/artifacts/artifacts.js";
+import { RUN_ID_PATTERN } from "../../run-store/run-store.js";
 
 const MAX_DIAGNOSTICS = 16;
 
-export const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+export { RUN_ID_PATTERN };
 
 const EVENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 

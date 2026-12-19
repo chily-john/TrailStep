@@ -23,9 +23,25 @@ export {
   writeGlobalState,
   writeRunState,
 } from "./json-store.js";
+export type {
+  ArchiveManifest,
+  ArchiveManifestProblem,
+  ArchiveManifestProblemCode,
+  ArchiveManifestReadResult,
+  ArchiveManifestScan,
+} from "./paths.js";
 export {
+  ARCHIVE_MANIFEST_SCHEMA_VERSION,
+  archiveManifestEntryName,
+  archiveManifestPath,
+  archiveManifestRunIdFromEntry,
+  archivePayloadPath,
   defaultRunsRoot,
+  isArchiveManifestEntry,
+  isStorageArchivePath,
+  parseArchiveManifest,
   STALE_RUN_STAGING_MAX_AGE_MS,
+  storageArchiveDir,
   TRAILSTEP_DIR_NAME,
 } from "./paths.js";
 export type {

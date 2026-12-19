@@ -1,14 +1,9 @@
 import { rm, stat, writeFile } from "node:fs/promises";
 
 import { isNodeError } from "../../../json/json.js";
+import { archiveManifestPath, isStorageArchivePath } from "../artifacts/artifacts.js";
 import { listRunSummaries } from "../summaries/summaries.js";
-import {
-  archiveManifestPath,
-  isStorageArchivePath,
-  pathExists,
-  storagePinPath,
-  validateStorageRunId,
-} from "./paths.js";
+import { pathExists, storagePinPath, validateStorageRunId } from "./paths.js";
 
 export async function pinRun(options: {
   readonly runsRoot: string;

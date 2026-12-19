@@ -1,13 +1,9 @@
 import { rm } from "node:fs/promises";
 
+import { archiveManifestPath, archivePayloadPath } from "../artifacts/artifacts.js";
 import { readArchiveManifest } from "./archive.js";
 import { assertRunOwnershipProvedAbsent, assessStorageEligibility } from "./eligibility.js";
-import {
-  archiveManifestPath,
-  archivePayloadPath,
-  pathExists,
-  validateStorageRunId,
-} from "./paths.js";
+import { pathExists, validateStorageRunId } from "./paths.js";
 import { readStoragePinState } from "./pin.js";
 
 export async function deleteRun(options: {

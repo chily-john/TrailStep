@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -423,6 +423,66 @@ describe("bounded evidence query", () => {
     expect(listed.coverage).toBe("partial");
     expect(listed.diagnostics.map((diagnostic) => diagnostic.code)).toContain("budget-exceeded");
     expect(listed.bytesRead).toBeLessThan(8 * 1024);
+  });
+
+  it("reports a malformed archive manifest as a malformed record", async () => {
+    const runsRoot = await makeRunsRoot();
+    const { manifestPath } = await writeArchive(
+      runsRoot,
+      "broken-manifest",
+      { schemaVersion: 1, runId: "broken-manifest" },
+      Buffer.from("payload"),
+    );
+    await writeFile(manifestPath, "{not json\n", "utf8");
+
+    const listed = await listRunEvidence({ runsRoot, project, limits: { deadlineMs: 10_000 } });
+    expect(listed.entries[0]?.run.runId).toBe("broken-manifest");
+    expect(listed.entries[0]?.execution.storage).toBe("archived");
+    expect(listed.entries[0]?.execution.diagnostics).toContainEqual({
+      code: "malformed-record",
+      message: "The archive manifest is not valid JSON.",
+    });
+  });
+
+  it("flags an unsupported archive manifest version in evidence", async () => {
+    const runsRoot = await makeRunsRoot();
+    await writeArchive(
+      runsRoot,
+      "v2-archived",
+      {
+        schemaVersion: 2,
+        runId: "v2-archived",
+        status: "completed",
+        lastTimestamp: "2026-01-01T00:00:00.000Z",
+      },
+      Buffer.from("payload"),
+    );
+
+    const listed = await listRunEvidence({ runsRoot, project, limits: { deadlineMs: 10_000 } });
+    const entry = listed.entries.find((candidate) => candidate.run.runId === "v2-archived");
+    expect(entry?.execution.state).toBe("unknown");
+    expect(entry?.execution.diagnostics).toContainEqual({
+      code: "malformed-record",
+      message: "The archive manifest has an unsupported schemaVersion.",
+    });
+  });
+
+  it("keeps the changed-source diagnostic for a manifest runId/file mismatch", async () => {
+    const runsRoot = await makeRunsRoot();
+    await writeArchive(
+      runsRoot,
+      "expected-run",
+      { schemaVersion: 1, runId: "other-run", status: "completed" },
+      Buffer.from("payload"),
+    );
+
+    const listed = await listRunEvidence({ runsRoot, project, limits: { deadlineMs: 10_000 } });
+    expect(listed.entries[0]?.run.runId).toBe("other-run");
+    expect(listed.entries[0]?.execution.state).toBe("completed");
+    expect(listed.entries[0]?.execution.diagnostics).toContainEqual({
+      code: "changed-source",
+      message: "The archive manifest run id does not match its file name.",
+    });
   });
 
   it("checks the archive discovery deadline and abort before reading manifests", async () => {

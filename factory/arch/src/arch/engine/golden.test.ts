@@ -130,11 +130,14 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
 // value, six type): 278/1222/705/517 -> 280/1233/710/523.
 // A17 PS-R5 review-fix dedupes `payloadString` by importing the branch-state
 // helper from wait-state (one value edge): 280/1233/710/523 -> 280/1234/711/523.
+// A17 PS-R6 (single archive manifest/parser/path owner in artifacts/paths plus
+// evidence/summaries delegation) re-anchors 280/1234/711/523 ->
+// 280/1244/720/524 (ten production edges: nine value, one type).
 const GOLDEN = {
   files: { expected: 280, delta: 5 },
-  edges: { expected: 1234, delta: 15 },
-  valueEdges: { expected: 711, delta: 10 },
-  typeEdges: { expected: 523, delta: 10 },
+  edges: { expected: 1244, delta: 15 },
+  valueEdges: { expected: 720, delta: 10 },
+  typeEdges: { expected: 524, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -239,11 +242,14 @@ const GOLDEN = {
 // A17 PS-R5 review-fix re-anchors 280/1233/710/523 -> 280/1234/711/523: the
 // shared payloadString helper adds one value edge from wait-state to
 // branch-state; files and type edges hold.
+// A17 PS-R6 re-anchors 280/1234/711/523 -> 280/1244/720/524: the archive
+// manifest/path owner in artifacts/paths adds its JSON/run-identifier imports
+// and the evidence/lifecycle consumers import the shared helpers.
 const MEASURED = {
   files: 280,
-  edges: 1234,
-  valueEdges: 711,
-  typeEdges: 523,
+  edges: 1244,
+  valueEdges: 720,
+  typeEdges: 524,
 } as const;
 
 function expectWithin(

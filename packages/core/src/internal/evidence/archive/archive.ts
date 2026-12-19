@@ -1,6 +1,5 @@
 import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
 
 import {
   type EvidenceDiagnostic,
@@ -13,21 +12,25 @@ import {
   type RunEvidence,
   type RunEvidenceRunRef,
 } from "../../../contracts/evidence/evidence.js";
-import { isNodeError, isPlainObject } from "../../../json/json.js";
+import { isNodeError } from "../../../json/json.js";
+import {
+  type ArchiveManifest,
+  type ArchiveManifestProblem,
+  archiveManifestEntryName,
+  archiveManifestPath,
+  archiveManifestRunIdFromEntry,
+  isArchiveManifestEntry,
+  parseArchiveManifest,
+  storageArchiveDir,
+} from "../../run-store/artifacts/artifacts.js";
 import { readBoundedTextFile } from "../../run-store/events/events.js";
 import type { RunStateClassification } from "../../run-store/summaries/summaries.js";
 import { boundedDiagnostics, RUN_ID_PATTERN } from "../projection/projection.js";
 
-const ARCHIVE_DIR = ".archive";
-
 export interface ArchiveManifestRecord {
   readonly runId: string;
   readonly present: boolean;
-  readonly manifest?: {
-    readonly status?: string;
-    readonly workflowId?: string;
-    readonly lastTimestamp?: string;
-  };
+  readonly manifest?: Pick<ArchiveManifest, "status" | "workflowId" | "lastTimestamp">;
   readonly diagnostics: readonly EvidenceDiagnostic[];
   readonly bytesRead: number;
 }
@@ -102,7 +105,7 @@ export async function listArchivedManifests(
     readonly signal?: AbortSignal;
   },
 ): Promise<ArchiveManifestListing> {
-  const archiveDir = join(runsRoot, ARCHIVE_DIR);
+  const archiveDir = storageArchiveDir(runsRoot);
   let entries: Dirent[];
   try {
     entries = await readdir(archiveDir, { withFileTypes: true });
@@ -132,11 +135,11 @@ export async function listArchivedManifests(
   const byteBudget = options.remainingRuns * limits.maxTrackBytes;
 
   for (const entry of entries) {
-    if (entry.isFile() === false || entry.name.endsWith(".manifest.json") === false) {
+    if (entry.isFile() === false || isArchiveManifestEntry(entry.name) === false) {
       continue;
     }
-    const runId = entry.name.slice(0, -".manifest.json".length);
-    if (RUN_ID_PATTERN.test(runId) === false) {
+    const runId = archiveManifestRunIdFromEntry(entry.name);
+    if (runId === undefined || RUN_ID_PATTERN.test(runId) === false) {
       continue;
     }
 
@@ -191,7 +194,7 @@ export async function readArchiveManifest(
     };
   }
 
-  const read = await readBoundedTextFile(join(runsRoot, ARCHIVE_DIR, `${runId}.manifest.json`), {
+  const read = await readBoundedTextFile(archiveManifestPath(runsRoot, runId), {
     maxBytes: limits.maxTrackBytes,
     ...(signal === undefined ? {} : { signal }),
   });
@@ -212,61 +215,61 @@ export async function readArchiveManifest(
     };
   }
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(read.text);
-  } catch {
+  const parsed = parseArchiveManifest(archiveManifestEntryName(runId), runId, read.text);
+  if (parsed.manifest === undefined) {
     return {
       runId,
       present: true,
       diagnostics: [
-        { code: "malformed-record", message: "The archive manifest is not valid JSON." },
-      ],
-      bytesRead: read.bytesRead,
-    };
-  }
-  if (isPlainObject(parsed) === false) {
-    return {
-      runId,
-      present: true,
-      diagnostics: [
-        { code: "malformed-record", message: "The archive manifest is not an object." },
+        {
+          code: "malformed-record",
+          message:
+            parsed.problem === undefined
+              ? "The archive manifest is not an object."
+              : manifestProblemMessage(parsed.problem),
+        },
       ],
       bytesRead: read.bytesRead,
     };
   }
 
-  const manifestRunId = typeof parsed.runId === "string" ? parsed.runId : runId;
-  if (RUN_ID_PATTERN.test(manifestRunId) === false) {
-    return {
-      runId,
-      present: true,
-      diagnostics: [
-        { code: "malformed-record", message: "The archive manifest run id is invalid." },
-      ],
-      bytesRead: read.bytesRead,
-    };
-  }
-
+  const manifest = parsed.manifest;
   return {
-    runId: manifestRunId,
+    runId: manifest.runId,
     present: true,
     manifest: {
-      ...(typeof parsed.status === "string" ? { status: parsed.status } : {}),
-      ...(typeof parsed.workflowId === "string" ? { workflowId: parsed.workflowId } : {}),
-      ...(typeof parsed.lastTimestamp === "string" ? { lastTimestamp: parsed.lastTimestamp } : {}),
+      ...(manifest.status === undefined ? {} : { status: manifest.status }),
+      ...(manifest.workflowId === undefined ? {} : { workflowId: manifest.workflowId }),
+      ...(manifest.lastTimestamp === undefined ? {} : { lastTimestamp: manifest.lastTimestamp }),
     },
     diagnostics:
-      manifestRunId === runId
-        ? []
-        : [
+      parsed.problem?.code === "run-id-mismatch"
+        ? [
             {
               code: "changed-source",
               message: "The archive manifest run id does not match its file name.",
             },
-          ],
+          ]
+        : [],
     bytesRead: read.bytesRead,
   };
+}
+
+function manifestProblemMessage(problem: ArchiveManifestProblem): string {
+  switch (problem.code) {
+    case "invalid-json":
+      return "The archive manifest is not valid JSON.";
+    case "not-object":
+      return "The archive manifest is not an object.";
+    case "invalid-run-id":
+      return "The archive manifest run id is invalid.";
+    case "unsupported-schema-version":
+      return "The archive manifest has an unsupported schemaVersion.";
+    case "run-id-mismatch":
+      return "The archive manifest run id does not match its file name.";
+    default:
+      return `The archive manifest is invalid: ${problem.message}`;
+  }
 }
 
 function archiveDiscoveryStopReason(options: {

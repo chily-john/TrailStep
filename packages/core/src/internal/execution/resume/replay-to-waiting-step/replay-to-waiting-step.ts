@@ -44,9 +44,12 @@ export interface ReplayToWaitingStepResult {
   readonly seenWaitIds: readonly string[];
   readonly branchId?: string;
   readonly wait: {
+    readonly stepId: string;
     readonly waitId: string;
     readonly kind: "input" | "check";
     readonly message: string;
+    readonly phaseIndex: number;
+    readonly retryAfterSeconds?: number;
     readonly artifactPaths: { readonly requestFile: string; readonly answerFile: string };
     readonly outputSchema: Record<string, unknown>;
   };
@@ -259,7 +262,7 @@ export async function replayToWaitingStep<
     return prefix;
   }
 
-  const wait = await readResumedWaitDetails(options.runDir, pendingWait, waitId);
+  const wait = await readResumedWaitDetails(options.runDir, pendingWait, waitId, prefix.phaseIndex);
   if (wait.status === "failure") {
     return wait;
   }
@@ -294,13 +297,17 @@ async function readResumedWaitDetails(
   runDir: string,
   waitEvent: Event,
   waitId: string,
+  phaseIndex: number,
 ): Promise<
   | {
       readonly status: "success";
       readonly wait: {
+        readonly stepId: string;
         readonly waitId: string;
         readonly kind: "input" | "check";
         readonly message: string;
+        readonly phaseIndex: number;
+        readonly retryAfterSeconds?: number;
         readonly artifactPaths: { readonly requestFile: string; readonly answerFile: string };
         readonly outputSchema: Record<string, unknown>;
       };
@@ -340,13 +347,20 @@ async function readResumedWaitDetails(
     };
   }
 
-  const message = typeof waitEvent.payload.message === "string" ? waitEvent.payload.message : "";
+  const message =
+    requestRead.request.message ??
+    (typeof waitEvent.payload.message === "string" ? waitEvent.payload.message : "");
   return {
     status: "success",
     wait: {
+      stepId: waitEvent.stepId ?? "",
       waitId,
       kind: requestRead.request.kind,
       message,
+      phaseIndex,
+      ...(requestRead.request.retryAfterSeconds === undefined
+        ? {}
+        : { retryAfterSeconds: requestRead.request.retryAfterSeconds }),
       artifactPaths,
       outputSchema: requestRead.request.outputSchema,
     },

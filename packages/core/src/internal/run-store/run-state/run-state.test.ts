@@ -659,4 +659,69 @@ describe("INV-1 lock-gated single writer and attempt/branch accounting", () => {
     expect(matchPlannedBranch(start, "0/0")?.node).toBe(first);
     expect(matchPlannedBranch(start, "0/2")).toBeUndefined();
   });
+
+  describe("wait identity with colon-containing branch ids", () => {
+    it("keeps the full branch id and clears the branch wait on resolution", () => {
+      const branchId = "feature:a:b";
+      const artifactPaths = {
+        requestFile: "steps/0001-ci/waits/ci-next/request.json",
+        answerFile: "steps/0001-ci/waits/ci-next/answer.json",
+      };
+      const startedFirst = event("wait.started", {
+        stepId: "ci",
+        payload: {
+          branchId,
+          waitId: "ci",
+          message: "Waiting for CI",
+          phaseIndex: 0,
+          artifactPaths: {
+            requestFile: "steps/0001-ci/waits/ci/request.json",
+            answerFile: "steps/0001-ci/waits/ci/answer.json",
+          },
+        },
+      });
+      const startedSecond = event("wait.started", {
+        stepId: "ci",
+        payload: {
+          branchId,
+          waitId: "ci-next",
+          kind: "check",
+          message: "Waiting again",
+          phaseIndex: 0,
+          artifactPaths,
+        },
+      });
+      const waiting = event("branch.statusChanged", {
+        payload: {
+          branchId,
+          status: "waiting",
+          latestStepIndex: 1,
+          wait: {
+            stepId: "ci",
+            waitId: "ci-next",
+            kind: "check",
+            message: "Waiting again",
+            artifactPaths,
+          },
+        },
+      });
+
+      const pending = deriveRunState([startedFirst, startedSecond, waiting]);
+      expect(pending.pendingWaits).toHaveLength(1);
+      expect(pending.pendingWaits[0]).toMatchObject({ branchId, waitId: "ci-next" });
+      expect(pending.branches.find((branch) => branch.branchId === branchId)?.wait?.waitId).toBe(
+        "ci-next",
+      );
+
+      const resolvedEvent = event("wait.satisfied", {
+        stepId: "ci",
+        payload: { branchId, waitId: "ci-next", phaseIndex: 0, artifactPaths, output: {} },
+      });
+      const resolved = deriveRunState([startedFirst, startedSecond, waiting, resolvedEvent]);
+      expect(resolved.pendingWaits).toEqual([]);
+      expect(
+        resolved.branches.find((branch) => branch.branchId === branchId)?.wait,
+      ).toBeUndefined();
+    });
+  });
 });

@@ -14,7 +14,7 @@ import {
 import type { Event } from "../../../contracts/events/events.types.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
 import { readRunEvents } from "../../run-store/artifacts/artifacts.js";
-import { listPendingWaits } from "../../run-store/events/wait-events.js";
+import { findPendingWaitsById, listPendingWaits } from "../../run-store/events/wait-events.js";
 import { runWorkflow } from "./run-workflow.js";
 
 async function reportCreatedWorktree(path: string): Promise<void> {
@@ -408,6 +408,7 @@ describe("runWorkflow runtime front-door", () => {
     expect(result.wait).toEqual({
       stepId: "publish",
       waitId: "approval",
+      kind: "input",
       message: "Approve this change?",
       artifactPaths: {
         requestFile: "steps/0001-publish/waits/approval/request.json",
@@ -613,6 +614,100 @@ describe("runWorkflow runtime front-door", () => {
       "step.completed",
       "workflow.completed",
     ]);
+  });
+
+  it("keeps exactly one live pending wait when a check wait stays pending on continue", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-runtime-check-wait-repark-"));
+    let checkCalls = 0;
+    const workflow: Workflow<{ sha: string }, { status: string }> = {
+      id: "check-wait-repark",
+      inputShape: { sha: "string" },
+      outputShape: { status: "string" },
+      start(input) {
+        return step({ id: "ci" })
+          .wait(
+            async ({ wait }) => {
+              checkCalls += 1;
+              if (checkCalls === 1) {
+                return wait.pending({
+                  id: "ci",
+                  message: "Waiting for CI",
+                  retryAfterSeconds: 30,
+                });
+              }
+              if (checkCalls === 2) {
+                return wait.pending({
+                  id: "ci-next",
+                  message: "Still waiting for CI",
+                  retryAfterSeconds: 45,
+                });
+              }
+              return wait.done({ status: "passed" });
+            },
+            { output: { status: "string" } },
+          )
+          .do(({ waits }) => done({ status: String(waits["ci-next"]?.status) }))(input);
+      },
+    };
+
+    const first = await runWorkflow({
+      workflow,
+      input: { sha: "abc123" },
+      runName: "check-wait-repark-run",
+      cwd,
+    });
+    expect(first.status).toBe("waiting");
+    if (first.status !== "waiting") {
+      throw new Error("Expected first run to wait.");
+    }
+    expect(listPendingWaits(first.events).map((event) => event.payload.waitId)).toEqual(["ci"]);
+
+    const second = await runWorkflow({
+      workflow,
+      continue: { runDir: first.runDir },
+      cwd,
+    });
+    expect(second.status).toBe("waiting");
+    if (second.status !== "waiting") {
+      throw new Error("Expected continued check wait to park again.");
+    }
+    expect(second.wait).toMatchObject({
+      stepId: "ci",
+      waitId: "ci-next",
+      kind: "check",
+      message: "Still waiting for CI",
+      retryAfterSeconds: 45,
+    });
+    expect(listPendingWaits(second.events).map((event) => event.payload.waitId)).toEqual([
+      "ci-next",
+    ]);
+    expect(findPendingWaitsById(second.events, "ci")).toEqual([]);
+    expect(findPendingWaitsById(second.events, "ci-next")).toHaveLength(1);
+    await expect(
+      readFile(join(second.runDir, second.wait.artifactPaths.requestFile), "utf8"),
+    ).resolves.toContain('"retryAfterSeconds": 45');
+
+    const third = await runWorkflow({
+      workflow,
+      continue: { runDir: second.runDir },
+      cwd,
+    });
+    expect(third.status).toBe("success");
+    if (third.status !== "success") {
+      throw new Error(third.failure.message);
+    }
+    expect(checkCalls).toBe(3);
+    expect(listPendingWaits(third.events)).toEqual([]);
+    expect(third.events.filter((event) => event.type === "wait.satisfied").at(-1)).toMatchObject({
+      stepId: "ci",
+      payload: {
+        waitId: "ci-next",
+        kind: "check",
+        message: "Still waiting for CI",
+        phaseIndex: 0,
+        output: { status: "passed" },
+      },
+    });
   });
 
   it("turns thrown check wait errors into clear failures", async () => {

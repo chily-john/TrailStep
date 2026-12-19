@@ -11,7 +11,7 @@ import {
   step,
   type Workflow,
 } from "../../../../api/authoring.js";
-import { type PlainObject, runWorkflow } from "../../../../index.js";
+import { type PlainObject, resolveWaitAnswerTarget, runWorkflow } from "../../../../index.js";
 import { readRunEvents } from "../../../run-store/artifacts/artifacts.js";
 import { replayToWaitingStep } from "./replay-to-waiting-step.js";
 
@@ -487,5 +487,84 @@ describe("replayToWaitingStep same-id parallel children", () => {
       throw new Error(continued.failure.message);
     }
     expect([...observed].sort()).toEqual(["one", "two"]);
+  });
+
+  it("answers and resumes a colon-containing parallel branch wait", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-colon-branch-wait-"));
+    const branchId = "feature:a:b";
+    const waitingStep = step({ id: "colon-wait" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve colon branch?",
+        output: { approved: "boolean" },
+      })
+      .do(() => done({ value: "approved" }));
+    const quickStep = step({ id: "colon-quick" }).do(() => done({ value: "quick" }));
+    const WaitingWorkflow = defineWorkflow<Record<string, never>, { value: string }>({
+      id: "colon-wait-workflow",
+      outputShape: { value: "string" },
+      start() {
+        return waitingStep({});
+      },
+    });
+    const QuickWorkflow = defineWorkflow<Record<string, never>, { value: string }>({
+      id: "colon-quick-workflow",
+      outputShape: { value: "string" },
+      start() {
+        return quickStep({});
+      },
+    });
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "colon-branch-parent-workflow",
+      start() {
+        return [
+          WaitingWorkflow({}, { branchId }),
+          QuickWorkflow({}, { branchId: "feature:quick" }),
+        ];
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "colon-branch-wait",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("Expected colon branch run to wait.");
+    }
+    expect(waiting.events.find((event) => event.type === "wait.started")?.payload.branchId).toBe(
+      branchId,
+    );
+
+    const target = resolveWaitAnswerTarget({
+      events: waiting.events,
+      waitId: "approval",
+      branchId,
+    });
+    expect(target.status).toBe("found");
+    if (target.status !== "found") {
+      throw new Error("Expected colon branch wait target.");
+    }
+    expect(target.branchId).toBe(branchId);
+    await writeFile(
+      join(waiting.runDir, target.answerFile),
+      `${JSON.stringify({ approved: true }, null, 2)}\n`,
+      "utf8",
+    );
+
+    const continued = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(continued.status).toBe("success");
+    if (continued.status !== "success") {
+      throw new Error(continued.failure.message);
+    }
   });
 });

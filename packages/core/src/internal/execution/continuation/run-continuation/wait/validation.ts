@@ -7,6 +7,7 @@ import type {
   WaitDefinition,
   WaitPhase,
 } from "../../../../authoring/step/step.js";
+import { isWaitIdSegment } from "../../../../run-store/artifacts/artifacts.js";
 
 export async function resolveWaitDefinition(
   phase: WaitPhase,
@@ -130,12 +131,7 @@ export function validatePendingWait(
     throw new TypeError(`${label} pending result requires a non-empty string id.`);
   }
 
-  if (
-    pending.id === "." ||
-    pending.id === ".." ||
-    pending.id.includes("/") ||
-    pending.id.includes("\\")
-  ) {
+  if (!isWaitIdSegment(pending.id)) {
     throw new TypeError(`${label} pending result id must be a single path-safe segment.`);
   }
 
@@ -165,7 +161,7 @@ export function validateWaitDefinition(
     throw new TypeError(`${label} requires a non-empty string id.`);
   }
 
-  if (wait.id === "." || wait.id === ".." || wait.id.includes("/") || wait.id.includes("\\")) {
+  if (!isWaitIdSegment(wait.id)) {
     throw new TypeError(`${label} id must be a single path-safe segment.`);
   }
 

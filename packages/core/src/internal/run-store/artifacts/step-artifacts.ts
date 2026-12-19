@@ -1,6 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { isWaitIdSegment } from "./wait-artifacts.js";
+
 export interface WaitArtifactPaths {
   readonly requestFile: string;
   readonly answerFile: string;
@@ -80,6 +82,9 @@ export function resolveWaitArtifactPaths(options: {
   readonly stepArtifactId: string;
   readonly waitId: string;
 }): ResolvedWaitArtifactPaths {
+  if (!isWaitIdSegment(options.waitId)) {
+    throw new TypeError(`Wait id must be a single path-safe segment: ${options.waitId}`);
+  }
   const runRelativeWaitDir = `steps/${options.stepArtifactId}/waits/${options.waitId}`;
   const waitDir = join(options.runDir, "steps", options.stepArtifactId, "waits", options.waitId);
 

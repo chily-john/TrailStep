@@ -10,7 +10,7 @@ import {
   type TrackTerminalKind,
 } from "../../../contracts/run-state/run-state.types.js";
 import { isPlainObject } from "../../../json/json.js";
-import { waitEventKey } from "../events/events.js";
+import { waitEventBranchId, waitEventKey } from "../events/events.js";
 
 interface EmptyRunStateOptions {
   readonly runId?: string;
@@ -214,6 +214,7 @@ function clearResolvedBranchWait(
   branches: readonly RunStateBranch[],
   branchId: string,
   resolvedWaitKey: string | undefined,
+  resolvedWaitId: string | undefined,
   resolvedStepId: string | undefined,
   eventType: Event["type"],
 ): readonly RunStateBranch[] {
@@ -223,7 +224,7 @@ function clearResolvedBranchWait(
       if (resolvedStepId === undefined || branch.wait.stepId !== resolvedStepId) return branch;
     } else if (resolvedWaitKey === undefined) {
       return branch;
-    } else if (!resolvedWaitKey.endsWith(`:${branch.wait.waitId}`)) {
+    } else if (branch.wait.waitId !== resolvedWaitId) {
       // The key may instead be branch+answer-file; clear when the branch and
       // resolved wait identity point at this branch's wait step.
       if (branch.wait.stepId !== resolvedStepId) return branch;
@@ -511,14 +512,13 @@ export function reduceRunState(state: RunState, event: Event): RunState {
     case "wait.started": {
       const waitKey = waitEventKey(event);
       if (waitKey === undefined && payloadString(payload, "waitId") === undefined) return base;
-      const branchId = payloadString(payload, "branchId") ?? "root";
-      const branchIdForKey = waitKey?.split(":")[0] ?? branchId;
+      const branchId = waitEventBranchId(event);
       const pending = {
         ...(event.stepId === undefined ? {} : { stepId: event.stepId }),
         ...(payloadString(payload, "waitId") === undefined
           ? {}
           : { waitId: payloadString(payload, "waitId") }),
-        branchId: branchIdForKey,
+        branchId,
         ...(waitKey === undefined ? {} : { waitKey }),
         ...(payloadString(payload, "message") === undefined
           ? {}
@@ -529,9 +529,17 @@ export function reduceRunState(state: RunState, event: Event): RunState {
           ? { answerFile: (payload.artifactPaths as Record<string, unknown>).answerFile as string }
           : {}),
       };
-      // Re-starting the same wait key replaces the earlier pending record.
+      // Same wait key or a restarted check wait on the same branch+step replaces the earlier pending record.
+      const isRestartedCheckWait =
+        payloadString(payload, "kind") === "check" && event.stepId !== undefined;
       const pendingWaits = [
-        ...state.pendingWaits.filter((wait) => waitKey === undefined || wait.waitKey !== waitKey),
+        ...state.pendingWaits.filter(
+          (wait) =>
+            !(
+              (waitKey !== undefined && wait.waitKey === waitKey) ||
+              (isRestartedCheckWait && wait.branchId === branchId && wait.stepId === event.stepId)
+            ),
+        ),
         pending,
       ];
       return withDerivedStatus({
@@ -543,7 +551,8 @@ export function reduceRunState(state: RunState, event: Event): RunState {
     case "wait.satisfied":
     case "wait.failed": {
       const waitKey = waitEventKey(event);
-      const branchId = waitKey?.split(":")[0] ?? "root";
+      const branchId = waitEventBranchId(event);
+      const resolvedWaitId = payloadString(payload, "waitId");
       return withDerivedStatus({
         ...base,
         pendingWaits: updatePendingWaitResolution(state, event, branchId, waitKey),
@@ -551,6 +560,7 @@ export function reduceRunState(state: RunState, event: Event): RunState {
           state.branches,
           branchId,
           waitKey,
+          resolvedWaitId,
           event.stepId,
           event.type,
         ),
@@ -565,6 +575,7 @@ export function reduceRunState(state: RunState, event: Event): RunState {
         branches: clearResolvedBranchWait(
           state.branches,
           branchId,
+          undefined,
           undefined,
           event.stepId,
           event.type,

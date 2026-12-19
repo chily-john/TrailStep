@@ -126,6 +126,18 @@ describe("step-phase cross-mode parity", () => {
       approved: { approved: true },
       ticket: { ticket: "T-1" },
     });
+    expect(
+      completed.events.filter((entry) => entry.type === "wait.satisfied").at(-1),
+    ).toMatchObject({
+      stepId: "parity-waits",
+      payload: {
+        waitId: "ticket",
+        kind: "input",
+        message: "Ticket for parity step?",
+        phaseIndex: 2,
+        output: { ticket: "T-1" },
+      },
+    });
     expect(observed).toHaveLength(1);
     const liveWaits = observed[0];
 

@@ -31,6 +31,7 @@ export type {
   WaitCancellationAmbiguity,
 } from "./wait-events.js";
 export {
+  createWaitEvent,
   findLatestPendingWait,
   findPendingWaitsById,
   listCurrentPendingWaits,

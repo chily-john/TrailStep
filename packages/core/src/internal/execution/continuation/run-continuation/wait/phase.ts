@@ -1,16 +1,16 @@
-import { join } from "node:path";
 import type { Event } from "../../../../../contracts/events/events.types.js";
 import type { PlainObject } from "../../../../../json/json.js";
-import { isPlainObject } from "../../../../../json/json.js";
-import { jsonSchema, normalizeShape } from "../../../../authoring/shape/shape.js";
+import { normalizeShape } from "../../../../authoring/shape/shape.js";
 import type { WaitPhase } from "../../../../authoring/step/step.js";
 import {
+  createWaitRequest,
+  readWaitAnswer,
   resolveWaitArtifactPaths,
+  type WaitAnswerReadResult,
   writeWaitRequest,
 } from "../../../../run-store/artifacts/artifacts.js";
-import { createEvent } from "../../../../run-store/events/events.js";
+import { createWaitEvent } from "../../../../run-store/events/events.js";
 import { stepExecutionFailure } from "../../../failures/failures.js";
-import { readTextIfExists } from "./artifacts.js";
 import { handleCheckWaitPhase } from "./check-phase.js";
 import { resolveWaitDefinition, validateWaitDefinition } from "./validation.js";
 import type { HandleWaitResult, ResumedWaitDetails } from "./wait.types.js";
@@ -59,84 +59,80 @@ export async function handleWaitPhase(options: {
     stepArtifactId: options.stepArtifactId,
     waitId: wait.id,
   });
-  const request = {
+  const waitContract = createWaitRequest({
     stepId: options.stepId,
     waitId: wait.id,
     kind: wait.kind,
     message: wait.message,
     phaseIndex: options.phaseIndex,
     outputSchema: normalizeShape(wait.output).jsonSchema,
-  };
+  });
 
-  await writeWaitRequest(artifactPaths.requestFile, request);
+  await writeWaitRequest(artifactPaths.requestFile, waitContract);
 
-  const answerText = await readTextIfExists(artifactPaths.answerFile);
-  if (answerText.status === "missing") {
+  let answer: WaitAnswerReadResult;
+  try {
+    answer = await readWaitAnswer({
+      runDir: options.runDir,
+      answerFile: artifactPaths.runRelative.answerFile,
+      outputSchema: waitContract.outputSchema,
+      label: `step ${options.stepId} wait ${wait.id} answer`,
+    });
+  } catch (error) {
+    await options.emit(
+      createWaitEvent({
+        runId: options.runId,
+        workflowId: options.workflowId,
+        type: "wait.failed",
+        wait: waitContract,
+        artifactPaths: artifactPaths.runRelative,
+        failure: stepExecutionFailure(error),
+      }),
+    );
+    throw error;
+  }
+
+  if (answer.status === "missing") {
     const waiting = {
       stepId: options.stepId,
       waitId: wait.id,
+      kind: wait.kind,
       message: wait.message,
       artifactPaths: artifactPaths.runRelative,
     };
     await options.emit(
-      createEvent({
+      createWaitEvent({
         runId: options.runId,
         workflowId: options.workflowId,
-        stepId: options.stepId,
         type: "wait.started",
-        payload: {
-          waitId: wait.id,
-          kind: wait.kind,
-          message: wait.message,
-          phaseIndex: options.phaseIndex,
-          artifactPaths: artifactPaths.runRelative,
-        },
+        wait: waitContract,
+        artifactPaths: artifactPaths.runRelative,
       }),
     );
     return { status: "waiting", wait: waiting };
   }
 
   try {
-    const parsedAnswer: unknown = JSON.parse(answerText.value);
-    if (!isPlainObject(parsedAnswer)) {
-      throw new TypeError(`step ${options.stepId} wait ${wait.id} answer must be a plain object`);
-    }
-    const output = normalizeShape(wait.output).assert(
-      parsedAnswer,
-      `step ${options.stepId} wait ${wait.id} answer`,
-    );
     await options.emit(
-      createEvent({
+      createWaitEvent({
         runId: options.runId,
         workflowId: options.workflowId,
-        stepId: options.stepId,
         type: "wait.satisfied",
-        payload: {
-          waitId: wait.id,
-          kind: wait.kind,
-          message: wait.message,
-          phaseIndex: options.phaseIndex,
-          artifactPaths: artifactPaths.runRelative,
-          output,
-        },
+        wait: waitContract,
+        artifactPaths: artifactPaths.runRelative,
+        output: answer.output,
       }),
     );
-    return { status: "satisfied", waitId: wait.id, output };
+    return { status: "satisfied", waitId: wait.id, output: answer.output };
   } catch (error) {
     await options.emit(
-      createEvent({
+      createWaitEvent({
         runId: options.runId,
         workflowId: options.workflowId,
-        stepId: options.stepId,
         type: "wait.failed",
-        payload: {
-          waitId: wait.id,
-          kind: wait.kind,
-          message: wait.message,
-          phaseIndex: options.phaseIndex,
-          artifactPaths: artifactPaths.runRelative,
-          failure: stepExecutionFailure(error),
-        },
+        wait: waitContract,
+        artifactPaths: artifactPaths.runRelative,
+        failure: stepExecutionFailure(error),
       }),
     );
     throw error;
@@ -151,67 +147,79 @@ export async function handleResumedWaitPhase(options: {
   readonly workflowId: string;
   readonly emit: (event: Event) => Promise<void>;
 }): Promise<HandleWaitResult> {
-  const answerFile = joinRunPath(options.runDir, options.wait.artifactPaths.answerFile);
-  const answerText = await readTextIfExists(answerFile);
-  if (answerText.status === "missing") {
+  const waitContract = createWaitRequest({
+    stepId: options.stepId,
+    waitId: options.wait.waitId,
+    kind: options.wait.kind,
+    message: options.wait.message,
+    phaseIndex: options.wait.phaseIndex,
+    ...(options.wait.retryAfterSeconds === undefined
+      ? {}
+      : { retryAfterSeconds: options.wait.retryAfterSeconds }),
+    outputSchema: options.wait.outputSchema,
+  });
+
+  let answer: WaitAnswerReadResult;
+  try {
+    answer = await readWaitAnswer({
+      runDir: options.runDir,
+      answerFile: options.wait.artifactPaths.answerFile,
+      outputSchema: options.wait.outputSchema,
+      label: `step ${options.stepId} wait ${options.wait.waitId} answer`,
+    });
+  } catch (error) {
+    await options.emit(
+      createWaitEvent({
+        runId: options.runId,
+        workflowId: options.workflowId,
+        type: "wait.failed",
+        wait: waitContract,
+        artifactPaths: options.wait.artifactPaths,
+        failure: stepExecutionFailure(error),
+      }),
+    );
+    throw error;
+  }
+
+  if (answer.status === "missing") {
     return {
       status: "waiting",
       wait: {
         stepId: options.stepId,
         waitId: options.wait.waitId,
+        kind: options.wait.kind,
         message: options.wait.message,
+        ...(options.wait.retryAfterSeconds === undefined
+          ? {}
+          : { retryAfterSeconds: options.wait.retryAfterSeconds }),
         artifactPaths: options.wait.artifactPaths,
       },
     };
   }
 
   try {
-    const parsedAnswer: unknown = JSON.parse(answerText.value);
-    if (!isPlainObject(parsedAnswer)) {
-      throw new TypeError(
-        `step ${options.stepId} wait ${options.wait.waitId} answer must be a plain object`,
-      );
-    }
-    const output = jsonSchema<PlainObject>(options.wait.outputSchema).assert(
-      parsedAnswer,
-      `step ${options.stepId} wait ${options.wait.waitId} answer`,
-    );
     await options.emit(
-      createEvent({
+      createWaitEvent({
         runId: options.runId,
         workflowId: options.workflowId,
-        stepId: options.stepId,
         type: "wait.satisfied",
-        payload: {
-          waitId: options.wait.waitId,
-          kind: options.wait.kind,
-          message: options.wait.message,
-          artifactPaths: options.wait.artifactPaths,
-          output,
-        },
+        wait: waitContract,
+        artifactPaths: options.wait.artifactPaths,
+        output: answer.output,
       }),
     );
-    return { status: "satisfied", waitId: options.wait.waitId, output };
+    return { status: "satisfied", waitId: options.wait.waitId, output: answer.output };
   } catch (error) {
     await options.emit(
-      createEvent({
+      createWaitEvent({
         runId: options.runId,
         workflowId: options.workflowId,
-        stepId: options.stepId,
         type: "wait.failed",
-        payload: {
-          waitId: options.wait.waitId,
-          kind: options.wait.kind,
-          message: options.wait.message,
-          artifactPaths: options.wait.artifactPaths,
-          failure: stepExecutionFailure(error),
-        },
+        wait: waitContract,
+        artifactPaths: options.wait.artifactPaths,
+        failure: stepExecutionFailure(error),
       }),
     );
     throw error;
   }
-}
-
-function joinRunPath(runDir: string, runRelativePath: string): string {
-  return join(runDir, ...runRelativePath.split("/"));
 }

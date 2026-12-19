@@ -1,19 +1,23 @@
 import { describe, expect, it } from "vitest";
 
 import type { Event } from "../../../contracts/events/events.types.js";
+import { createWaitRequest } from "../artifacts/artifacts.js";
 import {
+  createWaitEvent,
   findLatestPendingWait,
   findPendingWaitsById,
   listPendingWaits,
   listWaitCancellationAmbiguities,
   resolveWaitAnswerTarget,
   waitEventBranchId,
+  waitEventKey,
 } from "./wait-events.js";
 
 function waitEvent(
   type: "wait.started" | "wait.satisfied" | "wait.failed",
   options: {
     readonly waitId: string;
+    readonly kind?: "input" | "check";
     readonly branchId?: string;
     readonly stepId?: string;
     readonly answerFile?: string;
@@ -30,6 +34,7 @@ function waitEvent(
     type,
     payload: {
       waitId: options.waitId,
+      ...(options.kind === undefined ? {} : { kind: options.kind }),
       ...(options.branchId === undefined ? {} : { branchId: options.branchId }),
       ...(options.answerFile === undefined && options.requestFile === undefined
         ? {}
@@ -416,5 +421,182 @@ describe("wait event helpers", () => {
     // No workflow.cancelled follows: the branch step cancellation alone must
     // make the wait unanswerable in a crash-window trail.
     expect(listPendingWaits([branchWait, cancelled])).toEqual([]);
+  });
+
+  it("supersedes an earlier unresolved wait.started with a restarted wait of the same identity", () => {
+    const first = waitEvent("wait.started", {
+      waitId: "ci",
+      branchId: "check-branch",
+      answerFile: "steps/0001-ci/waits/ci/answer.json",
+    });
+    const second = waitEvent("wait.started", {
+      waitId: "ci",
+      branchId: "check-branch",
+      answerFile: "steps/0001-ci/waits/ci/answer.json",
+    });
+
+    expect(listPendingWaits([first, second])).toEqual([second]);
+    expect(findPendingWaitsById([first, second], "ci")).toEqual([second]);
+  });
+
+  it("supersedes a dead check wait when the same branch+step re-parks under a new identity", () => {
+    const first = waitEvent("wait.started", {
+      waitId: "ci",
+      kind: "check",
+      branchId: "check-branch",
+      answerFile: "steps/0001-ci/waits/ci/answer.json",
+    });
+    const second = waitEvent("wait.started", {
+      waitId: "ci-next",
+      kind: "check",
+      branchId: "check-branch",
+      answerFile: "steps/0001-ci/waits/ci-next/answer.json",
+    });
+    const siblingBranch = waitEvent("wait.started", {
+      waitId: "ci-next",
+      kind: "check",
+      branchId: "other-branch",
+      answerFile: "steps/0002-ci/waits/ci-next/answer.json",
+    });
+
+    expect(listPendingWaits([first, second])).toEqual([second]);
+    expect(findPendingWaitsById([first, second], "ci")).toEqual([]);
+    expect(findPendingWaitsById([first, second], "ci-next")).toEqual([second]);
+    expect(listPendingWaits([first, second, siblingBranch])).toEqual([second, siblingBranch]);
+  });
+
+  it("keeps colon-containing branch wait identities collision-free and answerable", () => {
+    const colonBranch = waitEvent("wait.started", {
+      waitId: "approval",
+      branchId: "feature:a:b",
+      answerFile: "steps/0001-approval/waits/approval/answer.json",
+    });
+    const collidingLegacyShape = waitEvent("wait.started", {
+      waitId: "approval",
+      branchId: "feature",
+      answerFile: "a:b:steps/0001-approval/waits/approval/answer.json",
+    });
+    const colonKey = waitEventKey(colonBranch);
+    const legacyKey = waitEventKey(collidingLegacyShape);
+    expect(colonKey).toBeDefined();
+    expect(legacyKey).toBeDefined();
+    expect(colonKey).not.toBe(legacyKey);
+
+    const foreignResolution = waitEvent("wait.satisfied", {
+      waitId: "approval",
+      branchId: "feature",
+      answerFile: "a:b:steps/0001-approval/waits/approval/answer.json",
+    });
+    expect(listPendingWaits([colonBranch, foreignResolution])).toEqual([colonBranch]);
+
+    expect(
+      resolveWaitAnswerTarget({
+        events: [colonBranch],
+        waitId: "approval",
+        branchId: "feature:a:b",
+      }),
+    ).toEqual({
+      status: "found",
+      wait: colonBranch,
+      waitId: "approval",
+      branchId: "feature:a:b",
+      answerFile: "steps/0001-approval/waits/approval/answer.json",
+    });
+  });
+
+  it("emits canonical wait event payloads through the shared builder", () => {
+    const artifactPaths = {
+      requestFile: "steps/0001-publish/waits/approval/request.json",
+      answerFile: "steps/0001-publish/waits/approval/answer.json",
+    };
+    const wait = createWaitRequest({
+      stepId: "publish",
+      waitId: "approval",
+      kind: "check",
+      message: "Waiting for CI",
+      phaseIndex: 3,
+      retryAfterSeconds: 30,
+      outputSchema: { type: "object" },
+    });
+
+    const started = createWaitEvent({
+      runId: "run-1",
+      workflowId: "workflow-1",
+      type: "wait.started",
+      wait,
+      artifactPaths,
+    });
+    expect(started.stepId).toBe("publish");
+    expect(started.payload).toEqual({
+      waitId: "approval",
+      kind: "check",
+      message: "Waiting for CI",
+      phaseIndex: 3,
+      retryAfterSeconds: 30,
+      artifactPaths,
+    });
+
+    const output = { approved: true };
+    const failure = { code: "wait_failed", message: "answer invalid" };
+    const satisfied = createWaitEvent({
+      runId: "run-1",
+      workflowId: "workflow-1",
+      type: "wait.satisfied",
+      wait,
+      artifactPaths,
+      output,
+    });
+    const failed = createWaitEvent({
+      runId: "run-1",
+      workflowId: "workflow-1",
+      type: "wait.failed",
+      wait,
+      artifactPaths,
+      failure,
+    });
+
+    expect(satisfied.payload).toEqual({
+      waitId: "approval",
+      kind: "check",
+      message: "Waiting for CI",
+      phaseIndex: 3,
+      retryAfterSeconds: 30,
+      artifactPaths,
+      output,
+    });
+    expect(failed.payload).toEqual({
+      waitId: "approval",
+      kind: "check",
+      message: "Waiting for CI",
+      phaseIndex: 3,
+      retryAfterSeconds: 30,
+      artifactPaths,
+      failure,
+    });
+
+    const resumedWait = createWaitRequest({
+      stepId: "publish",
+      waitId: "approval",
+      kind: "input",
+      phaseIndex: 1,
+      outputSchema: { type: "object" },
+    });
+    const resumedSatisfied = createWaitEvent({
+      runId: "run-1",
+      workflowId: "workflow-1",
+      type: "wait.satisfied",
+      wait: resumedWait,
+      artifactPaths,
+      output,
+    });
+    expect(resumedSatisfied.payload).toEqual({
+      waitId: "approval",
+      kind: "input",
+      phaseIndex: 1,
+      artifactPaths,
+      output,
+    });
+    expect(Object.hasOwn(resumedSatisfied.payload, "message")).toBe(false);
+    expect(Object.hasOwn(resumedSatisfied.payload, "retryAfterSeconds")).toBe(false);
   });
 });

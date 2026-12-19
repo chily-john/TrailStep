@@ -6,6 +6,7 @@ import type { Event } from "../../../../contracts/events/events.types.js";
 import { done, jsonSchema, step } from "../../../authoring/authoring.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import { runContinuation } from "./run-continuation.js";
+import { handleResumedWaitPhase, type ResumedWaitDetails } from "./wait/wait.js";
 
 describe("runContinuation", () => {
   it("runs an existing prompted step through prompt and do phases without changing events or values", async () => {
@@ -497,6 +498,96 @@ describe("runContinuation", () => {
     ]);
     expect(events[3]).toMatchObject({
       payload: { output: { status: "failed", summary: "Boom" } },
+    });
+  });
+
+  it("emits canonical D1 fields for resumed waiting, satisfied, and failed waits", async () => {
+    const runDir = await mkdtemp(join(tmpdir(), "trailstep-core-resumed-wait-canonical-"));
+    const wait: ResumedWaitDetails = {
+      stepId: "review",
+      waitId: "approval",
+      kind: "input",
+      message: "Approve?",
+      phaseIndex: 2,
+      retryAfterSeconds: 30,
+      artifactPaths: {
+        requestFile: "steps/0001-review/waits/approval/request.json",
+        answerFile: "steps/0001-review/waits/approval/answer.json",
+      },
+      outputSchema: {
+        type: "object",
+        properties: { approved: { type: "boolean" } },
+        required: ["approved"],
+        additionalProperties: false,
+      },
+    };
+    const events: Event[] = [];
+    const emit = async (event: Event): Promise<void> => {
+      events.push(event);
+    };
+    const options = {
+      wait,
+      stepId: "review",
+      runDir,
+      runId: "resumed-wait-run",
+      workflowId: "resumed-wait-workflow",
+      emit,
+    };
+
+    const waiting = await handleResumedWaitPhase(options);
+    expect(waiting).toEqual({
+      status: "waiting",
+      wait: {
+        stepId: "review",
+        waitId: "approval",
+        kind: "input",
+        message: "Approve?",
+        retryAfterSeconds: 30,
+        artifactPaths: wait.artifactPaths,
+      },
+    });
+    expect(events).toEqual([]);
+
+    const answerPath = join(runDir, "steps", "0001-review", "waits", "approval", "answer.json");
+    await mkdir(join(runDir, "steps", "0001-review", "waits", "approval"), { recursive: true });
+    await writeFile(answerPath, JSON.stringify({ approved: true }), "utf8");
+
+    const satisfied = await handleResumedWaitPhase(options);
+    expect(satisfied).toEqual({
+      status: "satisfied",
+      waitId: "approval",
+      output: { approved: true },
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      stepId: "review",
+      type: "wait.satisfied",
+      payload: {
+        waitId: "approval",
+        kind: "input",
+        message: "Approve?",
+        phaseIndex: 2,
+        retryAfterSeconds: 30,
+        artifactPaths: wait.artifactPaths,
+        output: { approved: true },
+      },
+    });
+
+    events.length = 0;
+    await writeFile(answerPath, JSON.stringify({ approved: "yes" }), "utf8");
+    await expect(handleResumedWaitPhase(options)).rejects.toThrow(/failed schema validation/u);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      stepId: "review",
+      type: "wait.failed",
+      payload: {
+        waitId: "approval",
+        kind: "input",
+        message: "Approve?",
+        phaseIndex: 2,
+        artifactPaths: wait.artifactPaths,
+        failure: { code: "validation_failed" },
+      },
     });
   });
 });

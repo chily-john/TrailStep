@@ -11,7 +11,10 @@
  */
 
 import type { Event } from "../../../contracts/events/events.types.js";
-import { isRecord } from "../../../json/json.js";
+import type { Failure } from "../../../contracts/failures/failures.js";
+import { isRecord, type PlainObject } from "../../../json/json.js";
+import type { WaitArtifactPaths, WaitContract } from "../artifacts/artifacts.js";
+import { createEvent } from "./create-run-event.js";
 import { findLifecycleCycleStartIndex, selectCurrentLifecycleCycle } from "./lifecycle-cycle.js";
 
 /** Explicit branch identity recorded on an event payload, or undefined for the implicit root branch. */
@@ -26,6 +29,14 @@ export function waitEventBranchId(event: Event): string {
   return readEventBranchId(event) ?? "root";
 }
 
+/** Collision-free wait identity encoding for arbitrary branch/step/wait/path bytes. */
+function encodeWaitKey(parts: readonly string[]): string {
+  // JSON tuple encoding distinguishes branch ids containing `:` from earlier
+  // colon-delimited legacy keys; reader-side compatibility is carried by the
+  // event fields themselves, so old trails compute the same safe keys.
+  return JSON.stringify(parts);
+}
+
 /**
  * Wait identity used to match a wait.started event with its resolution
  * (wait.satisfied / wait.failed). Undefined when the event carries no usable
@@ -38,11 +49,50 @@ export function waitEventKey(event: Event): string | undefined {
   const branchId = waitEventBranchId(event);
   const artifactPaths = event.payload.artifactPaths;
   if (isRecord(artifactPaths) && typeof artifactPaths.answerFile === "string") {
-    return `${branchId}:${artifactPaths.answerFile}`;
+    return encodeWaitKey(["wait", branchId, "answer", artifactPaths.answerFile]);
   }
 
   const waitId = typeof event.payload.waitId === "string" ? event.payload.waitId : undefined;
-  return event.stepId && waitId ? `${branchId}:${event.stepId}:${waitId}` : undefined;
+  return event.stepId && waitId
+    ? encodeWaitKey(["wait", branchId, "step", event.stepId, waitId])
+    : undefined;
+}
+
+/** The builder for every wait lifecycle event (`wait.started` / `satisfied` / `failed`). */
+type WaitEventBaseOptions = {
+  readonly runId: string;
+  readonly workflowId: string;
+  readonly wait: WaitContract;
+  readonly artifactPaths: WaitArtifactPaths;
+};
+
+export function createWaitEvent(
+  options:
+    | (WaitEventBaseOptions & { readonly type: "wait.started" })
+    | (WaitEventBaseOptions & { readonly type: "wait.satisfied"; readonly output: PlainObject })
+    | (WaitEventBaseOptions & { readonly type: "wait.failed"; readonly failure: Failure }),
+): Event {
+  const { wait, artifactPaths } = options;
+  const payload: PlainObject = {
+    waitId: wait.waitId,
+    kind: wait.kind,
+    ...(wait.message === undefined ? {} : { message: wait.message }),
+    phaseIndex: wait.phaseIndex,
+    ...(wait.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: wait.retryAfterSeconds }),
+    artifactPaths,
+  };
+  if (options.type === "wait.satisfied") {
+    payload.output = options.output;
+  } else if (options.type === "wait.failed") {
+    payload.failure = options.failure;
+  }
+  return createEvent({
+    runId: options.runId,
+    workflowId: options.workflowId,
+    stepId: wait.stepId,
+    type: options.type,
+    payload,
+  });
 }
 
 /** A wait whose branch could not be matched to a legacy cancellation. */
@@ -82,6 +132,13 @@ interface WaitEventScan {
 function scanWaitEvents(events: readonly Event[]): WaitEventScan {
   // Last wait.satisfied/wait.failed index per wait key.
   const lastWaitResolutionIndex = new Map<string, number>();
+  // Latest wait.started index per wait key, plus the latest check-wait start
+  // per branch+step: a check wait that returns pending again on continue (same
+  // or new id) supersedes its earlier unresolved start instead of leaving
+  // duplicate or dead pending waits. Non-check synthetic/multi-wait trails keep
+  // their independent pending starts.
+  const lastWaitStartedIndex = new Map<string, number>();
+  const lastCheckStartedByBranchStep = new Map<string, number>();
   // Last branch-scoped step.cancelled index per `stepId\0branchId`.
   const lastBranchCancellationIndex = new Map<string, number>();
   // Last legacy unscoped step.cancelled per stepId.
@@ -93,6 +150,16 @@ function scanWaitEvents(events: readonly Event[]): WaitEventScan {
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index];
     if (event === undefined) {
+      continue;
+    }
+    if (event.type === "wait.started") {
+      const key = waitEventKey(event);
+      if (key !== undefined) {
+        lastWaitStartedIndex.set(key, index);
+      }
+      if (event.stepId !== undefined && event.payload.kind === "check") {
+        lastCheckStartedByBranchStep.set(`${waitEventBranchId(event)}\u0000${event.stepId}`, index);
+      }
       continue;
     }
     if (event.type === "wait.satisfied" || event.type === "wait.failed") {
@@ -149,6 +216,16 @@ function scanWaitEvents(events: readonly Event[]): WaitEventScan {
       unscopedCancellation.index > index
     ) {
       ambiguities.push({ wait: event, cancellation: unscopedCancellation.event });
+      continue;
+    }
+
+    if (key !== undefined && (lastWaitStartedIndex.get(key) ?? -1) > index) {
+      continue;
+    }
+    if (
+      stepId !== undefined &&
+      (lastCheckStartedByBranchStep.get(`${waitBranchId}\u0000${stepId}`) ?? -1) > index
+    ) {
       continue;
     }
 

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isPlainObject } from "../../../json/json.js";
+import { isWaitAnswerArtifactPath } from "../artifacts/artifacts.js";
 
 /**
  * The single answered-wait predicate: a branch wait is answered only when its
@@ -17,7 +18,7 @@ export async function isWaitAnswered(runDir: string, wait: unknown): Promise<boo
   const artifactPaths = wait.artifactPaths;
   if (!isPlainObject(artifactPaths)) return false;
   const answerFile = artifactPaths.answerFile;
-  if (typeof answerFile !== "string") return false;
+  if (typeof answerFile !== "string" || !isWaitAnswerArtifactPath(answerFile)) return false;
   try {
     await readFile(join(runDir, answerFile), "utf8");
     return true;

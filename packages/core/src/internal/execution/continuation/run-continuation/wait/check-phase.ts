@@ -7,10 +7,12 @@ import type {
   WaitPhase,
 } from "../../../../authoring/step/step.js";
 import {
+  createWaitRequest,
+  readWaitRequest,
   resolveWaitArtifactPaths,
   writeWaitRequest,
 } from "../../../../run-store/artifacts/artifacts.js";
-import { createEvent } from "../../../../run-store/events/events.js";
+import { createWaitEvent } from "../../../../run-store/events/events.js";
 import { stepExecutionFailure } from "../../../failures/failures.js";
 import {
   createCheckWaitHelpers,
@@ -36,11 +38,32 @@ export async function handleCheckWaitPhase(options: {
   const outputSchema = normalizeShape(options.phase.options.output);
   const defaultWaitId = options.previousWaitId ?? `check-${options.phaseIndex}`;
   let waitId = defaultWaitId;
+  let waitMessage: string | undefined;
+  let retryAfterSeconds: number | undefined;
 
   if (Object.hasOwn(options.waits, waitId)) {
     const alreadySatisfiedCheckOutput = options.waits[waitId];
     if (alreadySatisfiedCheckOutput !== undefined) {
       return { status: "satisfied", waitId, output: alreadySatisfiedCheckOutput };
+    }
+  }
+
+  // A resumed check wait re-runs on the same wait artifact identity; carry the
+  // prior pending message/retry metadata into the canonical contract so a
+  // subsequent done or failure event does not drift from the started event.
+  if (options.previousWaitId !== undefined) {
+    const priorPaths = resolveWaitArtifactPaths({
+      runDir: options.runDir,
+      stepArtifactId: options.stepArtifactId,
+      waitId,
+    });
+    const priorRequest = await readWaitRequest({
+      runDir: options.runDir,
+      requestFile: priorPaths.runRelative.requestFile,
+    });
+    if (priorRequest.status === "found") {
+      waitMessage = priorRequest.request.message;
+      retryAfterSeconds = priorRequest.request.retryAfterSeconds;
     }
   }
 
@@ -68,6 +91,8 @@ export async function handleCheckWaitPhase(options: {
     if (result.status === "pending") {
       validatePendingWait(result, options.stepId, options.phaseIndex);
       waitId = result.id;
+      waitMessage = result.message;
+      retryAfterSeconds = result.retryAfterSeconds;
       if (Object.hasOwn(options.waits, waitId)) {
         const satisfiedPendingOutput = options.waits[waitId];
         if (satisfiedPendingOutput !== undefined) {
@@ -79,7 +104,7 @@ export async function handleCheckWaitPhase(options: {
         stepArtifactId: options.stepArtifactId,
         waitId,
       });
-      const request = {
+      const waitContract = createWaitRequest({
         stepId: options.stepId,
         waitId,
         kind: "check",
@@ -89,26 +114,17 @@ export async function handleCheckWaitPhase(options: {
           ? {}
           : { retryAfterSeconds: result.retryAfterSeconds }),
         outputSchema: outputSchema.jsonSchema,
-      };
+      });
 
-      await writeWaitRequest(artifactPaths.requestFile, request);
+      await writeWaitRequest(artifactPaths.requestFile, waitContract);
 
       await options.emit(
-        createEvent({
+        createWaitEvent({
           runId: options.runId,
           workflowId: options.workflowId,
-          stepId: options.stepId,
           type: "wait.started",
-          payload: {
-            waitId,
-            kind: "check",
-            message: result.message,
-            phaseIndex: options.phaseIndex,
-            ...(result.retryAfterSeconds === undefined
-              ? {}
-              : { retryAfterSeconds: result.retryAfterSeconds }),
-            artifactPaths: artifactPaths.runRelative,
-          },
+          wait: waitContract,
+          artifactPaths: artifactPaths.runRelative,
         }),
       );
 
@@ -136,27 +152,24 @@ export async function handleCheckWaitPhase(options: {
       stepArtifactId: options.stepArtifactId,
       waitId,
     });
-    await writeWaitRequest(artifactPaths.requestFile, {
+    const waitContract = createWaitRequest({
       stepId: options.stepId,
       waitId,
       kind: "check",
+      ...(waitMessage === undefined ? {} : { message: waitMessage }),
       phaseIndex: options.phaseIndex,
       outputSchema: outputSchema.jsonSchema,
     });
+    await writeWaitRequest(artifactPaths.requestFile, waitContract);
 
     await options.emit(
-      createEvent({
+      createWaitEvent({
         runId: options.runId,
         workflowId: options.workflowId,
-        stepId: options.stepId,
         type: "wait.satisfied",
-        payload: {
-          waitId,
-          kind: "check",
-          phaseIndex: options.phaseIndex,
-          artifactPaths: artifactPaths.runRelative,
-          output,
-        },
+        wait: waitContract,
+        artifactPaths: artifactPaths.runRelative,
+        output,
       }),
     );
     return { status: "satisfied", waitId, output };
@@ -169,19 +182,23 @@ export async function handleCheckWaitPhase(options: {
       stepArtifactId: options.stepArtifactId,
       waitId,
     });
+    const waitContract = createWaitRequest({
+      stepId: options.stepId,
+      waitId,
+      kind: "check",
+      ...(waitMessage === undefined ? {} : { message: waitMessage }),
+      phaseIndex: options.phaseIndex,
+      ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
+      outputSchema: outputSchema.jsonSchema,
+    });
     await options.emit(
-      createEvent({
+      createWaitEvent({
         runId: options.runId,
         workflowId: options.workflowId,
-        stepId: options.stepId,
         type: "wait.failed",
-        payload: {
-          waitId,
-          kind: "check",
-          phaseIndex: options.phaseIndex,
-          artifactPaths: artifactPaths.runRelative,
-          failure: stepExecutionFailure(error),
-        },
+        wait: waitContract,
+        artifactPaths: artifactPaths.runRelative,
+        failure: stepExecutionFailure(error),
       }),
     );
     throw error;

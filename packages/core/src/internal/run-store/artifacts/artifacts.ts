@@ -40,12 +40,19 @@ export {
 } from "./step-artifacts.js";
 export type {
   WaitAnswerPersistence,
+  WaitAnswerReadResult,
   WaitAnswerRejectionReason,
+  WaitContract,
+  WaitKind,
   WaitRequestArtifact,
   WaitRequestReadResult,
 } from "./wait-artifacts.js";
 export {
+  createWaitRequest,
+  isWaitAnswerArtifactPath,
+  isWaitIdSegment,
   persistWaitAnswer,
+  readWaitAnswer,
   readWaitRequest,
   writeWaitRequest,
 } from "./wait-artifacts.js";

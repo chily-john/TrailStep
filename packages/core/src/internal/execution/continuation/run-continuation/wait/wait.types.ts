@@ -1,24 +1,20 @@
 import type { PlainObject } from "../../../../../json/json.js";
-import type { WaitArtifactPaths } from "../../../../run-store/artifacts/artifacts.js";
+import type {
+  WaitArtifactPaths,
+  WaitContract,
+  WaitKind,
+} from "../../../../run-store/artifacts/artifacts.js";
 
-type WaitKind = "input" | "check";
-
-export interface ResumedWaitDetails {
-  readonly waitId: string;
-  readonly kind: WaitKind;
+export type ResumedWaitDetails = Omit<WaitContract, "message"> & {
   readonly message: string;
   readonly artifactPaths: WaitArtifactPaths;
-  readonly outputSchema: Record<string, unknown>;
-}
+};
 
-export interface WaitingWait {
-  readonly stepId: string;
-  readonly waitId: string;
+export type WaitingWait = Pick<WaitContract, "stepId" | "waitId" | "retryAfterSeconds"> & {
   readonly kind?: WaitKind;
   readonly message: string;
-  readonly retryAfterSeconds?: number;
   readonly artifactPaths: WaitArtifactPaths;
-}
+};
 
 export type HandleWaitResult =
   | { readonly status: "satisfied"; readonly waitId: string; readonly output: PlainObject }

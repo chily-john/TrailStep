@@ -4,7 +4,14 @@ import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { persistWaitAnswer, readWaitRequest, writeWaitRequest } from "./wait-artifacts.js";
+import { resolveWaitArtifactPaths } from "./step-artifacts.js";
+import {
+  createWaitRequest,
+  persistWaitAnswer,
+  readWaitAnswer,
+  readWaitRequest,
+  writeWaitRequest,
+} from "./wait-artifacts.js";
 
 async function makeRunDir(prefix: string): Promise<string> {
   return await mkdtemp(join(tmpdir(), `trailstep-core-${prefix}-`));
@@ -26,18 +33,36 @@ const approvalSchema = {
   additionalProperties: false,
 };
 
+async function writeCanonicalRequest(
+  runDir: string,
+  requestFile: string,
+  overrides: Partial<Parameters<typeof createWaitRequest>[0]> = {},
+): Promise<void> {
+  const request = createWaitRequest({
+    stepId: "publish",
+    waitId: "approval",
+    kind: "input",
+    message: "Approve?",
+    phaseIndex: 0,
+    outputSchema: approvalSchema,
+    ...overrides,
+  });
+  await writeWaitRequest(join(runDir, ...requestFile.split("/")), request);
+}
+
 describe("wait request artifacts", () => {
-  it("writes a request atomically with the historical JSON bytes and reads it back", async () => {
+  it("writes a request atomically with the historical JSON bytes and reads every field back", async () => {
     const runDir = await makeRunDir("wait-request");
     const requestFile = "steps/0001-publish/waits/approval/request.json";
-    const request = {
+    const request = createWaitRequest({
       stepId: "publish",
       waitId: "approval",
-      kind: "input",
-      message: "Approve?",
-      phaseIndex: 0,
+      kind: "check",
+      message: "Waiting for CI",
+      phaseIndex: 2,
+      retryAfterSeconds: 30,
       outputSchema: approvalSchema,
-    };
+    });
 
     await writeWaitRequest(join(runDir, ...requestFile.split("/")), request);
 
@@ -49,10 +74,24 @@ describe("wait request artifacts", () => {
     ).toEqual([]);
 
     const read = await readWaitRequest({ runDir, requestFile });
+    expect(read).toEqual({ status: "found", request });
+  });
+
+  it("keeps reading legacy minimal request artifacts with canonical defaults", async () => {
+    const runDir = await makeRunDir("wait-request-legacy");
+    const requestFile = "steps/0001-publish/waits/approval/request.json";
+    const requestPath = join(runDir, ...requestFile.split("/"));
+    await mkdir(dirname(requestPath), { recursive: true });
+    await writeFile(requestPath, `${JSON.stringify({ outputSchema: approvalSchema })}\n`, "utf8");
+
+    const read = await readWaitRequest({ runDir, requestFile });
     expect(read).toEqual({
       status: "found",
       request: {
+        stepId: "",
+        waitId: "",
         kind: "input",
+        phaseIndex: 0,
         outputSchema: approvalSchema,
       },
     });
@@ -67,6 +106,10 @@ describe("wait request artifacts", () => {
     await expect(
       readWaitRequest({ runDir, requestFile: "../outside-request.json" }),
     ).resolves.toMatchObject({ status: "invalid", reason: "invalid-path" });
+    await expect(readWaitRequest({ runDir, requestFile: "events.jsonl" })).resolves.toMatchObject({
+      status: "invalid",
+      reason: "invalid-path",
+    });
 
     const directory = join(runDir, "steps/0001-a/waits/w");
     await mkdir(directory, { recursive: true });
@@ -82,18 +125,74 @@ describe("wait request artifacts", () => {
   });
 });
 
+describe("readWaitAnswer", () => {
+  it("reports missing, parses and schema-asserts a valid answer, and rejects invalid answers", async () => {
+    const runDir = await makeRunDir("wait-answer-read");
+    const answerFile = "steps/0001-publish/waits/approval/answer.json";
+
+    await expect(
+      readWaitAnswer({
+        runDir,
+        answerFile,
+        outputSchema: approvalSchema,
+        label: "step publish wait approval answer",
+      }),
+    ).resolves.toEqual({ status: "missing" });
+
+    const answerPath = join(runDir, ...answerFile.split("/"));
+    await mkdir(dirname(answerPath), { recursive: true });
+    await writeFile(answerPath, `${JSON.stringify({ approved: true })}\n`, "utf8");
+    await expect(
+      readWaitAnswer({
+        runDir,
+        answerFile,
+        outputSchema: approvalSchema,
+        label: "step publish wait approval answer",
+      }),
+    ).resolves.toEqual({ status: "found", output: { approved: true } });
+
+    await writeFile(answerPath, `${JSON.stringify({ approved: "yes" })}\n`, "utf8");
+    await expect(
+      readWaitAnswer({
+        runDir,
+        answerFile,
+        outputSchema: approvalSchema,
+        label: "step publish wait approval answer",
+      }),
+    ).rejects.toThrow(/step publish wait approval answer failed schema validation/u);
+
+    await writeFile(answerPath, "[]\n", "utf8");
+    await expect(
+      readWaitAnswer({
+        runDir,
+        answerFile,
+        outputSchema: approvalSchema,
+        label: "step publish wait approval answer",
+      }),
+    ).rejects.toThrow(/must be a plain object/u);
+  });
+
+  it("refuses to read reserved run artifacts as wait answers", async () => {
+    const runDir = await makeRunDir("wait-answer-read-reserved");
+    await writeFile(join(runDir, "events.jsonl"), '{"type":"workflow.started"}\n', "utf8");
+
+    await expect(
+      readWaitAnswer({
+        runDir,
+        answerFile: "events.jsonl",
+        outputSchema: approvalSchema,
+        label: "step publish wait approval answer",
+      }),
+    ).rejects.toThrow(/not a wait answer artifact/u);
+  });
+});
+
 describe("persistWaitAnswer", () => {
   it("persists a schema-valid answer atomically into the run-relative answer file", async () => {
     const runDir = await makeRunDir("wait-answer-persist");
     const requestFile = "steps/0001-publish/waits/approval/request.json";
     const answerFile = "steps/0001-publish/waits/approval/answer.json";
-    await writeWaitRequest(join(runDir, ...requestFile.split("/")), {
-      stepId: "publish",
-      waitId: "approval",
-      kind: "input",
-      phaseIndex: 0,
-      outputSchema: approvalSchema,
-    });
+    await writeCanonicalRequest(runDir, requestFile);
 
     const result = await persistWaitAnswer({
       runDir,
@@ -116,13 +215,7 @@ describe("persistWaitAnswer", () => {
     const runDir = await makeRunDir("wait-answer-invalid");
     const requestFile = "steps/0001-publish/waits/approval/request.json";
     const answerFile = "steps/0001-publish/waits/approval/answer.json";
-    await writeWaitRequest(join(runDir, ...requestFile.split("/")), {
-      stepId: "publish",
-      waitId: "approval",
-      kind: "input",
-      phaseIndex: 0,
-      outputSchema: approvalSchema,
-    });
+    await writeCanonicalRequest(runDir, requestFile);
 
     const result = await persistWaitAnswer({
       runDir,
@@ -143,13 +236,7 @@ describe("persistWaitAnswer", () => {
     const root = await makeRunDir("wait-answer-escape");
     const runDir = join(root, "run");
     const requestFile = "steps/0001-publish/waits/approval/request.json";
-    await writeWaitRequest(join(runDir, ...requestFile.split("/")), {
-      stepId: "publish",
-      waitId: "approval",
-      kind: "input",
-      phaseIndex: 0,
-      outputSchema: approvalSchema,
-    });
+    await writeCanonicalRequest(runDir, requestFile);
     const escapedPath = join(dirname(runDir), "escaped-answer.json");
 
     const result = await persistWaitAnswer({
@@ -164,6 +251,53 @@ describe("persistWaitAnswer", () => {
       expect(result.message).toContain("outside the run directory");
     }
     await expect(pathExists(escapedPath)).resolves.toBe(false);
+  });
+
+  it.each([
+    "events.jsonl",
+    "state.json",
+    "global-state.json",
+    "run.lock",
+    "cancel.json",
+    ".trailstep-pin.json",
+    "branches/root.state.json",
+    "steps/0001-publish/output.json",
+    "steps/0001-publish/waits/approval/request.json",
+  ])("rejects the reserved run artifact answer path %s without writing", async (answerFile) => {
+    const runDir = await makeRunDir("wait-answer-reserved");
+    const requestFile = "steps/0001-publish/waits/approval/request.json";
+    await writeCanonicalRequest(runDir, requestFile);
+
+    const result = await persistWaitAnswer({
+      runDir,
+      requestFile,
+      answerFile,
+      answer: { approved: true },
+    });
+
+    expect(result).toMatchObject({ status: "rejected", reason: "invalid-answer-path" });
+    await expect(pathExists(join(runDir, ...answerFile.split("/")))).resolves.toBe(
+      answerFile === requestFile,
+    );
+  });
+
+  it("cannot overwrite events.jsonl with answer JSON", async () => {
+    const runDir = await makeRunDir("wait-answer-events");
+    const requestFile = "steps/0001-publish/waits/approval/request.json";
+    await writeCanonicalRequest(runDir, requestFile);
+    const eventsPath = join(runDir, "events.jsonl");
+    const trail = '{"type":"workflow.started"}\n';
+    await writeFile(eventsPath, trail, "utf8");
+
+    const result = await persistWaitAnswer({
+      runDir,
+      requestFile,
+      answerFile: "events.jsonl",
+      answer: { approved: true },
+    });
+
+    expect(result).toMatchObject({ status: "rejected", reason: "invalid-answer-path" });
+    await expect(readFile(eventsPath, "utf8")).resolves.toBe(trail);
   });
 
   it("rejects when the wait has no readable request to validate against", async () => {
@@ -194,5 +328,35 @@ describe("persistWaitAnswer", () => {
     });
     expect(unsafe).toMatchObject({ status: "rejected", reason: "invalid-request" });
     await expect(pathExists(join(runDir, ...answerFile.split("/")))).resolves.toBe(false);
+  });
+
+  describe("resolveWaitArtifactPaths", () => {
+    it("rejects a traversing wait id and keeps reserved names nested under the wait directory", () => {
+      expect(() =>
+        resolveWaitArtifactPaths({
+          runDir: "/run",
+          stepArtifactId: "0001-publish",
+          waitId: "../../../../events.jsonl",
+        }),
+      ).toThrow(/single path-safe segment/u);
+      expect(() =>
+        resolveWaitArtifactPaths({
+          runDir: "/run",
+          stepArtifactId: "0001-publish",
+          waitId: "..",
+        }),
+      ).toThrow(/single path-safe segment/u);
+
+      const nested = resolveWaitArtifactPaths({
+        runDir: "/run",
+        stepArtifactId: "0001-publish",
+        waitId: "events.jsonl",
+      });
+      expect(nested.runRelative).toEqual({
+        requestFile: "steps/0001-publish/waits/events.jsonl/request.json",
+        answerFile: "steps/0001-publish/waits/events.jsonl/answer.json",
+      });
+      expect(nested.requestFile).toBe("/run/steps/0001-publish/waits/events.jsonl/request.json");
+    });
   });
 });

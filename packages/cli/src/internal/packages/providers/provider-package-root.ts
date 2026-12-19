@@ -1,9 +1,13 @@
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import type { TrailStepProviderRegistration, TrailStepProviderSource } from "@trailstep/core";
 import type { CliCommandContext } from "../../command-contract/command-contract.js";
 import { projectScope } from "../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../workflow-vocabulary/workflow-vocabulary.js";
+import {
+  installedPackageDirectoryPath,
+  packageInstallRootForScope,
+} from "../installer/installer.js";
 
 /** Sources that can resolve to an installed package with executable exports. */
 export type RegisteredPackageProviderSource = Extract<
@@ -36,11 +40,11 @@ export async function resolveRegisteredProviderPackageRoot(
     return resolve(projectRoot, source.spec);
   }
 
-  const installRoot =
-    scope === "global"
-      ? join(context.homeDir ?? projectRoot, ".trailstep", "packages")
-      : projectRoot;
-  return join(installRoot, "node_modules", ...source.packageName.split("/"));
+  const installRoot = packageInstallRootForScope(scope, {
+    projectRoot,
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+  });
+  return installedPackageDirectoryPath(installRoot, source.packageName);
 }
 
 /** Narrow a raw registration source without accepting local manifests/custom providers. */

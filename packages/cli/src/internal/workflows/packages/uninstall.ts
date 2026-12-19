@@ -8,6 +8,7 @@ import {
   defaultPackageCommandRunner,
   detectPackageManager,
   isPnpmWorkspaceRoot,
+  packageInstallRootForMetadata,
 } from "../../packages/installer/installer.js";
 import type {
   WorkflowPackageRegistryMetadata,
@@ -17,7 +18,6 @@ import {
   listRegisteredWorkflowEntries,
   type RegisteredWorkflowEntry,
 } from "../registry/registry.js";
-import { workflowPackageInstallRootForMetadata } from "./install-root.js";
 
 export type RemovedWorkflowPackageInstallCleanupResult =
   | { readonly status: "none" }
@@ -101,7 +101,7 @@ export async function cleanupRemovedWorkflowPackageInstall({
     };
   }
 
-  const installRoot = workflowPackageInstallRootForMetadata(metadata, { projectRoot, homeDir });
+  const installRoot = packageInstallRootForMetadata(metadata, { projectRoot, homeDir });
   let result: PackageCommandResult;
   try {
     result = await uninstallWorkflowPackageInstall({
@@ -147,7 +147,7 @@ async function uninstallWorkflowPackageInstall({
   homeDir,
   packageCommandRunner = defaultPackageCommandRunner,
 }: UninstallWorkflowPackageInstallOptions): Promise<PackageCommandResult> {
-  const installRoot = workflowPackageInstallRootForMetadata(metadata, { projectRoot, homeDir });
+  const installRoot = packageInstallRootForMetadata(metadata, { projectRoot, homeDir });
   const packageManager = await detectPackageManager({ cwd: installRoot });
   const removeCommand = createPackageRemoveCommand({
     packageManager: packageManager.name,

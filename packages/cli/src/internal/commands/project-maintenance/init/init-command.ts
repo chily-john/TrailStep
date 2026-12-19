@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import { runAgentSetupWizard } from "../../../agents/config/config.js";
 import { offerMcpRegistration } from "../../../agents/mcp/registration/registration.js";
 import {
@@ -20,10 +18,9 @@ import {
   type TrailStepCliPrompts,
 } from "../../../command-contract/command-contract.js";
 import {
-  createPackageAddCommand,
-  defaultPackageCommandRunner,
-  detectPackageManager,
-  isPnpmWorkspaceRoot,
+  installedPackageDirectoryPath,
+  installPackage,
+  PackageInstallError,
 } from "../../../packages/installer/installer.js";
 import {
   isOfficialProviderPackageName,
@@ -101,6 +98,7 @@ export const initCommand: CliCommand<InitCommandArgs> = {
     let nextConfig = await runAgentSetupWithOfficialProviderRegistration({
       config,
       agentName: "default",
+      scope,
       context,
     });
 
@@ -114,6 +112,7 @@ export const initCommand: CliCommand<InitCommandArgs> = {
       nextConfig = await runAgentSetupWithOfficialProviderRegistration({
         config: nextConfig,
         agentName: name,
+        scope,
         context,
       });
     }
@@ -276,6 +275,7 @@ async function installTrailStepSkillOrThrow(
 async function runAgentSetupWithOfficialProviderRegistration(options: {
   readonly config: Record<string, unknown>;
   readonly agentName: string;
+  readonly scope: WorkflowRegistryScope;
   readonly context: CliCommandContext;
 }): Promise<Record<string, unknown>> {
   const basePrompts = options.context.prompts;
@@ -302,6 +302,7 @@ async function runAgentSetupWithOfficialProviderRegistration(options: {
     ? await registerOfficialProviderPackage(
         nextConfig,
         selectedProvider,
+        options.scope,
         options.context,
         projectRoot,
       )
@@ -327,27 +328,33 @@ function wrapPromptsWithProviderCapture(
 async function registerOfficialProviderPackage(
   config: Record<string, unknown>,
   packageName: string,
+  scope: WorkflowRegistryScope,
   context: CliCommandContext,
   projectRoot: string,
 ): Promise<Record<string, unknown>> {
-  const packageManager = await detectPackageManager({ cwd: projectRoot });
-  const command = createPackageAddCommand({
-    packageManager: packageManager.name,
-    saveType: "dependencies",
-    packageSpec: packageName,
-    workspaceRoot:
-      packageManager.name === "pnpm" ? await isPnpmWorkspaceRoot({ cwd: projectRoot }) : false,
-  });
-  const runner = context.packageCommandRunner ?? defaultPackageCommandRunner;
-  const result = await runner({ command: command.command, args: command.args, cwd: projectRoot });
-  if (result.exitCode !== 0) {
-    throw new CliUsageError(
-      `Package install failed for ${packageName} with exit code ${result.exitCode}.${result.stderr ? `\n${result.stderr}` : ""}`,
-    );
+  let installed: Awaited<ReturnType<typeof installPackage>>;
+  try {
+    installed = await installPackage({
+      scope,
+      projectRoot,
+      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+      packageSpec: packageName,
+      saveType: "dependencies",
+      ...(context.packageCommandRunner === undefined
+        ? {}
+        : { packageCommandRunner: context.packageCommandRunner }),
+    });
+  } catch (error) {
+    if (error instanceof PackageInstallError) {
+      throw new CliUsageError(
+        `Package install failed for ${packageName} with exit code ${error.exitCode}.${error.stderr ? `\n${error.stderr}` : ""}`,
+      );
+    }
+    throw error;
   }
 
   const provider = await loadProviderPackage(
-    join(projectRoot, "node_modules", ...packageName.split("/")),
+    installedPackageDirectoryPath(installed.installRoot, packageName),
   );
   const providers = toMutableRecord(config.providers);
   providers[provider.manifest.id] = {

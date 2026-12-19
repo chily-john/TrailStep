@@ -3,6 +3,12 @@ import { join, resolve } from "node:path";
 
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
+import {
+  createPackageInstallSnapshot,
+  type PackageInstallSnapshot,
+  packageInstallRootForScope,
+  rollbackPackageInstall,
+} from "../../../../packages/installer/installer.js";
 import { hasErrorCode, isRecord } from "../../../../project/config/config.js";
 import { promptMultiSelect, promptSelect } from "../../../../project/prompts/prompts.js";
 import { projectScope } from "../../../../project/scope/scope.js";
@@ -11,14 +17,10 @@ import type {
   WorkflowRegistryScope,
 } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
-  createWorkflowPackageInstallSnapshot,
   type InstalledNpmWorkflowPackage,
   installNpmWorkflowPackage,
   type ParsedWorkflowPackageRef,
   parseWorkflowPackageRef,
-  rollbackWorkflowPackageInstall,
-  type WorkflowPackageInstallSnapshot,
-  workflowPackageInstallRootForScope,
 } from "../../../../workflows/packages/packages.js";
 import { isDirectWorkflowFileReference } from "../../../../workflows/reference/reference.js";
 import {
@@ -66,7 +68,7 @@ export async function prepareAddSource(
     // an already-installed bundle or a package to install. Prefer the installed
     // bundle when it resolves at the scope's install root so re-adding stays
     // install-free; otherwise fall through and install `@latest`.
-    const installRoot = workflowPackageInstallRootForScope(scope, { projectRoot });
+    const installRoot = packageInstallRootForScope(scope, { projectRoot });
     try {
       const installedNames = await listBundleWorkflowNames(packageRef.packageName, {
         cwd: installRoot,
@@ -121,7 +123,7 @@ type EnsureNpmWorkflowPackageAvailableResult =
       readonly packageName: string;
       readonly installedPackage: InstalledNpmWorkflowPackage;
       readonly resolvedVersion?: string;
-      readonly installSnapshot?: WorkflowPackageInstallSnapshot;
+      readonly installSnapshot?: PackageInstallSnapshot;
     }
   | {
       readonly installAction: "cancel";
@@ -137,7 +139,7 @@ async function ensureNpmWorkflowPackageAvailable({
   headless,
 }: EnsureNpmWorkflowPackageAvailableOptions): Promise<EnsureNpmWorkflowPackageAvailableResult> {
   const projectRoot = (await projectScope(context)).projectRoot;
-  const installRoot = workflowPackageInstallRootForScope(scope, { projectRoot });
+  const installRoot = packageInstallRootForScope(scope, { projectRoot });
   const existingPackage = await readExistingInstalledNpmWorkflowPackage(
     packageRef,
     scope,
@@ -171,7 +173,7 @@ async function ensureNpmWorkflowPackageAvailable({
     }
   }
 
-  const installSnapshot = await createWorkflowPackageInstallSnapshot({
+  const installSnapshot = await createPackageInstallSnapshot({
     installRoot,
     ...(packageRef.sourceType === "npm" ? { packageName: packageRef.packageName } : {}),
   });
@@ -191,7 +193,7 @@ async function ensureNpmWorkflowPackageAvailable({
 function ensurePackageAvailableResult(
   installAction: "reuse" | "install",
   installedPackage: InstalledNpmWorkflowPackage,
-  installSnapshot?: WorkflowPackageInstallSnapshot,
+  installSnapshot?: PackageInstallSnapshot,
 ): EnsureNpmWorkflowPackageAvailableResult {
   return {
     installAction,
@@ -284,7 +286,7 @@ export async function reportPackageAddInstallCleanup(
   }
 
   try {
-    await rollbackWorkflowPackageInstall(preparedSource.installSnapshot);
+    await rollbackPackageInstall(preparedSource.installSnapshot);
     context.io.writeError(
       `Cleanup: rolled back package install for ${preparedSource.installedPackage.packageName} in ${preparedSource.installedPackage.installScope} scope.`,
     );

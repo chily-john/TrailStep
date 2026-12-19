@@ -93,18 +93,23 @@ export const addCommand: CliCommand<AddCommandArgs> = {
     const registryContext = await projectScopeLocation(context);
     const projectRoot = registryContext.projectRoot;
     if (successfulRegistrations.length > 0) {
-      await writeWorkflowRegistryEntries(
-        scope,
-        successfulRegistrations.map((registration) => ({
-          namespace,
-          name: registration.name,
-          targetRef: registration.registryTarget.targetRef,
-          ...(registration.registryTarget.metadata === undefined
-            ? {}
-            : { metadata: registration.registryTarget.metadata }),
-        })),
-        registryContext,
-      );
+      try {
+        await writeWorkflowRegistryEntries(
+          scope,
+          successfulRegistrations.map((registration) => ({
+            namespace,
+            name: registration.name,
+            targetRef: registration.registryTarget.targetRef,
+            ...(registration.registryTarget.metadata === undefined
+              ? {}
+              : { metadata: registration.registryTarget.metadata }),
+          })),
+          registryContext,
+        );
+      } catch (error) {
+        await reportPackageAddInstallCleanup(preparedSource, context);
+        throw error;
+      }
     } else {
       await reportPackageAddInstallCleanup(preparedSource, context);
     }

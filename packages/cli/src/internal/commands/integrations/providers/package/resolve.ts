@@ -1,18 +1,16 @@
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import { parseTrailStepProviderManifest, type TrailStepProviderManifest } from "@trailstep/core";
 
-import type {
-  CliCommandContext,
-  PackageCommandRunner,
-} from "../../../../command-contract/command-contract.js";
+import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import {
-  createPackageAddCommand,
-  defaultPackageCommandRunner,
-  detectPackageManager,
-  isPnpmWorkspaceRoot,
+  installedPackageDirectoryPath,
+  installPackage,
+  listInstalledPackageManifests,
+  PackageInstallError,
+  packageInstallRootForScope,
 } from "../../../../packages/installer/installer.js";
 import {
   loadProviderPackage,
@@ -98,7 +96,7 @@ export async function inspectInstalledProviderPackage(
     );
   }
   const projectRoot = (await projectScope(context)).projectRoot;
-  const packageRoot = join(projectRoot, "node_modules", ...packageRef.packageName.split("/"));
+  const packageRoot = installedPackageDirectoryPath(projectRoot, packageRef.packageName);
   try {
     await stat(packageRoot);
   } catch (error) {
@@ -131,45 +129,51 @@ async function installProviderPackage(
   context: CliCommandContext,
 ): Promise<{ readonly packageRoot: string; readonly packageName: string }> {
   const projectRoot = (await projectScope(context)).projectRoot;
-  const installRoot =
-    scope === "global"
-      ? join(context.homeDir ?? projectRoot, ".trailstep", "packages")
-      : projectRoot;
-  await ensurePackageJsonExists(installRoot);
-  const packageManager = await detectPackageManager({ cwd: installRoot });
-  const command = createPackageAddCommand({
-    packageManager: packageManager.name,
-    saveType: "dependencies",
-    packageSpec: packageRef.requestedSpec,
-    workspaceRoot:
-      packageManager.name === "pnpm" ? await isPnpmWorkspaceRoot({ cwd: installRoot }) : false,
-  });
-  const runner: PackageCommandRunner = context.packageCommandRunner ?? defaultPackageCommandRunner;
   const installedBefore =
-    packageRef.packageName === undefined ? await listInstalledPackageNames(installRoot) : [];
-  const result = await runner({ command: command.command, args: command.args, cwd: installRoot });
-  if (result.exitCode !== 0) {
-    throw new CliUsageError(
-      `Package install failed for ${packageRef.requestedSpec} with exit code ${result.exitCode}.${result.stderr ? `\n${result.stderr}` : ""}`,
-    );
-  }
-  const packageName =
-    packageRef.packageName ??
-    (await findInstalledProviderPackageName(installRoot, installedBefore));
-  return { packageName, packageRoot: join(installRoot, "node_modules", ...packageName.split("/")) };
-}
-
-async function ensurePackageJsonExists(installRoot: string): Promise<void> {
-  await mkdir(installRoot, { recursive: true });
+    packageRef.packageName === undefined
+      ? await listInstalledProviderPackageNames(scope, projectRoot, context)
+      : [];
+  let installed: Awaited<ReturnType<typeof installPackage>>;
   try {
-    await readFile(join(installRoot, "package.json"), "utf8");
+    installed = await installPackage({
+      scope,
+      projectRoot,
+      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+      packageSpec: packageRef.requestedSpec,
+      saveType: "dependencies",
+      ...(context.packageCommandRunner === undefined
+        ? {}
+        : { packageCommandRunner: context.packageCommandRunner }),
+    });
   } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") {
-      await writeFile(join(installRoot, "package.json"), "{}\n", "utf8");
-      return;
+    if (error instanceof PackageInstallError) {
+      throw new CliUsageError(
+        `Package install failed for ${packageRef.requestedSpec} with exit code ${error.exitCode}.${error.stderr ? `\n${error.stderr}` : ""}`,
+      );
     }
     throw error;
   }
+  const packageName =
+    packageRef.packageName ??
+    (await findInstalledProviderPackageName(installed.installRoot, installedBefore));
+  return {
+    packageName,
+    packageRoot: installedPackageDirectoryPath(installed.installRoot, packageName),
+  };
+}
+
+async function listInstalledProviderPackageNames(
+  scope: WorkflowRegistryScope,
+  projectRoot: string,
+  context: CliCommandContext,
+): Promise<readonly string[]> {
+  const installRoot = packageInstallRootForScope(scope, {
+    projectRoot,
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+  });
+  return (await listInstalledPackageManifests(installRoot)).map(
+    (candidate) => candidate.packageName,
+  );
 }
 
 async function findInstalledProviderPackageName(
@@ -177,38 +181,15 @@ async function findInstalledProviderPackageName(
   installedBefore: readonly string[],
 ): Promise<string> {
   const before = new Set(installedBefore);
-  const installedAfter = await listInstalledPackageNames(installRoot);
+  const installedAfter = (await listInstalledPackageManifests(installRoot)).map(
+    (candidate) => candidate.packageName,
+  );
   const added = installedAfter.filter((packageName) => !before.has(packageName));
   if (added.length === 1 && added[0] !== undefined) return added[0];
   if (installedAfter.length === 1 && installedAfter[0] !== undefined) return installedAfter[0];
   throw new CliUsageError(
     "Package install completed but provider package name could not be identified.",
   );
-}
-
-async function listInstalledPackageNames(installRoot: string): Promise<readonly string[]> {
-  const root = join(installRoot, "node_modules");
-  let entries: Array<{ readonly name: string; isDirectory(): boolean }>;
-  try {
-    entries = await readdir(root, { withFileTypes: true });
-  } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") return [];
-    throw error;
-  }
-  const packages: string[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-    if (entry.name.startsWith("@")) {
-      for (const scopedEntry of await readdir(join(root, entry.name), { withFileTypes: true })) {
-        if (scopedEntry.isDirectory() && !scopedEntry.name.startsWith(".")) {
-          packages.push(`${entry.name}/${scopedEntry.name}`);
-        }
-      }
-      continue;
-    }
-    packages.push(entry.name);
-  }
-  return packages;
 }
 
 async function readLocalManifest(

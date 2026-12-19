@@ -1,9 +1,7 @@
 import type { authoring } from "@trailstep/core";
+import type { PackageInstallSnapshot } from "../../../../packages/installer/installer.js";
 import type { WorkflowPackageRegistryMetadata } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
-import type {
-  InstalledNpmWorkflowPackage,
-  WorkflowPackageInstallSnapshot,
-} from "../../../../workflows/packages/packages.js";
+import type { InstalledNpmWorkflowPackage } from "../../../../workflows/packages/packages.js";
 import type { BundleWorkflowSpecifier } from "../../../../workflows/resolution/resolution.js";
 
 type Workflow<
@@ -43,6 +41,6 @@ export type PreparedAddSource =
       readonly source: string;
       readonly cwd: string;
       readonly installedPackage?: InstalledNpmWorkflowPackage;
-      readonly installSnapshot?: WorkflowPackageInstallSnapshot;
+      readonly installSnapshot?: PackageInstallSnapshot;
     }
   | { readonly status: "cancelled" };

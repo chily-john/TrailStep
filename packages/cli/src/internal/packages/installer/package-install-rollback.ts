@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { hasErrorCode } from "../../project/config/config.js";
+import { installedPackageDirectoryPath } from "./installed-package-path.js";
 
 const INSTALL_ROOT_SNAPSHOT_FILES = [
   "package.json",
@@ -14,42 +15,42 @@ const INSTALL_ROOT_SNAPSHOT_FILES = [
   "bun.lockb",
 ] as const;
 
-interface WorkflowPackageInstallFileSnapshot {
+interface PackageInstallFileSnapshot {
   readonly path: string;
   readonly existed: boolean;
   readonly contents?: Uint8Array;
 }
 
-interface WorkflowPackageInstallDirectorySnapshot {
+interface PackageInstallDirectorySnapshot {
   readonly path: string;
   readonly existed: boolean;
   readonly backupRoot?: string;
   readonly backupPath?: string;
 }
 
-export interface WorkflowPackageInstallSnapshot {
+export interface PackageInstallSnapshot {
   readonly installRoot: string;
   readonly packageName?: string;
-  readonly files: readonly WorkflowPackageInstallFileSnapshot[];
-  readonly packageDirectory?: WorkflowPackageInstallDirectorySnapshot;
+  readonly files: readonly PackageInstallFileSnapshot[];
+  readonly packageDirectory?: PackageInstallDirectorySnapshot;
 }
 
-export interface CreateWorkflowPackageInstallSnapshotOptions {
+interface CreatePackageInstallSnapshotOptions {
   readonly installRoot: string;
   readonly packageName?: string;
 }
 
-export async function createWorkflowPackageInstallSnapshot({
+export async function createPackageInstallSnapshot({
   installRoot,
   packageName,
-}: CreateWorkflowPackageInstallSnapshotOptions): Promise<WorkflowPackageInstallSnapshot> {
+}: CreatePackageInstallSnapshotOptions): Promise<PackageInstallSnapshot> {
   const files = await Promise.all(
     INSTALL_ROOT_SNAPSHOT_FILES.map((fileName) => snapshotFile(join(installRoot, fileName))),
   );
   const packageDirectory =
     packageName === undefined
       ? undefined
-      : await snapshotDirectory(packageDirectoryPath(installRoot, packageName));
+      : await snapshotDirectory(installedPackageDirectoryPath(installRoot, packageName));
 
   return {
     installRoot,
@@ -59,9 +60,7 @@ export async function createWorkflowPackageInstallSnapshot({
   };
 }
 
-export async function rollbackWorkflowPackageInstall(
-  snapshot: WorkflowPackageInstallSnapshot,
-): Promise<void> {
+export async function rollbackPackageInstall(snapshot: PackageInstallSnapshot): Promise<void> {
   const failures: string[] = [];
 
   for (const file of snapshot.files) {
@@ -91,7 +90,7 @@ export async function rollbackWorkflowPackageInstall(
   }
 }
 
-async function snapshotFile(path: string): Promise<WorkflowPackageInstallFileSnapshot> {
+async function snapshotFile(path: string): Promise<PackageInstallFileSnapshot> {
   try {
     return { path, existed: true, contents: await readFile(path) };
   } catch (error) {
@@ -102,7 +101,7 @@ async function snapshotFile(path: string): Promise<WorkflowPackageInstallFileSna
   }
 }
 
-async function snapshotDirectory(path: string): Promise<WorkflowPackageInstallDirectorySnapshot> {
+async function snapshotDirectory(path: string): Promise<PackageInstallDirectorySnapshot> {
   try {
     await stat(path);
   } catch (error) {
@@ -118,7 +117,7 @@ async function snapshotDirectory(path: string): Promise<WorkflowPackageInstallDi
   return { path, existed: true, backupRoot, backupPath };
 }
 
-async function restoreFile(snapshot: WorkflowPackageInstallFileSnapshot): Promise<void> {
+async function restoreFile(snapshot: PackageInstallFileSnapshot): Promise<void> {
   if (!snapshot.existed) {
     await rm(snapshot.path, { force: true });
     return;
@@ -132,7 +131,7 @@ async function restoreFile(snapshot: WorkflowPackageInstallFileSnapshot): Promis
 }
 
 async function restoreDirectory(
-  snapshot: WorkflowPackageInstallDirectorySnapshot,
+  snapshot: PackageInstallDirectorySnapshot,
   installRoot: string,
 ): Promise<void> {
   if (!snapshot.existed) {
@@ -149,7 +148,7 @@ async function restoreDirectory(
   await cp(snapshot.backupPath, snapshot.path, { recursive: true, force: true });
 }
 
-async function removeDirectoryBackups(snapshot: WorkflowPackageInstallSnapshot): Promise<void> {
+async function removeDirectoryBackups(snapshot: PackageInstallSnapshot): Promise<void> {
   const backupRoot = snapshot.packageDirectory?.backupRoot;
   if (backupRoot !== undefined) {
     await rm(backupRoot, { recursive: true, force: true });
@@ -181,10 +180,6 @@ async function removeEmptyPackageParentDirectories(
     await rm(currentPath, { recursive: true, force: true });
     currentPath = dirname(currentPath);
   }
-}
-
-function packageDirectoryPath(installRoot: string, packageName: string): string {
-  return join(installRoot, "node_modules", ...packageName.split("/"));
 }
 
 function formatRollbackFailure(path: string, error: unknown): string {

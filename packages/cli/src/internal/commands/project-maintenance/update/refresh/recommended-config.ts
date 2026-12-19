@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import type { UpdateScope } from "../../../../notices/updates/updates.js";
+import { packageInstallRootForMetadata } from "../../../../packages/installer/installer.js";
 import {
   configScopePath,
   loadConfigScope,
@@ -15,7 +16,6 @@ import {
 } from "../../../../project/recommended-config/recommended-config.js";
 import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
-import { workflowPackageInstallRootForMetadata } from "../../../../workflows/packages/packages.js";
 import {
   listRegisteredWorkflowEntries,
   type RegisteredWorkflowEntry,
@@ -66,7 +66,7 @@ export async function planRecommendedConfigApplications(
     seenPackages.add(packageKey);
 
     const packageJsonPath = join(
-      workflowPackageInstallRootForMetadata(metadata, location),
+      packageInstallRootForMetadata(metadata, location),
       "node_modules",
       ...metadata.packageName.split("/"),
       "package.json",

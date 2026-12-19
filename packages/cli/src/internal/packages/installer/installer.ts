@@ -1,15 +1,31 @@
 import { spawn } from "node:child_process";
-import { access, readFile } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { access, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
+
+import { isRecord } from "@trailstep/core";
 
 import type {
   PackageCommandResult,
   PackageCommandRunner,
 } from "../../command-contract/command-contract.js";
-import { isNodeError } from "../../project/config/config.js";
+import { hasErrorCode, isNodeError } from "../../project/config/config.js";
+import type {
+  WorkflowPackageRegistryMetadata,
+  WorkflowRegistryContext,
+  WorkflowRegistryScope,
+} from "../../workflow-vocabulary/workflow-vocabulary.js";
+import { installedPackageDirectoryPath } from "./installed-package-path.js";
 
+export { installedPackageDirectoryPath } from "./installed-package-path.js";
 export type { NpmPackageMetadata } from "./npm-registry.js";
 export { fetchNpmPackageMetadata, NpmRegistryError } from "./npm-registry.js";
+export type { PackageInstallSnapshot } from "./package-install-rollback.js";
+export {
+  createPackageInstallSnapshot,
+  rollbackPackageInstall,
+} from "./package-install-rollback.js";
 export type { PackageJsonDependencyUpdate } from "./package-json-rewrite.js";
 export { preserveRangeStyle, rewritePackageJsonDependencies } from "./package-json-rewrite.js";
 
@@ -216,4 +232,243 @@ async function fileExists(path: string): Promise<boolean> {
 
 function isPackageManagerName(value: string): value is PackageManagerName {
   return value === "pnpm" || value === "npm" || value === "yarn" || value === "bun";
+}
+export interface InstalledPackageManifestCandidate {
+  readonly packageName: string;
+  readonly manifest: Record<string, unknown>;
+}
+
+export interface PackageInstallOptions extends WorkflowRegistryContext {
+  readonly scope: WorkflowRegistryScope;
+  readonly packageSpec: string;
+  readonly saveType: PackageDependencySaveType;
+  readonly packageCommandRunner?: PackageCommandRunner;
+}
+
+export interface InstalledPackageResult {
+  readonly installScope: WorkflowRegistryScope;
+  readonly installRoot: string;
+}
+
+export class PackageInstallError extends Error {
+  readonly installScope: WorkflowRegistryScope;
+  readonly installRoot: string;
+  readonly packageSpec: string;
+  readonly command: PackageManagerCommand;
+  readonly exitCode: number;
+  readonly stderr?: string;
+
+  constructor(options: {
+    readonly installScope: WorkflowRegistryScope;
+    readonly installRoot: string;
+    readonly packageSpec: string;
+    readonly command: PackageManagerCommand;
+    readonly exitCode: number;
+    readonly stderr?: string;
+  }) {
+    super(formatPackageInstallFailureMessage(options));
+    this.name = "PackageInstallError";
+    this.installScope = options.installScope;
+    this.installRoot = options.installRoot;
+    this.packageSpec = options.packageSpec;
+    this.command = options.command;
+    this.exitCode = options.exitCode;
+    if (options.stderr !== undefined) {
+      this.stderr = options.stderr;
+    }
+  }
+}
+
+export function packageInstallRootForScope(
+  scope: WorkflowRegistryScope,
+  context: WorkflowRegistryContext,
+): string {
+  if (scope === "global") {
+    return join(context.homeDir ?? homedir(), ".trailstep", "packages");
+  }
+  return context.projectRoot;
+}
+
+export function packageInstallRootForMetadata(
+  metadata: Pick<WorkflowPackageRegistryMetadata, "installScope">,
+  context: WorkflowRegistryContext,
+): string {
+  return packageInstallRootForScope(metadata.installScope, context);
+}
+
+export async function installPackage({
+  scope,
+  projectRoot,
+  homeDir,
+  packageSpec,
+  saveType,
+  packageCommandRunner = defaultPackageCommandRunner,
+}: PackageInstallOptions): Promise<InstalledPackageResult> {
+  const installRoot = packageInstallRootForScope(scope, {
+    projectRoot,
+    ...optionalHomeDir(homeDir),
+  });
+  await ensurePackageJsonExists(installRoot);
+  const packageManager = await detectPackageManager({ cwd: installRoot });
+  const command = createPackageAddCommand({
+    packageManager: packageManager.name,
+    saveType,
+    packageSpec,
+    workspaceRoot:
+      packageManager.name === "pnpm" ? await isPnpmWorkspaceRoot({ cwd: installRoot }) : false,
+  });
+  const result = await packageCommandRunner({
+    command: command.command,
+    args: command.args,
+    cwd: installRoot,
+  });
+  if (result.exitCode !== 0) {
+    throw new PackageInstallError({
+      installScope: scope,
+      installRoot,
+      packageSpec,
+      command,
+      exitCode: result.exitCode,
+      ...(result.stderr === undefined ? {} : { stderr: result.stderr }),
+    });
+  }
+  return { installScope: scope, installRoot };
+}
+
+export async function listInstalledPackageManifests(
+  installRoot: string,
+): Promise<readonly InstalledPackageManifestCandidate[]> {
+  const nodeModulesDir = join(installRoot, "node_modules");
+  let entries: Dirent<string>[];
+  try {
+    entries = await readdir(nodeModulesDir, { withFileTypes: true, encoding: "utf8" });
+  } catch (error) {
+    if (hasErrorCode(error) && error.code === "ENOENT") {
+      return [];
+    }
+    throw error;
+  }
+
+  const candidates: InstalledPackageManifestCandidate[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) {
+      continue;
+    }
+
+    if (entry.name.startsWith("@")) {
+      candidates.push(...(await readScopedPackageManifestCandidates(nodeModulesDir, entry.name)));
+      continue;
+    }
+
+    const candidate = await readPackageManifestCandidate(
+      join(nodeModulesDir, entry.name, "package.json"),
+      entry.name,
+    );
+    if (candidate !== undefined) {
+      candidates.push(candidate);
+    }
+  }
+
+  return candidates;
+}
+
+export async function readInstalledPackageManifest(
+  installRoot: string,
+  packageName: string,
+): Promise<Record<string, unknown> | undefined> {
+  const packageJsonPath = join(
+    installedPackageDirectoryPath(installRoot, packageName),
+    "package.json",
+  );
+  try {
+    return await readJsonObject(packageJsonPath);
+  } catch (error) {
+    if (hasErrorCode(error) && error.code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+async function ensurePackageJsonExists(installRoot: string): Promise<void> {
+  const packageJsonPath = join(installRoot, "package.json");
+  try {
+    await readFile(packageJsonPath, "utf8");
+  } catch (error) {
+    if (!hasErrorCode(error) || error.code !== "ENOENT") {
+      throw error;
+    }
+    await mkdir(installRoot, { recursive: true });
+    await writeFile(packageJsonPath, "{}\n", "utf8");
+  }
+}
+
+async function readScopedPackageManifestCandidates(
+  nodeModulesDir: string,
+  scopeName: string,
+): Promise<readonly InstalledPackageManifestCandidate[]> {
+  const scopeDir = join(nodeModulesDir, scopeName);
+  let entries: Dirent<string>[];
+  try {
+    entries = await readdir(scopeDir, { withFileTypes: true, encoding: "utf8" });
+  } catch (error) {
+    if (hasErrorCode(error) && error.code === "ENOENT") {
+      return [];
+    }
+    throw error;
+  }
+
+  const candidates: InstalledPackageManifestCandidate[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) {
+      continue;
+    }
+    const packageName = `${scopeName}/${entry.name}`;
+    const candidate = await readPackageManifestCandidate(
+      join(scopeDir, entry.name, "package.json"),
+      packageName,
+    );
+    if (candidate !== undefined) {
+      candidates.push(candidate);
+    }
+  }
+  return candidates;
+}
+
+async function readPackageManifestCandidate(
+  packageJsonPath: string,
+  packageName: string,
+): Promise<InstalledPackageManifestCandidate | undefined> {
+  try {
+    const manifest = await readJsonObject(packageJsonPath);
+    return { packageName, manifest };
+  } catch (error) {
+    if (hasErrorCode(error) && error.code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+async function readJsonObject(path: string): Promise<Record<string, unknown>> {
+  const parsed = JSON.parse(await readFile(path, "utf8")) as unknown;
+  return isRecord(parsed) ? parsed : {};
+}
+
+function formatPackageInstallFailureMessage(options: {
+  readonly packageSpec: string;
+  readonly command: PackageManagerCommand;
+  readonly exitCode: number;
+  readonly stderr?: string;
+}): string {
+  return [
+    `${[options.command.command, ...options.command.args].join(" ")} failed for ${options.packageSpec} with exit code ${options.exitCode}.`,
+    options.stderr,
+  ]
+    .filter((part): part is string => typeof part === "string" && part.length > 0)
+    .join("\n");
+}
+
+function optionalHomeDir(homeDir: string | undefined): { readonly homeDir?: string } {
+  return homeDir === undefined ? {} : { homeDir };
 }

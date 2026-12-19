@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -8,6 +8,9 @@ import {
   createPackageInstallRunner,
   createPackageRemoveCommand,
   detectPackageManager,
+  installPackage,
+  PackageInstallError,
+  packageInstallRootForScope,
 } from "./installer.js";
 
 async function writePackageJson(cwd: string, packageJson: Record<string, unknown> = {}) {
@@ -139,5 +142,80 @@ describe("createPackageInstallRunner", () => {
 
     expect(requests).toEqual([{ command: "pnpm", args: ["install"], cwd }]);
     expect(result).toEqual({ exitCode: 0, stdout: "installed" });
+  });
+});
+
+describe("packageInstallRootForScope", () => {
+  it("uses the project root for local and project scopes and the user package store for global", () => {
+    const context = { projectRoot: "/repo", homeDir: "/home/user" };
+    expect(packageInstallRootForScope("local", context)).toBe("/repo");
+    expect(packageInstallRootForScope("project", context)).toBe("/repo");
+    expect(packageInstallRootForScope("global", context)).toBe(
+      join("/home/user", ".trailstep", "packages"),
+    );
+  });
+});
+
+describe("installPackage", () => {
+  it("bootstraps package.json and runs the detected package manager add command", async ({
+    task,
+  }) => {
+    const projectRoot = join("node_modules", ".tmp-trailstep-package-manager-tests", task.id);
+    const requests: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+
+    const installed = await installPackage({
+      scope: "project",
+      projectRoot,
+      packageSpec: "@example/provider@^1.0.0",
+      saveType: "dependencies",
+      packageCommandRunner: async (request) => {
+        requests.push(request);
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(installed).toEqual({ installScope: "project", installRoot: projectRoot });
+    expect(requests).toEqual([
+      {
+        command: "npm",
+        args: ["install", "--save", "@example/provider@^1.0.0"],
+        cwd: projectRoot,
+      },
+    ]);
+    await expect(readFile(join(projectRoot, "package.json"), "utf8")).resolves.toBe("{}\n");
+  });
+
+  it("throws a structured PackageInstallError with command and stderr on failure", async ({
+    task,
+  }) => {
+    const projectRoot = join("node_modules", ".tmp-trailstep-package-manager-tests", task.id);
+
+    await expect(
+      installPackage({
+        scope: "project",
+        projectRoot,
+        packageSpec: "@example/provider@bad",
+        saveType: "dependencies",
+        packageCommandRunner: async () => ({ exitCode: 3, stderr: "registry unreachable" }),
+      }),
+    ).rejects.toMatchObject({
+      name: "PackageInstallError",
+      installScope: "project",
+      installRoot: projectRoot,
+      packageSpec: "@example/provider@bad",
+      exitCode: 3,
+      stderr: "registry unreachable",
+      message:
+        "npm install --save @example/provider@bad failed for @example/provider@bad with exit code 3.\nregistry unreachable",
+    });
+    await expect(
+      installPackage({
+        scope: "project",
+        projectRoot,
+        packageSpec: "@example/provider@bad2",
+        saveType: "dependencies",
+        packageCommandRunner: async () => ({ exitCode: 4 }),
+      }),
+    ).rejects.toBeInstanceOf(PackageInstallError);
   });
 });

@@ -1,23 +1,22 @@
-import type { Dirent } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isRecord } from "@trailstep/core";
 
 import type { PackageCommandRunner } from "../../command-contract/command-contract.js";
 import {
-  createPackageAddCommand,
-  defaultPackageCommandRunner,
-  detectPackageManager,
-  isPnpmWorkspaceRoot,
+  installedPackageDirectoryPath,
+  installPackage,
+  listInstalledPackageManifests,
+  PackageInstallError,
+  packageInstallRootForScope,
+  readInstalledPackageManifest,
 } from "../../packages/installer/installer.js";
-import { hasErrorCode } from "../../project/config/config.js";
 import type {
   WorkflowPackageInstallOwnership,
   WorkflowRegistryContext,
   WorkflowRegistryScope,
 } from "../../workflow-vocabulary/workflow-vocabulary.js";
-import { workflowPackageInstallRootForScope } from "./install-root.js";
 import type { ParsedWorkflowPackageRef } from "./reference.js";
 
 export interface InstalledNpmWorkflowPackage {
@@ -38,11 +37,6 @@ export interface InstallNpmWorkflowPackageOptions extends WorkflowRegistryContex
   readonly packageCommandRunner?: PackageCommandRunner;
 }
 
-interface InstalledPackageManifestCandidate {
-  readonly packageName: string;
-  readonly manifest: Record<string, unknown>;
-}
-
 export class WorkflowPackageInstallError extends Error {
   constructor(message: string) {
     super(message);
@@ -55,37 +49,28 @@ export async function installNpmWorkflowPackage({
   scope,
   projectRoot,
   homeDir,
-  packageCommandRunner = defaultPackageCommandRunner,
+  packageCommandRunner,
 }: InstallNpmWorkflowPackageOptions): Promise<InstalledNpmWorkflowPackage> {
-  const installRoot = workflowPackageInstallRootForScope(scope, { projectRoot, homeDir });
-  await ensurePackageJsonExists(installRoot);
+  const installRoot = packageInstallRootForScope(scope, { projectRoot, homeDir });
   const previousPackageNames =
     packageRef.sourceType === "github"
       ? await listInstalledPackageNames(installRoot)
       : new Set<string>();
 
-  const packageManager = await detectPackageManager({ cwd: installRoot });
-  const installCommand = createPackageAddCommand({
-    packageManager: packageManager.name,
-    saveType: workflowPackageInstallSaveTypeForScope(scope),
-    packageSpec: packageRef.requestedSpec,
-    workspaceRoot:
-      packageManager.name === "pnpm" ? await isPnpmWorkspaceRoot({ cwd: installRoot }) : false,
-  });
-  const installResult = await packageCommandRunner({
-    command: installCommand.command,
-    args: installCommand.args,
-    cwd: installRoot,
-  });
-  if (installResult.exitCode !== 0) {
-    throw new WorkflowPackageInstallError(
-      [
-        `${formatPackageCommand(installCommand)} failed for ${packageRef.requestedSpec} with exit code ${installResult.exitCode}.`,
-        installResult.stderr,
-      ]
-        .filter((part): part is string => typeof part === "string" && part.length > 0)
-        .join("\n"),
-    );
+  try {
+    await installPackage({
+      scope,
+      projectRoot,
+      homeDir,
+      packageSpec: packageRef.requestedSpec,
+      saveType: workflowPackageInstallSaveTypeForScope(scope),
+      ...(packageCommandRunner === undefined ? {} : { packageCommandRunner }),
+    });
+  } catch (error) {
+    if (error instanceof PackageInstallError) {
+      throw new WorkflowPackageInstallError(error.message);
+    }
+    throw error;
   }
 
   const installedManifest = await readInstalledPackageManifestForRef(
@@ -114,26 +99,13 @@ export async function installNpmWorkflowPackage({
   };
 }
 
-async function ensurePackageJsonExists(installRoot: string): Promise<void> {
-  const packageJsonPath = join(installRoot, "package.json");
-  try {
-    await readFile(packageJsonPath, "utf8");
-  } catch (error) {
-    if (!hasErrorCode(error) || error.code !== "ENOENT") {
-      throw error;
-    }
-    await mkdir(installRoot, { recursive: true });
-    await writeFile(packageJsonPath, "{}\n", "utf8");
-  }
-}
-
 async function readInstalledPackageManifestForRef(
   installRoot: string,
   packageRef: ParsedWorkflowPackageRef,
   previousPackageNames: ReadonlySet<string>,
 ): Promise<Record<string, unknown>> {
   if (packageRef.sourceType === "npm") {
-    return readInstalledPackageManifest(installRoot, packageRef.packageName);
+    return readInstalledWorkflowPackageManifest(installRoot, packageRef.packageName);
   }
 
   const dependencyPackageName = await readDependencyPackageNameForRequestedSpec(
@@ -141,10 +113,10 @@ async function readInstalledPackageManifestForRef(
     packageRef.requestedSpec,
   );
   if (dependencyPackageName !== undefined) {
-    return readInstalledPackageManifest(installRoot, dependencyPackageName);
+    return readInstalledWorkflowPackageManifest(installRoot, dependencyPackageName);
   }
 
-  const candidates = await readInstalledPackageManifestCandidates(installRoot);
+  const candidates = await listInstalledPackageManifests(installRoot);
   const newCandidates = candidates.filter(
     (candidate) => !previousPackageNames.has(candidate.packageName),
   );
@@ -205,119 +177,26 @@ async function readDependencyPackageNameForRequestedSpec(
   return undefined;
 }
 
-async function readInstalledPackageManifest(
+async function readInstalledWorkflowPackageManifest(
   installRoot: string,
   packageName: string,
 ): Promise<Record<string, unknown>> {
-  const packageJsonPath = join(
-    installRoot,
-    "node_modules",
-    ...packageName.split("/"),
-    "package.json",
-  );
-  try {
-    const parsed = JSON.parse(await readFile(packageJsonPath, "utf8")) as unknown;
-    return isRecord(parsed) ? parsed : {};
-  } catch (error) {
-    if (hasErrorCode(error) && error.code === "ENOENT") {
-      throw new WorkflowPackageInstallError(
-        `npm install completed but installed package manifest was not found: ${packageJsonPath}`,
-      );
-    }
-    throw error;
+  const manifest = await readInstalledPackageManifest(installRoot, packageName);
+  if (manifest !== undefined) {
+    return manifest;
   }
+  throw new WorkflowPackageInstallError(
+    `npm install completed but installed package manifest was not found: ${join(
+      installedPackageDirectoryPath(installRoot, packageName),
+      "package.json",
+    )}`,
+  );
 }
 
 async function listInstalledPackageNames(installRoot: string): Promise<ReadonlySet<string>> {
   return new Set(
-    (await readInstalledPackageManifestCandidates(installRoot)).map(
-      (candidate) => candidate.packageName,
-    ),
+    (await listInstalledPackageManifests(installRoot)).map((candidate) => candidate.packageName),
   );
-}
-
-async function readInstalledPackageManifestCandidates(
-  installRoot: string,
-): Promise<readonly InstalledPackageManifestCandidate[]> {
-  const nodeModulesDir = join(installRoot, "node_modules");
-  let entries: Dirent<string>[];
-  try {
-    entries = await readdir(nodeModulesDir, { withFileTypes: true, encoding: "utf8" });
-  } catch (error) {
-    if (hasErrorCode(error) && error.code === "ENOENT") {
-      return [];
-    }
-    throw error;
-  }
-
-  const candidates: InstalledPackageManifestCandidate[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) {
-      continue;
-    }
-
-    if (entry.name.startsWith("@")) {
-      candidates.push(...(await readScopedPackageManifestCandidates(nodeModulesDir, entry.name)));
-      continue;
-    }
-
-    const candidate = await readPackageManifestCandidate(
-      join(nodeModulesDir, entry.name, "package.json"),
-      entry.name,
-    );
-    if (candidate !== undefined) {
-      candidates.push(candidate);
-    }
-  }
-
-  return candidates;
-}
-
-async function readScopedPackageManifestCandidates(
-  nodeModulesDir: string,
-  scopeName: string,
-): Promise<readonly InstalledPackageManifestCandidate[]> {
-  const scopeDir = join(nodeModulesDir, scopeName);
-  let entries: Dirent<string>[];
-  try {
-    entries = await readdir(scopeDir, { withFileTypes: true, encoding: "utf8" });
-  } catch (error) {
-    if (hasErrorCode(error) && error.code === "ENOENT") {
-      return [];
-    }
-    throw error;
-  }
-
-  const candidates: InstalledPackageManifestCandidate[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) {
-      continue;
-    }
-    const packageName = `${scopeName}/${entry.name}`;
-    const candidate = await readPackageManifestCandidate(
-      join(scopeDir, entry.name, "package.json"),
-      packageName,
-    );
-    if (candidate !== undefined) {
-      candidates.push(candidate);
-    }
-  }
-  return candidates;
-}
-
-async function readPackageManifestCandidate(
-  packageJsonPath: string,
-  packageName: string,
-): Promise<InstalledPackageManifestCandidate | undefined> {
-  try {
-    const manifest = await readJsonObject(packageJsonPath);
-    return { packageName, manifest };
-  } catch (error) {
-    if (hasErrorCode(error) && error.code === "ENOENT") {
-      return undefined;
-    }
-    throw error;
-  }
 }
 
 async function readJsonObject(path: string): Promise<Record<string, unknown>> {
@@ -329,10 +208,6 @@ function workflowPackageInstallSaveTypeForScope(
   scope: WorkflowRegistryScope,
 ): "dependencies" | "devDependencies" {
   return scope === "global" ? "dependencies" : "devDependencies";
-}
-
-function formatPackageCommand(command: { command: string; args: readonly string[] }): string {
-  return [command.command, ...command.args].join(" ");
 }
 
 function readInstalledPackageName(

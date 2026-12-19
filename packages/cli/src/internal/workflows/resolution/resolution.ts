@@ -2,14 +2,13 @@ import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 
 import type { authoring } from "@trailstep/core";
-
+import { packageInstallRootForMetadata } from "../../packages/installer/installer.js";
 import { loadTrailStepProjectConfig } from "../../project/config/config.js";
 import type {
   WorkflowPackageRegistryMetadata,
   WorkflowRegistryScope,
 } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { discoverWorkflows } from "../discovery/discovery.js";
-import { workflowPackageInstallRootForMetadata } from "../packages/packages.js";
 import type { BundleWorkflowReference, WorkflowReference } from "../reference/reference.js";
 import {
   isDirectWorkflowFileReference,
@@ -388,7 +387,7 @@ function resolveOptionsForRegistryTarget(
 
   return {
     ...options,
-    cwd: workflowPackageInstallRootForMetadata(match.packageMetadata, {
+    cwd: packageInstallRootForMetadata(match.packageMetadata, {
       projectRoot: options.projectRoot ?? options.cwd,
       homeDir: options.homeDir,
     }),

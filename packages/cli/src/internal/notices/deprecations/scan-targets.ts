@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 
 import { isRecord } from "@trailstep/core";
+import { packageInstallRootForMetadata } from "../../packages/installer/installer.js";
 import type { WorkflowPackageRegistryMetadata } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   discoverWorkflows,
@@ -11,7 +12,6 @@ import {
   resolveInstalledPackageManifest,
   resolvePackageEntryFilePath,
 } from "../../workflows/discovery/discovery.js";
-import { workflowPackageInstallRootForMetadata } from "../../workflows/packages/packages.js";
 import {
   type BundleWorkflowReference,
   isDirectWorkflowFileReference,
@@ -156,7 +156,7 @@ async function addSourceFilesForPackageMetadata(
     return;
   }
 
-  const installRoot = workflowPackageInstallRootForMetadata(metadata, {
+  const installRoot = packageInstallRootForMetadata(metadata, {
     projectRoot: options.cwd,
     homeDir: options.homeDir,
   });

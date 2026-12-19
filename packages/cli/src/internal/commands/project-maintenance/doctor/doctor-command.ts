@@ -16,13 +16,13 @@ import {
   resolveInstalledTrailStepVersions,
   scanWorkflowSourceForDeprecations,
 } from "../../../notices/deprecations/deprecations.js";
+import { packageInstallRootForMetadata } from "../../../packages/installer/installer.js";
 import { hasErrorCode, loadConfigScope } from "../../../project/config/config.js";
 import {
   diffRecommendedConfig,
   readRecommendedConfigPlanFromPackageJsonFile,
 } from "../../../project/recommended-config/recommended-config.js";
 import { projectScopeLocation } from "../../../project/scope/scope.js";
-import { workflowPackageInstallRootForMetadata } from "../../../workflows/packages/packages.js";
 import { listRegisteredWorkflowEntries } from "../../../workflows/registry/registry.js";
 
 interface DoctorCommandArgs {
@@ -134,7 +134,7 @@ async function findRecommendedConfigWarnings(
     seenPackages.add(key);
 
     const packageJsonPath = join(
-      workflowPackageInstallRootForMetadata(metadata, registryContext),
+      packageInstallRootForMetadata(metadata, registryContext),
       "node_modules",
       ...metadata.packageName.split("/"),
       "package.json",

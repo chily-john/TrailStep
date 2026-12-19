@@ -1,7 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PackageCommandRunner } from "../../command-contract/command-contract.js";
-import { fetchNpmPackageMetadata } from "../../packages/installer/installer.js";
+import {
+  fetchNpmPackageMetadata,
+  packageInstallRootForMetadata,
+} from "../../packages/installer/installer.js";
 import type {
   WorkflowPackageRegistryMetadata,
   WorkflowRegistryScope,
@@ -10,7 +13,6 @@ import {
   resolveInstalledPackageManifest,
   resolvePackageEntryFilePath,
 } from "../../workflows/discovery/discovery.js";
-import { workflowPackageInstallRootForMetadata } from "../../workflows/packages/packages.js";
 import {
   isDirectWorkflowFileReference,
   parseBundleWorkflowId,
@@ -210,7 +212,7 @@ function resolveWorkflowPackageTargetForEntry(
         packageName: metadata.packageName,
         sourceType: metadata.sourceType,
         installScope: metadata.installScope,
-        installRoot: workflowPackageInstallRootForMetadata(metadata, {
+        installRoot: packageInstallRootForMetadata(metadata, {
           projectRoot: context.projectRoot,
           homeDir: context.homeDir,
         }),

@@ -1074,4 +1074,125 @@ describe("providersCommand project scope", () => {
     });
     await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
   });
+
+  it("installs a package provider at the project root from a nested directory", async ({
+    task,
+  }) => {
+    const root = resolve(
+      join("node_modules", ".tmp-trailstep-providers-command-tests", `${task.id}-nested-install`),
+    );
+    const cwd = join(root, "packages", "sub");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    const commands: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+    const errors: string[] = [];
+    const command = resolveCommand([
+      "providers",
+      "add",
+      "@example/provider@^1.2.0",
+      "--scope",
+      "project",
+    ]);
+
+    const exitCode = await command.run(
+      command.parseArgs([
+        "providers",
+        "add",
+        "@example/provider@^1.2.0",
+        "--scope",
+        "project",
+      ]) as never,
+      {
+        cwd,
+        homeDir: join(root, "home"),
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+        packageCommandRunner: async (request) => {
+          commands.push(request);
+          await writeProviderPackage(resolve(request.cwd, "node_modules", "@example", "provider"));
+          return { exitCode: 0 };
+        },
+      },
+    );
+
+    expect(exitCode, errors.join("\n")).toBe(0);
+    expect(commands).toEqual([
+      expect.objectContaining({
+        args: expect.arrayContaining(["@example/provider@^1.2.0"]),
+        cwd: root,
+      }),
+    ]);
+    await expect(readJson(resolve(root, ".trailstep", "config.json"))).resolves.toMatchObject({
+      providers: {
+        "my-agent": {
+          source: {
+            type: "npm",
+            packageName: "@example/provider",
+            spec: "@example/provider@^1.2.0",
+            resolvedVersion: "1.2.3",
+          },
+        },
+      },
+    });
+    await expect(stat(join(root, "package.json"))).resolves.toMatchObject({});
+    await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("installs a global package provider in the global package store", async ({ task }) => {
+    const root = resolve(
+      join("node_modules", ".tmp-trailstep-providers-command-tests", `${task.id}-global-install`),
+    );
+    const cwd = join(root, "packages", "sub");
+    const homeDir = join(root, "home");
+    const packageStore = join(homeDir, ".trailstep", "packages");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    const commands: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+    const errors: string[] = [];
+    const command = resolveCommand([
+      "providers",
+      "add",
+      "@example/provider@^1.2.0",
+      "--scope",
+      "global",
+    ]);
+
+    const exitCode = await command.run(
+      command.parseArgs([
+        "providers",
+        "add",
+        "@example/provider@^1.2.0",
+        "--scope",
+        "global",
+      ]) as never,
+      {
+        cwd,
+        homeDir,
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+        packageCommandRunner: async (request) => {
+          commands.push(request);
+          await writeProviderPackage(resolve(request.cwd, "node_modules", "@example", "provider"));
+          return { exitCode: 0 };
+        },
+      },
+    );
+
+    expect(exitCode, errors.join("\n")).toBe(0);
+    expect(commands).toEqual([expect.objectContaining({ cwd: packageStore })]);
+    await expect(readJson(resolve(homeDir, ".trailstep", "config.json"))).resolves.toMatchObject({
+      providers: {
+        "my-agent": {
+          source: {
+            type: "npm",
+            packageName: "@example/provider",
+            spec: "@example/provider@^1.2.0",
+            resolvedVersion: "1.2.3",
+          },
+        },
+      },
+    });
+    await expect(stat(join(root, "package.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(root, "node_modules"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
 });

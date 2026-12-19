@@ -1,8 +1,5 @@
-import type {
-  TrailStepConfig,
-  WorkflowAgentRole,
-} from "../../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../../contracts/dispatch-provenance/dispatch-provenance.js";
+import type { RunRuntimeOptions } from "../../../../../contracts/run-context/run-context.types.js";
 import type { PlainObject } from "../../../../../json/json.js";
 import type { StallPolicy, TimeoutPolicy } from "../../../../authoring/policies/policies.js";
 import type { ContinuationResult, StepNode } from "../../../../authoring/step/step.js";
@@ -17,7 +14,6 @@ import { handleResumedWaitPhase, handleWaitPhase } from "../wait/wait.js";
 import { shapeContinuationNode } from "./result-shaping.js";
 import type {
   ResumeWaitOptions,
-  RunContinuationOptions,
   RunContinuationResult,
   StepPostContinuations,
 } from "./step.types.js";
@@ -34,15 +30,14 @@ export type StepAttemptOutcome =
   | { readonly kind: "result"; readonly result: RunContinuationResult };
 
 export interface StepAttemptContext {
-  readonly options: RunContinuationOptions;
+  readonly runtime: RunRuntimeOptions;
   readonly stepNode: StepNode;
   readonly resumeWait: ResumeWaitOptions | undefined;
   readonly stepIndex: number;
   /** Durable scheduler branch executing this step, when running under the scheduler (A2b). */
   readonly branchId?: string;
-  readonly currentWorkflowId: string;
-  readonly currentWorkflowAgents: Readonly<Record<string, WorkflowAgentRole>>;
-  readonly trailstepConfig: TrailStepConfig | undefined;
+  readonly workflowId: string;
+  readonly returnContinuationArrays?: boolean;
   readonly timeoutPolicy: TimeoutPolicy;
   readonly stallPolicy: StallPolicy;
   readonly maxSubPrompts: unknown;
@@ -61,12 +56,10 @@ export interface StepAttemptContext {
  * attempt outcome (waiting, split, absolute, failure, or the next node).
  */
 export async function runStepAttempt(context: StepAttemptContext): Promise<StepAttemptOutcome> {
-  const { options, stepNode } = context;
+  const { runtime, stepNode } = context;
   const { config } = stepNode;
   const resumeWait = context.resumeWait;
-  const currentWorkflowId = context.currentWorkflowId;
-  const currentWorkflowAgents = context.currentWorkflowAgents;
-  const trailstepConfig = context.trailstepConfig;
+  const currentWorkflowId = context.workflowId;
   const stepIndex = context.stepIndex;
   const timeoutPolicy = context.timeoutPolicy;
   const stallPolicy = context.stallPolicy;
@@ -74,12 +67,12 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
   const stepCwd = await resolveStepExecutionCwd({
     stepId: config.id,
     workflowId: currentWorkflowId,
-    defaultCwd: options.cwd,
+    defaultCwd: runtime.cwd,
     input: config.input,
     cwdInput: config.cwd,
   });
   const stepArtifacts = resolveStepArtifactPaths({
-    runDir: options.runDir,
+    runDir: runtime.runDir,
     stepId: config.id,
     stepIndex,
   });
@@ -98,7 +91,7 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
   const stepResult = await runWithStepControl({
     stepId: config.id,
     timeoutMs: timeoutPolicy.timeoutMs,
-    readCancellation: async () => await readCancellationMarker(options.runDir),
+    readCancellation: async () => await readCancellationMarker(runtime.runDir),
     run: async (signal) =>
       await withStepContext(
         config.id,
@@ -108,7 +101,7 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
             stepNode,
             timeoutMs: timeoutPolicy.timeoutMs,
             signal,
-            readCancellation: async () => await readCancellationMarker(options.runDir),
+            readCancellation: async () => await readCancellationMarker(runtime.runDir),
             sharedWaitOutputs: context.attemptWaitOutputs,
             ...(resumeWait === undefined || context.attempt > context.initialAttempt
               ? {}
@@ -130,9 +123,9 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
                 stepId: config.id,
               });
 
-              await options.emit(
+              await runtime.emit(
                 createEvent({
-                  runId: options.runId,
+                  runId: runtime.runId,
                   workflowId: currentWorkflowId,
                   stepId: config.id,
                   type: "step.display",
@@ -150,20 +143,20 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
                 previousWaitId,
                 stepId: config.id,
                 stepArtifactId: stepArtifacts.artifactStepId,
-                runDir: options.runDir,
-                runId: options.runId,
+                runDir: runtime.runDir,
+                runId: runtime.runId,
                 workflowId: currentWorkflowId,
-                emit: options.emit,
+                emit: runtime.emit,
               });
             },
             handleResumedWait: async (wait) =>
               await handleResumedWaitPhase({
                 wait,
                 stepId: config.id,
-                runDir: options.runDir,
-                runId: options.runId,
+                runDir: runtime.runDir,
+                runId: runtime.runId,
                 workflowId: currentWorkflowId,
-                emit: options.emit,
+                emit: runtime.emit,
               }),
             dispatchPrompt: async (phase, phaseIndex) => {
               const outputSchema = resolveStepOutputSchema(phase);
@@ -174,21 +167,9 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
               const rawOutput = await dispatchAgentStep({
                 config: { ...config, ...phase },
                 outputSchema,
-                runId: options.runId,
+                runtime,
                 workflowId: currentWorkflowId,
-                emit: options.emit,
-                workflowAgents: currentWorkflowAgents,
-                runDir: options.runDir,
-                projectCwd: options.projectCwd ?? options.cwd,
                 cwd: stepCwd,
-                trailstepConfig,
-                env: options.env,
-                workingAgentProcessRunner: options.workingAgentProcessRunner,
-                providerWorkingRunner: options.providerWorkingRunner,
-                processRunner: options.processRunner,
-                ...(options.interactiveAttached === undefined
-                  ? {}
-                  : { interactiveAttached: options.interactiveAttached }),
                 stepIndex,
                 dispatchProvenance: { ...stepDispatchContext, promptPhaseIndex: phaseIndex },
                 ...(stallPolicy.stallTimeoutMs === undefined
@@ -199,9 +180,9 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
               throwIfStepTimedOut(signal, config.id, timeoutPolicy.timeoutMs);
               const output = outputSchema.assert(rawOutput, `step ${config.id} output`);
 
-              await options.emit(
+              await runtime.emit(
                 createEvent({
-                  runId: options.runId,
+                  runId: runtime.runId,
                   workflowId: currentWorkflowId,
                   stepId: config.id,
                   type: "step.completed",
@@ -219,9 +200,9 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
 
           const nextNode = phaseResult.node;
           if (isFailNode(nextNode)) {
-            await options.emit(
+            await runtime.emit(
               createEvent({
-                runId: options.runId,
+                runId: runtime.runId,
                 workflowId: currentWorkflowId,
                 stepId: config.id,
                 type: "step.failed",
@@ -235,9 +216,9 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
             // A no-prompt step's .do(...) IS its work — only report completion once it has
             // actually run without throwing or returning fail(...), matching the with-prompt
             // case's "step.completed means the step's own work succeeded" meaning.
-            await options.emit(
+            await runtime.emit(
               createEvent({
-                runId: options.runId,
+                runId: runtime.runId,
                 workflowId: currentWorkflowId,
                 stepId: config.id,
                 type: "step.completed",
@@ -268,9 +249,9 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
 
   const shaped = shapeContinuationNode(stepResult.node, {
     source: `step ${config.id}`,
-    ...(options.returnContinuationArrays === undefined
+    ...(context.returnContinuationArrays === undefined
       ? {}
-      : { returnContinuationArrays: options.returnContinuationArrays }),
+      : { returnContinuationArrays: context.returnContinuationArrays }),
     splitPostContinuations: context.splitPostContinuations,
   });
   if (shaped.kind === "result") {
@@ -278,9 +259,9 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
       shaped.result.status === "failure" &&
       (shaped.failureKind === "unsupported" || shaped.failureKind === "invalid")
     ) {
-      await options.emit(
+      await runtime.emit(
         createEvent({
-          runId: options.runId,
+          runId: runtime.runId,
           workflowId: currentWorkflowId,
           stepId: config.id,
           type: "step.failed",

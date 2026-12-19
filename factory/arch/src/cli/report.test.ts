@@ -454,10 +454,14 @@ describe("real registry", () => {
     // test: the shaping helper, dispatch selector, and replay-identity wiring);
     // the replay-matching unit test adds two more test edges, so the total is
     // 1591 (+10 production, +5 test).
+    // A17 PS-R4 (single runtime-options carrier + root Workflow.retry)
+    // re-anchors total edges 1591 -> 1587 (-4: seven production type imports
+    // collapse onto the shared carrier type, offset by three test edges);
+    // files hold at 403/281/122.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
     expect(core.files).toEqual({ total: 403, production: 281, tests: 122, components: 0 });
-    expect(core.edges.total).toBe(1591);
+    expect(core.edges.total).toBe(1587);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -1304,8 +1308,11 @@ describe("real registry", () => {
     // A17 PS-R3 re-anchors aggregate files 1093 -> 1096 (+1 production, +2 test)
     // and edges 3390 -> 3405 (core +15: ten production, five test); strict
     // stays 0.
+    // A17 PS-R4 re-anchors aggregate edges 3405 -> 3401 (core -4: seven
+    // production carrier type imports removed, three test edges added); files
+    // hold at 1096 and strict stays 0.
     expect(report.scorecard.files.total).toBe(1096);
-    expect(report.scorecard.edges.total).toBe(3405);
+    expect(report.scorecard.edges.total).toBe(3401);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

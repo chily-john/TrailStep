@@ -32,10 +32,10 @@ export async function createPersistedTrackRetryPlan(input: {
   | { readonly status: "failure"; readonly failure: RunContinuationResult }
 > {
   const events = input.events ?? [];
-  const branchFailurePolicies = readBranchFailurePolicies(events);
+  const branchScheduling = readBranchSchedulingMetadata(events);
   const state = deriveRunState(events);
   const branches = state.branches.map((branch) =>
-    branchStateFromFold(branch, branchFailurePolicies.get(branch.branchId) ?? "fail-fast"),
+    branchStateFromFold(branch, branchScheduling.get(branch.branchId) ?? DEFAULT_BRANCH_SCHEDULING),
   );
   const splitOccurred = state.splitOccurred;
   const rootBranchId =
@@ -165,6 +165,10 @@ export async function createPersistedTrackRetryPlan(input: {
       source: branch.splitSource ?? branch.source ?? input.initialSource,
       requireRunnableBranchCandidate: true,
       failurePolicy: branch.failurePolicy ?? "fail-fast",
+      ...(branch.parallelGroupId === undefined ? {} : { parallelGroupId: branch.parallelGroupId }),
+      ...(branch.parallelConcurrency === undefined
+        ? {}
+        : { parallelConcurrency: branch.parallelConcurrency }),
     });
   }
 
@@ -176,29 +180,60 @@ export async function createPersistedTrackRetryPlan(input: {
   };
 }
 
-function readBranchFailurePolicies(
+interface PersistedBranchScheduling {
+  readonly failurePolicy: ParallelFailurePolicy;
+  readonly parallelGroupId?: string;
+  readonly parallelConcurrency?: number;
+}
+
+const DEFAULT_BRANCH_SCHEDULING: PersistedBranchScheduling = {
+  failurePolicy: "fail-fast",
+};
+
+/**
+ * Reads the scheduler metadata recorded on each branch's `branch.created`
+ * event. `parallelGroupId`/`concurrency` are persisted there by enqueueBranch
+ * (the single writer); `RunStateBranch` intentionally omits scheduling
+ * metadata, so a retried/wait-answered queue must restore them from the trail
+ * or the worker pool silently stops enforcing the group's configured
+ * concurrency.
+ */
+function readBranchSchedulingMetadata(
   events: readonly Event[],
-): ReadonlyMap<string, ParallelFailurePolicy> {
-  const policies = new Map<string, ParallelFailurePolicy>();
+): ReadonlyMap<string, PersistedBranchScheduling> {
+  const scheduling = new Map<string, PersistedBranchScheduling>();
   for (const event of events) {
     if (event.type !== "branch.created") continue;
     const branchId = event.payload.branchId;
+    if (typeof branchId !== "string") continue;
     const policy = event.payload.failurePolicy;
-    if (typeof branchId === "string" && (policy === "fail-fast" || policy === "all-settled")) {
-      policies.set(branchId, policy);
-    }
+    const parallelGroupId = event.payload.parallelGroupId;
+    const concurrency = event.payload.concurrency;
+    scheduling.set(branchId, {
+      failurePolicy: policy === "fail-fast" || policy === "all-settled" ? policy : "fail-fast",
+      ...(typeof parallelGroupId === "string" ? { parallelGroupId } : {}),
+      ...(typeof concurrency === "number" && Number.isInteger(concurrency) && concurrency >= 1
+        ? { parallelConcurrency: concurrency }
+        : {}),
+    });
   }
-  return policies;
+  return scheduling;
 }
 
 function branchStateFromFold(
   branch: RunStateBranch,
-  failurePolicy: ParallelFailurePolicy,
+  scheduling: PersistedBranchScheduling,
 ): BranchState {
   return {
     ...branch,
     output: branch.output ?? ({} as PlainObject),
-    failurePolicy,
+    failurePolicy: scheduling.failurePolicy,
+    ...(scheduling.parallelGroupId === undefined
+      ? {}
+      : { parallelGroupId: scheduling.parallelGroupId }),
+    ...(scheduling.parallelConcurrency === undefined
+      ? {}
+      : { parallelConcurrency: scheduling.parallelConcurrency }),
   };
 }
 

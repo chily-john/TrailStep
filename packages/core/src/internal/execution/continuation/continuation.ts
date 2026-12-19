@@ -8,6 +8,7 @@ export type {
 } from "./run-continuation/run-continuation.js";
 export {
   claimWaitId,
+  forwardRuntimeOptions,
   runContinuation,
   type StepPhaseDoAction,
   type StepPhasePromptAction,

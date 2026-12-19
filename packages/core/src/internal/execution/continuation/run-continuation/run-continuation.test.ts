@@ -3,10 +3,47 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Event } from "../../../../contracts/events/events.types.js";
+import type { RunRuntimeOptions } from "../../../../contracts/run-context/run-context.types.js";
 import { done, jsonSchema, parallel, step } from "../../../authoring/authoring.js";
 import { createEvent } from "../../../run-store/events/events.js";
-import { runContinuation } from "./run-continuation.js";
+import { emptyRunState } from "../../../run-store/run-state/run-state.js";
+import {
+  forwardRuntimeOptions,
+  runContinuation as runContinuationImpl,
+} from "./run-continuation.js";
+import type { RunContinuationOptions, RunContinuationResult } from "./step/step.js";
 import { handleResumedWaitPhase, type ResumedWaitDetails } from "./wait/wait.js";
+
+type TestContinuationOptions = Omit<RunContinuationOptions, keyof RunRuntimeOptions> &
+  Partial<RunRuntimeOptions>;
+
+/**
+ * Test-only defaulting wrapper for the direct continuation unit tests: the
+ * production options require every carrier field, so each test names only the
+ * fields it exercises and the wrapper fills the rest with the same defaults
+ * runWorkflow maps at the public boundary.
+ */
+async function runContinuation(options: TestContinuationOptions): Promise<RunContinuationResult> {
+  const runtime: RunRuntimeOptions = {
+    runId: options.runId ?? "test-run",
+    emit: options.emit ?? (async () => undefined),
+    getRunState: options.getRunState ?? undefined,
+    maxSteps: options.maxSteps ?? 1000,
+    workflowAgents: options.workflowAgents ?? {},
+    workflowTimeout: options.workflowTimeout ?? undefined,
+    workflowRetry: options.workflowRetry ?? undefined,
+    runDir: options.runDir ?? ".",
+    projectCwd: options.projectCwd ?? options.cwd ?? process.cwd(),
+    cwd: options.cwd ?? process.cwd(),
+    trailstepConfig: options.trailstepConfig ?? undefined,
+    env: options.env ?? undefined,
+    workingAgentProcessRunner: options.workingAgentProcessRunner ?? undefined,
+    providerWorkingRunner: options.providerWorkingRunner ?? undefined,
+    processRunner: options.processRunner ?? undefined,
+    interactiveAttached: options.interactiveAttached ?? undefined,
+  };
+  return await runContinuationImpl({ ...options, ...runtime });
+}
 
 describe("runContinuation", () => {
   it("runs an existing prompted step through prompt and do phases without changing events or values", async () => {
@@ -642,5 +679,46 @@ describe("runContinuation", () => {
       parallelOptions: { failurePolicy: "all-settled", concurrency: 1 },
       postContinuation: nodePost,
     });
+  });
+
+  it("forwards every runtime carrier field with sentinel parity (seeded drop fails)", () => {
+    const state = emptyRunState({ runId: "parity-run", workflowId: "parity-workflow" });
+    const emit = async (): Promise<void> => undefined;
+    const workingAgentProcessRunner = async () => ({ exitCode: 0 });
+    const providerWorkingRunner = async () => ({ exitCode: 0, stdout: "" });
+    const processRunner = async () => ({ exitCode: 0 });
+    const runtime: RunRuntimeOptions = {
+      runId: "parity-run",
+      emit,
+      getRunState: () => state,
+      maxSteps: 17,
+      workflowAgents: { sentinelRole: { size: "large" } },
+      workflowTimeout: 1234,
+      workflowRetry: { maxAttempts: 9, retryOn: "always" },
+      runDir: "/sentinel/run-dir",
+      projectCwd: "/sentinel/project-cwd",
+      cwd: "/sentinel/exec-cwd",
+      trailstepConfig: { version: 1, customProviders: {}, agents: {} },
+      env: { CARRIER_SENTINEL: "present" },
+      workingAgentProcessRunner,
+      providerWorkingRunner,
+      processRunner,
+      interactiveAttached: true,
+    };
+
+    const forwarded = forwardRuntimeOptions(runtime);
+
+    expect(forwarded).toStrictEqual(runtime);
+    expect(forwarded.runId).toBe("parity-run");
+    expect(forwarded.maxSteps).toBe(17);
+    expect(forwarded.workflowRetry).toEqual({ maxAttempts: 9, retryOn: "always" });
+    expect(forwarded.workflowTimeout).toBe(1234);
+    expect(forwarded.workflowAgents).toEqual({ sentinelRole: { size: "large" } });
+    expect(forwarded.env).toEqual({ CARRIER_SENTINEL: "present" });
+    expect(forwarded.workingAgentProcessRunner).toBe(workingAgentProcessRunner);
+    expect(forwarded.providerWorkingRunner).toBe(providerWorkingRunner);
+    expect(forwarded.processRunner).toBe(processRunner);
+    expect(forwarded.interactiveAttached).toBe(true);
+    expect(forwarded.getRunState?.()).toBe(state);
   });
 });

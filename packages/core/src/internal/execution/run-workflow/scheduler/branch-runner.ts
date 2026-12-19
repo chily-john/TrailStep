@@ -17,7 +17,11 @@ import {
   runContextStorage,
 } from "../../../run-store/run-context/run-context.js";
 import { allocateBranchId, branchKeyOf } from "../../../run-store/run-state/run-state.js";
-import { type RunContinuationResult, runContinuation } from "../../continuation/continuation.js";
+import {
+  forwardRuntimeOptions,
+  type RunContinuationResult,
+  runContinuation,
+} from "../../continuation/continuation.js";
 import {
   explicitDuplicateBranchIdFailure,
   invalidArrayCandidateFailure,
@@ -218,8 +222,8 @@ export async function runBranch(
 
   const branchResult = await runWithBranchState(runtime, branch.branchId, async () =>
     runContinuation({
+      ...forwardRuntimeOptions(options),
       node: resumeNode,
-      runId: options.runId,
       workflowId: options.workflowId,
       emit: async (event) => {
         if (event.type === "step.started" && event.stepId !== undefined) {
@@ -237,7 +241,6 @@ export async function runBranch(
           decorateBranchEvent(event, options.runId, branch, runtime.splitOccurred),
         );
       },
-      maxSteps: options.maxSteps,
       initialSource:
         !runtime.splitOccurred && branch.branchId === runtime.rootBranchId
           ? source
@@ -245,19 +248,6 @@ export async function runBranch(
       allocateStepIndex: () => allocateStepIndex(runtime, branch),
       branchId: branch.branchId,
       returnContinuationArrays: true,
-      ...(options.getRunState === undefined ? {} : { getRunState: options.getRunState }),
-      workflowAgents: options.workflowAgents,
-      workflowTimeout: options.workflowTimeout,
-      ...(options.workflowRetry === undefined ? {} : { workflowRetry: options.workflowRetry }),
-      runDir: options.runDir,
-      projectCwd: options.projectCwd,
-      cwd: options.cwd,
-      trailstepConfig: options.trailstepConfig,
-      env: options.env,
-      workingAgentProcessRunner: options.workingAgentProcessRunner,
-      providerWorkingRunner: options.providerWorkingRunner,
-      processRunner: options.processRunner,
-      interactiveAttached: options.interactiveAttached,
       ...(resumeWait === undefined ? {} : { resumeWait }),
     }),
   );

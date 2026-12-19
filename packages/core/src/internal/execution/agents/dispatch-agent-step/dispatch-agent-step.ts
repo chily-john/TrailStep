@@ -1,19 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import type {
-  AgentPrompt,
-  TrailStepConfig,
-  WorkflowAgentRole,
-} from "../../../../contracts/agents/agents.types.js";
+import type { AgentPrompt, WorkflowAgentRole } from "../../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../../contracts/dispatch-provenance/dispatch-provenance.js";
-import type { Event } from "../../../../contracts/events/events.types.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
-import type {
-  AgentLivenessSnapshot,
-  InteractiveProcessRunner,
-  ProviderWorkingRunner,
-  WorkingAgentProcessRunner,
-} from "../../../../contracts/process/process.types.js";
+import type { AgentLivenessSnapshot } from "../../../../contracts/process/process.types.js";
+import type { RunRuntimeOptions } from "../../../../contracts/run-context/run-context.types.js";
 import type { Schema } from "../../../../contracts/shapes/shapes.types.js";
 import { TRAILSTEP_DIR_NAME } from "../../../../contracts/trailstep/trailstep.js";
 import type { PlainObject } from "../../../../json/json.js";
@@ -59,21 +50,11 @@ export async function dispatchAgentStep(options: {
     readonly prompt: NonNullable<ContinuationStepConfig["prompt"]>;
   };
   readonly outputSchema: Schema;
-  readonly runId: string;
+  /** The one runtime-options carrier (run/emit/policies/runners/env) for this dispatch. */
+  readonly runtime: RunRuntimeOptions;
   readonly workflowId: string;
-  readonly emit: (event: Event) => Promise<void>;
-  readonly workflowAgents: Readonly<Record<string, WorkflowAgentRole>>;
-  readonly runDir: string;
-  readonly projectCwd: string;
+  /** Resolved execution cwd for this dispatch; overrides runtime.cwd when a step overrides cwd. */
   readonly cwd: string;
-  readonly trailstepConfig: TrailStepConfig | undefined;
-  /** Environment used for agent spawn resolution and interactive spawn inheritance. */
-  readonly env?: Readonly<Record<string, string | undefined>>;
-  readonly workingAgentProcessRunner: WorkingAgentProcessRunner | undefined;
-  readonly providerWorkingRunner: ProviderWorkingRunner | undefined;
-  readonly processRunner: InteractiveProcessRunner | undefined;
-  /** Explicit/test seam for whether interactive steps have an attached TTY. */
-  readonly interactiveAttached?: boolean;
   readonly stepIndex: number;
   /** Explicit A2b dispatch context (branch/step/attempt/cwd/phase) for provenance on agent events. */
   readonly dispatchProvenance?: DispatchProvenanceContext;
@@ -83,16 +64,16 @@ export async function dispatchAgentStep(options: {
   readonly onAgentStalled?: (snapshot: AgentLivenessSnapshot) => void;
   readonly signal?: AbortSignal;
 }): Promise<PlainObject> {
-  const { config, outputSchema } = options;
+  const { config, outputSchema, runtime } = options;
 
   const resolvedRole = resolveWorkflowAgentRole({
     agent: config.agent,
-    workflowAgents: options.workflowAgents,
+    workflowAgents: runtime.workflowAgents,
     workflowId: options.workflowId,
     stepId: config.id,
   });
 
-  const renderedPrompt = await resolvePromptSource(config.prompt, config.input, options.projectCwd);
+  const renderedPrompt = await resolvePromptSource(config.prompt, config.input, runtime.projectCwd);
   const dispatchMode = resolvePromptDispatchMode(config);
   const agentMode = dispatchMode.kind;
 
@@ -114,7 +95,7 @@ export async function dispatchAgentStep(options: {
     timeout: config.timeout,
   };
 
-  if (!options.trailstepConfig && config.adapter === undefined) {
+  if (!runtime.trailstepConfig && config.adapter === undefined) {
     throwMissingAgentConfig({
       workflowId: options.workflowId,
       stepId: config.id,
@@ -123,10 +104,10 @@ export async function dispatchAgentStep(options: {
     });
   }
 
-  if (options.trailstepConfig && dispatchMode.kind === "interactive") {
-    await options.emit(
+  if (runtime.trailstepConfig && dispatchMode.kind === "interactive") {
+    await runtime.emit(
       createEvent({
-        runId: options.runId,
+        runId: runtime.runId,
         workflowId: options.workflowId,
         stepId: config.id,
         type: "interactive.sessionStarted",
@@ -138,33 +119,33 @@ export async function dispatchAgentStep(options: {
       }),
     );
     const artifactPaths = resolveStepArtifactPaths({
-      runDir: options.runDir,
+      runDir: runtime.runDir,
       stepId: config.id,
       stepIndex: options.stepIndex,
     });
     const interactiveResult = await runInteractiveAgentCommand({
-      config: options.trailstepConfig,
+      config: runtime.trailstepConfig,
       workflowId: options.workflowId,
       roleName: resolvedRole.roleName,
       role: resolvedRole.role,
       stepId: config.id,
       renderedPrompt,
-      runDir: options.runDir,
+      runDir: runtime.runDir,
       cwd: options.cwd,
-      runner: options.processRunner,
-      env: options.env,
+      runner: runtime.processRunner,
+      env: runtime.env,
       outputSchema,
       outputMode: dispatchMode.outputMode,
       requiresHumanTurn: config.requiresHumanTurn === true,
-      ...(options.interactiveAttached === undefined
+      ...(runtime.interactiveAttached === undefined
         ? {}
-        : { attached: options.interactiveAttached }),
+        : { attached: runtime.interactiveAttached }),
       artifactPaths,
       signal: options.signal,
     });
-    await options.emit(
+    await runtime.emit(
       createEvent({
-        runId: options.runId,
+        runId: runtime.runId,
         workflowId: options.workflowId,
         stepId: config.id,
         type: "interactive.sessionCompleted",
@@ -181,12 +162,12 @@ export async function dispatchAgentStep(options: {
 
   const progress = createAgentProgressTracker();
   const heartbeat = startAgentHeartbeat({
-    emit: options.emit,
-    runId: options.runId,
+    emit: runtime.emit,
+    runId: runtime.runId,
     workflowId: options.workflowId,
     stepId: config.id,
     describe: () => `Agent step ${config.id}`,
-    env: options.env,
+    env: runtime.env,
     tracker: progress,
     // Only the working path spawns a child process, so a stall is only
     // meaningful (and only wired to real output) for that mode.
@@ -199,23 +180,23 @@ export async function dispatchAgentStep(options: {
   });
 
   try {
-    if (options.trailstepConfig && dispatchMode.kind === "working") {
+    if (runtime.trailstepConfig && dispatchMode.kind === "working") {
       return await runWorkingAgentCommand({
-        config: options.trailstepConfig,
+        config: runtime.trailstepConfig,
         workflowId: options.workflowId,
         roleName: resolvedRole.roleName,
         role: resolvedRole.role,
         step: agentStep,
         renderedPrompt,
-        runDir: options.runDir,
+        runDir: runtime.runDir,
         cwd: options.cwd,
-        runner: options.workingAgentProcessRunner,
-        providerWorkingRunner: options.providerWorkingRunner,
-        env: options.env,
+        runner: runtime.workingAgentProcessRunner,
+        providerWorkingRunner: runtime.providerWorkingRunner,
+        env: runtime.env,
         onTargetAttempt: async (target) => {
-          await options.emit(
+          await runtime.emit(
             createEvent({
-              runId: options.runId,
+              runId: runtime.runId,
               workflowId: options.workflowId,
               stepId: config.id,
               type: "step.progress",
@@ -232,8 +213,8 @@ export async function dispatchAgentStep(options: {
           ? {}
           : { dispatchProvenance: options.dispatchProvenance }),
         signal: options.signal,
-        emit: options.emit,
-        runId: options.runId,
+        emit: runtime.emit,
+        runId: runtime.runId,
         progress,
       });
     }
@@ -241,13 +222,13 @@ export async function dispatchAgentStep(options: {
     return await runAgentStep({
       step: agentStep,
       input: config.input,
-      runDir: options.runDir,
+      runDir: runtime.runDir,
       stepIndex: options.stepIndex,
       ...(options.signal === undefined ? {} : { signal: options.signal }),
       onToolCall: async (toolCall) => {
-        await options.emit(
+        await runtime.emit(
           createEvent({
-            runId: options.runId,
+            runId: runtime.runId,
             workflowId: options.workflowId,
             stepId: config.id,
             type: "agent.toolCall",

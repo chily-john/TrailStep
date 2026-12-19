@@ -1,4 +1,5 @@
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
+import type { RunRuntimeOptions } from "../../../contracts/run-context/run-context.types.js";
 import type { PlainObject } from "../../../json/json.js";
 import { runContextStorage } from "../../run-store/run-context/run-context.js";
 import { releaseRunLock } from "../../run-store/run-lock/run-lock.js";
@@ -171,7 +172,29 @@ async function runWorkflowBody<TInput extends PlainObject, TOutput extends Plain
             : { branchId: invocation.waitResume.branchId }),
         };
 
+  // Map the public RunWorkflowOptions shape to the one internal carrier once;
+  // every boundary below receives it by spread and cannot silently drop a field.
+  const runtime: RunRuntimeOptions = {
+    runId: session.runId,
+    emit: session.emit,
+    getRunState: () => session.runState(),
+    maxSteps,
+    workflowAgents: options.workflow.agents ?? {},
+    workflowTimeout: options.workflow.timeout,
+    workflowRetry: options.workflow.retry,
+    runDir: session.runDir,
+    projectCwd: session.projectCwd,
+    cwd: session.cwd,
+    trailstepConfig: session.trailstepConfig,
+    env: options.env,
+    workingAgentProcessRunner: options.workingAgentProcessRunner,
+    providerWorkingRunner: options.providerWorkingRunner,
+    processRunner: options.processRunner,
+    interactiveAttached: options.interactiveAttached,
+  };
+
   const continuation = await runWorkflowHandoff({
+    ...runtime,
     workflow: options.workflow,
     workflowInput: invocation.workflowInput,
     startNode: invocation.startNode,
@@ -183,25 +206,10 @@ async function runWorkflowBody<TInput extends PlainObject, TOutput extends Plain
     isTrackRetry: invocation.isTrackRetry,
     isWaitContinueTrackResume: invocation.isWaitContinueTrackResume,
     ...(invocation.retryBranchId === undefined ? {} : { retryBranchId: invocation.retryBranchId }),
-    runId: session.runId,
-    emit: session.emit,
     emitBranchEvent: session.emitBranchEvent,
-    getRunState: () => session.runState(),
-    maxSteps,
     previousEvents: session.events,
     workers: options.scheduler?.workers,
     retryTrack: options.retry?.track,
-    runDir: session.runDir,
-    projectCwd: session.projectCwd,
-    cwd: session.cwd,
-    trailstepConfig: session.trailstepConfig,
-    env: options.env,
-    workingAgentProcessRunner: options.workingAgentProcessRunner,
-    providerWorkingRunner: options.providerWorkingRunner,
-    processRunner: options.processRunner,
-    interactiveAttached: options.interactiveAttached,
-    workflowAgents: options.workflow.agents ?? {},
-    workflowTimeout: options.workflow.timeout,
   });
 
   if (continuation.status === "failure" || continuation.status === "absoluteFailure") {

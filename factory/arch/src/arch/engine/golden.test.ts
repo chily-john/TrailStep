@@ -120,11 +120,16 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
 // 277/1219/700/519 -> 278/1229/705/524 (one production file, five value and
 // five type production edges). The tolerance widths stay unchanged and follow
 // the measurement.
+// A17 PS-R4 (single runtime-options carrier + root Workflow.retry) collapses
+// the per-boundary carrier type imports onto `RunRuntimeOptions` (run-context)
+// without changing files or value edges: 278/1229/705/524 ->
+// 278/1222/705/517 (seven type edges removed). The tolerance widths stay
+// unchanged and follow the measurement.
 const GOLDEN = {
   files: { expected: 278, delta: 5 },
-  edges: { expected: 1229, delta: 15 },
+  edges: { expected: 1222, delta: 15 },
   valueEdges: { expected: 705, delta: 10 },
-  typeEdges: { expected: 524, delta: 10 },
+  typeEdges: { expected: 517, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -220,11 +225,15 @@ const GOLDEN = {
 // in the PS-R2 review-fix).
 // A17 PS-R3 adds one production file (`result-shaping.ts`) and five value plus
 // five type production edges: 277/1219/700/519 -> 278/1229/705/524.
+// A17 PS-R4 re-anchors 278/1229/705/524 -> 278/1222/705/517: the runtime
+// options carrier is imported once per boundary instead of repeating the
+// scattered agents/process/run-state contract type imports (seven type edges
+// removed; files and value edges hold).
 const MEASURED = {
   files: 278,
-  edges: 1229,
+  edges: 1222,
   valueEdges: 705,
-  typeEdges: 524,
+  typeEdges: 517,
 } as const;
 
 function expectWithin(

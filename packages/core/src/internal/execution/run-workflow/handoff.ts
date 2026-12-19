@@ -1,20 +1,11 @@
-import type {
-  TimeoutPolicyInput,
-  TrailStepConfig,
-  WorkflowAgentRole,
-} from "../../../contracts/agents/agents.types.js";
 import type { Event } from "../../../contracts/events/events.types.js";
-import type { InteractiveProcessRunner } from "../../../contracts/process/process.types.js";
-import type {
-  RunContextProviderWorkingRunner,
-  RunContextWorkingAgentProcessRunner,
-} from "../../../contracts/run-context/run-context.types.js";
-import type { RunState } from "../../../contracts/run-state/run-state.types.js";
+import type { RunRuntimeOptions } from "../../../contracts/run-context/run-context.types.js";
 import type { PlainObject } from "../../../json/json.js";
 import { type ContinuationResult, isStepNode } from "../../authoring/step/step.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
 import { createEvent } from "../../run-store/events/events.js";
 import {
+  forwardRuntimeOptions,
   type ResumeWaitOptions,
   type RunContinuationResult,
   runContinuation,
@@ -27,7 +18,8 @@ import {
   runRootContinuationArrayScheduler,
 } from "./scheduler/scheduler.js";
 
-export interface RunHandoffOptions<TInput extends PlainObject, TOutput extends PlainObject> {
+export interface RunHandoffOptions<TInput extends PlainObject, TOutput extends PlainObject>
+  extends RunRuntimeOptions {
   readonly workflow: Workflow<TInput, TOutput>;
   readonly workflowInput: PlainObject;
   readonly startNode: ContinuationResult | undefined;
@@ -38,26 +30,11 @@ export interface RunHandoffOptions<TInput extends PlainObject, TOutput extends P
   readonly isWaitContinue: boolean;
   readonly isTrackRetry: boolean;
   readonly isWaitContinueTrackResume: boolean;
-  readonly runId: string;
-  readonly emit: (event: Event) => Promise<void>;
   readonly emitBranchEvent?: (event: Event) => Promise<void>;
-  readonly getRunState?: () => RunState;
-  readonly maxSteps: number;
   readonly previousEvents: readonly Event[];
   readonly workers: number | undefined;
   readonly retryTrack: RunWorkflowTrackRetryOptions | undefined;
   readonly retryBranchId?: string;
-  readonly runDir: string;
-  readonly projectCwd: string;
-  readonly cwd: string;
-  readonly trailstepConfig: TrailStepConfig | undefined;
-  readonly env: Readonly<Record<string, string | undefined>> | undefined;
-  readonly workingAgentProcessRunner: RunContextWorkingAgentProcessRunner | undefined;
-  readonly providerWorkingRunner: RunContextProviderWorkingRunner | undefined;
-  readonly processRunner: InteractiveProcessRunner | undefined;
-  readonly interactiveAttached: boolean | undefined;
-  readonly workflowAgents: Readonly<Record<string, WorkflowAgentRole>>;
-  readonly workflowTimeout: TimeoutPolicyInput | undefined;
 }
 
 /**
@@ -80,30 +57,16 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
     options.isWaitContinueTrackResume;
   if (shouldUseRootArrayScheduler) {
     return await runRootContinuationArrayScheduler({
+      ...forwardRuntimeOptions(options),
       nodes: rootNodes,
       ...(Array.isArray(rootNode) ? { rootIsArray: true } : {}),
-      runId: options.runId,
       workflowId,
-      emit: options.emit,
       ...(options.emitBranchEvent === undefined
         ? {}
         : { emitBranchEvent: options.emitBranchEvent }),
-      ...(options.getRunState === undefined ? {} : { getRunState: options.getRunState }),
       previousEvents: options.previousEvents,
-      maxSteps: options.maxSteps,
       initialSource: `workflow.start for workflow ${workflowId}`,
       workers: options.workers,
-      workflowAgents: options.workflowAgents,
-      workflowTimeout: options.workflowTimeout,
-      runDir: options.runDir,
-      projectCwd: options.projectCwd,
-      cwd: options.cwd,
-      trailstepConfig: options.trailstepConfig,
-      env: options.env,
-      workingAgentProcessRunner: options.workingAgentProcessRunner,
-      providerWorkingRunner: options.providerWorkingRunner,
-      processRunner: options.processRunner,
-      interactiveAttached: options.interactiveAttached,
       ...(options.isTrackRetry
         ? {
             retry: {
@@ -180,12 +143,10 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
   };
 
   const result = await runContinuation({
+    ...forwardRuntimeOptions(options),
     node: rootNode,
-    runId: options.runId,
     workflowId,
     emit: trackedEmit,
-    ...(options.getRunState === undefined ? {} : { getRunState: options.getRunState }),
-    maxSteps: options.maxSteps,
     initialSource: options.isRetry
       ? `retry for workflow ${workflowId}`
       : options.isResume
@@ -200,17 +161,6 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
         ? initialExecutedSteps
         : undefined,
     ...(options.waitResume === undefined ? {} : { resumeWait: options.waitResume }),
-    workflowAgents: options.workflowAgents,
-    workflowTimeout: options.workflowTimeout,
-    runDir: options.runDir,
-    projectCwd: options.projectCwd,
-    cwd: options.cwd,
-    trailstepConfig: options.trailstepConfig,
-    env: options.env,
-    workingAgentProcessRunner: options.workingAgentProcessRunner,
-    providerWorkingRunner: options.providerWorkingRunner,
-    processRunner: options.processRunner,
-    interactiveAttached: options.interactiveAttached,
     ...(resumedBranchId === undefined ? {} : { branchId: resumedBranchId }),
   });
 

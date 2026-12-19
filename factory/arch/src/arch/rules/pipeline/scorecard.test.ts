@@ -197,9 +197,11 @@ describe("golden scorecard over packages/core/src", () => {
     // thirty-eight edges (twenty-one value, seventeen type) in the core
     // execution and run-store families. A17 PS-R3 adds the result-shaping
     // module plus dispatch-mode selector/schema/replay-identity wiring:
-    // 277/1219/700/519 -> 278/1229/705/524.
+    // 277/1219/700/519 -> 278/1229/705/524. A17 PS-R4 consolidates the
+    // runtime options carrier, removing seven redundant type imports:
+    // 278/1229/705/524 -> 278/1222/705/517.
     expect(first.files.production).toBe(278);
-    expect(first.edges.production).toEqual({ total: 1229, value: 705, type: 524 });
+    expect(first.edges.production).toEqual({ total: 1222, value: 705, type: 517 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

@@ -12,13 +12,24 @@ import {
   fail,
   globalState,
   parallel,
+  promptTemplate,
   state,
   step,
   type Workflow,
 } from "../../../api/authoring.js";
 import * as Core from "../../../index.js";
-import { type PlainObject, runWorkflow, TrailStepFailureError } from "../../../index.js";
-import { readDerivedBranch, readDerivedTrack } from "./run-workflow.test-support.js";
+import {
+  type PlainObject,
+  parseTrailStepConfig,
+  runWorkflow,
+  TrailStepFailureError,
+  type WorkingAgentProcessRequest,
+} from "../../../index.js";
+import {
+  readDerivedBranch,
+  readDerivedRunState,
+  readDerivedTrack,
+} from "./run-workflow.test-support.js";
 
 function readJsonObject(path: string): Promise<Record<string, unknown>> {
   return readFile(path, "utf8").then((contents) => JSON.parse(contents) as Record<string, unknown>);
@@ -4039,5 +4050,373 @@ describe("runWorkflow parallel tracks", () => {
         stepArtifactPath: expect.stringMatching(/^steps\/000[12]-same-id$/),
       });
     }
+  });
+
+  it("preserves parallel concurrency across wait-answered continue", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-parallel-wait-concurrency-continue-"));
+    let active = 0;
+    let maxActive = 0;
+
+    const branchSteps = (["a", "b"] as const).map((branch) =>
+      step({ id: `wait-concurrency-${branch}` })
+        .wait({
+          id: "go",
+          kind: "input",
+          message: `Proceed branch ${branch}?`,
+          output: { ok: "boolean" },
+        })
+        .do(async () => {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          await delay(50);
+          active -= 1;
+          return done({ branch });
+        }),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "parallel-wait-concurrency-continue-workflow",
+      start() {
+        return parallel(
+          branchSteps.map((branchStep) => branchStep({})),
+          { concurrency: 1 },
+        );
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "parallel-wait-concurrency-continue",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error(`expected waiting, received ${waiting.status}`);
+    }
+    const waitStarts = waiting.events.filter((event) => event.type === "wait.started");
+    expect(waitStarts).toHaveLength(2);
+    for (const waitStart of waitStarts) {
+      const artifactPaths = waitStart.payload.artifactPaths as
+        | { readonly answerFile?: string }
+        | undefined;
+      const answerFile = artifactPaths?.answerFile;
+      expect(answerFile).toBeDefined();
+      if (answerFile === undefined) {
+        throw new Error("expected a wait answer file");
+      }
+      await writeFile(join(waiting.runDir, answerFile), JSON.stringify({ ok: true }), "utf8");
+    }
+
+    const continued = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 2 },
+    });
+
+    expect(continued.status).toBe("success");
+    if (continued.status !== "success") {
+      throw new Error(continued.failure.message);
+    }
+    expect(maxActive).toBe(1);
+    const continuedState = await readDerivedRunState(continued.runDir);
+    expect(continuedState.branches.filter((branch) => branch.status === "done")).toHaveLength(2);
+  });
+
+  it("preserves parallel concurrency across failed-only track retry", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-parallel-wait-concurrency-retry-"));
+    let retrying = false;
+    let active = 0;
+    let maxActive = 0;
+
+    const branchSteps = (["a", "b"] as const).map((branch) =>
+      step({ id: `track-concurrency-${branch}` }).do(async () => {
+        if (!retrying) {
+          return fail({
+            code: "first_attempt_failed",
+            message: `branch ${branch} failed before the track retry`,
+          });
+        }
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await delay(50);
+        active -= 1;
+        return done({ branch });
+      }),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "parallel-wait-concurrency-retry-workflow",
+      start() {
+        return parallel(
+          branchSteps.map((branchStep) => branchStep({})),
+          { concurrency: 1, failurePolicy: "all-settled" },
+        );
+      },
+    };
+
+    const failed = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "parallel-wait-concurrency-retry",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+    const failedState = await readDerivedRunState(failed.runDir);
+    expect(failedState.branches.filter((branch) => branch.status === "failed")).toHaveLength(2);
+
+    retrying = true;
+    const retried = await runWorkflow({
+      workflow,
+      retry: {
+        runDir: failed.runDir,
+        kind: "manual",
+        track: { mode: "failed-only" },
+      },
+      cwd,
+      scheduler: { workers: 2 },
+    });
+
+    expect(retried.status).toBe("success");
+    if (retried.status !== "success") {
+      throw new Error(retried.failure.message);
+    }
+    expect(maxActive).toBe(1);
+    const retriedState = await readDerivedRunState(retried.runDir);
+    expect(retriedState.branches.filter((branch) => branch.status === "done")).toHaveLength(2);
+  });
+
+  it("automatic transient retry succeeds inside a scheduler-split branch", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-parallel-branch-step-retry-"));
+    let calls = 0;
+
+    const flakyStep = step({
+      id: "branch-transient-retry",
+      retry: { maxAttempts: 3, retryOn: "always" },
+    }).do(() => {
+      calls += 1;
+      if (calls < 3) {
+        throw new TrailStepFailureError({
+          code: "agent_provider_unavailable",
+          message: "provider unavailable",
+        });
+      }
+      return done({ branch: "flaky" });
+    });
+    const siblingStep = step({ id: "branch-transient-sibling" }).do(() =>
+      done({ branch: "sibling" }),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "parallel-branch-step-retry-workflow",
+      start() {
+        return parallel(
+          [
+            flakyStep({}, { branchId: "flaky-branch" }),
+            siblingStep({}, { branchId: "sibling-branch" }),
+          ],
+          { failurePolicy: "all-settled" },
+        );
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "parallel-branch-step-retry",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(calls).toBe(3);
+    const attemptFailures = result.events.filter((event) => event.type === "step.attemptFailed");
+    expect(attemptFailures).toHaveLength(2);
+    expect(attemptFailures.map((event) => event.payload.attempt)).toEqual([1, 2]);
+    for (const attemptFailure of attemptFailures) {
+      expect(attemptFailure.payload).toMatchObject({
+        branchId: "flaky-branch",
+        maxAttempts: 3,
+        failure: { code: "agent_provider_unavailable" },
+      });
+    }
+    expect(
+      result.events.filter(
+        (event) => event.type === "step.failed" && event.stepId === "branch-transient-retry",
+      ),
+    ).toHaveLength(0);
+
+    const derived = await readDerivedRunState(result.runDir);
+    expect(derived.attempts.find((attempt) => attempt.branchId === "flaky-branch")).toMatchObject({
+      stepId: "branch-transient-retry",
+      occurrence: 1,
+      failures: 2,
+      closed: true,
+    });
+    const flakyBranch = await readDerivedBranch(result.runDir, "flaky-branch");
+    expect(flakyBranch).toMatchObject({ status: "done", output: { branch: "flaky" } });
+  });
+
+  it("retry-plan resolves a nested do-parallel branch node from history", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-parallel-dynamic-retry-"));
+    let childACalls = 0;
+    let childAShouldFail = true;
+
+    const childAStep = step({ id: "dynamic-child-a" }).do(() => {
+      childACalls += 1;
+      return childAShouldFail
+        ? fail({ code: "dynamic_child_a_failed", message: "dynamic child A failed" })
+        : done({ branch: "a" });
+    });
+    const childBStep = step({ id: "dynamic-child-b" }).do(() => done({ branch: "b" }));
+    const starterStep = step({ id: "dynamic-starter" }).do(() =>
+      parallel(
+        [childAStep({}, { branchId: "dynamic-a" }), childBStep({}, { branchId: "dynamic-b" })],
+        { failurePolicy: "all-settled" },
+      ),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "parallel-dynamic-retry-workflow",
+      start() {
+        return starterStep({});
+      },
+    };
+
+    const first = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "parallel-dynamic-retry",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+    const firstState = await readDerivedRunState(first.runDir);
+    expect(firstState.branches.find((branch) => branch.branchId === "dynamic-a")).toMatchObject({
+      status: "failed",
+    });
+    expect(firstState.branches.find((branch) => branch.branchId === "dynamic-b")).toMatchObject({
+      status: "done",
+    });
+
+    childAShouldFail = false;
+    const retried = await runWorkflow({
+      workflow,
+      retry: {
+        runDir: first.runDir,
+        kind: "manual",
+        track: { mode: "failed-only" },
+      },
+      cwd,
+      scheduler: { workers: 2 },
+    });
+
+    expect(retried.status).toBe("success");
+    if (retried.status !== "success") {
+      throw new Error(retried.failure.message);
+    }
+    expect(childACalls).toBe(2);
+    const retriedState = await readDerivedRunState(retried.runDir);
+    expect(retriedState.branches.find((branch) => branch.branchId === "dynamic-a")).toMatchObject({
+      status: "done",
+      output: { branch: "a" },
+    });
+    expect(retriedState.branches.find((branch) => branch.branchId === "dynamic-b")).toMatchObject({
+      status: "done",
+      output: { branch: "b" },
+    });
+  });
+
+  it("carries runtime options through scheduler branch agent dispatch", async () => {
+    const projectCwd = await mkdtemp(join(tmpdir(), "trailstep-core-runtime-carrier-project-"));
+    const executionCwd = await mkdtemp(join(tmpdir(), "trailstep-core-runtime-carrier-exec-"));
+    await writeFile(
+      join(projectCwd, "prompt.md"),
+      "Carrier prompt resolved from project cwd.",
+      "utf8",
+    );
+    let calls = 0;
+    let firstPrompt = "";
+    const requests: WorkingAgentProcessRequest[] = [];
+
+    const reviewerStep = step({ id: "carrier-reviewer-step" })
+      .prompt(promptTemplate("prompt.md"), {
+        output: { answer: "string" },
+        agent: "reviewer",
+      })
+      .do((output) => done(output));
+    const siblingStep = step({ id: "carrier-sibling-step" }).do(() => done({ ok: true }));
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "runtime-carrier-scheduler-workflow",
+      agents: { reviewer: { size: "medium" } },
+      retry: { maxAttempts: 3, retryOn: "always" },
+      start() {
+        return parallel(
+          [
+            reviewerStep({}, { branchId: "carrier-reviewer" }),
+            siblingStep({}, { branchId: "carrier-sibling" }),
+          ],
+          { failurePolicy: "all-settled" },
+        );
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "runtime-carrier-scheduler",
+      projectCwd,
+      cwd: executionCwd,
+      env: { CARRIER_ENV: "through-dispatch" },
+      trailstepConfig: parseTrailStepConfig({
+        version: 1,
+        customProviders: {
+          worker: { binary: "worker-agent", env: { WORKER_TOKEN: "provider" } },
+        },
+        agents: { medium: [{ provider: "worker" }] },
+      }),
+      workingAgentProcessRunner: async (request) => {
+        calls += 1;
+        requests.push(request);
+        if (calls === 1) {
+          firstPrompt = await readFile(request.promptFile, "utf8");
+        }
+        if (calls < 3) {
+          return { exitCode: 7 };
+        }
+        await writeFile(request.outputFile, JSON.stringify({ answer: `attempt-${calls}` }), "utf8");
+        return { exitCode: 0 };
+      },
+      scheduler: { workers: 2 },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(calls).toBe(3);
+    expect(firstPrompt).toContain("Carrier prompt resolved from project cwd.");
+    expect(requests).toHaveLength(3);
+    expect(requests.every((request) => request.cwd === executionCwd)).toBe(true);
+    expect(requests[0]?.env).toMatchObject({
+      CARRIER_ENV: "through-dispatch",
+      WORKER_TOKEN: "provider",
+    });
+    expect(result.runDir.startsWith(projectCwd)).toBe(true);
+
+    const attemptFailures = result.events.filter((event) => event.type === "step.attemptFailed");
+    expect(attemptFailures).toHaveLength(2);
+    for (const attemptFailure of attemptFailures) {
+      expect(attemptFailure.payload).toMatchObject({
+        branchId: "carrier-reviewer",
+        maxAttempts: 3,
+        failure: { code: "agent_target_exhausted" },
+      });
+    }
+    const reviewerBranch = await readDerivedBranch(result.runDir, "carrier-reviewer");
+    expect(reviewerBranch).toMatchObject({
+      status: "done",
+      output: { answer: "attempt-3" },
+    });
   });
 });

@@ -1,9 +1,4 @@
-import type {
-  RetryPolicyInput,
-  TimeoutPolicyInput,
-  TrailStepConfig,
-  WorkflowAgentRole,
-} from "../../../../contracts/agents/agents.types.js";
+import type { RunRuntimeOptions } from "../../../../contracts/run-context/run-context.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import {
   resolveRetryPolicy,
@@ -19,11 +14,7 @@ import {
   isWorkflowCancellationError,
 } from "../../cancellation/cancellation.js";
 import { shouldRetryStepFailure, stepExecutionFailure } from "../../failures/failures.js";
-import type {
-  ResumeWaitOptions,
-  RunContinuationOptions,
-  StepPostContinuations,
-} from "./step/step.js";
+import type { ResumeWaitOptions, StepPostContinuations } from "./step/step.js";
 import {
   errorMessage,
   exhaustedStepAttemptFailure,
@@ -36,17 +27,15 @@ import type { SplitPostContinuation } from "./workflow-invocation.js";
 export type StepExecutionOutcome = StepAttemptOutcome;
 
 export interface StepExecutionContext {
-  readonly options: RunContinuationOptions;
+  readonly runtime: RunRuntimeOptions;
   readonly stepNode: StepNode;
   readonly resumeWait: ResumeWaitOptions | undefined;
   readonly stepIndex: number;
   /** Durable scheduler branch executing this step, when running under the scheduler (A2b). */
   readonly branchId?: string;
-  readonly currentWorkflowId: string;
-  readonly currentWorkflowAgents: Readonly<Record<string, WorkflowAgentRole>>;
-  readonly currentWorkflowTimeout: TimeoutPolicyInput | undefined;
-  readonly currentWorkflowRetry: RetryPolicyInput | undefined;
-  readonly trailstepConfig: TrailStepConfig | undefined;
+  readonly workflowId: string;
+  /** Whether array/parallel node returns shape into a scheduler split result. */
+  readonly returnContinuationArrays?: boolean;
   readonly splitPostContinuations: (
     postContinuation: SplitPostContinuation | undefined,
   ) => StepPostContinuations;
@@ -60,35 +49,32 @@ export interface StepExecutionContext {
 export async function runStepExecution(
   context: StepExecutionContext,
 ): Promise<StepExecutionOutcome> {
-  const { options, stepNode } = context;
+  const { runtime, stepNode } = context;
   const { config } = stepNode;
   const resumeWait = context.resumeWait;
-  const currentWorkflowId = context.currentWorkflowId;
-  const trailstepConfig = context.trailstepConfig;
+  const workflowId = context.workflowId;
+  const trailstepConfig = runtime.trailstepConfig;
 
   const phases = getStepPhases(stepNode);
   const hasPrompt = phases.some((phase) => phase.kind === "prompt");
   const timeoutPolicy = resolveTimeoutPolicy({
     global: trailstepConfig?.settings?.timeout,
     workflow:
-      context.currentWorkflowTimeout ??
-      trailstepConfig?.workflows?.[currentWorkflowId]?.settings?.timeout,
+      runtime.workflowTimeout ?? trailstepConfig?.workflows?.[workflowId]?.settings?.timeout,
     step: config.timeout,
   });
   const stallPolicy = resolveStallPolicy({
     global: trailstepConfig?.settings?.stallTimeout,
-    workflow: trailstepConfig?.workflows?.[currentWorkflowId]?.settings?.stallTimeout,
+    workflow: trailstepConfig?.workflows?.[workflowId]?.settings?.stallTimeout,
     step: config.stallTimeout,
   });
   const maxSubPrompts =
     firstPromptPhase(phases)?.maxSubPrompts ??
     config.maxSubPrompts ??
-    trailstepConfig?.workflows?.[currentWorkflowId]?.settings?.maxSubPrompts;
+    trailstepConfig?.workflows?.[workflowId]?.settings?.maxSubPrompts;
   const retryPolicy = resolveRetryPolicy({
     global: trailstepConfig?.settings?.retry,
-    workflow:
-      context.currentWorkflowRetry ??
-      trailstepConfig?.workflows?.[currentWorkflowId]?.settings?.retry,
+    workflow: runtime.workflowRetry ?? trailstepConfig?.workflows?.[workflowId]?.settings?.retry,
     step: config.retry,
   });
   // Automatic retry is skipped when the step's do phase is explicitly
@@ -98,11 +84,11 @@ export async function runStepExecution(
   const doPhaseAllowsAutomaticRetry = !phases.some(
     (phase) => phase.kind === "do" && phase.idempotent === false,
   );
-  const attemptBranchId = options.branchId ?? "root";
+  const attemptBranchId = context.branchId ?? "root";
   const budgetBefore =
-    options.getRunState === undefined
+    runtime.getRunState === undefined
       ? undefined
-      : attemptBudget(options.getRunState(), {
+      : attemptBudget(runtime.getRunState(), {
           branchId: attemptBranchId,
           stepId: config.id,
         });
@@ -123,10 +109,10 @@ export async function runStepExecution(
         ? {}
         : { recordedFailure: budgetBefore.lastFailure }),
     });
-    await options.emit(
+    await runtime.emit(
       createEvent({
-        runId: options.runId,
-        workflowId: currentWorkflowId,
+        runId: runtime.runId,
+        workflowId,
         stepId: config.id,
         type: "step.failed",
         payload: { failure },
@@ -136,10 +122,10 @@ export async function runStepExecution(
   }
 
   if (resumeWait === undefined) {
-    await options.emit(
+    await runtime.emit(
       createEvent({
-        runId: options.runId,
-        workflowId: currentWorkflowId,
+        runId: runtime.runId,
+        workflowId,
         stepId: config.id,
         type: "step.started",
         payload: {
@@ -153,9 +139,9 @@ export async function runStepExecution(
   }
 
   const budgetAtEntry =
-    options.getRunState === undefined
+    runtime.getRunState === undefined
       ? undefined
-      : attemptBudget(options.getRunState(), {
+      : attemptBudget(runtime.getRunState(), {
           branchId: attemptBranchId,
           stepId: config.id,
         });
@@ -163,8 +149,8 @@ export async function runStepExecution(
 
   let attempt = initialAttempt;
   for (;;) {
-    if (options.getRunState !== undefined) {
-      const liveBudget = attemptBudget(options.getRunState(), {
+    if (runtime.getRunState !== undefined) {
+      const liveBudget = attemptBudget(runtime.getRunState(), {
         branchId: attemptBranchId,
         stepId: config.id,
       });
@@ -176,14 +162,15 @@ export async function runStepExecution(
     }
     try {
       return await runStepAttempt({
-        options,
+        runtime,
         stepNode,
         resumeWait,
         stepIndex: context.stepIndex,
         ...(context.branchId === undefined ? {} : { branchId: context.branchId }),
-        currentWorkflowId,
-        currentWorkflowAgents: context.currentWorkflowAgents,
-        trailstepConfig,
+        workflowId,
+        ...(context.returnContinuationArrays === undefined
+          ? {}
+          : { returnContinuationArrays: context.returnContinuationArrays }),
         timeoutPolicy,
         stallPolicy,
         maxSubPrompts,
@@ -195,10 +182,10 @@ export async function runStepExecution(
       });
     } catch (error) {
       if (isWorkflowCancellationError(error)) {
-        await options.emit(
+        await runtime.emit(
           createEvent({
-            runId: options.runId,
-            workflowId: currentWorkflowId,
+            runId: runtime.runId,
+            workflowId,
             stepId: config.id,
             type: "step.cancelled",
             payload: cancellationPayload(error.cancellation),
@@ -224,10 +211,10 @@ export async function runStepExecution(
       ) {
         const failedAttempt = attempt;
         attempt += 1;
-        await options.emit(
+        await runtime.emit(
           createEvent({
-            runId: options.runId,
-            workflowId: currentWorkflowId,
+            runId: runtime.runId,
+            workflowId,
             stepId: config.id,
             type: "step.attemptFailed",
             payload: {
@@ -245,10 +232,10 @@ export async function runStepExecution(
         continue;
       }
 
-      await options.emit(
+      await runtime.emit(
         createEvent({
-          runId: options.runId,
-          workflowId: currentWorkflowId,
+          runId: runtime.runId,
+          workflowId,
           stepId: config.id,
           type: "step.failed",
           payload: { failure },
@@ -264,9 +251,9 @@ export async function runStepExecution(
         const errorSource = `error continuation for step ${config.id}`;
         const shaped = shapeContinuationNode(nextNode, {
           source: errorSource,
-          ...(options.returnContinuationArrays === undefined
+          ...(context.returnContinuationArrays === undefined
             ? {}
-            : { returnContinuationArrays: options.returnContinuationArrays }),
+            : { returnContinuationArrays: context.returnContinuationArrays }),
           splitPostContinuations: context.splitPostContinuations,
         });
         if (shaped.kind === "result") {

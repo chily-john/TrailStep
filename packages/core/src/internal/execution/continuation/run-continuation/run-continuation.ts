@@ -1,3 +1,4 @@
+import type { RunRuntimeOptions } from "../../../../contracts/run-context/run-context.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { normalizeShape } from "../../../authoring/shape/shape.js";
 import type { ContinuationResult, StepNode } from "../../../authoring/step/step.js";
@@ -39,9 +40,40 @@ export {
   waitPhaseMatchesId,
 } from "./wait/wait.js";
 
+/**
+ * The single forwarding rule for the internal runtime-options carrier.
+ *
+ * Every boundary rebuilds its option bag with `...forwardRuntimeOptions(source)`
+ * and overrides only the field(s) that boundary owns (a decorated emit, or the
+ * current workflow's policy tier). Because the return type lists every carrier
+ * key as required, adding a carrier field breaks this function first, and every
+ * boundary receives it automatically instead of naming options by hand.
+ */
+export function forwardRuntimeOptions(runtime: RunRuntimeOptions): RunRuntimeOptions {
+  return {
+    runId: runtime.runId,
+    emit: runtime.emit,
+    getRunState: runtime.getRunState,
+    maxSteps: runtime.maxSteps,
+    workflowAgents: runtime.workflowAgents,
+    workflowTimeout: runtime.workflowTimeout,
+    workflowRetry: runtime.workflowRetry,
+    runDir: runtime.runDir,
+    projectCwd: runtime.projectCwd,
+    cwd: runtime.cwd,
+    trailstepConfig: runtime.trailstepConfig,
+    env: runtime.env,
+    workingAgentProcessRunner: runtime.workingAgentProcessRunner,
+    providerWorkingRunner: runtime.providerWorkingRunner,
+    processRunner: runtime.processRunner,
+    interactiveAttached: runtime.interactiveAttached,
+  };
+}
+
 export async function runContinuation(
   options: RunContinuationOptions,
 ): Promise<RunContinuationResult> {
+  const runtime = forwardRuntimeOptions(options);
   let node: ContinuationResult = options.node;
   let source = options.initialSource;
   // A resumed run's newly-dispatched steps must continue the on-disk step
@@ -50,12 +82,11 @@ export async function runContinuation(
   // artifact directories collide with/shadow the pre-resume steps' dirs.
   let executedSteps = options.initialExecutedSteps ?? 0;
   let pendingResumeWait = options.resumeWait;
-  const trailstepConfig = options.trailstepConfig;
   const invocationFrames: WorkflowInvocationFrame[] = [];
   let currentWorkflowId = options.workflowId;
-  let currentWorkflowAgents = options.workflowAgents;
-  let currentWorkflowTimeout = options.workflowTimeout;
-  let currentWorkflowRetry = options.workflowRetry;
+  let currentWorkflowAgents = runtime.workflowAgents;
+  let currentWorkflowTimeout = runtime.workflowTimeout;
+  let currentWorkflowRetry = runtime.workflowRetry;
   let currentWorkflowOutputSchema: ReturnType<typeof normalizeShape> | undefined;
 
   const splitPostContinuationsForCurrentFrames = (
@@ -73,7 +104,7 @@ export async function runContinuation(
     );
 
   runLoop: while (true) {
-    const pendingCancellation = await readCancellationMarker(options.runDir);
+    const pendingCancellation = await readCancellationMarker(runtime.runDir);
     if (pendingCancellation !== undefined) {
       return { status: "cancelled", cancellation: pendingCancellation };
     }
@@ -204,11 +235,11 @@ export async function runContinuation(
 
     let stepIndex: number;
     if (resumeWait === undefined) {
-      if (executedSteps >= options.maxSteps) {
+      if (executedSteps >= runtime.maxSteps) {
         return {
           status: "failure",
           failure: stepExecutionFailure(
-            new Error(`workflow exceeded maxSteps guard (${options.maxSteps})`),
+            new Error(`workflow exceeded maxSteps guard (${runtime.maxSteps})`),
           ),
         };
       }
@@ -225,16 +256,20 @@ export async function runContinuation(
     }
 
     const outcome = await runStepExecution({
-      options,
+      runtime: {
+        ...forwardRuntimeOptions(runtime),
+        workflowAgents: currentWorkflowAgents,
+        workflowTimeout: currentWorkflowTimeout,
+        workflowRetry: currentWorkflowRetry,
+      },
+      workflowId: currentWorkflowId,
       stepNode,
       resumeWait,
       stepIndex,
       ...(options.branchId === undefined ? {} : { branchId: options.branchId }),
-      currentWorkflowId,
-      currentWorkflowAgents,
-      currentWorkflowTimeout,
-      currentWorkflowRetry,
-      trailstepConfig,
+      ...(options.returnContinuationArrays === undefined
+        ? {}
+        : { returnContinuationArrays: options.returnContinuationArrays }),
       splitPostContinuations: splitPostContinuationsForCurrentFrames,
     });
 

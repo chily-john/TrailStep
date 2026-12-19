@@ -171,6 +171,133 @@ describe("automatic step retry classification", () => {
     ]);
   });
 
+  it("applies root Workflow.retry maxAttempts and retryOn to its steps", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-retry-classify-"));
+    let runs = 0;
+
+    const workflow: Workflow<Record<string, never>, { ok: boolean }> = {
+      id: "workflow-retry-always-workflow",
+      retry: { maxAttempts: 3, retryOn: "always" },
+      start() {
+        return step({ id: "boom" }).do(() => {
+          runs += 1;
+          throw new Error("deterministic boom");
+        })({});
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "workflow-retry-always",
+      cwd,
+    });
+
+    expect(result.status).toBe("failure");
+    expect(runs).toBe(3);
+    expect(eventTypes(result.events)).toEqual([
+      "workflow.started",
+      "step.started",
+      "step.attemptFailed",
+      "step.attemptFailed",
+      "step.failed",
+      "workflow.failed",
+    ]);
+    const attemptFailures = result.events.filter((event) => event.type === "step.attemptFailed");
+    expect(attemptFailures).toHaveLength(2);
+    expect(attemptFailures.map((event) => event.payload.attempt)).toEqual([1, 2]);
+    expect(attemptFailures.every((event) => event.payload.maxAttempts === 3)).toBe(true);
+  });
+
+  it("resolves root Workflow.retry field by field under step override", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-retry-classify-"));
+    let runs = 0;
+
+    const workflow: Workflow<Record<string, never>, { ok: boolean }> = {
+      id: "workflow-retry-override-workflow",
+      retry: { maxAttempts: 3, retryOn: "transient" },
+      start() {
+        return step({ id: "boom", retry: { retryOn: "always" } }).do(() => {
+          runs += 1;
+          throw new Error("deterministic boom");
+        })({});
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "workflow-retry-override",
+      cwd,
+    });
+
+    expect(result.status).toBe("failure");
+    expect(runs).toBe(3);
+    expect(result.events.filter((event) => event.type === "step.attemptFailed")).toHaveLength(2);
+  });
+
+  it("lets a step maxAttempts override root Workflow.retry", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-retry-classify-"));
+    let runs = 0;
+
+    const workflow: Workflow<Record<string, never>, { ok: boolean }> = {
+      id: "workflow-retry-step-max-attempts-workflow",
+      retry: { maxAttempts: 4, retryOn: "always" },
+      start() {
+        return step({ id: "boom", retry: { maxAttempts: 2 } }).do(() => {
+          runs += 1;
+          throw new Error("deterministic boom");
+        })({});
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "workflow-retry-step-max-attempts",
+      cwd,
+    });
+
+    expect(result.status).toBe("failure");
+    expect(runs).toBe(2);
+    expect(result.events.filter((event) => event.type === "step.attemptFailed")).toHaveLength(1);
+  });
+
+  it("falls back to per-workflow config retry when Workflow.retry is absent", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-retry-classify-"));
+    let runs = 0;
+
+    const workflow: Workflow<Record<string, never>, { ok: boolean }> = {
+      id: "workflow-config-retry-workflow",
+      start() {
+        return step({ id: "boom" }).do(() => {
+          runs += 1;
+          throw new Error("deterministic boom");
+        })({});
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "workflow-config-retry",
+      cwd,
+      trailstepConfig: {
+        version: 1,
+        agents: {},
+        workflows: {
+          "workflow-config-retry-workflow": {
+            settings: { retry: { maxAttempts: 3, retryOn: "always" } },
+          },
+        },
+      },
+    });
+
+    expect(result.status).toBe("failure");
+    expect(runs).toBe(3);
+    expect(result.events.filter((event) => event.type === "step.attemptFailed")).toHaveLength(2);
+  });
+
   it("never retries when maxAttempts is 1", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-retry-classify-"));
     let runs = 0;

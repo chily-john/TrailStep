@@ -1,7 +1,16 @@
 import type { PlainObject } from "../../json/json.js";
-import type { TrailStepConfig, WorkflowAgentRole } from "../agents/agents.types.js";
+import type {
+  RetryPolicyInput,
+  TimeoutPolicyInput,
+  TrailStepConfig,
+  WorkflowAgentRole,
+} from "../agents/agents.types.js";
 import type { Event } from "../events/events.types.js";
-import type { WorkingAgentProcessRunner } from "../process/process.types.js";
+import type {
+  InteractiveProcessRunner,
+  WorkingAgentProcessRunner,
+} from "../process/process.types.js";
+import type { RunState } from "../run-state/run-state.types.js";
 
 /**
  * The run context hands the runtime the same working-agent process contract the
@@ -104,4 +113,39 @@ export interface RunContext {
     nextDocumentIndex(): number;
     nextSubPromptIndex(): number;
   };
+}
+
+/**
+ * The one internal runtime-options carrier forwarded through every execution
+ * boundary: run-workflow handoff -> scheduler -> branch runner -> continuation
+ * -> step execution -> agent dispatch. Every field is a required key (its value
+ * may be `undefined`), so a boundary that constructs or rebuilds the carrier
+ * must name each option and the compiler rejects a silent drop. Public
+ * `RunWorkflowOptions` stays the caller-facing shape; run-workflow maps it to
+ * this carrier once.
+ */
+export interface RunRuntimeOptions {
+  readonly runId: string;
+  readonly emit: (event: Event) => Promise<void>;
+  readonly getRunState: (() => RunState) | undefined;
+  readonly maxSteps: number;
+  /** Current workflow's agent role map; replaced when a workflow invocation pushes a frame. */
+  readonly workflowAgents: Readonly<Record<string, WorkflowAgentRole>>;
+  /** Current workflow's timeout tier (from `Workflow.timeout` or the invoked workflow). */
+  readonly workflowTimeout: TimeoutPolicyInput | undefined;
+  /** Current workflow's retry tier (from `Workflow.retry` or the invoked workflow). */
+  readonly workflowRetry: RetryPolicyInput | undefined;
+  readonly runDir: string;
+  /** Root used for workflow/config-relative resolution. */
+  readonly projectCwd: string;
+  /** Default execution cwd for steps and agent processes. */
+  readonly cwd: string;
+  readonly trailstepConfig: TrailStepConfig | undefined;
+  /** Environment used for agent spawn resolution and interactive spawn inheritance. */
+  readonly env: Readonly<Record<string, string | undefined>> | undefined;
+  readonly workingAgentProcessRunner: RunContextWorkingAgentProcessRunner | undefined;
+  readonly providerWorkingRunner: RunContextProviderWorkingRunner | undefined;
+  readonly processRunner: InteractiveProcessRunner | undefined;
+  /** Explicit/test seam for whether interactive steps have an attached TTY. */
+  readonly interactiveAttached: boolean | undefined;
 }

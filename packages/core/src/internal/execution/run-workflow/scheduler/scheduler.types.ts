@@ -1,19 +1,8 @@
-import type {
-  RetryPolicyInput,
-  TimeoutPolicyInput,
-  TrailStepConfig,
-  WorkflowAgentRole,
-} from "../../../../contracts/agents/agents.types.js";
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { Failure } from "../../../../contracts/failures/failures.js";
-import type {
-  InteractiveProcessRunner,
-  ProviderWorkingRunner,
-} from "../../../../contracts/process/process.types.js";
-import type { RunContextWorkingAgentProcessRunner } from "../../../../contracts/run-context/run-context.types.js";
+import type { RunRuntimeOptions } from "../../../../contracts/run-context/run-context.types.js";
 import type {
   BranchStatus,
-  RunState,
   TrackTerminalKind,
 } from "../../../../contracts/run-state/run-state.types.js";
 import type { PlainObject } from "../../../../json/json.js";
@@ -29,38 +18,41 @@ export type RunWorkflowTrackRetryOptions =
   | { readonly mode: "branch"; readonly branchId: string }
   | { readonly mode: "wait-answered" };
 
-export interface RunRootContinuationArraySchedulerOptions {
+export interface RunRootContinuationArraySchedulerOptions extends RunRuntimeOptions {
   readonly nodes: readonly ContinuationResult[];
   readonly rootIsArray?: boolean;
-  readonly runId: string;
   readonly workflowId: string;
-  readonly emit: (event: Event) => Promise<void>;
   readonly emitBranchEvent?: (event: Event) => Promise<void>;
-  readonly getRunState?: () => RunState;
   readonly previousEvents?: readonly Event[];
-  readonly maxSteps: number;
   readonly initialSource: string;
   readonly workers?: number;
-  readonly workflowAgents: Readonly<Record<string, WorkflowAgentRole>>;
-  readonly workflowTimeout?: TimeoutPolicyInput;
-  /** Workflow-level retry tier forwarded to each branch's continuation. */
-  readonly workflowRetry?: RetryPolicyInput;
-  readonly runDir: string;
-  readonly projectCwd?: string;
-  readonly cwd: string;
-  readonly trailstepConfig?: TrailStepConfig;
-  /** Environment used for agent spawn resolution and interactive spawn inheritance. */
-  readonly env?: Readonly<Record<string, string | undefined>>;
-  readonly workingAgentProcessRunner?: RunContextWorkingAgentProcessRunner;
-  readonly providerWorkingRunner?: ProviderWorkingRunner;
-  readonly processRunner?: InteractiveProcessRunner;
-  /** Explicit/test seam for whether interactive steps have an attached TTY. */
-  readonly interactiveAttached?: boolean;
+  /** Saved-retry/wait-answered branch resume map; scheduler-specific. */
   readonly retry?: {
     readonly initialExecutedSteps: number;
     readonly track?: RunWorkflowTrackRetryOptions;
   };
   readonly waitResumeBranches?: Readonly<Record<string, ResumeWaitOptions>>;
+  // Restated as direct members (with carrier-indexed types) beside the shared
+  // `RunRuntimeOptions` inheritance; they are this bag's own shape and keep
+  // every runtime option required so a construction site cannot silently drop one.
+  readonly runId: RunRuntimeOptions["runId"];
+  readonly emit: RunRuntimeOptions["emit"];
+  readonly getRunState: RunRuntimeOptions["getRunState"];
+  readonly maxSteps: RunRuntimeOptions["maxSteps"];
+  readonly workflowAgents: RunRuntimeOptions["workflowAgents"];
+  readonly workflowTimeout: RunRuntimeOptions["workflowTimeout"];
+  readonly workflowRetry: RunRuntimeOptions["workflowRetry"];
+  readonly runDir: RunRuntimeOptions["runDir"];
+  readonly projectCwd: RunRuntimeOptions["projectCwd"];
+  readonly cwd: RunRuntimeOptions["cwd"];
+  readonly trailstepConfig: RunRuntimeOptions["trailstepConfig"];
+  /** Environment used for agent spawn resolution and interactive spawn inheritance. */
+  readonly env: RunRuntimeOptions["env"];
+  readonly workingAgentProcessRunner: RunRuntimeOptions["workingAgentProcessRunner"];
+  readonly providerWorkingRunner: RunRuntimeOptions["providerWorkingRunner"];
+  readonly processRunner: RunRuntimeOptions["processRunner"];
+  /** Explicit/test seam for whether interactive steps have an attached TTY. */
+  readonly interactiveAttached: RunRuntimeOptions["interactiveAttached"];
 }
 
 export type { BranchStatus, TrackTerminalKind };

@@ -1,50 +1,46 @@
-import type {
-  RetryPolicyInput,
-  TimeoutPolicyInput,
-  TrailStepConfig,
-  WorkflowAgentRole,
-} from "../../../../../contracts/agents/agents.types.js";
-import type { Event } from "../../../../../contracts/events/events.types.js";
 import type { Failure } from "../../../../../contracts/failures/failures.js";
-import type { RunState } from "../../../../../contracts/run-state/run-state.types.js";
+import type { RunRuntimeOptions } from "../../../../../contracts/run-context/run-context.types.js";
 import type { PlainObject } from "../../../../../json/json.js";
 import type { ContinuationResult, ParallelOptions } from "../../../../authoring/step/step.js";
 import type { CancellationMarker } from "../../../cancellation/cancellation.js";
 import type { ResumedWaitDetails, WaitingWait } from "../wait/wait.js";
 
-export interface RunContinuationOptions {
+export interface RunContinuationOptions extends RunRuntimeOptions {
   readonly node: ContinuationResult;
-  readonly runId: string;
   readonly workflowId: string;
-  readonly emit: (event: Event) => Promise<void>;
-  readonly getRunState?: () => RunState;
-  readonly maxSteps: number;
+  // Restated as direct members (with carrier-indexed types) beside the shared
+  // `RunRuntimeOptions` inheritance; they are this bag's own shape and keep
+  // every runtime option required so a construction site cannot silently drop one.
+  readonly runId: RunRuntimeOptions["runId"];
+  readonly emit: RunRuntimeOptions["emit"];
+  readonly getRunState: RunRuntimeOptions["getRunState"];
+  readonly maxSteps: RunRuntimeOptions["maxSteps"];
   readonly initialSource: string;
   readonly initialExecutedSteps?: number;
   readonly allocateStepIndex?: () => number;
-  readonly workflowAgents: Readonly<Record<string, WorkflowAgentRole>>;
-  readonly workflowTimeout?: TimeoutPolicyInput;
+  readonly workflowAgents: RunRuntimeOptions["workflowAgents"];
+  readonly workflowTimeout: RunRuntimeOptions["workflowTimeout"];
   /**
    * Workflow-level retry tier (from `Workflow.retry`) applied when a step does
    * not configure its own `retry`. Follows the same resolution order as
    * timeouts: step > workflow > global (`settings.retry`).
    */
-  readonly workflowRetry?: RetryPolicyInput;
-  readonly runDir: string;
-  readonly projectCwd?: string;
-  readonly cwd: string;
-  readonly trailstepConfig?: TrailStepConfig;
+  readonly workflowRetry: RunRuntimeOptions["workflowRetry"];
+  readonly runDir: RunRuntimeOptions["runDir"];
+  readonly projectCwd: RunRuntimeOptions["projectCwd"];
+  readonly cwd: RunRuntimeOptions["cwd"];
+  readonly trailstepConfig: RunRuntimeOptions["trailstepConfig"];
   /** Environment used for agent spawn resolution and interactive spawn inheritance. */
-  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly env: RunRuntimeOptions["env"];
   /**
    * Working-agent process runner typed through the run-context contract seam:
    * the continuation passes it down to dispatch, never calls it itself.
    */
-  readonly workingAgentProcessRunner?: import("../../../../../contracts/run-context/run-context.types.js").RunContextWorkingAgentProcessRunner;
-  readonly providerWorkingRunner?: import("../../../../../contracts/process/process.types.js").ProviderWorkingRunner;
-  readonly processRunner?: import("../../../../../contracts/process/process.types.js").InteractiveProcessRunner;
+  readonly workingAgentProcessRunner: RunRuntimeOptions["workingAgentProcessRunner"];
+  readonly providerWorkingRunner: RunRuntimeOptions["providerWorkingRunner"];
+  readonly processRunner: RunRuntimeOptions["processRunner"];
   /** Explicit/test seam for whether interactive steps have an attached TTY. */
-  readonly interactiveAttached?: boolean;
+  readonly interactiveAttached: RunRuntimeOptions["interactiveAttached"];
   readonly resumeWait?: ResumeWaitOptions;
   readonly returnContinuationArrays?: boolean;
   /**

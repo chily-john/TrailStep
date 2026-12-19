@@ -1,7 +1,7 @@
 import { CliUsageError } from "../../command-contract/command-contract.js";
 import type { BundleWorkflowReference, WorkflowReference } from "./workflow-reference.types.js";
 
-export { isDirectWorkflowFileReference } from "./direct-file-reference.js";
+export { isDirectWorkflowFileReference } from "@trailstep/core";
 export type {
   BundleWorkflowReference,
   WorkflowReference,

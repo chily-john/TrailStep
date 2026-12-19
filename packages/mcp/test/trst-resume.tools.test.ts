@@ -24,15 +24,21 @@ async function makeTempDir(prefix: string): Promise<string> {
   return dir;
 }
 
-function eventLine(type: Event["type"], index: number): string {
+function eventLine(
+  type: Event["type"],
+  index: number,
+  payload: Record<string, unknown> = {},
+  stepId?: string,
+): string {
   return JSON.stringify({
     id: `evt-${index}-${type}`,
     runId: "run-test",
     workflowId: "wf-test",
+    ...(stepId === undefined ? {} : { stepId }),
     type,
     timestamp: new Date().toISOString(),
     schemaVersion: "v0",
-    payload: {},
+    payload,
   });
 }
 
@@ -94,7 +100,15 @@ describe("trst_resume delegates to the real continue path", () => {
 
   it("reports status waiting for a run parked on a durable wait", async () => {
     const runDir = await makeTempDir("trst-resume-waiting");
-    await writeRunEvents(runDir, "wait.started");
+    await mkdir(runDir, { recursive: true });
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${[
+        eventLine("workflow.started", 1),
+        eventLine("wait.started", 2, { waitId: "approval" }, "ask"),
+      ].join("\n")}\n`,
+      "utf8",
+    );
 
     const result = await trstResume({
       runId: runDir,
@@ -564,7 +578,12 @@ describe("statusFromEvents derives the continue status from the trail, never fro
   });
 
   it("maps a trailing wait.started to waiting", () => {
-    expect(statusFromEvents([event("workflow.started"), event("wait.started")])).toBe("waiting");
+    const wait = {
+      ...event("wait.started"),
+      stepId: "ask",
+      payload: { waitId: "approval" },
+    } as Event;
+    expect(statusFromEvents([event("workflow.started"), wait])).toBe("waiting");
   });
 
   it("maps a mid-run trail to running", () => {

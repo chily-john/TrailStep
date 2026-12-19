@@ -483,10 +483,13 @@ describe("real registry", () => {
     // colocated proof test and rewires four consumers: files 406/283/123 ->
     // 408/284/124 and total edges 1625 -> 1639 (+14: seven production and
     // seven test edges).
+    // A17 PS-C6 adds the shared workflow-reference and watch-observation
+    // modules plus their colocated tests, and reroutes MCP/CLI consumers:
+    // files 408/284/124 -> 412/286/126 and total edges 1639 -> 1654.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
-    expect(core.files).toEqual({ total: 408, production: 284, tests: 124, components: 0 });
-    expect(core.edges.total).toBe(1639);
+    expect(core.files).toEqual({ total: 412, production: 286, tests: 126, components: 0 });
+    expect(core.edges.total).toBe(1654);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -919,7 +922,7 @@ describe("real registry", () => {
     // 294 and edges 830 -> 831; strict stays 0.
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 294, edges: 831, strict: 0 },
+      { id: "cli", files: 293, edges: 830, strict: 0 },
       // PB13 aliases the publish step's result to the shared workflow-output
       // contract, so `steps/approval/publish.ts` imports the shared door:
       // 428 -> 429. Files stay 169.
@@ -950,7 +953,7 @@ describe("real registry", () => {
       // 27 -> 28 (its import of the run-workflow tool). FX6/FX7 review fixes
       // (MCP reserved-name constants) re-anchor mcp 28 -> 29 (one production
       // import edge; files stay 20, strict stays 0).
-      { id: "mcp", files: 20, edges: 29, strict: 0 },
+      { id: "mcp", files: 20, edges: 37, strict: 0 },
       { id: "provider-claude", files: 2, edges: 1, strict: 0 },
       { id: "provider-codex", files: 2, edges: 1, strict: 0 },
       { id: "provider-gemini", files: 2, edges: 1, strict: 0 },
@@ -1002,9 +1005,11 @@ describe("real registry", () => {
         // guard module and its colocated test: 407/284/123 files. A17 PS-R8
         // deletes the duplicate core manifest.ts front door: 406/283/123 files.
         // A17 PS-R10 adds the shared provider-hygiene vocabulary module and
-        // its colocated proof test: 408/284/124 files.
+        // its colocated proof test: 408/284/124 files. A17 PS-C6 adds the
+        // shared workflow-reference and watch-observation modules plus their
+        // colocated tests: 412/286/126 files.
         id: "core",
-        files: { total: 408, production: 284, tests: 124, components: 0 },
+        files: { total: 412, production: 286, tests: 126, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1032,9 +1037,10 @@ describe("real registry", () => {
         // CLI tests: 290/209/81 -> 292/209/83 files. A17 PS-C3 adds one
         // production command-catalog module: 292/209/83 -> 293/210/83 files.
         // A17 PS-C4 adds the shared recommended-config diff/helper tests:
-        // 293/210/83 -> 294/210/84 files.
+        // 293/210/83 -> 294/210/84 files. A17 PS-C6 routes direct-ref
+        // detection through core and deletes the CLI leaf: 293/209/84 files.
         id: "cli",
-        files: { total: 294, production: 210, tests: 84, components: 0 },
+        files: { total: 293, production: 209, tests: 84, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1405,9 +1411,12 @@ describe("real registry", () => {
     // hold at 1105 and edges 3450 -> 3452. The PS-C5 review-fix adds no
     // import edges, so files hold at 1105 and edges hold at 3452. The PS-C5
     // second review-fix adds one CLI import edge, so files hold at 1105 and
-    // edges 3452 -> 3453.
-    expect(report.scorecard.files.total).toBe(1105);
-    expect(report.scorecard.edges.total).toBe(3453);
+    // edges 3452 -> 3453. A17 PS-C6 adds core workflow-reference and
+    // watch-observation modules/tests, deletes the CLI direct-file-reference
+    // leaf, and adds MCP contract/resolver/shared-tool wiring: aggregate files
+    // 1105 -> 1108 and edges 3453 -> 3475.
+    expect(report.scorecard.files.total).toBe(1108);
+    expect(report.scorecard.edges.total).toBe(3475);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

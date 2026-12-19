@@ -134,10 +134,10 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
 // evidence/summaries delegation) re-anchors 280/1234/711/523 ->
 // 280/1244/720/524 (ten production edges: nine value, one type).
 const GOLDEN = {
-  files: { expected: 281, delta: 5 },
-  edges: { expected: 1259, delta: 15 },
-  valueEdges: { expected: 732, delta: 10 },
-  typeEdges: { expected: 527, delta: 10 },
+  files: { expected: 283, delta: 5 },
+  edges: { expected: 1270, delta: 15 },
+  valueEdges: { expected: 738, delta: 10 },
+  typeEdges: { expected: 532, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -255,11 +255,15 @@ const GOLDEN = {
 // A17 PS-R10 adds the shared provider-hygiene vocabulary module and consumer
 // imports: 280/1252/727/525 -> 281/1259/732/527 (one production file, five
 // value edges, two type edges).
+// A17 PS-C6 adds the shared workflow-reference contract and watch-observation
+// modules plus their colocated tests: 281/1259/732/527 ->
+// 283/1270/738/532 (two production files, two test files, six value edges and
+// five type edges).
 const MEASURED = {
-  files: 281,
-  edges: 1259,
-  valueEdges: 732,
-  typeEdges: 527,
+  files: 283,
+  edges: 1270,
+  valueEdges: 738,
+  typeEdges: 532,
 } as const;
 
 function expectWithin(

@@ -2,6 +2,8 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
+import { GENERIC_MCP_TOOL_NAMES, MCP_SERVER_DESCRIPTION } from "@trailstep/mcp";
+
 import type { TrailStepCliIo } from "../../../command-contract/command-contract.js";
 
 /**
@@ -27,15 +29,9 @@ const PI_MCP_SERVER_EXPOSURE = "codemode" as const;
  * codemode script. The 14 large-schema per-workflow `trst_*` tools keep the
  * default `codemode` exposure so they cost nothing per turn.
  */
-const PI_MCP_DIRECT_TOOL_NAMES = [
-  "trst_run_workflow",
-  "trst_watch",
-  "trst_answer",
-  "trst_resume",
-] as const;
+const PI_MCP_DIRECT_TOOL_NAMES = GENERIC_MCP_TOOL_NAMES;
 
-export const PI_MCP_SERVER_DESCRIPTION =
-  "TrailStep workflow runtime: run, watch, answer and resume workflows, plus per-workflow trst_* tools. The trailstep://instructions resource describes the run -> watch -> answer -> resume loop.";
+export const PI_MCP_SERVER_DESCRIPTION = MCP_SERVER_DESCRIPTION;
 
 export interface PiMcpLaunchSpec {
   readonly command: string;

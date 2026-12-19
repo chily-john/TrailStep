@@ -58,17 +58,20 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   type authoring,
   classifyRunState,
+  describeWatchCrash,
+  extractWatchTerminalFailure,
   isNodeError,
   isPlainObject,
   type RunStateClassification,
-  readRunEvents,
-  readRunEventsSince,
   readWaitAnswerFile,
   readWaitQuestion,
+  readWatchRunEventsSince,
+  readWatchRunTrail,
   resolveContainedRunArtifactPath,
   resolveProjectScope,
-  toPublicWatchRunState,
+  resolveWatchStop,
   validateRunIdentifier,
+  type WatchStopDecision,
   waitEventBranchId,
 } from "@trailstep/core";
 
@@ -201,8 +204,6 @@ const defaultPollIntervalMs = 50;
 const defaultProgressIntervalMs = 10_000;
 const minLineCap = 50;
 const maxLineCap = 200;
-const crashReason = "no terminal event and no live lock";
-const unknownRunStateReason = "run state is unknown";
 
 /**
  * Watch a run's events since the current (or explicit) cursor.
@@ -265,9 +266,9 @@ export async function trst_watch(
   const waitFor: TrstWatchWaitFor = resolved.waitFor === "terminal" ? "terminal" : "attention";
   const fullMode = resolved.verbosity === "full";
   const lineCap = verbosityLineCap(resolved.verbosity);
-  const readOptions = {
-    report: (message: string) => console.error(`trst_watch: ${message}`),
-  };
+  const report = (message: string): void => console.error(`trst_watch: ${message}`);
+  const missingRunError = (): Error =>
+    new Error(`trst_watch: run not found or unreadable: ${runId} (${eventsFile})`);
 
   // Long-poll: poll the file until new complete lines arrive (or malformed
   // lines are consumed), or the run needs attention (waiting/terminal/crashed),
@@ -280,10 +281,17 @@ export async function trst_watch(
     await classifyRunState({ runDir, events });
 
   const deadline = Date.now() + effectiveWaitMs;
-  let observed = await readTrail(runDir);
+  let observed = await readWatchRunTrail(runDir);
   let classification = await classify(observed);
-  let state = toPublicWatchRunState(classification);
-  let read = await readRunEventsSinceOrEmpty(runDir, eventsFile, runId, startCursor, readOptions);
+  let decision: WatchStopDecision = resolveWatchStop(classification, { waitFor });
+  let state = decision.state;
+  let read = await readWatchRunEventsSince({
+    runDir,
+    eventsFile,
+    cursor: startCursor,
+    report,
+    missingRunError,
+  });
   let consumedNewData = read.entries.length > 0 || read.offset !== startCursor;
 
   // Progress is best-effort and synchronous: one notification immediately at
@@ -310,7 +318,7 @@ export async function trst_watch(
   notifyProgress(state);
 
   while (!consumedNewData) {
-    if (shouldExitForState(state, waitFor)) {
+    if (decision.shouldStop) {
       break;
     }
     const remaining = deadline - Date.now();
@@ -333,11 +341,18 @@ export async function trst_watch(
       throw error;
     }
 
-    read = await readRunEventsSinceOrEmpty(runDir, eventsFile, runId, startCursor, readOptions);
+    read = await readWatchRunEventsSince({
+      runDir,
+      eventsFile,
+      cursor: startCursor,
+      report,
+      missingRunError,
+    });
     consumedNewData = read.entries.length > 0 || read.offset !== startCursor;
     if (!consumedNewData) {
       classification = await classify(observed);
-      state = toPublicWatchRunState(classification);
+      decision = resolveWatchStop(classification, { waitFor });
+      state = decision.state;
       if (options.onProgress !== undefined && Date.now() - lastProgressAt >= progressIntervalMs) {
         notifyProgress(state);
       }
@@ -345,9 +360,10 @@ export async function trst_watch(
   }
 
   if (consumedNewData) {
-    observed = await readTrail(runDir);
+    observed = await readWatchRunTrail(runDir);
     classification = await classify(observed);
-    state = toPublicWatchRunState(classification);
+    decision = resolveWatchStop(classification, { waitFor });
+    state = decision.state;
   }
 
   const emitted = read.entries.slice(0, lineCap);
@@ -381,13 +397,13 @@ export async function trst_watch(
         const output = terminal.payload.output;
         return output === undefined ? base : { ...base, output };
       }
-      const failure = describeTerminalFailure(terminal);
+      const failure = decision.terminalFailure ?? extractWatchTerminalFailure(terminal);
       return failure === undefined ? base : { ...base, failure };
     }
     case "waiting":
       return { ...base, waits: toPendingWaits(classification.pendingWaits) };
     case "crashed":
-      return { ...base, crash: describeCrash(classification) };
+      return { ...base, crash: decision.crash ?? describeWatchCrash(classification) };
     default:
       return { ...base, progress: describeProgress(observed, read.entries.length) };
   }
@@ -466,104 +482,6 @@ async function requireRunDirectory(
   }
 }
 
-/**
- * Read events since the cursor, treating a not-yet-created trail as empty. A
- * run is published before its first event is appended, so a watch that starts
- * in that window must return its entry snapshot instead of failing. The same
- * `ENOENT` also happens when the run directory is deleted mid-watch; stat the
- * directory so a vanished run is reported instead of looking alive.
- */
-async function readRunEventsSinceOrEmpty(
-  runDir: string,
-  eventsFile: string,
-  runId: string,
-  cursor: number,
-  options: { readonly report?: (message: string) => void },
-): Promise<Awaited<ReturnType<typeof readRunEventsSince>>> {
-  try {
-    return await readRunEventsSince(eventsFile, cursor, options);
-  } catch (error) {
-    if (!isNodeError(error) || error.code !== "ENOENT") {
-      throw error;
-    }
-
-    try {
-      await stat(runDir);
-    } catch (statError) {
-      if (isNodeError(statError) && statError.code === "ENOENT") {
-        throw new Error(`trst_watch: run not found or unreadable: ${runId} (${eventsFile})`);
-      }
-      throw statError;
-    }
-
-    return { text: "", offset: cursor, entries: [] };
-  }
-}
-
-/** Keep the canonical unknown/stale distinction while the public state stays `crashed`. */
-function describeCrash(classification: RunStateClassification): TrstWatchCrash {
-  const messages = classification.diagnostics
-    .map((diagnostic) => diagnostic.message)
-    .filter((message): message is string => message !== undefined && message.length > 0);
-  const joined = [...new Set(messages)].join(" ");
-  return {
-    reason:
-      joined.length > 0
-        ? joined
-        : classification.state === "unknown"
-          ? unknownRunStateReason
-          : crashReason,
-    code: classification.state === "unknown" ? "unknown-run-state" : "no-live-process",
-  };
-}
-
-/**
- * Full parse of the run's trail, tolerating a trail that vanished or cannot be read: a watch
- * must not fail merely because the state could not be classified.
- */
-async function readTrail(runDir: string): Promise<readonly Event[]> {
-  try {
-    return await readRunEvents(runDir);
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Extract the failure an agent must react to from a failed/cancelled terminal
- * event. `workflow.failed` payloads carry `{ failure, message? }`; a cancelled
- * payload carries a failure only when the runtime supplied one. A failed
- * event always reports something (falling back to the top-level message), so
- * the caller is never left with an unexplained terminal state.
- */
-function describeTerminalFailure(event: Event): TrstWatchFailure | undefined {
-  if (event.type === "workflow.completed") {
-    return undefined;
-  }
-  const payloadFailure = isPlainObject(event.payload.failure) ? event.payload.failure : undefined;
-  if (event.type === "workflow.cancelled" && payloadFailure === undefined) {
-    return undefined;
-  }
-
-  const topLevelMessage = readNonEmptyString(event.payload.message);
-  const code = payloadFailure === undefined ? undefined : readNonEmptyString(payloadFailure.code);
-  const message =
-    payloadFailure === undefined
-      ? topLevelMessage
-      : (readNonEmptyString(payloadFailure.message) ?? topLevelMessage);
-  const isFailure = event.type === "workflow.failed";
-
-  return {
-    code: code ?? (isFailure ? "workflow_failed" : "workflow_cancelled"),
-    message: message ?? (isFailure ? "workflow failed" : "workflow cancelled"),
-    ...(payloadFailure?.details === undefined ? {} : { details: payloadFailure.details }),
-  };
-}
-
-function readNonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() !== "" ? value : undefined;
-}
-
 function toPendingWaits(events: readonly Event[]): TrstWatchWait[] {
   return events.map((event) => ({
     waitId: typeof event.payload.waitId === "string" ? event.payload.waitId : "",
@@ -589,13 +507,6 @@ function describeProgress(events: readonly Event[], newEvents: number): TrstWatc
     lastEventType: events.at(-1)?.type,
     newEvents,
   };
-}
-
-function shouldExitForState(state: TrstWatchRunState, waitFor: TrstWatchWaitFor): boolean {
-  if (state === "terminal" || state === "crashed") {
-    return true;
-  }
-  return state === "waiting" && waitFor === "attention";
 }
 
 function verbosityLineCap(verbosity?: TrstWatchVerbosity): number {

@@ -1,0 +1,110 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import type { Event } from "../../../contracts/events/events.types.js";
+import { classifyRunState } from "./classify-run-state.js";
+import {
+  describeWatchCrash,
+  extractWatchTerminalFailure,
+  readWatchRunEventsSince,
+  readWatchRunTrail,
+  resolveWatchStop,
+} from "./watch-observation.js";
+
+function event(type: Event["type"], payload: Record<string, unknown> = {}): Event {
+  return {
+    id: `evt-${type}`,
+    runId: "run-1",
+    workflowId: "wf",
+    type,
+    timestamp: "2026-01-01T00:00:00.000Z",
+    schemaVersion: "v0",
+    payload,
+  };
+}
+
+describe("shared watch observation helpers", () => {
+  it("extracts terminal failure with the one shared precedence", () => {
+    expect(
+      extractWatchTerminalFailure(
+        event("workflow.failed", {
+          failure: { code: "boom", message: "from failure", details: { x: 1 } },
+          message: "from event",
+        }),
+      ),
+    ).toEqual({ code: "boom", message: "from failure", details: { x: 1 } });
+    expect(extractWatchTerminalFailure(event("workflow.failed", { message: "top" }))).toEqual({
+      code: "workflow_failed",
+      message: "top",
+    });
+    expect(extractWatchTerminalFailure(event("workflow.cancelled", { reason: "stop" }))).toBe(
+      undefined,
+    );
+    expect(
+      extractWatchTerminalFailure(
+        event("workflow.cancelled", { failure: { code: "cancel", message: "cancelled" } }),
+      ),
+    ).toEqual({ code: "cancel", message: "cancelled" });
+  });
+
+  it("projects crash code/reason from the classifier diagnostics", async () => {
+    const runDir = await mkdtemp(join(tmpdir(), "trailstep-watch-observation-"));
+    const stale = await classifyRunState({
+      runDir,
+      events: [event("workflow.started")],
+      lock: null,
+    });
+    expect(describeWatchCrash(stale)).toEqual({
+      code: "no-live-process",
+      reason: "No live process holds the run lock and no terminal event was recorded.",
+    });
+    const unknown = await classifyRunState({ runDir, events: [], lock: null });
+    expect(describeWatchCrash(unknown)).toEqual({
+      code: "unknown-run-state",
+      reason:
+        "The event trail is empty and no live lock holds the run, so the run state is unknown.",
+    });
+  });
+
+  it("decides stop/watch semantics for attention and terminal waits", async () => {
+    const runDir = await mkdtemp(join(tmpdir(), "trailstep-watch-observation-stop-"));
+    const waiting = await classifyRunState({
+      runDir,
+      events: [
+        event("workflow.started"),
+        event("wait.started", { waitId: "w1", branchId: "root" }),
+      ],
+      lock: null,
+    });
+    expect(resolveWatchStop(waiting).shouldStop).toBe(true);
+    expect(resolveWatchStop(waiting, { waitFor: "terminal" }).shouldStop).toBe(false);
+    const terminal = await classifyRunState({
+      runDir,
+      events: [event("workflow.started"), event("workflow.completed", { output: { ok: true } })],
+      lock: null,
+    });
+    expect(resolveWatchStop(terminal, { waitFor: "terminal" })).toMatchObject({
+      shouldStop: true,
+      state: "terminal",
+    });
+  });
+
+  it("treats a not-yet-created events trail as empty and a vanished run as missing", async () => {
+    const runDir = await mkdtemp(join(tmpdir(), "trailstep-watch-observation-events-"));
+    const eventsFile = join(runDir, "events.jsonl");
+    await expect(
+      readWatchRunEventsSince({
+        runDir,
+        eventsFile,
+        cursor: 7,
+        missingRunError: () => new Error("run vanished"),
+      }),
+    ).resolves.toEqual({ text: "", offset: 7, entries: [] });
+    await writeFile(eventsFile, `${JSON.stringify(event("workflow.started"))}\n`, "utf8");
+    await expect(readWatchRunTrail(runDir)).resolves.toHaveLength(1);
+    await expect(readWatchRunTrail(join(runDir, "missing"))).resolves.toEqual([]);
+  });
+});

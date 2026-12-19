@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, stat } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -8,9 +8,11 @@ import {
   classifyRunState,
   isPidAlive,
   type RunStateClassification,
-  readRunEventsSince,
   readRunLock,
+  readWatchRunEventsSince,
+  resolveWatchStop,
   toPublicWatchRunState,
+  type WatchStopDecision,
 } from "@trailstep/core";
 import {
   type CliCommand,
@@ -132,13 +134,14 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
     let lastClassificationKey: string | undefined;
 
     while (true) {
-      const readState = await readRunEventsSinceOrEmpty(
-        resolved.runDir,
+      const readState = await readWatchRunEventsSince({
+        runDir: resolved.runDir,
         eventsFile,
-        offset,
-        args.runNameOrRunDir,
-        (message) => context.io.writeError(message),
-      );
+        cursor: offset,
+        report: (message) => context.io.writeError(message),
+        missingRunError: () =>
+          new CliInputError(`Run not found or unreadable: ${args.runNameOrRunDir} (${eventsFile})`),
+      });
       offset = readState.offset;
       const events = readState.entries.map((entry) => entry.event);
       observedEvents.push(...events);
@@ -169,7 +172,8 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
         lastClassificationKey = classificationKey;
       }
 
-      const stop = describeWatchStop(classification);
+      const decision = resolveWatchStop(classification);
+      const stop = describeWatchStop(decision, classification);
       if (stop !== undefined) {
         writeJsonSnapshot(classification);
         if (stop.message !== undefined) {
@@ -214,18 +218,18 @@ function createWatchEventWriter(
  * the unknown state and the pending cancellation.
  */
 function describeWatchStop(
+  decision: WatchStopDecision,
   classification: RunStateClassification,
 ): { readonly exitCode: number; readonly message?: string } | undefined {
-  const state = toPublicWatchRunState(classification);
-  if (state === "started" || state === "in-progress") {
+  if (!decision.shouldStop) {
     return undefined;
   }
 
-  if (state === "terminal") {
+  if (decision.state === "terminal") {
     return { exitCode: 0 };
   }
 
-  if (state === "waiting") {
+  if (decision.state === "waiting") {
     if (classification.pendingWaits.length > 0) {
       return { exitCode: 0 };
     }
@@ -235,8 +239,8 @@ function describeWatchStop(
     };
   }
 
-  const reason = joinedDiagnosticReason(classification);
-  if (classification.state === "stale") {
+  const reason = decision.crash?.reason;
+  if (decision.canonicalState === "stale") {
     return {
       exitCode: watchCrashedExitCode,
       message: `Watch stopped: run crashed. ${reason ?? "The run owner is no longer alive."}`,
@@ -246,46 +250,4 @@ function describeWatchStop(
     exitCode: watchUnknownExitCode,
     message: `Watch stopped: run state is unknown. ${reason ?? "No live lock or usable track evidence exists."}`,
   };
-}
-
-/** Join every diagnostic message so the state reason and a pending cancellation stay visible. */
-function joinedDiagnosticReason(classification: RunStateClassification): string | undefined {
-  const messages = classification.diagnostics
-    .map((diagnostic) => diagnostic.message)
-    .filter((message): message is string => message !== undefined && message.length > 0);
-  return messages.length === 0 ? undefined : [...new Set(messages)].join(" ");
-}
-
-/**
- * Read events since the cursor, treating a not-yet-created trail as empty. A
- * run is published before its first event is appended, so a watch that starts
- * in that window must keep polling instead of failing the invocation. The same
- * `ENOENT` also happens when the run directory is deleted mid-watch; stat the
- * directory so a vanished run fails the invocation instead of polling forever.
- */
-async function readRunEventsSinceOrEmpty(
-  runDir: string,
-  eventsFile: string,
-  offset: number,
-  displayName: string,
-  report: (message: string) => void,
-): Promise<Awaited<ReturnType<typeof readRunEventsSince>>> {
-  try {
-    return await readRunEventsSince(eventsFile, offset, { report });
-  } catch (error) {
-    if (!isNodeError(error) || error.code !== "ENOENT") {
-      throw error;
-    }
-
-    try {
-      await stat(runDir);
-    } catch (statError) {
-      if (isNodeError(statError) && statError.code === "ENOENT") {
-        throw new CliInputError(`Run not found or unreadable: ${displayName} (${eventsFile})`);
-      }
-      throw statError;
-    }
-
-    return { text: "", offset, entries: [] };
-  }
 }

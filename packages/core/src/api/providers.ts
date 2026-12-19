@@ -42,12 +42,20 @@ export {
   parseTrailStepConfig,
 } from "../internal/providers/targeting/parse-trailstep-config/parse-trailstep-config.js";
 export type {
+  DirectWorkflowSourceResolution,
+  RegisteredWorkflowLookup,
+  RegisteredWorkflowLookupLayers,
   ResolveSpawnRetryPolicyOptions,
   SpawnRetryPolicy,
+  WorkflowRegistry,
 } from "../internal/providers/targeting/targeting.js";
 export {
   BUILT_IN_SPAWN_RETRY_POLICY,
+  isDirectWorkflowFileReference,
+  lookupRegisteredWorkflowTarget,
+  parseWorkflowRegistryConfig,
   resolveAgentTargets,
+  resolveDirectWorkflowSourcePath,
   resolveSpawnRetryPolicy,
   spawnRetryDelayMs,
   validateSpawnRetryPolicy,

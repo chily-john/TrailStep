@@ -1,20 +1,17 @@
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 
-import type { authoring } from "@trailstep/core";
+import {
+  type authoring,
+  isDirectWorkflowFileReference,
+  lookupRegisteredWorkflowTarget,
+} from "@trailstep/core";
 import { packageInstallRootForMetadata } from "../../packages/installer/installer.js";
 import { loadTrailStepProjectConfig } from "../../project/config/config.js";
-import type {
-  WorkflowPackageRegistryMetadata,
-  WorkflowRegistryScope,
-} from "../../workflow-vocabulary/workflow-vocabulary.js";
+import type { WorkflowPackageRegistryMetadata } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { discoverWorkflows } from "../discovery/discovery.js";
 import type { BundleWorkflowReference, WorkflowReference } from "../reference/reference.js";
-import {
-  isDirectWorkflowFileReference,
-  parseBundleWorkflowId,
-  parseWorkflowId,
-} from "../reference/reference.js";
+import { parseBundleWorkflowId, parseWorkflowId } from "../reference/reference.js";
 import { findRegisteredWorkflowEntryInScopes } from "../registry/registry.js";
 import { hasBundleWorkflowManifest, loadBundleWorkflow } from "./bundle-resolver.js";
 import { loadDirectWorkflowFile } from "./direct-file-resolver.js";
@@ -156,179 +153,49 @@ async function resolveRegisteredWorkflowReference(
   // global. Two separate loaders previously meant two different notions of "the registry".
   const { workflowRegistry: projectRegistry, globalWorkflowRegistry: userRegistry } =
     await loadTrailStepProjectConfig(projectRoot, { homeDir });
-  const registeredRef = parseRegisteredWorkflowRef(rawRef);
-
-  if (registeredRef) {
-    const match = await findNamespacedRegistryTarget(registeredRef, {
-      projectRegistry,
-      userRegistry,
-      projectRoot,
-      homeDir,
-    });
-
-    if (match === undefined) {
-      throw new WorkflowResolutionError(
-        `Registered workflow namespace not found for ref: ${rawRef}`,
-      );
-    }
-
-    if (match.targetRef === undefined) {
-      throw new WorkflowResolutionError(`Registered workflow not found for ref: ${rawRef}`);
-    }
-
-    return resolveRegistryTarget(rawRef, match, options, resolvingRefs);
-  }
-
-  const match = await findUnqualifiedRegistryTarget(rawRef, {
+  const lookup = lookupRegisteredWorkflowTarget(rawRef, {
     projectRegistry,
-    userRegistry,
-    projectRoot,
-    homeDir,
+    globalRegistry: userRegistry,
   });
 
-  if (match === undefined) {
+  if (lookup === undefined) {
     return undefined;
   }
 
-  return resolveRegistryTarget(match.canonicalRef, match, options, resolvingRefs);
+  if (lookup.status === "namespace-missing") {
+    throw new WorkflowResolutionError(`Registered workflow namespace not found for ref: ${rawRef}`);
+  }
+
+  if (lookup.status === "name-missing") {
+    throw new WorkflowResolutionError(`Registered workflow not found for ref: ${rawRef}`);
+  }
+
+  const entry = await findRegisteredWorkflowEntryInScopes(
+    lookup.namespace,
+    lookup.name,
+    lookup.registryScope === "project" ? PROJECT_REGISTRY_SCOPES : GLOBAL_REGISTRY_SCOPES,
+    { projectRoot, homeDir },
+  );
+  const packageMetadata = entry?.packageMetadata;
+  const match: RegistryTargetMatch = {
+    canonicalRef: lookup.canonicalRef,
+    targetRef: normalizeRegistryTargetRef(
+      entry?.targetRef ?? lookup.targetRef,
+      lookup.registryScope === "project" ? projectRoot : homeDir,
+    ),
+    ...(packageMetadata === undefined ? {} : { packageMetadata }),
+  };
+
+  return resolveRegistryTarget(lookup.canonicalRef, match, options, resolvingRefs);
 }
 
-type WorkflowRegistry = Readonly<Record<string, Readonly<Record<string, string>>>>;
-
-interface RegistryLookupOptions {
-  readonly projectRegistry: WorkflowRegistry;
-  readonly userRegistry: WorkflowRegistry;
-  readonly projectRoot: string;
-  readonly homeDir: string;
-}
-
-const PROJECT_REGISTRY_SCOPES: readonly WorkflowRegistryScope[] = ["local", "project"];
-const GLOBAL_REGISTRY_SCOPES: readonly WorkflowRegistryScope[] = ["global"];
+const PROJECT_REGISTRY_SCOPES = ["local", "project"] as const;
+const GLOBAL_REGISTRY_SCOPES = ["global"] as const;
 
 interface RegistryTargetMatch {
   readonly canonicalRef: string;
   readonly targetRef: string;
   readonly packageMetadata?: WorkflowPackageRegistryMetadata;
-}
-
-async function findNamespacedRegistryTarget(
-  registeredRef: { readonly namespace: string; readonly name: string },
-  options: RegistryLookupOptions,
-): Promise<RegistryTargetMatch | { readonly targetRef: undefined } | undefined> {
-  const source = registrySourceForNamespace(registeredRef.namespace, options);
-  if (source === undefined) {
-    return undefined;
-  }
-
-  const targetRef = source.registry[registeredRef.namespace]?.[registeredRef.name];
-  if (targetRef === undefined) {
-    return { targetRef: undefined };
-  }
-
-  const entry = await findRegisteredWorkflowEntryInScopes(
-    registeredRef.namespace,
-    registeredRef.name,
-    source.scopes,
-    options,
-  );
-  const packageMetadata = entry?.packageMetadata;
-
-  return {
-    canonicalRef: `${registeredRef.namespace}/${registeredRef.name}`,
-    targetRef: normalizeRegistryTargetRef(entry?.targetRef ?? targetRef, source.baseDir),
-    ...(packageMetadata === undefined ? {} : { packageMetadata }),
-  };
-}
-
-async function findUnqualifiedRegistryTarget(
-  name: string,
-  options: RegistryLookupOptions,
-): Promise<RegistryTargetMatch | undefined> {
-  const projectTargetRef = options.projectRegistry.project?.[name];
-  if (projectTargetRef !== undefined) {
-    const entry = await findRegisteredWorkflowEntryInScopes(
-      "project",
-      name,
-      PROJECT_REGISTRY_SCOPES,
-      options,
-    );
-    const packageMetadata = entry?.packageMetadata;
-    return {
-      canonicalRef: `project/${name}`,
-      targetRef: normalizeRegistryTargetRef(
-        entry?.targetRef ?? projectTargetRef,
-        options.projectRoot,
-      ),
-      ...(packageMetadata === undefined ? {} : { packageMetadata }),
-    };
-  }
-
-  const userTargetRef = options.userRegistry.global?.[name];
-  if (userTargetRef !== undefined) {
-    const entry = await findRegisteredWorkflowEntryInScopes(
-      "global",
-      name,
-      GLOBAL_REGISTRY_SCOPES,
-      options,
-    );
-    const packageMetadata = entry?.packageMetadata;
-    return {
-      canonicalRef: `global/${name}`,
-      targetRef: normalizeRegistryTargetRef(entry?.targetRef ?? userTargetRef, options.homeDir),
-      ...(packageMetadata === undefined ? {} : { packageMetadata }),
-    };
-  }
-
-  return undefined;
-}
-
-function registrySourceForNamespace(
-  namespace: string,
-  options: RegistryLookupOptions,
-):
-  | {
-      readonly registry: WorkflowRegistry;
-      readonly baseDir: string;
-      readonly scopes: readonly WorkflowRegistryScope[];
-    }
-  | undefined {
-  if (namespace === "project") {
-    return options.projectRegistry.project === undefined
-      ? undefined
-      : {
-          registry: options.projectRegistry,
-          baseDir: options.projectRoot,
-          scopes: PROJECT_REGISTRY_SCOPES,
-        };
-  }
-
-  if (namespace === "global") {
-    return options.userRegistry.global === undefined
-      ? undefined
-      : {
-          registry: options.userRegistry,
-          baseDir: options.homeDir,
-          scopes: GLOBAL_REGISTRY_SCOPES,
-        };
-  }
-
-  if (options.projectRegistry[namespace] !== undefined) {
-    return {
-      registry: options.projectRegistry,
-      baseDir: options.projectRoot,
-      scopes: PROJECT_REGISTRY_SCOPES,
-    };
-  }
-
-  if (options.userRegistry[namespace] !== undefined) {
-    return {
-      registry: options.userRegistry,
-      baseDir: options.homeDir,
-      scopes: GLOBAL_REGISTRY_SCOPES,
-    };
-  }
-
-  return undefined;
 }
 
 function normalizeRegistryTargetRef(targetRef: string, baseDir: string): string {
@@ -391,19 +258,5 @@ function resolveOptionsForRegistryTarget(
       projectRoot: options.projectRoot ?? options.cwd,
       homeDir: options.homeDir,
     }),
-  };
-}
-
-function parseRegisteredWorkflowRef(
-  rawRef: string,
-): { readonly namespace: string; readonly name: string } | undefined {
-  const separatorIndex = rawRef.indexOf("/");
-  if (separatorIndex <= 0 || separatorIndex === rawRef.length - 1) {
-    return undefined;
-  }
-
-  return {
-    namespace: rawRef.slice(0, separatorIndex),
-    name: rawRef.slice(separatorIndex + 1),
   };
 }

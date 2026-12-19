@@ -48,8 +48,11 @@ function createTmpHome(): string {
   return tmpRoot("mcp-per-workflow-home-");
 }
 
-async function connectedClient(projectDir: string): Promise<Client> {
-  const server = createServer({ projectDir, homeDir: createTmpHome() });
+async function connectedClient(
+  projectDir: string,
+  homeDir: string = createTmpHome(),
+): Promise<Client> {
+  const server = createServer({ projectDir, homeDir });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "mcp-per-workflow-test", version: "0.0.0" });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -103,6 +106,10 @@ function writeProjectConfig(projectDir: string, fileName: string, config: unknow
   const dir = path.join(projectDir, ".trailstep");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, fileName), JSON.stringify(config), "utf8");
+}
+
+function writeGlobalConfig(homeDir: string, config: unknown): void {
+  writeProjectConfig(homeDir, "config.json", config);
 }
 
 /** Stub CLI entry that records spawned argv and materializes the run directory. */
@@ -616,6 +623,55 @@ describe("stale workflowRef defense (load-time resolution check)", () => {
         ),
       ),
     ).toBe(true);
+    consoleError.mockRestore();
+  });
+
+  it("applies project-over-global namespace shadowing in the staleness check (HS9-5)", async () => {
+    const projectDir = createTmpProject();
+    const homeDir = createTmpHome();
+    writeProjectConfig(projectDir, "config.json", {
+      workflows: { flows: { other: "./flows/other.mjs" } },
+    });
+    writeGlobalConfig(homeDir, {
+      workflows: { flows: { demo: "./flows/demo.mjs" } },
+    });
+    writeToolJson(projectDir, "trst_demo.json", validToolPayload());
+
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const client = await connectedClient(projectDir, homeDir);
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+
+    expect(names).not.toContain("trst_demo");
+    expect(
+      consoleError.mock.calls.some((call) =>
+        call.some(
+          (part) =>
+            String(part).includes("trst_demo") && String(part).includes("no longer resolves"),
+        ),
+      ),
+    ).toBe(true);
+    consoleError.mockRestore();
+  });
+
+  it("does not resolve the reserved project/global namespaces from the opposite config layer", async () => {
+    const projectDir = createTmpProject();
+    const homeDir = createTmpHome();
+    writeProjectConfig(projectDir, "config.json", {
+      workflows: { global: { demo: "./flows/demo.mjs" }, flows: { kept: "./flows/kept.mjs" } },
+    });
+    writeToolJson(projectDir, "trst_demo.json", validToolPayload({ workflowRef: "global/demo" }));
+    writeToolJson(
+      projectDir,
+      "trst_kept.json",
+      validToolPayload({ name: "trst_kept", workflowRef: "flows/kept" }),
+    );
+
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const client = await connectedClient(projectDir, homeDir);
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+
+    expect(names).toContain("trst_kept");
+    expect(names).not.toContain("trst_demo");
     consoleError.mockRestore();
   });
 

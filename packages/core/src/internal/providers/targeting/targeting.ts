@@ -20,3 +20,15 @@ export {
   spawnRetryDelayMs,
   validateSpawnRetryPolicy,
 } from "./spawn-retry-policy.js";
+export type {
+  DirectWorkflowSourceResolution,
+  RegisteredWorkflowLookup,
+  RegisteredWorkflowLookupLayers,
+  WorkflowRegistry,
+} from "./workflow-reference.js";
+export {
+  isDirectWorkflowFileReference,
+  lookupRegisteredWorkflowTarget,
+  parseWorkflowRegistryConfig,
+  resolveDirectWorkflowSourcePath,
+} from "./workflow-reference.js";

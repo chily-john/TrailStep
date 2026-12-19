@@ -16,7 +16,9 @@ export { createServer, serveStdio } from "./server.js";
 // (see ./tools/). Answers are persisted into the run's real wait answer files;
 // there is no run_context.json side-channel.
 export {
+  GENERIC_MCP_TOOL_NAMES,
   loadPerWorkflowTools,
+  MCP_SERVER_DESCRIPTION,
   type PerWorkflowToolDefinition,
   resolvePerWorkflowToolsEnabled,
   type TrstAnswerOptions,

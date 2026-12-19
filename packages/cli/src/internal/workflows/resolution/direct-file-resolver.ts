@@ -1,8 +1,7 @@
-import { stat } from "node:fs/promises";
-import { extname, isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { type authoring, isPlainObject } from "@trailstep/core";
+import { type authoring, isPlainObject, resolveDirectWorkflowSourcePath } from "@trailstep/core";
 import { tsImport } from "tsx/esm/api";
 
 import { CliUsageError } from "../../command-contract/command-contract.js";
@@ -40,9 +39,6 @@ interface DirectWorkflowSourceRef {
   readonly canonicalSourceRef: string;
   readonly exportName?: string;
 }
-
-const extensionlessSourceCandidates = [".ts", ".mts", ".js", ".mjs"] as const;
-const directoryIndexCandidates = ["index.ts", "index.mts", "index.js", "index.mjs"] as const;
 
 export async function loadDirectWorkflowFile(
   rawPath: string,
@@ -90,9 +86,22 @@ async function resolveDirectWorkflowSourceRef(
 ): Promise<DirectWorkflowSourceRef> {
   const { pathRef, exportName } = splitExportName(rawRef);
   const basePath = isAbsolute(pathRef) ? resolve(pathRef) : resolve(options.cwd, pathRef);
-  const modulePath = await resolveDirectWorkflowSourcePath(basePath);
+  const resolvedSource = resolveDirectWorkflowSourcePath(basePath);
 
-  return { modulePath, canonicalSourceRef: modulePath, exportName };
+  switch (resolvedSource.status) {
+    case "found":
+      return {
+        modulePath: resolvedSource.path,
+        canonicalSourceRef: resolvedSource.path,
+        exportName,
+      };
+    case "tsx-unsupported":
+      return throwUnsupportedTsx(resolvedSource.path);
+    case "file-not-found":
+      throw new CliUsageError(`Direct workflow file not found: ${resolvedSource.path}`);
+    case "source-not-found":
+      throw new CliUsageError(`Direct workflow source not found: ${resolvedSource.path}`);
+  }
 }
 
 async function importDirectWorkflowModule(path: string): Promise<Record<string, unknown>> {
@@ -111,72 +120,6 @@ async function importDirectWorkflowModule(path: string): Promise<Record<string, 
   }
 }
 
-async function resolveDirectWorkflowSourcePath(basePath: string): Promise<string> {
-  const extension = extname(basePath).toLowerCase();
-
-  if (extension === ".tsx") {
-    throwUnsupportedTsx(basePath);
-  }
-
-  if (extension !== "") {
-    if (await fileExists(basePath)) {
-      return basePath;
-    }
-    const sourceKind = /\.[cm]?js$/iu.test(extension) ? "file" : "source";
-    throw new CliUsageError(`Direct workflow ${sourceKind} not found: ${basePath}`);
-  }
-
-  if (await fileExists(basePath)) {
-    return basePath;
-  }
-
-  if (await directoryExists(basePath)) {
-    const directoryPath = await resolveDirectoryIndexCandidate(basePath);
-    if (directoryPath !== undefined) {
-      return directoryPath;
-    }
-    throw new CliUsageError(`Direct workflow source not found: ${basePath}`);
-  }
-
-  const filePath = await resolveExtensionlessCandidate(basePath);
-  if (filePath !== undefined) {
-    return filePath;
-  }
-
-  throw new CliUsageError(`Direct workflow source not found: ${basePath}`);
-}
-
-async function resolveExtensionlessCandidate(basePath: string): Promise<string | undefined> {
-  for (const extension of extensionlessSourceCandidates) {
-    const candidate = `${basePath}${extension}`;
-    if (await fileExists(candidate)) {
-      return candidate;
-    }
-  }
-
-  if (await fileExists(`${basePath}.tsx`)) {
-    throwUnsupportedTsx(`${basePath}.tsx`);
-  }
-
-  return undefined;
-}
-
-async function resolveDirectoryIndexCandidate(directoryPath: string): Promise<string | undefined> {
-  for (const indexFile of directoryIndexCandidates) {
-    const candidate = join(directoryPath, indexFile);
-    if (await fileExists(candidate)) {
-      return candidate;
-    }
-  }
-
-  const tsxIndexPath = join(directoryPath, "index.tsx");
-  if (await fileExists(tsxIndexPath)) {
-    throwUnsupportedTsx(tsxIndexPath);
-  }
-
-  return undefined;
-}
-
 function splitExportName(rawRef: string): {
   readonly pathRef: string;
   readonly exportName?: string;
@@ -187,22 +130,6 @@ function splitExportName(rawRef: string): {
   }
 
   return { pathRef: rawRef.slice(0, hashIndex), exportName: rawRef.slice(hashIndex + 1) };
-}
-
-async function fileExists(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile();
-  } catch {
-    return false;
-  }
-}
-
-async function directoryExists(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 function isTypeScriptSourcePath(path: string): boolean {

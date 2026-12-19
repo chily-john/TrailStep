@@ -1,6 +1,10 @@
 import { homedir } from "node:os";
 
-import { isRecord, parseTrailStepConfig, type TrailStepConfig } from "@trailstep/core";
+import {
+  parseTrailStepConfig,
+  parseWorkflowRegistryConfig,
+  type TrailStepConfig,
+} from "@trailstep/core";
 import { resolveProviderEvidenceRootsInScope } from "./provider-evidence-settings.js";
 import {
   CliConfigError,
@@ -120,39 +124,12 @@ export async function loadTrailStepProjectConfig(
 }
 
 /**
- * Parses a registry out of one scope config.
- *
- * `workflows` is the only persisted registry key (D4). The former
+ * Parses a registry out of one scope config through the core-owned contract.
+ * `workflows` is the only persisted registry key (D4); the former
  * `workflowRegistry` fallback was removed so writers and readers agree on one
- * key; a config that only carries `workflowRegistry` contributes no registry
+ * key. A config that only carries `workflowRegistry` contributes no registry
  * entries.
  */
 function parseWorkflowRegistry(value: unknown): WorkflowRegistryConfig {
-  if (!isRecord(value)) {
-    return {};
-  }
-
-  return isRecord(value.workflows) ? parseRegistryBuckets(value.workflows) : {};
-}
-
-function parseRegistryBuckets(value: Readonly<Record<string, unknown>>): WorkflowRegistryConfig {
-  const registry: Record<string, Record<string, string>> = {};
-
-  for (const [namespace, entries] of Object.entries(value)) {
-    if (!isRecord(entries)) {
-      continue;
-    }
-
-    const registeredWorkflows = Object.fromEntries(
-      Object.entries(entries).filter(
-        (entry): entry is [string, string] => typeof entry[1] === "string",
-      ),
-    );
-
-    if (Object.keys(registeredWorkflows).length > 0) {
-      registry[namespace] = registeredWorkflows;
-    }
-  }
-
-  return registry;
+  return parseWorkflowRegistryConfig([value]);
 }

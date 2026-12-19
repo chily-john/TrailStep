@@ -20,3 +20,18 @@ export {
   newestFirst,
   selectRecentFailedRunSummaries,
 } from "./run-summaries.js";
+export type {
+  ReadWatchRunEventsSinceOptions,
+  ResolveWatchStopOptions,
+  WatchCrash,
+  WatchCrashCode,
+  WatchStopDecision,
+  WatchStopWaitFor,
+} from "./watch-observation.js";
+export {
+  describeWatchCrash,
+  extractWatchTerminalFailure,
+  readWatchRunEventsSince,
+  readWatchRunTrail,
+  resolveWatchStop,
+} from "./watch-observation.js";

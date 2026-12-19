@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { GENERIC_MCP_TOOL_NAMES, MCP_SERVER_DESCRIPTION } from "@trailstep/mcp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { TrailStepCliIo } from "../../../command-contract/command-contract.js";
@@ -102,6 +103,19 @@ describe("pi mcp registration", () => {
 
   it("points at the instructions resource in the pi server description", () => {
     expect(PI_MCP_SERVER_DESCRIPTION).toContain("trailstep://instructions");
+  });
+
+  it("derives pi direct tools and description from the shared MCP generic tool contract", () => {
+    const entry = buildPiMcpServerEntry({
+      serverCommand: {
+        command: NODE_BINARY,
+        args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      },
+      cliEntryPath: CLI_ENTRY,
+    });
+    expect(Object.keys(entry.toolExposure).sort()).toEqual([...GENERIC_MCP_TOOL_NAMES].sort());
+    expect(entry.description).toBe(MCP_SERVER_DESCRIPTION);
+    expect(PI_MCP_SERVER_DESCRIPTION).toBe(MCP_SERVER_DESCRIPTION);
   });
 
   it("uses the same project path for local scope", async () => {

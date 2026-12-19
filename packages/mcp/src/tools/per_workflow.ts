@@ -23,11 +23,20 @@
  * local) config layers: invalid values are dropped as diagnostics through a
  * single warning path and fall back to the default so the server stays usable.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { isRecord, load, parseMcpConfig, validateStructural } from "@trailstep/core";
+import {
+  isDirectWorkflowFileReference,
+  isRecord,
+  load,
+  lookupRegisteredWorkflowTarget,
+  parseMcpConfig,
+  parseWorkflowRegistryConfig,
+  resolveDirectWorkflowSourcePath,
+  validateStructural,
+} from "@trailstep/core";
 
 export interface PerWorkflowToolDefinition {
   readonly name: string;
@@ -59,25 +68,25 @@ export const MCP_TOOL_NAMES = {
   resume: "trst_resume",
   list: "trst_list",
 } as const;
+
 export const TRST_LIST_TOOL_NAME = MCP_TOOL_NAMES.list;
 
-/**
- * Canonical names of the generic MCP tools registered by `server.ts` (its
- * tool registry uses these same constants, so the list is the single source).
- */
-export const GENERIC_MCP_TOOL_NAMES = [
-  MCP_TOOL_NAMES.runWorkflow,
-  MCP_TOOL_NAMES.watch,
-  MCP_TOOL_NAMES.answer,
-  MCP_TOOL_NAMES.resume,
-] as const;
+/** Canonical order of the generic tool registry definitions. */
+const GENERIC_MCP_TOOL_KEYS = [
+  "runWorkflow",
+  "watch",
+  "answer",
+  "resume",
+] as const satisfies readonly (keyof typeof MCP_TOOL_NAMES)[];
+
+export const GENERIC_MCP_TOOL_NAMES = GENERIC_MCP_TOOL_KEYS.map(
+  (key) => MCP_TOOL_NAMES[key],
+) as readonly string[];
 
 /**
  * Names owned by the generic MCP registry and the list-mode discovery tool.
- * Every discovery surface (ListTools, dispatch lookup, and `trst_list`) filters
- * per-workflow tool JSONs with this one set so a hidden JSON cannot shadow a
- * generic tool name. It is derived from the generic tool name list above so a
- * new generic tool cannot silently reopen shadowing.
+ * Every discovery surface filters per-workflow tool JSONs with this one set so
+ * a hidden JSON cannot shadow a generic tool name.
  */
 export const RESERVED_MCP_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...GENERIC_MCP_TOOL_NAMES,
@@ -101,10 +110,10 @@ export function loadPerWorkflowTools(
   const homeDir = options.homeDir ? path.resolve(options.homeDir) : homedir();
   // Layered config is read at most once per load, and only when a tool JSON
   // actually needs the registry check.
-  let layeredConfig: readonly LayeredConfigFile[] | undefined;
+  let registries: WorkflowRegistryLayers | undefined;
   const resolutionContext: WorkflowRefResolutionContext = {
     projectDir,
-    layeredConfig: () => (layeredConfig ??= readLayeredConfigFiles(projectDir, homeDir)),
+    registries: () => (registries ??= readWorkflowRegistryLayers(projectDir, homeDir)),
   };
 
   const byName = new Map<string, PerWorkflowToolDefinition>();
@@ -195,21 +204,38 @@ function readLayeredConfigFiles(projectDir: string, homeDir: string): LayeredCon
   return files.map((file) => ({ ...file, raw: readRawJsonRecord(file.filePath, file.label) }));
 }
 
+interface WorkflowRegistryLayers {
+  readonly projectRegistry: ReturnType<typeof parseWorkflowRegistryConfig>;
+  readonly globalRegistry: ReturnType<typeof parseWorkflowRegistryConfig>;
+}
+
 interface WorkflowRefResolutionContext {
   readonly projectDir: string;
-  /** Layered config files, read at most once per load (lazy). */
-  readonly layeredConfig: () => readonly LayeredConfigFile[];
+  /** Effective layered registries, read at most once per load (lazy). */
+  readonly registries: () => WorkflowRegistryLayers;
+}
+
+function readWorkflowRegistryLayers(projectDir: string, homeDir: string): WorkflowRegistryLayers {
+  const files = readLayeredConfigFiles(projectDir, homeDir);
+  const rawForLabel = (label: string): unknown => files.find((file) => file.label === label)?.raw;
+  return {
+    projectRegistry: parseWorkflowRegistryConfig([
+      rawForLabel(".trailstep/config.json"),
+      rawForLabel(".trailstep/config-local.json"),
+    ]),
+    globalRegistry: parseWorkflowRegistryConfig([rawForLabel("~/.trailstep/config.json")]),
+  };
 }
 
 /**
- * Static check mirroring how the CLI resolves a dispatched `workflowRef`,
- * without importing workflow modules at publish/load time. Returns a failure
- * reason when the ref can no longer resolve, `undefined` when it can:
+ * Static check through the shared core workflow-reference contract, mirroring
+ * how the CLI resolves a dispatched `workflowRef` without importing workflow
+ * modules at publish/load time. Returns a failure reason when the ref can no
+ * longer resolve, `undefined` when it can:
  *
  * - direct file refs must point at an existing workflow source file;
- * - `<namespace>/<name>` refs must be registered in a layered `.trailstep`
- *   config — the CLI rejects unregistered namespaced refs before any
- *   discovery fallback, so an absent registration means dispatch would fail;
+ * - `<namespace>/<name>` refs use the same layered registry precedence the CLI
+ *   uses (project-over-global namespace shadowing included);
  * - package/bundle refs (`pkg#name`, `scheme:...`) and unqualified or
  *   discovered ids can only be verified at dispatch time and are treated as
  *   resolvable here.
@@ -218,95 +244,28 @@ function workflowRefResolutionFailure(
   workflowRef: string,
   context: WorkflowRefResolutionContext,
 ): string | undefined {
-  const hashIndex = workflowRef.lastIndexOf("#");
-  const pathRef = hashIndex === -1 ? workflowRef : workflowRef.slice(0, hashIndex);
-
-  if (isDirectWorkflowPathRef(pathRef)) {
-    return directWorkflowSourceExists(pathRef, context.projectDir)
-      ? undefined
-      : `direct workflow source not found: ${pathRef}`;
+  if (isDirectWorkflowFileReference(workflowRef)) {
+    const hashIndex = workflowRef.lastIndexOf("#");
+    const pathRef = hashIndex === -1 ? workflowRef : workflowRef.slice(0, hashIndex);
+    const base = path.isAbsolute(pathRef)
+      ? path.resolve(pathRef)
+      : path.resolve(context.projectDir, pathRef);
+    const resolved = resolveDirectWorkflowSourcePath(base);
+    return resolved.status === "found" ? undefined : `direct workflow source not found: ${pathRef}`;
   }
 
-  if (hashIndex !== -1 || workflowRef.includes(":")) {
+  if (workflowRef.includes("#") || workflowRef.includes(":")) {
     return undefined;
   }
 
-  const separatorIndex = workflowRef.indexOf("/");
-  if (separatorIndex <= 0 || separatorIndex === workflowRef.length - 1) {
+  const lookup = lookupRegisteredWorkflowTarget(workflowRef, context.registries());
+  if (lookup === undefined || lookup.status === "matched") {
     return undefined;
   }
-  const namespace = workflowRef.slice(0, separatorIndex);
-  const name = workflowRef.slice(separatorIndex + 1);
-  const registered = context
-    .layeredConfig()
-    .some((file) => hasRegisteredWorkflowTarget(file.raw, namespace, name));
-  return registered ? undefined : "not registered in any .trailstep config layer";
-}
-
-/** Mirrors the CLI's direct-workflow file reference detection. */
-function isDirectWorkflowPathRef(ref: string): boolean {
-  return (
-    ref.startsWith("./") ||
-    ref.startsWith("../") ||
-    ref.startsWith(".\\") ||
-    ref.startsWith("..\\") ||
-    path.isAbsolute(ref) ||
-    /^[A-Za-z]:[\\/]/u.test(ref) ||
-    ref.startsWith("\\\\")
-  );
-}
-
-/**
- * Statically checks a direct workflow source path with the same candidate
- * resolution the CLI's direct-file resolver uses (exact file, extensionless
- * `.ts`/`.mts`/`.js`/`.mjs` candidates, then a directory `index.*`).
- */
-function directWorkflowSourceExists(pathRef: string, projectDir: string): boolean {
-  const base = path.isAbsolute(pathRef) ? path.resolve(pathRef) : path.resolve(projectDir, pathRef);
-  const extension = path.extname(base).toLowerCase();
-  if (extension === ".tsx") {
-    return false;
+  if (lookup.status === "namespace-missing") {
+    return "not registered in any .trailstep config layer";
   }
-  if (extension !== "") {
-    return isFile(base);
-  }
-  if (isFile(base)) {
-    return true;
-  }
-  if ([".ts", ".mts", ".js", ".mjs"].some((candidate) => isFile(`${base}${candidate}`))) {
-    return true;
-  }
-  return ["index.ts", "index.mts", "index.js", "index.mjs"].some((indexFile) =>
-    isFile(path.join(base, indexFile)),
-  );
-}
-
-function isFile(candidate: string): boolean {
-  try {
-    return statSync(candidate).isFile();
-  } catch {
-    return false;
-  }
-}
-
-/** True when one config layer registers `workflows[namespace][name]` as a target ref. */
-function hasRegisteredWorkflowTarget(
-  raw: Record<string, unknown> | undefined,
-  namespace: string,
-  name: string,
-): boolean {
-  if (raw === undefined) {
-    return false;
-  }
-  const workflows = raw.workflows;
-  if (!isRecord(workflows)) {
-    return false;
-  }
-  const bucket = workflows[namespace];
-  if (!isRecord(bucket)) {
-    return false;
-  }
-  return typeof bucket[name] === "string";
+  return `registered namespace "${lookup.namespace}" has no workflow "${lookup.name}"`;
 }
 
 /**

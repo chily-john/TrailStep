@@ -215,9 +215,11 @@ describe("golden scorecard over packages/core/src", () => {
     // detection: 280/1248/723/525 -> 280/1252/727/525 (four production value
     // edges; files and type edges hold). A17 PS-R10 adds the shared provider
     // hygiene vocabulary module with five value and two type production
-    // edges: 280/1252/727/525 -> 281/1259/732/527.
-    expect(first.files.production).toBe(281);
-    expect(first.edges.production).toEqual({ total: 1259, value: 732, type: 527 });
+    // edges: 280/1252/727/525 -> 281/1259/732/527. A17 PS-C6 adds the shared
+    // workflow-reference and watch-observation modules and their colocated
+    // tests: 281/1259/732/527 -> 283/1270/738/532.
+    expect(first.files.production).toBe(283);
+    expect(first.edges.production).toEqual({ total: 1270, value: 738, type: 532 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -257,11 +259,14 @@ describe("golden scorecard over packages/core/src", () => {
     // test children 13 -> 14 (owner test children stay 96). A17 PS-R10 adds
     // hygiene-vocabulary.test.ts under providers/manifests as a band-root test
     // child: bandRoot test children 14 -> 15 (owner test children stay 96).
+    // A17 PS-C6 adds workflow-reference.test.ts (provider targeting owner child)
+    // and watch-observation.test.ts (run-store summaries band-root child):
+    // owner test children 96 -> 97, bandRoot test children 15 -> 16.
     expect(first.metrics.folderWidth.owner.folders).toBe(83);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("packages/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(96);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(97);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);
@@ -269,7 +274,7 @@ describe("golden scorecard over packages/core/src", () => {
       "packages/core/src/internal/execution",
     );
     expect(first.metrics.folderWidth.bandRoot.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(15);
+    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(16);
     expect(
       first.metrics.folderWidth.owner.testChildren +
         first.metrics.folderWidth.bandRoot.testChildren,

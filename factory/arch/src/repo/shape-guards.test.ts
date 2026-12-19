@@ -1486,8 +1486,8 @@ describe("9. one run-state reader shape (INV-1b)", () => {
     "packages/core/src/internal/execution/run-workflow/outcome/cancellation.ts",
     "packages/core/src/internal/execution/run-workflow/run-workflow.test-support.ts",
     "packages/core/src/internal/run-store/directory/run-directory.ts",
+    "packages/core/src/internal/run-store/summaries/watch-observation.ts",
     "packages/dashboard/src/server/events.ts",
-    "packages/mcp/src/tools/trst_watch.ts",
   ];
 
   // Direct `readFile(..., "events.jsonl")` is allowed only for the ownership

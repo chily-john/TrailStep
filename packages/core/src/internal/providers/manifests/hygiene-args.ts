@@ -1,9 +1,12 @@
 import type {
   ProviderHygieneArgs,
+  ProviderHygieneDimensionDescriptor,
+  ProviderHygienePlaceholder,
   ResolvedAgentExecutionConfig,
   TrailStepProviderHygieneCapability,
   TrailStepProviderHygieneManifest,
 } from "../../../contracts/agents/agents.types.js";
+import { hygieneCapabilityKey, PROVIDER_HYGIENE_DIMENSIONS } from "./hygiene-vocabulary.js";
 
 /**
  * Maps a resolved execution block through a provider's hygiene capability
@@ -33,44 +36,51 @@ export function buildProviderHygieneArgs(options: {
     return {};
   }
 
-  const args: {
-    tools?: readonly string[];
-    skills?: readonly string[];
-    mcpArgs?: readonly string[];
-    extensionsArgs?: readonly string[];
-    contextFilesArgs?: readonly string[];
-  } = {};
-
-  const toolsFlag = restrictionFlag(hygiene.tools);
-  if (Array.isArray(execution.tools) && toolsFlag !== undefined) {
-    args.tools = [...splitFlag(toolsFlag), execution.tools.join(",")];
+  const args: Partial<Record<ProviderHygienePlaceholder, readonly string[]>> = {};
+  for (const dimension of PROVIDER_HYGIENE_DIMENSIONS) {
+    const capability = hygiene[hygieneCapabilityKey(hygiene, dimension)];
+    const rendered = renderHygieneDimension(dimension, capability, execution);
+    if (rendered !== undefined) {
+      args[dimension.placeholder] = rendered;
+    }
   }
-
-  const skillsArgs = listCapabilityArgs(hygiene.skills, execution.skills);
-  if (skillsArgs !== undefined) {
-    args.skills = skillsArgs;
-  }
-
-  const mcpFlag = restrictionFlag(hygiene.mcp);
-  if (!execution.mcp && mcpFlag !== undefined) {
-    args.mcpArgs = splitFlag(mcpFlag);
-  }
-
-  const extensionsArgs = listCapabilityArgs(hygiene.extensions, execution.extensions);
-  if (extensionsArgs !== undefined) {
-    args.extensionsArgs = extensionsArgs;
-  }
-
-  const contextFilesCapability = hygiene.contextFiles ?? hygiene.contextSuppression;
-  const contextFilesFlag = restrictionFlag(contextFilesCapability);
-  // No provider CLI exposes a project-only flag (pi --no-context-files
-  // disables all discovery), so both 'project-only' and false render the
-  // suppression flag. Conservative: lean delegates stay minimal.
-  if (execution.contextFiles !== true && contextFilesFlag !== undefined) {
-    args.contextFilesArgs = splitFlag(contextFilesFlag);
-  }
-
   return args;
+}
+
+function renderHygieneDimension(
+  dimension: ProviderHygieneDimensionDescriptor,
+  capability: TrailStepProviderHygieneCapability | undefined,
+  execution: ResolvedAgentExecutionConfig,
+): readonly string[] | undefined {
+  switch (dimension.render) {
+    case "tools-allowlist": {
+      const flag = restrictionFlag(capability);
+      const tools = execution[dimension.field];
+      if (Array.isArray(tools) && flag !== undefined) {
+        return [...splitFlag(flag), tools.join(",")];
+      }
+      return undefined;
+    }
+    case "list":
+      return listCapabilityArgs(capability, execution[dimension.field]);
+    case "boolean-suppression": {
+      const flag = restrictionFlag(capability);
+      if (!execution[dimension.field] && flag !== undefined) {
+        return splitFlag(flag);
+      }
+      return undefined;
+    }
+    case "context-files-suppression": {
+      const flag = restrictionFlag(capability);
+      // No provider CLI exposes a project-only flag (pi --no-context-files
+      // disables all discovery), so both 'project-only' and false render the
+      // suppression flag. Conservative: lean delegates stay minimal.
+      if (execution[dimension.field] !== true && flag !== undefined) {
+        return splitFlag(flag);
+      }
+      return undefined;
+    }
+  }
 }
 
 function restrictionFlag(

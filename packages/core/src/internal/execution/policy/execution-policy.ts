@@ -3,6 +3,7 @@ import type {
   ResolvedAgentExecutionConfig,
 } from "../../../contracts/agents/agents.types.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
+import { PROVIDER_HYGIENE_DIMENSIONS } from "../../providers/manifests/manifests.js";
 import {
   collectAgentExecutionDiagnostics,
   resolveAgentExecutionConfig,
@@ -46,13 +47,9 @@ export interface ResolveExecutionPolicyOptions {
   readonly workflow?: ExecutionPolicyConfigSource;
 }
 
-const EXECUTION_FIELDS = [
-  "tools",
-  "skills",
-  "mcp",
-  "extensions",
-  "contextFiles",
-] as const satisfies readonly (keyof AgentExecutionConfig)[];
+const EXECUTION_FIELDS: readonly (keyof AgentExecutionConfig)[] = PROVIDER_HYGIENE_DIMENSIONS.map(
+  (dimension) => dimension.field,
+);
 
 /**
  * Resolves the effective execution block for one agent step.

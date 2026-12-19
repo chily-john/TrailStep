@@ -1,5 +1,10 @@
-import type { WorkflowAgentThinking } from "../../../../../contracts/agents/agents.types.js";
+import type {
+  ProviderHygieneArgs,
+  ProviderHygienePlaceholder,
+  WorkflowAgentThinking,
+} from "../../../../../contracts/agents/agents.types.js";
 import { TrailStepFailureError } from "../../../../../contracts/failures/failures.js";
+import { PROVIDER_HYGIENE_DIMENSIONS } from "../../../../providers/manifests/manifests.js";
 
 type PlaceholderName = "prompt" | "promptFile" | "outputFile" | "model" | "thinking" | "sessionId";
 /**
@@ -7,20 +12,13 @@ type PlaceholderName = "prompt" | "promptFile" | "outputFile" | "model" | "think
  * They render to nothing when no execution block / capability is present,
  * which keeps existing manifests byte-for-byte compatible.
  */
-type ListPlaceholderName = "tools" | "skills" | "mcpArgs" | "extensionsArgs" | "contextFilesArgs";
+type ListPlaceholderName = ProviderHygienePlaceholder;
 type ConditionalName = "model" | "thinking";
 
 type ScalarValues = Readonly<Partial<Record<PlaceholderName, string>>>;
-type ListValues = Readonly<Partial<Record<ListPlaceholderName, readonly string[]>>>;
-type PlaceholderValues = ScalarValues & ListValues;
+type PlaceholderValues = ScalarValues & ProviderHygieneArgs;
 
-type ListPlaceholderValues = Readonly<{
-  readonly tools?: readonly string[];
-  readonly skills?: readonly string[];
-  readonly mcpArgs?: readonly string[];
-  readonly extensionsArgs?: readonly string[];
-  readonly contextFilesArgs?: readonly string[];
-}>;
+type ListPlaceholderValues = ProviderHygieneArgs;
 
 const PLACEHOLDER_NAMES = new Set<PlaceholderName>([
   "prompt",
@@ -30,13 +28,10 @@ const PLACEHOLDER_NAMES = new Set<PlaceholderName>([
   "thinking",
   "sessionId",
 ]);
-const LIST_PLACEHOLDER_NAMES = new Set<ListPlaceholderName>([
-  "tools",
-  "skills",
-  "mcpArgs",
-  "extensionsArgs",
-  "contextFilesArgs",
-]);
+// Hygiene list placeholders derive from the shared provider-hygiene vocabulary.
+const LIST_PLACEHOLDER_NAMES = new Set<ListPlaceholderName>(
+  PROVIDER_HYGIENE_DIMENSIONS.map((dimension) => dimension.placeholder),
+);
 const CONDITIONAL_NAMES = new Set<ConditionalName>(["model", "thinking"]);
 const TEMPLATE_TOKEN_PATTERN = /^{{([#/]?)([A-Za-z][A-Za-z0-9]*)}}$/;
 
@@ -62,15 +57,7 @@ export function renderCustomProviderArgs(options: {
       : { model: optionalNonEmptyString(options.values.model) }),
     ...(options.values.thinking === undefined ? {} : { thinking: options.values.thinking }),
     ...(options.values.sessionId === undefined ? {} : { sessionId: options.values.sessionId }),
-    ...(options.values.tools === undefined ? {} : { tools: options.values.tools }),
-    ...(options.values.skills === undefined ? {} : { skills: options.values.skills }),
-    ...(options.values.mcpArgs === undefined ? {} : { mcpArgs: options.values.mcpArgs }),
-    ...(options.values.extensionsArgs === undefined
-      ? {}
-      : { extensionsArgs: options.values.extensionsArgs }),
-    ...(options.values.contextFilesArgs === undefined
-      ? {}
-      : { contextFilesArgs: options.values.contextFilesArgs }),
+    ...listPlaceholderValues(options.values),
   };
 
   return renderRange({
@@ -79,6 +66,17 @@ export function renderCustomProviderArgs(options: {
     errorCode: options.errorCode,
     commandDescription: options.commandDescription,
   });
+}
+
+function listPlaceholderValues(input: ListPlaceholderValues): ProviderHygieneArgs {
+  const values: Partial<Record<ListPlaceholderName, readonly string[]>> = {};
+  for (const dimension of PROVIDER_HYGIENE_DIMENSIONS) {
+    const value = input[dimension.placeholder];
+    if (value !== undefined) {
+      values[dimension.placeholder] = value;
+    }
+  }
+  return values;
 }
 
 function renderRange(options: {

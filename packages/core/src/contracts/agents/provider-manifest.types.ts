@@ -6,6 +6,7 @@
  */
 
 import type { ProviderEvidenceAdapterV1 } from "../evidence/evidence.js";
+import type { AgentExecutionConfig } from "./agent-execution.types.js";
 import type { WorkflowAgentThinking } from "./agent-role.types.js";
 
 export interface TrailStepProviderRegistration {
@@ -197,6 +198,55 @@ export interface TrailStepProviderHygieneCapability {
   /** Why no flag exists; required when `supported` is false. Never rendered. */
   readonly reason?: string;
 }
+
+/** One execution/hygiene dimension shared by policy, parser, argv builder, and templates. */
+export type ProviderHygieneDimension = keyof AgentExecutionConfig;
+
+/** One argv/template placeholder carrying a rendered hygiene list. */
+export type ProviderHygienePlaceholder =
+  | "tools"
+  | "skills"
+  | "mcpArgs"
+  | "extensionsArgs"
+  | "contextFilesArgs";
+
+/**
+ * Descriptor type for the one narrow provider-hygiene vocabulary table. Each
+ * entry correlates the execution field with its manifest capability, optional
+ * legacy alias, argv/template placeholder, and rendering rule.
+ */
+export type ProviderHygieneDimensionDescriptor =
+  | {
+      readonly field: "tools";
+      readonly capability: "tools";
+      readonly placeholder: "tools";
+      readonly render: "tools-allowlist";
+    }
+  | {
+      readonly field: "skills";
+      readonly capability: "skills";
+      readonly placeholder: "skills";
+      readonly render: "list";
+    }
+  | {
+      readonly field: "mcp";
+      readonly capability: "mcp";
+      readonly placeholder: "mcpArgs";
+      readonly render: "boolean-suppression";
+    }
+  | {
+      readonly field: "extensions";
+      readonly capability: "extensions";
+      readonly placeholder: "extensionsArgs";
+      readonly render: "list";
+    }
+  | {
+      readonly field: "contextFiles";
+      readonly capability: "contextFiles";
+      readonly manifestAlias: "contextSuppression";
+      readonly placeholder: "contextFilesArgs";
+      readonly render: "context-files-suppression";
+    };
 
 /**
  * Optional capability mapping describing which CLI flags this provider

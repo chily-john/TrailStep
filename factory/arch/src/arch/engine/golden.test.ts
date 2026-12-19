@@ -134,10 +134,10 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
 // evidence/summaries delegation) re-anchors 280/1234/711/523 ->
 // 280/1244/720/524 (ten production edges: nine value, one type).
 const GOLDEN = {
-  files: { expected: 280, delta: 5 },
-  edges: { expected: 1244, delta: 15 },
-  valueEdges: { expected: 720, delta: 10 },
-  typeEdges: { expected: 524, delta: 10 },
+  files: { expected: 281, delta: 5 },
+  edges: { expected: 1259, delta: 15 },
+  valueEdges: { expected: 732, delta: 10 },
+  typeEdges: { expected: 527, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -252,11 +252,14 @@ const GOLDEN = {
 // file, one value edge). A17 PS-R9 shares the pure policy checks with config
 // parsing and flattened-config detection: 280/1248/723/525 ->
 // 280/1252/727/525 (four production value edges; files and type edges hold).
+// A17 PS-R10 adds the shared provider-hygiene vocabulary module and consumer
+// imports: 280/1252/727/525 -> 281/1259/732/527 (one production file, five
+// value edges, two type edges).
 const MEASURED = {
-  files: 280,
-  edges: 1252,
-  valueEdges: 727,
-  typeEdges: 525,
+  files: 281,
+  edges: 1259,
+  valueEdges: 732,
+  typeEdges: 527,
 } as const;
 
 function expectWithin(

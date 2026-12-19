@@ -479,10 +479,14 @@ describe("real registry", () => {
     // PS-R9 imports the shared policy checks into config parsing and flattened-
     // config detection: total edges 1621 -> 1625 (+4 production value edges);
     // files hold at 406/283/123.
+    // A17 PS-R10 adds the shared provider-hygiene vocabulary module plus its
+    // colocated proof test and rewires four consumers: files 406/283/123 ->
+    // 408/284/124 and total edges 1625 -> 1639 (+14: seven production and
+    // seven test edges).
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
-    expect(core.files).toEqual({ total: 406, production: 283, tests: 123, components: 0 });
-    expect(core.edges.total).toBe(1625);
+    expect(core.files).toEqual({ total: 408, production: 284, tests: 124, components: 0 });
+    expect(core.edges.total).toBe(1639);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -975,8 +979,10 @@ describe("real registry", () => {
         // branch-state helper modules). A17 PS-R7 adds the shared event-line
         // guard module and its colocated test: 407/284/123 files. A17 PS-R8
         // deletes the duplicate core manifest.ts front door: 406/283/123 files.
+        // A17 PS-R10 adds the shared provider-hygiene vocabulary module and
+        // its colocated proof test: 408/284/124 files.
         id: "core",
-        files: { total: 406, production: 283, tests: 123, components: 0 },
+        files: { total: 408, production: 284, tests: 124, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1357,8 +1363,11 @@ describe("real registry", () => {
     // 3428 -> 3431; files hold at 1098. A17 PS-R9 imports the shared policy
     // checks into config parsing and flattened-config detection: aggregate
     // edges 3431 -> 3435 (+4 core production value edges); files hold at 1098.
-    expect(report.scorecard.files.total).toBe(1098);
-    expect(report.scorecard.edges.total).toBe(3435);
+    // A17 PS-R10 adds the shared provider-hygiene vocabulary module and its
+    // colocated proof test: aggregate files 1098 -> 1100 and edges
+    // 3435 -> 3449 (core +14: seven production and seven test edges).
+    expect(report.scorecard.files.total).toBe(1100);
+    expect(report.scorecard.edges.total).toBe(3449);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

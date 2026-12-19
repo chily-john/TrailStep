@@ -1,4 +1,5 @@
 import type {
+  ProviderHygieneDimension,
   TrailStepProviderEnvironmentManifest,
   TrailStepProviderFollowUpManifest,
   TrailStepProviderHookCapability,
@@ -18,6 +19,7 @@ import type {
   WorkflowAgentThinking,
 } from "../../../contracts/agents/agents.types.js";
 import { isRecord } from "../../../json/json.js";
+import { hygieneCapabilityKey, PROVIDER_HYGIENE_DIMENSIONS } from "./hygiene-vocabulary.js";
 import {
   type ProviderManifestParseOptions,
   parseOptionalNonEmptyString,
@@ -323,34 +325,22 @@ function parseHygiene(
   }
 
   // Unknown hygiene keys are intentionally ignored so newer provider
-  // packages stay loadable by older TrailStep versions (back-compat).
-  const tools = parseHygieneCapability(`${path}.tools`, value.tools, diagnostics);
-  const skills = parseHygieneCapability(`${path}.skills`, value.skills, diagnostics);
-  const mcp = parseHygieneCapability(`${path}.mcp`, value.mcp, diagnostics);
-  const extensions = parseHygieneCapability(`${path}.extensions`, value.extensions, diagnostics);
-  // `contextSuppression` is the provider-package spelling of `contextFiles`.
-  const contextFiles =
-    value.contextFiles === undefined
-      ? parseHygieneCapability(`${path}.contextSuppression`, value.contextSuppression, diagnostics)
-      : parseHygieneCapability(`${path}.contextFiles`, value.contextFiles, diagnostics);
-
-  if (
-    tools === null ||
-    skills === null ||
-    mcp === null ||
-    extensions === null ||
-    contextFiles === null
-  ) {
-    return null;
+  // packages stay loadable by older TrailStep versions (back-compat). The
+  // dimension list, canonical keys, and legacy aliases come from the shared
+  // hygiene vocabulary table.
+  const parsed: Partial<Record<ProviderHygieneDimension, TrailStepProviderHygieneCapability>> = {};
+  for (const dimension of PROVIDER_HYGIENE_DIMENSIONS) {
+    const key = hygieneCapabilityKey(value, dimension);
+    const capability = parseHygieneCapability(`${path}.${key}`, value[key], diagnostics);
+    if (capability === null) {
+      return null;
+    }
+    if (capability !== undefined) {
+      parsed[dimension.capability] = capability;
+    }
   }
 
-  return {
-    ...(tools === undefined ? {} : { tools }),
-    ...(skills === undefined ? {} : { skills }),
-    ...(mcp === undefined ? {} : { mcp }),
-    ...(extensions === undefined ? {} : { extensions }),
-    ...(contextFiles === undefined ? {} : { contextFiles }),
-  };
+  return parsed;
 }
 
 function parseHygieneCapability(

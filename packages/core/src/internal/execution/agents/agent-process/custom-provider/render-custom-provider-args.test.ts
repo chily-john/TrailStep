@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { TrailStepFailureError } from "../../../../../contracts/failures/failures.js";
+import { buildProviderHygieneArgs } from "../../../../providers/manifests/manifests.js";
+import { resolveAgentExecutionConfig } from "../../../policy/agent-execution.js";
 import { renderCustomProviderArgs } from "./render-custom-provider-args.js";
 
 describe("renderCustomProviderArgs", () => {
@@ -67,6 +69,71 @@ describe("renderCustomProviderArgs", () => {
         commandDescription: "custom provider command",
       }),
     ).toThrow(TrailStepFailureError);
+  });
+
+  it("renders a golden byte-identical argv for a full hygiene template", () => {
+    const hygiene = {
+      tools: { flag: "--tools" },
+      skills: { flag: "--skill", disableFlag: "--no-skills" },
+      mcp: { disableFlag: "--no-mcp" },
+      extensions: { disableFlag: "--no-extensions" },
+      contextFiles: { disableFlag: "--no-context-files" },
+    };
+    const args = renderCustomProviderArgs({
+      argv: [
+        "-p",
+        "--mode",
+        "json",
+        "{{#model}}",
+        "--model",
+        "{{model}}",
+        "{{/model}}",
+        "{{#thinking}}",
+        "--thinking",
+        "{{thinking}}",
+        "{{/thinking}}",
+        "{{tools}}",
+        "{{skills}}",
+        "{{mcpArgs}}",
+        "{{extensionsArgs}}",
+        "{{contextFilesArgs}}",
+        "@{{promptFile}}",
+      ],
+      values: {
+        promptFile: "/run/prompt.md",
+        model: "fast",
+        thinking: "high",
+        ...buildProviderHygieneArgs({
+          execution: resolveAgentExecutionConfig({
+            tools: ["Read", "Grep"],
+            skills: [],
+            mcp: false,
+            extensions: [],
+            contextFiles: false,
+          }),
+          hygiene,
+        }),
+      },
+      errorCode: "agent_provider_invalid",
+      commandDescription: "custom provider command",
+    });
+
+    expect(args).toEqual([
+      "-p",
+      "--mode",
+      "json",
+      "--model",
+      "fast",
+      "--thinking",
+      "high",
+      "--tools",
+      "Read,Grep",
+      "--no-skills",
+      "--no-mcp",
+      "--no-extensions",
+      "--no-context-files",
+      "@/run/prompt.md",
+    ]);
   });
 
   describe("hygiene list placeholders", () => {

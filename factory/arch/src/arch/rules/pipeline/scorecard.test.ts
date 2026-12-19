@@ -213,9 +213,11 @@ describe("golden scorecard over packages/core/src", () => {
     // manifest.ts front door: 281/1249/724/525 -> 280/1248/723/525. A17 PS-R9
     // shares the pure policy checks with config parsing and flattened-config
     // detection: 280/1248/723/525 -> 280/1252/727/525 (four production value
-    // edges; files and type edges hold).
-    expect(first.files.production).toBe(280);
-    expect(first.edges.production).toEqual({ total: 1252, value: 727, type: 525 });
+    // edges; files and type edges hold). A17 PS-R10 adds the shared provider
+    // hygiene vocabulary module with five value and two type production
+    // edges: 280/1252/727/525 -> 281/1259/732/527.
+    expect(first.files.production).toBe(281);
+    expect(first.edges.production).toEqual({ total: 1259, value: 732, type: 527 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -252,7 +254,9 @@ describe("golden scorecard over packages/core/src", () => {
     // A17 PS-R3 adds two colocated test files (result-shaping.test.ts and
     // dispatch-agent-step.test.ts): 94 -> 96 owner test children.
     // A17 PS-R7 adds event-line.test.ts at the run-store band root: bandRoot
-    // test children 13 -> 14 (owner test children stay 96).
+    // test children 13 -> 14 (owner test children stay 96). A17 PS-R10 adds
+    // hygiene-vocabulary.test.ts under providers/manifests as a band-root test
+    // child: bandRoot test children 14 -> 15 (owner test children stay 96).
     expect(first.metrics.folderWidth.owner.folders).toBe(83);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("packages/core/src/api");
@@ -265,7 +269,7 @@ describe("golden scorecard over packages/core/src", () => {
       "packages/core/src/internal/execution",
     );
     expect(first.metrics.folderWidth.bandRoot.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(14);
+    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(15);
     expect(
       first.metrics.folderWidth.owner.testChildren +
         first.metrics.folderWidth.bandRoot.testChildren,

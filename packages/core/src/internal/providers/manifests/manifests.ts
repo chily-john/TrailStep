@@ -9,6 +9,7 @@
  */
 
 export { buildProviderHygieneArgs } from "./hygiene-args.js";
+export { PROVIDER_HYGIENE_DIMENSIONS } from "./hygiene-vocabulary.js";
 export { parseTrailStepProviderManifest } from "./manifest.parse.js";
 export {
   parseOptionalStringArray,

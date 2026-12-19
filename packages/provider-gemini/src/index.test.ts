@@ -207,4 +207,13 @@ describe("@trailstep/provider-gemini manifest", () => {
       expect(args).toContain(placeholder);
     }
   });
+  it("renders a golden byte-identical lean hygiene argv", () => {
+    const hygiene = manifest.hygiene;
+    if (hygiene === undefined) {
+      throw new Error("hygiene capability block must be declared");
+    }
+    expect(core.buildProviderHygieneArgs({ execution, hygiene })).toEqual({
+      tools: ["--allowed-tools", "probe-tool"],
+    });
+  });
 });

@@ -16,11 +16,14 @@ export {
   matchPlannedBranch,
   requestedBranchIdForNode,
 } from "./branch-identity.js";
-export type { RunStateFold } from "./reducer.js";
+export type { RunStateFold, RunStateFoldState } from "./reducer.js";
 export {
   deriveRunState,
   deriveRunStateFold,
   emptyRunState,
+  foldRunStateEvents,
+  openRunStateFold,
+  projectRunState,
   reduceRunState,
 } from "./reducer.js";
 export { isWaitAnswered } from "./wait-answer.js";

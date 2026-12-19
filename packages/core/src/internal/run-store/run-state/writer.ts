@@ -3,7 +3,14 @@ import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import type { RunState } from "../../../contracts/run-state/run-state.types.js";
 import { appendEvent } from "../artifacts/artifacts.js";
 import { readRunLock } from "../run-lock/run-lock.js";
-import { deriveRunState, emptyRunState, reduceRunState } from "./reducer.js";
+import {
+  emptyRunState,
+  foldRunStateEvents,
+  openRunStateFold,
+  projectRunState,
+  type RunStateFoldState,
+  reduceRunState,
+} from "./reducer.js";
 
 export interface RunStateWriter {
   readonly runDir: string;
@@ -58,7 +65,7 @@ export async function openRunState(options: OpenRunStateOptions): Promise<RunSta
   }
 
   const header = headerState(options);
-  let state = header;
+  let state: RunStateFoldState = openRunStateFold(header);
   let pending: Promise<void> = Promise.resolve();
   const runDir = options.runDir;
 
@@ -96,13 +103,13 @@ export async function openRunState(options: OpenRunStateOptions): Promise<RunSta
       return task;
     },
     fold(events: readonly Event[]): void {
-      state = deriveRunState(events, header);
+      state = foldRunStateEvents(events, header);
     },
     async settle(): Promise<void> {
       await pending;
     },
     snapshot(): RunState {
-      return state;
+      return projectRunState(state);
     },
   };
 

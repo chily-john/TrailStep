@@ -1,5 +1,6 @@
 import type { Event } from "../../../contracts/events/events.types.js";
 import { isRecord } from "../../../json/json.js";
+import { payloadString } from "./branch-state.js";
 
 /** A wait whose branch could not be matched to a legacy cancellation. */
 export interface WaitCancellationAmbiguity {
@@ -65,11 +66,6 @@ export interface FoldWaitRecord {
   readonly answerFile?: string;
   /** Latest legacy unscoped cancellation that makes a branch wait ambiguous. */
   readonly ambiguousWith?: Event;
-}
-
-function payloadString(payload: Record<string, unknown>, key: string): string | undefined {
-  const value = payload[key];
-  return typeof value === "string" ? value : undefined;
 }
 
 function waitRecordFromStartedEvent(event: Event, eventIndex: number): FoldWaitRecord | undefined {

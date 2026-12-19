@@ -65,7 +65,7 @@ export function emptyRunState(options: EmptyRunStateOptions = {}): RunState {
 }
 
 /** Internal fold state carried across single-event reductions. */
-interface RunStateFoldState {
+export interface RunStateFoldState {
   readonly run: RunState;
   readonly waitRecords: readonly FoldWaitRecord[];
   readonly eventCount: number;
@@ -121,13 +121,19 @@ function withDerivedStatus(state: RunState): RunState {
   return { ...state, status: deriveStatus(state) };
 }
 
-function projectFoldState(fold: RunStateFoldState): RunState {
-  const waitingBranchIds = waitingBranchIdsOf(fold.run.branches);
-  const current = currentWaitRecords(fold.waitRecords, fold.cycleStartIndex, waitingBranchIds);
-  const branches =
-    fold.run.terminalKind === "cancelled"
-      ? finalizedCancelledBranches(fold.run.branches)
-      : fold.run.branches;
+/**
+ * Project the internal fold to the public `RunState`. A terminal cancellation
+ * finalizes branches and withholds every pending-wait view, while the
+ * unprojected fold (underlying branches and wait records) stays intact so a
+ * later reopen restores the waiting branch and wait.
+ */
+export function projectRunState(fold: RunStateFoldState): RunState {
+  const cancelled = fold.run.terminalKind === "cancelled";
+  const waitingBranchIds = cancelled ? new Set<string>() : waitingBranchIdsOf(fold.run.branches);
+  const current = cancelled
+    ? []
+    : currentWaitRecords(fold.waitRecords, fold.cycleStartIndex, waitingBranchIds);
+  const branches = cancelled ? finalizedCancelledBranches(fold.run.branches) : fold.run.branches;
   return withDerivedStatus({
     ...fold.run,
     branches,
@@ -148,7 +154,7 @@ function seedWaitRecordsFromState(state: RunState): readonly FoldWaitRecord[] {
 }
 
 /** Open the internal fold from an initial public state (writer/recovery). */
-function openRunStateFold(initialState: RunState = emptyRunState()): RunStateFoldState {
+export function openRunStateFold(initialState: RunState = emptyRunState()): RunStateFoldState {
   return {
     run: { ...initialState, pendingWaits: [] },
     waitRecords: seedWaitRecordsFromState(initialState),
@@ -489,20 +495,20 @@ function foldRunStateEvent(fold: RunStateFoldState, event: Event): RunStateFoldS
 }
 
 /** Fold an ordered event trail into the internal fold state. */
-function foldRunStateEvents(
+export function foldRunStateEvents(
   events: readonly Event[],
   initialState: RunState = emptyRunState(),
 ): RunStateFoldState {
   let fold = openRunStateFold(initialState);
   for (const event of events) {
-    fold = foldRunStateEvent(fold, event);
+    fold = reduceRunState(fold, event);
   }
   return fold;
 }
 
-/** Fold one event into a public run state. */
-export function reduceRunState(state: RunState, event: Event): RunState {
-  return projectFoldState(foldRunStateEvent(openRunStateFold(state), event));
+/** Fold one event into the persistent internal fold state. Pure. */
+export function reduceRunState(fold: RunStateFoldState, event: Event): RunStateFoldState {
+  return foldRunStateEvent(fold, event);
 }
 
 /** Fold an ordered event trail and return both the state and derived wait views. */
@@ -511,15 +517,14 @@ export function deriveRunStateFold(
   initialState: RunState = emptyRunState(),
 ): RunStateFold {
   const fold = foldRunStateEvents(events, initialState);
-  const waitingBranchIds = waitingBranchIdsOf(fold.run.branches);
-  const currentRecords = currentWaitRecords(
-    fold.waitRecords,
-    fold.cycleStartIndex,
-    waitingBranchIds,
-  );
+  const cancelled = fold.run.terminalKind === "cancelled";
+  const waitingBranchIds = cancelled ? new Set<string>() : waitingBranchIdsOf(fold.run.branches);
+  const currentRecords = cancelled
+    ? []
+    : currentWaitRecords(fold.waitRecords, fold.cycleStartIndex, waitingBranchIds);
   return {
-    state: projectFoldState(fold),
-    pendingWaitEvents: pendingWaitEventsFromRecords(fold.waitRecords),
+    state: projectRunState(fold),
+    pendingWaitEvents: cancelled ? [] : pendingWaitEventsFromRecords(fold.waitRecords),
     currentPendingWaitEvents: waitEventsFromRecords(currentRecords),
     ambiguities: waitAmbiguitiesFromRecords(fold.waitRecords),
     waitingBranchIds,
@@ -535,5 +540,5 @@ export function deriveRunState(
   events: readonly Event[],
   initialState: RunState = emptyRunState(),
 ): RunState {
-  return projectFoldState(foldRunStateEvents(events, initialState));
+  return projectRunState(foldRunStateEvents(events, initialState));
 }

@@ -24,8 +24,14 @@ import {
   attemptBudget,
   branchKeyOf,
   deriveRunState,
+  deriveRunStateFold,
+  emptyRunState,
+  foldRunStateEvents,
   matchPlannedBranch,
   openRunState,
+  openRunStateFold,
+  projectRunState,
+  reduceRunState,
 } from "./run-state.js";
 
 function event(
@@ -832,6 +838,245 @@ describe("INV-1 lock-gated single writer and attempt/branch accounting", () => {
       expect(waitEventsSource).toContain("deriveRunStateFold");
       expect(reducerSource).toContain("foldWaitRecords");
       expect(waitStateSource).toContain("export function foldWaitRecords");
+      expect(waitStateSource).not.toContain("function payloadString");
+      expect(waitStateSource).toContain("payloadString");
+    });
+  });
+
+  describe("incremental fold parity across cancellation and reopen (PS-R5 review-fix)", () => {
+    const waitPaths = {
+      requestFile: "steps/0001-ask/waits/approval/request.json",
+      answerFile: "steps/0001-ask/waits/approval/answer.json",
+    };
+
+    function cancelReopenEvents(): Event[] {
+      return [
+        event("workflow.started"),
+        event("branch.created", {
+          payload: {
+            branchId: "queued-branch",
+            workflowId: "workflow-1",
+            source: "start",
+            failurePolicy: "fail-fast",
+          },
+        }),
+        event("branch.created", {
+          payload: {
+            branchId: "running-branch",
+            workflowId: "workflow-1",
+            source: "start",
+            failurePolicy: "fail-fast",
+          },
+        }),
+        event("branch.statusChanged", {
+          payload: { branchId: "running-branch", status: "running", latestStepIndex: 0 },
+        }),
+        event("branch.created", {
+          payload: {
+            branchId: "waiting-branch",
+            workflowId: "workflow-1",
+            source: "start",
+            failurePolicy: "fail-fast",
+          },
+        }),
+        event("wait.started", {
+          stepId: "ask",
+          payload: { branchId: "waiting-branch", waitId: "approval", artifactPaths: waitPaths },
+        }),
+        event("branch.statusChanged", {
+          payload: {
+            branchId: "waiting-branch",
+            status: "waiting",
+            latestStepIndex: 1,
+            wait: {
+              stepId: "ask",
+              waitId: "approval",
+              message: "Approve?",
+              artifactPaths: waitPaths,
+            },
+          },
+        }),
+        event("workflow.cancelRequested"),
+        event("workflow.cancelled"),
+        event("workflow.resumed"),
+      ];
+    }
+
+    function sequentialFold(events: readonly Event[], header: RunState) {
+      let fold = openRunStateFold(header);
+      for (const entry of events) {
+        fold = reduceRunState(fold, entry);
+      }
+      return fold;
+    }
+
+    it("keeps sequential reduceRunState equal to deriveRunState across cancel and reopen (B1)", () => {
+      const events = cancelReopenEvents();
+      const header = emptyRunState({ runId: "run-1", workflowId: "workflow-1" });
+      const fullFold = foldRunStateEvents(events, header);
+      const fold = sequentialFold(events, header);
+
+      expect(fold).toEqual(fullFold);
+      expect(fold.eventCount).toBe(events.length);
+      expect(projectRunState(fold)).toEqual(deriveRunState(events, header));
+
+      const cancelledEvents = events.slice(0, 9);
+      const cancelledFold = sequentialFold(cancelledEvents, header);
+      const cancelled = projectRunState(cancelledFold);
+      expect(cancelled).toEqual(deriveRunState(cancelledEvents, header));
+      expect(cancelled.status).toBe("cancelled");
+      expect(
+        Object.fromEntries(cancelled.branches.map((branch) => [branch.branchId, branch.status])),
+      ).toEqual({
+        "queued-branch": "cancelled",
+        "running-branch": "cancelled",
+        "waiting-branch": "cancelled",
+      });
+      for (const branch of cancelled.branches) {
+        expect(branch.wait, branch.branchId).toBeUndefined();
+      }
+      expect(cancelled.pendingWaits).toEqual([]);
+      expect(cancelledFold.waitRecords).toHaveLength(1);
+
+      const cancelledViews = deriveRunStateFold(cancelledEvents);
+      expect(cancelledViews.state.pendingWaits).toEqual([]);
+      expect(cancelledViews.pendingWaitEvents).toEqual([]);
+      expect(cancelledViews.currentPendingWaitEvents).toEqual([]);
+      expect([...cancelledViews.waitingBranchIds]).toEqual([]);
+
+      const reopened = projectRunState(fold);
+      expect(reopened.status).toBe("waiting");
+      expect(reopened.pendingWaits).toEqual([
+        expect.objectContaining({ branchId: "waiting-branch", waitId: "approval" }),
+      ]);
+      expect(
+        Object.fromEntries(reopened.branches.map((branch) => [branch.branchId, branch.status])),
+      ).toEqual({
+        "queued-branch": "queued",
+        "running-branch": "running",
+        "waiting-branch": "waiting",
+      });
+      expect(
+        reopened.branches.find((branch) => branch.branchId === "waiting-branch")?.wait,
+      ).toMatchObject({ stepId: "ask", waitId: "approval", message: "Approve?" });
+    });
+
+    it("preserves ambiguity metadata, event indices and duplicate waits in sequential folds (B1)", () => {
+      const header = emptyRunState({ runId: "run-1", workflowId: "workflow-1" });
+      const branchWait = event("wait.started", {
+        stepId: "ask",
+        payload: { branchId: "branch-a", waitId: "approval", artifactPaths: waitPaths },
+      });
+      const unscopedCancel = event("step.cancelled", { stepId: "ask" });
+      const resumed = event("workflow.resumed");
+      const restartedWait = event("wait.started", {
+        stepId: "ask",
+        payload: { branchId: "branch-a", waitId: "approval", artifactPaths: waitPaths },
+      });
+      const ambiguousEvents = [
+        event("workflow.started"),
+        event("branch.created", {
+          payload: {
+            branchId: "branch-a",
+            workflowId: "workflow-1",
+            source: "start",
+            failurePolicy: "fail-fast",
+          },
+        }),
+        branchWait,
+        unscopedCancel,
+        resumed,
+        restartedWait,
+      ];
+      const ambiguousFold = sequentialFold(ambiguousEvents, header);
+      expect(ambiguousFold).toEqual(foldRunStateEvents(ambiguousEvents, header));
+      expect(ambiguousFold.eventCount).toBe(ambiguousEvents.length);
+      expect(ambiguousFold.cycleStartIndex).toBe(5);
+      expect(ambiguousFold.waitRecords.map((record) => record.eventIndex)).toEqual([2, 5]);
+      expect(ambiguousFold.waitRecords[0]?.ambiguousWith).toBe(unscopedCancel);
+      expect(projectRunState(ambiguousFold)).toEqual(deriveRunState(ambiguousEvents, header));
+      expect(deriveRunStateFold(ambiguousEvents).ambiguities).toEqual([
+        { wait: branchWait, cancellation: unscopedCancel },
+      ]);
+      expect(deriveRunStateFold(ambiguousEvents).currentPendingWaitEvents).toEqual([restartedWait]);
+      expect(projectRunState(ambiguousFold).pendingWaits).toEqual([
+        expect.objectContaining({ branchId: "branch-a", waitId: "approval" }),
+      ]);
+
+      const duplicateWaitEvents = [
+        event("workflow.started"),
+        event("wait.started", {
+          stepId: "ask",
+          payload: { branchId: "branch-a", waitId: "approval", artifactPaths: waitPaths },
+        }),
+        event("wait.started", {
+          stepId: "ask",
+          payload: { branchId: "branch-a", waitId: "approval", artifactPaths: waitPaths },
+        }),
+      ];
+      const duplicateFold = sequentialFold(duplicateWaitEvents, header);
+      expect(duplicateFold).toEqual(foldRunStateEvents(duplicateWaitEvents, header));
+      expect(duplicateFold.eventCount).toBe(duplicateWaitEvents.length);
+      expect(duplicateFold.waitRecords).toHaveLength(1);
+      expect(duplicateFold.waitRecords[0]?.eventIndex).toBe(2);
+      expect(projectRunState(duplicateFold)).toEqual(deriveRunState(duplicateWaitEvents, header));
+    });
+
+    it("writer apply/snapshot matches deriveRunState and restores the fold across reopen (B1/A1)", async () => {
+      const runDir = await mkdtemp(join(tmpdir(), "trailstep-writer-fold-"));
+      const acquired = await acquireRunLock({ runDir, runId: "run-1" });
+      if (acquired.status !== "acquired") {
+        throw new Error(`Expected acquired lock, received ${acquired.status}`);
+      }
+      try {
+        const writer = await openRunState({
+          runDir,
+          runId: "run-1",
+          workflowId: "workflow-1",
+          owner: { pid: process.pid, lockNonce: acquired.lock.nonce },
+        });
+        const header = emptyRunState({
+          runId: "run-1",
+          workflowId: "workflow-1",
+          ownerPid: process.pid,
+          lockNonce: acquired.lock.nonce,
+        });
+        const events = cancelReopenEvents();
+        const applied: Event[] = [];
+        let cancelledSnapshot: RunState | undefined;
+        for (const entry of events) {
+          await writer.apply(entry);
+          applied.push(entry);
+          const snapshot = writer.snapshot();
+          expect(snapshot).toEqual(deriveRunState(applied, header));
+          if (entry.type === "workflow.cancelled") {
+            cancelledSnapshot = snapshot;
+          }
+        }
+        await writer.settle();
+        expect(cancelledSnapshot?.status).toBe("cancelled");
+        expect(cancelledSnapshot?.pendingWaits).toEqual([]);
+        for (const branch of cancelledSnapshot?.branches ?? []) {
+          expect(branch.wait, branch.branchId).toBeUndefined();
+        }
+        const reopened = writer.snapshot();
+        expect(reopened.status).toBe("waiting");
+        expect(reopened.pendingWaits).toHaveLength(1);
+        expect(
+          reopened.branches.find((branch) => branch.branchId === "waiting-branch")?.wait,
+        ).toMatchObject({ stepId: "ask", waitId: "approval" });
+
+        const reopenEvent = events.at(-1);
+        if (reopenEvent === undefined) {
+          throw new Error("Expected a workflow.resumed event");
+        }
+        writer.fold(events.slice(0, 9));
+        expect(writer.snapshot()).toEqual(deriveRunState(events.slice(0, 9), header));
+        await writer.apply(reopenEvent);
+        expect(writer.snapshot()).toEqual(deriveRunState(events, header));
+      } finally {
+        await releaseRunLock(runDir, acquired.lock);
+      }
     });
   });
 

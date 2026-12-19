@@ -128,10 +128,12 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
 // A17 PS-R5 splits the single event-fold derivation into `run-state/wait-state.ts`
 // and `run-state/branch-state.ts` (two production files and eleven edges: five
 // value, six type): 278/1222/705/517 -> 280/1233/710/523.
+// A17 PS-R5 review-fix dedupes `payloadString` by importing the branch-state
+// helper from wait-state (one value edge): 280/1233/710/523 -> 280/1234/711/523.
 const GOLDEN = {
   files: { expected: 280, delta: 5 },
-  edges: { expected: 1233, delta: 15 },
-  valueEdges: { expected: 710, delta: 10 },
+  edges: { expected: 1234, delta: 15 },
+  valueEdges: { expected: 711, delta: 10 },
   typeEdges: { expected: 523, delta: 10 },
 } as const;
 
@@ -234,10 +236,13 @@ const GOLDEN = {
 // removed; files and value edges hold).
 // A17 PS-R5 re-anchors 278/1222/705/517 -> 280/1233/710/523: the event fold
 // gains the wait-state and branch-state helper modules and their imports.
+// A17 PS-R5 review-fix re-anchors 280/1233/710/523 -> 280/1234/711/523: the
+// shared payloadString helper adds one value edge from wait-state to
+// branch-state; files and type edges hold.
 const MEASURED = {
   files: 280,
-  edges: 1233,
-  valueEdges: 710,
+  edges: 1234,
+  valueEdges: 711,
   typeEdges: 523,
 } as const;
 

@@ -399,7 +399,7 @@ describe("bounded evidence query", () => {
         current: false,
         terminalEventId: "old-cancelled",
         terminalState: "cancelled",
-        pendingWaitCount: 1,
+        pendingWaitCount: 0,
       }),
       expect.objectContaining({
         index: 1,

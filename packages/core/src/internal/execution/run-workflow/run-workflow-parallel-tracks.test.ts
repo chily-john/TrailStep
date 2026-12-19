@@ -357,6 +357,185 @@ describe("runWorkflow parallel tracks", () => {
     expect(observed).toEqual(["child-post", "parent-post"]);
   });
 
+  it("composes every enclosing invocation post after a nested split join (inner->outer)", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-invocation-post-chain-"));
+    const observed: string[] = [];
+
+    const branchStep = step({ id: "chain-branch" }).do((input: { readonly value: number }) =>
+      done({ value: input.value }),
+    );
+    const nodePostStep = step({ id: "chain-node-post" }).do(
+      (input: {
+        readonly status: string;
+        readonly branches: Record<string, { readonly value: number }>;
+      }) => {
+        observed.push("node-post");
+        return done({
+          nested: Object.values(input.branches).reduce((sum, branch) => sum + branch.value, 0),
+        });
+      },
+    );
+    const innerPostStep = step({ id: "chain-inner-post" }).do(
+      (input: { readonly nested: number }) => {
+        observed.push("inner-post");
+        return done({ inner: input.nested + 1 });
+      },
+    );
+    const outerPostStep = step({ id: "chain-outer-post" }).do(
+      (input: { readonly inner: number }) => {
+        observed.push("outer-post");
+        return done({ final: input.inner * 2 });
+      },
+    );
+    const ChildWorkflow = defineWorkflow<Record<string, never>, PlainObject>({
+      id: "chain-child-workflow",
+      start() {
+        return parallel<{
+          readonly status: string;
+          readonly branches: Record<string, { readonly value: number }>;
+        }>([branchStep({ value: 4 }), branchStep({ value: 6 })]).post((output) =>
+          nodePostStep(
+            output as {
+              readonly status: string;
+              readonly branches: Record<string, { readonly value: number }>;
+            },
+          ),
+        );
+      },
+    });
+    const MiddleWorkflow = defineWorkflow<Record<string, never>, PlainObject>({
+      id: "chain-middle-workflow",
+      start() {
+        return ChildWorkflow({}).post((output) => {
+          observed.push("inner-post-callback");
+          return innerPostStep(output as { readonly nested: number });
+        });
+      },
+    });
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "chain-root-workflow",
+      start() {
+        return MiddleWorkflow({}).post((output) => {
+          observed.push("outer-post-callback");
+          return outerPostStep(output as { readonly inner: number });
+        });
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "nested-invocation-post-chain",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({ final: 22 });
+    expect(observed).toEqual([
+      "node-post",
+      "inner-post-callback",
+      "inner-post",
+      "outer-post-callback",
+      "outer-post",
+    ]);
+  });
+
+  it("preserves the validation failure shape for a nested split invocation post", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-invocation-post-schema-"));
+    const branchStep = step({ id: "schema-chain-branch" }).do((input: Record<string, never>) =>
+      done(input),
+    );
+    const ChildWorkflow = defineWorkflow<Record<string, never>, { readonly value: number }>({
+      id: "schema-chain-child-workflow",
+      outputShape: { value: "number" },
+      start() {
+        return [branchStep({}), branchStep({})];
+      },
+    });
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "schema-chain-root-workflow",
+      start() {
+        return ChildWorkflow({});
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "nested-invocation-post-schema",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("expected nested split output schema failure");
+    }
+    expect(result.failure.code).toBe("validation_failed");
+    expect(result.failure.message).toContain(
+      "invoked workflow schema-chain-child-workflow output failed schema validation",
+    );
+    expect(result.failure.message).not.toContain("[object Object]");
+  });
+
+  it("runs an outer invocation post across a post-less intermediate invocation", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-invocation-postless-middle-"));
+    const observed: string[] = [];
+
+    const outerPostStep = step({ id: "postless-outer-post-step" }).do(
+      (input: { readonly value: number }) => {
+        observed.push("outer-post");
+        return done({ final: input.value + 1 });
+      },
+    );
+    const ChildWorkflow = defineWorkflow<{ readonly value: number }, { readonly value: number }>({
+      id: "postless-child-workflow",
+      inputShape: { value: "number" },
+      outputShape: { value: "number" },
+      start(input) {
+        return done({ value: input.value });
+      },
+    });
+    const MiddleWorkflow = defineWorkflow<{ readonly value: number }, { readonly value: number }>({
+      id: "postless-middle-workflow",
+      inputShape: { value: "number" },
+      outputShape: { value: "number" },
+      start(input) {
+        return ChildWorkflow(input);
+      },
+    });
+    const workflow: Workflow<{ readonly value: number }, { readonly final: number }> = {
+      id: "postless-root-workflow",
+      inputShape: { value: "number" },
+      outputShape: { final: "number" },
+      start(input) {
+        return MiddleWorkflow(input).post((output) => {
+          observed.push("outer-post-callback");
+          return outerPostStep(output);
+        });
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: { value: 5 },
+      runName: "nested-invocation-postless-middle",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({ final: 6 });
+    expect(observed).toEqual(["outer-post-callback", "outer-post"]);
+  });
+
   it("schedules an post continuation array after same-branch workflow invocation", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-invocation-ondone-array-"));
     const observed: string[] = [];

@@ -26,6 +26,28 @@ import { runInteractiveAgentCommand } from "../agent-process/agent-process.js";
 import { createAgentProgressTracker } from "../working-agent/liveness/liveness.js";
 import { runWorkingAgentCommand, startAgentHeartbeat } from "../working-agent/working-agent.js";
 
+export type PromptDispatchMode =
+  | { readonly kind: "working" }
+  | { readonly kind: "interactive"; readonly outputMode: "session-file" | "json" };
+
+/**
+ * The single prompt dispatch-mode selector: decides working vs interactive
+ * mode and, for interactive prompts, whether output is read from the session
+ * file (`session-file`) or a structured JSON payload (`json`).
+ */
+export function resolvePromptDispatchMode(config: {
+  readonly mode?: "working" | "interactive";
+  readonly output?: unknown;
+}): PromptDispatchMode {
+  if ((config.mode ?? "working") !== "interactive") {
+    return { kind: "working" };
+  }
+  return {
+    kind: "interactive",
+    outputMode: config.output === undefined ? "session-file" : "json",
+  };
+}
+
 /**
  * Runs a prompt phase's agent dispatch: resolves the workflow agent role,
  * renders the prompt, and executes it in adapter, working, or interactive
@@ -37,7 +59,6 @@ export async function dispatchAgentStep(options: {
     readonly prompt: NonNullable<ContinuationStepConfig["prompt"]>;
   };
   readonly outputSchema: Schema;
-  readonly interactiveOutputMode: "session-file" | "json";
   readonly runId: string;
   readonly workflowId: string;
   readonly emit: (event: Event) => Promise<void>;
@@ -72,9 +93,10 @@ export async function dispatchAgentStep(options: {
   });
 
   const renderedPrompt = await resolvePromptSource(config.prompt, config.input, options.projectCwd);
-  const agentMode = config.mode ?? "working";
+  const dispatchMode = resolvePromptDispatchMode(config);
+  const agentMode = dispatchMode.kind;
 
-  if (config.requiresHumanTurn === true && agentMode !== "interactive") {
+  if (config.requiresHumanTurn === true && dispatchMode.kind !== "interactive") {
     throw new TrailStepFailureError({
       code: "requires_human_turn_interactive_only",
       message: `Step ${config.id} sets requiresHumanTurn but is not an interactive step. Set mode: "interactive" or remove requiresHumanTurn.`,
@@ -97,11 +119,11 @@ export async function dispatchAgentStep(options: {
       workflowId: options.workflowId,
       stepId: config.id,
       agent: resolvedRole.roleName,
-      mode: agentMode,
+      mode: dispatchMode.kind,
     });
   }
 
-  if (options.trailstepConfig && agentMode === "interactive") {
+  if (options.trailstepConfig && dispatchMode.kind === "interactive") {
     await options.emit(
       createEvent({
         runId: options.runId,
@@ -132,7 +154,7 @@ export async function dispatchAgentStep(options: {
       runner: options.processRunner,
       env: options.env,
       outputSchema,
-      outputMode: options.interactiveOutputMode,
+      outputMode: dispatchMode.outputMode,
       requiresHumanTurn: config.requiresHumanTurn === true,
       ...(options.interactiveAttached === undefined
         ? {}
@@ -148,7 +170,7 @@ export async function dispatchAgentStep(options: {
         type: "interactive.sessionCompleted",
         payload: {
           exitCode: interactiveResult.exitCode,
-          outputMode: options.interactiveOutputMode,
+          outputMode: dispatchMode.outputMode,
           stepDir: artifactPaths.runRelativeStepDir,
           ...dispatchProvenanceFields(options.dispatchProvenance),
         },
@@ -168,7 +190,7 @@ export async function dispatchAgentStep(options: {
     tracker: progress,
     // Only the working path spawns a child process, so a stall is only
     // meaningful (and only wired to real output) for that mode.
-    ...(agentMode !== "working" || options.stallTimeoutMs === undefined
+    ...(dispatchMode.kind !== "working" || options.stallTimeoutMs === undefined
       ? {}
       : { stallTimeoutMs: options.stallTimeoutMs }),
     onStall: (snapshot) => {
@@ -177,7 +199,7 @@ export async function dispatchAgentStep(options: {
   });
 
   try {
-    if (options.trailstepConfig && agentMode === "working") {
+    if (options.trailstepConfig && dispatchMode.kind === "working") {
       return await runWorkingAgentCommand({
         config: options.trailstepConfig,
         workflowId: options.workflowId,

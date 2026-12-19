@@ -11,17 +11,7 @@ import {
   resolveTimeoutPolicy,
 } from "../../../authoring/policies/policies.js";
 import type { StepNode } from "../../../authoring/step/step.js";
-import {
-  firstPromptPhase,
-  getStepPhases,
-  isAbsoluteDoneNode,
-  isAbsoluteFailNode,
-  isDoneNode,
-  isFailNode,
-  isParallelNode,
-  isStepNode,
-} from "../../../authoring/step/step.js";
-import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
+import { firstPromptPhase, getStepPhases } from "../../../authoring/step/step.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import { attemptBudget } from "../../../run-store/run-state/run-state.js";
 import {
@@ -35,12 +25,11 @@ import type {
   StepPostContinuations,
 } from "./step/step.js";
 import {
-  continuationFailure,
   errorMessage,
   exhaustedStepAttemptFailure,
   runStepAttempt,
   type StepAttemptOutcome,
-  unsupportedContinuationFailure,
+  shapeContinuationNode,
 } from "./step/step.js";
 import type { SplitPostContinuation } from "./workflow-invocation.js";
 
@@ -273,73 +262,17 @@ export async function runStepExecution(
       try {
         const nextNode = stepNode.onError(failure);
         const errorSource = `error continuation for step ${config.id}`;
-        if (Array.isArray(nextNode) && options.returnContinuationArrays === true) {
-          return {
-            kind: "result",
-            result: {
-              status: "split",
-              nodes: nextNode,
-              source: errorSource,
-              ...context.splitPostContinuations(undefined),
-            },
-          };
+        const shaped = shapeContinuationNode(nextNode, {
+          source: errorSource,
+          ...(options.returnContinuationArrays === undefined
+            ? {}
+            : { returnContinuationArrays: options.returnContinuationArrays }),
+          splitPostContinuations: context.splitPostContinuations,
+        });
+        if (shaped.kind === "result") {
+          return { kind: "result", result: shaped.result };
         }
-
-        if (isParallelNode(nextNode) && options.returnContinuationArrays === true) {
-          return {
-            kind: "result",
-            result: {
-              status: "split",
-              nodes: nextNode.nodes,
-              source: errorSource,
-              ...context.splitPostContinuations(nextNode.postContinuation),
-            },
-          };
-        }
-
-        if (options.returnContinuationArrays === true && isAbsoluteDoneNode(nextNode)) {
-          return {
-            kind: "result",
-            result: {
-              status: "absoluteSuccess",
-              output: nextNode.output,
-              ...(nextNode.message === undefined ? {} : { message: nextNode.message }),
-            },
-          };
-        }
-
-        if (options.returnContinuationArrays === true && isAbsoluteFailNode(nextNode)) {
-          return {
-            kind: "result",
-            result: {
-              status: "absoluteFailure",
-              failure: nextNode.failure,
-              ...(nextNode.message === undefined ? {} : { message: nextNode.message }),
-            },
-          };
-        }
-
-        const unsupportedErrorFailure = unsupportedContinuationFailure(nextNode, errorSource);
-        if (unsupportedErrorFailure !== undefined) {
-          return {
-            kind: "result",
-            result: { status: "failure", failure: unsupportedErrorFailure },
-          };
-        }
-
-        if (
-          !isStepNode(nextNode) &&
-          !isWorkflowInvocationNode(nextNode) &&
-          !isDoneNode(nextNode) &&
-          !isFailNode(nextNode)
-        ) {
-          return {
-            kind: "result",
-            result: { status: "failure", failure: continuationFailure(errorSource) },
-          };
-        }
-
-        return { kind: "next", node: nextNode, source: errorSource };
+        return { kind: "next", node: shaped.node, source: shaped.source };
       } catch (errorContinuationError) {
         return {
           kind: "result",

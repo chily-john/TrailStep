@@ -7,8 +7,8 @@ export {
   errorMessage,
   exhaustedStepAttemptFailure,
   failureFromError,
-  unsupportedContinuationFailure,
 } from "./failures.js";
+export { shapeContinuationNode } from "./result-shaping.js";
 export type {
   ContinuationPostHandler,
   ResumeWaitOptions,

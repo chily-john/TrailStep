@@ -1,6 +1,7 @@
 import type { Schema, ShapeInput } from "../../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { normalizeShape } from "../../../authoring/shape/shape.js";
+import { resolvePromptDispatchMode } from "../../agents/agents.js";
 import { DEFAULT_INTERACTIVE_OUTPUT_SHAPE } from "../../interactive-session/interactive-session.js";
 
 /**
@@ -14,8 +15,10 @@ export function resolveStepOutputSchema(config: {
   readonly output?: ShapeInput<PlainObject>;
   readonly mode?: "working" | "interactive";
 }): Schema<PlainObject> | undefined {
+  const dispatchMode = resolvePromptDispatchMode(config);
   const effectiveOutput =
-    config.output ?? (config.mode === "interactive" ? DEFAULT_INTERACTIVE_OUTPUT_SHAPE : undefined);
+    config.output ??
+    (dispatchMode.kind === "interactive" ? DEFAULT_INTERACTIVE_OUTPUT_SHAPE : undefined);
 
   return effectiveOutput ? normalizeShape(effectiveOutput) : undefined;
 }

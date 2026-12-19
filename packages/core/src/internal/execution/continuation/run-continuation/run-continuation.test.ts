@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Event } from "../../../../contracts/events/events.types.js";
-import { done, jsonSchema, step } from "../../../authoring/authoring.js";
+import { done, jsonSchema, parallel, step } from "../../../authoring/authoring.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import { runContinuation } from "./run-continuation.js";
 import { handleResumedWaitPhase, type ResumedWaitDetails } from "./wait/wait.js";
@@ -588,6 +588,59 @@ describe("runContinuation", () => {
         artifactPaths: wait.artifactPaths,
         failure: { code: "validation_failed" },
       },
+    });
+  });
+
+  it("shapes parallel split options and post continuations identically across step and error-continuation boundaries", async () => {
+    const child = step({ id: "boundary-child" }).do((input: Record<string, never>) => done(input));
+    const nodePost = () => done({ post: true });
+    const makeParallel = () =>
+      parallel([child({}), child({})], { failurePolicy: "all-settled", concurrency: 1 }).post(
+        nodePost,
+      );
+
+    const fromStep = step({ id: "parallel-returning-step" }).do(() => makeParallel())({});
+    const stepResult = await runContinuation({
+      node: fromStep,
+      runId: "boundary-step-run",
+      workflowId: "boundary-step-workflow",
+      emit: async () => {},
+      maxSteps: 1000,
+      initialSource: "boundary step source",
+      workflowAgents: {},
+      runDir: await mkdtemp(join(tmpdir(), "trailstep-core-boundary-step-")),
+      cwd: process.cwd(),
+      returnContinuationArrays: true,
+    });
+    expect(stepResult).toMatchObject({
+      status: "split",
+      source: "step parallel-returning-step",
+      parallelOptions: { failurePolicy: "all-settled", concurrency: 1 },
+      postContinuation: nodePost,
+    });
+
+    const fromError = step({ id: "parallel-error-step" })
+      .do(() => {
+        throw new Error("continue via error");
+      })
+      .catch(() => makeParallel())({});
+    const errorResult = await runContinuation({
+      node: fromError,
+      runId: "boundary-error-run",
+      workflowId: "boundary-error-workflow",
+      emit: async () => {},
+      maxSteps: 1000,
+      initialSource: "boundary error source",
+      workflowAgents: {},
+      runDir: await mkdtemp(join(tmpdir(), "trailstep-core-boundary-error-")),
+      cwd: process.cwd(),
+      returnContinuationArrays: true,
+    });
+    expect(errorResult).toMatchObject({
+      status: "split",
+      source: "error continuation for step parallel-error-step",
+      parallelOptions: { failurePolicy: "all-settled", concurrency: 1 },
+      postContinuation: nodePost,
     });
   });
 });

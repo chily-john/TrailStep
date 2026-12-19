@@ -96,6 +96,11 @@ export interface RunContext {
     readonly stepIndex?: number;
     readonly stepArtifactId?: string;
     readonly stepAttempt?: number;
+    /**
+     * Abort signal of the enclosing live step run (timeout/cancellation). Subprompts
+     * forward it to their provider/adapter dispatch so an abort settles in-flight work.
+     */
+    readonly signal?: AbortSignal;
     nextDocumentIndex(): number;
     nextSubPromptIndex(): number;
   };

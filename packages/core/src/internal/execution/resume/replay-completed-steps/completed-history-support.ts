@@ -58,11 +58,18 @@ export async function replayCompletedStepNode(options: {
     return { status: "failure", failure: nonIdempotentReplayFailure(node.config.id) };
   }
 
-  const stepDir = resolveStepArtifactPaths({
+  const artifactPaths = resolveStepArtifactPaths({
     runDir,
     stepId: node.config.id,
     stepIndex: attempt.stepIndex,
-  }).stepDir;
+  });
+  const stepDir = artifactPaths.stepDir;
+  const replayIdentity = completedStepReplayIdentity({
+    events,
+    attempt,
+    stepId: node.config.id,
+    fallbackStepArtifactId: artifactPaths.artifactStepId,
+  });
   const recordedWaitOutputs = readCompletedStepWaitOutputs({ events, attempt });
   if (recordedWaitOutputs.status === "failure") {
     return recordedWaitOutputs;
@@ -73,7 +80,7 @@ export async function replayCompletedStepNode(options: {
       node.config.id,
       stepDir,
       async () => replayStepPhases(node, undefined, recordedWaitOutputs.waitOutputs),
-      { replay: { kind: "completed-step" } },
+      { replay: { kind: "completed-step" }, ...replayIdentity },
     );
     return { status: "success", node: nextNode };
   }
@@ -104,7 +111,7 @@ export async function replayCompletedStepNode(options: {
     node.config.id,
     stepDir,
     async () => replayStepPhases(node, validatedOutput, recordedWaitOutputs.waitOutputs),
-    { replay: { kind: "completed-step" } },
+    { replay: { kind: "completed-step" }, ...replayIdentity },
   );
   return { status: "success", node: nextNode };
 }
@@ -199,6 +206,36 @@ export function isStrictDescendantBranch(
     current = records.get(parentBranchId);
   }
   return false;
+}
+
+function completedStepReplayIdentity(options: {
+  readonly events: readonly Event[];
+  readonly attempt: CompletedStepAttempt;
+  readonly stepId: string;
+  readonly fallbackStepArtifactId: string;
+}): {
+  readonly branchId?: string;
+  readonly stepIndex?: number;
+  readonly stepArtifactId?: string;
+} {
+  const startedEvent = options.events[options.attempt.startedEventIndex];
+  const payload = startedEvent?.payload;
+  const branchId =
+    readAttemptBranchId(options.attempt.completedEvent) ??
+    (startedEvent === undefined ? undefined : readAttemptBranchId(startedEvent));
+  const recordedStepIndex = payload?.stepIndex;
+  const stepIndex =
+    typeof recordedStepIndex === "number" ? recordedStepIndex : options.attempt.stepIndex;
+  const recordedStepArtifactId = payload?.stepArtifactId;
+  const stepArtifactId =
+    typeof recordedStepArtifactId === "string"
+      ? recordedStepArtifactId
+      : options.fallbackStepArtifactId;
+  return {
+    ...(branchId === undefined ? {} : { branchId }),
+    stepIndex,
+    stepArtifactId,
+  };
 }
 
 export function readAttemptBranchId(event: Event): string | undefined {

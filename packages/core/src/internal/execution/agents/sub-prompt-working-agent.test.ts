@@ -134,4 +134,76 @@ describe("subPrompt configured working agent dispatch", () => {
       answer: "accepted",
     });
   });
+
+  it("forwarded the active step abort signal to a configured working-agent subPrompt on timeout", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-sub-prompt-working-timeout-"));
+    let sawAbortedSignal = false;
+    let runnerStarted = false;
+
+    const workflow: Workflow<{ topic: string }, { final: string }> = {
+      id: "sub-prompt-working-timeout-workflow",
+      inputShape: { topic: "string" },
+      outputShape: { final: "string" },
+      agents: { reviewer: { size: "medium" } },
+      start(input) {
+        return step({
+          id: "orchestrate-timeout",
+          timeout: 100,
+          retry: { maxAttempts: 1 },
+        }).do(async () => {
+          const review = await subPrompt("Review alpha", {
+            output: { answer: "string" },
+            agent: "reviewer",
+          })({});
+          return done({ final: `${input.topic}:${review.answer}` });
+        })(input);
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: { topic: "alpha" },
+      runName: "sub-prompt-working-agent-timeout-run",
+      cwd,
+      trailstepConfig: parseTrailStepConfig({
+        version: 1,
+        customProviders: {
+          local: { binary: "local-agent" },
+        },
+        agents: { medium: [{ provider: "local", model: "review-model" }] },
+      }),
+      workingAgentProcessRunner: async (request) => {
+        runnerStarted = true;
+        expect(request.signal).toBeDefined();
+        await new Promise<void>((resolve) => {
+          const signal = request.signal;
+          if (signal?.aborted) {
+            sawAbortedSignal = true;
+            resolve();
+            return;
+          }
+          signal?.addEventListener(
+            "abort",
+            () => {
+              sawAbortedSignal = true;
+              resolve();
+            },
+            { once: true },
+          );
+        });
+        return { exitCode: 1 };
+      },
+    });
+
+    expect(runnerStarted).toBe(true);
+    expect(sawAbortedSignal).toBe(true);
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("expected working-agent subPrompt timeout failure");
+    }
+    expect(result.failure).toMatchObject({
+      code: "step_timeout",
+      details: { stepId: "orchestrate-timeout", timeoutMs: 100 },
+    });
+  });
 });

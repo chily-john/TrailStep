@@ -84,6 +84,12 @@ export type ContinuationPostHandler = (
 export type StepPostContinuations = {
   readonly postContinuation?: ContinuationPostHandler;
   readonly afterPostContinuation?: ContinuationPostHandler;
+  /**
+   * Additional post stages after `afterPostContinuation`, in execution order.
+   * Used when more than two continuation posts (parallel node post plus
+   * enclosing workflow invocation posts) must compose after a split join.
+   */
+  readonly afterPostContinuations?: readonly ContinuationPostHandler[];
 };
 
 export type RunContinuationResult =
@@ -100,4 +106,5 @@ export type RunContinuationResult =
       readonly parallelOptions?: ParallelOptions;
       readonly postContinuation?: ContinuationPostHandler;
       readonly afterPostContinuation?: ContinuationPostHandler;
+      readonly afterPostContinuations?: readonly ContinuationPostHandler[];
     };

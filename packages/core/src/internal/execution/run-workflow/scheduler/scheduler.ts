@@ -33,6 +33,10 @@ import {
 
 export { createResumedBranchEventDecorator } from "./events.js";
 export type { RunWorkflowTrackRetryOptions } from "./scheduler.types.js";
+export {
+  type ContinuationBranchTransition,
+  continuationResultBranchTransition,
+} from "./track-state.js";
 export type { RunRootContinuationArraySchedulerOptions };
 
 export async function runRootContinuationArrayScheduler(

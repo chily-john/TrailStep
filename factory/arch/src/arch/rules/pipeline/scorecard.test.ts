@@ -195,9 +195,11 @@ describe("golden scorecard over packages/core/src", () => {
     // re-anchor 274/1181/679/502 -> 277/1219/700/519 with the PS-R2
     // review-fix containment imports: three net production files and
     // thirty-eight edges (twenty-one value, seventeen type) in the core
-    // execution and run-store families.
-    expect(first.files.production).toBe(277);
-    expect(first.edges.production).toEqual({ total: 1219, value: 700, type: 519 });
+    // execution and run-store families. A17 PS-R3 adds the result-shaping
+    // module plus dispatch-mode selector/schema/replay-identity wiring:
+    // 277/1219/700/519 -> 278/1229/705/524.
+    expect(first.files.production).toBe(278);
+    expect(first.edges.production).toEqual({ total: 1229, value: 705, type: 524 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -231,11 +233,13 @@ describe("golden scorecard over packages/core/src", () => {
     // `manifest-working-output.test.ts` as one owner test child: 94 -> 95.
     // DRAIN3 D6 (test infra) moves `find-answered-parallel-branches.test.ts`
     // out of src to the cross-cutting test/ folder: 95 -> 94 owner test children.
+    // A17 PS-R3 adds two colocated test files (result-shaping.test.ts and
+    // dispatch-agent-step.test.ts): 94 -> 96 owner test children.
     expect(first.metrics.folderWidth.owner.folders).toBe(83);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("packages/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(94);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(96);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);

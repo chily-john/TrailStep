@@ -1,14 +1,7 @@
 import type { PlainObject } from "../../../../json/json.js";
 import { normalizeShape } from "../../../authoring/shape/shape.js";
-import type { ContinuationResult } from "../../../authoring/step/step.js";
-import {
-  isAbsoluteDoneNode,
-  isAbsoluteFailNode,
-  isDoneNode,
-  isFailNode,
-  isParallelNode,
-  isStepNode,
-} from "../../../authoring/step/step.js";
+import type { ContinuationResult, StepNode } from "../../../authoring/step/step.js";
+import { isDoneNode } from "../../../authoring/step/step.js";
 import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
 import { readCancellationMarker } from "../../cancellation/cancellation.js";
 import { stepExecutionFailure } from "../../failures/failures.js";
@@ -19,7 +12,7 @@ import {
   continuationFailure,
   errorMessage,
   failureFromError,
-  unsupportedContinuationFailure,
+  shapeContinuationNode,
 } from "./step/step.js";
 import {
   splitPostContinuationForInvocationFrames,
@@ -79,23 +72,27 @@ export async function runContinuation(
       ),
     );
 
-  while (true) {
+  runLoop: while (true) {
     const pendingCancellation = await readCancellationMarker(options.runDir);
     if (pendingCancellation !== undefined) {
       return { status: "cancelled", cancellation: pendingCancellation };
     }
 
     if (isDoneNode(node)) {
-      const frame = invocationFrames.pop();
-      if (frame !== undefined) {
+      let output = node.output;
+      const doneMessage = node.message;
+      while (invocationFrames.length > 0) {
+        const frame = invocationFrames.pop();
+        if (frame === undefined) {
+          break;
+        }
         const invocationWorkflowId = frame.invocationWorkflowId;
-        let output: PlainObject;
         try {
           output =
             currentWorkflowOutputSchema === undefined
-              ? node.output
+              ? output
               : currentWorkflowOutputSchema.assert(
-                  node.output,
+                  output,
                   `invoked workflow ${invocationWorkflowId} output`,
                 );
         } catch (error) {
@@ -122,63 +119,14 @@ export async function runContinuation(
             };
           }
           source = `post for workflow invocation ${invocationWorkflowId}`;
-          continue;
+          continue runLoop;
         }
-
-        return {
-          status: "success",
-          output,
-          ...(node.message === undefined ? {} : { message: node.message }),
-        };
       }
 
       return {
         status: "success",
-        output: node.output,
-        ...(node.message === undefined ? {} : { message: node.message }),
-      };
-    }
-
-    if (isFailNode(node)) {
-      return {
-        status: "failure",
-        failure: node.failure,
-        ...(node.message === undefined ? {} : { message: node.message }),
-      };
-    }
-
-    if (options.returnContinuationArrays === true && isAbsoluteDoneNode(node)) {
-      return {
-        status: "absoluteSuccess",
-        output: node.output,
-        ...(node.message === undefined ? {} : { message: node.message }),
-      };
-    }
-
-    if (options.returnContinuationArrays === true && isAbsoluteFailNode(node)) {
-      return {
-        status: "absoluteFailure",
-        failure: node.failure,
-        ...(node.message === undefined ? {} : { message: node.message }),
-      };
-    }
-
-    if (Array.isArray(node) && options.returnContinuationArrays === true) {
-      return {
-        status: "split",
-        nodes: node,
-        source,
-        ...splitPostContinuationsForCurrentFrames(undefined),
-      };
-    }
-
-    if (isParallelNode(node) && options.returnContinuationArrays === true) {
-      return {
-        status: "split",
-        nodes: node.nodes,
-        source,
-        ...(node.options === undefined ? {} : { parallelOptions: node.options }),
-        ...splitPostContinuationsForCurrentFrames(node.postContinuation),
+        output,
+        ...(doneMessage === undefined ? {} : { message: doneMessage }),
       };
     }
 
@@ -229,22 +177,22 @@ export async function runContinuation(
       continue;
     }
 
-    const unsupportedFailure = unsupportedContinuationFailure(node, source);
-    if (unsupportedFailure !== undefined) {
-      return {
-        status: "failure",
-        failure: unsupportedFailure,
-      };
+    const shaped = shapeContinuationNode(node, {
+      source,
+      ...(options.returnContinuationArrays === undefined
+        ? {}
+        : { returnContinuationArrays: options.returnContinuationArrays }),
+      splitPostContinuations: splitPostContinuationsForCurrentFrames,
+    });
+    if (shaped.kind === "result") {
+      return shaped.result;
     }
+    source = shaped.source;
 
-    if (!isStepNode(node)) {
-      return {
-        status: "failure",
-        failure: continuationFailure(source),
-      };
-    }
-
-    const stepNode = node;
+    // `shapeContinuationNode` returns `next` only for done, step, or workflow
+    // invocation nodes; done and invocation were handled above, so this is the
+    // step case.
+    const stepNode = shaped.node as StepNode;
     const { config } = stepNode;
     const resumeWait = pendingResumeWait;
     if (resumeWait !== undefined && resumeWait.stepId !== config.id) {

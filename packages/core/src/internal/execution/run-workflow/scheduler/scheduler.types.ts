@@ -108,6 +108,9 @@ interface PendingJoin {
   readonly afterPostContinuation?: (
     output: PlainObject,
   ) => ContinuationResult | Promise<ContinuationResult>;
+  readonly afterPostContinuations?: readonly ((
+    output: PlainObject,
+  ) => ContinuationResult | Promise<ContinuationResult>)[];
   completed: Readonly<Record<string, PlainObject>>;
 }
 

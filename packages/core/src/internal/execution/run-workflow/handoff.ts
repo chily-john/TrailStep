@@ -20,6 +20,8 @@ import {
   runContinuation,
 } from "../continuation/continuation.js";
 import {
+  type ContinuationBranchTransition,
+  continuationResultBranchTransition,
   createResumedBranchEventDecorator,
   type RunWorkflowTrackRetryOptions,
   runRootContinuationArrayScheduler,
@@ -263,34 +265,29 @@ function resumedBranchStatusPayload(options: {
   readonly latestStepIndex: number;
   readonly latestStepId?: string;
 }): Record<string, unknown> | undefined {
-  const base = {
+  const transition: ContinuationBranchTransition | undefined = continuationResultBranchTransition(
+    options.result,
+  );
+  if (transition === undefined) {
+    return undefined;
+  }
+  return {
     branchId: options.branchId,
     latestStepIndex: options.latestStepIndex,
     ...(options.latestStepId === undefined ? {} : { latestStepId: options.latestStepId }),
+    status: transition.status,
+    ...(transition.status === "done"
+      ? {
+          output: transition.output,
+          ...(transition.message === undefined ? {} : { message: transition.message }),
+        }
+      : {}),
+    ...(transition.status === "failed"
+      ? {
+          failure: transition.failure,
+          ...(transition.message === undefined ? {} : { message: transition.message }),
+        }
+      : {}),
+    ...(transition.status === "waiting" ? { wait: transition.wait } : {}),
   };
-  const result = options.result;
-  switch (result.status) {
-    case "success":
-    case "absoluteSuccess":
-      return {
-        ...base,
-        status: "done",
-        output: result.output,
-        ...(result.message === undefined ? {} : { message: result.message }),
-      };
-    case "failure":
-    case "absoluteFailure":
-      return {
-        ...base,
-        status: "failed",
-        failure: result.failure,
-        ...(result.message === undefined ? {} : { message: result.message }),
-      };
-    case "cancelled":
-      return { ...base, status: "cancelled" };
-    case "waiting":
-      return { ...base, status: "waiting", wait: result.wait };
-    case "split":
-      return undefined;
-  }
 }

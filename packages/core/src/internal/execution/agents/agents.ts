@@ -7,6 +7,7 @@
 export { runAgentStep } from "./adapter-agent/adapter-agent.js";
 export {
   dispatchAgentStep,
+  resolvePromptDispatchMode,
   resolvePromptSource,
   resolveWorkflowAgentRole,
 } from "./dispatch-agent-step/dispatch-agent-step.js";

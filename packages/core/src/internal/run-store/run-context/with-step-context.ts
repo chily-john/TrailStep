@@ -39,6 +39,8 @@ export async function withStepContext<T>(
     readonly stepIndex?: number;
     readonly stepArtifactId?: string;
     readonly stepAttempt?: number;
+    /** Active step abort signal forwarded to subprompts dispatched in this scope. */
+    readonly signal?: AbortSignal;
   } = {},
 ): Promise<T> {
   const parentContext = runContextStorage.getStore();
@@ -65,6 +67,7 @@ export async function withStepContext<T>(
       ...(options.stepIndex === undefined ? {} : { stepIndex: options.stepIndex }),
       ...(options.stepArtifactId === undefined ? {} : { stepArtifactId: options.stepArtifactId }),
       ...(options.stepAttempt === undefined ? {} : { stepAttempt: options.stepAttempt }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
       nextDocumentIndex(): number {
         nextDocumentIndex += 1;
         return nextDocumentIndex;

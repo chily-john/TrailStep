@@ -114,11 +114,17 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
 // thirty-eight edges (twenty-one value, seventeen type) in the core
 // execution/run-store families. The tolerance widths stay unchanged and
 // follow the measurement.
+// A17 PS-R3 (single continuation-result shaping and prompt dispatch-mode
+// ownership) adds `run-continuation/step/result-shaping.ts` plus its imports
+// and the dispatch-mode selector/schema/replay-identity wiring:
+// 277/1219/700/519 -> 278/1229/705/524 (one production file, five value and
+// five type production edges). The tolerance widths stay unchanged and follow
+// the measurement.
 const GOLDEN = {
-  files: { expected: 277, delta: 5 },
-  edges: { expected: 1219, delta: 15 },
-  valueEdges: { expected: 700, delta: 10 },
-  typeEdges: { expected: 519, delta: 10 },
+  files: { expected: 278, delta: 5 },
+  edges: { expected: 1229, delta: 15 },
+  valueEdges: { expected: 705, delta: 10 },
+  typeEdges: { expected: 524, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -212,11 +218,13 @@ const GOLDEN = {
 // seventeen type) across the core execution and run-store families (the final
 // two value edges are the wait-artifacts containment and failure-code imports
 // in the PS-R2 review-fix).
+// A17 PS-R3 adds one production file (`result-shaping.ts`) and five value plus
+// five type production edges: 277/1219/700/519 -> 278/1229/705/524.
 const MEASURED = {
-  files: 277,
-  edges: 1219,
-  valueEdges: 700,
-  typeEdges: 519,
+  files: 278,
+  edges: 1229,
+  valueEdges: 705,
+  typeEdges: 524,
 } as const;
 
 function expectWithin(

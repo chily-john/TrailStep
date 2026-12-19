@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import { done, jsonSchema, step, subPrompt, type Workflow } from "../../../api/authoring.js";
-import { type AgentAdapter, runWorkflow } from "../../../index.js";
+import { type AgentAdapter, requestCancellation, runWorkflow } from "../../../index.js";
 
 function withoutBranchStateEvents<T extends { readonly type: string }>(
   events: readonly T[],
@@ -129,5 +129,156 @@ describe("subPrompt", () => {
     await expect(JSON.parse(await readFile(outputFile, "utf8"))).toEqual({
       answer: "chosen-alpha",
     });
+  });
+
+  it("aborts an in-flight adapter-backed subPrompt when the step times out", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-sub-prompt-timeout-"));
+    const resultShape = jsonSchema<{ answer: string }>({
+      type: "object",
+      properties: { answer: { type: "string" } },
+      required: ["answer"],
+      additionalProperties: false,
+    });
+    let adapterStarted = false;
+    let sawAbortedSignal = false;
+    let adapterSettledOnAbort = false;
+
+    const adapter: AgentAdapter<Record<string, never>, { answer: string }> = async (request) => {
+      adapterStarted = true;
+      expect(request.signal).toBeDefined();
+      await new Promise<void>((_, reject) => {
+        const signal = request.signal;
+        if (signal?.aborted) {
+          sawAbortedSignal = true;
+          adapterSettledOnAbort = true;
+          reject(new Error("adapter_cancelled"));
+          return;
+        }
+        signal?.addEventListener(
+          "abort",
+          () => {
+            sawAbortedSignal = true;
+            adapterSettledOnAbort = true;
+            reject(new Error("adapter_cancelled"));
+          },
+          { once: true },
+        );
+      });
+    };
+
+    const slowSubPrompt = step({
+      id: "slow-sub-prompt",
+      timeout: 100,
+      retry: { maxAttempts: 1 },
+    }).do(async () => {
+      const ask = subPrompt<Record<string, never>, { readonly answer: string }>("Wait for input", {
+        output: resultShape,
+        adapter,
+        agent: "helper",
+      });
+      const answer = await ask({});
+      return done({ final: answer.answer });
+    });
+
+    const workflow: Workflow<Record<string, never>, { final: string }> = {
+      id: "sub-prompt-timeout-workflow",
+      inputShape: {},
+      outputShape: { final: "string" },
+      agents: { helper: { size: "small" } },
+      start() {
+        return slowSubPrompt({});
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "sub-prompt-timeout",
+      cwd,
+    });
+
+    expect(adapterStarted).toBe(true);
+    expect(sawAbortedSignal).toBe(true);
+    expect(adapterSettledOnAbort).toBe(true);
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("expected step timeout failure");
+    }
+    expect(result.failure).toMatchObject({
+      code: "step_timeout",
+      details: { stepId: "slow-sub-prompt", timeoutMs: 100 },
+    });
+  });
+
+  it("aborts an in-flight adapter-backed subPrompt when the run is cancelled", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-sub-prompt-cancel-"));
+    const runsRoot = join(cwd, "runs");
+    const runName = "sub-prompt-cancel";
+    const runDir = join(runsRoot, runName);
+    const resultShape = jsonSchema<{ answer: string }>({
+      type: "object",
+      properties: { answer: { type: "string" } },
+      required: ["answer"],
+      additionalProperties: false,
+    });
+    let sawAbortedSignal = false;
+    let adapterSettledOnAbort = false;
+
+    const adapter: AgentAdapter<Record<string, never>, { answer: string }> = async (request) => {
+      void requestCancellation(runDir, "cancel in-flight subPrompt");
+      await new Promise<void>((_, reject) => {
+        const signal = request.signal;
+        if (signal?.aborted) {
+          sawAbortedSignal = true;
+          adapterSettledOnAbort = true;
+          reject(new Error("adapter_cancelled"));
+          return;
+        }
+        signal?.addEventListener(
+          "abort",
+          () => {
+            sawAbortedSignal = true;
+            adapterSettledOnAbort = true;
+            reject(new Error("adapter_cancelled"));
+          },
+          { once: true },
+        );
+      });
+    };
+
+    const slowSubPrompt = step({ id: "cancel-sub-prompt" }).do(async () => {
+      const ask = subPrompt<Record<string, never>, { readonly answer: string }>(
+        "Wait for cancellation",
+        {
+          output: resultShape,
+          adapter,
+          agent: "helper",
+        },
+      );
+      const answer = await ask({});
+      return done({ final: answer.answer });
+    });
+
+    const workflow: Workflow<Record<string, never>, { final: string }> = {
+      id: "sub-prompt-cancel-workflow",
+      inputShape: {},
+      outputShape: { final: "string" },
+      agents: { helper: { size: "small" } },
+      start() {
+        return slowSubPrompt({});
+      },
+    };
+
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName,
+      runsRoot,
+      cwd,
+    });
+
+    expect(sawAbortedSignal).toBe(true);
+    expect(adapterSettledOnAbort).toBe(true);
+    expect(result.status).toBe("cancelled");
   });
 });

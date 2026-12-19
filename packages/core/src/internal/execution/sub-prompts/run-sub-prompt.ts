@@ -19,7 +19,11 @@ import {
   dispatchProvenanceFields,
   mergeDispatchProvenanceContext,
 } from "../dispatch-provenance/dispatch-provenance.js";
-import { findCompletedSubPromptEvent, fingerprintSubPrompt } from "./replay/replay.js";
+import {
+  findCompletedSubPromptEvent,
+  fingerprintSubPrompt,
+  type SubPromptInvocationIdentity,
+} from "./replay/replay.js";
 import {
   resolveSubPromptAgentFiles,
   resolveSubPromptArtifactPaths,
@@ -44,6 +48,31 @@ function resolveMaxSubPrompts(value: unknown): number {
     code: "invalid_max_sub_prompts",
     message: "maxSubPrompts must be a positive integer.",
   });
+}
+
+function subPromptInvocationIdentity(parentStep: {
+  readonly branchId?: string;
+  readonly stepIndex?: number;
+  readonly stepArtifactId?: string;
+  readonly stepAttempt?: number;
+}): SubPromptInvocationIdentity | undefined {
+  if (
+    parentStep.branchId === undefined &&
+    parentStep.stepIndex === undefined &&
+    parentStep.stepArtifactId === undefined &&
+    parentStep.stepAttempt === undefined
+  ) {
+    return undefined;
+  }
+
+  return {
+    ...(parentStep.branchId === undefined ? {} : { branchId: parentStep.branchId }),
+    ...(parentStep.stepIndex === undefined ? {} : { stepIndex: parentStep.stepIndex }),
+    ...(parentStep.stepArtifactId === undefined
+      ? {}
+      : { stepArtifactId: parentStep.stepArtifactId }),
+    ...(parentStep.stepAttempt === undefined ? {} : { stepAttempt: parentStep.stepAttempt }),
+  };
 }
 
 export async function runSubPrompt<
@@ -116,12 +145,14 @@ export async function runSubPrompt<
     context.projectCwd ?? context.cwd,
   );
   const fingerprint = fingerprintSubPrompt({ input: resolvedInput, prompt: renderedPrompt });
-  const cachedEvent = findCompletedSubPromptEvent(
-    context.events?.() ?? [],
-    parentStep.id,
+  const invocationIdentity = subPromptInvocationIdentity(parentStep);
+  const cachedEvent = findCompletedSubPromptEvent(context.events?.() ?? [], {
+    parentStepId: parentStep.id,
     ordinal,
     fingerprint,
-  );
+    ...(invocationIdentity === undefined ? {} : { invocationIdentity }),
+    ...(parentStep.replay?.kind === "completed-step" ? { allowLegacyEventMatching: true } : {}),
+  });
   if (cachedEvent) {
     return outputSchema.assert(cachedEvent.payload.output, "subPrompt output");
   }
@@ -202,10 +233,12 @@ export async function runSubPrompt<
             emit: context.emit,
             runId: context.id,
             dispatchProvenance: subPromptDispatchContext,
+            ...(parentStep.signal === undefined ? {} : { signal: parentStep.signal }),
           })
         : await runAgentStep({
             step: agentStep,
             input: resolvedInput,
+            ...(parentStep.signal === undefined ? {} : { signal: parentStep.signal }),
             onToolCall: async (toolCall) => {
               await context.emit?.(
                 createEvent({

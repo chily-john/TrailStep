@@ -6,15 +6,7 @@ import type { DispatchProvenanceContext } from "../../../../../contracts/dispatc
 import type { PlainObject } from "../../../../../json/json.js";
 import type { StallPolicy, TimeoutPolicy } from "../../../../authoring/policies/policies.js";
 import type { ContinuationResult, StepNode } from "../../../../authoring/step/step.js";
-import {
-  isAbsoluteDoneNode,
-  isAbsoluteFailNode,
-  isDoneNode,
-  isFailNode,
-  isParallelNode,
-  isStepNode,
-} from "../../../../authoring/step/step.js";
-import { isWorkflowInvocationNode } from "../../../../authoring/workflow/workflow.js";
+import { isFailNode } from "../../../../authoring/step/step.js";
 import { resolveStepArtifactPaths } from "../../../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../../../run-store/events/events.js";
 import { withStepContext } from "../../../../run-store/run-context/run-context.js";
@@ -22,7 +14,7 @@ import { dispatchAgentStep } from "../../../agents/agents.js";
 import { readCancellationMarker } from "../../../cancellation/cancellation.js";
 import { resolveStepOutputSchema } from "../../resolve-step-output-schema/resolve-step-output-schema.js";
 import { handleResumedWaitPhase, handleWaitPhase } from "../wait/wait.js";
-import { continuationFailure, unsupportedContinuationFailure } from "./failures.js";
+import { shapeContinuationNode } from "./result-shaping.js";
 import type {
   ResumeWaitOptions,
   RunContinuationOptions,
@@ -182,10 +174,6 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
               const rawOutput = await dispatchAgentStep({
                 config: { ...config, ...phase },
                 outputSchema,
-                interactiveOutputMode:
-                  phase.mode === "interactive" && phase.output !== undefined
-                    ? "json"
-                    : "session-file",
                 runId: options.runId,
                 workflowId: currentWorkflowId,
                 emit: options.emit,
@@ -269,6 +257,7 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
           stepIndex,
           stepArtifactId: stepArtifacts.artifactStepId,
           stepAttempt: context.attempt,
+          signal,
         },
       ),
   });
@@ -277,100 +266,29 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
     return { kind: "result", result: stepResult };
   }
 
-  const nextNode = stepResult.node;
-  if (Array.isArray(nextNode) && options.returnContinuationArrays === true) {
-    return {
-      kind: "result",
-      result: {
-        status: "split",
-        nodes: nextNode,
-        source: `step ${config.id}`,
-        ...context.splitPostContinuations(undefined),
-      },
-    };
+  const shaped = shapeContinuationNode(stepResult.node, {
+    source: `step ${config.id}`,
+    ...(options.returnContinuationArrays === undefined
+      ? {}
+      : { returnContinuationArrays: options.returnContinuationArrays }),
+    splitPostContinuations: context.splitPostContinuations,
+  });
+  if (shaped.kind === "result") {
+    if (
+      shaped.result.status === "failure" &&
+      (shaped.failureKind === "unsupported" || shaped.failureKind === "invalid")
+    ) {
+      await options.emit(
+        createEvent({
+          runId: options.runId,
+          workflowId: currentWorkflowId,
+          stepId: config.id,
+          type: "step.failed",
+          payload: { failure: shaped.result.failure },
+        }),
+      );
+    }
+    return { kind: "result", result: shaped.result };
   }
-
-  if (isParallelNode(nextNode) && options.returnContinuationArrays === true) {
-    return {
-      kind: "result",
-      result: {
-        status: "split",
-        nodes: nextNode.nodes,
-        source: `step ${config.id}`,
-        // A step may return a parallel node while configuring it: dropping
-        // `options` here would silently downgrade `failurePolicy`
-        // (`all-settled` becomes `fail-fast`) and any concurrency hint.
-        ...(nextNode.options === undefined ? {} : { parallelOptions: nextNode.options }),
-        ...context.splitPostContinuations(nextNode.postContinuation),
-      },
-    };
-  }
-
-  if (options.returnContinuationArrays === true && isAbsoluteDoneNode(nextNode)) {
-    return {
-      kind: "result",
-      result: {
-        status: "absoluteSuccess",
-        output: nextNode.output,
-        ...(nextNode.message === undefined ? {} : { message: nextNode.message }),
-      },
-    };
-  }
-
-  if (options.returnContinuationArrays === true && isAbsoluteFailNode(nextNode)) {
-    return {
-      kind: "result",
-      result: {
-        status: "absoluteFailure",
-        failure: nextNode.failure,
-        ...(nextNode.message === undefined ? {} : { message: nextNode.message }),
-      },
-    };
-  }
-
-  const unsupportedStepFailure = unsupportedContinuationFailure(nextNode, `step ${config.id}`);
-  if (unsupportedStepFailure !== undefined) {
-    await options.emit(
-      createEvent({
-        runId: options.runId,
-        workflowId: currentWorkflowId,
-        stepId: config.id,
-        type: "step.failed",
-        payload: { failure: unsupportedStepFailure },
-      }),
-    );
-    return { kind: "result", result: { status: "failure", failure: unsupportedStepFailure } };
-  }
-
-  if (
-    !isStepNode(nextNode) &&
-    !isWorkflowInvocationNode(nextNode) &&
-    !isDoneNode(nextNode) &&
-    !isFailNode(nextNode)
-  ) {
-    const failure = continuationFailure(`step ${config.id}`);
-    await options.emit(
-      createEvent({
-        runId: options.runId,
-        workflowId: currentWorkflowId,
-        stepId: config.id,
-        type: "step.failed",
-        payload: { failure },
-      }),
-    );
-    return { kind: "result", result: { status: "failure", failure } };
-  }
-
-  if (isFailNode(nextNode)) {
-    return {
-      kind: "result",
-      result: {
-        status: "failure",
-        failure: nextNode.failure,
-        ...(nextNode.message === undefined ? {} : { message: nextNode.message }),
-      },
-    };
-  }
-
-  return { kind: "next", node: nextNode, source: `step ${config.id}` };
+  return shaped;
 }

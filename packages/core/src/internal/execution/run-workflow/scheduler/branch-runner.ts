@@ -1,5 +1,9 @@
 import { mkdir } from "node:fs/promises";
-import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
+import type { Failure } from "../../../../contracts/failures/failures.js";
+import {
+  isFailureLikeError,
+  TrailStepFailureError,
+} from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult } from "../../../authoring/step/step.js";
 import {
@@ -29,7 +33,9 @@ import type {
   TrackTerminalKind,
 } from "./scheduler.types.js";
 import {
+  applyContinuationBranchTransition,
   branchSettlementForJoin,
+  continuationResultBranchTransition,
   createBranchRecord,
   emitBranchStatus,
   isBranchTerminalStatus,
@@ -89,9 +95,12 @@ export async function enqueueBranch(
   });
   branch.planPath = planPath;
   branch.branchKey = branchKeyOf(node, planPath);
-  branch.failurePolicy = scheduling?.failurePolicy ?? "fail-fast";
-  branch.parallelGroupId = scheduling?.parallelGroupId;
-  branch.parallelConcurrency = scheduling?.parallelConcurrency;
+  const failurePolicy = scheduling?.failurePolicy ?? "fail-fast";
+  const parallelGroupId = scheduling?.parallelGroupId;
+  const parallelConcurrency = scheduling?.parallelConcurrency;
+  branch.failurePolicy = failurePolicy;
+  branch.parallelGroupId = parallelGroupId;
+  branch.parallelConcurrency = parallelConcurrency;
   const createdEvent = createEvent({
     runId: runtime.options.runId,
     workflowId: runtime.options.workflowId,
@@ -108,13 +117,9 @@ export async function enqueueBranch(
       workflowId: branch.workflowId,
       source: branch.source,
       ...(branch.splitSource === undefined ? {} : { splitSource: branch.splitSource }),
-      ...(scheduling?.parallelGroupId === undefined
-        ? {}
-        : { parallelGroupId: scheduling.parallelGroupId }),
-      ...(scheduling?.parallelConcurrency === undefined
-        ? {}
-        : { concurrency: scheduling.parallelConcurrency }),
-      failurePolicy: branch.failurePolicy,
+      ...(parallelGroupId === undefined ? {} : { parallelGroupId }),
+      ...(parallelConcurrency === undefined ? {} : { concurrency: parallelConcurrency }),
+      failurePolicy,
     },
   });
   branch.createdAt = createdEvent.timestamp;
@@ -126,13 +131,9 @@ export async function enqueueBranch(
       branch,
       source,
       requireRunnableBranchCandidate,
-      failurePolicy: scheduling?.failurePolicy ?? "fail-fast",
-      ...(scheduling?.parallelGroupId === undefined
-        ? {}
-        : { parallelGroupId: scheduling.parallelGroupId }),
-      ...(scheduling?.parallelConcurrency === undefined
-        ? {}
-        : { parallelConcurrency: scheduling.parallelConcurrency }),
+      failurePolicy,
+      ...(parallelGroupId === undefined ? {} : { parallelGroupId }),
+      ...(parallelConcurrency === undefined ? {} : { parallelConcurrency }),
     });
   } else {
     branch.status = "cancelled";
@@ -262,7 +263,6 @@ export async function runBranch(
   );
 
   branch.updatedAt = new Date().toISOString();
-  const branchResultWasSplit = branchResult.status === "split";
   const trackAlreadyTerminal =
     runtime.terminalResult !== undefined && runtime.terminalResult.status !== "waiting";
   if (trackAlreadyTerminal) {
@@ -272,60 +272,6 @@ export async function runBranch(
     }
     await emitBranchStatus(options, branch);
     return { status: "cancelled", cancellation: { requestedAt: branch.updatedAt } };
-  }
-
-  if (branchResult.status === "absoluteSuccess") {
-    branch.status = "done";
-    branch.output = branchResult.output;
-    branch.message = branchResult.message;
-    branch.terminalKind = "absoluteDone";
-    await terminalizeTrack(runtime, branchResult, {
-      branchId: branch.branchId,
-      kind: "absoluteDone",
-    });
-    await emitBranchStatus(options, branch);
-    return branchResult;
-  }
-
-  if (branchResult.status === "absoluteFailure") {
-    branch.status = "failed";
-    branch.failure = branchResult.failure;
-    branch.message = branchResult.message;
-    branch.terminalKind = "absoluteFail";
-    await terminalizeTrack(runtime, branchResult, {
-      branchId: branch.branchId,
-      kind: "absoluteFail",
-    });
-    await emitBranchStatus(options, branch);
-    return branchResult;
-  }
-
-  if (branchResult.status === "failure") {
-    branch.status = "failed";
-    branch.failure = branchResult.failure;
-    branch.message = branchResult.message;
-    if (failurePolicy === "all-settled") {
-      await enqueueSatisfiedJoins(runtime, branch);
-      await emitBranchStatus(options, branch);
-      return { status: "success", output: {} };
-    }
-    await terminalizeTrack(runtime, branchResult, { branchId: branch.branchId, kind: "failure" });
-    await emitBranchStatus(options, branch);
-    return branchResult;
-  }
-
-  if (branchResult.status === "waiting") {
-    branch.status = "waiting";
-    branch.wait = branchResult.wait;
-    await emitBranchStatus(options, branch);
-    return branchResult;
-  }
-
-  if (branchResult.status === "cancelled") {
-    branch.status = "cancelled";
-    await terminalizeTrack(runtime, branchResult, { branchId: branch.branchId, kind: "cancelled" });
-    await emitBranchStatus(options, branch);
-    return branchResult;
   }
 
   if (branchResult.status === "split") {
@@ -396,20 +342,83 @@ export async function runBranch(
         ...(branchResult.afterPostContinuation === undefined
           ? {}
           : { afterPostContinuation: branchResult.afterPostContinuation }),
+        ...(branchResult.afterPostContinuations === undefined
+          ? {}
+          : { afterPostContinuations: branchResult.afterPostContinuations }),
         completed: {},
       });
     }
     await Promise.all(
       runtime.branches.map((persistedBranch) => emitBranchStatus(options, persistedBranch)),
     );
-  } else if (branchResult.status === "success") {
-    branch.status = "done";
-    branch.output = branchResult.output;
-    branch.message = branchResult.message;
-    await enqueueSatisfiedJoins(runtime, branch);
+    await emitBranchStatus(options, branch);
+    return { status: "success", output: {} };
   }
+
+  const transition = continuationResultBranchTransition(branchResult);
+  if (transition === undefined) {
+    await emitBranchStatus(options, branch);
+    return branchResult;
+  }
+  applyContinuationBranchTransition(branch, transition);
+
+  if (branchResult.status === "absoluteSuccess") {
+    await terminalizeTrack(runtime, branchResult, {
+      branchId: branch.branchId,
+      kind: "absoluteDone",
+    });
+    await emitBranchStatus(options, branch);
+    return branchResult;
+  }
+
+  if (branchResult.status === "absoluteFailure") {
+    await terminalizeTrack(runtime, branchResult, {
+      branchId: branch.branchId,
+      kind: "absoluteFail",
+    });
+    await emitBranchStatus(options, branch);
+    return branchResult;
+  }
+
+  if (branchResult.status === "failure") {
+    if (failurePolicy === "all-settled") {
+      await enqueueSatisfiedJoins(runtime, branch);
+      await emitBranchStatus(options, branch);
+      return { status: "success", output: {} };
+    }
+    await terminalizeTrack(runtime, branchResult, { branchId: branch.branchId, kind: "failure" });
+    await emitBranchStatus(options, branch);
+    return branchResult;
+  }
+
+  if (branchResult.status === "waiting") {
+    await emitBranchStatus(options, branch);
+    return branchResult;
+  }
+
+  if (branchResult.status === "cancelled") {
+    await terminalizeTrack(runtime, branchResult, { branchId: branch.branchId, kind: "cancelled" });
+    await emitBranchStatus(options, branch);
+    return branchResult;
+  }
+
+  await enqueueSatisfiedJoins(runtime, branch);
   await emitBranchStatus(options, branch);
-  return branchResultWasSplit ? { status: "success", output: {} } : branchResult;
+  return branchResult;
+}
+
+type ContinuationResultPostHandler = (
+  output: PlainObject,
+) => ContinuationResult | Promise<ContinuationResult>;
+
+function postJoinFailure(error: unknown, source: string): Failure {
+  if (isFailureLikeError(error)) {
+    return error.failure;
+  }
+  return {
+    code: "step_execution_failed",
+    message: `parallel post failed for ${source}: ${String(error)}`,
+  };
 }
 
 async function enqueueSatisfiedJoins(
@@ -429,16 +438,22 @@ async function enqueueSatisfiedJoins(
       continue;
     }
 
+    const postStages: readonly ContinuationResultPostHandler[] = [
+      join.postContinuation,
+      ...(join.afterPostContinuation === undefined ? [] : [join.afterPostContinuation]),
+      ...(join.afterPostContinuations ?? []),
+    ];
+    const firstPostStage = postStages[0];
+    if (firstPostStage === undefined) {
+      continue;
+    }
     let nextNode: ContinuationResult;
     try {
-      nextNode = await join.postContinuation({ status: "completed", branches: join.completed });
+      nextNode = await firstPostStage({ status: "completed", branches: join.completed });
     } catch (error) {
       await terminalizeTrack(runtime, {
         status: "failure",
-        failure: {
-          code: "step_execution_failed",
-          message: `parallel post failed for ${join.source}: ${String(error)}`,
-        },
+        failure: postJoinFailure(error, join.source),
       });
       continue;
     }
@@ -450,8 +465,10 @@ async function enqueueSatisfiedJoins(
       false,
       true,
     );
-    if (join.afterPostContinuation !== undefined) {
-      const afterPostContinuation = join.afterPostContinuation;
+    const remainingStages = postStages.slice(1);
+    const nextStage = remainingStages[0];
+    if (nextStage !== undefined) {
+      const laterStages = remainingStages.slice(1);
       runtime.pendingJoins.push({
         parentBranchId: join.parentBranchId,
         childBranchIds: [postBranch.branchId],
@@ -460,8 +477,9 @@ async function enqueueSatisfiedJoins(
         postContinuation: async (aggregateOutput) => {
           const branches = aggregateOutput.branches as Record<string, PlainObject> | undefined;
           const [output] = Object.values(branches ?? {});
-          return afterPostContinuation(output ?? {});
+          return await nextStage(output ?? {});
         },
+        ...(laterStages.length === 0 ? {} : { afterPostContinuations: laterStages }),
         completed: {},
       });
     }

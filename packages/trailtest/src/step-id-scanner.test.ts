@@ -1,5 +1,8 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
@@ -13,6 +16,73 @@ function writeSource(root: string, relativePath: string, source: string): void {
 }
 
 describe("discoverStepIds", () => {
+  it("resolves typescript from the scanned fixture project before the tool location", () => {
+    const root = tmpProject("trailtest-step-ids-fixture-typescript-");
+    const realTypescript = createRequire(import.meta.url).resolve("typescript");
+    const marker = path.join(root, "fixture-typescript-loaded.txt");
+    writeSource(
+      root,
+      "node_modules/typescript/package.json",
+      JSON.stringify({ name: "typescript", version: "0.0.0-fixture", main: "index.cjs" }),
+    );
+    writeSource(
+      root,
+      "node_modules/typescript/index.cjs",
+      [
+        'const fs = require("node:fs");',
+        `const realTypescript = require(${JSON.stringify(realTypescript)});`,
+        `fs.writeFileSync(${JSON.stringify(marker)}, "loaded");`,
+        "module.exports = realTypescript;",
+      ].join("\n"),
+    );
+    writeSource(root, "src/step.ts", 'step({ id: "fixture-step" });\n');
+
+    const discovery = discoverStepIds(root);
+
+    expect(readFileSync(marker, "utf8")).toBe("loaded");
+    expect(discovery).toEqual({
+      literals: [{ id: "fixture-step", where: "src/step.ts:0" }],
+      unreadable: [],
+    });
+  });
+
+  it("falls back to the typescript available alongside @trailstep/trailtest", () => {
+    const root = tmpProject("trailtest-step-ids-fallback-typescript-");
+    writeSource(root, "src/step.ts", 'step({ id: "fallback-step" });\n');
+
+    expect(existsSync(path.join(root, "node_modules"))).toBe(false);
+    expect(discoverStepIds(root)).toEqual({
+      literals: [{ id: "fallback-step", where: "src/step.ts:0" }],
+      unreadable: [],
+    });
+  });
+
+  it("fails with a helpful error when neither the project nor the tool location provides typescript", () => {
+    const toolRoot = tmpProject("trailtest-step-ids-no-typescript-tool-");
+    const projectRoot = tmpProject("trailtest-step-ids-no-typescript-project-");
+    writeSource(projectRoot, "src/step.ts", 'step({ id: "x" });\n');
+    const copiedScanner = path.join(toolRoot, "step-id-scanner.ts");
+    copyFileSync(fileURLToPath(new URL("./step-id-scanner.ts", import.meta.url)), copiedScanner);
+    const script = [
+      `import { discoverStepIds } from ${JSON.stringify(pathToFileURL(copiedScanner).href)};`,
+      "try {",
+      `  discoverStepIds(${JSON.stringify(projectRoot)});`,
+      "  console.log(JSON.stringify({ ok: true }));",
+      "} catch (error) {",
+      "  console.log(JSON.stringify({ message: error.message, causeCode: error.cause?.code }));",
+      "}",
+    ].join("\n");
+    const stdout = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+      encoding: "utf8",
+    });
+
+    expect(JSON.parse(stdout.trim().split("\n").at(-1) ?? "")).toEqual({
+      message:
+        'discoverStepIds requires the "typescript" package; install it in the scanned project or alongside @trailstep/trailtest to parse production sources.',
+      causeCode: "MODULE_NOT_FOUND",
+    });
+  });
+
   it("reads literal and same-file const string ids from production sources only", () => {
     const root = tmpProject("trailtest-step-ids-");
     writeSource(

@@ -23,27 +23,29 @@ export interface StepDiscovery {
   readonly unreadable: readonly UnreadableStepId[];
 }
 
-const require = createRequire(import.meta.url);
-let cachedTypescript: typeof ts | undefined;
+const requireFromTrailtest = createRequire(import.meta.url);
 
 /**
  * The scanner runs in tests, so it loads the TypeScript compiler lazily through
- * Node's resolver instead of adding a runtime dependency to the published
- * package: a fixture project's own installed `typescript` (or this workspace's
- * devDependency) is enough, and importing the helper never loads the compiler.
+ * Node's resolver at call time instead of adding a runtime dependency to the
+ * published package. It resolves `typescript` from the scanned project root
+ * first (so an isolated fixture project can provide its own compiler), then
+ * falls back to the location of `@trailstep/trailtest`; importing this helper
+ * never loads the compiler.
  */
-function typescript(): typeof ts {
-  if (cachedTypescript === undefined) {
+function loadTypescript(packageRoot: string): typeof ts {
+  try {
+    return createRequire(path.join(packageRoot, "package.json"))("typescript") as typeof ts;
+  } catch {
     try {
-      cachedTypescript = require("typescript") as typeof ts;
+      return requireFromTrailtest("typescript") as typeof ts;
     } catch (error) {
       throw new Error(
-        'discoverStepIds requires the "typescript" package; install it to parse production sources.',
+        'discoverStepIds requires the "typescript" package; install it in the scanned project or alongside @trailstep/trailtest to parse production sources.',
         { cause: error },
       );
     }
   }
-  return cachedTypescript;
 }
 
 function isTestFile(file: string): boolean {
@@ -188,7 +190,7 @@ function stepIdSites(
  */
 export function discoverStepIds(packageRoot: string): StepDiscovery {
   const root = path.resolve(packageRoot);
-  const tsApi = typescript();
+  const tsApi = loadTypescript(root);
   const literals: StepIdSite[] = [];
   const unreadable: UnreadableStepId[] = [];
   for (const file of productionSources(path.join(root, "src"))) {

@@ -35,6 +35,7 @@ import {
   detectProviderRateLimit,
   isProviderRateLimitFailure,
   providerRateLimitFailure,
+  workingAgentAbortError,
 } from "../../failures/failures.js";
 import { defaultManifestWorkingArgs } from "./manifest-working-args.js";
 import { writeCapturedStdoutOutput } from "./manifest-working-output.js";
@@ -493,14 +494,20 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
           },
         }),
       );
+      if (isSignalAborted(options.signal)) {
+        throw workingAgentAbortError(
+          `Working agent step ${step.id} target '${target.provider}' format phase was aborted.`,
+        );
+      }
       if (!canRetryRateLimit) {
         parentScope?.record(rateLimitFailure, formatSpawnEventId);
         throw rateLimitFailure;
       }
       await sleep(delayMs ?? 0, options.signal);
       if (isSignalAborted(options.signal)) {
-        parentScope?.record(rateLimitFailure, formatSpawnEventId);
-        throw rateLimitFailure;
+        throw workingAgentAbortError(
+          `Working agent step ${step.id} target '${target.provider}' format phase was aborted.`,
+        );
       }
       continue;
     }
@@ -568,6 +575,7 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
     code: "agent_target_failed",
     message: `Working agent step ${step.id} target '${target.provider}' failed output validation after ${MAX_FORMAT_ATTEMPTS} format attempts in session ${sessionId}.`,
     details: {
+      phase: "format",
       provider: target.provider,
       sessionId,
       attempts: MAX_FORMAT_ATTEMPTS,

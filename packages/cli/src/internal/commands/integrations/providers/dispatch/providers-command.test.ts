@@ -157,6 +157,93 @@ describe("providersCommand", () => {
     });
   });
 
+  it("preserves the legacy stored-source diagnostic and empty-string acceptance for CLI reads", () => {
+    const diagnostics: string[] = [];
+    expect(
+      readRegistration({ source: { type: "unsupported" }, manifest: validManifest }, diagnostics),
+    ).toBeUndefined();
+    expect(diagnostics).toEqual(["registration.source must be a supported provider source."]);
+
+    for (const source of [
+      { type: "local-manifest", path: "" },
+      { type: "legacy-custom-provider" },
+      { type: "npm", packageName: "", spec: "" },
+      { type: "github", packageName: "@scope/pkg", spec: "" },
+      { type: "local-package", packageName: "", spec: "1.0.0" },
+    ] as const) {
+      const acceptedDiagnostics: string[] = [];
+      const registration = readRegistration(
+        { source, manifest: validManifest },
+        acceptedDiagnostics,
+      );
+      expect(acceptedDiagnostics).toEqual([]);
+      expect(registration?.source).toEqual(source);
+    }
+  });
+
+  it("preserves legacy stored environment and cwd leniency for CLI reads", () => {
+    const diagnostics: string[] = [];
+    const registration = readRegistration(
+      {
+        source: { type: "legacy-custom-provider" },
+        manifest: {
+          schemaVersion: 1,
+          id: "local",
+          displayName: "Local",
+          working: {
+            supported: true,
+            command: "local-agent",
+            prompt: { kind: "prompt-file" },
+            output: { style: "provider-output-file" },
+          },
+          interactive: { supported: false },
+          model: { supported: false },
+          thinking: { supported: false },
+          cwd: "",
+          environment: { required: "not-an-array", optional: [7] },
+        },
+      },
+      diagnostics,
+    );
+
+    expect(diagnostics).toEqual([]);
+    expect(registration).toBeDefined();
+    expect(registration?.manifest.cwd).toBe("");
+    expect(registration?.manifest.environment).toBeUndefined();
+  });
+
+  it("round-trips stored metadata through list without rewriting the config file", async ({
+    task,
+  }) => {
+    const cwd = tmpDir(task);
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    await writeJson(configPath, {
+      providers: {
+        "my-agent": {
+          source: { type: "legacy-custom-provider" },
+          manifest: {
+            ...validManifest,
+            interactive: { supported: true, command: "my-agent-int", args: ["--tty"] },
+            environment: { required: ["MY_AGENT_API_KEY"], optional: ["MY_AGENT_FEATURE"] },
+            env: { STATIC_FLAG: "on" },
+          },
+        },
+      },
+    });
+    const before = await readFile(configPath, "utf8");
+    const lines: string[] = [];
+    const command = resolveCommand(["providers", "list", "--scope", "project"]);
+
+    const exitCode = await command.run(
+      command.parseArgs(["providers", "list", "--scope", "project"]) as never,
+      { cwd, io: { writeLine: (line) => lines.push(line), writeError: () => undefined } },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(lines).toContain("my-agent\tMy Agent\tlegacy-custom-provider\thooks: no");
+    expect(await readFile(configPath, "utf8")).toBe(before);
+  });
+
   it("preserves bare relative local manifest paths instead of treating them as npm refs", async ({
     task,
   }) => {

@@ -19,11 +19,13 @@ import type {
 } from "../../../contracts/agents/agents.types.js";
 import { isRecord } from "../../../json/json.js";
 import {
+  type ProviderManifestParseOptions,
   parseOptionalNonEmptyString,
   parseOptionalStringArray,
   parseOptionalStringRecord,
   parseRequiredString,
   parseRequiredStringArray,
+  parseStoredEnvironmentDeclarations,
   parseSupportedObject,
   THINKING_LEVELS,
   throwValidationFailure,
@@ -33,6 +35,7 @@ export function parseTrailStepProviderManifest(
   path: string,
   value: unknown,
   diagnostics: string[],
+  options: ProviderManifestParseOptions = {},
 ): TrailStepProviderManifest | undefined {
   if (!isRecord(value)) {
     diagnostics.push(`${path} must be an object.`);
@@ -49,10 +52,11 @@ export function parseTrailStepProviderManifest(
   const model = parseModel(`${path}.model`, value.model, diagnostics);
   const thinking = parseThinking(`${path}.thinking`, value.thinking, diagnostics);
   const env = parseEnvironment(`${path}.env`, value.env, diagnostics);
-  const environment = parseEnvironmentDeclarations(
+  const environment = parseStoredEnvironmentDeclarations(
     `${path}.environment`,
     value.environment,
     diagnostics,
+    options.storedCliCompatibility === true,
   );
   const cwd = parseOptionalNonEmptyString(`${path}.cwd`, value.cwd, diagnostics);
   const hygiene = parseHygiene(`${path}.hygiene`, value.hygiene, diagnostics);
@@ -223,33 +227,6 @@ function parseInteractive(
     ...(systemPromptFileFlag === undefined ? {} : { systemPromptFileFlag }),
     ...(modelFlag === undefined ? {} : { modelFlag }),
     ...(permissionBypassFlag === undefined ? {} : { permissionBypassFlag }),
-  };
-}
-
-export function parseEnvironmentDeclarations(
-  path: string,
-  value: unknown,
-  diagnostics: string[],
-): TrailStepProviderEnvironmentManifest | undefined | null {
-  if (value === undefined) {
-    return undefined;
-  }
-  if (!isRecord(value)) {
-    diagnostics.push(`${path} must be an object when present.`);
-    return null;
-  }
-  const start = diagnostics.length;
-  const required = parseOptionalStringArray(`${path}.required`, value.required, diagnostics);
-  const optional = parseOptionalStringArray(`${path}.optional`, value.optional, diagnostics);
-  if (diagnostics.length > start) {
-    return null;
-  }
-  if (required === undefined && optional === undefined) {
-    return undefined;
-  }
-  return {
-    ...(required === undefined ? {} : { required }),
-    ...(optional === undefined ? {} : { optional }),
   };
 }
 

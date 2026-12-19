@@ -3,12 +3,14 @@ import type {
   WorkflowAgentThinking,
 } from "../../../contracts/agents/agents.types.js";
 import { isRecord } from "../../../json/json.js";
-import { parseEnvironmentDeclarations, parseWorking } from "./manifest.parse.js";
+import { parseWorking } from "./manifest.parse.js";
 import {
+  type ProviderManifestParseOptions,
   parseOptionalNonEmptyString,
   parseOptionalStringArray,
   parseOptionalStringRecord,
   parseRequiredString,
+  parseStoredEnvironmentDeclarations,
   parseSupportedObject,
   THINKING_LEVELS,
 } from "./manifest.parse-utils.js";
@@ -21,6 +23,7 @@ export function parseLegacyProviderManifest(
   path: string,
   value: unknown,
   diagnostics: string[],
+  options: ProviderManifestParseOptions = {},
 ): TrailStepProviderManifest | undefined {
   if (!isRecord(value)) {
     diagnostics.push(`${path} must be an object.`);
@@ -37,12 +40,17 @@ export function parseLegacyProviderManifest(
   const model = parseLegacyModel(`${path}.model`, value.model, diagnostics);
   const thinking = parseLegacyThinking(`${path}.thinking`, value.thinking, diagnostics);
   const env = parseOptionalStringRecord(`${path}.env`, value.env, diagnostics);
-  const environment = parseEnvironmentDeclarations(
+  const environment = parseStoredEnvironmentDeclarations(
     `${path}.environment`,
     value.environment,
     diagnostics,
+    options.storedCliCompatibility === true,
   );
-  const cwd = parseOptionalNonEmptyString(`${path}.cwd`, value.cwd, diagnostics);
+  const cwd = options.storedCliCompatibility
+    ? typeof value.cwd === "string"
+      ? value.cwd
+      : undefined
+    : parseOptionalNonEmptyString(`${path}.cwd`, value.cwd, diagnostics);
 
   if (
     value.schemaVersion !== 1 ||

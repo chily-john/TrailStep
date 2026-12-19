@@ -14,4 +14,5 @@ export {
   isTransientWorkingAgentFailure,
   spawnErrorCodeFromError,
   stderrTailFromDetails,
+  workingAgentAbortError,
 } from "./transient-spawn-failures.js";

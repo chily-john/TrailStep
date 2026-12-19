@@ -42,7 +42,8 @@ export function parseTrailStepProviderRegistration(
   value: unknown,
   diagnostics: string[],
 ): TrailStepProviderRegistration | undefined {
-  const registrationLabel = path.length === 0 ? "registration" : path;
+  const storedCliCompatibility = path.length === 0;
+  const registrationLabel = storedCliCompatibility ? "registration" : path;
   if (
     path.length === 0 &&
     (!isRecord(value) || !isRecord(value.source) || !isRecord(value.manifest))
@@ -55,12 +56,18 @@ export function parseTrailStepProviderRegistration(
     return undefined;
   }
 
-  const manifestPath = path.length === 0 ? "manifest" : `${path}.manifest`;
-  const source = parseSource(`${registrationLabel}.source`, value.source, diagnostics);
+  const manifestPath = storedCliCompatibility ? "manifest" : `${path}.manifest`;
+  const source = parseSource(
+    `${registrationLabel}.source`,
+    value.source,
+    diagnostics,
+    storedCliCompatibility,
+  );
+  const manifestOptions = storedCliCompatibility ? { storedCliCompatibility: true } : {};
   const manifest =
     source?.type === "legacy-custom-provider"
-      ? parseLegacyProviderManifest(manifestPath, value.manifest, diagnostics)
-      : parseTrailStepProviderManifest(manifestPath, value.manifest, diagnostics);
+      ? parseLegacyProviderManifest(manifestPath, value.manifest, diagnostics, manifestOptions)
+      : parseTrailStepProviderManifest(manifestPath, value.manifest, diagnostics, manifestOptions);
 
   if (source === undefined || manifest === undefined) {
     return undefined;
@@ -73,10 +80,15 @@ function parseSource(
   path: string,
   value: unknown,
   diagnostics: string[],
+  storedCliCompatibility: boolean,
 ): TrailStepProviderRegistration["source"] | undefined {
   if (!isRecord(value)) {
     diagnostics.push(`${path} must be an object.`);
     return undefined;
+  }
+
+  if (storedCliCompatibility) {
+    return parseStoredCliSource(path, value, diagnostics);
   }
 
   if (value.type === "local-manifest") {
@@ -119,5 +131,39 @@ function parseSource(
   diagnostics.push(
     `${path}.type must be local-manifest, legacy-custom-provider, npm, github, or local-package.`,
   );
+  return undefined;
+}
+
+/**
+ * Preserves the legacy CLI's source acceptance and generic diagnostic for
+ * stored configs: empty path/packageName/spec strings were accepted and any
+ * unsupported source produced the single `registration.source` message.
+ */
+function parseStoredCliSource(
+  path: string,
+  source: Record<string, unknown>,
+  diagnostics: string[],
+): TrailStepProviderRegistration["source"] | undefined {
+  if (source.type === "local-manifest" && typeof source.path === "string") {
+    return { type: "local-manifest", path: source.path };
+  }
+  if (source.type === "legacy-custom-provider") {
+    return { type: "legacy-custom-provider" };
+  }
+  if (
+    (source.type === "npm" || source.type === "github" || source.type === "local-package") &&
+    typeof source.packageName === "string" &&
+    typeof source.spec === "string"
+  ) {
+    return {
+      type: source.type,
+      packageName: source.packageName,
+      spec: source.spec,
+      ...(typeof source.resolvedVersion === "string"
+        ? { resolvedVersion: source.resolvedVersion }
+        : {}),
+    };
+  }
+  diagnostics.push(`${path} must be a supported provider source.`);
   return undefined;
 }

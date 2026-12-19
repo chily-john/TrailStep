@@ -11,6 +11,7 @@ import type {
 } from "../../../../../../contracts/process/process.types.js";
 import type { PlainObject } from "../../../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
+import { isAbortLikeError } from "../../../../failures/report-unexpected-failure.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { isTransientWorkingAgentFailure } from "../../failures/failures.js";
 import { spawnManifestPhase } from "./manifest-working-spawn.js";
@@ -1008,9 +1009,54 @@ describe("runManifestWorkingProvider transient format spawn retry", () => {
       caught = error;
     }
 
-    expect(caught).toBeInstanceOf(TrailStepFailureError);
-    expect((caught as TrailStepFailureError).failure.details).toMatchObject({ phase: "format" });
+    expect(caught).not.toBeInstanceOf(TrailStepFailureError);
+    expect(isAbortLikeError(caught)).toBe(true);
+    expect((caught as Error).name).toBe("AbortError");
     expect(requests).toHaveLength(2);
+  });
+
+  it("stops retrying a thrown transient format spawn when the signal aborts during backoff", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trailstep-format-thrown-backoff-cancel-"));
+    const files = await createTwoPhaseFiles(dir);
+    const requests: WorkingAgentProcessRequest[] = [];
+    const controller = new AbortController();
+    const { emit } = createMockEmit();
+
+    let caught: unknown;
+    try {
+      await runManifestWorkingProvider({
+        config: twoPhaseManifestConfig(envelopeFollowUpWorking()),
+        step: twoPhaseStep(),
+        role: { size: "medium" },
+        cwd: dir,
+        target: { provider: "worker" },
+        files,
+        renderedPrompt: "Do the review.",
+        timeoutMs: 30_000,
+        signal: controller.signal,
+        spawnRetry: { maxAttempts: 3, baseDelayMs: 500, factor: 1, maxDelayMs: 500 },
+        runner: async (request): Promise<WorkingAgentProcessResult> => {
+          requests.push(request);
+          if (requests.length === 1) {
+            return { exitCode: 0, stdout: "Raw work report." };
+          }
+          setTimeout(() => controller.abort(), 10);
+          const error = new Error("spawn worker EAGAIN") as NodeJS.ErrnoException;
+          error.code = "EAGAIN";
+          throw error;
+        },
+        emit,
+        runId: "test-run",
+        workflowId: "test-workflow",
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(isAbortLikeError(caught)).toBe(true);
+    expect((caught as Error).name).toBe("AbortError");
+    expect(requests).toHaveLength(2);
+    expect(requests.filter((request) => request.outputFile.endsWith("work.txt"))).toHaveLength(1);
   });
 
   it("exhausts transient retries and fails with the recorded attempt trail", async () => {
@@ -1151,6 +1197,48 @@ describe("runManifestWorkingProvider provider rate limits", () => {
       .filter((event) => event.type === "agent.spawned")
       .map((event) => (event.payload.provenance as { formatSpawnTry?: number }).formatSpawnTry);
     expect(formatSpawns).toEqual([undefined, 1, 2]);
+  });
+
+  it("stops retrying a rate-limited format phase when the signal aborts during backoff", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trailstep-format-rate-limit-cancel-"));
+    const files = await createTwoPhaseFiles(dir);
+    const requests: WorkingAgentProcessRequest[] = [];
+    const controller = new AbortController();
+    const { emit } = createMockEmit();
+
+    let caught: unknown;
+    try {
+      await runManifestWorkingProvider({
+        config: twoPhaseManifestConfig(envelopeFollowUpWorking()),
+        step: twoPhaseStep(),
+        role: { size: "medium" },
+        cwd: dir,
+        target: { provider: "worker" },
+        files,
+        renderedPrompt: "Do the review.",
+        timeoutMs: 30_000,
+        signal: controller.signal,
+        spawnRetry: { maxAttempts: 3, baseDelayMs: 500, factor: 1, maxDelayMs: 500 },
+        runner: async (request): Promise<WorkingAgentProcessResult> => {
+          requests.push(request);
+          if (requests.length === 1) {
+            return { exitCode: 0, stdout: "Raw work report." };
+          }
+          setTimeout(() => controller.abort(), 10);
+          return { exitCode: 0, stdout: rateLimitedTranscript() };
+        },
+        emit,
+        runId: "test-run",
+        workflowId: "test-workflow",
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(isAbortLikeError(caught)).toBe(true);
+    expect((caught as Error).name).toBe("AbortError");
+    expect(requests).toHaveLength(2);
+    expect(requests.filter((request) => request.outputFile.endsWith("work.txt"))).toHaveLength(1);
   });
 
   it("treats a rate-limited work phase as transient and never spends format attempts", async () => {

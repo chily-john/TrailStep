@@ -45,6 +45,18 @@ export function spawnErrorCodeFromError(error: unknown): string | undefined {
   return typeof code === "string" && code.length > 0 ? code : undefined;
 }
 
+/**
+ * Creates the cancellation-shaped error surfaced when the caller aborts a
+ * working-agent attempt (for example during retry backoff). The `AbortError`
+ * name keeps the rejection recognized as abort-like by the completion
+ * reporter instead of being surfaced as an unexpected exhausted failure.
+ */
+export function workingAgentAbortError(message: string): Error {
+  const error = new Error(message);
+  error.name = "AbortError";
+  return error;
+}
+
 /** Whether a thrown working-agent failure is transient at the provider level. */
 function isTransientProviderFailure(error: unknown): boolean {
   if (!(error instanceof TrailStepFailureError)) {

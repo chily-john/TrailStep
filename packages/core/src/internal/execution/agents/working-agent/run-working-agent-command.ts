@@ -36,6 +36,7 @@ import {
   exitCodeFromDetails,
   isTransientWorkingAgentFailure,
   stderrTailFromDetails,
+  workingAgentAbortError,
 } from "./failures/failures.js";
 import { buildWorkingAgentPrompt } from "./prompts/prompts.js";
 import {
@@ -135,6 +136,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
     // STATUS_DLL_INIT_FAILED) retry the SAME target with exponential backoff
     // before the target is consumed, so a spawn-storm burst cannot burn the
     // whole fallback chain in under a second.
+    let formatPhaseTerminal = false;
     for (let spawnTry = 1; ; spawnTry += 1) {
       // Fresh ephemeral failure-correlation root for this dispatch attempt.
       // A reused error value must never carry an earlier attempt’s spawn
@@ -153,10 +155,11 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
         });
       } catch (error) {
         const transient = isTransientWorkingAgentFailure(error);
-        const canRetry =
-          transient && spawnTry < spawnRetry.maxAttempts && options.signal?.aborted !== true;
+        const aborted = isSignalAborted(options.signal);
+        const canRetry = transient && spawnTry < spawnRetry.maxAttempts && !aborted;
         const failureSummary = summarizeWorkingAgentAttemptFailure(target, error);
         const details = error instanceof TrailStepFailureError ? error.failure.details : undefined;
+        const phase = detailString(details, "phase") ?? "work";
         const exitCode = exitCodeFromDetails(details);
         const stderrTail = stderrTailFromDetails(details);
         const rateLimited = isRateLimitedDetails(details);
@@ -173,7 +176,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
           timestamp: new Date().toISOString(),
           provider: target.provider,
           ...(target.model === undefined ? {} : { model: target.model }),
-          phase: detailString(details, "phase") ?? "work",
+          phase,
           ...(typeof detailNumber(details, "attempt") === "number"
             ? { attempt: detailNumber(details, "attempt") }
             : {}),
@@ -196,7 +199,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
             payload: {
               provider: target.provider,
               model: target.model,
-              phase: detailString(details, "phase") ?? "work",
+              phase,
               spawnTry,
               ...(exitCode >= 0 ? { exitCode } : {}),
               failureCode: failureSummary.code,
@@ -219,24 +222,41 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
           }),
         );
 
+        if (aborted) {
+          throw workingAgentAbortError(
+            `Working agent step ${options.step.id} for role ${options.roleName} was aborted.`,
+          );
+        }
         if (!canRetry) {
           failures.push(failureSummary);
           lastAttemptTransient = transient;
+          // A format-phase failure is terminal for the entire target chain:
+          // Phase 1 work already completed in its pinned session, so falling
+          // back to another target would re-run non-idempotent work.
+          formatPhaseTerminal = phase === "format";
           break;
         }
         await sleep(delayMs ?? 0, options.signal);
         if (isSignalAborted(options.signal)) {
-          failures.push(failureSummary);
-          lastAttemptTransient = transient;
-          break;
+          throw workingAgentAbortError(
+            `Working agent step ${options.step.id} for role ${options.roleName} was aborted.`,
+          );
         }
       } finally {
         failureScope.close();
       }
     }
-    if (isSignalAborted(options.signal)) {
+    if (formatPhaseTerminal || isSignalAborted(options.signal)) {
       break;
     }
+  }
+
+  // An abort that landed while the final failure event was being written must
+  // still surface as cancellation rather than an exhausted target chain.
+  if (isSignalAborted(options.signal)) {
+    throw workingAgentAbortError(
+      `Working agent step ${options.step.id} for role ${options.roleName} was aborted.`,
+    );
   }
 
   const lastFailure = failures[failures.length - 1];

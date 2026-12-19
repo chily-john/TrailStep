@@ -20,6 +20,8 @@ import {
   runContextStorage,
   withStepContext,
 } from "../../../run-store/run-context/run-context.js";
+import { writeCancellationMarker } from "../../cancellation/cancellation.js";
+import { isAbortLikeError } from "../../failures/report-unexpected-failure.js";
 import { readWorkingAgentOutput } from "../step-agent-output/step-agent-output.js";
 import { buildWorkingAgentPrompt } from "./prompts/build-working-agent-prompt.js";
 import { runWorkingAgentCommand } from "./run-working-agent-command.js";
@@ -1633,8 +1635,232 @@ describe("two-phase follow-up working providers", () => {
       caught = error;
     }
 
-    expect(caught).toBeInstanceOf(TrailStepFailureError);
+    expect(caught).not.toBeInstanceOf(TrailStepFailureError);
+    expect(isAbortLikeError(caught)).toBe(true);
+    expect((caught as Error).name).toBe("AbortError");
     expect(calls).toBe(1);
+  });
+
+  function twoPhaseTargetConfig(): ReturnType<typeof parseTrailStepConfig> {
+    const provider = (id: string) => ({
+      source: {
+        type: "local-manifest" as const,
+        path: `./${id}.trailstep-provider.json`,
+      },
+      manifest: {
+        schemaVersion: 1 as const,
+        id,
+        displayName: id,
+        working: {
+          supported: true as const,
+          command: `${id}-agent`,
+          args: ["--prompt-file", "{{promptFile}}"],
+          prompt: { kind: "prompt-file" as const },
+          output: {
+            style: "stdout-json-envelope" as const,
+            parsing: { resultField: "result" },
+          },
+          followUp: {
+            supported: true as const,
+            sessionIdFlag: "--session",
+            resumeArgs: ["--resume", "{{sessionId}}", "--prompt-file", "{{promptFile}}"],
+          },
+        },
+        interactive: { supported: false as const, reason: "No interactive mode" },
+        model: { supported: false as const },
+        thinking: { supported: false as const },
+      },
+    });
+    return parseTrailStepConfig({
+      version: 1,
+      providers: { first: provider("first"), second: provider("second") },
+      agents: { medium: [{ provider: "first" }, { provider: "second" }] },
+      settings: { spawnRetry: { maxAttempts: 2, baseDelayMs: 0, factor: 1, maxDelayMs: 0 } },
+    });
+  }
+
+  const rateLimitedTranscript = JSON.stringify({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [],
+      stopReason: "error",
+      errorMessage: '429: {"type":"rate_limit_error","message":"Rate limit exceeded."}',
+    },
+  });
+
+  function reviewWorkflow(id: string): Workflow<{ task: string }, { answer: string }> {
+    return {
+      id,
+      inputShape: { task: "string" },
+      outputShape: { answer: "string" },
+      agents: { reviewer: { size: "medium" } },
+      start(input) {
+        return step({ id: "review" })
+          .prompt(({ input }) => `Review ${input.task}.`, {
+            output: { answer: "string" },
+            agent: "reviewer",
+          })
+          .do((output) => done(output))(input);
+      },
+    };
+  }
+
+  for (const failureMode of [
+    "transient-exit",
+    "spawn-eagain",
+    "rate-limit",
+    "validation-exhaustion",
+  ] as const) {
+    it(`is terminal for the whole target chain on a format-phase ${failureMode} failure`, async () => {
+      const cwd = await mkdtemp(join(tmpdir(), `trailstep-core-format-terminal-${failureMode}-`));
+      const requests: WorkingAgentProcessRequest[] = [];
+
+      const result = await runWorkflow({
+        workflow: reviewWorkflow(`format-terminal-${failureMode}-workflow`),
+        input: { task: failureMode },
+        runName: `format-terminal-${failureMode}-run`,
+        cwd,
+        trailstepConfig: twoPhaseTargetConfig(),
+        workingAgentProcessRunner: async (request) => {
+          requests.push(request);
+          if (request.outputFile.endsWith("work.txt")) {
+            return { exitCode: 0, stdout: "Raw work report." };
+          }
+          if (failureMode === "transient-exit") {
+            return { exitCode: 3221225794, stderr: "STATUS_DLL_INIT_FAILED" };
+          }
+          if (failureMode === "spawn-eagain") {
+            const error = new Error("spawn agent EAGAIN") as NodeJS.ErrnoException;
+            error.code = "EAGAIN";
+            throw error;
+          }
+          if (failureMode === "rate-limit") {
+            return { exitCode: 0, stdout: rateLimitedTranscript };
+          }
+          return { exitCode: 0, stdout: "not a valid envelope" };
+        },
+      });
+
+      expect(result.status).toBe("failure");
+      if (result.status !== "failure") {
+        throw new Error("Expected format-phase failure to fail the step.");
+      }
+      expect(result.failure.code).toBe("agent_target_exhausted");
+      expect(result.failure.details).toMatchObject({ attempts: [{ target: "first" }] });
+      // Phase 1 work ran exactly once on the first target, and the fallback
+      // target never restarted Phase 1 after the format failure.
+      const workRequests = requests.filter((request) => request.outputFile.endsWith("work.txt"));
+      expect(workRequests).toHaveLength(1);
+      expect(workRequests[0]?.command).toBe("first-agent");
+      expect(requests.some((request) => request.command === "second-agent")).toBe(false);
+    });
+  }
+
+  it("preserves outer target fallback for a Phase 1 work failure before formatting", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-work-fallback-"));
+    const requests: WorkingAgentProcessRequest[] = [];
+
+    const result = await runWorkflow({
+      workflow: reviewWorkflow("work-fallback-workflow"),
+      input: { task: "work-fallback" },
+      runName: "work-fallback-run",
+      cwd,
+      trailstepConfig: twoPhaseTargetConfig(),
+      workingAgentProcessRunner: async (request) => {
+        requests.push(request);
+        if (request.command === "first-agent") {
+          return { exitCode: 7 };
+        }
+        if (request.outputFile.endsWith("work.txt")) {
+          return { exitCode: 0, stdout: "Raw work report." };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ result: JSON.stringify({ answer: "fallback ok" }) }),
+        };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({ answer: "fallback ok" });
+    const workRequests = requests.filter((request) => request.outputFile.endsWith("work.txt"));
+    expect(workRequests.map((request) => request.command)).toEqual(["first-agent", "second-agent"]);
+  });
+
+  it("cancels a workflow during format rate-limit backoff without unexpected-failure noise", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-format-cancel-backoff-"));
+    const runName = "format-cancel-backoff-run";
+    const runDir = join(cwd, ".trailstep", "runs", runName);
+    const requests: WorkingAgentProcessRequest[] = [];
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const config = parseTrailStepConfig({
+      version: 1,
+      providers: {
+        first: {
+          source: { type: "local-manifest", path: "./first.trailstep-provider.json" },
+          manifest: {
+            schemaVersion: 1,
+            id: "first",
+            displayName: "first",
+            working: {
+              supported: true,
+              command: "first-agent",
+              args: ["--prompt-file", "{{promptFile}}"],
+              prompt: { kind: "prompt-file" },
+              output: {
+                style: "stdout-json-envelope",
+                parsing: { resultField: "result" },
+              },
+              followUp: {
+                supported: true,
+                sessionIdFlag: "--session",
+                resumeArgs: ["--resume", "{{sessionId}}", "--prompt-file", "{{promptFile}}"],
+              },
+            },
+            interactive: { supported: false, reason: "No interactive mode" },
+            model: { supported: false },
+            thinking: { supported: false },
+          },
+        },
+      },
+      agents: { medium: [{ provider: "first" }] },
+      settings: { spawnRetry: { maxAttempts: 3, baseDelayMs: 1000, factor: 1, maxDelayMs: 1000 } },
+    });
+
+    let result: Awaited<ReturnType<typeof runWorkflow>>;
+    try {
+      result = await runWorkflow({
+        workflow: reviewWorkflow("format-cancel-backoff-workflow"),
+        input: { task: "format-cancel" },
+        runName,
+        cwd,
+        trailstepConfig: config,
+        workingAgentProcessRunner: async (request) => {
+          requests.push(request);
+          if (request.outputFile.endsWith("work.txt")) {
+            return { exitCode: 0, stdout: "Raw work report." };
+          }
+          setTimeout(() => {
+            void writeCancellationMarker({ runDir, reason: "cancel during format backoff" });
+          }, 10);
+          return { exitCode: 0, stdout: rateLimitedTranscript };
+        },
+      });
+    } finally {
+      errorSpy.mockRestore();
+    }
+
+    expect(result.status).toBe("cancelled");
+    expect(requests).toHaveLength(2);
+    expect(requests.filter((request) => request.outputFile.endsWith("work.txt"))).toHaveLength(1);
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(result.events.map((event) => event.type)).toEqual(
+      expect.arrayContaining(["step.cancelled", "workflow.cancelled"]),
+    );
   });
 });
 
@@ -1727,6 +1953,48 @@ describe("runWorkingAgentCommand transient spawn retry", () => {
 
     expect(result.status).toBe("success");
     expect(requests).toHaveLength(3);
+  });
+
+  it("cancels a workflow during target backoff without unexpected-failure noise", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-cancel-backoff-"));
+    const runName = "working-agent-cancel-backoff-run";
+    const runDir = join(cwd, ".trailstep", "runs", runName);
+    const requests: WorkingAgentProcessRequest[] = [];
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    let result: Awaited<ReturnType<typeof runWorkflow>>;
+    try {
+      result = await runWorkflow({
+        workflow: retryWorkflow(),
+        input: { task: "cancel-during-backoff" },
+        runName,
+        cwd,
+        trailstepConfig: parseTrailStepConfig({
+          version: 1,
+          customProviders: { worker: { binary: "worker-agent" } },
+          agents: { medium: [{ provider: "worker" }] },
+          settings: {
+            spawnRetry: { maxAttempts: 3, baseDelayMs: 1000, factor: 1, maxDelayMs: 1000 },
+          },
+        }),
+        workingAgentProcessRunner: async (request) => {
+          requests.push(request);
+          setTimeout(() => {
+            void writeCancellationMarker({ runDir, reason: "cancel during backoff" });
+          }, 10);
+          return { exitCode: 3221225794, stderr: "STATUS_DLL_INIT_FAILED" };
+        },
+      });
+    } finally {
+      errorSpy.mockRestore();
+    }
+
+    expect(result.status).toBe("cancelled");
+    expect(requests).toHaveLength(1);
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(result.events.map((event) => event.type)).toEqual(
+      expect.arrayContaining(["step.cancelled", "workflow.cancelled"]),
+    );
   });
 
   it("retries the same target after a provider 429 instead of burning the chain", async () => {

@@ -35,6 +35,7 @@ import {
   isTransientFormatPhaseFailure,
   isTransientSpawnExitCode,
   spawnErrorCodeFromError,
+  workingAgentAbortError,
 } from "../../failures/failures.js";
 
 const STDERR_TAIL_LIMIT = 2000;
@@ -175,7 +176,8 @@ export async function spawnFormatWithTransientRetry(options: {
         const transientFailure = error instanceof TrailStepFailureError ? error.failure : undefined;
         const failureCode = transientFailure?.code ?? "agent_provider_spawn_error";
         const message = transientFailure?.message ?? errorMessage(error);
-        const canRetry = spawnTry < spawnRetry.maxAttempts && options.signal?.aborted !== true;
+        const aborted = isSignalAborted(options.signal);
+        const canRetry = spawnTry < spawnRetry.maxAttempts && !aborted;
         const delayMs = canRetry ? spawnRetryDelayMs(spawnRetry, spawnTry) : undefined;
         await recordFormatAttemptFailure({
           options,
@@ -187,6 +189,9 @@ export async function spawnFormatWithTransientRetry(options: {
           canRetry,
           ...(delayMs === undefined ? {} : { delayMs }),
         });
+        if (aborted) {
+          throw formatPhaseAbortError(options);
+        }
         if (!canRetry) {
           spawnScope.record(error, spawnEventId);
           parentScope?.forward(error, spawnScope);
@@ -194,9 +199,7 @@ export async function spawnFormatWithTransientRetry(options: {
         }
         await sleep(delayMs ?? 0, options.signal);
         if (isSignalAborted(options.signal)) {
-          spawnScope.record(error, spawnEventId);
-          parentScope?.forward(error, spawnScope);
-          throw error;
+          throw formatPhaseAbortError(options);
         }
         continue;
       }
@@ -260,6 +263,9 @@ export async function spawnFormatWithTransientRetry(options: {
         }),
       );
 
+      if (isSignalAborted(options.signal)) {
+        throw formatPhaseAbortError(options);
+      }
       if (!canRetry) {
         const formatFailure = new TrailStepFailureError({
           code: "agent_provider_failed",
@@ -283,30 +289,20 @@ export async function spawnFormatWithTransientRetry(options: {
       }
       await sleep(delayMs ?? 0, options.signal);
       if (isSignalAborted(options.signal)) {
-        const formatFailure = new TrailStepFailureError({
-          code: "agent_provider_failed",
-          message,
-          details: {
-            phase: "format",
-            attempt: options.attempt,
-            sessionId: options.sessionId,
-            exitCode: result.exitCode,
-            provider: options.command,
-            target: options.target.provider,
-            ...(options.model === undefined ? {} : { model: options.model }),
-            transient,
-            spawnTry,
-            ...(stderrTail === undefined ? {} : { stderrTail }),
-          },
-        });
-        spawnScope.record(formatFailure, spawnEventId);
-        parentScope?.forward(formatFailure, spawnScope);
-        throw formatFailure;
+        throw formatPhaseAbortError(options);
       }
     } finally {
       spawnScope.close();
     }
   }
+}
+
+function formatPhaseAbortError(
+  options: Parameters<typeof spawnFormatWithTransientRetry>[0],
+): Error {
+  return workingAgentAbortError(
+    `Working agent step ${options.stepId} target '${options.target.provider}' format phase was aborted.`,
+  );
 }
 
 async function recordFormatAttemptFailure(params: {

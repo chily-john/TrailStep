@@ -4,6 +4,7 @@ import { resolveAgentExecutionConfig } from "../../execution/policy/agent-execut
 import {
   buildProviderHygieneArgs,
   parseTrailStepProviderManifest,
+  parseTrailStepProviderRegistration,
   parseTrailStepProviderRegistrations,
 } from "./manifests.js";
 
@@ -440,6 +441,46 @@ describe("stored provider manifest contract union", () => {
       env: { values: { API_KEY: "secret" } },
       interactive: { command: "local-agent", args: ["--tty"] },
     });
+  });
+
+  it("keeps core source/environment parsing strict while CLI compatibility mode stays lenient", () => {
+    const manifest = {
+      schemaVersion: 1,
+      id: "local",
+      displayName: "Local",
+      working: {
+        supported: true,
+        command: "local-agent",
+        prompt: { kind: "prompt-file" },
+        output: { style: "provider-output-file" },
+      },
+      interactive: { supported: false },
+      model: { supported: false },
+      thinking: { supported: false },
+      environment: { required: [7] },
+    };
+    const strictDiagnostics: string[] = [];
+    expect(
+      parseTrailStepProviderRegistration(
+        "providers.local",
+        { source: { type: "local-manifest", path: "" }, manifest },
+        strictDiagnostics,
+      ),
+    ).toBeUndefined();
+    expect(strictDiagnostics).toEqual([
+      "providers.local.source.path must be a non-empty string.",
+      "providers.local.manifest.environment.required must be an array of strings when present.",
+    ]);
+
+    const compatibilityDiagnostics: string[] = [];
+    const compatible = parseTrailStepProviderRegistration(
+      "",
+      { source: { type: "local-manifest", path: "" }, manifest },
+      compatibilityDiagnostics,
+    );
+    expect(compatibilityDiagnostics).toEqual([]);
+    expect(compatible?.source).toEqual({ type: "local-manifest", path: "" });
+    expect(compatible?.manifest.environment).toBeUndefined();
   });
 
   it("reports legacy stored manifest diagnostics through the single core parser", () => {

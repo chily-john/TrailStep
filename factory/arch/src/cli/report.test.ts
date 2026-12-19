@@ -473,11 +473,13 @@ describe("real registry", () => {
     // (+five production, +one test edge). A17 PS-R8 deletes the duplicate core
     // manifest.ts front door: files 407/284/123 -> 406/283/123; total edges hold
     // at 1618 (one production value edge removed, one test edge added for the
-    // failure-error import).
+    // failure-error import). A17 PS-R8 review-fix adds three test edges for the
+    // abort/cancellation regression imports (working-agent and manifest-provider
+    // test files): total edges 1618 -> 1621; files hold at 406/283/123.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
     expect(core.files).toEqual({ total: 406, production: 283, tests: 123, components: 0 });
-    expect(core.edges.total).toBe(1618);
+    expect(core.edges.total).toBe(1621);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -1347,9 +1349,11 @@ describe("real registry", () => {
     // A17 PS-R8 deletes duplicate manifest.ts front doors in core and CLI:
     // aggregate files 1100 -> 1098 and edges 3432 -> 3428 (core -1 production
     // edge +1 test edge; CLI -2 imports and -1 relative parser import, plus
-    // the new core seam import).
+    // the new core seam import). A17 PS-R8 review-fix adds three core test
+    // edges for abort/cancellation regression tests: aggregate edges
+    // 3428 -> 3431; files hold at 1098.
     expect(report.scorecard.files.total).toBe(1098);
-    expect(report.scorecard.edges.total).toBe(3428);
+    expect(report.scorecard.edges.total).toBe(3431);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

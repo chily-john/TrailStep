@@ -74,7 +74,12 @@ Local style may use direct `step(...)` helpers or the builder form. For new work
 
 ## Retry and timeouts
 
-- Put retry config on `step(...)`: `retry: { maxAttempts?: number, retryOn?: "transient" | "always" }`, alongside `timeout: { seconds }`.
+- Put retry config on `step(...)`: `retry: { maxAttempts?: number, retryOn?: "transient" | "always" }`, alongside `timeout` as an integer number of milliseconds greater than or equal to 1 (for example `300000`). Timeout objects such as `{ seconds: 60 }` are rejected.
+
+```ts
+step({ id: "review", retry: { maxAttempts: 2, retryOn: "transient" }, timeout: 300000 });
+```
+
 - Defaults: `maxAttempts: 2` and `retryOn: "transient"` — only transient failures (timeouts, provider unavailability/failure/spawn errors) are retried; deterministic failures (schema violations, invalid continuations, exhausted agent targets) fail on the first attempt.
 - Retry policy resolves field by field with precedence step > workflow (`Workflow.retry` / per-workflow settings) > global (`settings.retry`); use `retryOn: "always"` only for idempotent work and `maxAttempts: 1` to disable automatic retries.
 - Retried attempts emit `step.attemptFailed`; the terminal `step.failed` event fires exactly once when the budget or route is exhausted.

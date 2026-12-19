@@ -104,17 +104,27 @@ Create a `my-provider.trailstep-provider.json` file with serializable data only:
 {
   "schemaVersion": 1,
   "id": "example",
-  "displayName": "Example Provider"
+  "displayName": "Example Provider",
+  "working": {
+    "supported": true,
+    "command": "example",
+    "args": ["--print", "@{{promptFile}}"],
+    "prompt": { "kind": "prompt-file", "reference": "at-prefixed-argument" },
+    "output": { "style": "stdout-json-envelope", "parsing": { "resultField": "result" } }
+  },
+  "interactive": { "supported": false, "reason": "Working-agent only." },
+  "model": { "supported": false },
+  "thinking": { "supported": false }
 }
 ```
 
-Do not embed functions in manifests.
+`working`, `interactive`, `model`, and `thinking` are required capability objects with a boolean `supported` field. Do not embed functions in manifests.
 
 Working args may use `{{promptFile}}`, `{{outputFile}}`, `{{model}}`, and `{{thinking}}`. Interactive args may also use `{{prompt}}`. Guard optional overrides with `{{#model}} ... {{/model}}` and `{{#thinking}} ... {{/thinking}}` conditional blocks.
 
 ### Hook-based provider package
 
-Export `trailstepProvider` from the package root and keep hooks beside the manifest:
+Export `trailstepProvider` from the package root. Declare hook capabilities as metadata inside `manifest.hooks`, not executable functions: `extractOutput` and `repairOutput` each accept `{ supported: boolean, source?: string, reason?: string }`. TrailStep reads this metadata directly and does not invoke arbitrary hook functions from the package.
 
 ```ts
 export const trailstepProvider = {
@@ -122,14 +132,25 @@ export const trailstepProvider = {
     schemaVersion: 1,
     id: "example",
     displayName: "Example Provider",
-  },
-  hooks: {
-    beforeWorkingAgent: async () => undefined,
+    working: {
+      supported: true,
+      command: "example",
+      args: ["--print", "@{{promptFile}}"],
+      prompt: { kind: "prompt-file", reference: "at-prefixed-argument" },
+      output: { style: "stdout-json-envelope", parsing: { resultField: "result" } },
+    },
+    interactive: { supported: false, reason: "Working-agent only." },
+    model: { supported: false },
+    thinking: { supported: false },
+    hooks: {
+      extractOutput: { supported: true, source: "package" },
+      repairOutput: { supported: false, reason: "Not implemented." },
+    },
   },
 };
 ```
 
-Hook-based provider packages may execute provider package code and should be trusted like installed npm dependencies.
+Provider packages may execute package code when imported and should be trusted like installed npm dependencies.
 
 Provider authoring checklist:
 

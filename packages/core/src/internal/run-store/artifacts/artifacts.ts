@@ -12,7 +12,7 @@ export {
   readRunEvents,
   readRunEventsSince,
 } from "./event-log.js";
-export type { JsonStateDocument as RunState } from "./json-store.js";
+export type { JsonStateDocument } from "./json-store.js";
 export {
   atomicWriteJson,
   readBranchRunState,

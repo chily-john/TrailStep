@@ -199,9 +199,11 @@ describe("golden scorecard over packages/core/src", () => {
     // module plus dispatch-mode selector/schema/replay-identity wiring:
     // 277/1219/700/519 -> 278/1229/705/524. A17 PS-R4 consolidates the
     // runtime options carrier, removing seven redundant type imports:
-    // 278/1229/705/524 -> 278/1222/705/517.
-    expect(first.files.production).toBe(278);
-    expect(first.edges.production).toEqual({ total: 1222, value: 705, type: 517 });
+    // 278/1229/705/524 -> 278/1222/705/517. A17 PS-R5 splits the fold into
+    // wait-state and branch-state helpers (two production files, five value
+    // and six type edges): 278/1222/705/517 -> 280/1233/710/523.
+    expect(first.files.production).toBe(280);
+    expect(first.edges.production).toEqual({ total: 1233, value: 710, type: 523 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

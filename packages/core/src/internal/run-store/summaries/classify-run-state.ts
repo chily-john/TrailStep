@@ -3,13 +3,9 @@ import type {
   EvidenceDiagnostic,
   EvidenceExecutionState,
 } from "../../../contracts/evidence/evidence.js";
-import {
-  findLifecycleTerminalEvent,
-  listCurrentPendingWaits,
-  selectCurrentLifecycleCycle,
-} from "../events/events.js";
+import { findLifecycleTerminalEvent, selectCurrentLifecycleCycle } from "../events/events.js";
 import { isPidAlive, isRunLockLive, type RunLock, readRunLock } from "../run-lock/run-lock.js";
-import { deriveRunState } from "../run-state/run-state.js";
+import { deriveRunStateFold } from "../run-state/run-state.js";
 
 /**
  * The single shared run-state classifier.
@@ -104,12 +100,14 @@ export async function classifyRunState(
   // the current state; the shared helper is the one rule every consumer uses.
   const cycleEvents = selectCurrentLifecycleCycle(options.events);
   const terminal = findLifecycleTerminalEvent(cycleEvents);
-  const pendingWaits = listCurrentPendingWaits(options.events);
   const cancelRequested = findLastEventOfType(cycleEvents, "workflow.cancelRequested");
   const startedEvent = options.events.find((event) => event.type === "workflow.started");
   const lastEvent = options.events.at(-1);
-  // The trail is the only truth: state is always the fold of the current cycle.
-  const foldedState = deriveRunState(cycleEvents);
+  // The trail is the only truth: the single event fold derives branch, wait
+  // and lifecycle state for the current cycle across any reopen boundary.
+  const folded = deriveRunStateFold(options.events);
+  const pendingWaits = folded.currentPendingWaitEvents;
+  const foldedState = folded.state;
   const ownerPid = lock?.pid;
   const ownerAlive = ownerPid === undefined ? false : pidIsAlive(ownerPid);
   const workflowId =

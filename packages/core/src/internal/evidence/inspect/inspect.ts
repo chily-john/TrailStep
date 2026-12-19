@@ -46,6 +46,11 @@ const retainedEventTypes: ReadonlySet<Event["type"]> = new Set([
   // as current, disagreeing with the canonical classifier and run summaries.
   "workflow.resumed",
   "workflow.retryStarted",
+  // Branch lifecycle events are inputs to the single run-state fold: the
+  // classifier needs the folded waiting-branch status to keep cross-cycle
+  // sibling waits visible and to match the full-trail classifier.
+  "branch.created",
+  "branch.statusChanged",
   // Wait scanning resolves a wait by a later same-step/same-branch
   // `step.cancelled`; omitting it would report cancelled waits as pending.
   "step.cancelled",

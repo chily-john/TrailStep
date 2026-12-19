@@ -458,10 +458,14 @@ describe("real registry", () => {
     // re-anchors total edges 1591 -> 1587 (-4: seven production type imports
     // collapse onto the shared carrier type, offset by three test edges);
     // files hold at 403/281/122.
+    // A17 PS-R5 (single run lifecycle/wait-state fold) re-anchors core files
+    // 403/281/122 -> 405/283/122 (two production helper modules) and total
+    // edges 1587 -> 1601 (+11 production: five value, six type, plus three
+    // test-support/fixture-tree edges in the report analysis).
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
-    expect(core.files).toEqual({ total: 403, production: 281, tests: 122, components: 0 });
-    expect(core.edges.total).toBe(1587);
+    expect(core.files).toEqual({ total: 405, production: 283, tests: 122, components: 0 });
+    expect(core.edges.total).toBe(1601);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -946,9 +950,11 @@ describe("real registry", () => {
         // 394/277/117 files. A17 PS-R1/PS-R2 re-anchor 394/277/117 ->
         // 400/280/120 files (three production + three test files). A17 PS-R3
         // re-anchors 400/280/120 -> 403/281/122 files (one production
-        // result-shaping module + two colocated test files).
+        // result-shaping module + two colocated test files). A17 PS-R5
+        // re-anchors 403/281/122 -> 405/283/122 files (wait-state and
+        // branch-state helper modules).
         id: "core",
-        files: { total: 403, production: 281, tests: 122, components: 0 },
+        files: { total: 405, production: 283, tests: 122, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1311,8 +1317,11 @@ describe("real registry", () => {
     // A17 PS-R4 re-anchors aggregate edges 3405 -> 3401 (core -4: seven
     // production carrier type imports removed, three test edges added); files
     // hold at 1096 and strict stays 0.
-    expect(report.scorecard.files.total).toBe(1096);
-    expect(report.scorecard.edges.total).toBe(3401);
+    // A17 PS-R5 re-anchors aggregate files 1096 -> 1098 (core +2 production
+    // helper modules) and edges 3401 -> 3415 (core +14 in the report analysis,
+    // including the three fixture-tree edges); strict stays 0.
+    expect(report.scorecard.files.total).toBe(1098);
+    expect(report.scorecard.edges.total).toBe(3415);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

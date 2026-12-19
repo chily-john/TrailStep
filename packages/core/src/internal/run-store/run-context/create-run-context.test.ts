@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRunDirectory, type RunState } from "../artifacts/artifacts.js";
+import { createRunDirectory, type JsonStateDocument } from "../artifacts/artifacts.js";
 import {
   createQueuedGlobalState,
   createQueuedRunState,
@@ -58,7 +58,7 @@ describe("queued state persistence failures", () => {
 
   it("run-state: a failed write rejects its caller, is reported, and the next write succeeds", async () => {
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    const writes: RunState[] = [];
+    const writes: JsonStateDocument[] = [];
     let failNextWrite = true;
     const state = createQueuedRunState({
       read: async () => ({}),
@@ -95,7 +95,7 @@ describe("queued state persistence failures", () => {
 
   it("global-state: a failed mutation rejects its caller, is reported, and later mutations work", async () => {
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    const writes: RunState[] = [];
+    const writes: JsonStateDocument[] = [];
     let failNextWrite = true;
     const globalState = createQueuedGlobalState({
       read: async () => ({}),
@@ -168,7 +168,7 @@ describe("queued state persistence failures", () => {
   });
 
   it("hydratePersisted replaces the cache and drops replay-only keys", async () => {
-    const runWrites: RunState[] = [];
+    const runWrites: JsonStateDocument[] = [];
     const runState = createQueuedRunState({
       read: async () => ({ kept: "durable" }),
       write: async (next) => {
@@ -183,7 +183,7 @@ describe("queued state persistence failures", () => {
     await runState.set("live", "written");
     expect(runWrites).toEqual([{ kept: "durable", live: "written" }]);
 
-    const globalWrites: RunState[] = [];
+    const globalWrites: JsonStateDocument[] = [];
     const globalState = createQueuedGlobalState({
       read: async () => ({ kept: "durable" }),
       write: async (next) => {
@@ -200,7 +200,7 @@ describe("queued state persistence failures", () => {
   });
 
   it("global-state: persist false updates the cache without writing", async () => {
-    const writes: RunState[] = [];
+    const writes: JsonStateDocument[] = [];
     const globalState = createQueuedGlobalState({
       read: async () => ({ a: 1 }),
       write: async (next) => {

@@ -9,7 +9,7 @@ import type {
 } from "../../../contracts/run-context/run-context.types.js";
 import { errorMessage } from "../../../json/json.js";
 import {
-  type RunState,
+  type JsonStateDocument,
   readGlobalState,
   readRunState,
   writeGlobalState,
@@ -20,7 +20,7 @@ export function createRunContext(options: {
   readonly runId: string;
   readonly runName: string;
   readonly runDir: string;
-  readonly initialState?: RunState;
+  readonly initialState?: JsonStateDocument;
   readonly workflowId?: string;
   readonly workflowAgents?: Readonly<Record<string, WorkflowAgentRole>>;
   readonly projectCwd?: string;
@@ -79,16 +79,16 @@ function reportPersistFailure(scope: string, error: unknown): void {
 }
 
 export function createQueuedRunState(options: {
-  readonly read: () => Promise<RunState>;
-  readonly write: (state: RunState) => Promise<void>;
-  readonly initialState?: RunState;
+  readonly read: () => Promise<JsonStateDocument>;
+  readonly write: (state: JsonStateDocument) => Promise<void>;
+  readonly initialState?: JsonStateDocument;
 }): RunContextState {
-  let cache: RunState | undefined;
-  let loadPromise: Promise<RunState> | undefined;
+  let cache: JsonStateDocument | undefined;
+  let loadPromise: Promise<JsonStateDocument> | undefined;
   let writeQueue: Promise<unknown> = Promise.resolve();
   let lastPersistError: unknown;
 
-  function ensureLoaded(): Promise<RunState> {
+  function ensureLoaded(): Promise<JsonStateDocument> {
     if (cache) return Promise.resolve(cache);
     if (options.initialState !== undefined) {
       cache = { ...options.initialState };
@@ -171,15 +171,15 @@ export function createQueuedRunState(options: {
 }
 
 export function createQueuedGlobalState(options: {
-  readonly read: () => Promise<RunState>;
-  readonly write: (state: RunState) => Promise<void>;
+  readonly read: () => Promise<JsonStateDocument>;
+  readonly write: (state: JsonStateDocument) => Promise<void>;
 }): RunContextGlobalState {
-  let cache: RunState | undefined;
-  let loadPromise: Promise<RunState> | undefined;
+  let cache: JsonStateDocument | undefined;
+  let loadPromise: Promise<JsonStateDocument> | undefined;
   let mutationQueue: Promise<unknown> = Promise.resolve();
   let lastPersistError: unknown;
 
-  function ensureLoaded(): Promise<RunState> {
+  function ensureLoaded(): Promise<JsonStateDocument> {
     if (cache) return Promise.resolve(cache);
     loadPromise ??= options.read().then(
       (state) => (cache = state),
@@ -193,7 +193,7 @@ export function createQueuedGlobalState(options: {
     return loadPromise;
   }
 
-  function enqueueMutation<T>(mutation: (state: RunState) => Promise<T>): Promise<T> {
+  function enqueueMutation<T>(mutation: (state: JsonStateDocument) => Promise<T>): Promise<T> {
     const next = mutationQueue.then(async () => {
       const state = await ensureLoaded();
       return await mutation(state);

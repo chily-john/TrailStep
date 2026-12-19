@@ -1091,6 +1091,197 @@ describe("listRunSummaries", () => {
     expect(summaries[0]?.trackWarning).toBeUndefined();
   });
 
+  it("projects cancelled branches for queued, running, and waiting branches after workflow.cancelled (HS1-6)", async () => {
+    const runId = "cancelled-branches-summary-run";
+    const { cwd, runDir } = await createRunDir("trailstep-run-summaries-cancel-branches-", runId);
+    const wait = {
+      stepId: "approval",
+      waitId: "approve",
+      message: "Approve?",
+      artifactPaths: {
+        requestFile: "steps/0002-approval/waits/approve/request.json",
+        answerFile: "steps/0002-approval/waits/approve/answer.json",
+      },
+    };
+    await writeEventsFile(runDir, [
+      eventLine({
+        id: "started",
+        runId,
+        workflowId: "cancel-summary-workflow",
+        type: "workflow.started",
+        timestamp: "2026-08-01T00:00:00.000Z",
+      }),
+      eventLine({
+        id: "created-queued",
+        runId,
+        workflowId: "cancel-summary-workflow",
+        type: "branch.created",
+        timestamp: "2026-08-01T00:00:01.000Z",
+        payload: { branchId: "queued-branch", source: "start", failurePolicy: "fail-fast" },
+      }),
+      eventLine({
+        id: "created-running",
+        runId,
+        workflowId: "cancel-summary-workflow",
+        type: "branch.created",
+        timestamp: "2026-08-01T00:00:01.000Z",
+        payload: { branchId: "running-branch", source: "start", failurePolicy: "fail-fast" },
+      }),
+      eventLine({
+        id: "running",
+        runId,
+        workflowId: "cancel-summary-workflow",
+        type: "branch.statusChanged",
+        timestamp: "2026-08-01T00:00:02.000Z",
+        payload: { branchId: "running-branch", status: "running", latestStepIndex: 0 },
+      }),
+      eventLine({
+        id: "created-waiting",
+        runId,
+        workflowId: "cancel-summary-workflow",
+        type: "branch.created",
+        timestamp: "2026-08-01T00:00:01.000Z",
+        payload: { branchId: "waiting-branch", source: "start", failurePolicy: "fail-fast" },
+      }),
+      eventLine({
+        id: "waiting",
+        runId,
+        workflowId: "cancel-summary-workflow",
+        type: "branch.statusChanged",
+        timestamp: "2026-08-01T00:00:03.000Z",
+        payload: {
+          branchId: "waiting-branch",
+          status: "waiting",
+          latestStepIndex: 2,
+          wait,
+        },
+      }),
+      eventLine({
+        id: "cancel-requested",
+        runId,
+        workflowId: "cancel-summary-workflow",
+        type: "workflow.cancelRequested",
+        timestamp: "2026-08-01T00:00:04.000Z",
+      }),
+      eventLine({
+        id: "cancelled",
+        runId,
+        workflowId: "cancel-summary-workflow",
+        type: "workflow.cancelled",
+        timestamp: "2026-08-01T00:00:05.000Z",
+      }),
+    ]);
+
+    const summaries = await listRunSummaries({ cwd });
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({
+      runId,
+      status: "cancelled",
+      track: expect.objectContaining({
+        status: "cancelled",
+        branches: expect.arrayContaining([
+          expect.objectContaining({ branchId: "queued-branch", status: "cancelled" }),
+          expect.objectContaining({ branchId: "running-branch", status: "cancelled" }),
+          expect.objectContaining({ branchId: "waiting-branch", status: "cancelled" }),
+        ]),
+      }),
+    });
+    const waitingBranch = summaries[0]?.track?.branches.find(
+      (branch) => branch.branchId === "waiting-branch",
+    );
+    expect(waitingBranch?.wait).toBeUndefined();
+  });
+
+  it("keeps a pre-reopen waiting sibling branch and wait across the crash/reopen window (HS3-2)", async () => {
+    const runId = "reopen-crash-window-run";
+    const { cwd, runDir } = await createRunDir("trailstep-run-summaries-reopen-crash-", runId);
+    const wait = {
+      stepId: "approval",
+      waitId: "approval",
+      message: "Approve sibling?",
+      artifactPaths: {
+        requestFile: "steps/0002-approval/waits/approval/request.json",
+        answerFile: "steps/0002-approval/waits/approval/answer.json",
+      },
+    };
+    await writeEventsFile(runDir, [
+      eventLine({
+        id: "started",
+        runId,
+        workflowId: "reopen-crash-workflow",
+        type: "workflow.started",
+        timestamp: "2026-08-01T00:00:00.000Z",
+      }),
+      eventLine({
+        id: "pending-created",
+        runId,
+        workflowId: "reopen-crash-workflow",
+        type: "branch.created",
+        timestamp: "2026-08-01T00:00:01.000Z",
+        payload: {
+          branchId: "pending-branch",
+          parentBranchId: "root",
+          source: "split root",
+          failurePolicy: "fail-fast",
+        },
+      }),
+      eventLine({
+        id: "pending-wait-started",
+        runId,
+        workflowId: "reopen-crash-workflow",
+        stepId: "approval",
+        type: "wait.started",
+        timestamp: "2026-08-01T00:00:02.000Z",
+        payload: {
+          branchId: "pending-branch",
+          waitId: "approval",
+          message: "Approve sibling?",
+          artifactPaths: wait.artifactPaths,
+        },
+      }),
+      eventLine({
+        id: "pending-waiting",
+        runId,
+        workflowId: "reopen-crash-workflow",
+        type: "branch.statusChanged",
+        timestamp: "2026-08-01T00:00:03.000Z",
+        payload: {
+          branchId: "pending-branch",
+          status: "waiting",
+          latestStepIndex: 2,
+          wait,
+        },
+      }),
+      eventLine({
+        id: "reopened",
+        runId,
+        workflowId: "reopen-crash-workflow",
+        type: "workflow.resumed",
+        timestamp: "2026-08-01T00:00:04.000Z",
+      }),
+    ]);
+
+    const summaries = await listRunSummaries({ cwd });
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({
+      runId,
+      status: "active",
+      lastTimestamp: "2026-08-01T00:00:04.000Z",
+      track: expect.objectContaining({
+        status: "waiting",
+        branches: [
+          expect.objectContaining({
+            branchId: "pending-branch",
+            status: "waiting",
+            wait: expect.objectContaining({ waitId: "approval" }),
+          }),
+        ],
+      }),
+    });
+    expect(summaries[0]?.stale).toBeUndefined();
+    expect(summaries[0]?.trackWarning).toBeUndefined();
+  });
+
   it("selects recent failed runs by recorded failure rather than status", () => {
     const now = new Date("2026-08-01T00:00:00.000Z");
     const summaries: readonly RunSummary[] = [

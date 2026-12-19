@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -9,7 +10,9 @@ import {
   writeArchive,
   writeRun,
 } from "../../../../test/fixtures/evidence-fixtures.js";
+import { defineWorkflow, done, parallel, step } from "../../../api/authoring.js";
 import type { Event } from "../../../contracts/events/events.types.js";
+import { classifyRunState, readRunEvents, runWorkflow } from "../../../index.js";
 import { retrieveEvidence } from "../retrieve/retrieve.js";
 import { inspectRunEvidence } from "./inspect.js";
 
@@ -49,6 +52,83 @@ describe("bounded evidence query", () => {
       inspected.evidence?.execution.diagnostics.map((diagnostic) => diagnostic.code),
     ).toContain("stale-owner");
     expect(inspected.cycles?.[0]?.pendingWaitCount).toBe(0);
+  });
+
+  it("matches the full classifier for a cross-cycle sibling wait after a parallel continue (HS3-1)", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-inspect-hs31-"));
+    const runsRoot = join(cwd, "runs");
+    const makeWaitingStep = (id: string) =>
+      step({ id })
+        .wait({
+          id: "approval",
+          kind: "input",
+          message: `Approve ${id}?`,
+          output: { approved: "boolean" },
+        })
+        .do(() => done({ approved: true }));
+    const workflow = defineWorkflow<Record<string, never>, Record<string, unknown>>({
+      id: "hs31-parallel-waits",
+      start() {
+        return parallel([makeWaitingStep("hs31-a")({}), makeWaitingStep("hs31-b")({})]);
+      },
+    });
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "hs31-run",
+      cwd,
+      runsRoot,
+      scheduler: { workers: 2 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected both parallel branches to park on waits");
+    }
+    const started = waiting.events.filter((entry) => entry.type === "wait.started");
+    expect(started).toHaveLength(2);
+    const answered = started[0];
+    if (answered === undefined) {
+      throw new Error("expected a wait.started event");
+    }
+    const answerFile = (answered.payload.artifactPaths as { readonly answerFile?: string })
+      .answerFile;
+    if (answerFile === undefined) {
+      throw new Error("expected a wait answer artifact path");
+    }
+    await writeFile(
+      join(waiting.runDir, ...answerFile.split("/")),
+      `${JSON.stringify({ approved: true })}
+`,
+      "utf8",
+    );
+
+    const continued = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      runsRoot,
+      scheduler: { workers: 2 },
+    });
+    expect(continued.status).toBe("waiting");
+    const allEvents = await readRunEvents(waiting.runDir);
+    const full = await classifyRunState({
+      runDir: waiting.runDir,
+      events: allEvents,
+      lock: null,
+      pidIsAlive: () => false,
+    });
+    expect(full.state).toBe("waiting");
+    expect(full.pendingWaits).toHaveLength(1);
+
+    const inspected = await inspectRunEvidence({
+      runsRoot,
+      project,
+      runId: waiting.runId,
+    });
+    expect(inspected.status).toBe("found");
+    expect(inspected.evidence?.execution.state).toBe(full.state);
+    expect(inspected.pendingWaits).toHaveLength(full.pendingWaits.length);
+    expect(inspected.trackStatus).toBe(full.trackStatus);
   });
 
   it("classifies a non-terminal trail with no live lock as stale with complete coverage", async () => {

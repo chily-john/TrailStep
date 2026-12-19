@@ -2,13 +2,12 @@ import type { Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Event } from "../../../contracts/events/events.types.js";
-import type { RunState } from "../../../contracts/run-state/run-state.types.js";
+import type { RunState, RunStateBranch } from "../../../contracts/run-state/run-state.types.js";
 import { errorMessage, isNodeError } from "../../../json/json.js";
 import { defaultRunsRoot, isReservedRunsRootEntry } from "../artifacts/artifacts.js";
 import {
   findLifecycleCycleStartIndex,
   findLifecycleTerminalEvent,
-  isLifecycleReopenEvent,
   readEventTailBounded,
 } from "../events/events.js";
 import { type RunLock, readRunLock } from "../run-lock/run-lock.js";
@@ -19,36 +18,39 @@ import {
   selectLatestUnresolvedFailure,
 } from "./latest-unresolved-failure.js";
 
-/** Public shape of the folded track view carried by `RunSummary.track`. */
+/**
+ * Public shape of the folded track view carried by `RunSummary.track`. The
+ * field types reuse the run-state contract rather than restating loose copies.
+ */
 interface TrackSummary {
-  readonly runId: string;
-  readonly status: string;
-  readonly workflowId?: string;
+  readonly runId: RunState["runId"];
+  readonly status: RunState["status"];
+  readonly workflowId?: RunState["workflowId"];
   readonly workers?: number;
-  readonly ownerPid?: number;
-  readonly failurePolicy?: string;
-  readonly rootBranchId?: string;
-  readonly terminalBranchId?: string;
-  readonly terminalKind?: string;
-  readonly terminalOutput?: unknown;
-  readonly failure?: unknown;
-  readonly splitOccurred?: boolean;
+  readonly ownerPid?: RunState["ownerPid"];
+  readonly failurePolicy?: RunState["failurePolicy"];
+  readonly rootBranchId?: RunState["rootBranchId"];
+  readonly terminalBranchId?: RunState["terminalBranchId"];
+  readonly terminalKind?: RunState["terminalKind"];
+  readonly terminalOutput?: RunState["terminalOutput"];
+  readonly failure?: RunState["failure"];
+  readonly splitOccurred?: RunState["splitOccurred"];
   readonly branches: readonly BranchSummary[];
 }
 
 /** Public shape of one folded branch view inside `TrackSummary.branches`. */
 interface BranchSummary {
-  readonly branchId: string;
-  readonly requestedBranchId?: string;
-  readonly parentBranchId?: string;
-  readonly status?: string;
-  readonly workflowId?: string;
-  readonly latestStepIndex?: number;
-  readonly latestStepId?: string;
-  readonly latestMessage?: string;
-  readonly wait?: unknown;
-  readonly failure?: unknown;
-  readonly output?: unknown;
+  readonly branchId: RunStateBranch["branchId"];
+  readonly requestedBranchId?: RunStateBranch["requestedBranchId"];
+  readonly parentBranchId?: RunStateBranch["parentBranchId"];
+  readonly status?: RunStateBranch["status"];
+  readonly workflowId?: RunStateBranch["workflowId"];
+  readonly latestStepIndex?: RunStateBranch["latestStepIndex"];
+  readonly latestStepId?: RunStateBranch["latestStepId"];
+  readonly latestMessage?: RunStateBranch["message"];
+  readonly wait?: RunStateBranch["wait"];
+  readonly failure?: RunStateBranch["failure"];
+  readonly output?: RunStateBranch["output"];
 }
 
 export type RunSummaryStatus =
@@ -347,15 +349,15 @@ function staleProjectionFields(
 }
 
 /**
- * Read one run's current lifecycle cycle through the bounded backwards tail
- * reader. Stopping at the most recent reopen keeps the read to one cycle and
- * the byte cap keeps a long active cycle fail-closed instead of O(trail).
+ * Read the bounded backwards tail through the run's start so a reopen still
+ * carries the pre-reopen branch/wait state the fold needs; the byte cap keeps a
+ * long trail fail-closed (and warned) instead of O(trail).
  */
 async function readSummaryEvents(runDir: string): Promise<SummaryEventRead> {
   const read = await readEventTailBounded({
     eventsFile: join(runDir, "events.jsonl"),
     maxBytes: SUMMARY_TAIL_MAX_BYTES,
-    stop: (event) => isLifecycleReopenEvent(event),
+    stop: (event) => event.type === "workflow.started",
   });
   if (read.status === "missing") {
     return { events: [], complete: true };

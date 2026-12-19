@@ -7,11 +7,11 @@ import { deriveRunState, emptyRunState, reduceRunState } from "./reducer.js";
 
 export interface RunStateWriter {
   readonly runDir: string;
-  /** Append to the trail, fold into the in-memory state, materialize what changed. */
+  /** Append to the trail and fold it into the in-memory state (the trail is the only durable record). */
   apply(event: Event): Promise<void>;
-  /** Fold without writing (recovery, dry reads). */
+  /** Rebuild the in-memory fold from an event trail without writing. */
   fold(events: readonly Event[]): void;
-  /** Materialize whatever the fold says is dirty. Idempotent. */
+  /** Await the queued appends; there is no separate materialized fold artifact. Idempotent. */
   settle(): Promise<void>;
   snapshot(): RunState;
 }

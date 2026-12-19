@@ -1,5 +1,4 @@
 import type { Event } from "../../../contracts/events/events.types.js";
-import type { Failure } from "../../../contracts/failures/failures.js";
 import {
   type BranchStatus,
   RUN_STATE_SCHEMA_VERSION,
@@ -7,10 +6,37 @@ import {
   type RunState,
   type RunStateAttempt,
   type RunStateBranch,
-  type TrackTerminalKind,
 } from "../../../contracts/run-state/run-state.types.js";
 import { isPlainObject } from "../../../json/json.js";
-import { waitEventBranchId, waitEventKey } from "../events/events.js";
+import {
+  branchFailurePolicyFold,
+  branchWaitFromPayload,
+  clearResolvedBranchWait,
+  closeAttempt,
+  createImplicitBranch,
+  finalizedCancelledBranches,
+  isFailure,
+  parseBranchStatus,
+  parseFailurePolicy,
+  parseTerminalKind,
+  payloadNumber,
+  payloadString,
+  replaceBranch,
+  waitingBranchIdsOf,
+} from "./branch-state.js";
+import {
+  clearBranchWaitRecords,
+  currentWaitRecords,
+  type FoldWaitRecord,
+  foldWaitRecords,
+  pendingWaitEventsFromRecords,
+  toPublicPendingWaits,
+  type WaitCancellationAmbiguity,
+  waitAmbiguitiesFromRecords,
+  waitEventBranchId,
+  waitEventKey,
+  waitEventsFromRecords,
+} from "./wait-state.js";
 
 interface EmptyRunStateOptions {
   readonly runId?: string;
@@ -36,6 +62,23 @@ export function emptyRunState(options: EmptyRunStateOptions = {}): RunState {
     ...(options.lockNonce === undefined ? {} : { lockNonce: options.lockNonce }),
     updatedAt: "",
   };
+}
+
+/** Internal fold state carried across single-event reductions. */
+interface RunStateFoldState {
+  readonly run: RunState;
+  readonly waitRecords: readonly FoldWaitRecord[];
+  readonly eventCount: number;
+  readonly cycleStartIndex: number;
+}
+
+/** The fold plus the derived wait views every query consumes. */
+export interface RunStateFold {
+  readonly state: RunState;
+  readonly pendingWaitEvents: readonly Event[];
+  readonly currentPendingWaitEvents: readonly Event[];
+  readonly ambiguities: readonly WaitCancellationAmbiguity[];
+  readonly waitingBranchIds: ReadonlySet<string>;
 }
 
 const TERMINAL_BRANCH_STATUSES: ReadonlySet<BranchStatus> = new Set([
@@ -78,201 +121,60 @@ function withDerivedStatus(state: RunState): RunState {
   return { ...state, status: deriveStatus(state) };
 }
 
-function payloadString(payload: Record<string, unknown>, key: string): string | undefined {
-  const value = payload[key];
-  return typeof value === "string" ? value : undefined;
-}
-
-function payloadNumber(payload: Record<string, unknown>, key: string): number | undefined {
-  const value = payload[key];
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function isFailure(value: unknown): value is Failure {
-  if (!isPlainObject(value)) return false;
-  return typeof value.code === "string" && typeof value.message === "string";
-}
-
-function parseBranchStatus(value: unknown): BranchStatus | undefined {
-  if (
-    value === "queued" ||
-    value === "running" ||
-    value === "done" ||
-    value === "failed" ||
-    value === "waiting" ||
-    value === "cancelled" ||
-    value === "split"
-  ) {
-    return value;
-  }
-  return undefined;
-}
-
-function parseTerminalKind(value: unknown): TrackTerminalKind | undefined {
-  if (
-    value === "absoluteDone" ||
-    value === "absoluteFail" ||
-    value === "failure" ||
-    value === "waiting" ||
-    value === "cancelled"
-  ) {
-    return value;
-  }
-  return undefined;
-}
-
-function parseFailurePolicy(value: unknown): RunFailurePolicy | undefined {
-  if (value === "fail-fast" || value === "all-settled" || value === "mixed") return value;
-  return undefined;
-}
-
-function branchFailurePolicyFold(
-  current: RunFailurePolicy,
-  policies: ReadonlyMap<string, RunFailurePolicy>,
-): RunFailurePolicy {
-  const distinct = new Set(policies.values());
-  if (distinct.size > 1) return "mixed";
-  if (distinct.size === 1) return [...distinct][0] ?? current;
-  return current;
-}
-
-function branchWaitFromPayload(
-  payload: Record<string, unknown>,
-  event: Event,
-): RunStateBranch["wait"] | undefined {
-  const nested = isPlainObject(payload.wait) ? payload.wait : payload;
-  const waitId = payloadString(nested, "waitId");
-  const stepId = payloadString(nested, "stepId") ?? event.stepId;
-  if (waitId === undefined || stepId === undefined) return undefined;
-  const artifactPaths = nested.artifactPaths;
-  if (!isPlainObject(artifactPaths)) return undefined;
-  const requestFile = artifactPaths.requestFile;
-  const answerFile = artifactPaths.answerFile;
-  if (typeof requestFile !== "string" || typeof answerFile !== "string") return undefined;
-  const message = payloadString(nested, "message") ?? "";
-  const kind = nested.kind === "input" || nested.kind === "check" ? nested.kind : undefined;
-  const retryAfterSeconds = payloadNumber(nested, "retryAfterSeconds");
-  return {
-    stepId,
-    waitId,
-    ...(kind === undefined ? {} : { kind }),
-    message,
-    ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
-    artifactPaths: { requestFile, answerFile },
-  };
-}
-
-function createImplicitBranch(
-  event: Event,
-  branchId: string,
-  status: BranchStatus,
-): RunStateBranch {
-  return {
-    branchId,
-    status,
-    workflowId: event.workflowId,
-    source: "",
-    output: {},
-    createdAt: event.timestamp,
-    updatedAt: event.timestamp,
-    latestStepIndex: 0,
-  };
-}
-
-function replaceBranch(
-  branches: readonly RunStateBranch[],
-  next: RunStateBranch,
-): readonly RunStateBranch[] {
-  const exists = branches.some((branch) => branch.branchId === next.branchId);
-  return exists
-    ? branches.map((branch) => (branch.branchId === next.branchId ? next : branch))
-    : [...branches, next];
-}
-
-function updatePendingWaitResolution(
-  state: RunState,
-  event: Event,
-  branchId: string,
-  waitKey: string | undefined,
-): readonly RunState["pendingWaits"][number][] {
-  const stepId = event.stepId;
-  return state.pendingWaits.filter((wait) => {
-    if (waitKey !== undefined && wait.waitKey === waitKey) return false;
-    if (
-      event.type === "step.cancelled" &&
-      stepId !== undefined &&
-      wait.stepId === stepId &&
-      wait.branchId === branchId
-    ) {
-      return false;
-    }
-    return true;
+function projectFoldState(fold: RunStateFoldState): RunState {
+  const waitingBranchIds = waitingBranchIdsOf(fold.run.branches);
+  const current = currentWaitRecords(fold.waitRecords, fold.cycleStartIndex, waitingBranchIds);
+  const branches =
+    fold.run.terminalKind === "cancelled"
+      ? finalizedCancelledBranches(fold.run.branches)
+      : fold.run.branches;
+  return withDerivedStatus({
+    ...fold.run,
+    branches,
+    pendingWaits: toPublicPendingWaits(current),
   });
 }
 
-function clearResolvedBranchWait(
-  branches: readonly RunStateBranch[],
-  branchId: string,
-  resolvedWaitKey: string | undefined,
-  resolvedWaitId: string | undefined,
-  resolvedStepId: string | undefined,
-  eventType: Event["type"],
-): readonly RunStateBranch[] {
-  return branches.map((branch) => {
-    if (branch.branchId !== branchId || branch.wait === undefined) return branch;
-    if (eventType === "step.cancelled") {
-      if (resolvedStepId === undefined || branch.wait.stepId !== resolvedStepId) return branch;
-    } else if (resolvedWaitKey === undefined) {
-      return branch;
-    } else if (branch.wait.waitId !== resolvedWaitId) {
-      // The key may instead be branch+answer-file; clear when the branch and
-      // resolved wait identity point at this branch's wait step.
-      if (branch.wait.stepId !== resolvedStepId) return branch;
-    }
-    const { wait: _wait, ...rest } = branch;
-    return rest;
-  });
+function seedWaitRecordsFromState(state: RunState): readonly FoldWaitRecord[] {
+  return state.pendingWaits.map((wait, index) => ({
+    eventIndex: index,
+    branchId: wait.branchId,
+    ...(wait.waitKey === undefined ? {} : { waitKey: wait.waitKey }),
+    ...(wait.stepId === undefined ? {} : { stepId: wait.stepId }),
+    ...(wait.waitId === undefined ? {} : { waitId: wait.waitId }),
+    ...(wait.message === undefined ? {} : { message: wait.message }),
+    ...(wait.answerFile === undefined ? {} : { answerFile: wait.answerFile }),
+  }));
 }
 
-function closeAttempt(
-  attempts: readonly RunStateAttempt[],
-  branchId: string,
-  stepId: string | undefined,
-): readonly RunStateAttempt[] {
-  if (stepId === undefined) return attempts;
-  return attempts.map((attempt) =>
-    attempt.branchId === branchId && attempt.stepId === stepId
-      ? { ...attempt, closed: true }
-      : attempt,
-  );
+/** Open the internal fold from an initial public state (writer/recovery). */
+function openRunStateFold(initialState: RunState = emptyRunState()): RunStateFoldState {
+  return {
+    run: { ...initialState, pendingWaits: [] },
+    waitRecords: seedWaitRecordsFromState(initialState),
+    eventCount: 0,
+    cycleStartIndex: 0,
+  };
 }
 
-/**
- * Pending waits that survive a lifecycle reopen: only waits whose branch is
- * still folded as `waiting` (an unanswered parallel sibling kept parked across
- * another branch's continue). A wait on a root/resumed path is consumed by the
- * reopen and stays hidden, matching the current-cycle wait view.
- */
-function pendingWaitsAcrossReopen(state: RunState): readonly RunState["pendingWaits"][number][] {
-  const waitingBranchIds = new Set(
-    state.branches.filter((branch) => branch.status === "waiting").map((branch) => branch.branchId),
-  );
-  return state.pendingWaits.filter((wait) => waitingBranchIds.has(wait.branchId));
-}
-
-/** Fold one event into the run state. Pure: returns a new state object. */
-export function reduceRunState(state: RunState, event: Event): RunState {
+/** Fold one event into the internal fold state. Pure: returns a new state object. */
+function foldRunStateEvent(fold: RunStateFoldState, event: Event): RunStateFoldState {
+  const eventIndex = fold.eventCount;
   const payload = event.payload;
   const base: RunState = {
-    ...state,
+    ...fold.run,
     lastEventId: event.id,
     lastEventTimestamp: event.timestamp,
     updatedAt: event.timestamp,
   };
+  let waitRecords = fold.waitRecords;
+  let cycleStartIndex = fold.cycleStartIndex;
+  let run: RunState;
 
   switch (event.type) {
     case "workflow.started": {
-      return withDerivedStatus({
+      waitRecords = foldWaitRecords(waitRecords, event, eventIndex);
+      run = {
         ...base,
         runId: event.runId,
         workflowId: event.workflowId,
@@ -280,47 +182,49 @@ export function reduceRunState(state: RunState, event: Event): RunState {
         terminalBranchId: undefined,
         terminalOutput: undefined,
         failure: undefined,
-        pendingWaits: [],
         attempts: [],
         awaitBranchActivity: false,
         status: "running",
-      });
+      };
+      break;
     }
     case "workflow.resumed":
     case "workflow.retryStarted": {
-      return withDerivedStatus({
+      cycleStartIndex = eventIndex + 1;
+      run = {
         ...base,
         status: "running",
         terminalKind: undefined,
         terminalBranchId: undefined,
         terminalOutput: undefined,
         failure: undefined,
-        pendingWaits: pendingWaitsAcrossReopen(state),
         awaitBranchActivity: true,
-      });
+      };
+      break;
     }
     case "workflow.completed": {
       const output = isPlainObject(payload.output) ? payload.output : undefined;
-      const terminalBranch = state.branches.find(
+      const terminalBranch = fold.run.branches.find(
         (branch) => branch.terminalKind === "absoluteDone",
       );
-      return withDerivedStatus({
+      run = {
         ...base,
         terminalKind: "absoluteDone",
         ...(terminalBranch === undefined ? {} : { terminalBranchId: terminalBranch.branchId }),
         terminalOutput: output,
         failure: undefined,
         awaitBranchActivity: false,
-      });
+      };
+      break;
     }
     case "workflow.failed": {
       const failure = isFailure(payload.failure) ? payload.failure : undefined;
-      const absoluteFailureBranch = state.branches.find(
+      const absoluteFailureBranch = fold.run.branches.find(
         (branch) => branch.terminalKind === "absoluteFail",
       );
       const failedBranch =
         absoluteFailureBranch ??
-        [...state.branches]
+        [...fold.run.branches]
           .reverse()
           .find(
             (branch) =>
@@ -330,28 +234,33 @@ export function reduceRunState(state: RunState, event: Event): RunState {
               branch.failure.code === failure.code &&
               branch.failure.message === failure.message,
           );
-      return withDerivedStatus({
+      run = {
         ...base,
         terminalKind: absoluteFailureBranch === undefined ? "failure" : "absoluteFail",
         ...(failedBranch === undefined ? {} : { terminalBranchId: failedBranch.branchId }),
         failure,
         terminalOutput: undefined,
         awaitBranchActivity: false,
-      });
+      };
+      break;
     }
     case "workflow.cancelled": {
-      return withDerivedStatus({
+      run = {
         ...base,
         terminalKind: "cancelled",
         awaitBranchActivity: false,
-      });
+      };
+      break;
     }
     case "branch.created": {
       const branchId = payloadString(payload, "branchId");
-      if (branchId === undefined) return base;
+      if (branchId === undefined) {
+        run = base;
+        break;
+      }
       const policy = parseFailurePolicy(payload.failurePolicy) ?? "fail-fast";
       const policyMap = new Map<string, RunFailurePolicy>(
-        state.branches.map((branch) => [branch.branchId, state.failurePolicy]),
+        fold.run.branches.map((branch) => [branch.branchId, fold.run.failurePolicy]),
       );
       policyMap.set(branchId, policy);
       const created: RunStateBranch = {
@@ -376,21 +285,28 @@ export function reduceRunState(state: RunState, event: Event): RunState {
           : { splitSource: payloadString(payload, "splitSource") }),
       };
       const parentBranchId = payloadString(payload, "parentBranchId");
-      return withDerivedStatus({
+      run = {
         ...base,
-        branches: replaceBranch(state.branches, created),
-        splitOccurred: state.splitOccurred || parentBranchId !== undefined,
-        failurePolicy: branchFailurePolicyFold(state.failurePolicy, policyMap),
+        branches: replaceBranch(fold.run.branches, created),
+        splitOccurred: fold.run.splitOccurred || parentBranchId !== undefined,
+        failurePolicy: branchFailurePolicyFold(fold.run.failurePolicy, policyMap),
         awaitBranchActivity: false,
-      });
+      };
+      break;
     }
     case "branch.statusChanged": {
       const branchId = payloadString(payload, "branchId");
-      if (branchId === undefined) return base;
+      if (branchId === undefined) {
+        run = base;
+        break;
+      }
       const existing =
-        state.branches.find((branch) => branch.branchId === branchId) ??
+        fold.run.branches.find((branch) => branch.branchId === branchId) ??
         createImplicitBranch(event, branchId, "queued");
       const status = parseBranchStatus(payload.status) ?? existing.status;
+      if (status !== "waiting") {
+        waitRecords = clearBranchWaitRecords(waitRecords, branchId);
+      }
       const terminalKind = parseTerminalKind(payload.terminalKind);
       const output = isPlainObject(payload.output) ? payload.output : undefined;
       const failure = isFailure(payload.failure) ? payload.failure : undefined;
@@ -399,25 +315,29 @@ export function reduceRunState(state: RunState, event: Event): RunState {
       const latestStepIndex = payloadNumber(payload, "latestStepIndex");
       const latestStepId = payloadString(payload, "latestStepId");
       const wait = branchWaitFromPayload(payload, event);
+      const pendingPostJoin =
+        payload.pendingPostJoin === true
+          ? true
+          : payload.pendingPostJoin === false
+            ? undefined
+            : existing.pendingPostJoin;
+      const { wait: _wait, pendingPostJoin: _pendingPostJoin, ...existingRest } = existing;
       // Only a waiting transition owns wait metadata: a later running/done/
       // failed/cancelled status clears the branch wait instead of letting a
       // stale snapshot resurrect it.
-      const { wait: _wait, ...existingWithoutWait } = existing;
-      const baseBranch: RunStateBranch =
-        status === "waiting"
-          ? { ...existing, status, output: output ?? existing.output, updatedAt: event.timestamp }
-          : {
-              ...existingWithoutWait,
-              status,
-              output: output ?? existing.output,
-              updatedAt: event.timestamp,
-            };
+      const baseBranch: RunStateBranch = {
+        ...existingRest,
+        status,
+        output: output ?? existing.output,
+        updatedAt: event.timestamp,
+        ...(status === "waiting" && existing.wait !== undefined ? { wait: existing.wait } : {}),
+      };
       const next: RunStateBranch = {
         ...baseBranch,
         ...(failure === undefined ? {} : { failure }),
         ...(message === undefined ? {} : { message }),
         ...(splitSource === undefined ? {} : { splitSource }),
-        ...(payload.pendingPostJoin === true ? { pendingPostJoin: true } : {}),
+        ...(pendingPostJoin === true ? { pendingPostJoin: true } : {}),
         ...(latestStepIndex === undefined ? {} : { latestStepIndex }),
         ...(latestStepId === undefined ? {} : { latestStepId }),
         ...(terminalKind === undefined ||
@@ -426,21 +346,17 @@ export function reduceRunState(state: RunState, event: Event): RunState {
           : { terminalKind }),
         ...(status !== "waiting" || wait === undefined ? {} : { wait }),
       };
-      const pendingWaits =
-        status === "waiting"
-          ? state.pendingWaits
-          : state.pendingWaits.filter((pending) => pending.branchId !== branchId);
-      return withDerivedStatus({
+      run = {
         ...base,
-        branches: replaceBranch(state.branches, next),
-        pendingWaits,
+        branches: replaceBranch(fold.run.branches, next),
         awaitBranchActivity: false,
-      });
+      };
+      break;
     }
     case "step.started": {
       const branchId = payloadString(payload, "branchId") ?? "root";
       const existing =
-        state.branches.find((branch) => branch.branchId === branchId) ??
+        fold.run.branches.find((branch) => branch.branchId === branchId) ??
         createImplicitBranch(event, branchId, "running");
       const latestStepIndex = payloadNumber(payload, "stepIndex");
       const next: RunStateBranch = {
@@ -454,7 +370,7 @@ export function reduceRunState(state: RunState, event: Event): RunState {
       const previousAttempt =
         event.stepId === undefined
           ? undefined
-          : state.attempts.find(
+          : fold.run.attempts.find(
               (attempt) => attempt.branchId === keyBranchId && attempt.stepId === event.stepId,
             );
       const attempt: RunStateAttempt | undefined =
@@ -470,26 +386,30 @@ export function reduceRunState(state: RunState, event: Event): RunState {
               };
       const attempts =
         attempt === undefined
-          ? state.attempts
+          ? fold.run.attempts
           : [
-              ...state.attempts.filter(
+              ...fold.run.attempts.filter(
                 (entry) =>
                   !(entry.branchId === attempt.branchId && entry.stepId === attempt.stepId),
               ),
               attempt,
             ];
-      return withDerivedStatus({
+      run = {
         ...base,
-        branches: replaceBranch(state.branches, next),
+        branches: replaceBranch(fold.run.branches, next),
         attempts,
         awaitBranchActivity: false,
-      });
+      };
+      break;
     }
     case "step.attemptFailed": {
-      if (event.stepId === undefined) return base;
+      if (event.stepId === undefined) {
+        run = base;
+        break;
+      }
       const branchId = payloadString(payload, "branchId") ?? "root";
       const failure = isFailure(payload.failure) ? payload.failure : undefined;
-      const existing = state.attempts.find(
+      const existing = fold.run.attempts.find(
         (attempt) => attempt.branchId === branchId && attempt.stepId === event.stepId,
       );
       const nextAttempt: RunStateAttempt = {
@@ -499,100 +419,111 @@ export function reduceRunState(state: RunState, event: Event): RunState {
         failures: (existing?.failures ?? 0) + 1,
         ...(failure === undefined ? {} : { lastFailure: failure }),
       };
-      return {
+      run = {
         ...base,
         attempts: [
-          ...state.attempts.filter(
+          ...fold.run.attempts.filter(
             (attempt) => !(attempt.branchId === branchId && attempt.stepId === event.stepId),
           ),
           nextAttempt,
         ],
       };
+      break;
     }
     case "wait.started": {
-      const waitKey = waitEventKey(event);
-      if (waitKey === undefined && payloadString(payload, "waitId") === undefined) return base;
-      const branchId = waitEventBranchId(event);
-      const pending = {
-        ...(event.stepId === undefined ? {} : { stepId: event.stepId }),
-        ...(payloadString(payload, "waitId") === undefined
-          ? {}
-          : { waitId: payloadString(payload, "waitId") }),
-        branchId,
-        ...(waitKey === undefined ? {} : { waitKey }),
-        ...(payloadString(payload, "message") === undefined
-          ? {}
-          : { message: payloadString(payload, "message") }),
-        ...(typeof payload.artifactPaths === "object" &&
-        payload.artifactPaths !== null &&
-        typeof (payload.artifactPaths as Record<string, unknown>).answerFile === "string"
-          ? { answerFile: (payload.artifactPaths as Record<string, unknown>).answerFile as string }
-          : {}),
-      };
-      // Same wait key or a restarted check wait on the same branch+step replaces the earlier pending record.
-      const isRestartedCheckWait =
-        payloadString(payload, "kind") === "check" && event.stepId !== undefined;
-      const pendingWaits = [
-        ...state.pendingWaits.filter(
-          (wait) =>
-            !(
-              (waitKey !== undefined && wait.waitKey === waitKey) ||
-              (isRestartedCheckWait && wait.branchId === branchId && wait.stepId === event.stepId)
-            ),
-        ),
-        pending,
-      ];
-      return withDerivedStatus({
-        ...base,
-        pendingWaits,
-        awaitBranchActivity: false,
-      });
+      waitRecords = foldWaitRecords(waitRecords, event, eventIndex);
+      run = { ...base, awaitBranchActivity: false };
+      break;
     }
     case "wait.satisfied":
     case "wait.failed": {
+      waitRecords = foldWaitRecords(waitRecords, event, eventIndex);
       const waitKey = waitEventKey(event);
       const branchId = waitEventBranchId(event);
       const resolvedWaitId = payloadString(payload, "waitId");
-      return withDerivedStatus({
+      run = {
         ...base,
-        pendingWaits: updatePendingWaitResolution(state, event, branchId, waitKey),
         branches: clearResolvedBranchWait(
-          state.branches,
+          fold.run.branches,
           branchId,
           waitKey,
           resolvedWaitId,
           event.stepId,
           event.type,
         ),
-      });
+      };
+      break;
     }
     case "step.cancelled": {
       const branchId = payloadString(payload, "branchId") ?? "root";
-      return withDerivedStatus({
+      waitRecords = foldWaitRecords(waitRecords, event, eventIndex);
+      run = {
         ...base,
-        pendingWaits: updatePendingWaitResolution(state, event, branchId, undefined),
-        attempts: closeAttempt(state.attempts, branchId, event.stepId),
+        attempts: closeAttempt(fold.run.attempts, branchId, event.stepId),
         branches: clearResolvedBranchWait(
-          state.branches,
+          fold.run.branches,
           branchId,
           undefined,
           undefined,
           event.stepId,
           event.type,
         ),
-      });
+      };
+      break;
     }
     case "step.completed":
     case "step.failed": {
       const branchId = payloadString(payload, "branchId") ?? "root";
-      return {
+      run = {
         ...base,
-        attempts: closeAttempt(state.attempts, branchId, event.stepId),
+        attempts: closeAttempt(fold.run.attempts, branchId, event.stepId),
       };
+      break;
     }
     default:
-      return base;
+      run = base;
+      break;
   }
+
+  return { run, waitRecords, eventCount: eventIndex + 1, cycleStartIndex };
+}
+
+/** Fold an ordered event trail into the internal fold state. */
+function foldRunStateEvents(
+  events: readonly Event[],
+  initialState: RunState = emptyRunState(),
+): RunStateFoldState {
+  let fold = openRunStateFold(initialState);
+  for (const event of events) {
+    fold = foldRunStateEvent(fold, event);
+  }
+  return fold;
+}
+
+/** Fold one event into a public run state. */
+export function reduceRunState(state: RunState, event: Event): RunState {
+  return projectFoldState(foldRunStateEvent(openRunStateFold(state), event));
+}
+
+/** Fold an ordered event trail and return both the state and derived wait views. */
+export function deriveRunStateFold(
+  events: readonly Event[],
+  initialState: RunState = emptyRunState(),
+): RunStateFold {
+  const fold = foldRunStateEvents(events, initialState);
+  const waitingBranchIds = waitingBranchIdsOf(fold.run.branches);
+  const currentRecords = currentWaitRecords(
+    fold.waitRecords,
+    fold.cycleStartIndex,
+    waitingBranchIds,
+  );
+  return {
+    state: projectFoldState(fold),
+    pendingWaitEvents: pendingWaitEventsFromRecords(fold.waitRecords),
+    currentPendingWaitEvents: waitEventsFromRecords(currentRecords),
+    ambiguities: waitAmbiguitiesFromRecords(fold.waitRecords),
+    waitingBranchIds,
+  };
 }
 
 /**
@@ -604,9 +535,5 @@ export function deriveRunState(
   events: readonly Event[],
   initialState: RunState = emptyRunState(),
 ): RunState {
-  let state = initialState;
-  for (const event of events) {
-    state = reduceRunState(state, event);
-  }
-  return state;
+  return projectFoldState(foldRunStateEvents(events, initialState));
 }

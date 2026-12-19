@@ -2,13 +2,14 @@ import type { PlainObject } from "../../json/json.js";
 import type { Failure } from "../failures/failures.js";
 
 /**
- * The durable run-state contract family: the one declaration of the run
- * snapshot shapes, branch-identity statuses, and the run-state schema version.
- * The writer, the reducer, and every existing artifact reader import these
- * shapes from here rather than restating them.
+ * The folded run-state contract family: the one declaration of the in-memory
+ * event-fold shapes, branch-identity statuses, and the run-state schema
+ * version. The fold is derived from the event trail and is never persisted as
+ * a snapshot; the writer, reducer and summary projections import these shapes
+ * rather than restating them.
  */
 
-/** Bumped when a durable run-state shape changes incompatibly. */
+/** Bumped when a folded run-state shape changes incompatibly. */
 export const RUN_STATE_SCHEMA_VERSION = 1;
 
 /** Run-level execution status derived from the trail. */

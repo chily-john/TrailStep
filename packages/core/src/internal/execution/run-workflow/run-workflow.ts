@@ -93,9 +93,9 @@ export async function runWorkflow<TInput extends PlainObject, TOutput extends Pl
 
     return await failRun(outcomeContext(session), workflowFailure(error));
   } finally {
-    // Settle (no-op idempotent fold flush until P1-C materialization) and release on
-    // EVERY exit path, including `waiting`: a durable wait ends this process and a
-    // later `continue` must be able to acquire the lock again.
+    // Settle the writer queue (idempotent; the fold has no separate materialized
+    // artifact) and release on EVERY exit path, including `waiting`: a durable
+    // wait ends this process and a later `continue` must reacquire the lock.
     if (writer !== undefined) {
       await writer.settle().catch(() => undefined);
     }

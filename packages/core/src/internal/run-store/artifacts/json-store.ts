@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { isNodeError, isPlainObject } from "../../../json/json.js";
 import { branchStatePath, globalStatePath, runStatePath } from "./paths.js";
 
+/** Loose persisted JSON state document (runtime/author scratch state), not the folded `RunState` contract. */
 export type JsonStateDocument = Record<string, unknown>;
 
 export async function writeDocumentArtifact(
@@ -133,10 +134,12 @@ export async function writeJsonStateArtifact(
   await atomicWriteJson(path, state);
 }
 
+/** Read the loose persisted state document at `state.json` (not the event-fold RunState). */
 export async function readRunState(runDir: string): Promise<JsonStateDocument> {
   return await readJsonStateArtifact(runStatePath(runDir));
 }
 
+/** Write the loose persisted state document at `state.json` (not the event-fold RunState). */
 export async function writeRunState(runDir: string, state: JsonStateDocument): Promise<void> {
   await writeJsonStateArtifact(runStatePath(runDir), state);
 }

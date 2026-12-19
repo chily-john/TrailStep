@@ -1,6 +1,7 @@
-import { mkdtemp, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 import {
@@ -12,6 +13,11 @@ import type { Event } from "../../../contracts/events/events.types.js";
 import type { RunState } from "../../../contracts/run-state/run-state.types.js";
 import { classifyRunState, listRunSummaries, runWorkflow } from "../../../index.js";
 import { readRunEvents } from "../artifacts/artifacts.js";
+import {
+  listCurrentPendingWaits,
+  listPendingWaits,
+  listWaitCancellationAmbiguities,
+} from "../events/wait-events.js";
 import { acquireRunLock, releaseRunLock } from "../run-lock/run-lock.js";
 import {
   allocateBranchId,
@@ -503,7 +509,7 @@ describe("INV-3 terminal-shape table", () => {
           event("workflow.cancelled"),
         ],
         status: "cancelled",
-        branchStatuses: { root: "running" },
+        branchStatuses: { root: "cancelled" },
         classifiedState: "cancelled",
         lock: "none",
       },
@@ -658,6 +664,175 @@ describe("INV-1 lock-gated single writer and attempt/branch accounting", () => {
     expect(match?.node).toBe(second);
     expect(matchPlannedBranch(start, "0/0")?.node).toBe(first);
     expect(matchPlannedBranch(start, "0/2")).toBeUndefined();
+  });
+
+  describe("single fold branch and wait rules (PS-R5)", () => {
+    it("finalizes queued, running, and waiting branches as cancelled on workflow.cancelled (HS1-6)", () => {
+      const events = [
+        event("workflow.started"),
+        event("branch.created", {
+          payload: {
+            branchId: "queued-branch",
+            workflowId: "workflow-1",
+            source: "start",
+            failurePolicy: "fail-fast",
+          },
+        }),
+        event("branch.created", {
+          payload: {
+            branchId: "running-branch",
+            workflowId: "workflow-1",
+            source: "start",
+            failurePolicy: "fail-fast",
+          },
+        }),
+        event("branch.statusChanged", {
+          payload: { branchId: "running-branch", status: "running", latestStepIndex: 0 },
+        }),
+        event("branch.created", {
+          payload: {
+            branchId: "waiting-branch",
+            workflowId: "workflow-1",
+            source: "start",
+            failurePolicy: "fail-fast",
+          },
+        }),
+        event("branch.statusChanged", {
+          payload: {
+            branchId: "waiting-branch",
+            status: "waiting",
+            latestStepIndex: 1,
+            wait: {
+              stepId: "ask",
+              waitId: "approval",
+              message: "Approve?",
+              artifactPaths: {
+                requestFile: "steps/0001-ask/waits/approval/request.json",
+                answerFile: "steps/0001-ask/waits/approval/answer.json",
+              },
+            },
+          },
+        }),
+        event("workflow.cancelRequested"),
+        event("workflow.cancelled"),
+      ];
+
+      const state = deriveRunState(events);
+      expect(state.status).toBe("cancelled");
+      expect(
+        Object.fromEntries(state.branches.map((branch) => [branch.branchId, branch.status])),
+      ).toEqual({
+        "queued-branch": "cancelled",
+        "running-branch": "cancelled",
+        "waiting-branch": "cancelled",
+      });
+      for (const branch of state.branches) {
+        expect(branch.wait, branch.branchId).toBeUndefined();
+      }
+    });
+
+    it("folds pendingPostJoin from branch lifecycle events and clears it on false (HS13-3)", () => {
+      const created = event("branch.created", {
+        payload: {
+          branchId: "root",
+          workflowId: "workflow-1",
+          source: "start",
+          failurePolicy: "fail-fast",
+        },
+      });
+      const postJoin = event("branch.statusChanged", {
+        payload: {
+          branchId: "root",
+          status: "split",
+          latestStepIndex: 0,
+          pendingPostJoin: true,
+        },
+      });
+      const cleared = event("branch.statusChanged", {
+        payload: {
+          branchId: "root",
+          status: "done",
+          latestStepIndex: 1,
+          pendingPostJoin: false,
+        },
+      });
+
+      expect(deriveRunState([created, postJoin]).branches[0]?.pendingPostJoin).toBe(true);
+      expect(
+        deriveRunState([created, postJoin, cleared]).branches[0]?.pendingPostJoin,
+      ).toBeUndefined();
+    });
+
+    it("keeps legacy unscoped cancellation parity between wait queries and the fold (D3)", () => {
+      const branchWait = event("wait.started", {
+        stepId: "ask",
+        payload: {
+          waitId: "approval",
+          branchId: "branch-a",
+          artifactPaths: {
+            requestFile: "steps/0001-ask/waits/approval/request.json",
+            answerFile: "steps/0001-ask/waits/approval/answer.json",
+          },
+        },
+      });
+      const rootWait = event("wait.started", {
+        stepId: "ask",
+        payload: { waitId: "approval" },
+      });
+      const unscopedCancel = event("step.cancelled", { stepId: "ask" });
+      const branchCancel = event("step.cancelled", {
+        stepId: "ask",
+        payload: { branchId: "branch-a" },
+      });
+      const newWait = event("wait.started", {
+        stepId: "ask",
+        payload: {
+          waitId: "approval",
+          branchId: "branch-a",
+          artifactPaths: {
+            requestFile: "steps/0001-ask/waits/approval/request.json",
+            answerFile: "steps/0001-ask/waits/approval/answer.json",
+          },
+        },
+      });
+
+      const ambiguous = [event("workflow.started"), branchWait, unscopedCancel];
+      expect(listPendingWaits(ambiguous)).toEqual([]);
+      expect(listWaitCancellationAmbiguities(ambiguous)).toEqual([
+        { wait: branchWait, cancellation: unscopedCancel },
+      ]);
+      expect(deriveRunState(ambiguous).pendingWaits).toEqual([]);
+
+      const rootResolved = [rootWait, unscopedCancel];
+      expect(listPendingWaits(rootResolved)).toEqual([]);
+      expect(deriveRunState(rootResolved).pendingWaits).toEqual([]);
+
+      const branchResolved = [branchWait, unscopedCancel, branchCancel];
+      expect(listPendingWaits(branchResolved)).toEqual([]);
+      expect(listWaitCancellationAmbiguities(branchResolved)).toEqual([]);
+      expect(deriveRunState(branchResolved).pendingWaits).toEqual([]);
+
+      const restarted = [branchWait, unscopedCancel, newWait];
+      expect(listPendingWaits(restarted)).toEqual([newWait]);
+      expect(listCurrentPendingWaits(restarted)).toEqual([newWait]);
+      expect(deriveRunState(restarted).pendingWaits).toEqual([
+        expect.objectContaining({ branchId: "branch-a", waitId: "approval" }),
+      ]);
+    });
+
+    it("keeps branch-wait derivation single-homed in the run-state fold", async () => {
+      const here = dirname(fileURLToPath(import.meta.url));
+      const waitEventsSource = await readFile(join(here, "../events/wait-events.ts"), "utf8");
+      const reducerSource = await readFile(join(here, "reducer.ts"), "utf8");
+      const waitStateSource = await readFile(join(here, "wait-state.ts"), "utf8");
+
+      expect(waitEventsSource).not.toContain("scanWaitEvents");
+      expect(waitEventsSource).not.toContain("foldedWaitingBranchIds");
+      expect(waitEventsSource).not.toContain("branch.statusChanged");
+      expect(waitEventsSource).toContain("deriveRunStateFold");
+      expect(reducerSource).toContain("foldWaitRecords");
+      expect(waitStateSource).toContain("export function foldWaitRecords");
+    });
   });
 
   describe("wait identity with colon-containing branch ids", () => {

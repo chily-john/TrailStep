@@ -125,11 +125,14 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
 // without changing files or value edges: 278/1229/705/524 ->
 // 278/1222/705/517 (seven type edges removed). The tolerance widths stay
 // unchanged and follow the measurement.
+// A17 PS-R5 splits the single event-fold derivation into `run-state/wait-state.ts`
+// and `run-state/branch-state.ts` (two production files and eleven edges: five
+// value, six type): 278/1222/705/517 -> 280/1233/710/523.
 const GOLDEN = {
-  files: { expected: 278, delta: 5 },
-  edges: { expected: 1222, delta: 15 },
-  valueEdges: { expected: 705, delta: 10 },
-  typeEdges: { expected: 517, delta: 10 },
+  files: { expected: 280, delta: 5 },
+  edges: { expected: 1233, delta: 15 },
+  valueEdges: { expected: 710, delta: 10 },
+  typeEdges: { expected: 523, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -229,11 +232,13 @@ const GOLDEN = {
 // options carrier is imported once per boundary instead of repeating the
 // scattered agents/process/run-state contract type imports (seven type edges
 // removed; files and value edges hold).
+// A17 PS-R5 re-anchors 278/1222/705/517 -> 280/1233/710/523: the event fold
+// gains the wait-state and branch-state helper modules and their imports.
 const MEASURED = {
-  files: 278,
-  edges: 1222,
-  valueEdges: 705,
-  typeEdges: 517,
+  files: 280,
+  edges: 1233,
+  valueEdges: 710,
+  typeEdges: 523,
 } as const;
 
 function expectWithin(

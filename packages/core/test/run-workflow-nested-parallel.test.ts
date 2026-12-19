@@ -236,6 +236,8 @@ describe("nested do-parallel recoverability", () => {
       throw new Error("expected nested .post waiting branch to park");
     }
     await writeNestedApproval(waiting.runDir, waiting.wait.artifactPaths.answerFile);
+    const folded = await readDerivedRunState(waiting.runDir);
+    expect(folded.branches.some((branch) => branch.pendingPostJoin === true)).toBe(true);
 
     const retried = await runWorkflow({
       workflow,

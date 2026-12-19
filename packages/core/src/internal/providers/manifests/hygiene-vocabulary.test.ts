@@ -77,6 +77,38 @@ describe("provider hygiene vocabulary table", () => {
         );
         expect(aliasDiagnostics).toEqual([]);
         expect(aliased?.hygiene?.[dimension.capability]).toEqual({ flag: "--alias" });
+
+        const precedenceDiagnostics: string[] = [];
+        const preferred = parseTrailStepProviderManifest(
+          "probe.manifest",
+          baseManifest({
+            [dimension.capability]: { flag: "--canonical" },
+            [dimension.manifestAlias]: { flag: "--alias" },
+          }),
+          precedenceDiagnostics,
+        );
+        expect(precedenceDiagnostics).toEqual([]);
+        expect(preferred?.hygiene?.[dimension.capability]).toEqual({ flag: "--canonical" });
+
+        // The parsed alias lands on the canonical capability and flows through
+        // the argv builder and custom-provider renderer unchanged.
+        const aliasHygieneArgs = buildProviderHygieneArgs({
+          execution,
+          hygiene: aliased?.hygiene,
+        });
+        expect(aliasHygieneArgs).toEqual({ [dimension.placeholder]: ["--alias"] });
+
+        const aliasValues: Partial<Record<(typeof dimension)["placeholder"], readonly string[]>> =
+          {};
+        aliasValues[dimension.placeholder] = aliasHygieneArgs[dimension.placeholder] ?? [];
+        expect(
+          renderCustomProviderArgs({
+            argv: [`{{${dimension.placeholder}}}`],
+            values: aliasValues,
+            errorCode: "agent_provider_invalid",
+            commandDescription: "probe command",
+          }),
+        ).toEqual(["--alias"]);
       }
 
       // Hygiene argv builder: the row's placeholder receives the rendered flag.

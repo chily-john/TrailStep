@@ -329,18 +329,20 @@ function parseHygiene(
   // dimension list, canonical keys, and legacy aliases come from the shared
   // hygiene vocabulary table.
   const parsed: Partial<Record<ProviderHygieneDimension, TrailStepProviderHygieneCapability>> = {};
+  let invalid = false;
   for (const dimension of PROVIDER_HYGIENE_DIMENSIONS) {
     const key = hygieneCapabilityKey(value, dimension);
     const capability = parseHygieneCapability(`${path}.${key}`, value[key], diagnostics);
     if (capability === null) {
-      return null;
+      invalid = true;
+      continue;
     }
     if (capability !== undefined) {
       parsed[dimension.capability] = capability;
     }
   }
 
-  return parsed;
+  return invalid ? null : parsed;
 }
 
 function parseHygieneCapability(

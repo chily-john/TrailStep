@@ -353,6 +353,22 @@ describe("provider manifest validation", () => {
         "trailstepProvider.manifest.hygiene must be an object when present.",
       ]);
     });
+
+    it("reports diagnostics for every malformed hygiene entry", () => {
+      const diagnostics: string[] = [];
+      expect(
+        parseTrailStepProviderManifest(
+          "trailstepProvider.manifest",
+          baseManifest({ mcp: "bad", extensions: "bad", contextSuppression: "bad" }),
+          diagnostics,
+        ),
+      ).toBeUndefined();
+      expect(diagnostics).toEqual([
+        "trailstepProvider.manifest.hygiene.mcp must be an object when present.",
+        "trailstepProvider.manifest.hygiene.extensions must be an object when present.",
+        "trailstepProvider.manifest.hygiene.contextSuppression must be an object when present.",
+      ]);
+    });
   });
 });
 

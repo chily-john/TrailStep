@@ -26,6 +26,7 @@ export async function replayToRetryFailure<
       readonly retriedStepId: string;
       readonly sourceFailureEventId: string;
       readonly sourceFailureReplayPosition: number;
+      readonly branchId?: string;
     }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
@@ -127,6 +128,7 @@ export async function replayToRetryFailure<
     retriedStepId: failure.stepId,
     sourceFailureEventId: failure.sourceFailureEventId ?? failure.event.id,
     sourceFailureReplayPosition: failure.replayPosition,
+    ...(targetIdentity.branchId === undefined ? {} : { branchId: targetIdentity.branchId }),
   };
 }
 

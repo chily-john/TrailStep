@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import { defineWorkflow, done, parallel, step, type Workflow } from "../src/api/authoring.js";
-import { runWorkflow } from "../src/index.js";
+import { requestCancellation, runWorkflow } from "../src/index.js";
 import { readRunEvents } from "../src/internal/run-store/artifacts/artifacts.js";
 import { deriveRunState } from "../src/internal/run-store/run-state/run-state.js";
 import type { PlainObject } from "../src/json/json.js";
@@ -1364,5 +1364,213 @@ describe("nested do-parallel recoverability", () => {
     expect(resumed.failure.code).toBe("resume_nested_branch_unsupported");
     expect(aRuns).toBe(0);
     expect(bRuns).toBe(0);
+  });
+
+  it("continues a retried cancelled duplicate-id sibling after a completed direct-split invocation branch", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-direct-split-dup-cancel-retry-"));
+    let doneRuns = 0;
+    let quickRuns = 0;
+    let sibDoRuns = 0;
+    const doneLeaf = step({ id: "shared" }).do(() => {
+      doneRuns += 1;
+      return done({ done: true });
+    });
+    const quickLeaf = step({ id: "dup-cancel-quick" }).do(() => {
+      quickRuns += 1;
+      return done({ quick: true });
+    });
+    const invoked = defineWorkflow({
+      id: "invoked-cancel-dup-1",
+      start: () => parallel([doneLeaf({}), quickLeaf({})]),
+    });
+    const sibling = step({ id: "shared" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve duplicate-id sibling?",
+        output: { approved: "boolean" },
+      })
+      .do(() => {
+        sibDoRuns += 1;
+        return done({ approved: true });
+      });
+    const root = step({ id: "dup-cancel-root" }).do(() => parallel([invoked({}), sibling({})]));
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "direct-split-dup-cancel-retry-continue-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "direct-split-dup-cancel-retry-continue",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected duplicate-id sibling wait to park");
+    }
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibDoRuns).toBe(0);
+    const state = await readDerivedRunState(waiting.runDir);
+    const waitingBranch = state.branches.find((branch) => branch.status === "waiting");
+    expect(waitingBranch?.latestStepId).toBe("shared");
+    const waitingBranchId = waitingBranch?.branchId;
+    if (waitingBranchId === undefined) {
+      throw new Error("expected waiting sibling branch to record a branchId");
+    }
+
+    const cancellation = await requestCancellation(waiting.runDir, "cancel duplicate-id sibling");
+    expect(cancellation.status).toBe("requested");
+
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir: waiting.runDir, kind: "manual" },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(retried.status).toBe("waiting");
+    if (retried.status !== "waiting") {
+      throw new Error(
+        `expected retried duplicate-id sibling to park waiting: ${retried.status === "failure" ? `${retried.failure.code}: ${retried.failure.message}` : retried.status}`,
+      );
+    }
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibDoRuns).toBe(0);
+
+    await writeNestedApproval(retried.runDir, retried.wait.artifactPaths.answerFile);
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: retried.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(`${resumed.failure.code}: ${resumed.failure.message}`);
+    }
+    expect(resumed.output).toEqual({ approved: true });
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibDoRuns).toBe(1);
+
+    const retriedEvents = await readRunEvents(waiting.runDir);
+    const freshStart = retriedEvents
+      .filter((event) => event.type === "step.started" && event.stepId === "shared")
+      .at(-1);
+    expect(freshStart?.payload.branchId).toBe(waitingBranchId);
+    const freshWait = retriedEvents
+      .filter((event) => event.type === "wait.started" && event.stepId === "shared")
+      .at(-1);
+    expect(freshWait?.payload.branchId).toBe(waitingBranchId);
+  });
+
+  it("continues a retried cancelled duplicate-id sibling after a completed step-split invocation branch", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-step-split-dup-cancel-retry-"));
+    let doneRuns = 0;
+    let quickRuns = 0;
+    let sibDoRuns = 0;
+    const doneLeaf = step({ id: "shared" }).do(() => {
+      doneRuns += 1;
+      return done({ done: true });
+    });
+    const quickLeaf = step({ id: "dup-step-cancel-quick" }).do(() => {
+      quickRuns += 1;
+      return done({ quick: true });
+    });
+    const invoked = defineWorkflow({
+      id: "invoked-step-cancel-dup-1",
+      start: () =>
+        step({ id: "dup-step-cancel-inner" }).do(() => parallel([doneLeaf({}), quickLeaf({})]))({}),
+    });
+    const sibling = step({ id: "shared" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve duplicate-id step-split sibling?",
+        output: { approved: "boolean" },
+      })
+      .do(() => {
+        sibDoRuns += 1;
+        return done({ approved: true });
+      });
+    const root = step({ id: "dup-step-cancel-root" }).do(() =>
+      parallel([invoked({}), sibling({})]),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "step-split-dup-cancel-retry-continue-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "step-split-dup-cancel-retry-continue",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected duplicate-id step-split sibling wait to park");
+    }
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibDoRuns).toBe(0);
+    const state = await readDerivedRunState(waiting.runDir);
+    const waitingBranch = state.branches.find((branch) => branch.status === "waiting");
+    const waitingBranchId = waitingBranch?.branchId;
+    if (waitingBranchId === undefined) {
+      throw new Error("expected waiting step-split sibling branch to record a branchId");
+    }
+
+    const cancellation = await requestCancellation(waiting.runDir, "cancel step-split sibling");
+    expect(cancellation.status).toBe("requested");
+
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir: waiting.runDir, kind: "manual" },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(retried.status).toBe("waiting");
+    if (retried.status !== "waiting") {
+      throw new Error(
+        `expected retried step-split sibling to park waiting: ${retried.status === "failure" ? `${retried.failure.code}: ${retried.failure.message}` : retried.status}`,
+      );
+    }
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibDoRuns).toBe(0);
+
+    await writeNestedApproval(retried.runDir, retried.wait.artifactPaths.answerFile);
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: retried.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(`${resumed.failure.code}: ${resumed.failure.message}`);
+    }
+    expect(resumed.output).toEqual({ approved: true });
+    expect(doneRuns).toBe(1);
+    expect(quickRuns).toBe(1);
+    expect(sibDoRuns).toBe(1);
+
+    const retriedEvents = await readRunEvents(waiting.runDir);
+    const freshWait = retriedEvents
+      .filter((event) => event.type === "wait.started" && event.stepId === "shared")
+      .at(-1);
+    expect(freshWait?.payload.branchId).toBe(waitingBranchId);
   });
 });

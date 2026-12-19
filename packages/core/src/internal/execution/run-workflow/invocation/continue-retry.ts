@@ -342,6 +342,7 @@ export async function prepareRetry<TInput extends PlainObject, TOutput extends P
       workflowInput,
       startNode: replay.node,
       isRetry: true,
+      ...(replay.branchId === undefined ? {} : { retryBranchId: replay.branchId }),
     });
   }
 
@@ -378,5 +379,6 @@ export async function prepareRetry<TInput extends PlainObject, TOutput extends P
     workflowInput,
     startNode: replay.node,
     isRetry: true,
+    ...(replay.branchId === undefined ? {} : { retryBranchId: replay.branchId }),
   });
 }

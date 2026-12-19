@@ -182,6 +182,7 @@ async function runWorkflowBody<TInput extends PlainObject, TOutput extends Plain
     isWaitContinue: invocation.isWaitContinue,
     isTrackRetry: invocation.isTrackRetry,
     isWaitContinueTrackResume: invocation.isWaitContinueTrackResume,
+    ...(invocation.retryBranchId === undefined ? {} : { retryBranchId: invocation.retryBranchId }),
     runId: session.runId,
     emit: session.emit,
     emitBranchEvent: session.emitBranchEvent,

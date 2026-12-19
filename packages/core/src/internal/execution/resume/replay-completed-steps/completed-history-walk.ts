@@ -198,13 +198,13 @@ function latestAttemptBranchIdentity(
   let branchId: string | undefined;
   for (const attempt of pairStepAttempts(events)) {
     if (attempt.stepId !== stepId) continue;
-    const candidate =
+    // The latest attempt for this step id decides the identity: an undecorated
+    // latest attempt must not inherit an unrelated older attempt's branch
+    // identity (duplicate step ids across parallel branches).
+    branchId =
       (attempt.terminalEvent === undefined
         ? undefined
         : readAttemptBranchId(attempt.terminalEvent)) ?? readAttemptBranchId(attempt.startedEvent);
-    if (candidate !== undefined) {
-      branchId = candidate;
-    }
   }
   if (branchId === undefined) {
     return {};

@@ -52,6 +52,7 @@ export type RunInvocation =
       readonly isWaitContinue: boolean;
       readonly isTrackRetry: boolean;
       readonly isWaitContinueTrackResume: boolean;
+      readonly retryBranchId?: string;
     }
   | { readonly status: "cancelled"; readonly cancellation: CancellationMarker }
   | { readonly status: "waiting"; readonly wait: WaitingWait }
@@ -70,6 +71,7 @@ export function readyInvocation(options: {
   readonly isWaitContinue?: boolean;
   readonly isTrackRetry?: boolean;
   readonly isWaitContinueTrackResume?: boolean;
+  readonly retryBranchId?: string;
 }): RunInvocation {
   return {
     status: "ready",
@@ -82,6 +84,7 @@ export function readyInvocation(options: {
     isWaitContinue: options.isWaitContinue ?? false,
     isTrackRetry: options.isTrackRetry ?? false,
     isWaitContinueTrackResume: options.isWaitContinueTrackResume ?? false,
+    ...(options.retryBranchId === undefined ? {} : { retryBranchId: options.retryBranchId }),
   };
 }
 

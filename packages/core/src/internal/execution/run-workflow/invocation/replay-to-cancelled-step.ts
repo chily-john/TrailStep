@@ -6,6 +6,7 @@ import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
 import {
   nonIdempotentReplayRefusal,
+  readAttemptBranchId,
   recordedBranchIdentityForAttempt,
   replayCompletedSteps,
 } from "../../resume/resume.js";
@@ -33,6 +34,7 @@ export async function replayToCancelledStep<
       readonly node: StepNode;
       readonly retriedStepId: string;
       readonly sourceCancellationEventId: string;
+      readonly branchId?: string;
     }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
@@ -81,15 +83,37 @@ export async function replayToCancelledStep<
     };
   }
 
+  const targetIdentity = recordedBranchIdentityForAttempt({
+    events: options.events,
+    event: cancelledEvent,
+    eventIndex: options.cancelledEventIndex,
+  });
   // The cancelled attempt is the last step.started for that step before the
-  // cancellation. Everything from that attempt onwards is replayed live.
+  // cancellation on the cancelled attempt's own branch. Duplicate step ids
+  // across parallel branches must not move the retry target to another
+  // branch's attempt; an undecorated legacy started event stays compatible.
   let attemptStartIndex = -1;
+  let fallbackAttemptStartIndex = -1;
   for (let index = options.cancelledEventIndex; index >= 0; index -= 1) {
     const event = options.events[index];
-    if (event?.type === "step.started" && event.stepId === cancelledStepId) {
+    if (event?.type !== "step.started" || event.stepId !== cancelledStepId) {
+      continue;
+    }
+    if (fallbackAttemptStartIndex === -1) {
+      fallbackAttemptStartIndex = index;
+    }
+    const eventBranchId = readAttemptBranchId(event);
+    if (
+      targetIdentity.branchId === undefined ||
+      eventBranchId === undefined ||
+      eventBranchId === targetIdentity.branchId
+    ) {
       attemptStartIndex = index;
       break;
     }
+  }
+  if (attemptStartIndex === -1) {
+    attemptStartIndex = fallbackAttemptStartIndex;
   }
   if (attemptStartIndex === -1) {
     return {
@@ -100,12 +124,6 @@ export async function replayToCancelledStep<
       ),
     };
   }
-
-  const targetIdentity = recordedBranchIdentityForAttempt({
-    events: options.events,
-    event: cancelledEvent,
-    eventIndex: options.cancelledEventIndex,
-  });
   const replay = await replayCompletedSteps({
     workflow: options.workflow,
     events: options.events.slice(0, attemptStartIndex),
@@ -139,6 +157,7 @@ export async function replayToCancelledStep<
     node: replay.node,
     retriedStepId: cancelledStepId,
     sourceCancellationEventId: cancelledEvent.id,
+    ...(targetIdentity.branchId === undefined ? {} : { branchId: targetIdentity.branchId }),
   };
 }
 

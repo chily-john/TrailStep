@@ -11,7 +11,7 @@ import type {
 } from "../../../contracts/run-context/run-context.types.js";
 import type { RunState } from "../../../contracts/run-state/run-state.types.js";
 import type { PlainObject } from "../../../json/json.js";
-import type { ContinuationResult } from "../../authoring/step/step.js";
+import { type ContinuationResult, isStepNode } from "../../authoring/step/step.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
 import { createEvent } from "../../run-store/events/events.js";
 import {
@@ -44,6 +44,7 @@ export interface RunHandoffOptions<TInput extends PlainObject, TOutput extends P
   readonly previousEvents: readonly Event[];
   readonly workers: number | undefined;
   readonly retryTrack: RunWorkflowTrackRetryOptions | undefined;
+  readonly retryBranchId?: string;
   readonly runDir: string;
   readonly projectCwd: string;
   readonly cwd: string;
@@ -66,16 +67,15 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
   options: RunHandoffOptions<TInput, TOutput>,
 ): Promise<RunContinuationResult> {
   const workflowId = options.workflow.id;
+  const initialExecutedSteps = options.previousEvents.filter(
+    (event) => event.type === "step.started",
+  ).length;
   const rootNode = options.startNode ?? options.workflow.start(options.workflowInput as TInput);
   const rootNodes = Array.isArray(rootNode) ? rootNode : [rootNode];
   const shouldUseRootArrayScheduler =
     (!options.isResume && !options.isRetry && !options.isWaitContinue) ||
     options.isTrackRetry ||
     options.isWaitContinueTrackResume;
-  const initialExecutedSteps = options.previousEvents.filter(
-    (event) => event.type === "step.started",
-  ).length;
-
   if (shouldUseRootArrayScheduler) {
     return await runRootContinuationArrayScheduler({
       nodes: rootNodes,
@@ -122,17 +122,24 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
   }
 
   const resumeWait = options.waitResume;
-  const resumedBranchId = resumeWait?.branchId;
+  const resumedWaitBranchId = resumeWait?.branchId;
+  const resumedBranchId = resumedWaitBranchId ?? options.retryBranchId;
   const branchDecorator =
-    resumedBranchId === undefined || resumeWait === undefined
+    resumedBranchId === undefined
       ? undefined
       : createResumedBranchEventDecorator({
           runId: options.runId,
           branchId: resumedBranchId,
-          initialStepIndex: resumeWait.stepIndex,
-          initialStepId: resumeWait.stepId,
+          initialStepIndex: resumeWait === undefined ? initialExecutedSteps : resumeWait.stepIndex,
+          initialStepId:
+            resumeWait === undefined
+              ? (lastStepStarted(options.previousEvents)?.stepId ??
+                (options.startNode !== undefined && isStepNode(options.startNode)
+                  ? options.startNode.config.id
+                  : undefined))
+              : resumeWait.stepId,
         });
-  if (resumedBranchId !== undefined && resumeWait !== undefined) {
+  if (resumedWaitBranchId !== undefined && resumeWait !== undefined) {
     // Record the wait this continue is actually consuming before resuming, so
     // branch metadata and the live wait never disagree.
     const wait = {
@@ -149,7 +156,7 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
         workflowId,
         type: "branch.statusChanged",
         payload: {
-          branchId: resumedBranchId,
+          branchId: resumedWaitBranchId,
           status: "waiting",
           latestStepIndex: resumeWait.stepIndex,
           latestStepId: resumeWait.stepId,

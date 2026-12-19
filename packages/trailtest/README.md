@@ -21,6 +21,7 @@ Use `@trailstep/trailtest` to test workflows without spawning a real coding agen
 - `tmpProject(prefix?)` creates an auto-cleaned temporary project directory.
 - `tmpGitRepo(prefix?)` and `initGitRepoInto(root, options?)` create disposable git worktrees for workflow preflight and git-dependent tests.
 - `cleanupTmpProjects()` removes sandbox directories created through `tmpProject`/`tmpGitRepo` before process exit.
+- `discoverStepIds(packageRoot)` scans `src/**/*.ts` (excluding `*.test.ts`) for `step()` calls, returns every statically readable `step({ id })` site and reports dynamic ids as unreadable; same-file top-level `const` string ids are resolved. It parses with the installed `typescript` compiler.
 - `runWorkflow` is re-exported from `@trailstep/core` so test files can import the runtime entrypoint beside the test kit.
 
 For workflow authoring guidance, see [Authoring workflows](https://github.com/chily-john/trailstep/blob/main/packages/authoring/README.md).

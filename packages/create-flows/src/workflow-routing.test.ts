@@ -2,7 +2,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { fakeOutputFileHandler, runWorkflow, tmpProject } from "@trailstep/trailtest";
+import {
+  discoverStepIds,
+  fakeOutputFileHandler,
+  runWorkflow,
+  tmpProject,
+  type UnreadableStepId,
+} from "@trailstep/trailtest";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
@@ -15,7 +21,9 @@ import { type DeclaredWorkflowRouting, type WorkflowRoute, workflows } from "./w
  * declared `workflows` manifest three ways: a static step-id inventory, a
  * registration-coverage check against `package.json`, and a stubbed dry run that
  * observes the visited step ids. It is not a unit test of one module, hence the
- * `public-positioning.test.ts` placement rather than a colocated `workflows.test.ts`.
+ * package-level `workflow-routing.test.ts` placement rather than a colocated
+ * `workflows.test.ts`; the step-id inventory itself lives in the shared
+ * `@trailstep/trailtest` scanner.
  */
 
 const TEST_SUFFIX = ".test.ts";
@@ -23,23 +31,6 @@ const PACKAGE_ROOT = path.resolve(import.meta.dirname, "..");
 
 interface PackageRegistration {
   readonly trailstep?: { readonly workflows?: Readonly<Record<string, string>> };
-}
-
-interface StepIdSite {
-  readonly id: string;
-  /** Package-relative `file:line` of the `step({ id })` call. */
-  readonly where: string;
-}
-
-/** A `step({ id })` call whose id the inventory cannot read statically. */
-interface UnreadableStepId {
-  readonly where: string;
-  readonly reason: string;
-}
-
-interface StepDiscovery {
-  readonly literals: readonly StepIdSite[];
-  readonly unreadable: readonly UnreadableStepId[];
 }
 
 function isTestFile(file: string): boolean {
@@ -72,116 +63,6 @@ function stringLiteralValue(node: ts.Expression): string | undefined {
   return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
     ? node.text
     : undefined;
-}
-
-/**
- * Resolves `step({ id: STEP_ID_CONSTANT })` when the file declares that
- * `const` with a string literal. The value is statically knowable, so reading
- * it keeps the inventory sound; anything else stays unreadable and fails.
- */
-function declaredConstString(sourceFile: ts.SourceFile, name: string): string | undefined {
-  for (const statement of sourceFile.statements) {
-    if (!ts.isVariableStatement(statement)) {
-      continue;
-    }
-    if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) {
-      continue;
-    }
-    for (const declaration of statement.declarationList.declarations) {
-      if (!ts.isIdentifier(declaration.name) || declaration.name.text !== name) {
-        continue;
-      }
-      const initializer = declaration.initializer;
-      if (initializer === undefined) {
-        continue;
-      }
-      const literal = stringLiteralValue(initializer);
-      if (literal !== undefined) {
-        return literal;
-      }
-    }
-  }
-  return undefined;
-}
-
-function isStepCall(node: ts.CallExpression): boolean {
-  return ts.isIdentifier(node.expression) && node.expression.text === "step";
-}
-
-/** The literal `id` of a `step({ id: "..." })` call, or why it is not literal. */
-function stepIdOfObject(
-  sourceFile: ts.SourceFile,
-  config: ts.ObjectLiteralExpression,
-): { readonly id: string } | { readonly reason: string } {
-  const idProperty = config.properties.find(
-    (property): property is ts.PropertyAssignment =>
-      ts.isPropertyAssignment(property) &&
-      ts.isIdentifier(property.name) &&
-      property.name.text === "id",
-  );
-  if (idProperty === undefined) {
-    return { reason: "step() config has no `id` property" };
-  }
-  const initializer = idProperty.initializer;
-  const literal = stringLiteralValue(initializer);
-  if (literal !== undefined) {
-    return { id: literal };
-  }
-  if (ts.isIdentifier(initializer)) {
-    const resolved = declaredConstString(sourceFile, initializer.text);
-    if (resolved !== undefined) {
-      return { id: resolved };
-    }
-    return {
-      reason: `step() \`id\` references ${initializer.text}, which this file does not declare as a const string literal`,
-    };
-  }
-  return { reason: "step() `id` is not a statically readable string" };
-}
-
-/** Reads every `step({ id: "..." })` site from one source text. */
-function stepIdSites(file: string, source: string): StepDiscovery {
-  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const literals: StepIdSite[] = [];
-  const unreadable: UnreadableStepId[] = [];
-
-  const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && isStepCall(node)) {
-      const config = node.arguments[0];
-      if (config === undefined || !ts.isObjectLiteralExpression(config)) {
-        unreadable.push({
-          where: relativeWhere(
-            file,
-            sourceFile.getLineAndCharacterOfPosition(node.getStart()).line,
-          ),
-          reason: "step() was not called with an inline object literal",
-        });
-      } else {
-        const found = stepIdOfObject(sourceFile, config);
-        const line = sourceFile.getLineAndCharacterOfPosition(config.getStart()).line;
-        if ("id" in found) {
-          literals.push({ id: found.id, where: relativeWhere(file, line) });
-        } else {
-          unreadable.push({ where: relativeWhere(file, line), reason: found.reason });
-        }
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-
-  visit(sourceFile);
-  return { literals, unreadable };
-}
-
-function discoverStepIds(): StepDiscovery {
-  const literals: StepIdSite[] = [];
-  const unreadable: UnreadableStepId[] = [];
-  for (const file of productionSources(import.meta.dirname)) {
-    const discovery = stepIdSites(file, readFileSync(file, "utf8"));
-    literals.push(...discovery.literals);
-    unreadable.push(...discovery.unreadable);
-  }
-  return { literals, unreadable };
 }
 
 /** Every route a declared workflow carries, flattening a flat route to one. */
@@ -455,7 +336,7 @@ describe("routed agent roles", () => {
 
 describe("declared workflow routing", () => {
   it("declares every step id that src declares, and no other", () => {
-    const discovery = discoverStepIds();
+    const discovery = discoverStepIds(PACKAGE_ROOT);
 
     // A computed or non-inline id must fail loudly: passing silently would make
     // the inventory unable to see a step that exists.

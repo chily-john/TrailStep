@@ -24,3 +24,9 @@ export {
   tmpGitRepo,
   tmpProject,
 } from "./sandbox.js";
+export {
+  discoverStepIds,
+  type StepDiscovery,
+  type StepIdSite,
+  type UnreadableStepId,
+} from "./step-id-scanner.js";

@@ -970,8 +970,10 @@ describe("real registry", () => {
       // edge to the package index: edges 8 -> 9; files hold at 7.
       // A17 PS-R11 adds the shared provider contract helper
       // (`src/provider-contract.ts`) plus its `@trailstep/core` import edge:
-      // files 7 -> 8, edges 9 -> 10; strict stays 0.
-      { id: "trailtest", files: 8, edges: 10, strict: 0 },
+      // files 7 -> 8, edges 9 -> 10; strict stays 0. A17 PS-R13 adds the
+      // shared step-id scanner module and its seeded test: files 8 -> 10,
+      // edges 10 -> 13; strict stays 0.
+      { id: "trailtest", files: 10, edges: 13, strict: 0 },
     ]);
 
     // The analyzed set per tree, literal and measured at this commit. Each
@@ -1107,8 +1109,10 @@ describe("real registry", () => {
         resolutionErrors: 0,
       },
       {
+        // A17 PS-R13 adds the shared step-id scanner module and its seeded
+        // test: 8/6/2 -> 10/7/3 files.
         id: "trailtest",
-        files: { total: 8, production: 6, tests: 2, components: 0 },
+        files: { total: 10, production: 7, tests: 3, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1414,9 +1418,11 @@ describe("real registry", () => {
     // edges 3452 -> 3453. A17 PS-C6 adds core workflow-reference and
     // watch-observation modules/tests, deletes the CLI direct-file-reference
     // leaf, and adds MCP contract/resolver/shared-tool wiring: aggregate files
-    // 1105 -> 1108 and edges 3453 -> 3475.
-    expect(report.scorecard.files.total).toBe(1108);
-    expect(report.scorecard.edges.total).toBe(3475);
+    // 1105 -> 1108 and edges 3453 -> 3475. A17 PS-R13 adds the shared
+    // trailtest step-id scanner module and its seeded test: aggregate files
+    // 1108 -> 1110 and edges 3475 -> 3478.
+    expect(report.scorecard.files.total).toBe(1110);
+    expect(report.scorecard.edges.total).toBe(3478);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

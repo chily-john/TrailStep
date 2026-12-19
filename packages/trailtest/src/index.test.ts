@@ -12,6 +12,7 @@ describe("@trailstep/trailtest exports", () => {
     expect(Object.keys(trailtest).sort()).toEqual([
       "assertProviderManifestContract",
       "cleanupTmpProjects",
+      "discoverStepIds",
       "expectEventSequence",
       "fakeOutputFileHandler",
       "initGitRepoInto",
@@ -24,6 +25,7 @@ describe("@trailstep/trailtest exports", () => {
     ]);
     expect(trailtest.assertProviderManifestContract).toBeTypeOf("function");
     expect(trailtest.cleanupTmpProjects).toBeTypeOf("function");
+    expect(trailtest.discoverStepIds).toBeTypeOf("function");
     expect(trailtest.expectEventSequence).toBeTypeOf("function");
     expect(trailtest.fakeOutputFileHandler).toBeTypeOf("function");
     expect(trailtest.initGitRepoInto).toBeTypeOf("function");

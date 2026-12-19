@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import {
   TEST_CUSTOM_PROVIDERS,
   withTestCustomProviders,
@@ -106,6 +107,8 @@ describe("initCommand", () => {
       ".tmp-trailstep-init-command-tests",
       `${task.id}-${randomUUID()}`,
     );
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(cwd);
     const command = resolveCommand(["init", "--scope", "project"]);
     const lines: string[] = [];
     const packageCommands: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
@@ -1198,6 +1201,116 @@ describe("initCommand", () => {
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
       agents: { default: [{ provider: "claude", model: "sonnet" }] },
     });
+  });
+
+  it("anchors project-scope init config, provider install and MCP registration at the project root from a nested directory", async ({
+    task,
+  }) => {
+    const root = resolve(
+      join("node_modules", ".tmp-trailstep-init-command-tests", `${task.id}-${randomUUID()}`),
+    );
+    const cwd = join(root, "packages", "sub");
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    const command = resolveCommand(["init", "--scope", "project"]);
+    const lines: string[] = [];
+    const packageCommands: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+    const piManifest = {
+      schemaVersion: 1,
+      id: "pi",
+      displayName: "Pi",
+      working: {
+        supported: true,
+        command: "pi",
+        args: ["--prompt-file", "{{promptFile}}", "--output-file", "{{outputFile}}"],
+        prompt: { kind: "prompt-file" },
+        output: { style: "provider-output-file" },
+      },
+      interactive: { supported: false, reason: "Working-agent only." },
+      model: {
+        supported: true,
+        discovery: {
+          command: "pi",
+          args: ["--list-models"],
+          outputParser: "pi-list-models-table",
+        },
+      },
+      thinking: { supported: true, levels: ["low", "medium", "high", "xhigh", "max"] },
+    };
+
+    const exitCode = await command.run(command.parseArgs(["init", "--scope", "project"]) as never, {
+      cwd,
+      homeDir: join(root, "home"),
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      prompts: {
+        async text(prompt) {
+          throw new Error(`Unexpected text prompt: ${prompt}`);
+        },
+        async select(prompt) {
+          if (prompt === "Provider") {
+            return "@trailstep/provider-pi";
+          }
+          if (prompt === "Model override") {
+            return "Use provider default";
+          }
+          if (prompt === "Reasoning/thinking override") {
+            return "Use provider default";
+          }
+          if (prompt.startsWith("Register the TrailStep MCP server")) {
+            return "no";
+          }
+          throw new Error(`Unexpected select prompt: ${prompt}`);
+        },
+        async confirm(prompt) {
+          if (prompt === "Configure another agent?") {
+            return false;
+          }
+          if (
+            prompt === "Install the TrailStep usage and authoring skills?" ||
+            prompt === "Configure recommended run artifact lifecycle storage?"
+          ) {
+            return false;
+          }
+          if (prompt.startsWith("Register the TrailStep MCP server")) {
+            return false;
+          }
+          throw new Error(`Unexpected confirm prompt: ${prompt}`);
+        },
+      },
+      packageCommandRunner: async (request) => {
+        packageCommands.push(request);
+        await writeProviderPackage(
+          resolve(request.cwd, "node_modules", "@trailstep", "provider-pi"),
+          {
+            packageName: "@trailstep/provider-pi",
+            version: "1.0.0",
+            manifest: piManifest,
+          },
+        );
+        return { exitCode: 0, stdout: "added @trailstep/provider-pi@1.0.0" };
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(packageCommands).toHaveLength(1);
+    expect(resolve(packageCommands[0]?.cwd ?? "")).toBe(root);
+    expect(await readJson(resolve(root, ".trailstep", "config.json"))).toEqual({
+      providers: {
+        pi: {
+          source: {
+            type: "npm",
+            packageName: "@trailstep/provider-pi",
+            spec: "@trailstep/provider-pi",
+            resolvedVersion: "1.0.0",
+          },
+          manifest: piManifest,
+        },
+      },
+      agents: { default: [{ provider: "pi" }] },
+    });
+    await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(lines.join("\n")).toContain(`--args=${root}`);
+    expect(lines.join("\n")).not.toContain(`--args=${cwd}`);
   });
 
   it("rejects omitted scope when prompts are unavailable", async () => {

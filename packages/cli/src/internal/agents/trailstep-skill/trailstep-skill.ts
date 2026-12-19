@@ -8,13 +8,12 @@ import { isRecord } from "@trailstep/core";
 import type { CliCommandContext } from "../../command-contract/command-contract.js";
 import {
   CONFIG_SCOPES_FOR_SCAN,
-  type ConfigScopeLocation,
   type ConfigScopePlan,
   loadConfigScope,
   mutateConfigScopes,
   writeConfigScopeErrors,
 } from "../../project/config/config.js";
-import { projectScope } from "../../project/scope/scope.js";
+import { projectScopeLocation } from "../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { distributeWorkflowSkill } from "../../workflows/skills/skills.js";
 
@@ -74,11 +73,7 @@ export function trailStepSkillInstallTargetForScope(
 export async function refreshTrackedPackagedTrailStepSkills(
   context: CliCommandContext,
 ): Promise<readonly TrailStepSkillRefreshResult[]> {
-  const scope = await projectScope(context);
-  const location: ConfigScopeLocation = {
-    projectRoot: scope.projectRoot,
-    homeDir: context.homeDir,
-  };
+  const location = await projectScopeLocation(context);
   const refreshed: TrailStepSkillRefreshResult[] = [];
   const refreshedTargets = new Set<TrailStepSkillInstallTarget>();
   const plans: ConfigScopePlan[] = [];
@@ -115,11 +110,7 @@ export async function findStaleTrackedPackagedTrailStepSkillInstallations(
   context: Pick<CliCommandContext, "cwd" | "homeDir" | "env">,
 ): Promise<readonly StaleTrailStepSkillInstallation[]> {
   const stale: StaleTrailStepSkillInstallation[] = [];
-  const scope = await projectScope(context);
-  const location: ConfigScopeLocation = {
-    projectRoot: scope.projectRoot,
-    homeDir: context.homeDir,
-  };
+  const location = await projectScopeLocation(context);
 
   for (const scope of CONFIG_SCOPES_FOR_SCAN satisfies readonly WorkflowRegistryScope[]) {
     const loaded = await loadConfigScope(scope, location);

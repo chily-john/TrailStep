@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { isRecord } from "@trailstep/core";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -168,7 +168,7 @@ describe("main", () => {
 
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ command: "claude", cwd, shell: false, stdio: "inherit" });
-    const sessionRoot = join(cwd, ".trailstep", "sessions");
+    const sessionRoot = resolve(cwd, ".trailstep", "sessions");
     const sessionDirs = await readdir(sessionRoot);
     expect(sessionDirs).toHaveLength(1);
     const [sessionDirName] = sessionDirs;
@@ -204,8 +204,84 @@ describe("main", () => {
     expect(errors).toEqual([]);
   });
 
+  it("open anchors session artifacts at the project root and launches the provider in the nested invocation cwd", async ({
+    task,
+  }) => {
+    const root = join(MAIN_TEST_ROOT, `${task.id}-open-nested-cwd`);
+    const cwd = join(root, "packages", "sub");
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    await writeJson(join(root, ".trailstep", "config.json"), {
+      version: 1,
+      customProviders: {},
+      agents: { default: [{ provider: "claude" }] },
+    });
+    const requests: Array<{ readonly command: string; readonly cwd: string }> = [];
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["open"],
+        cwd,
+        homeDir: join(root, "home"),
+        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+        agentSessionTerminalRunner: async (request) => {
+          requests.push(request);
+          return { exitCode: 0 };
+        },
+      }),
+    ).resolves.toBe(0);
+
+    expect(errors).toEqual([]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ command: "claude", cwd });
+    const sessionDirs = await readdir(join(root, ".trailstep", "sessions"));
+    expect(sessionDirs).toHaveLength(1);
+    await expect(readdir(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(lines.join("\n")).toContain(join(root, ".trailstep", "sessions"));
+  });
+
+  it("bare agent open from a nested cwd keeps the provider cwd and anchors session artifacts at the project root", async ({
+    task,
+  }) => {
+    const root = join(MAIN_TEST_ROOT, `${task.id}-bare-open-nested-cwd`);
+    const cwd = join(root, "packages", "sub");
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    await writeJson(join(root, ".trailstep", "config.json"), {
+      version: 1,
+      customProviders: {},
+      agents: {},
+    });
+    const requests: Array<{ readonly command: string; readonly cwd: string }> = [];
+    const errors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["claude"],
+        cwd,
+        homeDir: join(root, "home"),
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+        agentSessionTerminalRunner: async (request) => {
+          requests.push(request);
+          return { exitCode: 0 };
+        },
+      }),
+    ).resolves.toBe(0);
+
+    expect(errors).toEqual([]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ command: "claude", cwd });
+    const sessionDirs = await readdir(join(root, ".trailstep", "sessions"));
+    expect(sessionDirs).toHaveLength(1);
+    await expect(readdir(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("open fails clearly when default agent is missing", async ({ task }) => {
     const cwd = join(MAIN_TEST_ROOT, `${task.id}-open-missing-default`);
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(cwd);
     const errors: string[] = [];
     const requests: unknown[] = [];
 
@@ -312,7 +388,7 @@ describe("main", () => {
     expect(requests[0]).toMatchObject({
       args: expect.arrayContaining([
         "--append-system-prompt-file",
-        join(cwd, ".trailstep", "sessions", sessionDirName ?? "", "launch-prompt.md"),
+        resolve(cwd, ".trailstep", "sessions", sessionDirName ?? "", "launch-prompt.md"),
       ]),
     });
   });
@@ -339,7 +415,7 @@ describe("main", () => {
     ).resolves.toBe(0);
 
     const [sessionDirName] = await readdir(join(cwd, ".trailstep", "sessions"));
-    const launchPromptPath = join(
+    const launchPromptPath = resolve(
       cwd,
       ".trailstep",
       "sessions",
@@ -1800,6 +1876,7 @@ describe("main", () => {
   it("update self-update uses the detected package manager from main()", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-update-pm`);
     await mkdir(cwd, { recursive: true });
+    await markProjectRoot(cwd);
     await writeFile(join(cwd, "yarn.lock"), "", "utf8");
     await writeJson(join(cwd, "package.json"), {
       dependencies: { "@trailstep/core": "^1.0.0" },
@@ -1821,7 +1898,7 @@ describe("main", () => {
       }),
     ).resolves.toBe(0);
 
-    expect(installRequests).toEqual([{ command: "yarn", args: ["install"], cwd }]);
+    expect(installRequests).toEqual([{ command: "yarn", args: ["install"], cwd: resolve(cwd) }]);
   });
 });
 

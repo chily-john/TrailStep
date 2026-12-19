@@ -1,7 +1,7 @@
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { promptSelect, promptText, promptYesNo } from "../../../../project/prompts/prompts.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   assertNamespaceMatchesScope,
@@ -144,10 +144,12 @@ async function findRegistrationConflicts(
   const conflicts: RegistrationConflict[] = [];
 
   for (const registration of registrations) {
-    const existingScope = await findExistingRegistrationScope(namespace, registration.name, scope, {
-      projectRoot: (await projectScope(context)).projectRoot,
-      homeDir: context.homeDir,
-    });
+    const existingScope = await findExistingRegistrationScope(
+      namespace,
+      registration.name,
+      scope,
+      await projectScopeLocation(context),
+    );
     if (existingScope !== undefined) {
       conflicts.push({ namespace, registration, existingScope });
     }

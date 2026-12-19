@@ -5,13 +5,12 @@ import {
 } from "../../../../agents/config/config.js";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
-import type { ConfigScopeLocation } from "../../../../project/config/config.js";
 import {
   mutateConfigScope,
   toMutableRecord,
   writeConfigScopeErrors,
 } from "../../../../project/config/config.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   assertAgentName,
@@ -123,7 +122,7 @@ async function setWorkflowRoleToNamedAgent(
     const configured = await configureLiteralAgentTarget({
       prompts: context.prompts,
       providerChoices: PROVIDER_CHOICES,
-      cwd: context.cwd,
+      cwd: (await projectScopeLocation(context)).projectRoot,
       io: context.io,
       packageCommandRunner: context.packageCommandRunner,
       env: context.env ?? {},
@@ -167,7 +166,7 @@ async function setWorkflowRoleToInline(
   const configured = await configureLiteralAgentTarget({
     prompts: context.prompts,
     providerChoices: PROVIDER_CHOICES,
-    cwd: context.cwd,
+    cwd: (await projectScopeLocation(context)).projectRoot,
     io: context.io,
     packageCommandRunner: context.packageCommandRunner,
     env: context.env ?? {},
@@ -257,10 +256,7 @@ async function removeWorkflowRoleOverride(
   if (outcome !== "save-original") {
     return;
   }
-  const location: ConfigScopeLocation = {
-    projectRoot: (await projectScope(context)).projectRoot,
-    homeDir: context.homeDir,
-  };
+  const location = await projectScopeLocation(context);
   const result = await mutateConfigScope(scope, location, (config) => {
     const workflows = toMutableRecord(config.workflows);
     const workflowConfig = toMutableRecord(workflows[row.workflowId]);

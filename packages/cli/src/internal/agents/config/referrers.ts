@@ -2,7 +2,6 @@ import { isRecord } from "@trailstep/core";
 import { CliUsageError } from "../../command-contract/command-contract.js";
 import {
   CONFIG_SCOPES_FOR_SCAN,
-  type ConfigScopeLocation,
   loadConfigScope,
   mutateConfigScopes,
 } from "../../project/config/config.js";
@@ -10,10 +9,6 @@ import type {
   WorkflowRegistryContext,
   WorkflowRegistryScope,
 } from "../../workflow-vocabulary/workflow-vocabulary.js";
-
-function scopeLocation(context: WorkflowRegistryContext): ConfigScopeLocation {
-  return { projectRoot: context.projectRoot, homeDir: context.homeDir };
-}
 
 export interface AgentReferrer {
   readonly scope: WorkflowRegistryScope;
@@ -26,9 +21,8 @@ export async function findAgentReferrers(
 ): Promise<readonly AgentReferrer[]> {
   const referrers: AgentReferrer[] = [];
 
-  const location = scopeLocation(context);
   for (const scope of CONFIG_SCOPES_FOR_SCAN) {
-    const config = (await loadConfigScope(scope, location)).value ?? {};
+    const config = (await loadConfigScope(scope, context)).value ?? {};
     collectAgentReferrers(config.agents, `agents`, ref, scope, referrers);
     collectWorkflowRoleReferrers(config.workflows, `workflows`, ref, scope, referrers);
   }
@@ -57,9 +51,8 @@ export async function renameAgentRefs(
   newRef: string,
   context: WorkflowRegistryContext,
 ): Promise<void> {
-  const location = scopeLocation(context);
   await mutateConfigScopes({
-    ...location,
+    ...context,
     plans: CONFIG_SCOPES_FOR_SCAN.map((scope) => ({
       scope,
       mutate: (config) => renameAgentRefsInConfig(config, oldRef, newRef),

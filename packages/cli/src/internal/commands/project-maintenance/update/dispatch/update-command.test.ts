@@ -1,9 +1,10 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../../index.js";
+import { markProjectRoot } from "../../../../../test-support/project-root-fixture.js";
 import { TEST_CUSTOM_PROVIDERS } from "../../../../../test-support/provider-fixtures.js";
 
 function workflowPackageMetadata({
@@ -2237,6 +2238,47 @@ describe("updateCommand", () => {
     });
     expect(freshExit).toBe(0);
     expect(freshLines.join("\n")).toContain("MCP tool JSON is fresh.");
+  });
+
+  it("anchors project self-update package resolution, mutation and installs at the project root from a nested directory", async ({
+    task,
+  }) => {
+    const root = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-nested-cwd`),
+    );
+    const cwd = join(root, "packages", "sub");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    const packageJsonPath = join(root, "package.json");
+    await writeFile(
+      packageJsonPath,
+      `${JSON.stringify({ dependencies: { "@trailstep/core": "0.1.0" } }, null, 2)}\n`,
+      "utf8",
+    );
+    const requests: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["update", "--project", "--assume-yes"],
+      cwd,
+      homeDir: join(root, "home"),
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      packageCommandRunner: async (request) => {
+        requests.push(request);
+        return latestTrailStepOne(request);
+      },
+    });
+
+    expect({ errors, exitCode }).toEqual({ errors: [], exitCode: 0 });
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.every((request) => resolve(request.cwd) === root)).toBe(true);
+    expect(JSON.parse(await readFile(packageJsonPath, "utf8"))).toEqual({
+      dependencies: { "@trailstep/core": "1.0.0" },
+    });
+    await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(lines.join("\n")).toContain("Update complete.");
   });
 
   it("reports failed installs without claiming success", async ({ task }) => {

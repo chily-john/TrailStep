@@ -2,7 +2,6 @@ import { join, resolve } from "node:path";
 
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import {
-  type ConfigScopeLocation,
   loadConfigScope,
   mutateConfigScope,
   writeConfigScopeErrors,
@@ -12,7 +11,7 @@ import {
   type RecommendedConfigPlan,
   readRecommendedConfigPlanFromPackageJsonFile,
 } from "../../../../project/recommended-config/recommended-config.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import { isDirectWorkflowFileReference } from "../../../../workflows/reference/reference.js";
 
@@ -28,10 +27,7 @@ export async function applyRecommendedConfigForPreparedSource(
     return;
   }
 
-  const location: ConfigScopeLocation = {
-    projectRoot: (await projectScope(context)).projectRoot,
-    homeDir: context.homeDir,
-  };
+  const location = await projectScopeLocation(context);
   let merge: ReturnType<typeof mergeRecommendedConfig> | undefined;
   const result = await mutateConfigScope(scope, location, (config) => {
     merge = mergeRecommendedConfig(config, plan);
@@ -62,10 +58,7 @@ export async function reportDryRunRecommendedConfigPlan(
     return;
   }
 
-  const location: ConfigScopeLocation = {
-    projectRoot: (await projectScope(context)).projectRoot,
-    homeDir: context.homeDir,
-  };
+  const location = await projectScopeLocation(context);
   const config = (await loadConfigScope(scope, location)).value ?? {};
   const merge = mergeRecommendedConfig(config, plan);
   context.io.writeLine(

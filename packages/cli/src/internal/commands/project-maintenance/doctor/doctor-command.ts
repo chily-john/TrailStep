@@ -17,7 +17,7 @@ import {
   scanWorkflowSourceForDeprecations,
 } from "../../../notices/deprecations/deprecations.js";
 import { loadConfigScope } from "../../../project/config/config.js";
-import { projectScope } from "../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../project/scope/scope.js";
 import type {
   WorkflowPackageRegistryMetadata,
   WorkflowRegistryScope,
@@ -47,7 +47,8 @@ export const doctorCommand: CliCommand<DoctorCommandArgs> = {
     return { includeDiscovered: true };
   },
   async run(args, context) {
-    const projectRoot = (await projectScope(context)).projectRoot;
+    const location = await projectScopeLocation(context);
+    const projectRoot = location.projectRoot;
     const versionsByPackageName = await resolveInstalledTrailStepVersions({ cwd: projectRoot });
     const targets = await resolveDeprecationScanTargets({
       cwd: projectRoot,
@@ -75,7 +76,7 @@ export const doctorCommand: CliCommand<DoctorCommandArgs> = {
     }
 
     const recommendedConfigWarnings = await findRecommendedConfigWarnings(context);
-    const archLines = await reportArchChanged(context);
+    const archLines = await reportArchChanged(projectRoot);
 
     for (const line of archLines) {
       context.io.writeLine(line);
@@ -124,8 +125,7 @@ async function findRecommendedConfigWarnings(
 ): Promise<readonly string[]> {
   const warnings: string[] = [];
   const seenPackages = new Set<string>();
-  const projectRoot = (await projectScope(context)).projectRoot;
-  const registryContext = { projectRoot, homeDir: context.homeDir };
+  const registryContext = await projectScopeLocation(context);
 
   for (const entry of await listRegisteredWorkflowEntries(registryContext)) {
     const metadata = entry.packageMetadata;
@@ -428,15 +428,15 @@ const defaultArchCheckSpawn: ArchCheckSpawn = async ({ cliPath, cwd }) =>
 
 /** The doctor's arch lines; empty when the project has no arch checker. */
 async function reportArchChanged(
-  context: Pick<CliCommandContext, "cwd">,
+  projectRoot: string,
   spawnArchCheck: ArchCheckSpawn = defaultArchCheckSpawn,
 ): Promise<readonly string[]> {
-  const availability = await locateArchCli(context.cwd);
+  const availability = await locateArchCli(projectRoot);
   if (availability.status !== "ready") {
     return summarizeArchCheck(availability, null);
   }
   try {
-    const outcome = await spawnArchCheck({ cliPath: availability.cliPath, cwd: context.cwd });
+    const outcome = await spawnArchCheck({ cliPath: availability.cliPath, cwd: projectRoot });
     return summarizeArchCheck(availability, outcome);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

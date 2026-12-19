@@ -43,6 +43,7 @@ export const runOrOpenCommand: CliCommand<RunCommandArgs> = {
       if (workflow === undefined && agentTarget !== "not-openable") {
         const result = await openAgentSession({
           cwd: context.cwd,
+          projectRoot: scope.projectRoot,
           config,
           requestedName: token,
           runner: context.agentSessionTerminalRunner,

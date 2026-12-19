@@ -2,14 +2,16 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { CliCommandContext } from "../../command-contract/command-contract.js";
+import { projectScopeLocation } from "../../project/scope/scope.js";
 
 export async function warnIfGeneratedSkillDirectoryExists(
   context: CliCommandContext,
   namespace: string,
   name: string,
 ): Promise<void> {
+  const location = await projectScopeLocation(context);
   const skillDirectory = join(
-    context.cwd,
+    location.projectRoot,
     ".trailstep",
     "skills",
     workflowSkillName(namespace, name),

@@ -3,12 +3,11 @@ import { findMcpToolJsonsToRemoveForRegistration } from "../../../agents/mcp/too
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
 import {
-  type ConfigScopeLocation,
   loadConfigScope,
   mutateConfigScope,
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
-import { projectScope } from "../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   cleanupRemovedWorkflowPackageInstall,
@@ -65,9 +64,9 @@ export const removeCommand: CliCommand<RemoveCommandArgs> = {
     const candidateScopes: readonly WorkflowRegistryScope[] =
       args.scope !== undefined ? [args.scope] : ALL_SCOPES;
 
-    const projectRoot = (await projectScope(context)).projectRoot;
-    const location: ConfigScopeLocation = { projectRoot, homeDir: context.homeDir };
-    const registryContext = { projectRoot, homeDir: context.homeDir };
+    const location = await projectScopeLocation(context);
+    const projectRoot = location.projectRoot;
+    const registryContext = location;
     const matches: WorkflowRegistryScope[] = [];
     for (const scope of candidateScopes) {
       const config = (await loadConfigScope(scope, location)).value ?? {};

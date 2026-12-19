@@ -111,7 +111,11 @@ export async function resolveWorkflowPackageUpdateTargets({
 
   for (const entry of scopedEntries) {
     const registeredRef = `${entry.namespace}/${entry.name}`;
-    const resolved = resolveWorkflowPackageTargetForEntry(entry, { cwd, homeDir, registeredRef });
+    const resolved = resolveWorkflowPackageTargetForEntry(entry, {
+      projectRoot: cwd,
+      homeDir,
+      registeredRef,
+    });
     if (resolved.kind === "skip") {
       skips.push(resolved.skip);
       continue;
@@ -159,7 +163,7 @@ function entriesForWorkflow(
 function resolveWorkflowPackageTargetForEntry(
   entry: RegisteredWorkflowEntry,
   context: {
-    readonly cwd: string;
+    readonly projectRoot: string;
     readonly homeDir?: string;
     readonly registeredRef: string;
   },
@@ -207,7 +211,7 @@ function resolveWorkflowPackageTargetForEntry(
         sourceType: metadata.sourceType,
         installScope: metadata.installScope,
         installRoot: workflowPackageInstallRootForMetadata(metadata, {
-          projectRoot: context.cwd,
+          projectRoot: context.projectRoot,
           homeDir: context.homeDir,
         }),
       },

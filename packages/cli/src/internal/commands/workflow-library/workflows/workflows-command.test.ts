@@ -4,7 +4,7 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import { generateMcpToolJson } from "../../../agents/mcp/tool-json/tool-json.js";
 import { resolveCommand } from "../../registry/command-registry.js";
 import { workflowsCommand } from "./workflows-command.js";
@@ -62,6 +62,50 @@ describe("workflowsCommand", () => {
     );
 
     const lines: string[] = [];
+    const exitCode = await workflowsCommand.run(workflowsCommand.parseArgs(["workflows"]), {
+      cwd,
+      homeDir: tmpDir(task),
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(lines).toEqual([
+      "No registered workflows to edit.",
+      "@acme/trailstep-workflows:reviewFeature",
+    ]);
+  });
+
+  it("discovers workflow packages at the project root from a nested directory", async ({
+    task,
+  }) => {
+    const root = join(
+      "node_modules",
+      ".tmp-trailstep-workflows-command-tests",
+      `${task.id}-nested-cwd`,
+    );
+    const cwd = join(root, "packages", "sub");
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    const packageDir = join(root, "node_modules", "@acme", "trailstep-workflows");
+    await mkdir(packageDir, { recursive: true });
+    await writeJson(join(root, "package.json"), {
+      name: "consumer",
+      dependencies: { "@acme/trailstep-workflows": "1.0.0" },
+    });
+    await writeJson(join(packageDir, "package.json"), {
+      name: "@acme/trailstep-workflows",
+      version: "1.0.0",
+      type: "module",
+      main: "./index.mjs",
+      keywords: ["trailstep-workflow"],
+    });
+    await writeFile(
+      join(packageDir, "index.mjs"),
+      "export const reviewFeature = { id: 'reviewFeature', inputShape: {}, start: (input) => ({ kind: 'done', output: input }) };",
+      "utf8",
+    );
+    const lines: string[] = [];
+
     const exitCode = await workflowsCommand.run(workflowsCommand.parseArgs(["workflows"]), {
       cwd,
       homeDir: tmpDir(task),

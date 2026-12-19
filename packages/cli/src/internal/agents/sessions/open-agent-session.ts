@@ -19,7 +19,10 @@ import {
 import { buildManagedSessionPrompt } from "./managed-session-prompt.js";
 
 export interface OpenAgentSessionOptions {
+  /** Invocation directory the provider process launches in. */
   readonly cwd: string;
+  /** Project root that owns `.trailstep/sessions` artifacts. */
+  readonly projectRoot: string;
   readonly config: TrailStepConfig | undefined;
   readonly requestedName?: string;
   readonly runner?: InteractiveProcessRunner;
@@ -65,7 +68,7 @@ export async function openAgentSession(
   let record: AgentSessionRecord;
   try {
     artifacts = await createAgentSessionArtifacts({
-      cwd: options.cwd,
+      cwd: options.projectRoot,
       now: options.now,
       randomSuffix: options.randomSuffix,
     });

@@ -58,10 +58,10 @@ export interface TrailStepProjectConfig {
  * requires configuration that was not provided.
  */
 export async function loadTrailStepConfig(
-  cwd = process.cwd(),
+  projectRoot = process.cwd(),
   options: LoadTrailStepProjectConfigOptions = {},
 ): Promise<TrailStepConfig | undefined> {
-  return (await loadTrailStepProjectConfig(cwd, options)).trailstepConfig;
+  return (await loadTrailStepProjectConfig(projectRoot, options)).trailstepConfig;
 }
 
 export interface LoadTrailStepProjectConfigOptions {
@@ -69,11 +69,11 @@ export interface LoadTrailStepProjectConfigOptions {
 }
 
 export async function loadTrailStepProjectConfig(
-  cwd = process.cwd(),
+  projectRoot = process.cwd(),
   options: LoadTrailStepProjectConfigOptions = {},
 ): Promise<TrailStepProjectConfig> {
   const homeDir = options.homeDir ?? homedir();
-  const location: ConfigScopeLocation = { projectRoot: cwd, homeDir };
+  const location: ConfigScopeLocation = { projectRoot, homeDir };
   const loaded = await loadConfigScopes(location);
   const configErrors = collectConfigScopeErrors(loaded);
   const user = loaded.global.value;

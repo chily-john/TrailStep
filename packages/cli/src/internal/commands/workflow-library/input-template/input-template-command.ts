@@ -1,6 +1,7 @@
 import { type authoring, isPlainObject } from "@trailstep/core";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
+import { projectScopeLocation } from "../../../project/scope/scope.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
 import { workflowInputSchema } from "../../input/input.js";
 
@@ -22,9 +23,11 @@ export const inputTemplateCommand: CliCommand<InputTemplateArgs> = {
     return { workflowId: argv[1] as string };
   },
   async run(args: InputTemplateArgs, context: CliCommandContext): Promise<number> {
+    const location = await projectScopeLocation(context);
     const resolvedWorkflow = await resolveWorkflowReference(args.workflowId, {
       cwd: context.cwd,
-      homeDir: context.homeDir,
+      projectRoot: location.projectRoot,
+      homeDir: location.homeDir,
     });
 
     if (!resolvedWorkflow) {

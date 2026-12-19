@@ -3,6 +3,7 @@ import {
   type CliCommandContext,
   CliUsageError,
 } from "../../../command-contract/command-contract.js";
+import { projectScopeLocation } from "../../../project/scope/scope.js";
 import { discoverWorkflows } from "../../../workflows/discovery/discovery.js";
 import { findPackagesMissingSkills } from "./skill-detection.js";
 
@@ -15,7 +16,8 @@ export const skillCheckCommand: CliCommand<Record<string, never>> = {
     return {};
   },
   async run(_args: Record<string, never>, context: CliCommandContext): Promise<number> {
-    const workflows = await discoverWorkflows({ cwd: context.cwd });
+    const location = await projectScopeLocation(context);
+    const workflows = await discoverWorkflows({ cwd: location.projectRoot });
     const reports = await findPackagesMissingSkills(workflows);
 
     for (const report of reports) {

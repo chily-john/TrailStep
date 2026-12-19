@@ -1,6 +1,6 @@
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   parseWorkflowPackageRef,
@@ -28,10 +28,10 @@ export async function runPackageAddDryRun(
     );
   }
 
-  const installRoot = workflowPackageInstallRootForScope(scope, {
-    projectRoot: (await projectScope(context)).projectRoot,
-    homeDir: context.homeDir,
-  });
+  const installRoot = workflowPackageInstallRootForScope(
+    scope,
+    await projectScopeLocation(context),
+  );
   const existingPackage = await readExistingInstalledNpmWorkflowPackage(
     packageRef,
     scope,

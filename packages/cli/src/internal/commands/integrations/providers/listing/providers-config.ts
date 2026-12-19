@@ -7,7 +7,6 @@ import {
 } from "../../../../packages/providers/providers.js";
 import {
   CONFIG_SCOPES_FOR_SCAN,
-  type ConfigScopeLocation,
   configScopePath,
   isRecord,
   loadConfigScope,
@@ -16,7 +15,7 @@ import {
   toMutableRecord,
   writeConfigScopeErrors,
 } from "../../../../project/config/config.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   type ProviderReferrer,
@@ -57,18 +56,13 @@ export async function resolveScope(
   return parseScope(await context.prompts.select("Scope", ["local", "project", "global"]));
 }
 
-async function scopeLocation(context: CliCommandContext): Promise<ConfigScopeLocation> {
-  const scope = await projectScope(context);
-  return { projectRoot: scope.projectRoot, homeDir: context.homeDir };
-}
-
 export async function addProvider(
   args: { readonly path: string; readonly scope?: WorkflowRegistryScope },
   context: CliCommandContext,
 ): Promise<number> {
   const scope = await resolveScope(args.scope, context);
   const prepared = await prepareProviderForAdd(args.path, scope, context);
-  const location = await scopeLocation(context);
+  const location = await projectScopeLocation(context);
   const configPath = configScopePath(scope, location);
   const providerId = prepared.manifest.id;
   const result = await mutateConfigScope(scope, location, (config) => {
@@ -100,7 +94,7 @@ export async function migrateProviders(
   context: CliCommandContext,
 ): Promise<number> {
   const scope = await resolveScope(args.scope, context);
-  const location = await scopeLocation(context);
+  const location = await projectScopeLocation(context);
   let legacyProviderIds: readonly string[] = [];
   let diagnostics: readonly string[] = [];
   const preview = await loadConfigScope(scope, location);
@@ -156,7 +150,7 @@ export async function removeProvider(
   }
 
   const scope = await resolveScope(args.scope, context);
-  const location = await scopeLocation(context);
+  const location = await projectScopeLocation(context);
   const configPath = configScopePath(scope, location);
   const result = await mutateConfigScope(scope, location, (config) => {
     const providers = toMutableRecord(config.providers);
@@ -203,7 +197,7 @@ async function findProviderReferrers(
   context: CliCommandContext,
 ): Promise<readonly ProviderReferrer[]> {
   const referrers: ProviderReferrer[] = [];
-  const location = await scopeLocation(context);
+  const location = await projectScopeLocation(context);
   for (const scope of CONFIG_SCOPES_FOR_SCAN) {
     const config = (await loadConfigScope(scope, location)).value ?? {};
     collectProviderReferrers(config.agents, "agents", provider, scope, referrers);

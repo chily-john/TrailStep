@@ -5,13 +5,12 @@ import {
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import {
-  type ConfigScopeLocation,
   configScopePath,
   loadConfigScope,
   mutateConfigScope,
   writeConfigScopeErrors,
 } from "../../../../project/config/config.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 
 import { buildInteractiveRows, scopeForInteractiveLabel } from "../entry/entry.js";
 import { createNamedAgent, editNamedAgent } from "./named-agent.js";
@@ -27,10 +26,7 @@ export async function runInteractiveAgents(context: CliCommandContext): Promise<
 
   const scopeLabel = await context.prompts.select("Scope", INTERACTIVE_SCOPES);
   const scope = scopeForInteractiveLabel(scopeLabel);
-  const location: ConfigScopeLocation = {
-    projectRoot: (await projectScope(context)).projectRoot,
-    homeDir: context.homeDir,
-  };
+  const location = await projectScopeLocation(context);
   const configPath = configScopePath(scope, location);
   const config = (await loadConfigScope(scope, location)).value ?? {};
   if (!hasConfiguredAgentEntries(config)) {
@@ -39,7 +35,7 @@ export async function runInteractiveAgents(context: CliCommandContext): Promise<
       agentName: "default",
       prompts: context.prompts,
       providerChoices: PROVIDER_CHOICES,
-      cwd: context.cwd,
+      cwd: location.projectRoot,
       io: context.io,
       packageCommandRunner: context.packageCommandRunner,
       env: context.env ?? {},

@@ -3,7 +3,6 @@ import { join } from "node:path";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import type { UpdateScope } from "../../../../notices/updates/updates.js";
 import {
-  type ConfigScopeLocation,
   configScopePath,
   loadConfigScope,
   mutateConfigScopes,
@@ -14,7 +13,7 @@ import {
   type RecommendedConfigPlan,
   readRecommendedConfigPlanFromPackageJsonFile,
 } from "../../../../project/recommended-config/recommended-config.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import { workflowPackageInstallRootForMetadata } from "../../../../workflows/packages/packages.js";
 import {
@@ -46,11 +45,9 @@ export async function planRecommendedConfigApplications(
   const applications: RecommendedConfigApplication[] = [];
   const seenPackages = new Set<string>();
   const configByPath = new Map<string, Record<string, unknown>>();
-  const projectRoot = (await projectScope(context)).projectRoot;
-  const location: ConfigScopeLocation = { projectRoot, homeDir: context.homeDir };
-  const registryContext = { projectRoot, homeDir: context.homeDir };
+  const location = await projectScopeLocation(context);
 
-  const entries = await listRegisteredWorkflowEntries(registryContext);
+  const entries = await listRegisteredWorkflowEntries(location);
   const scopedEntries =
     scope.kind === "workflow" ? entriesForWorkflow(entries, scope.name) : entries;
 
@@ -69,7 +66,7 @@ export async function planRecommendedConfigApplications(
     seenPackages.add(packageKey);
 
     const packageJsonPath = join(
-      workflowPackageInstallRootForMetadata(metadata, registryContext),
+      workflowPackageInstallRootForMetadata(metadata, location),
       "node_modules",
       ...metadata.packageName.split("/"),
       "package.json",
@@ -174,10 +171,7 @@ export async function applyRecommendedConfigApplications(
   applications: readonly RecommendedConfigApplication[],
   context: CliCommandContext,
 ): Promise<void> {
-  const location: ConfigScopeLocation = {
-    projectRoot: (await projectScope(context)).projectRoot,
-    homeDir: context.homeDir,
-  };
+  const location = await projectScopeLocation(context);
   const applicationsByScope = new Map<WorkflowRegistryScope, RecommendedConfigApplication[]>();
   for (const application of applications) {
     if (application.addedAgents.length === 0 && application.addedWorkflowRoles.length === 0) {

@@ -8,7 +8,6 @@ import type { CliCommandContext } from "../../../../command-contract/command-con
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import {
   CONFIG_SCOPES_FOR_SCAN,
-  type ConfigScopeLocation,
   configScopePath,
   loadConfigScope,
   mutateConfigScope,
@@ -16,7 +15,7 @@ import {
   toMutableRecord,
   writeConfigScopeErrors,
 } from "../../../../project/config/config.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import type {
   AgentDeleteParams,
@@ -27,11 +26,6 @@ import type {
 } from "./agent-entry.types.js";
 
 export const RESERVED_AGENT_NAMES = ["default", "tiny", "small", "medium", "large", "xl"] as const;
-
-async function scopeLocation(context: CliCommandContext): Promise<ConfigScopeLocation> {
-  const scope = await projectScope(context);
-  return { projectRoot: scope.projectRoot, homeDir: context.homeDir };
-}
 
 /**
  * Validates a positional agent name. Lives with the entry capability because
@@ -47,7 +41,7 @@ export function assertAgentName(
 }
 
 export async function setAgent(args: AgentSetParams, context: CliCommandContext): Promise<number> {
-  const location = await scopeLocation(context);
+  const location = await projectScopeLocation(context);
   const configPath = configScopePath(args.scope, location);
   const result = await mutateConfigScope(args.scope, location, (config) => {
     const agents = toMutableRecord(config.agents);
@@ -71,11 +65,8 @@ export async function deleteAgent(
   args: AgentDeleteParams,
   context: CliCommandContext,
 ): Promise<number> {
-  const location = await scopeLocation(context);
-  await blockDeleteWhenAgentReferrersExist(args.name, {
-    projectRoot: location.projectRoot,
-    homeDir: context.homeDir,
-  });
+  const location = await projectScopeLocation(context);
+  await blockDeleteWhenAgentReferrersExist(args.name, location);
   const configPath = configScopePath(args.scope, location);
   const result = await mutateConfigScope(args.scope, location, (config) => {
     const agents = toMutableRecord(config.agents);
@@ -94,7 +85,7 @@ export async function renameAgent(
   args: AgentRenameParams,
   context: CliCommandContext,
 ): Promise<number> {
-  const location = await scopeLocation(context);
+  const location = await projectScopeLocation(context);
   // One transaction covers all three scopes: reference rewrites and the target
   // entry rename commit or roll back together (AS6-6).
   const result = await mutateConfigScopes({
@@ -136,7 +127,7 @@ export async function writeNamedAgent(
   context: CliCommandContext,
   customProviders?: ConfiguredCustomProvider | readonly ConfiguredCustomProvider[],
 ): Promise<void> {
-  const location = await scopeLocation(context);
+  const location = await projectScopeLocation(context);
   const configPath = configScopePath(scope, location);
   const result = await mutateConfigScope(scope, location, (config) => {
     const agents = toMutableRecord(config.agents);
@@ -154,7 +145,7 @@ export async function writeWorkflowRole(
   context: CliCommandContext,
   customProviders?: ConfiguredCustomProvider | readonly ConfiguredCustomProvider[],
 ): Promise<void> {
-  const location = await scopeLocation(context);
+  const location = await projectScopeLocation(context);
   const configPath = configScopePath(scope, location);
   const result = await mutateConfigScope(scope, location, (config) => {
     const workflows = toMutableRecord(config.workflows);
@@ -199,7 +190,7 @@ export async function findNamedAgentScope(
   name: string,
   context: CliCommandContext,
 ): Promise<WorkflowRegistryScope> {
-  const location = await scopeLocation(context);
+  const location = await projectScopeLocation(context);
   for (const scope of CONFIG_SCOPES_FOR_SCAN) {
     const config = (await loadConfigScope(scope, location)).value ?? {};
     if (Object.hasOwn(toMutableRecord(config.agents), name)) {
@@ -215,7 +206,7 @@ export async function listNamedAgentChoices(
   context: CliCommandContext,
 ): Promise<readonly string[]> {
   const configured = new Set<string>();
-  const location = await scopeLocation(context);
+  const location = await projectScopeLocation(context);
   for (const scope of CONFIG_SCOPES_FOR_SCAN) {
     const config = (await loadConfigScope(scope, location)).value ?? {};
     for (const name of Object.keys(toMutableRecord(config.agents))) {
@@ -247,7 +238,7 @@ export async function readNamedAgentEntry(
   name: string,
   context: CliCommandContext,
 ): Promise<AgentEntryItems> {
-  const config = (await loadConfigScope(scope, await scopeLocation(context))).value ?? {};
+  const config = (await loadConfigScope(scope, await projectScopeLocation(context))).value ?? {};
   return readAgentEntryItems(toMutableRecord(config.agents)[name]);
 }
 
@@ -256,7 +247,7 @@ export async function readWorkflowRoleEntry(
   row: InteractiveWorkflowRoleRow,
   context: CliCommandContext,
 ): Promise<AgentEntryItems> {
-  const config = (await loadConfigScope(scope, await scopeLocation(context))).value ?? {};
+  const config = (await loadConfigScope(scope, await projectScopeLocation(context))).value ?? {};
   const workflowConfig = toMutableRecord(toMutableRecord(config.workflows)[row.workflowId]);
   const workflowAgents = toMutableRecord(workflowConfig.agents);
   return readAgentEntryItems(workflowAgents[row.roleName]);

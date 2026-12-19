@@ -26,6 +26,7 @@ export const openCommand: CliCommand<OpenCommandArgs> = {
     const config = await loadTrailStepConfig(scope.projectRoot, { homeDir: context.homeDir });
     const result = await openAgentSession({
       cwd: context.cwd,
+      projectRoot: scope.projectRoot,
       config,
       requestedName: args.name,
       runner: context.agentSessionTerminalRunner,

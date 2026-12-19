@@ -4,7 +4,7 @@ import type {
   CliCommandContext,
 } from "../../../../command-contract/command-contract.js";
 import { promptSelect } from "../../../../project/prompts/prompts.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import { WorkflowPackageInstallError } from "../../../../workflows/packages/packages.js";
 import { writeWorkflowRegistryEntries } from "../../../../workflows/registry/registry.js";
 import {
@@ -90,8 +90,8 @@ export const addCommand: CliCommand<AddCommandArgs> = {
       skippedConflicts,
     } = registrationPlan;
 
-    const projectRoot = (await projectScope(context)).projectRoot;
-    const registryContext = { projectRoot, homeDir: context.homeDir };
+    const registryContext = await projectScopeLocation(context);
+    const projectRoot = registryContext.projectRoot;
     if (successfulRegistrations.length > 0) {
       await writeWorkflowRegistryEntries(
         scope,

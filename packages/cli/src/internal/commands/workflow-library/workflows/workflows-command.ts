@@ -1,14 +1,14 @@
 import { refreshRegisteredWorkflowMcpTools } from "../../../agents/mcp/registration/registration.js";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
-import type { ConfigScopeLocation, ConfigScopePlan } from "../../../project/config/config.js";
+import type { ConfigScopePlan } from "../../../project/config/config.js";
 import {
   mutateConfigScope,
   mutateConfigScopes,
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
 import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompts.js";
-import { projectScope } from "../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../project/scope/scope.js";
 import type { WorkflowRegistryContext } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 import { discoverWorkflows } from "../../../workflows/discovery/discovery.js";
 import {
@@ -57,15 +57,11 @@ export const workflowsCommand: CliCommand<WorkflowsCommandArgs> = {
     return {};
   },
   async run(_args: WorkflowsCommandArgs, context: CliCommandContext): Promise<number> {
-    const scope = await projectScope(context);
-    const registryContext: WorkflowRegistryContext = {
-      projectRoot: scope.projectRoot,
-      homeDir: context.homeDir,
-    };
+    const registryContext: WorkflowRegistryContext = await projectScopeLocation(context);
 
     for (;;) {
       const entries = await listRegisteredWorkflowEntries(registryContext);
-      const discovered = await discoverWorkflows({ cwd: context.cwd });
+      const discovered = await discoverWorkflows({ cwd: registryContext.projectRoot });
 
       if (entries.length === 0) {
         context.io.writeLine("No registered workflows to edit.");
@@ -232,11 +228,11 @@ async function describeWorkflow(
   context: CliCommandContext,
 ): Promise<string> {
   try {
-    const scope = await projectScope(context);
+    const location = await projectScopeLocation(context);
     const resolved = await resolveWorkflowReference(`${entry.namespace}/${entry.name}`, {
       cwd: context.cwd,
-      projectRoot: scope.projectRoot,
-      homeDir: context.homeDir,
+      projectRoot: location.projectRoot,
+      homeDir: location.homeDir,
     });
     const description = resolved?.workflow?.description;
     return description ?? "(no description)";
@@ -264,11 +260,7 @@ async function removeSelectedEntry(
     return false;
   }
 
-  const location: ConfigScopeLocation = {
-    projectRoot: registryContext.projectRoot,
-    homeDir: registryContext.homeDir,
-  };
-  const result = await mutateConfigScope(selected.scope, location, (config) =>
+  const result = await mutateConfigScope(selected.scope, registryContext, (config) =>
     deleteWorkflowRegistryEntryFromConfig(config, selected.namespace, selected.name),
   );
   writeConfigScopeErrors(context.io, result.errors);
@@ -353,10 +345,6 @@ async function applyRename(
     }
   }
 
-  const location: ConfigScopeLocation = {
-    projectRoot: (await projectScope(context)).projectRoot,
-    homeDir: context.homeDir,
-  };
   const plans: ConfigScopePlan[] = [
     {
       scope: selected.scope,
@@ -377,7 +365,7 @@ async function applyRename(
       mutate: (config) => deleteWorkflowRegistryEntryFromConfig(config, newNamespace, newName),
     });
   }
-  const result = await mutateConfigScopes({ ...location, plans });
+  const result = await mutateConfigScopes({ ...registryContext, plans });
   writeConfigScopeErrors(context.io, result.errors);
 
   context.io.writeLine(

@@ -10,7 +10,7 @@ import {
 } from "../../../../agents/config/config.js";
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 
 import {
@@ -42,7 +42,7 @@ export async function createNamedAgent(
   const configured = await configureLiteralAgentTarget({
     prompts: context.prompts,
     providerChoices: PROVIDER_CHOICES,
-    cwd: context.cwd,
+    cwd: (await projectScopeLocation(context)).projectRoot,
     io: context.io,
     packageCommandRunner: context.packageCommandRunner,
     env: context.env ?? {},
@@ -125,10 +125,7 @@ export async function editNamedAgent(
     return;
   }
   if (action === "Delete") {
-    await blockDeleteWhenAgentReferrersExist(row.name, {
-      projectRoot: (await projectScope(context)).projectRoot,
-      homeDir: context.homeDir,
-    });
+    await blockDeleteWhenAgentReferrersExist(row.name, await projectScopeLocation(context));
     const outcome = await confirmAgentConfigSave({
       context: { kind: "named-agent-edit", name: row.name },
       prompts: context.prompts,
@@ -160,7 +157,7 @@ export async function editNamedAgentEntry(
       const configured = await configureLiteralAgentTarget({
         prompts: context.prompts,
         providerChoices: PROVIDER_CHOICES,
-        cwd: context.cwd,
+        cwd: (await projectScopeLocation(context)).projectRoot,
         io: context.io,
         packageCommandRunner: context.packageCommandRunner,
         env: context.env ?? {},
@@ -218,7 +215,7 @@ export async function editNamedAgentEntry(
     const configured = await configureLiteralAgentTarget({
       prompts: context.prompts,
       providerChoices: PROVIDER_CHOICES,
-      cwd: context.cwd,
+      cwd: (await projectScopeLocation(context)).projectRoot,
       io: context.io,
       packageCommandRunner: context.packageCommandRunner,
       env: context.env ?? {},
@@ -244,7 +241,7 @@ async function addItemToEntry(
   const configured = await configureLiteralAgentTarget({
     prompts: context.prompts,
     providerChoices: PROVIDER_CHOICES,
-    cwd: context.cwd,
+    cwd: (await projectScopeLocation(context)).projectRoot,
     io: context.io,
     packageCommandRunner: context.packageCommandRunner,
     env: context.env ?? {},

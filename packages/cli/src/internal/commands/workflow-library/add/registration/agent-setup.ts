@@ -7,7 +7,7 @@ import type { CliCommandContext } from "../../../../command-contract/command-con
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { OFFICIAL_PROVIDER_IDS } from "../../../../packages/providers/providers.js";
 import { isRecord, loadTrailStepProjectConfig } from "../../../../project/config/config.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   listNamedAgentChoices,
@@ -37,8 +37,9 @@ export async function promptForUncoveredWorkflowRolesForRegistrations(
     return;
   }
 
-  const loadedConfig = await loadTrailStepProjectConfig((await projectScope(context)).projectRoot, {
-    homeDir: context.homeDir,
+  const location = await projectScopeLocation(context);
+  const loadedConfig = await loadTrailStepProjectConfig(location.projectRoot, {
+    homeDir: location.homeDir,
   });
   const effectiveConfig = loadedConfig.trailstepConfig;
   if (effectiveConfig === undefined) {
@@ -182,7 +183,7 @@ async function promptForWorkflowRoleMapping(
   const configured = await configureLiteralAgentTarget({
     prompts: context.prompts,
     providerChoices: PROVIDER_CHOICES,
-    cwd: context.cwd,
+    cwd: (await projectScopeLocation(context)).projectRoot,
     io: context.io,
     packageCommandRunner: context.packageCommandRunner,
     env: context.env ?? {},

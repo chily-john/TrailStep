@@ -29,13 +29,13 @@ import {
   OFFICIAL_PROVIDER_PACKAGES,
 } from "../../../packages/providers/providers.js";
 import {
-  type ConfigScopeLocation,
   configScopePath,
   loadConfigScope,
   mutateConfigScope,
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
 import { promptSelect, promptText } from "../../../project/prompts/prompts.js";
+import { projectScopeLocation } from "../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 
 type SkillInstallMode = "prompt" | "install" | "skip";
@@ -90,7 +90,8 @@ export const initCommand: CliCommand<InitCommandArgs> = {
       throw new CliUsageError("trailstep init requires prompts to configure an agent target.");
     }
 
-    const location: ConfigScopeLocation = { projectRoot: context.cwd, homeDir: context.homeDir };
+    const location = await projectScopeLocation(context);
+    const projectRoot = location.projectRoot;
     const configPath = configScopePath(scope, location);
     const config = (await loadConfigScope(scope, location)).value ?? {};
     context.io.writeLine(OFFICIAL_PROVIDER_ADD_GUIDANCE);
@@ -134,7 +135,7 @@ export const initCommand: CliCommand<InitCommandArgs> = {
     }
 
     await offerMcpRegistration({
-      projectDir: context.cwd,
+      projectDir: projectRoot,
       io: context.io,
       scope,
       ...(context.prompts === undefined ? {} : { prompts: context.prompts }),
@@ -214,7 +215,7 @@ async function hasTrackedTrailStepSkillInstallation(
   context: CliCommandContext,
   expectedMarkers: Record<PackagedTrailStepSkillName, TrailStepSkillInstallationMarker>,
 ): Promise<boolean> {
-  const location: ConfigScopeLocation = { projectRoot: context.cwd, homeDir: context.homeDir };
+  const location = await projectScopeLocation(context);
   for (const configScope of skillInstallationMarkerScopesForScope(scope)) {
     const config = (await loadConfigScope(configScope, location)).value ?? {};
     const markersForConfigScope = retargetSkillMarkers(
@@ -240,7 +241,7 @@ async function markTrailStepSkillInstalled(
   context: CliCommandContext,
   markers: Record<PackagedTrailStepSkillName, TrailStepSkillInstallationMarker>,
 ): Promise<void> {
-  const location: ConfigScopeLocation = { projectRoot: context.cwd, homeDir: context.homeDir };
+  const location = await projectScopeLocation(context);
   const result = await mutateConfigScope(scope, location, (config) =>
     setTrailStepSkillInstallationMarkers(config, markers),
   );
@@ -283,18 +284,24 @@ async function runAgentSetupWithOfficialProviderRegistration(options: {
   const prompts = wrapPromptsWithProviderCapture(basePrompts, (selection) => {
     selectedProvider = selection;
   });
+  const projectRoot = (await projectScopeLocation(options.context)).projectRoot;
   const nextConfig = await runAgentSetupWizard({
     config: options.config,
     agentName: options.agentName,
     prompts,
     providerChoices: PROVIDER_CHOICES,
-    cwd: options.context.cwd,
+    cwd: projectRoot,
     io: options.context.io,
     packageCommandRunner: options.context.packageCommandRunner,
     env: options.context.env ?? {},
   });
   return selectedProvider !== undefined && isOfficialProviderPackageName(selectedProvider)
-    ? await registerOfficialProviderPackage(nextConfig, selectedProvider, options.context)
+    ? await registerOfficialProviderPackage(
+        nextConfig,
+        selectedProvider,
+        options.context,
+        projectRoot,
+      )
     : nextConfig;
 }
 
@@ -318,17 +325,18 @@ async function registerOfficialProviderPackage(
   config: Record<string, unknown>,
   packageName: string,
   context: CliCommandContext,
+  projectRoot: string,
 ): Promise<Record<string, unknown>> {
-  const packageManager = await detectPackageManager({ cwd: context.cwd });
+  const packageManager = await detectPackageManager({ cwd: projectRoot });
   const command = createPackageAddCommand({
     packageManager: packageManager.name,
     saveType: "dependencies",
     packageSpec: packageName,
     workspaceRoot:
-      packageManager.name === "pnpm" ? await isPnpmWorkspaceRoot({ cwd: context.cwd }) : false,
+      packageManager.name === "pnpm" ? await isPnpmWorkspaceRoot({ cwd: projectRoot }) : false,
   });
   const runner = context.packageCommandRunner ?? defaultPackageCommandRunner;
-  const result = await runner({ command: command.command, args: command.args, cwd: context.cwd });
+  const result = await runner({ command: command.command, args: command.args, cwd: projectRoot });
   if (result.exitCode !== 0) {
     throw new CliUsageError(
       `Package install failed for ${packageName} with exit code ${result.exitCode}.${result.stderr ? `\n${result.stderr}` : ""}`,
@@ -336,7 +344,7 @@ async function registerOfficialProviderPackage(
   }
 
   const provider = await loadProviderPackage(
-    join(context.cwd, "node_modules", ...packageName.split("/")),
+    join(projectRoot, "node_modules", ...packageName.split("/")),
   );
   const providers = toMutableRecord(config.providers);
   providers[provider.manifest.id] = {

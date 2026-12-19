@@ -2,7 +2,6 @@ import { isRecord } from "@trailstep/core";
 
 import { CliUsageError } from "../../command-contract/command-contract.js";
 import {
-  type ConfigScopeLocation,
   configScopePath,
   loadConfigScope,
   mutateConfigScope,
@@ -16,22 +15,18 @@ import type {
 } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { isDirectWorkflowFileReference } from "../reference/reference.js";
 
-function registryLocation(context: WorkflowRegistryContext): ConfigScopeLocation {
-  return { projectRoot: context.projectRoot, homeDir: context.homeDir };
-}
-
 export function configPathForScope(
   scope: WorkflowRegistryScope,
   context: WorkflowRegistryContext,
 ): string {
-  return configScopePath(scope, registryLocation(context));
+  return configScopePath(scope, context);
 }
 
 async function readRegistryScopeConfig(
   scope: WorkflowRegistryScope,
   context: WorkflowRegistryContext,
 ): Promise<Record<string, unknown>> {
-  return (await loadConfigScope(scope, registryLocation(context))).value ?? {};
+  return (await loadConfigScope(scope, context)).value ?? {};
 }
 
 /**
@@ -175,7 +170,7 @@ export async function writeWorkflowRegistryEntries(
     assertValidRegistrationName(entry.namespace);
     assertValidRegistrationName(entry.name);
   }
-  await mutateConfigScope(scope, registryLocation(context), (config) => {
+  await mutateConfigScope(scope, context, (config) => {
     const workflows = toMutableWorkflowRegistry(config.workflows);
     let workflowMetadata = toMutableWorkflowMetadataRegistry(config.workflowMetadata);
     let shouldWriteMetadata = isRecord(config.workflowMetadata);

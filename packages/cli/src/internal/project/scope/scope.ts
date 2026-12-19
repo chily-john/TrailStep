@@ -13,8 +13,10 @@ import {
 
 import type { CliCommandContext } from "../../command-contract/command-contract.js";
 import { CliUsageError } from "../../command-contract/command-contract.js";
+import type { ConfigScopeLocation } from "../config/config.js";
 
 type ProjectScopeContext = Pick<CliCommandContext, "cwd" | "env">;
+type ProjectScopeLocationContext = Pick<CliCommandContext, "cwd" | "env" | "homeDir">;
 
 const scopeByContext = new WeakMap<object, Promise<ProjectScope>>();
 
@@ -33,6 +35,22 @@ export function projectScope(context: ProjectScopeContext): Promise<ProjectScope
   const pending = resolveProjectScope({ cwd: context.cwd, env: context.env });
   scopeByContext.set(context, pending);
   return pending;
+}
+
+/**
+ * Build the one config-scope location for one CLI invocation.
+ *
+ * Every scope-aware command reads/writes config through this location, so the
+ * project root is resolved once and callers never assemble it from `context.cwd`.
+ */
+export async function projectScopeLocation(
+  context: ProjectScopeLocationContext,
+): Promise<ConfigScopeLocation> {
+  const scope = await projectScope(context);
+  return {
+    projectRoot: scope.projectRoot,
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+  };
 }
 
 /**

@@ -898,9 +898,12 @@ describe("real registry", () => {
     // duplicate partial legacy manifest parser: files 291 -> 290 and edges
     // 832 -> 828 (its imports plus the local parser edge and duplicate core
     // parser shape wiring removed, new core registration seam import added).
+    // A17 PS-C2 adds the shared project-scope location helper import and two
+    // CLI tests (project-scope source guard + generated-skill-warning): files
+    // 290 -> 292 and edges 828 -> 841 (13 repo import edges).
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 290, edges: 828, strict: 0 },
+      { id: "cli", files: 292, edges: 841, strict: 0 },
       // PB13 aliases the publish step's result to the shared workflow-output
       // contract, so `steps/approval/publish.ts` imports the shared door:
       // 428 -> 429. Files stay 169.
@@ -1009,9 +1012,10 @@ describe("real registry", () => {
         // transaction.test.ts: 290/209/81 -> 293/211/82 files.
         // W6-A/W6-B plus the concurrent working-tree CLI scope changes re-anchor
         // 293/211/82 -> 291/210/81 files. A17 PS-R8 deletes the duplicate
-        // partial legacy manifest parser: 290/209/81 files.
+        // partial legacy manifest parser: 290/209/81 files. A17 PS-C2 adds two
+        // CLI tests: 290/209/81 -> 292/209/83 files.
         id: "cli",
-        files: { total: 290, production: 209, tests: 81, components: 0 },
+        files: { total: 292, production: 209, tests: 83, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1370,9 +1374,11 @@ describe("real registry", () => {
     // colocated proof test: aggregate files 1098 -> 1100 and edges
     // 3435 -> 3449 (core +14: seven production and seven test edges).
     // A17 PS-R11 adds the shared provider contract helper module to trailtest:
-    // aggregate files 1100 -> 1101 and edges 3449 -> 3450.
-    expect(report.scorecard.files.total).toBe(1101);
-    expect(report.scorecard.edges.total).toBe(3450);
+    // aggregate files 1100 -> 1101 and edges 3449 -> 3450. A17 PS-C2 adds two
+    // CLI tests plus the project-scope location helper edge: aggregate files
+    // 1101 -> 1103 and edges 3450 -> 3463.
+    expect(report.scorecard.files.total).toBe(1103);
+    expect(report.scorecard.edges.total).toBe(3463);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

@@ -14,7 +14,7 @@ import {
   toMutableRecord,
   writeConfigScopeErrors,
 } from "../../../../project/config/config.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   configPathForScope,
@@ -44,12 +44,8 @@ export async function explainAgent(
     args.scope === undefined ? ["global", "project", "local"] : [args.scope];
   const scopeConfigs: Record<string, unknown>[] = [];
   const configuredIn: WorkflowRegistryScope[] = [];
-  const resolvedScope = await projectScope(context);
-  const location: ConfigScopeLocation = {
-    projectRoot: resolvedScope.projectRoot,
-    homeDir: context.homeDir,
-  };
-  const registryContext = { projectRoot: resolvedScope.projectRoot, homeDir: context.homeDir };
+  const location = await projectScopeLocation(context);
+  const registryContext = location;
   for (const scope of scopes) {
     const config = (await loadConfigScope(scope, location)).value ?? {};
     scopeConfigs.push(config);
@@ -107,14 +103,14 @@ export async function explainWorkflow(
 ): Promise<number> {
   // Both halves of the report read the project root: the display has to describe the same config
   // the runtime resolves, or it becomes another surface that can disagree with it.
-  const scope = await projectScope(context);
-  const projectRoot = scope.projectRoot;
+  const location = await projectScopeLocation(context);
+  const projectRoot = location.projectRoot;
   let resolved: ResolvedWorkflowReference | undefined;
   try {
     resolved = await resolveWorkflowReference(args.workflowRef, {
       cwd: context.cwd,
       projectRoot,
-      homeDir: context.homeDir,
+      homeDir: location.homeDir,
     });
   } catch (error) {
     if (error instanceof WorkflowResolutionError) {
@@ -137,7 +133,7 @@ export async function explainWorkflow(
     return 0;
   }
 
-  const rawScopes = await readRawScopeConfigs(context, projectRoot);
+  const rawScopes = await readRawScopeConfigs(location);
   // The configured entries come from the raw scopes (refs stay unexpanded), but the merge has
   // to be the runtime's merge. A third, deeper hand-rolled merge here is what let this display
   // list roles the runtime would never see.
@@ -204,11 +200,9 @@ interface RawScopeConfig {
  * intact before core expands them.
  */
 async function readRawScopeConfigs(
-  context: CliCommandContext,
-  projectRoot: string,
+  location: ConfigScopeLocation,
 ): Promise<readonly RawScopeConfig[]> {
   const scopes = ["global", "project", "local"] as const;
-  const location: ConfigScopeLocation = { projectRoot, homeDir: context.homeDir };
   return await Promise.all(
     scopes.map(async (scope) => ({
       scope,
@@ -440,9 +434,8 @@ export async function buildInteractiveRows(
   scope: WorkflowRegistryScope,
   context: CliCommandContext,
 ): Promise<readonly InteractiveRow[]> {
-  const projectRoot = (await projectScope(context)).projectRoot;
-  const config =
-    (await loadConfigScope(scope, { projectRoot, homeDir: context.homeDir })).value ?? {};
+  const location = await projectScopeLocation(context);
+  const config = (await loadConfigScope(scope, location)).value ?? {};
   const agents = toMutableRecord(config.agents);
   const customNames = Object.keys(agents)
     .filter((name) => !RESERVED_AGENT_NAMES.includes(name as (typeof RESERVED_AGENT_NAMES)[number]))
@@ -452,23 +445,22 @@ export async function buildInteractiveRows(
     name,
     label: `${name} — ${agentEntrySummary(agents[name])}`,
   }));
-  const workflowRows = await buildWorkflowRows(config, projectRoot, context);
+  const workflowRows = await buildWorkflowRows(config, location, context);
   return [...namedRows, ...workflowRows];
 }
 
 async function buildWorkflowRows(
   rawConfig: Record<string, unknown>,
-  projectRoot: string,
+  location: ConfigScopeLocation,
   context: CliCommandContext,
 ): Promise<readonly InteractiveWorkflowRoleRow[]> {
   const rows: InteractiveWorkflowRoleRow[] = [];
-  const registryContext = { projectRoot, homeDir: context.homeDir };
-  for (const entry of await listRegisteredWorkflowEntries(registryContext)) {
+  for (const entry of await listRegisteredWorkflowEntries(location)) {
     const ref = `${entry.namespace}/${entry.name}`;
     const resolved = await resolveWorkflowReference(ref, {
       cwd: context.cwd,
-      projectRoot,
-      homeDir: context.homeDir,
+      projectRoot: location.projectRoot,
+      homeDir: location.homeDir,
     });
     if (resolved?.workflow.agents === undefined) {
       continue;

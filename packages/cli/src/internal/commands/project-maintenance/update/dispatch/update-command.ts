@@ -19,7 +19,7 @@ import {
   defaultPackageCommandRunner,
   NpmRegistryError,
 } from "../../../../packages/installer/installer.js";
-import { projectScope } from "../../../../project/scope/scope.js";
+import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import {
   applyRecommendedConfigApplications,
   checkRegisteredWorkflowMcpToolsAndReport,
@@ -43,17 +43,18 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
       if (args.check) {
         return await checkRegisteredWorkflowMcpToolsAndReport(context);
       }
+      const projectRoot = (await projectScopeLocation(context)).projectRoot;
       const globalCliPlan =
         args.scope.kind === "global" || args.scope.kind === "all"
           ? await resolveGlobalCliUpdateTarget({
-              cwd: context.cwd,
+              cwd: projectRoot,
               packageCommandRunner: context.packageCommandRunner,
             })
           : undefined;
       const selfPlan =
         args.scope.kind === "project" || args.scope.kind === "all"
           ? await resolveTrailStepSelfUpdateTargets({
-              cwd: context.cwd,
+              cwd: projectRoot,
               packageCommandRunner: context.packageCommandRunner,
             })
           : undefined;
@@ -62,7 +63,7 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
         args.scope.kind === "workflows" ||
         args.scope.kind === "workflow"
           ? await resolveWorkflowPackageUpdateTargets({
-              cwd: (await projectScope(context)).projectRoot,
+              cwd: projectRoot,
               homeDir: context.homeDir,
               scope: args.scope,
               packageCommandRunner: context.packageCommandRunner,
@@ -171,7 +172,7 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
       }
 
       const updateGroups = createDependencyUpdateGroups({
-        cwd: context.cwd,
+        cwd: projectRoot,
         selfUpdates: selfPlan?.targets ?? [],
         workflowUpdates: workflowTargetsToApply,
       });
@@ -215,7 +216,7 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
           const installResult = await runPackageCommand({
             command: target.command,
             args: target.args,
-            cwd: context.cwd,
+            cwd: projectRoot,
           });
           if (installResult.exitCode !== 0) {
             context.io.writeError(

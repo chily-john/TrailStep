@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path";
 
 import type { CliCommandContext } from "../../../../command-contract/command-contract.js";
+import { installedPackageDirectoryPath } from "../../../../packages/installer/installer.js";
 import {
   loadConfigScope,
   mutateConfigScope,
@@ -86,9 +87,10 @@ function packageJsonPathForPreparedSource(
 ): string | undefined {
   if (preparedSource.installedPackage !== undefined) {
     return join(
-      preparedSource.installedPackage.installRoot,
-      "node_modules",
-      ...preparedSource.installedPackage.packageName.split("/"),
+      installedPackageDirectoryPath(
+        preparedSource.installedPackage.installRoot,
+        preparedSource.installedPackage.packageName,
+      ),
       "package.json",
     );
   }
@@ -98,10 +100,8 @@ function packageJsonPathForPreparedSource(
     // local directory packages resolve to their manifest.
     return resolve(preparedSource.cwd, preparedSource.source, "package.json");
   }
-  return resolve(
-    preparedSource.cwd,
-    "node_modules",
-    ...preparedSource.source.split("/"),
+  return join(
+    installedPackageDirectoryPath(preparedSource.cwd, preparedSource.source),
     "package.json",
   );
 }

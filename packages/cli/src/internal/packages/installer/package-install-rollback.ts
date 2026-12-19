@@ -60,10 +60,40 @@ export async function createPackageInstallSnapshot({
   };
 }
 
+export function recordInstalledPackageDirectory(
+  snapshot: PackageInstallSnapshot,
+  packageName: string,
+  options: { readonly existedBefore: boolean },
+): PackageInstallSnapshot {
+  return {
+    ...snapshot,
+    packageName,
+    ...(snapshot.packageDirectory !== undefined || options.existedBefore
+      ? {}
+      : {
+          packageDirectory: {
+            path: installedPackageDirectoryPath(snapshot.installRoot, packageName),
+            existed: false,
+          },
+        }),
+  };
+}
+
+/**
+ * Discards post-success temporary backups. Cleanup failures are reported as a
+ * warning so a successful config write is never reported as a failed command.
+ */
 export async function discardPackageInstallSnapshot(
   snapshot: PackageInstallSnapshot,
+  io: { writeError(line: string): void },
 ): Promise<void> {
-  await removeDirectoryBackups(snapshot);
+  try {
+    await removeDirectoryBackups(snapshot);
+  } catch (error) {
+    io.writeError(
+      `Warning: failed to clean up temporary package install backups in ${snapshot.installRoot}: ${error instanceof Error ? error.message : "unknown error"}`,
+    );
+  }
 }
 
 export async function reportPackageInstallRollback(

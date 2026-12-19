@@ -136,7 +136,7 @@ export const initCommand: CliCommand<InitCommandArgs> = {
       throw error;
     }
     for (const entry of installedProviderSnapshots) {
-      await discardPackageInstallSnapshot(entry.snapshot).catch(() => undefined);
+      await discardPackageInstallSnapshot(entry.snapshot, context.io);
     }
     writeConfigScopeErrors(context.io, configResult.errors);
     context.io.writeLine(`Wrote TrailStep agent config to ${configPath}.`);

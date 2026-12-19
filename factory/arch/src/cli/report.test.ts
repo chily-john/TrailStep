@@ -913,10 +913,13 @@ describe("real registry", () => {
     // strict stays 0. The PS-C5 review-fix propagates homeDir through the add
     // precheck, routes installed-package path joins through the kernel helper,
     // adds kernel package-name listing and provider/init install rollback; no
-    // new import edges, so files hold at 294 and edges hold at 830.
+    // new import edges, so files hold at 294 and edges hold at 830. The PS-C5
+    // second review-fix routes config-writes package.json joins through the
+    // installed-package path helper, adding one CLI import edge: files hold at
+    // 294 and edges 830 -> 831; strict stays 0.
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 294, edges: 830, strict: 0 },
+      { id: "cli", files: 294, edges: 831, strict: 0 },
       // PB13 aliases the publish step's result to the shared workflow-output
       // contract, so `steps/approval/publish.ts` imports the shared door:
       // 428 -> 429. Files stay 169.
@@ -1400,9 +1403,11 @@ describe("real registry", () => {
     // aggregate files 1104 -> 1105 and edges 3437 -> 3450. A17 PS-C5 moves the
     // package-install kernel helpers within CLI and reroutes callers: files
     // hold at 1105 and edges 3450 -> 3452. The PS-C5 review-fix adds no
-    // import edges, so files hold at 1105 and edges hold at 3452.
+    // import edges, so files hold at 1105 and edges hold at 3452. The PS-C5
+    // second review-fix adds one CLI import edge, so files hold at 1105 and
+    // edges 3452 -> 3453.
     expect(report.scorecard.files.total).toBe(1105);
-    expect(report.scorecard.edges.total).toBe(3452);
+    expect(report.scorecard.edges.total).toBe(3453);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

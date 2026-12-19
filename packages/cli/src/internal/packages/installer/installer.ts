@@ -25,6 +25,7 @@ export type { PackageInstallSnapshot } from "./package-install-rollback.js";
 export {
   createPackageInstallSnapshot,
   discardPackageInstallSnapshot,
+  recordInstalledPackageDirectory,
   reportPackageInstallRollback,
 } from "./package-install-rollback.js";
 export type { PackageJsonDependencyUpdate } from "./package-json-rewrite.js";

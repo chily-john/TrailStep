@@ -6,8 +6,10 @@ import { CliUsageError } from "../../../../command-contract/command-contract.js"
 import {
   createPackageInstallSnapshot,
   installedPackageDirectoryPath,
+  listInstalledPackageNames,
   type PackageInstallSnapshot,
   packageInstallRootForScope,
+  recordInstalledPackageDirectory,
   reportPackageInstallRollback,
 } from "../../../../packages/installer/installer.js";
 import { hasErrorCode, isRecord } from "../../../../project/config/config.js";
@@ -180,20 +182,29 @@ async function ensureNpmWorkflowPackageAvailable({
     }
   }
 
+  const previousPackageNames =
+    packageRef.sourceType === "github"
+      ? new Set(await listInstalledPackageNames(installRoot))
+      : undefined;
   const installSnapshot = await createPackageInstallSnapshot({
     installRoot,
     ...(packageRef.sourceType === "npm" ? { packageName: packageRef.packageName } : {}),
   });
+  const installedPackage = await installNpmWorkflowPackage({
+    packageRef,
+    scope,
+    projectRoot,
+    homeDir: context.homeDir,
+    packageCommandRunner: context.packageCommandRunner,
+  });
   return ensurePackageAvailableResult(
     "install",
-    await installNpmWorkflowPackage({
-      packageRef,
-      scope,
-      projectRoot,
-      homeDir: context.homeDir,
-      packageCommandRunner: context.packageCommandRunner,
-    }),
-    installSnapshot,
+    installedPackage,
+    previousPackageNames === undefined
+      ? installSnapshot
+      : recordInstalledPackageDirectory(installSnapshot, installedPackage.packageName, {
+          existedBefore: previousPackageNames.has(installedPackage.packageName),
+        }),
   );
 }
 

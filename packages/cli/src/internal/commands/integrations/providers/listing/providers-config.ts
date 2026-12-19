@@ -100,7 +100,7 @@ export async function addProvider(
     );
     throw error;
   }
-  await discardProviderPackageInstallSnapshot(prepared.installSnapshot);
+  await discardProviderPackageInstallSnapshot(prepared.installSnapshot, context.io);
   writeConfigScopeErrors(context.io, result.errors);
   context.io.writeLine(`Wrote provider ${providerId} to ${configPath}.`);
   writeProviderHookTrustWarning(context, prepared.hooksPresent);

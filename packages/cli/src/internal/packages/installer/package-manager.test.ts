@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
 import {
   createPackageAddCommand,
   createPackageInstallRunner,
+  createPackageInstallSnapshot,
   createPackageRemoveCommand,
   detectPackageManager,
+  discardPackageInstallSnapshot,
   installPackage,
   PackageInstallError,
   packageInstallRootForScope,
@@ -217,5 +219,49 @@ describe("installPackage", () => {
         packageCommandRunner: async () => ({ exitCode: 4 }),
       }),
     ).rejects.toBeInstanceOf(PackageInstallError);
+  });
+});
+
+describe("discardPackageInstallSnapshot", () => {
+  it("reports a cleanup warning without throwing when temporary backup removal fails", async ({
+    task,
+  }) => {
+    const installRoot = join(
+      "node_modules",
+      ".tmp-trailstep-package-manager-tests",
+      `${task.id}-discard`,
+    );
+    const packageDir = join(installRoot, "node_modules", "@scope", "pkg");
+    await mkdir(packageDir, { recursive: true });
+    await writeFile(join(packageDir, "package.json"), "{}\n", "utf8");
+    const snapshot = await createPackageInstallSnapshot({
+      installRoot,
+      packageName: "@scope/pkg",
+    });
+    const packageDirectory = snapshot.packageDirectory;
+    if (packageDirectory?.backupRoot === undefined) {
+      throw new Error("expected package directory backup");
+    }
+    const blockingFile = join(installRoot, "blocking-file");
+    await writeFile(blockingFile, "file\n", "utf8");
+    const errors: string[] = [];
+
+    await expect(
+      discardPackageInstallSnapshot(
+        {
+          ...snapshot,
+          packageDirectory: {
+            ...packageDirectory,
+            backupRoot: join(blockingFile, "backup"),
+          },
+        },
+        { writeError: (line) => errors.push(line) },
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(errors.join("\n")).toMatch(
+      /Warning: failed to clean up temporary package install backups/,
+    );
+    await rm(packageDirectory.backupRoot, { recursive: true, force: true });
   });
 });

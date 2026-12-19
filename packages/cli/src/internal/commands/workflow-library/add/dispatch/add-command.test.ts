@@ -2113,6 +2113,61 @@ describe("addCommand", () => {
     );
   });
 
+  it("rolls back a fresh anonymous github workflow package install when the registry write fails (PS-C5 B1)", async ({
+    task,
+  }) => {
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
+    );
+    await mkdir(join(cwd, ".git"), { recursive: true });
+    const homeDir = join(cwd, "home");
+    const packageDir = join(cwd, "node_modules", "@acme", "workflows");
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    await mkdir(resolve(cwd, ".trailstep"), { recursive: true });
+    const brokenConfig = "{ this is not json\n";
+    await writeFile(configPath, brokenConfig, "utf8");
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["add", "github:user/repo", "--scope", "project"],
+      cwd,
+      homeDir,
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+      packageCommandRunner: async () => {
+        await writeJson(join(cwd, "package.json"), {
+          devDependencies: { "@acme/workflows": "github:user/repo" },
+        });
+        await writeFile(join(cwd, "package-lock.json"), "lockfile\n", "utf8");
+        await mkdir(packageDir, { recursive: true });
+        await writeJson(join(packageDir, "package.json"), {
+          name: "@acme/workflows",
+          version: "1.2.3",
+          type: "module",
+          exports: { "./package.json": "./package.json" },
+          trailstep: { workflows: { review: "./index.mjs#reviewWorkflow" } },
+        });
+        await writeFile(
+          join(packageDir, "index.mjs"),
+          "export const reviewWorkflow = { id: 'review', start: () => ({ kind: 'done', output: {} }) };\n",
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toContain(`Cannot update project config at ${configPath}`);
+    expect(errors.join("\n")).toMatch(
+      /Cleanup: rolled back package install for @acme\/workflows in project scope\./,
+    );
+    await expect(stat(packageDir)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(cwd, "package.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(cwd, "package-lock.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(readFile(configPath, "utf8")).resolves.toBe(brokenConfig);
+  });
+
   it("preserves a reused package when discovery fails", async ({ task }) => {
     const cwd = resolve(
       join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),

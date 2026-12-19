@@ -14,6 +14,7 @@ import {
   PackageInstallError,
   type PackageInstallSnapshot,
   packageInstallRootForScope,
+  recordInstalledPackageDirectory,
   reportPackageInstallRollback,
 } from "../../../../packages/installer/installer.js";
 import {
@@ -97,11 +98,12 @@ export async function reportProviderPackageInstallCleanup(
 
 export async function discardProviderPackageInstallSnapshot(
   installSnapshot: PackageInstallSnapshot | undefined,
+  io: { writeError(line: string): void },
 ): Promise<void> {
   if (installSnapshot === undefined) {
     return;
   }
-  await discardPackageInstallSnapshot(installSnapshot);
+  await discardPackageInstallSnapshot(installSnapshot, io);
 }
 
 export async function loadProviderDefinition(
@@ -181,7 +183,7 @@ async function installProviderPackage(
     packageRef.packageName === undefined
       ? await listInstalledProviderPackageNames(installRoot)
       : [];
-  const installSnapshot = await createPackageInstallSnapshot({
+  let installSnapshot = await createPackageInstallSnapshot({
     installRoot,
     ...(packageRef.packageName === undefined ? {} : { packageName: packageRef.packageName }),
   });
@@ -214,6 +216,11 @@ async function installProviderPackage(
   const packageName =
     packageRef.packageName ??
     (await findInstalledProviderPackageName(installed.installRoot, installedBefore));
+  if (packageRef.packageName === undefined) {
+    installSnapshot = recordInstalledPackageDirectory(installSnapshot, packageName, {
+      existedBefore: installedBefore.includes(packageName),
+    });
+  }
   return {
     packageName,
     packageRoot: installedPackageDirectoryPath(installed.installRoot, packageName),

@@ -216,6 +216,21 @@ describe("loadTrailStepProjectConfig scope composition", () => {
     expect(loaded.trailstepConfig?.agents.default).toEqual([{ provider: "pi" }]);
   });
 
+  it("reports invalid timeout and stallTimeout values with config paths", async () => {
+    const paths = await sandbox();
+    await writeScopeConfig(paths.projectConfigPath, {
+      version: 1,
+      settings: { timeout: 0, stallTimeout: 1.5 },
+      workflows: { review: { settings: { timeout: -1 } } },
+    });
+
+    await expect(
+      loadTrailStepProjectConfig(paths.projectDir, { homeDir: paths.homeDir }),
+    ).rejects.toThrow(
+      "settings.timeout must be an integer number of milliseconds greater than or equal to 1. settings.stallTimeout must be an integer number of milliseconds greater than or equal to 1. workflows.review.settings.timeout must be an integer number of milliseconds greater than or equal to 1.",
+    );
+  });
+
   it("returns no config errors when every scope is valid", async () => {
     const paths = await sandbox();
     await writeScopeConfig(paths.globalConfigPath, {

@@ -249,11 +249,13 @@ const GOLDEN = {
 // 280/1244/720/524 -> 281/1249/724/525 (one production file, four value and
 // one type edge). A17 PS-R8 deletes the duplicate providers/manifests/
 // manifest.ts front door: 281/1249/724/525 -> 280/1248/723/525 (one production
-// file, one value edge).
+// file, one value edge). A17 PS-R9 shares the pure policy checks with config
+// parsing and flattened-config detection: 280/1248/723/525 ->
+// 280/1252/727/525 (four production value edges; files and type edges hold).
 const MEASURED = {
   files: 280,
-  edges: 1248,
-  valueEdges: 723,
+  edges: 1252,
+  valueEdges: 727,
   typeEdges: 525,
 } as const;
 

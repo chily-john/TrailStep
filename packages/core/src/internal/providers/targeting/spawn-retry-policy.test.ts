@@ -26,6 +26,27 @@ describe("validateSpawnRetryPolicy", () => {
     expect(() => validateSpawnRetryPolicy({ factor: 0.5 })).toThrow(TypeError);
     expect(() => validateSpawnRetryPolicy({ maxDelayMs: Number.NaN })).toThrow(TypeError);
   });
+
+  it("rejects zero, negative, fractional, and non-number values for every field", () => {
+    for (const value of [0, -1, 1.5, "2", true]) {
+      expect(() => validateSpawnRetryPolicy({ maxAttempts: value })).toThrow(
+        "spawnRetry.maxAttempts must be an integer greater than or equal to 1.",
+      );
+    }
+    for (const value of [-1, Number.POSITIVE_INFINITY, "0", true]) {
+      expect(() => validateSpawnRetryPolicy({ baseDelayMs: value })).toThrow(
+        "spawnRetry.baseDelayMs must be a non-negative finite number.",
+      );
+      expect(() => validateSpawnRetryPolicy({ maxDelayMs: value })).toThrow(
+        "spawnRetry.maxDelayMs must be a non-negative finite number.",
+      );
+    }
+    for (const value of [0.5, Number.POSITIVE_INFINITY, "2", true]) {
+      expect(() => validateSpawnRetryPolicy({ factor: value })).toThrow(
+        "spawnRetry.factor must be a finite number greater than or equal to 1.",
+      );
+    }
+  });
 });
 
 describe("resolveSpawnRetryPolicy", () => {

@@ -67,35 +67,52 @@ export function resolveRetryPolicy(options: ResolveRetryPolicyOptions): RetryPol
   const configuredMaxAttempts = tiers.find((policy) => policy?.maxAttempts !== undefined);
   const configuredRetryOn = tiers.find((policy) => policy?.retryOn !== undefined);
 
-  return {
-    maxAttempts: validateMaxAttempts(
-      configuredMaxAttempts?.maxAttempts ?? BUILT_IN_RETRY_POLICY.maxAttempts,
-    ),
-    retryOn: validateRetryOn(configuredRetryOn?.retryOn ?? BUILT_IN_RETRY_POLICY.retryOn),
-  };
+  return validateRetryPolicy({
+    maxAttempts: configuredMaxAttempts?.maxAttempts ?? BUILT_IN_RETRY_POLICY.maxAttempts,
+    retryOn: configuredRetryOn?.retryOn ?? BUILT_IN_RETRY_POLICY.retryOn,
+  });
 }
 
 export function validateRetryPolicy(input: RetryPolicyInput): RetryPolicy {
-  return {
-    maxAttempts: validateMaxAttempts(input.maxAttempts ?? BUILT_IN_RETRY_POLICY.maxAttempts),
-    retryOn: validateRetryOn(input.retryOn ?? BUILT_IN_RETRY_POLICY.retryOn),
-  };
-}
-
-function validateMaxAttempts(value: unknown): number {
-  const maxAttempts = value;
-
-  if (typeof maxAttempts !== "number" || !Number.isInteger(maxAttempts) || maxAttempts < 1) {
-    throw new TypeError("retry.maxAttempts must be an integer greater than or equal to 1.");
+  const maxAttempts = checkRetryMaxAttemptsValue(
+    input.maxAttempts ?? BUILT_IN_RETRY_POLICY.maxAttempts,
+  );
+  if (!maxAttempts.ok) {
+    throw new TypeError(maxAttempts.error);
   }
 
-  return maxAttempts;
+  const retryOn = checkRetryOnValue(input.retryOn ?? BUILT_IN_RETRY_POLICY.retryOn);
+  if (!retryOn.ok) {
+    throw new TypeError(retryOn.error);
+  }
+
+  return { maxAttempts: maxAttempts.value, retryOn: retryOn.value };
 }
 
-function validateRetryOn(value: unknown): RetryOnMode {
+export function checkRetryMaxAttemptsValue(
+  value: unknown,
+): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly error: string } {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+    return {
+      ok: false,
+      error: "retry.maxAttempts must be an integer greater than or equal to 1.",
+    };
+  }
+
+  return { ok: true, value };
+}
+
+export function checkRetryOnValue(
+  value: unknown,
+):
+  | { readonly ok: true; readonly value: RetryOnMode }
+  | { readonly ok: false; readonly error: string } {
   if (value !== "transient" && value !== "always") {
-    throw new TypeError('retry.retryOn must be either "transient" or "always".');
+    return {
+      ok: false,
+      error: 'retry.retryOn must be either "transient" or "always".',
+    };
   }
 
-  return value;
+  return { ok: true, value };
 }

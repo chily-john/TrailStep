@@ -485,10 +485,38 @@ describe("parseTrailStepConfig", () => {
       expect((error as TrailStepFailureError).failure.code).toBe("validation_failed");
       expect((error as TrailStepFailureError).failure.details).toEqual({
         diagnostics: [
-          "settings.timeout must be a number when present.",
-          "workflows.review.settings.timeout must be a number when present.",
+          "settings.timeout must be an integer number of milliseconds greater than or equal to 1.",
+          "workflows.review.settings.timeout must be an integer number of milliseconds greater than or equal to 1.",
         ],
       });
+    }
+  });
+
+  it("rejects invalid timeout and stallTimeout values at parse time with full config paths", () => {
+    for (const value of [0, -1, 1.5, "1000", true]) {
+      try {
+        parseTrailStepConfig({
+          version: 1,
+          customProviders: {},
+          agents: {},
+          settings: { timeout: value, stallTimeout: value },
+          workflows: {
+            review: { settings: { timeout: value, stallTimeout: value } },
+          },
+        });
+        throw new Error(`Expected parseTrailStepConfig to reject ${String(value)}.`);
+      } catch (error) {
+        expect(error).toBeInstanceOf(TrailStepFailureError);
+        expect((error as TrailStepFailureError).failure.code).toBe("validation_failed");
+        expect((error as TrailStepFailureError).failure.details).toEqual({
+          diagnostics: [
+            "settings.timeout must be an integer number of milliseconds greater than or equal to 1.",
+            "settings.stallTimeout must be an integer number of milliseconds greater than or equal to 1.",
+            "workflows.review.settings.timeout must be an integer number of milliseconds greater than or equal to 1.",
+            "workflows.review.settings.stallTimeout must be an integer number of milliseconds greater than or equal to 1.",
+          ],
+        });
+      }
     }
   });
 

@@ -53,6 +53,14 @@ describe("resolveRetryPolicy", () => {
     );
   });
 
+  it("rejects zero, negative, fractional, and non-number maxAttempts values", () => {
+    for (const value of [0, -1, 1.5, "2", true]) {
+      expect(() => resolveRetryPolicy({ step: { maxAttempts: value } })).toThrow(
+        "retry.maxAttempts must be an integer greater than or equal to 1.",
+      );
+    }
+  });
+
   it("rejects retry config embedded in prompt options", () => {
     expect(() =>
       step({ id: "prompted" }).prompt("Do work", { retry: { maxAttempts: 3 } } as never),

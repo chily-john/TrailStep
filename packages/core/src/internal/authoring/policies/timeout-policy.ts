@@ -17,6 +17,18 @@ export function resolveTimeoutPolicy(options: ResolveTimeoutPolicyOptions): Time
   return configured !== undefined ? validateTimeoutPolicy(configured) : BUILT_IN_TIMEOUT_POLICY;
 }
 
+export function checkTimeoutPolicyValue(
+  value: unknown,
+): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly error: string } {
+  return checkMillisecondPolicyValue(value, "timeout");
+}
+
+export function checkStallTimeoutPolicyValue(
+  value: unknown,
+): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly error: string } {
+  return checkMillisecondPolicyValue(value, "stallTimeout");
+}
+
 export interface StallPolicy {
   readonly stallTimeoutMs?: number;
 }
@@ -36,23 +48,35 @@ export function resolveStallPolicy(options: {
     return {};
   }
 
-  if (typeof configured !== "number" || !Number.isInteger(configured) || configured < 1) {
-    throw new TypeError(
-      "stallTimeout must be an integer number of milliseconds greater than or equal to 1.",
-    );
+  const check = checkStallTimeoutPolicyValue(configured);
+  if (!check.ok) {
+    throw new TypeError(check.error);
   }
 
-  return { stallTimeoutMs: configured };
+  return { stallTimeoutMs: check.value };
 }
 
 export function validateTimeoutPolicy(input: unknown): TimeoutPolicy {
-  if (typeof input !== "number" || !Number.isInteger(input) || input < 1) {
-    throw new TypeError(
-      "timeout must be an integer number of milliseconds greater than or equal to 1.",
-    );
+  const check = checkTimeoutPolicyValue(input);
+  if (!check.ok) {
+    throw new TypeError(check.error);
   }
 
-  return { timeoutMs: input };
+  return { timeoutMs: check.value };
+}
+
+function checkMillisecondPolicyValue(
+  value: unknown,
+  name: "timeout" | "stallTimeout",
+): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly error: string } {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+    return {
+      ok: false,
+      error: `${name} must be an integer number of milliseconds greater than or equal to 1.`,
+    };
+  }
+
+  return { ok: true, value };
 }
 
 function firstConfiguredPolicy(...policies: readonly unknown[]): unknown | undefined {

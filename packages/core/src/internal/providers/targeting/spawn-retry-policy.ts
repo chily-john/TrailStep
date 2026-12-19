@@ -40,6 +40,50 @@ export const BUILT_IN_SPAWN_RETRY_POLICY: SpawnRetryPolicy = {
   maxDelayMs: 60_000,
 };
 
+export function checkSpawnRetryMaxAttemptsValue(
+  value: unknown,
+): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly error: string } {
+  return checkSpawnRetryField(
+    value,
+    "maxAttempts",
+    (fieldValue) => Number.isInteger(fieldValue) && fieldValue >= 1,
+    "must be an integer greater than or equal to 1",
+  );
+}
+
+export function checkSpawnRetryBaseDelayMsValue(
+  value: unknown,
+): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly error: string } {
+  return checkSpawnRetryField(
+    value,
+    "baseDelayMs",
+    (fieldValue) => Number.isFinite(fieldValue) && fieldValue >= 0,
+    "must be a non-negative finite number",
+  );
+}
+
+export function checkSpawnRetryFactorValue(
+  value: unknown,
+): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly error: string } {
+  return checkSpawnRetryField(
+    value,
+    "factor",
+    (fieldValue) => Number.isFinite(fieldValue) && fieldValue >= 1,
+    "must be a finite number greater than or equal to 1",
+  );
+}
+
+export function checkSpawnRetryMaxDelayMsValue(
+  value: unknown,
+): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly error: string } {
+  return checkSpawnRetryField(
+    value,
+    "maxDelayMs",
+    (fieldValue) => Number.isFinite(fieldValue) && fieldValue >= 0,
+    "must be a non-negative finite number",
+  );
+}
+
 export function resolveSpawnRetryPolicy(
   options: ResolveSpawnRetryPolicyOptions = {},
 ): SpawnRetryPolicy {
@@ -52,25 +96,35 @@ export function resolveSpawnRetryPolicy(
 }
 
 export function validateSpawnRetryPolicy(input: SpawnRetryPolicyInput): SpawnRetryPolicy {
-  const maxAttempts = input.maxAttempts ?? BUILT_IN_SPAWN_RETRY_POLICY.maxAttempts;
-  const baseDelayMs = input.baseDelayMs ?? BUILT_IN_SPAWN_RETRY_POLICY.baseDelayMs;
-  const factor = input.factor ?? BUILT_IN_SPAWN_RETRY_POLICY.factor;
-  const maxDelayMs = input.maxDelayMs ?? BUILT_IN_SPAWN_RETRY_POLICY.maxDelayMs;
+  const maxAttempts = checkSpawnRetryMaxAttemptsValue(
+    input.maxAttempts ?? BUILT_IN_SPAWN_RETRY_POLICY.maxAttempts,
+  );
+  if (!maxAttempts.ok) {
+    throw new TypeError(maxAttempts.error);
+  }
+  const baseDelayMs = checkSpawnRetryBaseDelayMsValue(
+    input.baseDelayMs ?? BUILT_IN_SPAWN_RETRY_POLICY.baseDelayMs,
+  );
+  if (!baseDelayMs.ok) {
+    throw new TypeError(baseDelayMs.error);
+  }
+  const factor = checkSpawnRetryFactorValue(input.factor ?? BUILT_IN_SPAWN_RETRY_POLICY.factor);
+  if (!factor.ok) {
+    throw new TypeError(factor.error);
+  }
+  const maxDelayMs = checkSpawnRetryMaxDelayMsValue(
+    input.maxDelayMs ?? BUILT_IN_SPAWN_RETRY_POLICY.maxDelayMs,
+  );
+  if (!maxDelayMs.ok) {
+    throw new TypeError(maxDelayMs.error);
+  }
 
-  if (typeof maxAttempts !== "number" || !Number.isInteger(maxAttempts) || maxAttempts < 1) {
-    throw new TypeError("spawnRetry.maxAttempts must be an integer greater than or equal to 1.");
-  }
-  if (typeof baseDelayMs !== "number" || !Number.isFinite(baseDelayMs) || baseDelayMs < 0) {
-    throw new TypeError("spawnRetry.baseDelayMs must be a non-negative finite number.");
-  }
-  if (typeof factor !== "number" || !Number.isFinite(factor) || factor < 1) {
-    throw new TypeError("spawnRetry.factor must be a finite number greater than or equal to 1.");
-  }
-  if (typeof maxDelayMs !== "number" || !Number.isFinite(maxDelayMs) || maxDelayMs < 0) {
-    throw new TypeError("spawnRetry.maxDelayMs must be a non-negative finite number.");
-  }
-
-  return { maxAttempts, baseDelayMs, factor, maxDelayMs };
+  return {
+    maxAttempts: maxAttempts.value,
+    baseDelayMs: baseDelayMs.value,
+    factor: factor.value,
+    maxDelayMs: maxDelayMs.value,
+  };
 }
 
 /**
@@ -103,6 +157,19 @@ export async function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     }, ms);
     signal?.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+function checkSpawnRetryField(
+  value: unknown,
+  field: keyof SpawnRetryPolicyInput,
+  isValid: (fieldValue: number) => boolean,
+  rule: string,
+): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly error: string } {
+  if (typeof value !== "number" || !isValid(value)) {
+    return { ok: false, error: `spawnRetry.${field} ${rule}.` };
+  }
+
+  return { ok: true, value };
 }
 
 function firstConfiguredField(

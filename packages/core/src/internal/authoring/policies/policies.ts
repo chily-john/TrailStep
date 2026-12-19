@@ -6,13 +6,20 @@ export type {
   RetryOnMode,
   RetryPolicy,
 } from "./retry-policy.js";
-export { resolveRetryPolicy, validateRetryPolicy } from "./retry-policy.js";
+export {
+  checkRetryMaxAttemptsValue,
+  checkRetryOnValue,
+  resolveRetryPolicy,
+  validateRetryPolicy,
+} from "./retry-policy.js";
 export type {
   ResolveTimeoutPolicyOptions,
   StallPolicy,
   TimeoutPolicy,
 } from "./timeout-policy.js";
 export {
+  checkStallTimeoutPolicyValue,
+  checkTimeoutPolicyValue,
   resolveStallPolicy,
   resolveTimeoutPolicy,
   validateTimeoutPolicy,

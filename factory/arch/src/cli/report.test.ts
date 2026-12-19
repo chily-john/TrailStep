@@ -475,11 +475,14 @@ describe("real registry", () => {
     // at 1618 (one production value edge removed, one test edge added for the
     // failure-error import). A17 PS-R8 review-fix adds three test edges for the
     // abort/cancellation regression imports (working-agent and manifest-provider
-    // test files): total edges 1618 -> 1621; files hold at 406/283/123.
+    // test files): total edges 1618 -> 1621; files hold at 406/283/123. A17
+    // PS-R9 imports the shared policy checks into config parsing and flattened-
+    // config detection: total edges 1621 -> 1625 (+4 production value edges);
+    // files hold at 406/283/123.
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
     expect(core.files).toEqual({ total: 406, production: 283, tests: 123, components: 0 });
-    expect(core.edges.total).toBe(1621);
+    expect(core.edges.total).toBe(1625);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -1351,9 +1354,11 @@ describe("real registry", () => {
     // edge +1 test edge; CLI -2 imports and -1 relative parser import, plus
     // the new core seam import). A17 PS-R8 review-fix adds three core test
     // edges for abort/cancellation regression tests: aggregate edges
-    // 3428 -> 3431; files hold at 1098.
+    // 3428 -> 3431; files hold at 1098. A17 PS-R9 imports the shared policy
+    // checks into config parsing and flattened-config detection: aggregate
+    // edges 3431 -> 3435 (+4 core production value edges); files hold at 1098.
     expect(report.scorecard.files.total).toBe(1098);
-    expect(report.scorecard.edges.total).toBe(3431);
+    expect(report.scorecard.edges.total).toBe(3435);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

@@ -34,6 +34,14 @@ describe("resolveTimeoutPolicy", () => {
       "timeout must be an integer number of milliseconds greater than or equal to 1.",
     );
   });
+
+  it("rejects zero, negative, fractional, and non-number timeout values", () => {
+    for (const value of [0, -1, 1.5, "1000", true]) {
+      expect(() => resolveTimeoutPolicy({ step: value as never })).toThrow(
+        "timeout must be an integer number of milliseconds greater than or equal to 1.",
+      );
+    }
+  });
 });
 
 describe("resolveStallPolicy", () => {

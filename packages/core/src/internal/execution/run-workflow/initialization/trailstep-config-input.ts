@@ -1,8 +1,20 @@
 import type { TrailStepConfig } from "../../../../contracts/agents/agents.types.js";
 import {
+  checkRetryMaxAttemptsValue,
+  checkRetryOnValue,
+  checkStallTimeoutPolicyValue,
+  checkTimeoutPolicyValue,
+} from "../../../authoring/policies/policies.js";
+import {
   isParsedTrailStepConfig,
   parseTrailStepConfig,
 } from "../../../providers/targeting/parse-trailstep-config/parse-trailstep-config.js";
+import {
+  checkSpawnRetryBaseDelayMsValue,
+  checkSpawnRetryFactorValue,
+  checkSpawnRetryMaxAttemptsValue,
+  checkSpawnRetryMaxDelayMsValue,
+} from "../../../providers/targeting/targeting.js";
 export type TrailStepConfigInput = TrailStepConfig | Readonly<Record<string, unknown>>;
 
 export function parseTrailStepConfigInput(value: TrailStepConfigInput): TrailStepConfig {
@@ -43,11 +55,59 @@ function isFlattenedTrailStepConfig(value: TrailStepConfigInput): value is Trail
 }
 
 function isFlattenedSettings(value: unknown): value is NonNullable<TrailStepConfig["settings"]> {
-  return (
-    isPlainRecord(value) &&
-    (value.retry === undefined || isPlainRecord(value.retry)) &&
-    (value.timeout === undefined || typeof value.timeout === "number")
-  );
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+  if (value.retry !== undefined) {
+    if (!isPlainRecord(value.retry)) {
+      return false;
+    }
+    if (
+      value.retry.maxAttempts !== undefined &&
+      !checkRetryMaxAttemptsValue(value.retry.maxAttempts).ok
+    ) {
+      return false;
+    }
+    if (value.retry.retryOn !== undefined && !checkRetryOnValue(value.retry.retryOn).ok) {
+      return false;
+    }
+  }
+  if (value.timeout !== undefined && !checkTimeoutPolicyValue(value.timeout).ok) {
+    return false;
+  }
+  if (value.stallTimeout !== undefined && !checkStallTimeoutPolicyValue(value.stallTimeout).ok) {
+    return false;
+  }
+  if (value.spawnRetry !== undefined) {
+    if (!isPlainRecord(value.spawnRetry)) {
+      return false;
+    }
+    if (
+      value.spawnRetry.maxAttempts !== undefined &&
+      !checkSpawnRetryMaxAttemptsValue(value.spawnRetry.maxAttempts).ok
+    ) {
+      return false;
+    }
+    if (
+      value.spawnRetry.baseDelayMs !== undefined &&
+      !checkSpawnRetryBaseDelayMsValue(value.spawnRetry.baseDelayMs).ok
+    ) {
+      return false;
+    }
+    if (
+      value.spawnRetry.factor !== undefined &&
+      !checkSpawnRetryFactorValue(value.spawnRetry.factor).ok
+    ) {
+      return false;
+    }
+    if (
+      value.spawnRetry.maxDelayMs !== undefined &&
+      !checkSpawnRetryMaxDelayMsValue(value.spawnRetry.maxDelayMs).ok
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function isFlattenedAgentMappings(value: unknown): value is TrailStepConfig["agents"] {

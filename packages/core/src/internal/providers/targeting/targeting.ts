@@ -11,6 +11,10 @@ export { resolveAgentTargets } from "./resolve-agent-targets.js";
 export type { ResolveSpawnRetryPolicyOptions, SpawnRetryPolicy } from "./spawn-retry-policy.js";
 export {
   BUILT_IN_SPAWN_RETRY_POLICY,
+  checkSpawnRetryBaseDelayMsValue,
+  checkSpawnRetryFactorValue,
+  checkSpawnRetryMaxAttemptsValue,
+  checkSpawnRetryMaxDelayMsValue,
   resolveSpawnRetryPolicy,
   sleep,
   spawnRetryDelayMs,

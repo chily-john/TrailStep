@@ -210,9 +210,12 @@ describe("golden scorecard over packages/core/src", () => {
     // A17 PS-R7 adds the shared run-store/event-line.ts guard:
     // 280/1244/720/524 -> 281/1249/724/525 (one production file, four value and
     // one type edge). A17 PS-R8 deletes the duplicate providers/manifests/
-    // manifest.ts front door: 281/1249/724/525 -> 280/1248/723/525.
+    // manifest.ts front door: 281/1249/724/525 -> 280/1248/723/525. A17 PS-R9
+    // shares the pure policy checks with config parsing and flattened-config
+    // detection: 280/1248/723/525 -> 280/1252/727/525 (four production value
+    // edges; files and type edges hold).
     expect(first.files.production).toBe(280);
-    expect(first.edges.production).toEqual({ total: 1248, value: 723, type: 525 });
+    expect(first.edges.production).toEqual({ total: 1252, value: 727, type: 525 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

@@ -246,6 +246,63 @@ describe("startAgentHeartbeat", () => {
     heartbeat.stop();
   });
 
+  it("enforces a stallTimeout shorter than the heartbeat interval", async () => {
+    const tracker = createAgentProgressTracker();
+    const emit = vi.fn(async (_event: Event) => undefined);
+    const onStall = vi.fn();
+    const heartbeat = startAgentHeartbeat({
+      emit,
+      runId: "run-1",
+      workflowId: "workflow-1",
+      stepId: "review",
+      describe: () => "Working agent step review",
+      intervalMs: 60_000,
+      tracker,
+      stallTimeoutMs: 50,
+      onStall,
+    });
+
+    await vi.advanceTimersByTimeAsync(49);
+    expect(emit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    const stalledEvents = emit.mock.calls
+      .map((call) => call[0] as Event)
+      .filter((event) => event.type === "agent.stalled");
+    expect(stalledEvents).toHaveLength(1);
+    expect(stalledEvents[0]?.payload.data).toMatchObject({
+      msSinceLastOutput: 50,
+      stallTimeoutMs: 50,
+    });
+    expect(onStall).toHaveBeenCalledTimes(1);
+    heartbeat.stop();
+  });
+
+  it("reschedules the dedicated stall check after output arrives", async () => {
+    const tracker = createAgentProgressTracker();
+    const emit = vi.fn(async (_event: Event) => undefined);
+    const onStall = vi.fn();
+    const heartbeat = startAgentHeartbeat({
+      emit,
+      runId: "run-1",
+      workflowId: "workflow-1",
+      stepId: "review",
+      describe: () => "Working agent step review",
+      intervalMs: 60_000,
+      tracker,
+      stallTimeoutMs: 50,
+      onStall,
+    });
+
+    await vi.advanceTimersByTimeAsync(30);
+    tracker.recordOutput(5);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(onStall).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30);
+    expect(onStall).toHaveBeenCalledTimes(1);
+    heartbeat.stop();
+  });
+
   it("behaves exactly as before when no tracker is supplied", async () => {
     const emit = vi.fn(async (_event: Event) => undefined);
     const heartbeat = startAgentHeartbeat({

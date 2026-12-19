@@ -1,7 +1,7 @@
 import type { TrailStepProviderRegistration } from "../../../contracts/agents/agents.types.js";
 import { isRecord } from "../../../json/json.js";
 import { parseLegacyProviderManifest } from "./manifest.legacy.js";
-import { parseProviderManifest, throwIfNewDiagnostics } from "./manifest.parse.js";
+import { parseTrailStepProviderManifest, throwIfNewDiagnostics } from "./manifest.parse.js";
 
 export function parseTrailStepProviderRegistrations(
   path: string,
@@ -22,7 +22,7 @@ export function parseTrailStepProviderRegistrations(
   }
 
   for (const [name, registration] of Object.entries(value)) {
-    const parsed = parseProviderRegistration(`${path}.${name}`, registration, diagnostics);
+    const parsed = parseTrailStepProviderRegistration(`${path}.${name}`, registration, diagnostics);
     if (parsed !== undefined) {
       providers[name] = parsed;
     }
@@ -32,21 +32,35 @@ export function parseTrailStepProviderRegistrations(
   return providers;
 }
 
-function parseProviderRegistration(
+/**
+ * Parses one stored provider registration (modern, legacy or package source).
+ * The CLI reads registrations through this same core seam; an empty `path`
+ * keeps the CLI-facing `registration`/`manifest` diagnostic labels.
+ */
+export function parseTrailStepProviderRegistration(
   path: string,
   value: unknown,
   diagnostics: string[],
 ): TrailStepProviderRegistration | undefined {
+  const registrationLabel = path.length === 0 ? "registration" : path;
+  if (
+    path.length === 0 &&
+    (!isRecord(value) || !isRecord(value.source) || !isRecord(value.manifest))
+  ) {
+    diagnostics.push("registration must include source and manifest objects.");
+    return undefined;
+  }
   if (!isRecord(value)) {
     diagnostics.push(`${path} must be an object.`);
     return undefined;
   }
 
-  const source = parseSource(`${path}.source`, value.source, diagnostics);
+  const manifestPath = path.length === 0 ? "manifest" : `${path}.manifest`;
+  const source = parseSource(`${registrationLabel}.source`, value.source, diagnostics);
   const manifest =
     source?.type === "legacy-custom-provider"
-      ? parseLegacyProviderManifest(`${path}.manifest`, value.manifest, diagnostics)
-      : parseProviderManifest(`${path}.manifest`, value.manifest, diagnostics);
+      ? parseLegacyProviderManifest(manifestPath, value.manifest, diagnostics)
+      : parseTrailStepProviderManifest(manifestPath, value.manifest, diagnostics);
 
   if (source === undefined || manifest === undefined) {
     return undefined;

@@ -247,11 +247,13 @@ const GOLDEN = {
 // and the evidence/lifecycle consumers import the shared helpers.
 // A17 PS-R7 consolidates event-line validation into run-store/event-line.ts:
 // 280/1244/720/524 -> 281/1249/724/525 (one production file, four value and
-// one type edge).
+// one type edge). A17 PS-R8 deletes the duplicate providers/manifests/
+// manifest.ts front door: 281/1249/724/525 -> 280/1248/723/525 (one production
+// file, one value edge).
 const MEASURED = {
-  files: 281,
-  edges: 1249,
-  valueEdges: 724,
+  files: 280,
+  edges: 1248,
+  valueEdges: 723,
   typeEdges: 525,
 } as const;
 

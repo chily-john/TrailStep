@@ -63,12 +63,9 @@ export function startAgentHeartbeat(options: StartAgentHeartbeatOptions): AgentH
     resolveAgentHeartbeatIntervalMs(options.env) ??
     DEFAULT_AGENT_HEARTBEAT_INTERVAL_MS;
 
-  if (intervalMs <= 0) {
-    return { stop: () => undefined };
-  }
-
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let stallTimer: ReturnType<typeof setTimeout> | undefined;
   let elapsedMs = 0;
   let stallReported = false;
 
@@ -135,6 +132,10 @@ export function startAgentHeartbeat(options: StartAgentHeartbeatOptions): AgentH
     }
 
     stallReported = true;
+    if (stallTimer !== undefined) {
+      clearTimeout(stallTimer);
+      stallTimer = undefined;
+    }
     void emitStalled(snapshot);
     try {
       options.onStall?.(snapshot);
@@ -143,22 +144,54 @@ export function startAgentHeartbeat(options: StartAgentHeartbeatOptions): AgentH
     }
   };
 
-  const tick = (): void => {
-    if (stopped) {
+  const scheduleStallCheck = (): void => {
+    const stallTimeoutMs = options.stallTimeoutMs;
+    if (
+      stopped ||
+      stallReported ||
+      stallTimeoutMs === undefined ||
+      stallTimeoutMs <= 0 ||
+      options.tracker === undefined
+    ) {
       return;
     }
-    elapsedMs += intervalMs;
-    const snapshot = options.tracker?.snapshot();
-    void emitHeartbeat(snapshot === undefined ? elapsedMs : snapshot.elapsedMs, snapshot);
-    reportStallOnce(snapshot);
-    if (!stopped) {
-      timer = setTimeout(tick, intervalMs);
-      timer.unref?.();
+    const snapshot = options.tracker.snapshot();
+    if (snapshot.exited) {
+      return;
     }
+    const remainingMs = Math.max(1, Math.ceil(stallTimeoutMs - snapshot.msSinceLastOutput));
+    stallTimer = setTimeout(() => {
+      stallTimer = undefined;
+      if (stopped) {
+        return;
+      }
+      reportStallOnce(options.tracker?.snapshot());
+      if (!stopped && !stallReported) {
+        scheduleStallCheck();
+      }
+    }, remainingMs);
+    stallTimer.unref?.();
   };
 
-  timer = setTimeout(tick, intervalMs);
-  timer.unref?.();
+  if (intervalMs > 0) {
+    const tick = (): void => {
+      if (stopped) {
+        return;
+      }
+      elapsedMs += intervalMs;
+      const snapshot = options.tracker?.snapshot();
+      void emitHeartbeat(snapshot === undefined ? elapsedMs : snapshot.elapsedMs, snapshot);
+      reportStallOnce(snapshot);
+      if (!stopped) {
+        timer = setTimeout(tick, intervalMs);
+        timer.unref?.();
+      }
+    };
+
+    timer = setTimeout(tick, intervalMs);
+    timer.unref?.();
+  }
+  scheduleStallCheck();
 
   return {
     stop: () => {
@@ -166,6 +199,10 @@ export function startAgentHeartbeat(options: StartAgentHeartbeatOptions): AgentH
       if (timer !== undefined) {
         clearTimeout(timer);
         timer = undefined;
+      }
+      if (stallTimer !== undefined) {
+        clearTimeout(stallTimer);
+        stallTimer = undefined;
       }
     },
   };

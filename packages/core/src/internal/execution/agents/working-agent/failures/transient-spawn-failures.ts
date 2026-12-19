@@ -45,8 +45,8 @@ export function spawnErrorCodeFromError(error: unknown): string | undefined {
   return typeof code === "string" && code.length > 0 ? code : undefined;
 }
 
-/** Whether a thrown working-agent failure is a transient spawn failure. */
-export function isTransientWorkingAgentFailure(error: unknown): boolean {
+/** Whether a thrown working-agent failure is transient at the provider level. */
+function isTransientProviderFailure(error: unknown): boolean {
   if (!(error instanceof TrailStepFailureError)) {
     return false;
   }
@@ -62,6 +62,33 @@ export function isTransientWorkingAgentFailure(error: unknown): boolean {
     return isTransientSpawnErrorCode(spawnErrorCodeFromDetails(failure.details));
   }
   return false;
+}
+
+/**
+ * Whether a thrown working-agent failure is a transient spawn failure that
+ * the outer target loop may retry. Format-phase failures are deliberately
+ * excluded: Phase 1 already completed in the pinned session, so a format
+ * failure retries Phase 2 in-session and must never re-run the work phase.
+ */
+export function isTransientWorkingAgentFailure(error: unknown): boolean {
+  if (!(error instanceof TrailStepFailureError)) {
+    return false;
+  }
+  if (readStringField(error.failure.details, "phase") === "format") {
+    return false;
+  }
+  return isTransientProviderFailure(error);
+}
+
+/** Whether a format-phase failure is transient and retryable within Phase 2. */
+export function isTransientFormatPhaseFailure(error: unknown): boolean {
+  if (!(error instanceof TrailStepFailureError)) {
+    return false;
+  }
+  if (readStringField(error.failure.details, "phase") !== "format") {
+    return false;
+  }
+  return isTransientProviderFailure(error);
 }
 
 export function exitCodeFromDetails(details: unknown): number {

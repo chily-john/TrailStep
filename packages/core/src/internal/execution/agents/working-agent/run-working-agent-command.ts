@@ -224,10 +224,18 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
           lastAttemptTransient = transient;
           break;
         }
-        await sleep(delayMs ?? 0);
+        await sleep(delayMs ?? 0, options.signal);
+        if (isSignalAborted(options.signal)) {
+          failures.push(failureSummary);
+          lastAttemptTransient = transient;
+          break;
+        }
       } finally {
         failureScope.close();
       }
+    }
+    if (isSignalAborted(options.signal)) {
+      break;
     }
   }
 
@@ -235,9 +243,12 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
   // Preserve the transient classification of the final provider failure so
   // automatic step retry can see it: the aggregate exhausted code stays
   // permanent for deterministic failures, but carries retryable: true when
-  // the last target failed transiently.
+  // the last target failed transiently. Format-phase failures are never
+  // retryable at the step layer: Phase 1 work is already complete in its
+  // pinned session, so a format failure must not re-run the work phase.
   const retryable =
     lastFailure !== undefined &&
+    !isFormatPhaseFailure(lastFailure) &&
     isTransientStepProviderFailure(lastFailure.code, lastAttemptTransient);
   throw new TrailStepFailureError({
     code: "agent_target_exhausted",
@@ -262,6 +273,14 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
  * so it uses the per-attempt transient classification; the remaining codes
  * use the canonical transient-code allowlist.
  */
+function isFormatPhaseFailure(failure: WorkingAgentAttemptFailure): boolean {
+  return (
+    typeof failure.details === "object" &&
+    failure.details !== null &&
+    (failure.details as { readonly phase?: unknown }).phase === "format"
+  );
+}
+
 function isTransientStepProviderFailure(code: string, transient: boolean): boolean {
   // Provider failures and spawn errors are ambiguous by code alone: an exit
   // code 1 or an ENOENT spawn is deterministic while a rate limit, NTSTATUS
@@ -296,4 +315,8 @@ function detailNumber(details: unknown, field: string): number | undefined {
       ? (details as Record<string, unknown>)[field]
       : undefined;
   return typeof value === "number" ? value : undefined;
+}
+
+function isSignalAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
 }

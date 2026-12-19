@@ -5,7 +5,7 @@ import {
   buildProviderHygieneArgs,
   parseTrailStepProviderManifest,
   parseTrailStepProviderRegistrations,
-} from "./manifest.js";
+} from "./manifests.js";
 
 describe("provider manifest validation", () => {
   it("preserves provider-specific package manifest invocation fields", () => {
@@ -352,6 +352,127 @@ describe("provider manifest validation", () => {
         "trailstepProvider.manifest.hygiene must be an object when present.",
       ]);
     });
+  });
+});
+
+describe("stored provider manifest contract union", () => {
+  it("round-trips environment, env declarations and interactive.command through the core parser", () => {
+    const diagnostics: string[] = [];
+    const parsed = parseTrailStepProviderRegistrations(
+      "providers",
+      {
+        worker: {
+          source: { type: "local-manifest", path: "./worker.json" },
+          manifest: {
+            schemaVersion: 1,
+            id: "worker",
+            displayName: "Worker",
+            working: {
+              supported: true,
+              command: "worker",
+              prompt: { kind: "prompt-file" },
+              output: { style: "provider-output-file" },
+            },
+            interactive: { supported: true, command: "worker-int", args: ["--tty"] },
+            model: { supported: false },
+            thinking: { supported: false },
+            environment: {
+              required: ["WORKER_API_KEY"],
+              optional: ["WORKER_FEATURE"],
+            },
+            env: {
+              required: ["WORKER_TOKEN"],
+              optional: ["WORKER_OPT"],
+              values: { WORKER_FLAG: "on" },
+            },
+          },
+        },
+      },
+      diagnostics,
+    );
+
+    expect(diagnostics).toEqual([]);
+    expect(parsed.worker?.manifest).toMatchObject({
+      environment: {
+        required: ["WORKER_API_KEY"],
+        optional: ["WORKER_FEATURE"],
+      },
+      env: {
+        required: ["WORKER_TOKEN"],
+        optional: ["WORKER_OPT"],
+        values: { WORKER_FLAG: "on" },
+      },
+      interactive: { supported: true, command: "worker-int", args: ["--tty"] },
+    });
+  });
+
+  it("round-trips legacy stored environment and env map metadata", () => {
+    const diagnostics: string[] = [];
+    const parsed = parseTrailStepProviderRegistrations(
+      "providers",
+      {
+        local: {
+          source: { type: "legacy-custom-provider" },
+          manifest: {
+            schemaVersion: 1,
+            id: "local",
+            displayName: "Local",
+            working: {
+              supported: true,
+              command: "local-agent",
+              prompt: { kind: "prompt-file" },
+              output: { style: "provider-output-file" },
+            },
+            interactive: { supported: true, command: "local-agent", args: ["--tty"] },
+            model: { supported: false },
+            thinking: { supported: false },
+            environment: { required: ["LOCAL_KEY"] },
+            env: { API_KEY: "secret" },
+          },
+        },
+      },
+      diagnostics,
+    );
+
+    expect(diagnostics).toEqual([]);
+    expect(parsed.local?.manifest).toMatchObject({
+      environment: { required: ["LOCAL_KEY"] },
+      env: { values: { API_KEY: "secret" } },
+      interactive: { command: "local-agent", args: ["--tty"] },
+    });
+  });
+
+  it("reports legacy stored manifest diagnostics through the single core parser", () => {
+    try {
+      parseTrailStepProviderRegistrations(
+        "providers",
+        {
+          local: {
+            source: { type: "legacy-custom-provider" },
+            manifest: {
+              schemaVersion: 1,
+              displayName: "Local",
+              working: { supported: true },
+              interactive: { supported: false },
+              model: { supported: false },
+              thinking: { supported: false },
+              env: { API_KEY: 7 },
+            },
+          },
+        },
+        [],
+      );
+      throw new Error("Expected legacy stored manifest parsing to fail.");
+    } catch (error) {
+      expect(error).toBeInstanceOf(TrailStepFailureError);
+      expect((error as TrailStepFailureError).failure.details).toEqual({
+        diagnostics: expect.arrayContaining([
+          "providers.local.manifest.id must be a non-empty string.",
+          "providers.local.manifest.working.command must be a non-empty string.",
+          "providers.local.manifest.env.API_KEY must be a string.",
+        ]),
+      });
+    }
   });
 });
 

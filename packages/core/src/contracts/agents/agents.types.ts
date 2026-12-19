@@ -30,6 +30,7 @@ export type {
 } from "./agent-role.types.js";
 export type {
   ProviderHygieneArgs,
+  TrailStepProviderEnvironmentDeclarations,
   TrailStepProviderEnvironmentManifest,
   TrailStepProviderFollowUpManifest,
   TrailStepProviderHookCapability,

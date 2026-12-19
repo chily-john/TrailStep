@@ -49,6 +49,12 @@ export interface TrailStepProviderManifest {
   readonly thinking: TrailStepProviderThinkingManifest;
   readonly env?: TrailStepProviderEnvironmentManifest;
   /**
+   * Stored environment declarations (legacy top-level `environment` field in
+   * persisted registrations). Preserved alongside `env` so the manifest
+   * parser owns the full stored/parseable union.
+   */
+  readonly environment?: TrailStepProviderEnvironmentDeclarations;
+  /**
    * Default working directory for the provider CLI, resolved relative to the
    * step execution cwd when relative. Legacy custom-provider entries are
    * normalised into this same manifest field at parse time.
@@ -112,9 +118,13 @@ export interface TrailStepProviderInteractiveManifest {
   readonly permissionBypassFlag?: string;
 }
 
-export interface TrailStepProviderEnvironmentManifest {
+export interface TrailStepProviderEnvironmentDeclarations {
   readonly required?: readonly string[];
   readonly optional?: readonly string[];
+}
+
+export interface TrailStepProviderEnvironmentManifest
+  extends TrailStepProviderEnvironmentDeclarations {
   /**
    * Literal environment values set on provider processes (over the inherited
    * environment). Legacy custom-provider `env` maps normalise into this field

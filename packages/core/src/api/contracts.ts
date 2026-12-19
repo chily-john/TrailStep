@@ -31,6 +31,7 @@ export type {
   TrailStepCustomProviderThinkingOverrideSupport,
   TrailStepEvidenceSettings,
   TrailStepMcpConfig,
+  TrailStepProviderEnvironmentDeclarations,
   TrailStepProviderEnvironmentManifest,
   TrailStepProviderFollowUpManifest,
   TrailStepProviderHookCapability,

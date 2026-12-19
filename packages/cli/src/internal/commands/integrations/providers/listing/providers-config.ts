@@ -19,10 +19,10 @@ import {
 import { projectScope } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
-  type ProviderManifestWithStoredMetadata,
   type ProviderReferrer,
   prepareProviderForAdd,
   readRegistration,
+  type TrailStepProviderManifest,
   type TrailStepProviderRegistration,
 } from "../package/package.js";
 
@@ -172,7 +172,7 @@ export async function removeProvider(
 }
 
 export function writeManifestDetails(
-  manifest: ProviderManifestWithStoredMetadata,
+  manifest: TrailStepProviderManifest,
   context: CliCommandContext,
   hooksPresent = isRecord(manifest.hooks) && Object.keys(manifest.hooks).length > 0,
 ): void {

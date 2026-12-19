@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BUILT_IN_SPAWN_RETRY_POLICY,
   resolveSpawnRetryPolicy,
+  sleep,
   spawnRetryDelayMs,
   validateSpawnRetryPolicy,
 } from "./spawn-retry-policy.js";
@@ -78,5 +79,25 @@ describe("spawnRetryDelayMs", () => {
   it("caps the nominal delay", () => {
     expect(spawnRetryDelayMs(policy, 10, () => 1)).toBe(60_000);
     expect(spawnRetryDelayMs(policy, 10, () => 0)).toBe(30_000);
+  });
+});
+
+describe("sleep", () => {
+  it("resolves immediately when the signal is already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let settled = false;
+    await sleep(10_000, controller.signal).then(() => {
+      settled = true;
+    });
+    expect(settled).toBe(true);
+  });
+
+  it("resolves early when the signal aborts during the backoff", async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+    setTimeout(() => controller.abort(), 10);
+    await sleep(10_000, controller.signal);
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 });

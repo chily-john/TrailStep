@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Document, done, jsonSchema, step, type Workflow } from "../../../../api/authoring.js";
+import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import {
   parseTrailStepConfig,
   parseTrailStepProviderManifest,
@@ -1501,6 +1502,139 @@ describe("two-phase follow-up working providers", () => {
     const prompt = await readFile(requests[0]?.promptFile ?? "", "utf8");
     expect(prompt).toContain("output schema");
     expect(prompt).not.toContain("Do the task described below.");
+  });
+
+  for (const failureMode of ["exit", "spawn"] as const) {
+    it(`does not rerun Phase 1 or amplify retries on transient format ${failureMode} failures`, async () => {
+      const cwd = await mkdtemp(join(tmpdir(), `trailstep-core-format-${failureMode}-`));
+      const requests: WorkingAgentProcessRequest[] = [];
+      const workflow: Workflow<{ task: string }, { answer: string }> = {
+        id: `working-agent-format-${failureMode}-workflow`,
+        inputShape: { task: "string" },
+        outputShape: { answer: "string" },
+        agents: { reviewer: { size: "medium" } },
+        start(input) {
+          return step({ id: "review" })
+            .prompt(({ input }) => `Review ${input.task}.`, {
+              output: { answer: "string" },
+              agent: "reviewer",
+            })
+            .do((output) => done(output))(input);
+        },
+      };
+
+      const result = await runWorkflow({
+        workflow,
+        input: { task: failureMode },
+        runName: `working-agent-format-${failureMode}-run`,
+        cwd,
+        trailstepConfig: parseTrailStepConfig({
+          version: 1,
+          providers: {
+            "two-phase-agent": {
+              source: { type: "local-manifest", path: "./two-phase-agent.json" },
+              manifest: {
+                schemaVersion: 1,
+                id: "two-phase-agent",
+                displayName: "Two Phase Agent",
+                working: {
+                  supported: true,
+                  command: "two-phase-agent",
+                  args: ["--prompt-file", "{{promptFile}}"],
+                  prompt: { kind: "prompt-file" },
+                  output: {
+                    style: "stdout-json-envelope",
+                    parsing: { resultField: "result" },
+                  },
+                  followUp: {
+                    supported: true,
+                    sessionIdFlag: "--session",
+                    resumeArgs: ["--resume", "{{sessionId}}", "--prompt-file", "{{promptFile}}"],
+                  },
+                },
+                interactive: { supported: false, reason: "No interactive mode" },
+                model: { supported: false },
+                thinking: { supported: false },
+              },
+            },
+          },
+          agents: { medium: [{ provider: "two-phase-agent" }] },
+          settings: { spawnRetry: { maxAttempts: 3, baseDelayMs: 0, factor: 1, maxDelayMs: 0 } },
+        }),
+        workingAgentProcessRunner: async (request) => {
+          requests.push(request);
+          if (requests.length === 1) {
+            return { exitCode: 0, stdout: "Raw work report." };
+          }
+          if (failureMode === "exit") {
+            return { exitCode: 3221225794, stderr: "STATUS_DLL_INIT_FAILED" };
+          }
+          const error = new Error("spawn two-phase-agent EAGAIN") as NodeJS.ErrnoException;
+          error.code = "EAGAIN";
+          throw error;
+        },
+      });
+
+      expect(result.status).toBe("failure");
+      const phases = result.events
+        .filter((event) => event.type === "agent.spawned")
+        .map((event) => event.payload.phase);
+      expect(phases.filter((phase) => phase === "work")).toHaveLength(1);
+      expect(phases.filter((phase) => phase === "format")).toHaveLength(3);
+      expect(requests.filter((request) => request.outputFile.endsWith("work.txt"))).toHaveLength(1);
+      expect(result.events.filter((event) => event.type === "step.attemptFailed")).toHaveLength(0);
+    });
+  }
+
+  it("stops the target spawn retry loop when the signal aborts during backoff", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-backoff-cancel-"));
+    const controller = new AbortController();
+    let calls = 0;
+    const config = parseTrailStepConfig({
+      version: 1,
+      customProviders: { worker: { binary: "worker-agent" } },
+      agents: { medium: [{ provider: "worker" }] },
+      settings: { spawnRetry: { maxAttempts: 3, baseDelayMs: 200, factor: 1, maxDelayMs: 200 } },
+    });
+    const stepConfig = {
+      id: "review",
+      output: jsonSchema({
+        type: "object",
+        properties: { answer: { type: "string" } },
+        required: ["answer"],
+        additionalProperties: false,
+      }),
+      prompt: "Review this.",
+      requirements: { size: "medium" },
+    };
+
+    let caught: unknown;
+    try {
+      await runWorkingAgentCommand({
+        config,
+        workflowId: "backoff-cancel-workflow",
+        roleName: "reviewer",
+        role: { size: "medium" },
+        step: stepConfig as never,
+        renderedPrompt: "Review this.",
+        runDir: cwd,
+        cwd,
+        runner: async () => {
+          calls += 1;
+          setTimeout(() => controller.abort(), 10);
+          return { exitCode: 3221225794, stderr: "STATUS_DLL_INIT_FAILED" };
+        },
+        signal: controller.signal,
+        stepIndex: 1,
+        emit: async () => undefined,
+        runId: "run-cancel",
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(TrailStepFailureError);
+    expect(calls).toBe(1);
   });
 });
 

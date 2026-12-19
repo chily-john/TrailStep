@@ -134,6 +134,29 @@ describe("providersCommand", () => {
     });
   });
 
+  it("reads stored environment, env and interactive.command through the core registration parser", () => {
+    const registration = readRegistration({
+      source: { type: "legacy-custom-provider" },
+      manifest: {
+        ...validManifest,
+        interactive: { supported: true, command: "my-agent-int", args: ["--tty"] },
+        environment: { required: ["MY_AGENT_API_KEY"], optional: ["MY_AGENT_FEATURE"] },
+        env: { STATIC_FLAG: "on" },
+      },
+    });
+
+    expect(registration?.manifest.environment).toEqual({
+      required: ["MY_AGENT_API_KEY"],
+      optional: ["MY_AGENT_FEATURE"],
+    });
+    expect(registration?.manifest.env).toEqual({ values: { STATIC_FLAG: "on" } });
+    expect(registration?.manifest.interactive).toMatchObject({
+      supported: true,
+      command: "my-agent-int",
+      args: ["--tty"],
+    });
+  });
+
   it("preserves bare relative local manifest paths instead of treating them as npm refs", async ({
     task,
   }) => {

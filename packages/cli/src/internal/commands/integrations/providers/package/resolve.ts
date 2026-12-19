@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { parseTrailStepProviderManifest } from "@trailstep/core";
+import { parseTrailStepProviderManifest, type TrailStepProviderManifest } from "@trailstep/core";
 
 import type {
   CliCommandContext,
@@ -24,7 +24,6 @@ import { projectScope } from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import type {
   LoadedProviderDefinition,
-  ProviderManifestWithStoredMetadata,
   TrailStepProviderRegistration,
 } from "./provider-package.types.js";
 
@@ -215,7 +214,7 @@ async function listInstalledPackageNames(installRoot: string): Promise<readonly 
 async function readLocalManifest(
   manifestPath: string,
   context: CliCommandContext,
-): Promise<ProviderManifestWithStoredMetadata> {
+): Promise<TrailStepProviderManifest> {
   const fullPath = resolve(context.cwd, manifestPath);
   let value: unknown;
   try {
@@ -236,5 +235,5 @@ async function readLocalManifest(
       `Invalid provider manifest at ${manifestPath}:\n${diagnostics.join("\n")}`,
     );
   }
-  return isRecord(value) && isRecord(value.hooks) ? { ...manifest, hooks: value.hooks } : manifest;
+  return manifest;
 }

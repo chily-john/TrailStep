@@ -2,8 +2,8 @@
 // registration metadata, resolving/installing them, and checking their binary.
 export { resolveProviderBinary } from "./binary.js";
 export type {
-  ProviderManifestWithStoredMetadata,
   ProviderReferrer,
+  TrailStepProviderManifest,
   TrailStepProviderRegistration,
 } from "./provider-package.types.js";
 export {

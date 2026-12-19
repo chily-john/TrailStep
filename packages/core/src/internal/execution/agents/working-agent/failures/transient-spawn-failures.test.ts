@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { TrailStepFailureError } from "../../../../../contracts/failures/failures.js";
 import {
+  isTransientFormatPhaseFailure,
   isTransientSpawnErrorCode,
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,
@@ -38,7 +39,7 @@ describe("isTransientWorkingAgentFailure", () => {
     const transient = new TrailStepFailureError({
       code: "agent_provider_failed",
       message: "exited with code 3221225794",
-      details: { phase: "format", exitCode: 3221225794 },
+      details: { phase: "work", exitCode: 3221225794 },
     });
     const real = new TrailStepFailureError({
       code: "agent_provider_failed",
@@ -47,6 +48,23 @@ describe("isTransientWorkingAgentFailure", () => {
     });
     expect(isTransientWorkingAgentFailure(transient)).toBe(true);
     expect(isTransientWorkingAgentFailure(real)).toBe(false);
+  });
+
+  it("never retries a format-phase failure at the outer target loop", () => {
+    const formatExit = new TrailStepFailureError({
+      code: "agent_provider_failed",
+      message: "exited with code 3221225794",
+      details: { phase: "format", exitCode: 3221225794 },
+    });
+    const formatSpawn = new TrailStepFailureError({
+      code: "agent_provider_spawn_error",
+      message: "spawn EAGAIN",
+      details: { phase: "format", spawnErrorCode: "EAGAIN" },
+    });
+    expect(isTransientWorkingAgentFailure(formatExit)).toBe(false);
+    expect(isTransientWorkingAgentFailure(formatSpawn)).toBe(false);
+    expect(isTransientFormatPhaseFailure(formatExit)).toBe(true);
+    expect(isTransientFormatPhaseFailure(formatSpawn)).toBe(true);
   });
 
   it("extracts the errno code from a thrown spawn error", () => {

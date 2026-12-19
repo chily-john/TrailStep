@@ -3,7 +3,7 @@ import type {
   WorkflowAgentThinking,
 } from "../../../contracts/agents/agents.types.js";
 import { isRecord } from "../../../json/json.js";
-import { parseWorking } from "./manifest.parse.js";
+import { parseEnvironmentDeclarations, parseWorking } from "./manifest.parse.js";
 import {
   parseOptionalNonEmptyString,
   parseOptionalStringArray,
@@ -37,6 +37,11 @@ export function parseLegacyProviderManifest(
   const model = parseLegacyModel(`${path}.model`, value.model, diagnostics);
   const thinking = parseLegacyThinking(`${path}.thinking`, value.thinking, diagnostics);
   const env = parseOptionalStringRecord(`${path}.env`, value.env, diagnostics);
+  const environment = parseEnvironmentDeclarations(
+    `${path}.environment`,
+    value.environment,
+    diagnostics,
+  );
   const cwd = parseOptionalNonEmptyString(`${path}.cwd`, value.cwd, diagnostics);
 
   if (
@@ -47,6 +52,7 @@ export function parseLegacyProviderManifest(
     interactive === undefined ||
     model === undefined ||
     thinking === undefined ||
+    environment === null ||
     cwd === null
   ) {
     return undefined;
@@ -61,6 +67,7 @@ export function parseLegacyProviderManifest(
     model,
     thinking,
     ...(cwd === undefined ? {} : { cwd }),
+    ...(environment === undefined ? {} : { environment }),
     ...(env === undefined ? {} : { env: { values: env } }),
   };
 }

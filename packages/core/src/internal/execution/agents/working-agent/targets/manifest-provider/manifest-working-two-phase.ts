@@ -497,7 +497,11 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
         parentScope?.record(rateLimitFailure, formatSpawnEventId);
         throw rateLimitFailure;
       }
-      await sleep(delayMs ?? 0);
+      await sleep(delayMs ?? 0, options.signal);
+      if (isSignalAborted(options.signal)) {
+        parentScope?.record(rateLimitFailure, formatSpawnEventId);
+        throw rateLimitFailure;
+      }
       continue;
     }
 
@@ -584,4 +588,8 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
     parentScope?.record(exhaustedFailure, lastFormatSpawnEventId);
   }
   throw exhaustedFailure;
+}
+
+function isSignalAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
 }

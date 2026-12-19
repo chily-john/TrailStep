@@ -31,7 +31,11 @@ import {
 } from "../../../agent-process/agent-process.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { appendAttemptLog, appendStderrArtifact } from "../../attempts/attempts.js";
-import { isTransientSpawnExitCode, spawnErrorCodeFromError } from "../../failures/failures.js";
+import {
+  isTransientFormatPhaseFailure,
+  isTransientSpawnExitCode,
+  spawnErrorCodeFromError,
+} from "../../failures/failures.js";
 
 const STDERR_TAIL_LIMIT = 2000;
 
@@ -86,10 +90,12 @@ export async function spawnFormatWithTransientRetry(options: {
   const dispatchProvenance = options.dispatchProvenance;
   const parentScope = options.spawnFailureScope;
   for (let spawnTry = options.startSpawnTry ?? 1; ; spawnTry += 1) {
-    // Fresh per-transient-spawn child. Handled transient exits and successes
-    // discard it (close without forward); only terminal spawn failures
-    // record into it and forward to the command-owned parent before close.
+    // Fresh per-transient-spawn child. Handled transient failures and
+    // successes discard it (close without forward); only terminal spawn
+    // failures record into it and forward to the command-owned parent before
+    // close.
     const spawnScope = createSpawnFailureScope();
+    let spawnEventId: string;
     try {
       const spawnedEvent = createEvent({
         runId: options.runId,
@@ -113,7 +119,7 @@ export async function spawnFormatWithTransientRetry(options: {
         },
       });
       await options.emit(spawnedEvent);
-      const spawnEventId = spawnedEvent.id;
+      spawnEventId = spawnedEvent.id;
       await options.emit(
         createEvent({
           runId: options.runId,
@@ -157,9 +163,42 @@ export async function spawnFormatWithTransientRetry(options: {
           ...(options.progress === undefined ? {} : { progress: options.progress }),
         });
       } catch (error) {
-        spawnScope.record(error, spawnEventId);
-        parentScope?.forward(error, spawnScope);
-        throw error;
+        // A thrown transient spawn failure retries Phase 2 in the SAME
+        // session instead of escaping to the outer target loop and re-running
+        // the completed work phase. Non-transient errors (timeout, ENOENT,
+        // cancellation) fail immediately.
+        if (!isTransientFormatPhaseFailure(error)) {
+          spawnScope.record(error, spawnEventId);
+          parentScope?.forward(error, spawnScope);
+          throw error;
+        }
+        const transientFailure = error instanceof TrailStepFailureError ? error.failure : undefined;
+        const failureCode = transientFailure?.code ?? "agent_provider_spawn_error";
+        const message = transientFailure?.message ?? errorMessage(error);
+        const canRetry = spawnTry < spawnRetry.maxAttempts && options.signal?.aborted !== true;
+        const delayMs = canRetry ? spawnRetryDelayMs(spawnRetry, spawnTry) : undefined;
+        await recordFormatAttemptFailure({
+          options,
+          spawnTry,
+          spawnEventId,
+          failureCode,
+          message,
+          transient: true,
+          canRetry,
+          ...(delayMs === undefined ? {} : { delayMs }),
+        });
+        if (!canRetry) {
+          spawnScope.record(error, spawnEventId);
+          parentScope?.forward(error, spawnScope);
+          throw error;
+        }
+        await sleep(delayMs ?? 0, options.signal);
+        if (isSignalAborted(options.signal)) {
+          spawnScope.record(error, spawnEventId);
+          parentScope?.forward(error, spawnScope);
+          throw error;
+        }
+        continue;
       }
       if (result.exitCode === 0) {
         return { result, spawnEventId, spawnTry };
@@ -242,11 +281,87 @@ export async function spawnFormatWithTransientRetry(options: {
         parentScope?.forward(formatFailure, spawnScope);
         throw formatFailure;
       }
-      await sleep(delayMs ?? 0);
+      await sleep(delayMs ?? 0, options.signal);
+      if (isSignalAborted(options.signal)) {
+        const formatFailure = new TrailStepFailureError({
+          code: "agent_provider_failed",
+          message,
+          details: {
+            phase: "format",
+            attempt: options.attempt,
+            sessionId: options.sessionId,
+            exitCode: result.exitCode,
+            provider: options.command,
+            target: options.target.provider,
+            ...(options.model === undefined ? {} : { model: options.model }),
+            transient,
+            spawnTry,
+            ...(stderrTail === undefined ? {} : { stderrTail }),
+          },
+        });
+        spawnScope.record(formatFailure, spawnEventId);
+        parentScope?.forward(formatFailure, spawnScope);
+        throw formatFailure;
+      }
     } finally {
       spawnScope.close();
     }
   }
+}
+
+async function recordFormatAttemptFailure(params: {
+  readonly options: Parameters<typeof spawnFormatWithTransientRetry>[0];
+  readonly spawnTry: number;
+  readonly spawnEventId: string;
+  readonly failureCode: string;
+  readonly message: string;
+  readonly transient: boolean;
+  readonly canRetry: boolean;
+  readonly delayMs?: number;
+}): Promise<void> {
+  const { options, spawnTry, spawnEventId, failureCode, message, transient, canRetry, delayMs } =
+    params;
+  const decision = canRetry ? "retryFormat" : "fail";
+  await appendAttemptLog(options.files.attemptsFile, {
+    timestamp: new Date().toISOString(),
+    provider: options.target.provider,
+    ...(options.model === undefined ? {} : { model: options.model }),
+    phase: "format",
+    attempt: options.attempt,
+    spawnTry,
+    failureCode,
+    message,
+    transient,
+    decision,
+    ...(delayMs === undefined ? {} : { delayMs }),
+  });
+  await options.emit(
+    createEvent({
+      runId: options.runId,
+      workflowId: options.workflowId,
+      stepId: options.stepId,
+      type: "agent.attemptFailed",
+      payload: {
+        phase: "format",
+        attempt: options.attempt,
+        spawnTry,
+        provider: options.target.provider,
+        model: options.model,
+        sessionId: options.sessionId,
+        failureCode,
+        transient,
+        decision,
+        ...(delayMs === undefined ? {} : { delayMs }),
+        message,
+        ...dispatchProvenanceFields(options.dispatchProvenance, {
+          targetOrdinal: options.targetOrdinal,
+          formatValidationAttempt: options.attempt,
+          formatSpawnTry: spawnTry,
+          spawnEventId,
+        }),
+      },
+    }),
+  );
 }
 
 export function resolveManifestWorkingCwd(
@@ -318,7 +433,7 @@ export async function spawnManifestPhase(options: {
   const controller = new AbortController();
   let timedOut = false;
   const onCallerAbort = (): void => controller.abort();
-  if (options.signal?.aborted === true) {
+  if (isSignalAborted(options.signal)) {
     controller.abort();
   } else {
     options.signal?.addEventListener("abort", onCallerAbort, { once: true });
@@ -449,4 +564,8 @@ export async function writePhaseUsageFile(options: {
   } catch {
     // Best-effort only; never mask the main result.
   }
+}
+
+function isSignalAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
 }

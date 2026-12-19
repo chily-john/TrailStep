@@ -9,6 +9,7 @@ export {
 } from "./provider-rate-limit.js";
 export {
   exitCodeFromDetails,
+  isTransientFormatPhaseFailure,
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,
   spawnErrorCodeFromError,

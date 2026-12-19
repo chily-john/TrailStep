@@ -921,6 +921,98 @@ describe("runManifestWorkingProvider transient format spawn retry", () => {
     expect(requests).toHaveLength(2);
   });
 
+  it("retries a thrown transient format spawn error in the same session", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trailstep-format-spawn-retry-"));
+    const files = await createTwoPhaseFiles(dir);
+    const requests: WorkingAgentProcessRequest[] = [];
+    const { emit, getEvents } = createMockEmit();
+
+    const output = await runManifestWorkingProvider({
+      config: twoPhaseManifestConfig(envelopeFollowUpWorking()),
+      step: twoPhaseStep(),
+      role: { size: "medium" },
+      cwd: dir,
+      target: { provider: "worker" },
+      files,
+      renderedPrompt: "Do the review.",
+      timeoutMs: 30_000,
+      spawnRetry: fastSpawnRetry,
+      runner: async (request): Promise<WorkingAgentProcessResult> => {
+        requests.push(request);
+        if (requests.length === 1) {
+          return { exitCode: 0, stdout: "Raw work report: reviewed everything." };
+        }
+        if (requests.length === 2) {
+          const error = new Error("spawn worker EAGAIN") as NodeJS.ErrnoException;
+          error.code = "EAGAIN";
+          throw error;
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ result: JSON.stringify({ answer: "formatted" }) }),
+        };
+      },
+      emit,
+      runId: "test-run",
+      workflowId: "test-workflow",
+    });
+
+    expect(output).toEqual({ answer: "formatted" });
+    // Work once, then two format spawns in the SAME session.
+    expect(requests).toHaveLength(3);
+    const sessionId = (requests[0]?.args ?? []).at(-1);
+    expect(requests[1]?.args).toContain(sessionId);
+    expect(requests[2]?.args).toContain(sessionId);
+    const failed = getEvents().find((event) => event.type === "agent.attemptFailed");
+    expect(failed?.payload).toMatchObject({
+      phase: "format",
+      failureCode: "agent_provider_spawn_error",
+      transient: true,
+      decision: "retryFormat",
+    });
+  });
+
+  it("stops retrying format spawns when the signal aborts during backoff", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trailstep-format-backoff-cancel-"));
+    const files = await createTwoPhaseFiles(dir);
+    const requests: WorkingAgentProcessRequest[] = [];
+    const controller = new AbortController();
+    const { emit } = createMockEmit();
+
+    let caught: unknown;
+    try {
+      await runManifestWorkingProvider({
+        config: twoPhaseManifestConfig(envelopeFollowUpWorking()),
+        step: twoPhaseStep(),
+        role: { size: "medium" },
+        cwd: dir,
+        target: { provider: "worker" },
+        files,
+        renderedPrompt: "Do the review.",
+        timeoutMs: 30_000,
+        signal: controller.signal,
+        spawnRetry: { maxAttempts: 3, baseDelayMs: 500, factor: 1, maxDelayMs: 500 },
+        runner: async (request): Promise<WorkingAgentProcessResult> => {
+          requests.push(request);
+          if (requests.length === 1) {
+            return { exitCode: 0, stdout: "Raw work report." };
+          }
+          setTimeout(() => controller.abort(), 10);
+          return { exitCode: 3221225794, stderr: "STATUS_DLL_INIT_FAILED" };
+        },
+        emit,
+        runId: "test-run",
+        workflowId: "test-workflow",
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(TrailStepFailureError);
+    expect((caught as TrailStepFailureError).failure.details).toMatchObject({ phase: "format" });
+    expect(requests).toHaveLength(2);
+  });
+
   it("exhausts transient retries and fails with the recorded attempt trail", async () => {
     const dir = await mkdtemp(join(tmpdir(), "trailstep-format-transient-exhausted-"));
     const files = await createTwoPhaseFiles(dir);

@@ -25,6 +25,7 @@ export type {
 export {
   buildProviderHygieneArgs,
   parseTrailStepProviderManifest,
+  parseTrailStepProviderRegistration,
 } from "../internal/providers/manifests/manifests.js";
 export {
   layeredMcpToolDirs,

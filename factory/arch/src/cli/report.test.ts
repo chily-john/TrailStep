@@ -470,10 +470,13 @@ describe("real registry", () => {
     // one type); files hold at 405/283/122. A17 PS-R7 consolidates the event-line
     // guard in run-store/event-line.ts: files 405/283/122 ->
     // 407/284/123 (one production, one test file) and total edges 1612 -> 1618
-    // (+five production, +one test edge).
+    // (+five production, +one test edge). A17 PS-R8 deletes the duplicate core
+    // manifest.ts front door: files 407/284/123 -> 406/283/123; total edges hold
+    // at 1618 (one production value edge removed, one test edge added for the
+    // failure-error import).
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
-    expect(core.files).toEqual({ total: 407, production: 284, tests: 123, components: 0 });
+    expect(core.files).toEqual({ total: 406, production: 283, tests: 123, components: 0 });
     expect(core.edges.total).toBe(1618);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
@@ -882,10 +885,13 @@ describe("real registry", () => {
     // files stay 291, strict stays 0). DRAIN3 D2 (CLI sweep fixes, dead package
     // manifest parser removed) re-anchors cli 832 -> 831; files stay 291.
     // FX8 (R9 review fixes: entrypoint fallback unified, registration env merge)
-    // re-anchors cli 831 -> 832; files stay 291.
+    // re-anchors cli 831 -> 832; files stay 291. A17 PS-R8 deletes the CLI's
+    // duplicate partial legacy manifest parser: files 291 -> 290 and edges
+    // 832 -> 828 (its imports plus the local parser edge and duplicate core
+    // parser shape wiring removed, new core registration seam import added).
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 291, edges: 832, strict: 0 },
+      { id: "cli", files: 290, edges: 828, strict: 0 },
       // PB13 aliases the publish step's result to the shared workflow-output
       // contract, so `steps/approval/publish.ts` imports the shared door:
       // 428 -> 429. Files stay 169.
@@ -962,9 +968,10 @@ describe("real registry", () => {
         // result-shaping module + two colocated test files). A17 PS-R5
         // re-anchors 403/281/122 -> 405/283/122 files (wait-state and
         // branch-state helper modules). A17 PS-R7 adds the shared event-line
-        // guard module and its colocated test: 407/284/123 files.
+        // guard module and its colocated test: 407/284/123 files. A17 PS-R8
+        // deletes the duplicate core manifest.ts front door: 406/283/123 files.
         id: "core",
-        files: { total: 407, production: 284, tests: 123, components: 0 },
+        files: { total: 406, production: 283, tests: 123, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -987,9 +994,10 @@ describe("real registry", () => {
         // W4-C (config transaction) adds scopes.ts, transaction.ts and
         // transaction.test.ts: 290/209/81 -> 293/211/82 files.
         // W6-A/W6-B plus the concurrent working-tree CLI scope changes re-anchor
-        // 293/211/82 -> 291/210/81 files.
+        // 293/211/82 -> 291/210/81 files. A17 PS-R8 deletes the duplicate
+        // partial legacy manifest parser: 290/209/81 files.
         id: "cli",
-        files: { total: 291, production: 210, tests: 81, components: 0 },
+        files: { total: 290, production: 209, tests: 81, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1336,8 +1344,12 @@ describe("real registry", () => {
     // edges for the single archive manifest/path owner); files hold at 1098.
     // A17 PS-R7 re-anchors aggregate files 1098 -> 1100 (core +1 production,
     // +1 test file) and edges 3426 -> 3432 (core +5 production, +1 test edge).
-    expect(report.scorecard.files.total).toBe(1100);
-    expect(report.scorecard.edges.total).toBe(3432);
+    // A17 PS-R8 deletes duplicate manifest.ts front doors in core and CLI:
+    // aggregate files 1100 -> 1098 and edges 3432 -> 3428 (core -1 production
+    // edge +1 test edge; CLI -2 imports and -1 relative parser import, plus
+    // the new core seam import).
+    expect(report.scorecard.files.total).toBe(1098);
+    expect(report.scorecard.edges.total).toBe(3428);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

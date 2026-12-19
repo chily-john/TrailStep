@@ -562,6 +562,47 @@ export async function writePhaseUsageFile(options: {
   }
 }
 
-function isSignalAborted(signal: AbortSignal | undefined): boolean {
+/**
+ * Reclassifies any marker-less error thrown after Phase 1 work completed as a
+ * format-phase failure, so the outer command treats it as terminal for the
+ * target chain instead of falling back and re-running non-idempotent work.
+ * Cancellation keeps its AbortError shape/identity; an existing structured
+ * `phase: "format"` failure is returned unchanged to preserve identity.
+ */
+export function markPostPhase1Failure(
+  error: unknown,
+  signal: AbortSignal | undefined,
+  target: TrailStepAgentTarget,
+  sessionId: string,
+): unknown {
+  if (isSignalAborted(signal) || (error instanceof Error && error.name === "AbortError")) {
+    return error;
+  }
+  if (error instanceof TrailStepFailureError) {
+    const details = error.failure.details;
+    if (isRecord(details) && details.phase === "format") {
+      return error;
+    }
+    return new TrailStepFailureError({
+      ...error.failure,
+      details: {
+        ...(isRecord(details) ? details : {}),
+        ...(details === undefined || isRecord(details) ? {} : { cause: details }),
+        phase: "format",
+      },
+    });
+  }
+  return new TrailStepFailureError({
+    code: "agent_target_failed",
+    message: errorMessage(error),
+    details: { phase: "format", target: target.provider, sessionId },
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isSignalAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }

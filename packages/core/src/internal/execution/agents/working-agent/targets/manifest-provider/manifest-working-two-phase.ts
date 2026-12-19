@@ -41,6 +41,8 @@ import { defaultManifestWorkingArgs } from "./manifest-working-args.js";
 import { writeCapturedStdoutOutput } from "./manifest-working-output.js";
 import { writeFormatPhasePrompt, writeWorkPhasePrompt } from "./manifest-working-prompts.js";
 import {
+  isSignalAborted,
+  markPostPhase1Failure,
   outputFileSize,
   readPhase1Tail,
   resolveManifestWorkingCwd,
@@ -320,284 +322,288 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
     workScope.close();
   }
 
-  // Phase 2: pinned same-session format follow-up.
-  const phase2Args = renderCustomProviderArgs({
-    argv: resumeArgs,
-    values: {
-      sessionId,
-      promptFile: files.repairPromptFile,
-      outputFile: files.outputFile,
-      ...(context.model === undefined ? {} : { model: context.model }),
-      ...(context.thinking === undefined ? {} : { thinking: context.thinking }),
-      ...context.hygieneArgs,
-    },
-    errorCode: "agent_provider_invalid",
-    commandDescription: "Manifest follow-up resume command",
-  });
-
-  const validationDiagnostics: string[] = [];
-  let formatFailureMessage = "";
-  let lastFormatSpawnEventId: string | undefined;
-
-  await options.emit(
-    createEvent({
-      runId: options.runId,
-      workflowId: options.workflowId,
-      stepId: step.id,
-      type: "agent.outputRequested",
-      payload: {
-        phase: "format",
+  // Every failure after Phase 1 completed is format-phase terminal: reclassify
+  // marker-less format setup/events/spawns so the target chain never restarts work.
+  try {
+    // Phase 2: pinned same-session format follow-up.
+    const phase2Args = renderCustomProviderArgs({
+      argv: resumeArgs,
+      values: {
         sessionId,
-        ...dispatchProvenanceFields(dispatchProvenance, {
-          targetOrdinal: context.targetOrdinal,
-        }),
+        promptFile: files.repairPromptFile,
+        outputFile: files.outputFile,
+        ...(context.model === undefined ? {} : { model: context.model }),
+        ...(context.thinking === undefined ? {} : { thinking: context.thinking }),
+        ...context.hygieneArgs,
       },
-    }),
-  );
-  await options.emit(
-    createEvent({
-      runId: options.runId,
-      workflowId: options.workflowId,
-      stepId: step.id,
-      type: "agent.sessionResumed",
-      payload: {
-        sessionId,
-        phase: "format",
-        ...dispatchProvenanceFields(dispatchProvenance, {
-          targetOrdinal: context.targetOrdinal,
-        }),
-      },
-    }),
-  );
+      errorCode: "agent_provider_invalid",
+      commandDescription: "Manifest follow-up resume command",
+    });
 
-  let rateLimitTries = 0;
-  let nextFormatSpawnTry = 1;
-  for (let attempt = 1; attempt <= MAX_FORMAT_ATTEMPTS; ) {
-    const attemptBudgetMs = remainingMs();
-    if (attemptBudgetMs !== undefined && attemptBudgetMs <= 0) {
-      throw new TrailStepFailureError({
-        code: "agent_provider_timeout",
-        message: `Working agent step ${step.id} target '${target.provider}' timed out after ${options.timeoutMs}ms before format attempt ${attempt}.`,
-        details: {
+    const validationDiagnostics: string[] = [];
+    let formatFailureMessage = "";
+    let lastFormatSpawnEventId: string | undefined;
+
+    await options.emit(
+      createEvent({
+        runId: options.runId,
+        workflowId: options.workflowId,
+        stepId: step.id,
+        type: "agent.outputRequested",
+        payload: {
+          phase: "format",
+          sessionId,
+          ...dispatchProvenanceFields(dispatchProvenance, {
+            targetOrdinal: context.targetOrdinal,
+          }),
+        },
+      }),
+    );
+    await options.emit(
+      createEvent({
+        runId: options.runId,
+        workflowId: options.workflowId,
+        stepId: step.id,
+        type: "agent.sessionResumed",
+        payload: {
+          sessionId,
+          phase: "format",
+          ...dispatchProvenanceFields(dispatchProvenance, {
+            targetOrdinal: context.targetOrdinal,
+          }),
+        },
+      }),
+    );
+
+    let rateLimitTries = 0;
+    let nextFormatSpawnTry = 1;
+    for (let attempt = 1; attempt <= MAX_FORMAT_ATTEMPTS; ) {
+      const attemptBudgetMs = remainingMs();
+      if (attemptBudgetMs !== undefined && attemptBudgetMs <= 0) {
+        throw new TrailStepFailureError({
+          code: "agent_provider_timeout",
+          message: `Working agent step ${step.id} target '${target.provider}' timed out after ${options.timeoutMs}ms before format attempt ${attempt}.`,
+          details: {
+            phase: "format",
+            attempt,
+            sessionId,
+            target: target.provider,
+            ...(context.model === undefined ? {} : { model: context.model }),
+            timeoutMs: options.timeoutMs,
+          },
+        });
+      }
+      await writeFormatPhasePrompt({
+        repairPromptFile: files.repairPromptFile,
+        outputSchema: step.output.jsonSchema,
+        ...(attempt === 1 ? {} : { validationError: formatFailureMessage }),
+      });
+      const {
+        result: phase2Result,
+        spawnEventId: formatSpawnEventId,
+        spawnTry: formatSpawnTry,
+      } = await spawnFormatWithTransientRetry({
+        stepId: step.id,
+        target,
+        command: working.command ?? "",
+        args: phase2Args,
+        cwd: providerCwd,
+        files,
+        runner: options.runner,
+        env: providerEnv ?? options.env,
+        ...(providerEnv === undefined ? {} : { childEnv: providerEnv }),
+        signal: options.signal,
+        timeoutMs: attemptBudgetMs,
+        attempt,
+        sessionId,
+        targetOrdinal: context.targetOrdinal,
+        ...(dispatchProvenance === undefined ? {} : { dispatchProvenance }),
+        ...(parentScope === undefined ? {} : { spawnFailureScope: parentScope }),
+        model: context.model,
+        captureStdout,
+        spawnRetry,
+        startSpawnTry: nextFormatSpawnTry,
+        ...(options.progress === undefined ? {} : { progress: options.progress }),
+        emit: options.emit,
+        runId: options.runId,
+        workflowId: options.workflowId,
+      });
+      lastFormatSpawnEventId = formatSpawnEventId;
+      nextFormatSpawnTry = formatSpawnTry + 1;
+
+      // A rate limit in the format phase is not a schema violation: the provider
+      // never answered the reformat request. Retry the same session after a
+      // bounded backoff without consuming a validation attempt or rewriting the
+      // repair prompt as though the model had produced a bad shape.
+      // Only the captured streams are authoritative here: the output file may
+      // still hold the previous attempt's bytes, which would turn a stale limit
+      // into a false retry.
+      const rateLimitDetail =
+        detectProviderRateLimit(phase2Result.stdout) ??
+        detectProviderRateLimit(phase2Result.stderr, { rawErrorChannel: true });
+      if (rateLimitDetail !== undefined) {
+        rateLimitTries += 1;
+        const canRetryRateLimit =
+          rateLimitTries < spawnRetry.maxAttempts && options.signal?.aborted !== true;
+        const delayMs = canRetryRateLimit
+          ? spawnRetryDelayMs(spawnRetry, rateLimitTries)
+          : undefined;
+        const rateLimitFailure = providerRateLimitFailure({
+          stepId: step.id,
+          target: target.provider,
+          phase: "format",
+          attempts: rateLimitTries,
+          detail: rateLimitDetail,
+          provider: working.command ?? target.provider,
+          sessionId,
+          attempt,
+          ...(context.model === undefined ? {} : { model: context.model }),
+        });
+        const message = rateLimitFailure.failure.message;
+        await appendAttemptLog(files.attemptsFile, {
+          timestamp: new Date().toISOString(),
+          provider: target.provider,
+          ...(context.model === undefined ? {} : { model: context.model }),
           phase: "format",
           attempt,
-          sessionId,
-          target: target.provider,
-          ...(context.model === undefined ? {} : { model: context.model }),
-          timeoutMs: options.timeoutMs,
-        },
-      });
-    }
-    await writeFormatPhasePrompt({
-      repairPromptFile: files.repairPromptFile,
-      outputSchema: step.output.jsonSchema,
-      ...(attempt === 1 ? {} : { validationError: formatFailureMessage }),
-    });
-    const {
-      result: phase2Result,
-      spawnEventId: formatSpawnEventId,
-      spawnTry: formatSpawnTry,
-    } = await spawnFormatWithTransientRetry({
-      stepId: step.id,
-      target,
-      command: working.command ?? "",
-      args: phase2Args,
-      cwd: providerCwd,
-      files,
-      runner: options.runner,
-      env: providerEnv ?? options.env,
-      ...(providerEnv === undefined ? {} : { childEnv: providerEnv }),
-      signal: options.signal,
-      timeoutMs: attemptBudgetMs,
-      attempt,
-      sessionId,
-      targetOrdinal: context.targetOrdinal,
-      ...(dispatchProvenance === undefined ? {} : { dispatchProvenance }),
-      ...(parentScope === undefined ? {} : { spawnFailureScope: parentScope }),
-      model: context.model,
-      captureStdout,
-      spawnRetry,
-      startSpawnTry: nextFormatSpawnTry,
-      ...(options.progress === undefined ? {} : { progress: options.progress }),
-      emit: options.emit,
-      runId: options.runId,
-      workflowId: options.workflowId,
-    });
-    lastFormatSpawnEventId = formatSpawnEventId;
-    nextFormatSpawnTry = formatSpawnTry + 1;
+          spawnTry: formatSpawnTry,
+          failureCode: "agent_provider_failed",
+          message,
+          rateLimited: true,
+          transient: true,
+          decision: canRetryRateLimit ? "retryFormat" : "fail",
+          ...(delayMs === undefined ? {} : { delayMs }),
+        });
+        await options.emit(
+          createEvent({
+            runId: options.runId,
+            workflowId: options.workflowId,
+            stepId: step.id,
+            type: "agent.attemptFailed",
+            payload: {
+              phase: "format",
+              attempt,
+              spawnTry: formatSpawnTry,
+              provider: target.provider,
+              model: context.model,
+              sessionId,
+              rateLimited: true,
+              transient: true,
+              decision: canRetryRateLimit ? "retryFormat" : "fail",
+              ...(delayMs === undefined ? {} : { delayMs }),
+              message,
+              ...dispatchProvenanceFields(dispatchProvenance, {
+                targetOrdinal: context.targetOrdinal,
+                formatValidationAttempt: attempt,
+                formatSpawnTry,
+                spawnEventId: formatSpawnEventId,
+              }),
+            },
+          }),
+        );
+        if (isSignalAborted(options.signal)) {
+          throw workingAgentAbortError(
+            `Working agent step ${step.id} target '${target.provider}' format phase was aborted.`,
+          );
+        }
+        if (!canRetryRateLimit) {
+          parentScope?.record(rateLimitFailure, formatSpawnEventId);
+          throw rateLimitFailure;
+        }
+        await sleep(delayMs ?? 0, options.signal);
+        if (isSignalAborted(options.signal)) {
+          throw workingAgentAbortError(
+            `Working agent step ${step.id} target '${target.provider}' format phase was aborted.`,
+          );
+        }
+        continue;
+      }
 
-    // A rate limit in the format phase is not a schema violation: the provider
-    // never answered the reformat request. Retry the same session after a
-    // bounded backoff without consuming a validation attempt or rewriting the
-    // repair prompt as though the model had produced a bad shape.
-    // Only the captured streams are authoritative here: the output file may
-    // still hold the previous attempt's bytes, which would turn a stale limit
-    // into a false retry.
-    const rateLimitDetail =
-      detectProviderRateLimit(phase2Result.stdout) ??
-      detectProviderRateLimit(phase2Result.stderr, { rawErrorChannel: true });
-    if (rateLimitDetail !== undefined) {
-      rateLimitTries += 1;
-      const canRetryRateLimit =
-        rateLimitTries < spawnRetry.maxAttempts && options.signal?.aborted !== true;
-      const delayMs = canRetryRateLimit ? spawnRetryDelayMs(spawnRetry, rateLimitTries) : undefined;
-      const rateLimitFailure = providerRateLimitFailure({
-        stepId: step.id,
-        target: target.provider,
+      try {
+        await writeCapturedStdoutOutput({
+          provider: target.provider,
+          stepId: step.id,
+          outputFile: files.outputFile,
+          captureMode: step.output.captureMode,
+          stdout: phase2Result.stdout,
+          output: working.output,
+          extractOutputHook: context.extractOutputHook,
+        });
+        const formatted = await readWorkingAgentOutput({
+          stepId: step.id,
+          outputFile: files.outputFile,
+          step,
+        });
+        await options.emit(
+          createEvent({
+            runId: options.runId,
+            workflowId: options.workflowId,
+            stepId: step.id,
+            type: "agent.outputReceived",
+            payload: {
+              phase: "format",
+              attempt,
+              sessionId,
+              outputFile: files.outputFile,
+              outputSize: await outputFileSize(files.outputFile),
+              valid: true,
+              // Propagate the successful format spawn reference explicitly:
+              // `sessionId` is reused across attempts and cannot identify the
+              // actual spawn that produced this output.
+              ...dispatchProvenanceFields(dispatchProvenance, {
+                targetOrdinal: context.targetOrdinal,
+                formatValidationAttempt: attempt,
+                spawnEventId: formatSpawnEventId,
+              }),
+            },
+          }),
+        );
+        return formatted;
+      } catch (error) {
+        // Rate-limit failures raised while writing/reading the output are
+        // transient provider limits, never validation failures: forward them
+        // unchanged so the dispatch loop backs off instead of re-prompting.
+        if (error instanceof TrailStepFailureError && isProviderRateLimitFailure(error.failure)) {
+          parentScope?.record(error, formatSpawnEventId);
+          throw error;
+        }
+        // Output validation/parse failure: retry Phase 2 in the SAME session.
+        // The worker (Phase 1) is never re-run for format failures.
+        formatFailureMessage = errorMessage(error);
+        validationDiagnostics.push(`format attempt ${attempt}: ${formatFailureMessage}`);
+      }
+      // A new validation attempt starts a fresh process-level spawn counter; only
+      // rate-limit retries (which repeat the same attempt) continue it.
+      attempt += 1;
+      nextFormatSpawnTry = 1;
+    }
+
+    const exhaustedFailure = new TrailStepFailureError({
+      code: "agent_target_failed",
+      message: `Working agent step ${step.id} target '${target.provider}' failed output validation after ${MAX_FORMAT_ATTEMPTS} format attempts in session ${sessionId}.`,
+      details: {
         phase: "format",
-        attempts: rateLimitTries,
-        detail: rateLimitDetail,
-        provider: working.command ?? target.provider,
+        provider: target.provider,
         sessionId,
-        attempt,
-        ...(context.model === undefined ? {} : { model: context.model }),
-      });
-      const message = rateLimitFailure.failure.message;
-      await appendAttemptLog(files.attemptsFile, {
-        timestamp: new Date().toISOString(),
-        provider: target.provider,
-        ...(context.model === undefined ? {} : { model: context.model }),
-        phase: "format",
-        attempt,
-        spawnTry: formatSpawnTry,
-        failureCode: "agent_provider_failed",
-        message,
-        rateLimited: true,
-        transient: true,
-        decision: canRetryRateLimit ? "retryFormat" : "fail",
-        ...(delayMs === undefined ? {} : { delayMs }),
-      });
-      await options.emit(
-        createEvent({
-          runId: options.runId,
-          workflowId: options.workflowId,
-          stepId: step.id,
-          type: "agent.attemptFailed",
-          payload: {
-            phase: "format",
-            attempt,
-            spawnTry: formatSpawnTry,
-            provider: target.provider,
-            model: context.model,
-            sessionId,
-            rateLimited: true,
-            transient: true,
-            decision: canRetryRateLimit ? "retryFormat" : "fail",
-            ...(delayMs === undefined ? {} : { delayMs }),
-            message,
-            ...dispatchProvenanceFields(dispatchProvenance, {
-              targetOrdinal: context.targetOrdinal,
-              formatValidationAttempt: attempt,
-              formatSpawnTry,
-              spawnEventId: formatSpawnEventId,
-            }),
-          },
-        }),
-      );
-      if (isSignalAborted(options.signal)) {
-        throw workingAgentAbortError(
-          `Working agent step ${step.id} target '${target.provider}' format phase was aborted.`,
-        );
-      }
-      if (!canRetryRateLimit) {
-        parentScope?.record(rateLimitFailure, formatSpawnEventId);
-        throw rateLimitFailure;
-      }
-      await sleep(delayMs ?? 0, options.signal);
-      if (isSignalAborted(options.signal)) {
-        throw workingAgentAbortError(
-          `Working agent step ${step.id} target '${target.provider}' format phase was aborted.`,
-        );
-      }
-      continue;
+        attempts: MAX_FORMAT_ATTEMPTS,
+        validationDiagnostics,
+        phase1Tail,
+      },
+    });
+    // Preserve the last format spawn reference via the side channel, not in
+    // failure.details (and not only in the overwritten per-attempt usage
+    // artifact), so the outer `agent.attemptFailed` provenance can reference
+    // the actual last format spawn while the raw failure stays unchanged.
+    // The new aggregate is bound directly to the final output-producing
+    // format dispatch; the swallowed validator error is never forwarded as
+    // though it were the aggregate, and pre-dispatch prep/budget failures
+    // never reuse work or earlier-format IDs. Without a real format spawn,
+    // no reference is fabricated.
+    if (lastFormatSpawnEventId !== undefined) {
+      parentScope?.record(exhaustedFailure, lastFormatSpawnEventId);
     }
-
-    try {
-      await writeCapturedStdoutOutput({
-        provider: target.provider,
-        stepId: step.id,
-        outputFile: files.outputFile,
-        captureMode: step.output.captureMode,
-        stdout: phase2Result.stdout,
-        output: working.output,
-        extractOutputHook: context.extractOutputHook,
-      });
-      const formatted = await readWorkingAgentOutput({
-        stepId: step.id,
-        outputFile: files.outputFile,
-        step,
-      });
-      await options.emit(
-        createEvent({
-          runId: options.runId,
-          workflowId: options.workflowId,
-          stepId: step.id,
-          type: "agent.outputReceived",
-          payload: {
-            phase: "format",
-            attempt,
-            sessionId,
-            outputFile: files.outputFile,
-            outputSize: await outputFileSize(files.outputFile),
-            valid: true,
-            // Propagate the successful format spawn reference explicitly:
-            // `sessionId` is reused across attempts and cannot identify the
-            // actual spawn that produced this output.
-            ...dispatchProvenanceFields(dispatchProvenance, {
-              targetOrdinal: context.targetOrdinal,
-              formatValidationAttempt: attempt,
-              spawnEventId: formatSpawnEventId,
-            }),
-          },
-        }),
-      );
-      return formatted;
-    } catch (error) {
-      // Rate-limit failures raised while writing/reading the output are
-      // transient provider limits, never validation failures: forward them
-      // unchanged so the dispatch loop backs off instead of re-prompting.
-      if (error instanceof TrailStepFailureError && isProviderRateLimitFailure(error.failure)) {
-        parentScope?.record(error, formatSpawnEventId);
-        throw error;
-      }
-      // Output validation/parse failure: retry Phase 2 in the SAME session.
-      // The worker (Phase 1) is never re-run for format failures.
-      formatFailureMessage = errorMessage(error);
-      validationDiagnostics.push(`format attempt ${attempt}: ${formatFailureMessage}`);
-    }
-    // A new validation attempt starts a fresh process-level spawn counter; only
-    // rate-limit retries (which repeat the same attempt) continue it.
-    attempt += 1;
-    nextFormatSpawnTry = 1;
+    throw exhaustedFailure;
+  } catch (error) {
+    throw markPostPhase1Failure(error, options.signal, target, sessionId);
   }
-
-  const exhaustedFailure = new TrailStepFailureError({
-    code: "agent_target_failed",
-    message: `Working agent step ${step.id} target '${target.provider}' failed output validation after ${MAX_FORMAT_ATTEMPTS} format attempts in session ${sessionId}.`,
-    details: {
-      phase: "format",
-      provider: target.provider,
-      sessionId,
-      attempts: MAX_FORMAT_ATTEMPTS,
-      validationDiagnostics,
-      phase1Tail,
-    },
-  });
-  // Preserve the last format spawn reference via the side channel, not in
-  // failure.details (and not only in the overwritten per-attempt usage
-  // artifact), so the outer `agent.attemptFailed` provenance can reference
-  // the actual last format spawn while the raw failure stays unchanged.
-  // The new aggregate is bound directly to the final output-producing
-  // format dispatch; the swallowed validator error is never forwarded as
-  // though it were the aggregate, and pre-dispatch prep/budget failures
-  // never reuse work or earlier-format IDs. Without a real format spawn,
-  // no reference is fabricated.
-  if (lastFormatSpawnEventId !== undefined) {
-    parentScope?.record(exhaustedFailure, lastFormatSpawnEventId);
-  }
-  throw exhaustedFailure;
-}
-
-function isSignalAborted(signal: AbortSignal | undefined): boolean {
-  return signal?.aborted === true;
 }

@@ -1641,8 +1641,10 @@ describe("two-phase follow-up working providers", () => {
     expect(calls).toBe(1);
   });
 
-  function twoPhaseTargetConfig(): ReturnType<typeof parseTrailStepConfig> {
-    const provider = (id: string) => ({
+  function twoPhaseTargetConfig(
+    firstResumeArgs: string[] = ["--resume", "{{sessionId}}", "--prompt-file", "{{promptFile}}"],
+  ): ReturnType<typeof parseTrailStepConfig> {
+    const provider = (id: string, resumeArgs: string[] = firstResumeArgs) => ({
       source: {
         type: "local-manifest" as const,
         path: `./${id}.trailstep-provider.json`,
@@ -1663,7 +1665,7 @@ describe("two-phase follow-up working providers", () => {
           followUp: {
             supported: true as const,
             sessionIdFlag: "--session",
-            resumeArgs: ["--resume", "{{sessionId}}", "--prompt-file", "{{promptFile}}"],
+            resumeArgs,
           },
         },
         interactive: { supported: false as const, reason: "No interactive mode" },
@@ -1673,7 +1675,15 @@ describe("two-phase follow-up working providers", () => {
     });
     return parseTrailStepConfig({
       version: 1,
-      providers: { first: provider("first"), second: provider("second") },
+      providers: {
+        first: provider("first"),
+        second: provider("second", [
+          "--resume",
+          "{{sessionId}}",
+          "--prompt-file",
+          "{{promptFile}}",
+        ]),
+      },
       agents: { medium: [{ provider: "first" }, { provider: "second" }] },
       settings: { spawnRetry: { maxAttempts: 2, baseDelayMs: 0, factor: 1, maxDelayMs: 0 } },
     });
@@ -1754,8 +1764,139 @@ describe("two-phase follow-up working providers", () => {
       expect(workRequests).toHaveLength(1);
       expect(workRequests[0]?.command).toBe("first-agent");
       expect(requests.some((request) => request.command === "second-agent")).toBe(false);
+      // Terminal format failures stop the chain: telemetry must not claim a
+      // next target will be dispatched.
+      const attemptFailures = result.events.filter((event) => event.type === "agent.attemptFailed");
+      expect(attemptFailures.length).toBeGreaterThan(0);
+      for (const failure of attemptFailures) {
+        expect(failure.payload.decision).not.toBe("nextTarget");
+      }
+      const attempts = JSON.parse(
+        await readFile(join(result.runDir, "steps", "0001-review", "attempts.json"), "utf8"),
+      ) as Array<{ readonly phase: string; readonly decision: string }>;
+      expect(attempts.length).toBeGreaterThan(0);
+      for (const attempt of attempts) {
+        expect(attempt.decision).not.toBe("nextTarget");
+      }
     });
   }
+
+  it("makes malformed Phase 2 resumeArgs terminal after one Phase 1 work call", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-resume-args-terminal-"));
+    const requests: WorkingAgentProcessRequest[] = [];
+
+    const result = await runWorkflow({
+      workflow: reviewWorkflow("resume-args-terminal-workflow"),
+      input: { task: "resume-args" },
+      runName: "resume-args-terminal-run",
+      cwd,
+      trailstepConfig: twoPhaseTargetConfig([
+        "--resume",
+        "{{sessionId}}",
+        "--prompt-file",
+        "{{promptFile}}",
+        "{{bogus}}",
+      ]),
+      workingAgentProcessRunner: async (request) => {
+        requests.push(request);
+        if (request.outputFile.endsWith("work.txt")) {
+          return { exitCode: 0, stdout: "Raw work report." };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ result: JSON.stringify({ answer: "ok" }) }),
+        };
+      },
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("Expected malformed resumeArgs to fail the step.");
+    }
+    expect(result.failure.code).toBe("agent_target_exhausted");
+    expect(result.failure.details).toMatchObject({
+      attempts: [
+        {
+          target: "first",
+          code: "agent_provider_invalid",
+          details: { arg: "{{bogus}}", phase: "format" },
+        },
+      ],
+    });
+    const workRequests = requests.filter((request) => request.outputFile.endsWith("work.txt"));
+    expect(workRequests).toHaveLength(1);
+    expect(workRequests[0]?.command).toBe("first-agent");
+    expect(requests.some((request) => request.command === "second-agent")).toBe(false);
+    const attemptFailures = result.events.filter((event) => event.type === "agent.attemptFailed");
+    expect(attemptFailures).toHaveLength(1);
+    expect(attemptFailures[0]?.payload).toMatchObject({ phase: "format", decision: "fail" });
+  });
+
+  it("makes a post-Phase-1 format setup emit failure terminal without fallback", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-format-emit-failure-"));
+    const requests: WorkingAgentProcessRequest[] = [];
+
+    let caught: unknown;
+    try {
+      await runWorkingAgentCommand({
+        config: twoPhaseTargetConfig(),
+        workflowId: "format-emit-failure-workflow",
+        roleName: "reviewer",
+        role: { size: "medium" },
+        step: {
+          id: "review",
+          output: jsonSchema({
+            type: "object",
+            properties: { answer: { type: "string" } },
+            required: ["answer"],
+            additionalProperties: false,
+          }),
+          prompt: "Review this.",
+          requirements: { size: "medium" },
+        } as never,
+        renderedPrompt: "Review this.",
+        runDir: cwd,
+        cwd,
+        runner: async (request) => {
+          requests.push(request);
+          if (request.outputFile.endsWith("work.txt")) {
+            return { exitCode: 0, stdout: "Raw work report." };
+          }
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ result: JSON.stringify({ answer: "ok" }) }),
+          };
+        },
+        stepIndex: 1,
+        emit: async (event) => {
+          if (event.type === "agent.outputRequested") {
+            throw new Error("format setup emit failed");
+          }
+        },
+        runId: "run-format-emit-failure",
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(TrailStepFailureError);
+    const failure = (caught as TrailStepFailureError).failure;
+    expect(failure.code).toBe("agent_target_exhausted");
+    expect(failure.details).toMatchObject({
+      attempts: [
+        {
+          target: "first",
+          code: "agent_target_failed",
+          message: "format setup emit failed",
+          details: { phase: "format" },
+        },
+      ],
+    });
+    const workRequests = requests.filter((request) => request.outputFile.endsWith("work.txt"));
+    expect(workRequests).toHaveLength(1);
+    expect(workRequests[0]?.command).toBe("first-agent");
+    expect(requests.some((request) => request.command === "second-agent")).toBe(false);
+  });
 
   it("preserves outer target fallback for a Phase 1 work failure before formatting", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-work-fallback-"));
@@ -1857,6 +1998,14 @@ describe("two-phase follow-up working providers", () => {
     expect(result.status).toBe("cancelled");
     expect(requests).toHaveLength(2);
     expect(requests.filter((request) => request.outputFile.endsWith("work.txt"))).toHaveLength(1);
+    // Cancellation must not emit a spurious outer attemptFailed classified as
+    // work / nextTarget; only the observed format retry failure is recorded.
+    const attemptFailures = result.events.filter((event) => event.type === "agent.attemptFailed");
+    expect(attemptFailures.length).toBeGreaterThan(0);
+    for (const failure of attemptFailures) {
+      expect(failure.payload.phase).toBe("format");
+      expect(failure.payload.decision).not.toBe("nextTarget");
+    }
     expect(errorSpy).not.toHaveBeenCalled();
     expect(result.events.map((event) => event.type)).toEqual(
       expect.arrayContaining(["step.cancelled", "workflow.cancelled"]),

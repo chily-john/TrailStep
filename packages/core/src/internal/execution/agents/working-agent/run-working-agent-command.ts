@@ -156,6 +156,16 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
       } catch (error) {
         const transient = isTransientWorkingAgentFailure(error);
         const aborted = isSignalAborted(options.signal);
+        // Cancellation is not a target failure: an AbortError cancellation skips
+        // the outer attemptFailed record/event (the layer that observed the
+        // abort already recorded any bounded retry failure) and surfaces quiet
+        // cancellation. Structured timeout failures still emit their trail
+        // event before the abort check below.
+        if (aborted && error instanceof Error && error.name === "AbortError") {
+          throw workingAgentAbortError(
+            `Working agent step ${options.step.id} for role ${options.roleName} was aborted.`,
+          );
+        }
         const canRetry = transient && spawnTry < spawnRetry.maxAttempts && !aborted;
         const failureSummary = summarizeWorkingAgentAttemptFailure(target, error);
         const details = error instanceof TrailStepFailureError ? error.failure.details : undefined;
@@ -164,7 +174,10 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
         const stderrTail = stderrTailFromDetails(details);
         const rateLimited = isRateLimitedDetails(details);
         const delayMs = canRetry ? spawnRetryDelayMs(spawnRetry, spawnTry) : undefined;
-        const decision = canRetry ? "retry" : "nextTarget";
+        const formatTerminal = !canRetry && phase === "format";
+        // A terminal format failure stops the whole target chain, so its
+        // decision must not claim another target will be dispatched.
+        const decision = canRetry ? "retry" : formatTerminal ? "fail" : "nextTarget";
         // Correlation is read by error identity from this attempt’s scope,
         // not from failure.details: the raw failure (code/retryability/
         // details, including non-record details) reaches the step.failed
@@ -233,7 +246,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
           // A format-phase failure is terminal for the entire target chain:
           // Phase 1 work already completed in its pinned session, so falling
           // back to another target would re-run non-idempotent work.
-          formatPhaseTerminal = phase === "format";
+          formatPhaseTerminal = formatTerminal;
           break;
         }
         await sleep(delayMs ?? 0, options.signal);

@@ -13,7 +13,8 @@ import {
 import { withStepContext } from "../../../run-store/run-context/run-context.js";
 import { deriveRunState } from "../../../run-store/run-state/run-state.js";
 import {
-  recordedBranchKeyForStep,
+  recordedBranchIdentityForAttempt,
+  recordedBranchKeyForBranchId,
   replayCompletedSteps,
 } from "../replay-completed-steps/replay-completed-steps.js";
 import {
@@ -193,10 +194,20 @@ export async function replayToWaitingStep<
     };
   }
 
+  const pendingWaitIndex = options.events.indexOf(pendingWait);
+  const waitIdentity =
+    pendingWaitIndex === -1
+      ? {}
+      : recordedBranchIdentityForAttempt({
+          events: options.events,
+          event: pendingWait,
+          eventIndex: pendingWaitIndex,
+        });
   const recordedBranchKey =
     scopeBranchId === undefined
-      ? recordedBranchKeyForStep(options.events, pendingWait.stepId)
-      : readRecordedBranchKey(options.events, scopeBranchId);
+      ? waitIdentity.branchKey
+      : (recordedBranchKeyForBranchId(options.events, scopeBranchId) ?? waitIdentity.branchKey);
+  const targetBranchId = scopeBranchId ?? waitIdentity.branchId;
   const resolvedBranchNode =
     scopeBranchId === undefined
       ? undefined
@@ -225,6 +236,7 @@ export async function replayToWaitingStep<
     targetStepId: pendingWait.stepId,
     runDir: options.runDir,
     ...(resolvedBranchNode === undefined ? {} : { startNode: resolvedBranchNode }),
+    ...(targetBranchId === undefined ? {} : { targetBranchId }),
     ...(recordedBranchKey === undefined ? {} : { targetBranchKey: recordedBranchKey }),
   });
   if (replay.status === "failure") {
@@ -339,16 +351,4 @@ async function readResumedWaitDetails(
       outputSchema: requestRead.request.outputSchema,
     },
   };
-}
-
-function readRecordedBranchKey(events: readonly Event[], branchId: string): string | undefined {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-    if (event?.type !== "branch.created") continue;
-    if (event.payload.branchId !== branchId) continue;
-    if (typeof event.payload.branchKey === "string") {
-      return event.payload.branchKey;
-    }
-  }
-  return undefined;
 }

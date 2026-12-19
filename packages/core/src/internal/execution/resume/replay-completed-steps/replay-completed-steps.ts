@@ -7,6 +7,11 @@ import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { runContextStorage } from "../../../run-store/run-context/run-context.js";
 import { matchPlannedBranch } from "../../../run-store/run-state/run-state.js";
 import {
+  type PairedStepAttempt,
+  pairStepAttempts,
+  readBranchKeys,
+} from "./completed-history-support.js";
+import {
   nonIdempotentReplayRefusal,
   plannedBranchBasePath,
   readAttemptBranchId,
@@ -14,7 +19,10 @@ import {
   walkCompletedHistory,
 } from "./completed-history-walk.js";
 
-export { nonIdempotentReplayRefusal } from "./completed-history-walk.js";
+export {
+  nonIdempotentReplayRefusal,
+  readAttemptBranchId,
+} from "./completed-history-walk.js";
 
 /**
  * Walks a workflow's `start(...)` continuation forward through its recorded
@@ -41,6 +49,13 @@ export async function replayCompletedSteps<
    */
   readonly startNode?: ContinuationResult;
   /**
+   * Optional persisted branch id of the actual target attempt (from the
+   * pending wait event or the failing/cancelled attempt's own event). When
+   * given it takes precedence over `targetBranchKey` so a same-id sibling
+   * branch cannot mis-scope nested-branch replay or refusal.
+   */
+  readonly targetBranchId?: string;
+  /**
    * Optional branch identity for a nested parallel produced dynamically by a
    * completed step's `do` returning `parallel()/[]`. When the completed history
    * leaves the walker at that parallel node, its recorded branch is selected
@@ -56,25 +71,27 @@ export async function replayCompletedSteps<
     events: options.events,
     runDir: options.runDir,
     targetStepId: options.targetStepId,
+    ...(options.targetBranchId === undefined ? {} : { targetBranchId: options.targetBranchId }),
     ...(options.targetBranchKey === undefined ? {} : { targetBranchKey: options.targetBranchKey }),
   });
   if (walked.status === "failure") {
     return walked;
   }
 
+  const targetBranchKey = walked.targetBranchKey ?? options.targetBranchKey;
   let node = walked.node;
   if (
     !(isStepNode(node) && node.config.id === options.targetStepId) &&
-    options.targetBranchKey !== undefined
+    targetBranchKey !== undefined
   ) {
-    const matchedBranchNode = walked.branchNodes.get(options.targetBranchKey);
+    const matchedBranchNode = walked.branchNodes.get(targetBranchKey);
     if (matchedBranchNode !== undefined) {
       node = matchedBranchNode;
     } else if (isParallelNode(node)) {
       const match = matchPlannedBranch(
         node,
-        options.targetBranchKey,
-        plannedBranchBasePath(options.targetBranchKey),
+        targetBranchKey,
+        plannedBranchBasePath(targetBranchKey),
       );
       if (match !== undefined) {
         node = match.node;
@@ -154,34 +171,73 @@ export async function resolveBranchNodeFromHistory(options: {
   return { status: "success", node: match?.node };
 }
 
+/** Persisted branch identity of a recorded attempt, when one exists. */
+export interface AttemptBranchIdentity {
+  readonly branchId?: string;
+  readonly branchKey?: string;
+}
+
 /**
- * Reads the recorded branch key for the branch that executed `stepId`, from
- * the step's branch-decorated events and the branch's `branch.created` event.
- * Used by resume/retry/wait callers so replay can target a dynamic nested
- * branch by its persisted branch identity instead of guessing from the start
- * tree.
+ * Persisted branch identity of the attempt that owns `event` at
+ * `events[eventIndex]`. A branch-decorated event (split wait, cancellation, or
+ * step/attempt failure) supplies its own branchId; otherwise the attempt
+ * pairing identifies that attempt's `step.started` (or the active attempt
+ * containing a legacy non-terminal event such as a wait). Branch identity is
+ * never inferred from an unrelated same-step-id event on another parallel
+ * branch.
  */
-export function recordedBranchKeyForStep(
-  events: readonly Event[],
-  stepId: string,
-): string | undefined {
-  let branchId: string | undefined;
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-    if (event?.stepId !== stepId) continue;
-    const candidate = readAttemptBranchId(event);
-    if (candidate !== undefined) {
-      branchId = candidate;
-      break;
-    }
+export function recordedBranchIdentityForAttempt(options: {
+  readonly events: readonly Event[];
+  readonly event: Event;
+  readonly eventIndex: number;
+}): AttemptBranchIdentity {
+  const { events, event, eventIndex } = options;
+  let branchId = readAttemptBranchId(event);
+  if (branchId === undefined) {
+    branchId = pairedAttemptBranchId(events, event, eventIndex);
   }
   if (branchId === undefined) {
+    return {};
+  }
+  const branchKey = recordedBranchKeyForBranchId(events, branchId);
+  return { branchId, ...(branchKey === undefined ? {} : { branchKey }) };
+}
+
+/** Persisted branchKey for one branchId from its `branch.created` event. */
+export function recordedBranchKeyForBranchId(
+  events: readonly Event[],
+  branchId: string,
+): string | undefined {
+  return readBranchKeys(events).get(branchId);
+}
+
+function pairedAttemptBranchId(
+  events: readonly Event[],
+  event: Event,
+  eventIndex: number,
+): string | undefined {
+  const attempts = pairStepAttempts(events);
+  if (
+    event.type === "step.failed" ||
+    event.type === "step.completed" ||
+    event.type === "step.cancelled"
+  ) {
+    const paired = attempts.find((attempt) => attempt.terminalEventIndex === eventIndex);
+    return paired === undefined ? undefined : readAttemptBranchId(paired.startedEvent);
+  }
+  if (event.stepId === undefined || event.type === "step.started") {
     return undefined;
   }
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-    if (event?.type !== "branch.created" || event.payload.branchId !== branchId) continue;
-    return typeof event.payload.branchKey === "string" ? event.payload.branchKey : undefined;
+  let containing: PairedStepAttempt | undefined;
+  for (const attempt of attempts) {
+    if (attempt.stepId !== event.stepId) continue;
+    if (attempt.startedEventIndex >= eventIndex) continue;
+    if (attempt.terminalEventIndex !== undefined && attempt.terminalEventIndex <= eventIndex) {
+      continue;
+    }
+    if (containing === undefined || attempt.startedEventIndex > containing.startedEventIndex) {
+      containing = attempt;
+    }
   }
-  return undefined;
+  return containing === undefined ? undefined : readAttemptBranchId(containing.startedEvent);
 }

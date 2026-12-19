@@ -11,7 +11,9 @@ export function decorateBranchEvent(
   const isStepEvent =
     event.type === "step.started" ||
     event.type === "step.completed" ||
-    event.type === "step.cancelled";
+    event.type === "step.cancelled" ||
+    event.type === "step.failed" ||
+    event.type === "step.attemptFailed";
   const isWaitEvent =
     event.type === "wait.started" ||
     event.type === "wait.satisfied" ||

@@ -6,7 +6,7 @@ import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
 import {
   nonIdempotentReplayRefusal,
-  recordedBranchKeyForStep,
+  recordedBranchIdentityForAttempt,
   replayCompletedSteps,
 } from "../../resume/resume.js";
 
@@ -101,14 +101,21 @@ export async function replayToCancelledStep<
     };
   }
 
-  const targetBranchKey = recordedBranchKeyForStep(options.events, cancelledStepId);
+  const targetIdentity = recordedBranchIdentityForAttempt({
+    events: options.events,
+    event: cancelledEvent,
+    eventIndex: options.cancelledEventIndex,
+  });
   const replay = await replayCompletedSteps({
     workflow: options.workflow,
     events: options.events.slice(0, attemptStartIndex),
     input,
     targetStepId: cancelledStepId,
     runDir: options.runDir,
-    ...(targetBranchKey === undefined ? {} : { targetBranchKey }),
+    ...(targetIdentity.branchId === undefined ? {} : { targetBranchId: targetIdentity.branchId }),
+    ...(targetIdentity.branchKey === undefined
+      ? {}
+      : { targetBranchKey: targetIdentity.branchKey }),
   });
   if (replay.status === "failure") {
     return replay;

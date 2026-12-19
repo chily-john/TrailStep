@@ -345,25 +345,54 @@ export interface CompletedStepAttempt {
   readonly completedEventIndex: number;
 }
 
-interface CompletedStepAttemptStart {
-  readonly event: Event;
-  readonly eventIndex: number;
+/** One recorded step attempt paired with its start and (when terminal) end event. */
+export interface PairedStepAttempt {
+  readonly stepId: string;
   readonly stepIndex: number;
+  readonly startedEvent: Event;
+  readonly startedEventIndex: number;
+  readonly terminalEvent?: Event;
+  readonly terminalEventIndex?: number;
 }
 
-export function pairCompletedStepAttempts(
-  events: readonly Event[],
-): readonly CompletedStepAttempt[] {
-  const startedByStepId = new Map<string, CompletedStepAttemptStart[]>();
-  const attempts: CompletedStepAttempt[] = [];
+interface OpenStepAttempt {
+  readonly stepId: string;
+  readonly stepIndex: number;
+  readonly startedEvent: Event;
+  readonly startedEventIndex: number;
+  terminalEvent?: Event;
+  terminalEventIndex?: number;
+}
+
+/**
+ * Pairs every recorded `step.started` with the `step.completed`,
+ * `step.failed`, or `step.cancelled` that ends that attempt, in event order.
+ * Unfinished attempts (no terminal event yet) stay in the result without a
+ * terminal pairing. Shared by completed-history replay and target-attempt
+ * branch identity resolution so both use one attempt pairing rule.
+ */
+export function pairStepAttempts(events: readonly Event[]): readonly PairedStepAttempt[] {
+  const openByStepId = new Map<string, OpenStepAttempt[]>();
+  const recorded: OpenStepAttempt[] = [];
   let stepIndex = 0;
 
-  for (const [eventIndex, event] of events.entries()) {
+  for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
+    const event = events[eventIndex];
+    if (!event) {
+      continue;
+    }
     if (event.type === "step.started" && event.stepId) {
       stepIndex += 1;
-      const starts = startedByStepId.get(event.stepId) ?? [];
-      starts.push({ event, eventIndex, stepIndex });
-      startedByStepId.set(event.stepId, starts);
+      const attempt: OpenStepAttempt = {
+        stepId: event.stepId,
+        stepIndex,
+        startedEvent: event,
+        startedEventIndex: eventIndex,
+      };
+      const open = openByStepId.get(event.stepId) ?? [];
+      open.push(attempt);
+      openByStepId.set(event.stepId, open);
+      recorded.push(attempt);
       continue;
     }
 
@@ -373,23 +402,49 @@ export function pairCompletedStepAttempts(
         event.type === "step.cancelled") &&
       event.stepId
     ) {
-      const starts = startedByStepId.get(event.stepId);
-      const started = starts?.pop();
-      if (!started || event.type !== "step.completed") {
+      const open = openByStepId.get(event.stepId);
+      const attempt = open?.pop();
+      if (!attempt || attempt.terminalEventIndex !== undefined) {
         continue;
       }
-
-      attempts.push({
-        stepId: event.stepId,
-        stepIndex: started.stepIndex,
-        completedEvent: event,
-        startedEventIndex: started.eventIndex,
-        completedEventIndex: eventIndex,
-      });
+      attempt.terminalEvent = event;
+      attempt.terminalEventIndex = eventIndex;
     }
   }
 
-  return attempts.sort((left, right) => left.completedEventIndex - right.completedEventIndex);
+  return recorded.map((attempt) => ({
+    stepId: attempt.stepId,
+    stepIndex: attempt.stepIndex,
+    startedEvent: attempt.startedEvent,
+    startedEventIndex: attempt.startedEventIndex,
+    ...(attempt.terminalEvent === undefined
+      ? {}
+      : { terminalEvent: attempt.terminalEvent, terminalEventIndex: attempt.terminalEventIndex }),
+  }));
+}
+
+export function pairCompletedStepAttempts(
+  events: readonly Event[],
+): readonly CompletedStepAttempt[] {
+  return pairStepAttempts(events)
+    .flatMap((attempt) => {
+      if (
+        attempt.terminalEvent?.type !== "step.completed" ||
+        attempt.terminalEventIndex === undefined
+      ) {
+        return [];
+      }
+      return [
+        {
+          stepId: attempt.stepId,
+          stepIndex: attempt.stepIndex,
+          completedEvent: attempt.terminalEvent,
+          startedEventIndex: attempt.startedEventIndex,
+          completedEventIndex: attempt.terminalEventIndex,
+        },
+      ];
+    })
+    .sort((left, right) => left.completedEventIndex - right.completedEventIndex);
 }
 
 function readCompletedStepWaitOutputs(options: {

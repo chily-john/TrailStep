@@ -5,7 +5,7 @@ import type { StepNode } from "../../../authoring/step/step.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
 import {
-  recordedBranchKeyForStep,
+  recordedBranchIdentityForAttempt,
   replayCompletedSteps,
 } from "../replay-completed-steps/replay-completed-steps.js";
 
@@ -115,14 +115,22 @@ export async function replayToFailedStep<
     };
   }
 
-  const targetBranchKey = recordedBranchKeyForStep(options.events, failedStepEvent.stepId);
+  const failedStepEventIndex = options.events.indexOf(failedStepEvent);
+  const targetIdentity = recordedBranchIdentityForAttempt({
+    events: options.events,
+    event: failedStepEvent,
+    eventIndex: failedStepEventIndex,
+  });
   const replay = await replayCompletedSteps({
     workflow: options.workflow,
     events: options.events,
     input,
     targetStepId: failedStepEvent.stepId,
     runDir: options.runDir,
-    ...(targetBranchKey === undefined ? {} : { targetBranchKey }),
+    ...(targetIdentity.branchId === undefined ? {} : { targetBranchId: targetIdentity.branchId }),
+    ...(targetIdentity.branchKey === undefined
+      ? {}
+      : { targetBranchKey: targetIdentity.branchKey }),
   });
   if (replay.status === "failure") {
     return replay;

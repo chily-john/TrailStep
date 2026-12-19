@@ -13,6 +13,7 @@ import {
   joinParallel,
   type PendingParallelJoin,
   pairCompletedStepAttempts,
+  pairStepAttempts,
   parallelBranchMatchForAttempt,
   readAttemptBranchId,
   readBranchKeys,
@@ -35,12 +36,14 @@ export async function walkCompletedHistory(options: {
   readonly events: readonly Event[];
   readonly runDir: string;
   readonly targetStepId?: string;
+  readonly targetBranchId?: string;
   readonly targetBranchKey?: string;
 }): Promise<
   | {
       readonly status: "success";
       readonly node: ContinuationResult;
       readonly branchNodes: Map<string, ContinuationResult>;
+      readonly targetBranchKey?: string;
     }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
@@ -55,12 +58,14 @@ export async function walkCompletedHistory(options: {
       completedBranchIds.add(branchId);
     }
   }
-  const targetBranchId = resolveTargetBranchId({
+  const targetBranch = resolveTargetBranch({
     events: options.events,
     branchRecords,
     ...(options.targetStepId === undefined ? {} : { targetStepId: options.targetStepId }),
+    ...(options.targetBranchId === undefined ? {} : { targetBranchId: options.targetBranchId }),
     ...(options.targetBranchKey === undefined ? {} : { targetBranchKey: options.targetBranchKey }),
   });
+  const targetBranchId = targetBranch.branchId;
   for (const record of branchRecords.values()) {
     // A nested branch record with child branches but no completed step attempt
     // on that branch split directly from a non-step continuation (for example
@@ -120,35 +125,107 @@ export async function walkCompletedHistory(options: {
   if (walked.status === "failure") {
     return walked;
   }
-  return { status: "success", node: walked.node, branchNodes };
+  return {
+    status: "success",
+    node: walked.node,
+    branchNodes,
+    ...(targetBranch.branchKey === undefined ? {} : { targetBranchKey: targetBranch.branchKey }),
+  };
 }
 
-function resolveTargetBranchId(options: {
+function resolveTargetBranch(options: {
   readonly events: readonly Event[];
   readonly branchRecords: ReadonlyMap<string, BranchRecord>;
   readonly targetStepId?: string;
+  readonly targetBranchId?: string;
   readonly targetBranchKey?: string;
-}): string | undefined {
-  if (options.targetBranchKey !== undefined) {
-    for (const record of options.branchRecords.values()) {
-      if (record.branchKey === options.targetBranchKey) {
-        return record.branchId;
+}): { readonly branchId?: string; readonly branchKey?: string } {
+  const { branchRecords, targetBranchId, targetBranchKey, targetStepId } = options;
+  let resolved: { readonly branchId?: string; readonly branchKey?: string } = {};
+  if (targetBranchId !== undefined) {
+    const record = branchRecords.get(targetBranchId);
+    resolved =
+      record === undefined
+        ? {
+            branchId: targetBranchId,
+            ...(targetBranchKey === undefined ? {} : { branchKey: targetBranchKey }),
+          }
+        : {
+            branchId: record.branchId,
+            ...(record.branchKey === undefined
+              ? targetBranchKey === undefined
+                ? {}
+                : { branchKey: targetBranchKey }
+              : { branchKey: record.branchKey }),
+          };
+  } else if (targetBranchKey !== undefined) {
+    for (const record of branchRecords.values()) {
+      if (record.branchKey === targetBranchKey) {
+        resolved = { branchId: record.branchId, branchKey: targetBranchKey };
+        break;
       }
     }
-  }
-  if (options.targetStepId !== undefined) {
-    for (let index = options.events.length - 1; index >= 0; index -= 1) {
-      const event = options.events[index];
-      if (event?.stepId !== options.targetStepId) {
-        continue;
-      }
-      const branchId = readAttemptBranchId(event);
-      if (branchId !== undefined) {
-        return branchId;
-      }
+    if (resolved.branchId === undefined) {
+      resolved = { branchKey: targetBranchKey };
     }
   }
-  return undefined;
+  if (resolved.branchId === undefined && targetStepId !== undefined) {
+    resolved = latestAttemptBranchIdentity(options.events, branchRecords, targetStepId);
+  }
+  if (
+    targetBranchId === undefined &&
+    targetStepId !== undefined &&
+    resolved.branchId !== undefined &&
+    !branchSubtreeHasAttemptForStep(options.events, branchRecords, resolved.branchId, targetStepId)
+  ) {
+    const attemptIdentity = latestAttemptBranchIdentity(
+      options.events,
+      branchRecords,
+      targetStepId,
+    );
+    if (attemptIdentity.branchId !== undefined) {
+      resolved = attemptIdentity;
+    }
+  }
+  return resolved;
+}
+
+function latestAttemptBranchIdentity(
+  events: readonly Event[],
+  branchRecords: ReadonlyMap<string, BranchRecord>,
+  stepId: string,
+): { readonly branchId?: string; readonly branchKey?: string } {
+  let branchId: string | undefined;
+  for (const attempt of pairStepAttempts(events)) {
+    if (attempt.stepId !== stepId) continue;
+    const candidate =
+      (attempt.terminalEvent === undefined
+        ? undefined
+        : readAttemptBranchId(attempt.terminalEvent)) ?? readAttemptBranchId(attempt.startedEvent);
+    if (candidate !== undefined) {
+      branchId = candidate;
+    }
+  }
+  if (branchId === undefined) {
+    return {};
+  }
+  const branchKey = branchRecords.get(branchId)?.branchKey;
+  return { branchId, ...(branchKey === undefined ? {} : { branchKey }) };
+}
+
+function branchSubtreeHasAttemptForStep(
+  events: readonly Event[],
+  branchRecords: ReadonlyMap<string, BranchRecord>,
+  branchId: string,
+  stepId: string,
+): boolean {
+  return events.some((event) => {
+    if (event.stepId !== stepId) return false;
+    const eventBranchId = readAttemptBranchId(event);
+    return (
+      eventBranchId === branchId || isStrictDescendantBranch(eventBranchId, branchId, branchRecords)
+    );
+  });
 }
 
 function isBranchTargetAncestor(options: {

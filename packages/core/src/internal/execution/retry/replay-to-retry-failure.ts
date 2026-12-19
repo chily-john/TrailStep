@@ -6,7 +6,8 @@ import type { Workflow } from "../../authoring/workflow/workflow.js";
 import { selectLatestUnresolvedFailure } from "../../run-store/summaries/summaries.js";
 import {
   nonIdempotentReplayRefusal,
-  recordedBranchKeyForStep,
+  readAttemptBranchId,
+  recordedBranchIdentityForAttempt,
   replayCompletedSteps,
 } from "../resume/resume.js";
 
@@ -68,7 +69,11 @@ export async function replayToRetryFailure<
     };
   }
 
-  const targetBranchKey = recordedBranchKeyForStep(options.events, failure.stepId);
+  const targetIdentity = recordedBranchIdentityForAttempt({
+    events: options.events,
+    event: failure.event,
+    eventIndex: failure.replayPosition,
+  });
   const replay = await replayCompletedSteps({
     workflow: options.workflow,
     events: eventsBeforeRetryTarget(
@@ -76,11 +81,15 @@ export async function replayToRetryFailure<
       failure.replayPosition,
       failure.stepId,
       failure.event,
+      targetIdentity.branchId,
     ),
     input: failure.workflowInput,
     targetStepId: failure.stepId,
     runDir: options.runDir,
-    ...(targetBranchKey === undefined ? {} : { targetBranchKey }),
+    ...(targetIdentity.branchId === undefined ? {} : { targetBranchId: targetIdentity.branchId }),
+    ...(targetIdentity.branchKey === undefined
+      ? {}
+      : { targetBranchKey: targetIdentity.branchKey }),
   });
   if (replay.status === "failure") {
     return replay;
@@ -126,6 +135,7 @@ function eventsBeforeRetryTarget(
   replayPosition: number,
   targetStepId: string,
   targetEvent: Event,
+  targetBranchId: string | undefined,
 ): readonly Event[] {
   const eventsBeforeFailure = events.slice(0, replayPosition);
   const excludedPositions = new Set<number>();
@@ -152,6 +162,7 @@ function eventsBeforeRetryTarget(
   }
 
   let targetAttemptStartPosition = -1;
+  let fallbackAttemptStartPosition = -1;
   for (let index = eventsBeforeFailure.length - 1; index >= 0; index -= 1) {
     const event = eventsBeforeFailure[index];
     if (excludedPositions.has(index)) {
@@ -159,9 +170,22 @@ function eventsBeforeRetryTarget(
     }
 
     if (event?.type === "step.started" && event.stepId === targetStepId) {
-      targetAttemptStartPosition = index;
-      break;
+      if (fallbackAttemptStartPosition === -1) {
+        fallbackAttemptStartPosition = index;
+      }
+      const eventBranchId = readAttemptBranchId(event);
+      if (
+        targetBranchId === undefined ||
+        eventBranchId === undefined ||
+        eventBranchId === targetBranchId
+      ) {
+        targetAttemptStartPosition = index;
+        break;
+      }
     }
+  }
+  if (targetAttemptStartPosition === -1) {
+    targetAttemptStartPosition = fallbackAttemptStartPosition;
   }
 
   return eventsBeforeFailure.filter((event, index) => {
@@ -169,11 +193,17 @@ function eventsBeforeRetryTarget(
       return false;
     }
 
+    const eventBranchId = readAttemptBranchId(event);
+    const sameTargetBranch =
+      targetBranchId === undefined ||
+      eventBranchId === undefined ||
+      eventBranchId === targetBranchId;
     return (
       targetAttemptStartPosition === -1 ||
       index <= targetAttemptStartPosition ||
       event.type !== "step.completed" ||
-      event.stepId !== targetStepId
+      event.stepId !== targetStepId ||
+      !sameTargetBranch
     );
   });
 }
@@ -206,6 +236,7 @@ function resolvedAttemptPositions(
     events,
     resolvedPosition,
     resolvedEvent.stepId,
+    readAttemptBranchId(resolvedEvent),
   );
   const startPosition = attemptStartPosition === -1 ? resolvedPosition : attemptStartPosition;
   const positions: number[] = [];
@@ -220,15 +251,23 @@ function findAttemptStartPosition(
   events: readonly Event[],
   resolvedPosition: number,
   stepId: string,
+  branchId: string | undefined,
 ): number {
+  let fallback = -1;
   for (let index = resolvedPosition; index >= 0; index -= 1) {
     const event = events[index];
-    if (event?.type === "step.started" && event.stepId === stepId) {
+    if (event?.type !== "step.started" || event.stepId !== stepId) {
+      continue;
+    }
+    if (fallback === -1) {
+      fallback = index;
+    }
+    const eventBranchId = readAttemptBranchId(event);
+    if (branchId === undefined || eventBranchId === undefined || eventBranchId === branchId) {
       return index;
     }
   }
-
-  return -1;
+  return fallback;
 }
 
 function retryFailure(code: string, message: string): Failure {

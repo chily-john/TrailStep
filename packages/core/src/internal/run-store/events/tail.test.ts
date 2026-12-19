@@ -262,6 +262,38 @@ describe("bounded tail reader state-stop pins", () => {
     expect(awaiting.events.at(-1)?.payload.waitId).toBe("second");
   });
 
+  it("reads unknown and legacy event lines without rejecting them (D5 leniency)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trailstep-tail-"));
+    const eventsFile = join(dir, "events.jsonl");
+    const legacyLine = JSON.stringify({
+      id: "evt_legacy",
+      type: "legacy.runAnnotation",
+      timestamp: "2026-01-01T00:00:01.000Z",
+      payload: { legacyField: true },
+    });
+    const lines = [
+      JSON.stringify(event(0, "workflow.started")),
+      legacyLine,
+      JSON.stringify(event(2, "workflow.completed", { output: {} })),
+    ];
+    await writeFile(eventsFile, `${lines.join("\n")}\n`, "utf8");
+
+    const read = await readEventTailBounded({
+      eventsFile,
+      maxBytes: 64 * 1024,
+      stop: (candidate) => candidate.type === "workflow.started",
+    });
+
+    expect(read.status).toBe("ok");
+    expect(read.complete).toBe(true);
+    expect(read.eventsRead).toBe(3);
+    expect(read.events.map((entry) => entry.type)).toEqual([
+      "workflow.started",
+      "legacy.runAnnotation",
+      "workflow.completed",
+    ]);
+  });
+
   it("reads one event for a terminal run", async () => {
     const dir = await mkdtemp(join(tmpdir(), "trailstep-tail-"));
     const eventsFile = join(dir, "events.jsonl");

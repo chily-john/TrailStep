@@ -245,11 +245,14 @@ const GOLDEN = {
 // A17 PS-R6 re-anchors 280/1234/711/523 -> 280/1244/720/524: the archive
 // manifest/path owner in artifacts/paths adds its JSON/run-identifier imports
 // and the evidence/lifecycle consumers import the shared helpers.
+// A17 PS-R7 consolidates event-line validation into run-store/event-line.ts:
+// 280/1244/720/524 -> 281/1249/724/525 (one production file, four value and
+// one type edge).
 const MEASURED = {
-  files: 280,
-  edges: 1244,
-  valueEdges: 720,
-  typeEdges: 524,
+  files: 281,
+  edges: 1249,
+  valueEdges: 724,
+  typeEdges: 525,
 } as const;
 
 function expectWithin(

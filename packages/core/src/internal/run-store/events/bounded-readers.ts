@@ -5,6 +5,7 @@ import { StringDecoder } from "node:string_decoder";
 import type { Event } from "../../../contracts/events/events.types.js";
 import type { EvidenceCoverage, EvidenceDiagnostic } from "../../../contracts/evidence/evidence.js";
 import { isNodeError } from "../../../json/json.js";
+import { parseEventLine } from "../run-store.js";
 
 /**
  * Bounded, genuinely streaming readers for read-only evidence queries.
@@ -269,24 +270,16 @@ export async function scanRunEventsBounded(
       return false;
     }
 
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
+    const parsed = parseEventLine(line);
+    if (!parsed.ok) {
       malformedLines += 1;
       nextOffset = endOffset;
       return true;
     }
 
-    if (isEventLike(parsed) === false) {
-      malformedLines += 1;
-      nextOffset = endOffset;
-      return true;
-    }
-
-    lastEvent = parsed;
-    if (options.retain === undefined || options.retain(parsed)) {
-      retained.push(parsed);
+    lastEvent = parsed.event;
+    if (options.retain === undefined || options.retain(parsed.event)) {
+      retained.push(parsed.event);
     }
     nextOffset = endOffset;
     return true;
@@ -411,25 +404,4 @@ export async function readRunEventsBounded(
 
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
-}
-
-function isEventLike(value: unknown): value is Event {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-
-  const candidate = value as {
-    readonly id?: unknown;
-    readonly type?: unknown;
-    readonly timestamp?: unknown;
-    readonly payload?: unknown;
-  };
-
-  return (
-    typeof candidate.id === "string" &&
-    typeof candidate.type === "string" &&
-    typeof candidate.timestamp === "string" &&
-    typeof candidate.payload === "object" &&
-    candidate.payload !== null
-  );
 }

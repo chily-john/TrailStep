@@ -207,8 +207,11 @@ describe("golden scorecard over packages/core/src", () => {
     // 280/1234/711/523. A17 PS-R6 consolidates the archive manifest parser and
     // path builders in artifacts/paths (consumed by evidence, lifecycle and
     // summaries): 280/1234/711/523 -> 280/1244/720/524 (nine value, one type).
-    expect(first.files.production).toBe(280);
-    expect(first.edges.production).toEqual({ total: 1244, value: 720, type: 524 });
+    // A17 PS-R7 adds the shared run-store/event-line.ts guard:
+    // 280/1244/720/524 -> 281/1249/724/525 (one production file, four value and
+    // one type edge).
+    expect(first.files.production).toBe(281);
+    expect(first.edges.production).toEqual({ total: 1249, value: 724, type: 525 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -244,6 +247,8 @@ describe("golden scorecard over packages/core/src", () => {
     // out of src to the cross-cutting test/ folder: 95 -> 94 owner test children.
     // A17 PS-R3 adds two colocated test files (result-shaping.test.ts and
     // dispatch-agent-step.test.ts): 94 -> 96 owner test children.
+    // A17 PS-R7 adds event-line.test.ts at the run-store band root: bandRoot
+    // test children 13 -> 14 (owner test children stay 96).
     expect(first.metrics.folderWidth.owner.folders).toBe(83);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("packages/core/src/api");
@@ -256,7 +261,7 @@ describe("golden scorecard over packages/core/src", () => {
       "packages/core/src/internal/execution",
     );
     expect(first.metrics.folderWidth.bandRoot.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(13);
+    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(14);
     expect(
       first.metrics.folderWidth.owner.testChildren +
         first.metrics.folderWidth.bandRoot.testChildren,

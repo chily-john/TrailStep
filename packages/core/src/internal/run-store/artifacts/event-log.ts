@@ -6,6 +6,7 @@ import type { Event } from "../../../contracts/events/events.types.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
 import { isNodeError } from "../../../json/json.js";
 import { resolveContainedRunArtifactPath } from "../run-identifier.js";
+import { parseEventLine } from "../run-store.js";
 
 /**
  * Serialize appends per events file in-process. Parallel branches, the agent heartbeat and
@@ -113,23 +114,17 @@ export async function readRunEvents(
       continue;
     }
 
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      // A torn line (crash or power loss mid-append) must never invalidate the rest of the
-      // trail. Recovery paths replay this file; refusing to read it turns a recoverable
-      // run into a permanently bricked one. Skip and keep going.
-      report(`Unable to parse event JSONL in ${eventsPath}: line ${index + 1}. Skipping line.`);
+    const parsed = parseEventLine(line);
+    if (!parsed.ok) {
+      report(
+        parsed.reason === "malformed-json"
+          ? `Unable to parse event JSONL in ${eventsPath}: line ${index + 1}. Skipping line.`
+          : `Unexpected event shape in ${eventsPath}: line ${index + 1}. Skipping line.`,
+      );
       continue;
     }
 
-    if (!isEventLike(parsed)) {
-      report(`Unexpected event shape in ${eventsPath}: line ${index + 1}. Skipping line.`);
-      continue;
-    }
-
-    events.push(parsed);
+    events.push(parsed.event);
   }
 
   return events;
@@ -158,27 +153,6 @@ export interface RunEventsReadState {
   readonly offset: number;
   /** Complete, well-formed event lines parsed since `startCursor`. */
   readonly entries: readonly RunEventLineEntry[];
-}
-
-function isEventLike(value: unknown): value is Event {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-
-  const candidate = value as {
-    readonly id?: unknown;
-    readonly type?: unknown;
-    readonly timestamp?: unknown;
-    readonly payload?: unknown;
-  };
-
-  return (
-    typeof candidate.id === "string" &&
-    typeof candidate.type === "string" &&
-    typeof candidate.timestamp === "string" &&
-    typeof candidate.payload === "object" &&
-    candidate.payload !== null
-  );
 }
 
 /**
@@ -234,17 +208,15 @@ export async function readRunEventsSince(
       if (lineBytes.length > 0) {
         const line = lineBytes.toString("utf8");
         if (line.trim().length > 0) {
-          try {
-            const parsed: unknown = JSON.parse(line);
-            if (!isEventLike(parsed)) {
-              report(`Unexpected event shape in ${eventsFile}: line ${lineNumber}. Skipping line.`);
-            } else {
-              entries.push({ line, event: parsed as Event, endOffset });
-            }
-          } catch {
+          const parsed = parseEventLine(line);
+          if (!parsed.ok) {
             report(
-              `Unable to parse event JSONL in ${eventsFile}: line ${lineNumber}. Skipping line.`,
+              parsed.reason === "malformed-json"
+                ? `Unable to parse event JSONL in ${eventsFile}: line ${lineNumber}. Skipping line.`
+                : `Unexpected event shape in ${eventsFile}: line ${lineNumber}. Skipping line.`,
             );
+          } else {
+            entries.push({ line, event: parsed.event, endOffset });
           }
         }
       }

@@ -467,11 +467,14 @@ describe("real registry", () => {
     // files hold at 405/283/122. A17 PS-R6 consolidates the archive manifest
     // parser/path builders in artifacts/paths and delegates evidence/lifecycle/
     // summaries to them: total edges 1602 -> 1612 (+10 production: nine value,
-    // one type); files hold at 405/283/122.
+    // one type); files hold at 405/283/122. A17 PS-R7 consolidates the event-line
+    // guard in run-store/event-line.ts: files 405/283/122 ->
+    // 407/284/123 (one production, one test file) and total edges 1612 -> 1618
+    // (+five production, +one test edge).
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
-    expect(core.files).toEqual({ total: 405, production: 283, tests: 122, components: 0 });
-    expect(core.edges.total).toBe(1612);
+    expect(core.files).toEqual({ total: 407, production: 284, tests: 123, components: 0 });
+    expect(core.edges.total).toBe(1618);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -958,9 +961,10 @@ describe("real registry", () => {
         // re-anchors 400/280/120 -> 403/281/122 files (one production
         // result-shaping module + two colocated test files). A17 PS-R5
         // re-anchors 403/281/122 -> 405/283/122 files (wait-state and
-        // branch-state helper modules).
+        // branch-state helper modules). A17 PS-R7 adds the shared event-line
+        // guard module and its colocated test: 407/284/123 files.
         id: "core",
-        files: { total: 405, production: 283, tests: 122, components: 0 },
+        files: { total: 407, production: 284, tests: 123, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1330,8 +1334,10 @@ describe("real registry", () => {
     // value for the shared payloadString import); files hold at 1098.
     // A17 PS-R6 re-anchors aggregate edges 3416 -> 3426 (core +10 production
     // edges for the single archive manifest/path owner); files hold at 1098.
-    expect(report.scorecard.files.total).toBe(1098);
-    expect(report.scorecard.edges.total).toBe(3426);
+    // A17 PS-R7 re-anchors aggregate files 1098 -> 1100 (core +1 production,
+    // +1 test file) and edges 3426 -> 3432 (core +5 production, +1 test edge).
+    expect(report.scorecard.files.total).toBe(1100);
+    expect(report.scorecard.edges.total).toBe(3432);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

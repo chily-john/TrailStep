@@ -1,5 +1,6 @@
 // Front door for the run store's flat directory/name helpers. Capability
 // families live behind their own doors under this folder.
+export { parseEventLine } from "./event-line.js";
 export {
   deriveWorkflowExportName,
   type GenerateRunNameOptions,

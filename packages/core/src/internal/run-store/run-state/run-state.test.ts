@@ -1080,6 +1080,24 @@ describe("INV-1 lock-gated single writer and attempt/branch accounting", () => {
     });
   });
 
+  it("keeps D5 leniency: an unknown or legacy event type folds without rejecting or terminating", () => {
+    const started = event("workflow.started");
+    const legacy = {
+      ...started,
+      id: "evt_legacy",
+      type: "legacy.runAnnotation",
+      timestamp: "2026-01-01T00:00:01.000Z",
+      payload: { legacyField: true },
+    } as unknown as Event;
+
+    const state = deriveRunState([started, legacy]);
+
+    expect(state.status).toBe("running");
+    expect(state.lastEventId).toBe("evt_legacy");
+    expect(state.lastEventTimestamp).toBe("2026-01-01T00:00:01.000Z");
+    expect(state.terminalKind).toBeUndefined();
+  });
+
   describe("wait identity with colon-containing branch ids", () => {
     it("keeps the full branch id and clears the branch wait on resolution", () => {
       const branchId = "feature:a:b";

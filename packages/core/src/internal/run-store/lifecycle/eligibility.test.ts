@@ -303,6 +303,50 @@ describe("storage eligibility", () => {
     await expect(stat(join(runsRoot, "dead-lock"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("reads unknown and legacy event lines as complete trail records (D5 leniency)", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    const runDir = join(runsRoot, "legacy-event-types");
+    await mkdir(runDir, { recursive: true });
+    const lines = [
+      JSON.stringify({
+        id: "evt_start",
+        runId: "legacy-event-types",
+        workflowId: "workflow-a",
+        type: "workflow.started",
+        timestamp: "2026-01-01T00:00:00.000Z",
+        schemaVersion: "v0",
+        payload: {},
+      }),
+      JSON.stringify({
+        id: "evt_legacy",
+        type: "legacy.runAnnotation",
+        timestamp: "2026-01-01T00:00:01.000Z",
+        payload: { legacyField: true },
+      }),
+      JSON.stringify({
+        id: "evt_complete",
+        runId: "legacy-event-types",
+        workflowId: "workflow-a",
+        type: "workflow.completed",
+        timestamp: "2026-01-01T00:00:02.000Z",
+        schemaVersion: "v0",
+        payload: { output: {} },
+      }),
+    ];
+    await writeFile(join(runDir, "events.jsonl"), `${lines.join("\n")}\n`, "utf8");
+
+    await expect(assessStorageEligibility({ runDir })).resolves.toMatchObject({
+      eligible: true,
+      code: "eligible",
+      eventRead: "complete",
+      terminalState: "completed",
+    });
+  });
+
   it("never plans or applies archive/delete for a run whose lock is live", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");

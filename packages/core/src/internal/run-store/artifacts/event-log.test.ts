@@ -1,6 +1,7 @@
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
@@ -169,6 +170,30 @@ describe("run event log", () => {
     },
   );
 
+  it("accepts unknown and legacy event lines without rejecting them (D5 leniency)", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
+    const { runDir } = await createRunDirectory({ cwd, runName: "legacy-event-run" });
+    const legacyLine = JSON.stringify({
+      id: "evt_legacy",
+      type: "legacy.runAnnotation",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      payload: { legacyField: true },
+    });
+    const known = makeEvent("step.started");
+    const eventsFile = join(runDir, "events.jsonl");
+    await writeFile(eventsFile, `${legacyLine}\n${JSON.stringify(known)}\n`, "utf8");
+
+    const reports: string[] = [];
+    const all = await readRunEvents(runDir, { report: (message) => reports.push(message) });
+    expect(all.map((entry) => entry.id)).toEqual(["evt_legacy", known.id]);
+    expect(all[0]?.type).toBe("legacy.runAnnotation");
+    expect(reports).toEqual([]);
+
+    const since = await readRunEventsSince(eventsFile, 0);
+    expect(since.entries.map((entry) => entry.event.id)).toEqual(["evt_legacy", known.id]);
+    expect(since.entries[0]?.event.type).toBe("legacy.runAnnotation");
+  });
+
   it("readRunEvents works with no options argument", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
     const { runDir } = await createRunDirectory({ cwd, runName: "no-options-run" });
@@ -255,6 +280,44 @@ describe("run event log", () => {
     expect(read.offset).toBe(Buffer.byteLength(`${JSON.stringify(firstEvent)}\n`, "utf8"));
   });
 
+  it("uses one shared event-line guard and no local event-like copies", async () => {
+    const coreSrc = fileURLToPath(new URL("../../..", import.meta.url));
+    const files = (await productionTypeScriptFiles(coreSrc)).sort();
+    const eventLikeDefinitions: string[] = [];
+    const storageEventDefinitions: string[] = [];
+    for (const file of files) {
+      const source = await readFile(file, "utf8");
+      if (/\bfunction\s+isEventLike\s*\(/u.test(source)) {
+        eventLikeDefinitions.push(toPosixPath(relative(coreSrc, file)));
+      }
+      if (/\bfunction\s+isStorageEvent\s*\(/u.test(source)) {
+        storageEventDefinitions.push(toPosixPath(relative(coreSrc, file)));
+      }
+    }
+
+    expect(eventLikeDefinitions).toEqual(["internal/run-store/event-line.ts"]);
+    expect(storageEventDefinitions).toEqual([]);
+
+    const sharedGuard = await readFile(
+      join(coreSrc, "internal", "run-store", "event-line.ts"),
+      "utf8",
+    );
+    expect(sharedGuard).toContain("export function parseEventLine");
+
+    const readers = [
+      "internal/run-store/artifacts/event-log.ts",
+      "internal/run-store/events/bounded-readers.ts",
+      "internal/run-store/events/tail.ts",
+      "internal/run-store/lifecycle/eligibility.ts",
+    ];
+    for (const reader of readers) {
+      const source = await readFile(join(coreSrc, reader), "utf8");
+      expect(source, reader).toContain('from "../run-store.js"');
+      expect(source, reader).toContain("parseEventLine");
+      expect(source, reader).not.toMatch(/\bfunction\s+isEventLike\s*\(/u);
+    }
+  });
+
   it("readRunEventsSince reports and skips malformed or non-event lines", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
     const eventsFile = join(cwd, "events.jsonl");
@@ -277,6 +340,31 @@ describe("run event log", () => {
     expect(errors.join("\n")).toContain("Unable to parse event JSONL");
   });
 });
+
+async function productionTypeScriptFiles(root: string): Promise<string[]> {
+  const entries = await readdir(root, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await productionTypeScriptFiles(path)));
+      continue;
+    }
+    if (
+      entry.isFile() &&
+      entry.name.endsWith(".ts") &&
+      !entry.name.endsWith(".test.ts") &&
+      !entry.name.endsWith(".test-support.ts")
+    ) {
+      files.push(path);
+    }
+  }
+  return files;
+}
+
+function toPosixPath(value: string): string {
+  return value.split(sep).join("/");
+}
 
 function makeEvent(type: Event["type"]): Event {
   return {

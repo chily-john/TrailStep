@@ -136,6 +136,30 @@ describe("bounded event readers", () => {
     expect(expired.diagnostics.map((diagnostic) => diagnostic.code)).toContain("budget-exceeded");
   });
 
+  it("accepts unknown and legacy event lines without a membership or payload registry (D5 leniency)", async () => {
+    const legacyLine = JSON.stringify({
+      id: "evt_legacy",
+      type: "legacy.runAnnotation",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      payload: { legacyField: true },
+    });
+    const { eventsFile } = await tempEventsFile([legacyLine, JSON.stringify(event(1))]);
+
+    const scan = await readRunEventsBounded({
+      eventsFile,
+      maxBytes: 64 * 1024,
+      maxLineBytes: 4096,
+      maxEvents: 100,
+    });
+
+    expect(scan.complete).toBe(true);
+    expect(scan.coverage).toBe("complete");
+    expect(scan.malformedLines).toBe(0);
+    expect(scan.diagnostics).toEqual([]);
+    expect(scan.events.map((entry) => entry.id)).toEqual(["evt_legacy", "evt_1"]);
+    expect(scan.events[0]?.type).toBe("legacy.runAnnotation");
+  });
+
   it("aborts a single line that exceeds the line budget instead of buffering it", async () => {
     const { eventsFile } = await tempEventsFile([
       JSON.stringify(event(1, { body: "z".repeat(20 * 1024) })),

@@ -1,7 +1,6 @@
 import { join } from "node:path";
 
 import type { Event } from "../../../contracts/events/events.types.js";
-import { isPlainObject } from "../../../json/json.js";
 import {
   findLifecycleTerminalEvent,
   type LifecycleTerminalState,
@@ -13,6 +12,7 @@ import {
   type RunLockObservation,
   type RunLockOwnerState,
 } from "../run-lock/run-lock.js";
+import { parseEventLine } from "../run-store.js";
 import { readStoragePinState } from "./pin.js";
 
 /**
@@ -264,11 +264,9 @@ async function readStorageEvents(
       continue;
     }
 
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      if (index === lines.length - 1 && !hasTrailingNewline) {
+    const parsed = parseEventLine(line);
+    if (!parsed.ok) {
+      if (parsed.reason === "malformed-json" && index === lines.length - 1 && !hasTrailingNewline) {
         return {
           status: "partial",
           events: [],
@@ -278,40 +276,16 @@ async function readStorageEvents(
       return {
         status: "malformed",
         events: [],
-        message: `The event trail has malformed JSON at line ${index + 1}.`,
+        message:
+          parsed.reason === "malformed-json"
+            ? `The event trail has malformed JSON at line ${index + 1}.`
+            : `The event trail has a non-event record at line ${index + 1}.`,
       };
     }
-
-    if (!isStorageEvent(parsed)) {
-      return {
-        status: "malformed",
-        events: [],
-        message: `The event trail has a non-event record at line ${index + 1}.`,
-      };
-    }
-    events.push(parsed);
+    events.push(parsed.event);
   }
 
   return { status: "complete", events };
-}
-
-function isStorageEvent(value: unknown): value is Event {
-  if (!isPlainObject(value)) {
-    return false;
-  }
-  const candidate = value as {
-    readonly id?: unknown;
-    readonly type?: unknown;
-    readonly timestamp?: unknown;
-    readonly payload?: unknown;
-  };
-  return (
-    typeof candidate.id === "string" &&
-    typeof candidate.type === "string" &&
-    typeof candidate.timestamp === "string" &&
-    typeof candidate.payload === "object" &&
-    candidate.payload !== null
-  );
 }
 
 /**

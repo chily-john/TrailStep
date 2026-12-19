@@ -2,6 +2,7 @@ import { open, stat } from "node:fs/promises";
 
 import type { Event } from "../../../contracts/events/events.types.js";
 import { isNodeError } from "../../../json/json.js";
+import { parseEventLine } from "../run-store.js";
 
 /**
  * Bounded, backwards event-tail reader for run-state reads.
@@ -109,19 +110,15 @@ export async function readEventTailBounded(options: EventTailReadOptions): Promi
     if (line.trim().length === 0) {
       return true;
     }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      // A torn trailing line must never invalidate the rest of the tail.
-      return true;
-    }
-    if (!isEventLike(parsed)) {
+    const parsed = parseEventLine(line);
+    if (!parsed.ok) {
+      // A torn trailing line or non-event line must never invalidate the rest
+      // of the tail.
       return true;
     }
     eventsRead += 1;
-    newestFirst.push(parsed);
-    if (options.stop(parsed)) {
+    newestFirst.push(parsed.event);
+    if (options.stop(parsed.event)) {
       stopReached = true;
       return false;
     }
@@ -249,23 +246,4 @@ function emptyRead(status: "missing" | "unreadable", fileSize: number): EventTai
 
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
-}
-
-function isEventLike(value: unknown): value is Event {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const candidate = value as {
-    readonly id?: unknown;
-    readonly type?: unknown;
-    readonly timestamp?: unknown;
-    readonly payload?: unknown;
-  };
-  return (
-    typeof candidate.id === "string" &&
-    typeof candidate.type === "string" &&
-    typeof candidate.timestamp === "string" &&
-    typeof candidate.payload === "object" &&
-    candidate.payload !== null
-  );
 }

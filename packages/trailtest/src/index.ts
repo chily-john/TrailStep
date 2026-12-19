@@ -9,6 +9,10 @@ export {
   fakeOutputFileHandler,
 } from "./fake-output-file-handler.js";
 export {
+  assertProviderManifestContract,
+  type ProviderManifestContractExpectation,
+} from "./provider-contract.js";
+export {
   type RunWorkflowWithStubsOptions,
   runWorkflowWithStubs,
   stubSubWorkflow,

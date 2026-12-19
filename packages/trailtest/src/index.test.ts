@@ -10,6 +10,7 @@ describe("@trailstep/trailtest exports", () => {
 
   it("exposes the documented public testing surface", () => {
     expect(Object.keys(trailtest).sort()).toEqual([
+      "assertProviderManifestContract",
       "cleanupTmpProjects",
       "expectEventSequence",
       "fakeOutputFileHandler",
@@ -21,6 +22,7 @@ describe("@trailstep/trailtest exports", () => {
       "tmpProject",
       "trailtestPackageMarker",
     ]);
+    expect(trailtest.assertProviderManifestContract).toBeTypeOf("function");
     expect(trailtest.cleanupTmpProjects).toBeTypeOf("function");
     expect(trailtest.expectEventSequence).toBeTypeOf("function");
     expect(trailtest.fakeOutputFileHandler).toBeTypeOf("function");

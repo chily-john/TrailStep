@@ -946,7 +946,10 @@ describe("real registry", () => {
       { id: "sub-agents", files: 16, edges: 26, strict: 0 },
       // A17 PS-C1 adds the trailtest export-surface test and its one import
       // edge to the package index: edges 8 -> 9; files hold at 7.
-      { id: "trailtest", files: 7, edges: 9, strict: 0 },
+      // A17 PS-R11 adds the shared provider contract helper
+      // (`src/provider-contract.ts`) plus its `@trailstep/core` import edge:
+      // files 7 -> 8, edges 9 -> 10; strict stays 0.
+      { id: "trailtest", files: 8, edges: 10, strict: 0 },
     ]);
 
     // The analyzed set per tree, literal and measured at this commit. Each
@@ -1076,7 +1079,7 @@ describe("real registry", () => {
       },
       {
         id: "trailtest",
-        files: { total: 7, production: 5, tests: 2, components: 0 },
+        files: { total: 8, production: 6, tests: 2, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1366,8 +1369,10 @@ describe("real registry", () => {
     // A17 PS-R10 adds the shared provider-hygiene vocabulary module and its
     // colocated proof test: aggregate files 1098 -> 1100 and edges
     // 3435 -> 3449 (core +14: seven production and seven test edges).
-    expect(report.scorecard.files.total).toBe(1100);
-    expect(report.scorecard.edges.total).toBe(3449);
+    // A17 PS-R11 adds the shared provider contract helper module to trailtest:
+    // aggregate files 1100 -> 1101 and edges 3449 -> 3450.
+    expect(report.scorecard.files.total).toBe(1101);
+    expect(report.scorecard.edges.total).toBe(3450);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

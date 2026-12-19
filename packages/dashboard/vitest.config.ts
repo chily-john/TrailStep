@@ -1,7 +1,8 @@
 import { defineConfig } from "vitest/config";
 
-import { sharedTestConfig } from "../../vitest.shared.js";
+import { sharedResolveConfig, sharedTestConfig } from "../../vitest.shared.js";
 
 export default defineConfig({
+  resolve: sharedResolveConfig,
   test: { ...sharedTestConfig },
 });

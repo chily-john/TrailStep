@@ -663,6 +663,64 @@ function crossPackageSourceImports(
   );
 }
 
+/**
+ * A relative `new URL("../…", import.meta.url)` source reference is the same
+ * reach-in as a relative module specifier. The old provider tests loaded
+ * `../../core/src/index.ts` through `new URL(...)` inside a dynamic import, so
+ * the specifier collector never saw the path and guard 7 missed it.
+ */
+function crossPackageSourceUrlImports(
+  files: readonly ParsedFile[],
+  packages: readonly string[],
+): CrossPackageSourceImport[] {
+  const violations: CrossPackageSourceImport[] = [];
+
+  for (const file of files) {
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isNewExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "URL" &&
+        node.arguments !== undefined &&
+        node.arguments.length >= 2
+      ) {
+        const specifierNode = node.arguments[0];
+        if (
+          specifierNode !== undefined &&
+          (ts.isStringLiteral(specifierNode) || ts.isNoSubstitutionTemplateLiteral(specifierNode))
+        ) {
+          const specifier = specifierNode.text;
+          if (specifier.startsWith(".")) {
+            const importerPackage = packageOf(file.path);
+            const target = path.posix.normalize(
+              path.posix.join(path.posix.dirname(file.path), specifier),
+            );
+            const owner = packages.find(
+              (candidate) =>
+                candidate !== importerPackage &&
+                (target === `${candidate}/src` || target.startsWith(`${candidate}/src/`)),
+            );
+            if (owner !== undefined) {
+              violations.push({
+                file: file.path,
+                specifier,
+                target,
+                owner,
+              });
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file.ast);
+  }
+
+  return violations.sort(
+    (left, right) => compare(left.file, right.file) || compare(left.specifier, right.specifier),
+  );
+}
+
 const PACKAGES = workspacePackageRoots();
 const WORKSPACE = collectWorkspaceSources(PACKAGES);
 const packageFiles = parseSources(WORKSPACE.ts);
@@ -1093,6 +1151,260 @@ describe("7. cross-package source imports", () => {
     expect(productionFiles.length).toBeGreaterThan(0);
 
     expect(crossPackageSourceImports([...packageRefs, ...sfcImporters], PACKAGES)).toEqual([]);
+    expect(crossPackageSourceUrlImports(packageFiles, PACKAGES)).toEqual([]);
+  });
+
+  it("rejects a new URL(relative) reach-in into another package's src, proved by fixture", () => {
+    const packages = ["packages/a", "packages/b"];
+    const reachIn = parseSources([
+      {
+        path: "packages/a/test/a.test.ts",
+        source:
+          'const core = await import(new URL("../../b/src/thing/thing.js", import.meta.url).href);',
+      },
+    ]);
+    expect(
+      crossPackageSourceUrlImports(reachIn, packages).map(({ file, specifier, owner }) => ({
+        file,
+        specifier,
+        owner,
+      })),
+    ).toEqual([
+      {
+        file: "packages/a/test/a.test.ts",
+        specifier: "../../b/src/thing/thing.js",
+        owner: "packages/b",
+      },
+    ]);
+
+    const samePackage = parseSources([
+      {
+        path: "packages/a/test/a.test.ts",
+        source: 'const url = new URL("./fixture.json", import.meta.url);',
+      },
+    ]);
+    expect(crossPackageSourceUrlImports(samePackage, packages)).toEqual([]);
+  });
+});
+
+/**
+ * D9: every package's Vitest config resolves `@trailstep/core` to the source
+ * entry through the one shared policy in root `vitest.shared.ts`. Loading the
+ * published `dist/` entry in per-package `test:fast` would silently test stale
+ * build output; build/packed-tarball CI owns the dist boundary instead.
+ */
+type VitestConfigSource = { readonly path: string; readonly source: string };
+
+const EXPECTED_VITEST_ALIASES: Readonly<Record<string, string>> = {
+  "@trailstep/core": "./packages/core/src/index.ts",
+  "@trailstep/trailtest": "./packages/trailtest/src/index.ts",
+};
+const SHARED_VITEST_CONFIG = "../../vitest.shared.js";
+
+function parseVitestSource(path: string, source: string): ts.SourceFile {
+  return ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+}
+
+function sharedVitestAliasViolations(source: string): string[] {
+  const ast = parseVitestSource("vitest.shared.ts", source);
+  const violations: string[] = [];
+  let aliasDeclarationFound = false;
+  const aliasTargets = new Map<string, string>();
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === "sharedResolveConfig" &&
+      node.initializer !== undefined &&
+      ts.isObjectLiteralExpression(node.initializer)
+    ) {
+      aliasDeclarationFound = true;
+      for (const property of node.initializer.properties) {
+        if (
+          ts.isPropertyAssignment(property) &&
+          ts.isIdentifier(property.name) &&
+          property.name.text === "alias" &&
+          ts.isObjectLiteralExpression(property.initializer)
+        ) {
+          for (const alias of property.initializer.properties) {
+            if (ts.isPropertyAssignment(alias)) {
+              const propertyName = ts.isStringLiteral(alias.name)
+                ? alias.name.text
+                : ts.isIdentifier(alias.name)
+                  ? alias.name.text
+                  : undefined;
+              if (propertyName?.startsWith("@trailstep/")) {
+                const value = alias.initializer;
+                if (
+                  ts.isCallExpression(value) &&
+                  ts.isIdentifier(value.expression) &&
+                  value.expression.text === "fileURLToPath"
+                ) {
+                  const urlCall = value.arguments[0];
+                  if (
+                    urlCall !== undefined &&
+                    ts.isNewExpression(urlCall) &&
+                    ts.isIdentifier(urlCall.expression) &&
+                    urlCall.expression.text === "URL"
+                  ) {
+                    const target = urlCall.arguments?.[0];
+                    if (target !== undefined && ts.isStringLiteral(target)) {
+                      aliasTargets.set(propertyName, target.text);
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ast);
+
+  if (!aliasDeclarationFound) {
+    violations.push(
+      "vitest.shared.ts must declare `sharedResolveConfig`; D9 owns one source-resolution alias for every package.",
+    );
+    return violations;
+  }
+  for (const [name, expectedTarget] of Object.entries(EXPECTED_VITEST_ALIASES)) {
+    const actual = aliasTargets.get(name);
+    if (actual !== expectedTarget) {
+      violations.push(
+        `vitest.shared.ts alias ${JSON.stringify(name)} must point at ${JSON.stringify(expectedTarget)} via fileURLToPath(new URL(...)); found ${JSON.stringify(actual)}.`,
+      );
+    }
+  }
+  return violations;
+}
+
+function packageVitestResolveViolations(configs: readonly VitestConfigSource[]): string[] {
+  const violations: string[] = [];
+
+  for (const config of configs) {
+    const ast = parseVitestSource(config.path, config.source);
+    let importsSharedResolve = false;
+    let usesSharedResolve = false;
+    let hasLocalResolve = false;
+
+    for (const statement of ast.statements) {
+      if (
+        ts.isImportDeclaration(statement) &&
+        ts.isStringLiteral(statement.moduleSpecifier) &&
+        statement.moduleSpecifier.text === SHARED_VITEST_CONFIG &&
+        statement.importClause?.namedBindings !== undefined &&
+        ts.isNamedImports(statement.importClause.namedBindings)
+      ) {
+        importsSharedResolve = statement.importClause.namedBindings.elements.some(
+          (element) => element.name.text === "sharedResolveConfig",
+        );
+      }
+    }
+
+    const visit = (node: ts.Node): void => {
+      const configArgument = ts.isCallExpression(node) ? node.arguments[0] : undefined;
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "defineConfig" &&
+        node.arguments.length === 1 &&
+        configArgument !== undefined &&
+        ts.isObjectLiteralExpression(configArgument)
+      ) {
+        for (const property of configArgument.properties) {
+          if (ts.isPropertyAssignment(property) && ts.isIdentifier(property.name)) {
+            if (property.name.text === "resolve") {
+              hasLocalResolve = true;
+              if (
+                ts.isIdentifier(property.initializer) &&
+                property.initializer.text === "sharedResolveConfig"
+              ) {
+                usesSharedResolve = true;
+              }
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(ast);
+
+    if (!importsSharedResolve) {
+      violations.push(
+        `${config.path} must import sharedResolveConfig from ${JSON.stringify(SHARED_VITEST_CONFIG)}; per-package test:fast must not resolve @trailstep/core from stale dist.`,
+      );
+    }
+    if (!hasLocalResolve || !usesSharedResolve) {
+      violations.push(
+        `${config.path} must set resolve: sharedResolveConfig (one D9 source-resolution policy, no package-local alias).`,
+      );
+    }
+  }
+
+  return violations;
+}
+
+function workspaceVitestConfigs(): readonly VitestConfigSource[] {
+  const paths = [
+    "vitest.shared.ts",
+    ...PACKAGES.filter((pkg) => existsSync(path.join(REPO_ROOT, pkg, "vitest.config.ts"))).map(
+      (pkg) => `${pkg}/vitest.config.ts`,
+    ),
+  ];
+  return paths.map((repoPath) => ({
+    path: repoPath,
+    source: readFileSync(path.join(REPO_ROOT, repoPath), "utf8"),
+  }));
+}
+
+describe("9. D9 vitest core source resolution", () => {
+  it("vitest.shared.ts owns the one @trailstep/core source alias", () => {
+    const [shared] = workspaceVitestConfigs();
+    expect(shared?.path).toBe("vitest.shared.ts");
+    expect(sharedVitestAliasViolations(shared?.source ?? "")).toEqual([]);
+  });
+
+  it("every package vitest config spreads the shared resolve policy instead of a local alias", () => {
+    const configs = workspaceVitestConfigs().filter((config) => config.path !== "vitest.shared.ts");
+    expect(configs.length).toBeGreaterThan(0);
+    expect(packageVitestResolveViolations(configs)).toEqual([]);
+  });
+
+  it("rejects a package config that omits or replaces the shared resolve alias", () => {
+    const missing = [
+      {
+        path: "packages/fixture/vitest.config.ts",
+        source: [
+          'import { defineConfig } from "vitest/config";',
+          'import { sharedTestConfig } from "../../vitest.shared.js";',
+          "export default defineConfig({ test: { ...sharedTestConfig } });",
+        ].join("\n"),
+      },
+    ];
+    expect(packageVitestResolveViolations(missing).length).toBe(2);
+
+    const localAlias = [
+      {
+        path: "packages/fixture/vitest.config.ts",
+        source: [
+          'import { fileURLToPath } from "node:url";',
+          'import { defineConfig } from "vitest/config";',
+          'import { sharedResolveConfig, sharedTestConfig } from "../../vitest.shared.js";',
+          "export default defineConfig({",
+          "  resolve: {",
+          '    alias: { "@trailstep/core": fileURLToPath(new URL("../core/src/index.ts", import.meta.url)) },',
+          "  },",
+          "  test: { ...sharedTestConfig },",
+          "});",
+        ].join("\n"),
+      },
+    ];
+    const violations = packageVitestResolveViolations(localAlias);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain("resolve: sharedResolveConfig");
   });
 });
 

@@ -1,10 +1,6 @@
 import { isRecord } from "@trailstep/core";
 
-function toMutableRecord(value: unknown): Record<string, unknown> {
-  return isRecord(value)
-    ? Object.assign(Object.create(null) as Record<string, unknown>, value)
-    : (Object.create(null) as Record<string, unknown>);
-}
+import { toMutableRecord } from "../../project/config/config.js";
 
 export function migrateLegacyCustomProvidersConfig(value: unknown): {
   readonly config: Record<string, unknown>;

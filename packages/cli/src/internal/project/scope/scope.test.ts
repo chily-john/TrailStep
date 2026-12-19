@@ -51,6 +51,21 @@ describe("project scope single owner", () => {
       }
     }
   });
+
+  it("declares record and error helpers only in the shared records owner", async () => {
+    const files = await listProductionFiles(PRODUCTION_ROOT);
+    const helperDefinition = /function\s+(?:isNodeError|hasErrorCode|toMutableRecord)\s*\(/u;
+    const sharedRecordsOwner = toPosixPath(join("internal", "project", "config", "records.ts"));
+
+    for (const file of files) {
+      const relativePath = toPosixPath(relative(PRODUCTION_ROOT, file));
+      if (relativePath === sharedRecordsOwner) {
+        continue;
+      }
+      const contents = await readFile(file, "utf8");
+      expect(contents, relativePath).not.toMatch(helperDefinition);
+    }
+  });
 });
 
 describe("projectScopeLocation", () => {

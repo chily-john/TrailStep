@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 
-import { isRecord } from "@trailstep/core";
+import type { WorkflowRegistryScope } from "../../workflow-vocabulary/workflow-vocabulary.js";
+import { hasErrorCode, isRecord, toMutableRecord } from "../config/config.js";
 
 /**
  * Shared `trailstep.recommendedConfig` handling: reading a package's recommendation
@@ -32,7 +33,7 @@ export async function readRecommendedConfigPlanFromPackageJsonFile(
   try {
     parsed = JSON.parse(await readFile(packageJsonPath, "utf8")) as unknown;
   } catch (error) {
-    if (isNodeError(error) && (error.code === "ENOENT" || error.code === "ENOTDIR")) {
+    if (hasErrorCode(error) && (error.code === "ENOENT" || error.code === "ENOTDIR")) {
       return undefined;
     }
     throw error;
@@ -127,16 +128,54 @@ export function mergeRecommendedConfig(
   return { config: nextConfig, addedAgents, addedWorkflowRoles, conflicts };
 }
 
-function toMutableRecord(value: unknown): Record<string, unknown> {
-  return isRecord(value)
-    ? Object.assign(Object.create(null) as Record<string, unknown>, value)
-    : (Object.create(null) as Record<string, unknown>);
+export function diffRecommendedConfig(
+  scope: WorkflowRegistryScope,
+  config: Record<string, unknown>,
+  plan: RecommendedConfigPlan,
+): readonly string[] {
+  const warnings: string[] = [];
+  const agents = toMutableRecord(config.agents);
+  const workflows = toMutableRecord(config.workflows);
+
+  for (const [agentName, recommendedAgent] of Object.entries(plan.agents)) {
+    const actualAgent = agents[agentName];
+    if (actualAgent === undefined) {
+      warnings.push(
+        `Recommended config warning: ${plan.packageName} agents.${agentName} is missing in ${scope} config.`,
+      );
+    } else if (!jsonEqual(actualAgent, recommendedAgent)) {
+      warnings.push(
+        `Recommended config warning: ${plan.packageName} agents.${agentName} differs from the package recommendation in ${scope} config.`,
+      );
+    }
+  }
+
+  for (const [workflowId, recommendedWorkflow] of Object.entries(plan.workflows)) {
+    if (!isRecord(recommendedWorkflow)) {
+      continue;
+    }
+    const recommendedAgents = isRecord(recommendedWorkflow.agents)
+      ? recommendedWorkflow.agents
+      : {};
+    const workflowConfig = toMutableRecord(workflows[workflowId]);
+    const workflowAgents = toMutableRecord(workflowConfig.agents);
+    for (const [roleName, recommendedRoleTargets] of Object.entries(recommendedAgents)) {
+      const actualRoleTargets = workflowAgents[roleName];
+      if (actualRoleTargets === undefined) {
+        warnings.push(
+          `Recommended config warning: ${plan.packageName} workflows.${workflowId}.agents.${roleName} is missing in ${scope} config.`,
+        );
+      } else if (!jsonEqual(actualRoleTargets, recommendedRoleTargets)) {
+        warnings.push(
+          `Recommended config warning: ${plan.packageName} workflows.${workflowId}.agents.${roleName} differs from the package recommendation in ${scope} config.`,
+        );
+      }
+    }
+  }
+
+  return warnings;
 }
 
 function jsonEqual(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function isNodeError(error: unknown): error is { readonly code: string } {
-  return isRecord(error) && typeof error.code === "string";
 }

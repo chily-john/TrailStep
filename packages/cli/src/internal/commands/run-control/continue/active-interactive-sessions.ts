@@ -4,6 +4,8 @@ import { basename, join, relative } from "node:path";
 
 import { isReservedRunsRootEntry, readInteractiveSessionProtocol } from "@trailstep/core";
 
+import { isNodeError } from "../../../project/config/config.js";
+
 export interface ActiveInteractiveSessionSummary {
   readonly interactiveFile: string;
   readonly label: string;
@@ -87,8 +89,4 @@ function formatSessionLabel(
 function inferRunId(runsRoot: string, interactiveFile: string): string {
   const parts = relative(runsRoot, interactiveFile).split(/[\\/]/u);
   return parts[0] ?? "unknown";
-}
-
-function isNodeError(error: unknown): error is NodeJS.ErrnoException {
-  return error instanceof Error && "code" in error;
 }

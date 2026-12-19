@@ -20,6 +20,7 @@ import {
   type ParsedCommandFlag,
   parseCommandFlags,
 } from "../../../command-contract/command-contract.js";
+import { isNodeError } from "../../../project/config/config.js";
 import { projectScope, runDirectoryFor } from "../../../project/scope/scope.js";
 import { CliInputError } from "../../input/input.js";
 import { createTerminalEventLogger } from "../../observe/observe.js";
@@ -287,8 +288,4 @@ async function readRunEventsSinceOrEmpty(
 
     return { text: "", offset, entries: [] };
   }
-}
-
-function isNodeError(error: unknown): error is NodeJS.ErrnoException {
-  return error instanceof Error && "code" in error;
 }

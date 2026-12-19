@@ -1,9 +1,9 @@
-import { isRecord } from "@trailstep/core";
 import type {
   PackageCommandRunner,
   TrailStepCliIo,
   TrailStepCliPrompts,
 } from "../../command-contract/command-contract.js";
+import { toMutableRecord } from "../../project/config/config.js";
 import { configureLiteralAgentTarget } from "./configure-target-flow.js";
 import { addAgentEntryItem, readAgentEntryItems } from "./entry-items-flow.js";
 
@@ -46,11 +46,4 @@ export async function runAgentSetupWizard(
 export function hasConfiguredAgentEntries(config: Record<string, unknown>): boolean {
   const agents = toMutableRecord(config.agents);
   return Object.values(agents).some((entry) => readAgentEntryItems(entry).length > 0);
-}
-
-function toMutableRecord(value: unknown): Record<string, unknown> {
-  if (!isRecord(value)) {
-    return Object.create(null) as Record<string, unknown>;
-  }
-  return Object.assign(Object.create(null) as Record<string, unknown>, value);
 }

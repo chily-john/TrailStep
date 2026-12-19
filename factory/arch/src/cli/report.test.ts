@@ -905,9 +905,12 @@ describe("real registry", () => {
     // consumers through the command-contract front door: files 292 -> 293 and
     // edges 841 -> 815 (direct catalog reach-throughs collapse into existing
     // front-door edges; strict stays 0).
+    // A17 PS-C4 adds shared recommended-config/record-helper imports and the
+    // recommended-config test: files 293 -> 294 and edges 815 -> 828; strict
+    // stays 0.
     expect(packageCounts).toEqual([
       { id: "authoring", files: 7, edges: 10, strict: 0 },
-      { id: "cli", files: 293, edges: 815, strict: 0 },
+      { id: "cli", files: 294, edges: 828, strict: 0 },
       // PB13 aliases the publish step's result to the shared workflow-output
       // contract, so `steps/approval/publish.ts` imports the shared door:
       // 428 -> 429. Files stay 169.
@@ -1019,8 +1022,10 @@ describe("real registry", () => {
         // partial legacy manifest parser: 290/209/81 files. A17 PS-C2 adds two
         // CLI tests: 290/209/81 -> 292/209/83 files. A17 PS-C3 adds one
         // production command-catalog module: 292/209/83 -> 293/210/83 files.
+        // A17 PS-C4 adds the shared recommended-config diff/helper tests:
+        // 293/210/83 -> 294/210/84 files.
         id: "cli",
-        files: { total: 293, production: 210, tests: 83, components: 0 },
+        files: { total: 294, production: 210, tests: 84, components: 0 },
         recordedImports: { total: 0, asset: 0, component: 0 },
         parseErrors: 0,
         resolutionErrors: 0,
@@ -1385,8 +1390,10 @@ describe("real registry", () => {
     // catalog module and routes consumers through the command-contract front
     // door: aggregate files 1103 -> 1104 and edges 3463 -> 3437 (CLI -26:
     // direct catalog reach-throughs collapse into existing front-door edges).
-    expect(report.scorecard.files.total).toBe(1104);
-    expect(report.scorecard.edges.total).toBe(3437);
+    // A17 PS-C4 adds one CLI test file and shared helper/diff imports:
+    // aggregate files 1104 -> 1105 and edges 3437 -> 3450.
+    expect(report.scorecard.files.total).toBe(1105);
+    expect(report.scorecard.edges.total).toBe(3450);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

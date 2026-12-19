@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import { isRecord } from "@trailstep/core";
 
+import { hasErrorCode } from "./records.js";
+
 /**
  * The one path/read implementation for the three config scopes.
  *
@@ -74,7 +76,7 @@ export async function loadConfigScope(
   try {
     fileContents = await readFile(path, "utf8");
   } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") {
+    if (hasErrorCode(error) && error.code === "ENOENT") {
       return { scope, path, value: undefined, rawBytes: undefined };
     }
 
@@ -168,6 +170,8 @@ export function writeConfigScopeErrors(
  *
  * Merge rules:
  * - plain objects merge recursively;
+ * - `providers` merges by provider id, but each provider registration is atomic:
+ *   a higher-scope registration replaces the whole lower-scope registration;
  * - arrays are replaced wholesale (an agent target list is a unit, never spliced);
  * - `undefined` never overrides a defined value;
  * - anything else replaces.
@@ -191,6 +195,7 @@ export function mergeConfigScopes(
 function mergeRecords(
   base: Record<string, unknown>,
   override: Readonly<Record<string, unknown>>,
+  path: readonly string[] = [],
 ): Record<string, unknown> {
   const result: Record<string, unknown> = { ...base };
   for (const [key, overrideValue] of Object.entries(override)) {
@@ -198,10 +203,36 @@ function mergeRecords(
       continue;
     }
     const baseValue = result[key];
+    // Provider registrations are semantically atomic: a higher-scope
+    // registration for the same provider id replaces the whole lower-scope
+    // registration instead of splicing its hooks, cwd, or env fields into it.
+    if (
+      path.length === 0 &&
+      key === "providers" &&
+      isRecord(baseValue) &&
+      isRecord(overrideValue)
+    ) {
+      result[key] = replaceProviderRegistrations(baseValue, overrideValue);
+      continue;
+    }
     result[key] =
       isRecord(baseValue) && isRecord(overrideValue)
-        ? mergeRecords(baseValue, overrideValue)
+        ? mergeRecords(baseValue, overrideValue, [...path, key])
         : overrideValue;
+  }
+  return result;
+}
+
+function replaceProviderRegistrations(
+  base: Readonly<Record<string, unknown>>,
+  override: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const result: Record<string, unknown> = { ...base };
+  for (const [providerId, registration] of Object.entries(override)) {
+    if (registration === undefined) {
+      continue;
+    }
+    result[providerId] = registration;
   }
   return result;
 }
@@ -250,8 +281,4 @@ function formatReadFailure(error: unknown): string {
   }
 
   return "unable to read file";
-}
-
-function isNodeError(error: unknown): error is { readonly code: string } {
-  return isRecord(error) && "code" in error;
 }

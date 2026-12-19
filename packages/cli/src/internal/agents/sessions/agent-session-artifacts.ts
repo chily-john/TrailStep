@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import type { ManagedSessionPromptInjectionMode, TrailStepAgentTarget } from "@trailstep/core";
 
+import { isNodeError } from "../../project/config/config.js";
+
 export interface AgentSessionArtifacts {
   readonly id: string;
   readonly dir: string;
@@ -89,8 +91,4 @@ function formatSessionTimestamp(date: Date): string {
     .replace(/[-:]/gu, "")
     .replace(/\.\d{3}Z$/u, "");
   return `${compact.slice(0, 8)}-${compact.slice(9)}`;
-}
-
-function isNodeError(error: unknown): error is NodeJS.ErrnoException {
-  return error instanceof Error && "code" in error;
 }

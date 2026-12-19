@@ -2,6 +2,8 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { hasErrorCode } from "../../project/config/config.js";
+
 const INSTALL_ROOT_SNAPSHOT_FILES = [
   "package.json",
   "package-lock.json",
@@ -93,7 +95,7 @@ async function snapshotFile(path: string): Promise<WorkflowPackageInstallFileSna
   try {
     return { path, existed: true, contents: await readFile(path) };
   } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") {
+    if (hasErrorCode(error) && error.code === "ENOENT") {
       return { path, existed: false };
     }
     throw error;
@@ -104,7 +106,7 @@ async function snapshotDirectory(path: string): Promise<WorkflowPackageInstallDi
   try {
     await stat(path);
   } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") {
+    if (hasErrorCode(error) && error.code === "ENOENT") {
       return { path, existed: false };
     }
     throw error;
@@ -166,7 +168,7 @@ async function removeEmptyPackageParentDirectories(
     try {
       entries = await readdir(currentPath);
     } catch (error) {
-      if (isNodeError(error) && error.code === "ENOENT") {
+      if (hasErrorCode(error) && error.code === "ENOENT") {
         return;
       }
       throw error;
@@ -187,8 +189,4 @@ function packageDirectoryPath(installRoot: string, packageName: string): string 
 
 function formatRollbackFailure(path: string, error: unknown): string {
   return `${path}: ${error instanceof Error ? error.message : "unknown error"}`;
-}
-
-function isNodeError(error: unknown): error is { readonly code: string } {
-  return typeof error === "object" && error !== null && "code" in error;
 }

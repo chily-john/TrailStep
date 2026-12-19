@@ -1,6 +1,8 @@
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
+import { parseStorageLifecycleDurationDays } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
@@ -231,6 +233,39 @@ describe("storage command mutating safety paths", () => {
     expect(hotStatus.lines).toContain("Archived runs: 0");
     const pinned = await runStorage(cwd, ["storage", "pin", "archived-run"]);
     expect(pinned.exitCode).toBe(0);
+  });
+});
+
+describe("storage lifecycle duration parity", () => {
+  it("applies every accepted duration unit through the shared core parser", async ({ task }) => {
+    const durations = ["1ms", "1s", "1m", "1h", "1d", "1w", "1.5d"];
+
+    for (const [index, duration] of durations.entries()) {
+      expect(parseStorageLifecycleDurationDays(duration)).toBeGreaterThan(0);
+      const cwd = await setupStorageProject(task, `duration-${index}`);
+      const runsRoot = join(cwd, "runs");
+      await writeLifecycleConfig(cwd, {
+        enabled: true,
+        compressAfter: duration,
+        deleteAfter: false,
+      });
+      await writeTerminalRun(runsRoot, `old-${index}`, "2020-01-01T00:00:00.000Z");
+
+      const dryRun = await runStorage(cwd, ["storage", "gc", "--dry-run"]);
+
+      expect(dryRun.exitCode).toBe(0);
+      expect(dryRun.lines.join("\n")).toContain(`Would apply: archive old-${index}`);
+    }
+  });
+
+  it("imports the shared duration parser instead of defining a local copy", async () => {
+    const source = await readFile(
+      fileURLToPath(new URL("./storage-command.ts", import.meta.url)),
+      "utf8",
+    );
+
+    expect(source).toContain("parseStorageLifecycleDurationDays");
+    expect(source).not.toMatch(/function\s+durationDays\s*\(/u);
   });
 });
 

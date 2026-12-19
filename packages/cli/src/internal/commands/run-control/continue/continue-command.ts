@@ -15,6 +15,7 @@ import {
 
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import {
+  isNodeError,
   loadTrailStepProjectConfig,
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
@@ -519,8 +520,4 @@ function inferRunDir(interactive: InteractiveSessionProtocol): string {
 
 function toRunRelativePath(runDir: string, absolutePath: string): string {
   return relative(runDir, absolutePath).replaceAll("\\", "/");
-}
-
-function isNodeError(error: unknown): error is NodeJS.ErrnoException {
-  return error instanceof Error && "code" in error;
 }

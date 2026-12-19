@@ -2,6 +2,7 @@ import type { StorageLifecycleAction, StorageLifecyclePolicy } from "@trailstep/
 import {
   applyStorageLifecycle,
   deleteRun,
+  parseStorageLifecycleDurationDays,
   pinRun,
   readStorageLifecycleStatus,
   restoreArchivedRun,
@@ -196,28 +197,7 @@ function toPolicyDays(value: string | false | undefined): number | false | undef
   if (value === false) {
     return false;
   }
-  return typeof value === "string" ? durationDays(value) : undefined;
-}
-
-function durationDays(value: string): number | undefined {
-  const match = /^(\d+(?:\.\d+)?)(ms|s|m|h|d|w)$/u.exec(value.trim());
-  if (match === null) {
-    return undefined;
-  }
-  const amount = Number(match[1]);
-  if (!Number.isFinite(amount) || amount < 0) {
-    return undefined;
-  }
-  const unit = match[2] as "ms" | "s" | "m" | "h" | "d" | "w";
-  const daysByUnit: Record<typeof unit, number> = {
-    ms: 1 / 86_400_000,
-    s: 1 / 86_400,
-    m: 1 / 1_440,
-    h: 1 / 24,
-    d: 1,
-    w: 7,
-  };
-  return amount * daysByUnit[unit];
+  return typeof value === "string" ? parseStorageLifecycleDurationDays(value) : undefined;
 }
 
 function writeStorageWarnings(context: CliCommandContext, warnings: readonly string[]): void {

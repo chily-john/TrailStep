@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { withTestCustomProviders } from "../../../test-support/provider-fixtures.js";
-import { loadTrailStepProjectConfig, mergeConfigScopes } from "./config.js";
+import {
+  hasErrorCode,
+  isNodeError,
+  loadTrailStepProjectConfig,
+  mergeConfigScopes,
+  toMutableRecord,
+} from "./config.js";
 
 interface Sandbox {
   readonly projectDir: string;
@@ -306,6 +312,112 @@ describe("loadTrailStepProjectConfig scope composition", () => {
 
     expect(loaded.workflowRegistry).toEqual({});
     expect(loaded.globalWorkflowRegistry).toEqual({});
+  });
+});
+
+describe("shared record and error helpers", () => {
+  it("distinguishes object code shapes from Error code shapes", () => {
+    const plain = { code: "ENOENT" };
+    const error = Object.assign(new Error("failed"), { code: "ENOENT" });
+
+    expect(hasErrorCode(plain)).toBe(true);
+    expect(isNodeError(plain)).toBe(false);
+    expect(hasErrorCode(error)).toBe(true);
+    expect(isNodeError(error)).toBe(true);
+    expect(hasErrorCode({})).toBe(false);
+    expect(isNodeError("ENOENT")).toBe(false);
+  });
+
+  it("copies records into null-prototype maps and maps non-records to an empty map", () => {
+    const source = { a: { b: 1 } };
+    const copy = toMutableRecord(source);
+
+    expect(Object.getPrototypeOf(copy)).toBeNull();
+    expect(copy).not.toBe(source);
+    expect(copy).toEqual(source);
+    expect(Object.keys(toMutableRecord("not-a-record"))).toEqual([]);
+    expect(Object.getPrototypeOf(toMutableRecord("not-a-record"))).toBeNull();
+  });
+});
+
+describe("provider registration merge", () => {
+  const globalManifest = {
+    schemaVersion: 1,
+    id: "shared-provider",
+    displayName: "Global Provider",
+    working: {
+      supported: true,
+      command: "global-agent",
+      prompt: { kind: "prompt-file" },
+      output: { style: "provider-output-file" },
+    },
+    interactive: { supported: false, reason: "Working-agent only." },
+    model: { supported: false },
+    thinking: { supported: false },
+    cwd: "/global/cwd",
+    env: { values: { GLOBAL_SECRET: "secret" } },
+    hooks: { extractOutput: { supported: true, source: "package" } },
+  };
+  const projectManifest = {
+    schemaVersion: 1,
+    id: "shared-provider",
+    displayName: "Project Provider",
+    working: {
+      supported: true,
+      command: "project-agent",
+      args: ["--project"],
+      prompt: { kind: "prompt-file" },
+      output: { style: "provider-output-file" },
+    },
+    interactive: { supported: false, reason: "Working-agent only." },
+    model: { supported: false },
+    thinking: { supported: false },
+  };
+
+  it("replaces a higher-scope provider registration atomically instead of splicing lower-scope fields", async () => {
+    const paths = await sandbox();
+    await writeScopeConfig(paths.globalConfigPath, {
+      version: 1,
+      providers: {
+        "shared-provider": {
+          source: {
+            type: "npm",
+            packageName: "@acme/provider",
+            spec: "1.0.0",
+          },
+          manifest: globalManifest,
+        },
+        "global-only": {
+          source: { type: "local-manifest", path: "/global/only.json" },
+          manifest: { ...globalManifest, id: "global-only" },
+        },
+      },
+    });
+    await writeScopeConfig(paths.projectConfigPath, {
+      version: 1,
+      providers: {
+        "shared-provider": {
+          source: { type: "local-manifest", path: "/project/shared.json" },
+          manifest: projectManifest,
+        },
+      },
+    });
+
+    const loaded = await loadTrailStepProjectConfig(paths.projectDir, {
+      homeDir: paths.homeDir,
+    });
+    const provider = loaded.trailstepConfig?.providers?.["shared-provider"];
+
+    expect(provider?.source).toEqual({
+      type: "local-manifest",
+      path: "/project/shared.json",
+    });
+    expect(provider?.manifest.displayName).toBe("Project Provider");
+    expect(provider?.manifest.working).toMatchObject({ command: "project-agent" });
+    expect(provider?.manifest).not.toHaveProperty("cwd");
+    expect(provider?.manifest).not.toHaveProperty("env");
+    expect(provider?.manifest.hooks).toBeUndefined();
+    expect(loaded.trailstepConfig?.providers?.["global-only"]?.manifest.id).toBe("global-only");
   });
 });
 

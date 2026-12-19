@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { access, readFile } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isRecord } from "@trailstep/core";
@@ -16,23 +16,17 @@ import {
   resolveInstalledTrailStepVersions,
   scanWorkflowSourceForDeprecations,
 } from "../../../notices/deprecations/deprecations.js";
-import { loadConfigScope } from "../../../project/config/config.js";
+import { hasErrorCode, loadConfigScope } from "../../../project/config/config.js";
+import {
+  diffRecommendedConfig,
+  readRecommendedConfigPlanFromPackageJsonFile,
+} from "../../../project/recommended-config/recommended-config.js";
 import { projectScopeLocation } from "../../../project/scope/scope.js";
-import type {
-  WorkflowPackageRegistryMetadata,
-  WorkflowRegistryScope,
-} from "../../../workflow-vocabulary/workflow-vocabulary.js";
 import { workflowPackageInstallRootForMetadata } from "../../../workflows/packages/packages.js";
 import { listRegisteredWorkflowEntries } from "../../../workflows/registry/registry.js";
 
 interface DoctorCommandArgs {
   readonly includeDiscovered: boolean;
-}
-
-interface RecommendedConfigPlan {
-  readonly packageName: string;
-  readonly agents: Record<string, unknown>;
-  readonly workflows: Record<string, unknown>;
 }
 
 export const doctorCommand: CliCommand<DoctorCommandArgs> = {
@@ -139,7 +133,16 @@ async function findRecommendedConfigWarnings(
     }
     seenPackages.add(key);
 
-    const plan = await readInstalledPackageRecommendedConfig(metadata, registryContext);
+    const packageJsonPath = join(
+      workflowPackageInstallRootForMetadata(metadata, registryContext),
+      "node_modules",
+      ...metadata.packageName.split("/"),
+      "package.json",
+    );
+    const plan = await readRecommendedConfigPlanFromPackageJsonFile(
+      packageJsonPath,
+      metadata.packageName,
+    );
     if (plan === undefined) {
       continue;
     }
@@ -149,110 +152,6 @@ async function findRecommendedConfigWarnings(
   }
 
   return warnings;
-}
-
-async function readInstalledPackageRecommendedConfig(
-  metadata: WorkflowPackageRegistryMetadata,
-  context: { readonly projectRoot: string; readonly homeDir?: string },
-): Promise<RecommendedConfigPlan | undefined> {
-  const packageJsonPath = join(
-    workflowPackageInstallRootForMetadata(metadata, context),
-    "node_modules",
-    ...metadata.packageName.split("/"),
-    "package.json",
-  );
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(await readFile(packageJsonPath, "utf8")) as unknown;
-  } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") {
-      return undefined;
-    }
-    throw error;
-  }
-
-  if (!isRecord(parsed) || !isRecord(parsed.trailstep)) {
-    return undefined;
-  }
-  const recommendedConfig = parsed.trailstep.recommendedConfig;
-  if (!isRecord(recommendedConfig)) {
-    return undefined;
-  }
-
-  const agents = isRecord(recommendedConfig.agents) ? recommendedConfig.agents : {};
-  const workflows = isRecord(recommendedConfig.workflows) ? recommendedConfig.workflows : {};
-  if (Object.keys(agents).length === 0 && Object.keys(workflows).length === 0) {
-    return undefined;
-  }
-
-  const packageName =
-    typeof parsed.name === "string" && parsed.name.trim().length > 0
-      ? parsed.name
-      : metadata.packageName;
-  return { packageName, agents, workflows };
-}
-
-function diffRecommendedConfig(
-  scope: WorkflowRegistryScope,
-  config: Record<string, unknown>,
-  plan: RecommendedConfigPlan,
-): readonly string[] {
-  const warnings: string[] = [];
-  const agents = toMutableRecord(config.agents);
-  const workflows = toMutableRecord(config.workflows);
-
-  for (const [agentName, recommendedAgent] of Object.entries(plan.agents)) {
-    const actualAgent = agents[agentName];
-    if (actualAgent === undefined) {
-      warnings.push(
-        `Recommended config warning: ${plan.packageName} agents.${agentName} is missing in ${scope} config.`,
-      );
-    } else if (!jsonEqual(actualAgent, recommendedAgent)) {
-      warnings.push(
-        `Recommended config warning: ${plan.packageName} agents.${agentName} differs from the package recommendation in ${scope} config.`,
-      );
-    }
-  }
-
-  for (const [workflowId, recommendedWorkflow] of Object.entries(plan.workflows)) {
-    if (!isRecord(recommendedWorkflow)) {
-      continue;
-    }
-    const recommendedAgents = isRecord(recommendedWorkflow.agents)
-      ? recommendedWorkflow.agents
-      : {};
-    const workflowConfig = toMutableRecord(workflows[workflowId]);
-    const workflowAgents = toMutableRecord(workflowConfig.agents);
-    for (const [roleName, recommendedRoleTargets] of Object.entries(recommendedAgents)) {
-      const actualRoleTargets = workflowAgents[roleName];
-      if (actualRoleTargets === undefined) {
-        warnings.push(
-          `Recommended config warning: ${plan.packageName} workflows.${workflowId}.agents.${roleName} is missing in ${scope} config.`,
-        );
-      } else if (!jsonEqual(actualRoleTargets, recommendedRoleTargets)) {
-        warnings.push(
-          `Recommended config warning: ${plan.packageName} workflows.${workflowId}.agents.${roleName} differs from the package recommendation in ${scope} config.`,
-        );
-      }
-    }
-  }
-
-  return warnings;
-}
-
-function toMutableRecord(value: unknown): Record<string, unknown> {
-  return isRecord(value)
-    ? Object.assign(Object.create(null) as Record<string, unknown>, value)
-    : (Object.create(null) as Record<string, unknown>);
-}
-
-function jsonEqual(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function isNodeError(error: unknown): error is { readonly code: string } {
-  return isRecord(error) && typeof error.code === "string";
 }
 
 /**
@@ -293,7 +192,7 @@ async function pathExists(path: string): Promise<boolean> {
     await access(path);
     return true;
   } catch (error) {
-    if (isNodeError(error) && (error.code === "ENOENT" || error.code === "ENOTDIR")) {
+    if (hasErrorCode(error) && (error.code === "ENOENT" || error.code === "ENOTDIR")) {
       return false;
     }
     // Unreadable is not absent: let the spawn attempt report the real reason.

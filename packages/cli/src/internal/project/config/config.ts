@@ -16,8 +16,7 @@ import {
 
 // The project config door also owns the record-shaped helpers the command flows
 // share. `records.ts` defines them; this re-export keeps one import path for
-// config consumers. The module-private `isNodeError` below is a third, narrower
-// predicate used only for `readFile` failures; it is not these helpers.
+// config consumers.
 export { hasErrorCode, isNodeError, isRecord, toMutableRecord } from "./records.js";
 export {
   CliConfigError,

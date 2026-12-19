@@ -454,6 +454,11 @@ export function assertNamespaceMatchesScope(namespace: string, scope: WorkflowRe
  * ever consulted. A name that trips any of these would be unreachable or ambiguous once registered.
  */
 export function assertValidRegistrationName(name: string): void {
+  if (name === "agents" || name === "settings") {
+    throw new CliUsageError(
+      `"${name}" is reserved by workflow config and can't be used as a registration name.`,
+    );
+  }
   if (/[/#:]/u.test(name)) {
     throw new CliUsageError(
       `"${name}" contains a reserved character (/, #, or :) and can't be used as a registration name.`,

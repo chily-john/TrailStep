@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  assertValidRegistrationName,
   configPathForScope,
   deleteWorkflowRegistryEntry,
   findExistingRegistrationScope,
@@ -284,5 +285,17 @@ describe("findExistingRegistrationScope", () => {
         homeDir: tmpDir(task),
       }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("assertValidRegistrationName", () => {
+  it("rejects names reserved by the core workflow config shape", () => {
+    expect(() => assertValidRegistrationName("agents")).toThrow(
+      '"agents" is reserved by workflow config',
+    );
+    expect(() => assertValidRegistrationName("settings")).toThrow(
+      '"settings" is reserved by workflow config',
+    );
+    expect(() => assertValidRegistrationName("review")).not.toThrow();
   });
 });

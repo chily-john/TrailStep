@@ -10,6 +10,8 @@ import {
   selectLatestUnresolvedFailure,
 } from "@trailstep/core";
 
+import { isNodeError } from "../../../project/config/config.js";
+
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
 
@@ -143,8 +145,4 @@ function readFailureMessage(event: Event): string | undefined {
 
   const message = failure.message;
   return typeof message === "string" && message ? message : undefined;
-}
-
-function isNodeError(error: unknown): error is NodeJS.ErrnoException {
-  return error instanceof Error && "code" in error;
 }

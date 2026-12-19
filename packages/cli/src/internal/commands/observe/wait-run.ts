@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isPlainObject } from "@trailstep/core";
+import { isNodeError, isPlainObject } from "@trailstep/core";
 import { CliInputError } from "../input/input.js";
 
 export {
@@ -40,8 +40,4 @@ export async function readRunWorkflowRef(runDir: string): Promise<string | undef
   }
 
   return undefined;
-}
-
-function isNodeError(error: unknown): error is NodeJS.ErrnoException {
-  return error instanceof Error && "code" in error;
 }

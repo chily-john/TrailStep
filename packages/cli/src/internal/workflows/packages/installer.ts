@@ -11,6 +11,7 @@ import {
   detectPackageManager,
   isPnpmWorkspaceRoot,
 } from "../../packages/installer/installer.js";
+import { hasErrorCode } from "../../project/config/config.js";
 import type {
   WorkflowPackageInstallOwnership,
   WorkflowRegistryContext,
@@ -118,7 +119,7 @@ async function ensurePackageJsonExists(installRoot: string): Promise<void> {
   try {
     await readFile(packageJsonPath, "utf8");
   } catch (error) {
-    if (!isNodeError(error) || error.code !== "ENOENT") {
+    if (!hasErrorCode(error) || error.code !== "ENOENT") {
       throw error;
     }
     await mkdir(installRoot, { recursive: true });
@@ -218,7 +219,7 @@ async function readInstalledPackageManifest(
     const parsed = JSON.parse(await readFile(packageJsonPath, "utf8")) as unknown;
     return isRecord(parsed) ? parsed : {};
   } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") {
+    if (hasErrorCode(error) && error.code === "ENOENT") {
       throw new WorkflowPackageInstallError(
         `npm install completed but installed package manifest was not found: ${packageJsonPath}`,
       );
@@ -243,7 +244,7 @@ async function readInstalledPackageManifestCandidates(
   try {
     entries = await readdir(nodeModulesDir, { withFileTypes: true, encoding: "utf8" });
   } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") {
+    if (hasErrorCode(error) && error.code === "ENOENT") {
       return [];
     }
     throw error;
@@ -281,7 +282,7 @@ async function readScopedPackageManifestCandidates(
   try {
     entries = await readdir(scopeDir, { withFileTypes: true, encoding: "utf8" });
   } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") {
+    if (hasErrorCode(error) && error.code === "ENOENT") {
       return [];
     }
     throw error;
@@ -312,7 +313,7 @@ async function readPackageManifestCandidate(
     const manifest = await readJsonObject(packageJsonPath);
     return { packageName, manifest };
   } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") {
+    if (hasErrorCode(error) && error.code === "ENOENT") {
       return undefined;
     }
     throw error;
@@ -353,8 +354,4 @@ function readInstalledPackageName(
 function hasTrailStepWorkflowManifest(manifest: Record<string, unknown>): boolean {
   const trailstep = manifest.trailstep;
   return isRecord(trailstep) && isRecord(trailstep.workflows);
-}
-
-function isNodeError(error: unknown): error is { readonly code: string } {
-  return typeof error === "object" && error !== null && "code" in error;
 }

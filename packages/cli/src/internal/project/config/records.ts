@@ -1,6 +1,6 @@
 import { isRecord } from "@trailstep/core";
 
-export { isRecord };
+export { isNodeError, isRecord } from "@trailstep/core";
 
 export function toMutableRecord(value: unknown): Record<string, unknown> {
   // Null-prototype maps make config keys such as `__proto__` safe own keys
@@ -19,11 +19,7 @@ export function hasErrorCode(error: unknown): error is { readonly code: string }
   return typeof error === "object" && error !== null && "code" in error;
 }
 
-/**
- * The shape-on-`Error` predicate the providers flow used. Kept separate from
- * `hasErrorCode` on purpose: the two match different values, and collapsing
- * them would change which filesystem errors are swallowed.
- */
-export function isNodeError(error: unknown): error is NodeJS.ErrnoException {
-  return error instanceof Error && "code" in error;
-}
+// The shape-on-`Error` predicate shared by CLI flows is `@trailstep/core`'s
+// canonical `isNodeError`, re-exported above. It is kept separate from
+// `hasErrorCode` on purpose: the two match different values, and collapsing
+// them would change which filesystem errors are swallowed.

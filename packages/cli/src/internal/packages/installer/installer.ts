@@ -6,6 +6,7 @@ import type {
   PackageCommandResult,
   PackageCommandRunner,
 } from "../../command-contract/command-contract.js";
+import { isNodeError } from "../../project/config/config.js";
 
 export type { NpmPackageMetadata } from "./npm-registry.js";
 export { fetchNpmPackageMetadata, NpmRegistryError } from "./npm-registry.js";
@@ -215,8 +216,4 @@ async function fileExists(path: string): Promise<boolean> {
 
 function isPackageManagerName(value: string): value is PackageManagerName {
   return value === "pnpm" || value === "npm" || value === "yarn" || value === "bun";
-}
-
-function isNodeError(error: unknown): error is NodeJS.ErrnoException {
-  return error instanceof Error && "code" in error;
 }

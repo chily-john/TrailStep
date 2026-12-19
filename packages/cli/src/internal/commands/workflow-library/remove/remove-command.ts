@@ -1,7 +1,12 @@
 import { rm } from "node:fs/promises";
 import { findMcpToolJsonsToRemoveForRegistration } from "../../../agents/mcp/tool-json/tool-json.js";
-import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
+import {
+  type CliCommand,
+  type CliCommandContext,
+  CliUsageError,
+  COMMAND_FLAG_SPECS,
+  parseCommandFlags,
+} from "../../../command-contract/command-contract.js";
 import {
   loadConfigScope,
   mutateConfigScope,
@@ -42,7 +47,7 @@ export const removeCommand: CliCommand<RemoveCommandArgs> = {
 
     const flags = parseCommandFlags(argv.slice(2), {
       commandLabel: "trailstep remove",
-      valueFlags: ["--scope"],
+      valueFlags: COMMAND_FLAG_SPECS.remove.valueFlags,
     });
     const scope = flags.scope;
     if (scope !== undefined && scope !== "local" && scope !== "project" && scope !== "global") {

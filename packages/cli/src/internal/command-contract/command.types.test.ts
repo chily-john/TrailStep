@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
-
+import { COMMAND_CATALOG, commandUsageLines } from "./command-catalog.js";
 import type {
   CliCommandContext,
   PackageCommandRunner,
@@ -9,7 +11,52 @@ import type {
 } from "./command-contract.js";
 import { usageText } from "./command-contract.js";
 
+const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+
+function fencedBlockAfterHeading(markdown: string, heading: string): string {
+  const headingIndex = markdown.indexOf(heading);
+  expect(headingIndex, `missing heading ${heading}`).toBeGreaterThanOrEqual(0);
+  const fenceStart = markdown.indexOf("```bash\n", headingIndex);
+  expect(fenceStart, `missing bash block after ${heading}`).toBeGreaterThanOrEqual(0);
+  const contentStart = fenceStart + "```bash\n".length;
+  const fenceEnd = markdown.indexOf("\n```", contentStart);
+  expect(fenceEnd, `missing closing fence after ${heading}`).toBeGreaterThanOrEqual(0);
+  return markdown.slice(contentStart, fenceEnd);
+}
+
 describe("usageText", () => {
+  it("derives the usage block from the single command catalog", () => {
+    const expectedBlock = commandUsageLines()
+      .map((line) => `  ${line}`)
+      .join("\n");
+    expect(usageText.startsWith(`Usage:\n${expectedBlock}\n\nCancellation lifecycle:`)).toBe(true);
+  });
+
+  it("keeps every catalog entry's documented flags equal to its canonical flag spec", () => {
+    for (const entry of COMMAND_CATALOG) {
+      const documented = new Set(
+        entry.usage.flatMap((line) => line.match(/--[a-z][a-z-]*/gu) ?? []),
+      );
+      const canonical = new Set([...entry.flags.booleanFlags, ...entry.flags.valueFlags]);
+      expect([...documented].sort(), entry.literal).toEqual([...canonical].sort());
+    }
+  });
+
+  it("keeps the README common command block equal to the catalog command surface", async () => {
+    const readme = await readFile(join(packageRoot, "README.md"), "utf8");
+    expect(fencedBlockAfterHeading(readme, "## Common commands")).toBe(
+      commandUsageLines().join("\n"),
+    );
+  });
+
+  it("documents watch stop conditions from the event trail and run.lock (HS5-1)", () => {
+    expect(usageText).toContain("reclassifies the event trail and run.lock");
+    expect(usageText).toContain(
+      "the event trail has no terminal event or pending wait and no live run.lock owner",
+    );
+    expect(usageText).toContain("no live run.lock and an empty event trail");
+    expect(usageText).not.toMatch(/track (?:that )?reports|track-driven/iu);
+  });
   it("documents managed agent session command forms", () => {
     for (const surface of [
       "  trailstep",

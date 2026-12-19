@@ -1,7 +1,12 @@
-import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
+import {
+  CliUsageError,
+  COMMAND_FLAG_SPECS,
+  CONTINUE_MODE_VALUE_FLAGS,
+  parseCommandFlags,
+} from "../../../command-contract/command-contract.js";
 import type { ContinueCommandArgs } from "./continue-command.types.js";
 
-const MODE_FLAGS = ["--interactive-file", "--session-file", "--json-file", "--json"] as const;
+const MODE_FLAGS = CONTINUE_MODE_VALUE_FLAGS;
 
 export function parseContinueInvocation(argv: readonly string[]): ContinueCommandArgs {
   if (argv[0] !== "continue") {
@@ -22,7 +27,7 @@ export function parseContinueInvocation(argv: readonly string[]): ContinueComman
   const positionals: string[] = [];
   const flags = parseCommandFlags(rawArgs, {
     commandLabel: "trailstep continue",
-    valueFlags: [...MODE_FLAGS, "--human-turns"],
+    valueFlags: COMMAND_FLAG_SPECS.continue.valueFlags,
     rejectOptionLikeValueFlags: MODE_FLAGS,
     positionals,
     formatMissingValue: (option) =>

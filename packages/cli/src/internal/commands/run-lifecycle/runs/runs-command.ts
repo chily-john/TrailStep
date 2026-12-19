@@ -4,8 +4,12 @@ import {
   type RunSummary,
   selectRecentFailedRunSummaries,
 } from "@trailstep/core";
-import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { parseCommandFlags } from "../../../command-contract/command-contract.js";
+import {
+  type CliCommand,
+  type CliCommandContext,
+  COMMAND_FLAG_SPECS,
+  parseCommandFlags,
+} from "../../../command-contract/command-contract.js";
 import { projectScope } from "../../../project/scope/scope.js";
 
 export const runsCommand: CliCommand<{ readonly json: boolean }> = {
@@ -13,7 +17,7 @@ export const runsCommand: CliCommand<{ readonly json: boolean }> = {
   parseArgs(argv) {
     const flags = parseCommandFlags(argv.slice(1), {
       commandLabel: "trailstep runs",
-      booleanFlags: ["--json"],
+      booleanFlags: COMMAND_FLAG_SPECS.runs.booleanFlags,
     });
     return { json: flags.json === "true" };
   },

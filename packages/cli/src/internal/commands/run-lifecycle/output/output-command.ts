@@ -4,8 +4,13 @@ import {
   isPlainObject,
   selectCurrentLifecycleCycle,
 } from "@trailstep/core";
-import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
+import {
+  type CliCommand,
+  type CliCommandContext,
+  CliUsageError,
+  COMMAND_FLAG_SPECS,
+  parseCommandFlags,
+} from "../../../command-contract/command-contract.js";
 import { runDirectoryFor } from "../../../project/scope/scope.js";
 import { findLatestPendingWait, readEventsForRun } from "../../observe/observe.js";
 
@@ -31,8 +36,8 @@ export const outputCommand: CliCommand<OutputCommandArgs> = {
     const positionals: string[] = [];
     const flags = parseCommandFlags(argv.slice(1), {
       commandLabel: "trailstep output",
-      booleanFlags: ["--json", "--message"],
-      valueFlags: ["--field"],
+      booleanFlags: COMMAND_FLAG_SPECS.output.booleanFlags,
+      valueFlags: COMMAND_FLAG_SPECS.output.valueFlags,
       positionals,
     });
     if (positionals.length !== 1) {

@@ -1,4 +1,8 @@
-import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
+import {
+  CliUsageError,
+  COMMAND_FLAG_SPECS,
+  parseCommandFlags,
+} from "../../../command-contract/command-contract.js";
 import type { RetryCommandArgs, RetryCommandTrackFilter } from "./retry-command.types.js";
 
 const retryUsage =
@@ -19,10 +23,10 @@ export function parseRetryInvocation(argv: readonly string[]): RetryCommandArgs 
   const positionals: string[] = [];
   const flags = parseCommandFlags(argv.slice(1), {
     commandLabel: "trailstep retry",
-    booleanFlags: ["--failed", "--fresh"],
-    valueFlags: ["--branch"],
-    equalsValueFlags: ["--branch"],
-    rejectOptionLikeValueFlags: ["--branch"],
+    booleanFlags: COMMAND_FLAG_SPECS.retry.booleanFlags,
+    valueFlags: COMMAND_FLAG_SPECS.retry.valueFlags,
+    equalsValueFlags: COMMAND_FLAG_SPECS.retry.equalsValueFlags,
+    rejectOptionLikeValueFlags: COMMAND_FLAG_SPECS.retry.rejectOptionLikeValueFlags,
     positionals,
     formatMissingValue: () => `Expected branch id after --branch. ${retryUsage}`,
   });

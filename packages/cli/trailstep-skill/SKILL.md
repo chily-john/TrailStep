@@ -24,6 +24,59 @@ Use TrailStep to install, discover, run, continue, retry, and observe durable ty
 - Manage run artifact lifecycle with `trailstep storage status`, `trailstep storage gc --dry-run`, `trailstep storage restore <runId>`, `trailstep storage pin <runId>`, and `trailstep storage delete <runId>`.
 - Open a managed standalone agent session with `trailstep open [agent-or-provider]` or bare `trailstep` when a default agent is configured.
 
+## CLI command catalog
+
+```bash
+trailstep
+trailstep help | --help | -h
+trailstep <agent-or-provider>
+trailstep open [agent-or-provider]
+trailstep add <workflow-file-bundle-or-package> [--scope <local|project|global>] [--namespace <namespace>] [--name <name>] [--workflow <workflow>] [--force] [--yes] [--dry-run]
+trailstep remove <namespace>/<name> [--scope <local|project|global>]
+trailstep init [--scope <local|project|global>] [--install-skill | --no-install-skill]
+trailstep agents
+trailstep agents set <name> --provider <provider> [--model <model>] [--thinking <low|medium|high|xhigh|max>] --scope <local|project|global>
+trailstep agents delete <name> --scope <local|project|global>
+trailstep agents rename <old> <new> --scope <local|project|global>
+trailstep agents explain <name> [--scope <local|project|global>]
+trailstep agents explain <namespace>/<name> [--scope <local|project|global>]
+trailstep providers [provider] [--scope <local|project|global>]
+trailstep providers show [provider] [--scope <local|project|global>]
+trailstep providers inspect <path-or-package>
+trailstep providers add <path-or-package> [--scope <local|project|global>]
+trailstep providers list [--scope <local|project|global>]
+trailstep providers test <provider> [--scope <local|project|global>]
+trailstep providers migrate [--scope <local|project|global>]
+trailstep providers remove <provider> [--scope <local|project|global>]
+trailstep workflows
+trailstep input-template <workflow-ref>
+trailstep output <runNameOrRunDir> [--json] [--field <path>] [--message]
+trailstep watch <runNameOrRunDir> [--json | --jsonl] [--since beginning] [--follow | --no-follow]
+trailstep continue
+trailstep continue <runNameOrRunDir>
+trailstep continue --interactive-file <path> [--human-turns <n>]
+trailstep continue --session-file <path> [--human-turns <n>]
+trailstep continue --json-file <path> [--human-turns <n>]
+trailstep continue --json '<json>' [--human-turns <n>]
+trailstep answer <runNameOrRunDir> <waitId> [--json '<json>' | --json-file <path>] [--branch <branchId>] [--continue]
+trailstep cancel <runNameOrRunDir> [--reason '<text>']
+trailstep cancel <runNameOrRunDir> --clear
+trailstep cancel [--reason '<text>']
+trailstep doctor
+trailstep update [--all | --project | --workflows | --workflow <name>] [--check] [--force] [--yes | --assume-yes]
+trailstep <workflow-ref> [workflowRunName] [--input '<json>' | --input-file <path|->] [--set <path=value>] [--<input-key> <value>]
+trailstep retry <workflow-ref> <runName> [--failed | --branch <branchId> | --fresh]
+trailstep runs [--json]
+trailstep mcp [--project <path>]
+trailstep skill-check
+trailstep storage status
+trailstep storage gc [--dry-run]
+trailstep storage restore <runId>
+trailstep storage pin <runId>
+trailstep storage unpin <runId>
+trailstep storage delete <runId>
+```
+
 ## Workflow refs
 
 TrailStep accepts these workflow reference forms:

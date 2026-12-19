@@ -4,7 +4,11 @@ import {
   openAgentSession,
   resolveAgentSessionTarget,
 } from "../../../agents/sessions/sessions.js";
-import { type CliCommand, CliUsageError } from "../../../command-contract/command-contract.js";
+import {
+  type CliCommand,
+  CliUsageError,
+  COMMAND_CATALOG,
+} from "../../../command-contract/command-contract.js";
 import { loadTrailStepConfig } from "../../../project/config/config.js";
 import { projectScope } from "../../../project/scope/scope.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
@@ -139,24 +143,9 @@ function isPackageJsonNotFound(error: unknown): boolean {
   );
 }
 
-const KNOWN_SUBCOMMANDS = new Set([
-  "run",
-  "continue",
-  "cancel",
-  "runs",
-  "retry",
-  "input-template",
-  "output",
-  "doctor",
-  "update",
-  "agents",
-  "workflows",
-  "add",
-  "remove",
-  "init",
-  "skill-check",
-  "open",
-]);
+const KNOWN_SUBCOMMANDS: ReadonlySet<string> = new Set(
+  COMMAND_CATALOG.map((entry) => entry.literal),
+);
 
 function isKnownSubcommand(token: string): boolean {
   return KNOWN_SUBCOMMANDS.has(token);

@@ -12,6 +12,8 @@ import {
 } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
+import { commandUsageLines } from "../../command-contract/command-contract.js";
+
 const cliRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../../");
 const usageSkillPath = join(cliRoot, "trailstep-skill/SKILL.md");
 const authoringSkillPath = join(cliRoot, "trailstep-authoring-skill/SKILL.md");
@@ -58,6 +60,19 @@ function containsFunction(value: unknown): boolean {
 }
 
 describe("packaged TrailStep skill content", () => {
+  it("keeps the packaged CLI command catalog equal to the command catalog", async () => {
+    const skill = await readFile(usageSkillPath, "utf8");
+    const heading = "## CLI command catalog";
+    const headingIndex = skill.indexOf(heading);
+    expect(headingIndex).toBeGreaterThanOrEqual(0);
+    const fenceStart = skill.indexOf("```bash\n", headingIndex);
+    expect(fenceStart).toBeGreaterThanOrEqual(0);
+    const contentStart = fenceStart + "```bash\n".length;
+    const fenceEnd = skill.indexOf("\n```", contentStart);
+    expect(fenceEnd).toBeGreaterThanOrEqual(0);
+    expect(skill.slice(contentStart, fenceEnd)).toBe(commandUsageLines().join("\n"));
+  });
+
   it("documents public TrailStep operations and provider guidance", async () => {
     const skill = await readFile(usageSkillPath, "utf8");
 

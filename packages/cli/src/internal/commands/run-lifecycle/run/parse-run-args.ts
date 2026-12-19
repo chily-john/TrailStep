@@ -1,5 +1,6 @@
 import {
   CliUsageError,
+  COMMAND_FLAG_SPECS,
   type ParsedCommandFlag,
   parseCommandFlags,
 } from "../../../command-contract/command-contract.js";
@@ -10,7 +11,7 @@ export function parseRunArgs(rest: readonly string[]): ParsedRunOptions | undefi
   const occurrences: ParsedCommandFlag[] = [];
   parseCommandFlags(rest, {
     commandLabel: "trailstep run",
-    valueFlags: ["--input", "--input-file", "--set"],
+    valueFlags: COMMAND_FLAG_SPECS.run.valueFlags,
     onUnknownFlag: "value",
     rejectedFlags: {
       "--resume":

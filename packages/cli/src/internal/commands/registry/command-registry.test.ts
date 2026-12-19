@@ -4,165 +4,23 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import type { CliCommand } from "../../command-contract/command-contract.js";
-import { agentsCommand } from "../integrations/agents/dispatch/dispatch.js";
-import { mcpCommand } from "../integrations/mcp/mcp.js";
-import { providersCommand } from "../integrations/providers/dispatch/dispatch.js";
-import { skillCheckCommand } from "../integrations/skill-check/skill-check.js";
-import { doctorCommand } from "../project-maintenance/doctor/doctor.js";
-import { initCommand } from "../project-maintenance/init/init.js";
-import { storageCommand } from "../project-maintenance/storage/storage.js";
-import { updateCommand } from "../project-maintenance/update/dispatch/dispatch.js";
-import { answerCommand } from "../run-control/answer/answer.js";
-import { cancelCommand } from "../run-control/cancel/cancel.js";
-import { continueCommand } from "../run-control/continue/continue.js";
-import { openCommand } from "../run-lifecycle/open/open.js";
-import { outputCommand } from "../run-lifecycle/output/output.js";
-import { retryCommand } from "../run-lifecycle/retry/retry.js";
-import { runCommand } from "../run-lifecycle/run/run.js";
-import { runOrOpenCommand } from "../run-lifecycle/run-or-open/run-or-open.js";
-import { runsCommand } from "../run-lifecycle/runs/runs.js";
-import { watchCommand } from "../run-lifecycle/watch/watch.js";
-import { addCommand } from "../workflow-library/add/dispatch/dispatch.js";
-import { inputTemplateCommand } from "../workflow-library/input-template/input-template.js";
-import { removeCommand } from "../workflow-library/remove/remove.js";
-import { workflowsCommand } from "../workflow-library/workflows/workflows.js";
+import { COMMAND_CATALOG } from "../../command-contract/command-contract.js";
 import { resolveCommand } from "./command-registry.js";
 
-interface RegisteredCommandEntry {
-  readonly literal: string;
-  readonly folder: string;
-  readonly doorPath: string;
-  readonly command: CliCommand<unknown>;
-}
+const COMMANDS_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const REGISTERED_COMMANDS: readonly RegisteredCommandEntry[] = [
-  {
-    literal: "add",
-    folder: "workflow-library/add",
-    doorPath: "workflow-library/add/dispatch/dispatch.ts",
-    command: addCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "remove",
-    folder: "workflow-library/remove",
-    doorPath: "workflow-library/remove/remove.ts",
-    command: removeCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "init",
-    folder: "project-maintenance/init",
-    doorPath: "project-maintenance/init/init.ts",
-    command: initCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "agents",
-    folder: "integrations/agents",
-    doorPath: "integrations/agents/dispatch/dispatch.ts",
-    command: agentsCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "answer",
-    folder: "run-control/answer",
-    doorPath: "run-control/answer/answer.ts",
-    command: answerCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "providers",
-    folder: "integrations/providers",
-    doorPath: "integrations/providers/dispatch/dispatch.ts",
-    command: providersCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "mcp",
-    folder: "integrations/mcp",
-    doorPath: "integrations/mcp/mcp.ts",
-    command: mcpCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "workflows",
-    folder: "workflow-library/workflows",
-    doorPath: "workflow-library/workflows/workflows.ts",
-    command: workflowsCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "input-template",
-    folder: "workflow-library/input-template",
-    doorPath: "workflow-library/input-template/input-template.ts",
-    command: inputTemplateCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "output",
-    folder: "run-lifecycle/output",
-    doorPath: "run-lifecycle/output/output.ts",
-    command: outputCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "retry",
-    folder: "run-lifecycle/retry",
-    doorPath: "run-lifecycle/retry/retry.ts",
-    command: retryCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "runs",
-    folder: "run-lifecycle/runs",
-    doorPath: "run-lifecycle/runs/runs.ts",
-    command: runsCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "storage",
-    folder: "project-maintenance/storage",
-    doorPath: "project-maintenance/storage/storage.ts",
-    command: storageCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "skill-check",
-    folder: "integrations/skill-check",
-    doorPath: "integrations/skill-check/skill-check.ts",
-    command: skillCheckCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "continue",
-    folder: "run-control/continue",
-    doorPath: "run-control/continue/continue.ts",
-    command: continueCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "cancel",
-    folder: "run-control/cancel",
-    doorPath: "run-control/cancel/cancel.ts",
-    command: cancelCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "update",
-    folder: "project-maintenance/update",
-    doorPath: "project-maintenance/update/dispatch/dispatch.ts",
-    command: updateCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "doctor",
-    folder: "project-maintenance/doctor",
-    doorPath: "project-maintenance/doctor/doctor.ts",
-    command: doctorCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "watch",
-    folder: "run-lifecycle/watch",
-    doorPath: "run-lifecycle/watch/watch.ts",
-    command: watchCommand as CliCommand<unknown>,
-  },
-  {
-    literal: "open",
-    folder: "run-lifecycle/open",
-    doorPath: "run-lifecycle/open/open.ts",
-    command: openCommand as CliCommand<unknown>,
-  },
-];
+const FALLBACK_ENTRY = COMMAND_CATALOG.find((entry) => entry.dispatch === "fallback");
+if (FALLBACK_ENTRY === undefined) {
+  throw new Error("command catalog must declare a fallback dispatcher");
+}
+const REGISTERED_COMMANDS = COMMAND_CATALOG.filter((entry) => entry.dispatch !== "fallback");
+const REGISTERED_LITERALS: readonly string[] = REGISTERED_COMMANDS.map((entry) => entry.literal);
 
 /**
  * Folder doors that live under `commands/` but are not commands. Their names
- * predict a command (observe/input) or a lookup seam (registry), so they are
- * declared here with the reason instead of adding an arch rule.
+ * predict a command or a lookup seam, so they are declared here with the reason
+ * instead of adding an arch rule. The recursive scan also covers nested helper
+ * bands and dispatch folders, not only band and direct-folder doors.
  */
 const NON_COMMAND_FOLDERS: readonly { readonly door: string; readonly reason: string }[] = [
   {
@@ -177,109 +35,150 @@ const NON_COMMAND_FOLDERS: readonly { readonly door: string; readonly reason: st
     door: "registry/registry.ts",
     reason: "command lookup door, not a command",
   },
+  {
+    door: "integrations/agents/flow/flow.ts",
+    reason: "agent setup wizard flow helper door, not a command",
+  },
+  {
+    door: "integrations/agents/entry/entry.ts",
+    reason: "agent config entry helper door, not a command",
+  },
+  {
+    door: "integrations/providers/listing/listing.ts",
+    reason: "provider listing helper door, not a command",
+  },
+  {
+    door: "integrations/providers/package/package.ts",
+    reason: "provider package helper door, not a command",
+  },
+  {
+    door: "workflow-library/add/source/source.ts",
+    reason: "add source resolution helper door, not a command",
+  },
+  {
+    door: "workflow-library/add/registration/registration.ts",
+    reason: "add registration helper door, not a command",
+  },
+  {
+    door: "project-maintenance/update/refresh/refresh.ts",
+    reason: "update refresh helper door, not a command",
+  },
 ];
 
-const FALLBACK_DISPATCHER = {
-  name: "run-or-open",
-  doorPath: "run-lifecycle/run-or-open/run-or-open.ts",
-  serves: [{ token: "run", doorPath: "run-lifecycle/run/run.ts" }],
-} as const;
-
-const COMMANDS_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-
-function collectCommandDoors(): readonly string[] {
+function collectCommandDoors(root: string = COMMANDS_ROOT): readonly string[] {
   const doors: string[] = [];
-  for (const band of readdirSync(COMMANDS_ROOT, { withFileTypes: true })) {
-    if (!band.isDirectory()) {
-      continue;
-    }
-    const bandRoot = join(COMMANDS_ROOT, band.name);
-    if (existsSync(join(bandRoot, `${band.name}.ts`))) {
-      doors.push(`${band.name}/${band.name}.ts`);
-    }
-    for (const folder of readdirSync(bandRoot, { withFileTypes: true })) {
-      if (!folder.isDirectory()) {
+  const visit = (directory: string, relativeDirectory: string): void => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (!entry.isDirectory()) {
         continue;
       }
-      if (existsSync(join(bandRoot, folder.name, `${folder.name}.ts`))) {
-        doors.push(`${band.name}/${folder.name}/${folder.name}.ts`);
+      const childDirectory = join(directory, entry.name);
+      const childRelative =
+        relativeDirectory.length === 0 ? entry.name : `${relativeDirectory}/${entry.name}`;
+      if (existsSync(join(childDirectory, `${entry.name}.ts`))) {
+        doors.push(`${childRelative}/${entry.name}.ts`);
       }
+      visit(childDirectory, childRelative);
     }
-  }
+  };
+  visit(root, "");
   return doors.sort();
 }
 
 describe("command placement table", () => {
-  it("maps every registered literal to a door exporting a CliCommand with that name", () => {
+  it("derives every registered literal from the catalog and resolves its door command", () => {
+    const literals = new Set<string>();
+    const doorPaths = new Set<string>();
     for (const entry of REGISTERED_COMMANDS) {
-      expect(entry.command.name).toBe(entry.literal);
-      expect(typeof entry.command.parseArgs).toBe("function");
-      expect(typeof entry.command.run).toBe("function");
+      expect(literals.has(entry.literal), `duplicate catalog literal ${entry.literal}`).toBe(false);
+      literals.add(entry.literal);
+      expect(doorPaths.has(entry.doorPath), `duplicate door ${entry.doorPath}`).toBe(false);
+      doorPaths.add(entry.doorPath);
       expect(entry.folder.split("/").at(-1)).toBe(entry.literal);
       expect(existsSync(join(COMMANDS_ROOT, entry.doorPath))).toBe(true);
-      expect(resolveCommand([entry.literal])).toBe(entry.command);
+
+      const command = resolveCommand([entry.literal]);
+      expect(command.name).toBe(entry.commandName);
+      expect(typeof command.parseArgs).toBe("function");
+      expect(typeof command.run).toBe("function");
+      expect(resolveCommand([entry.literal, "extra"]).name).toBe(
+        entry.dispatch === "single-token" ? FALLBACK_ENTRY.commandName : entry.commandName,
+      );
     }
-    expect(resolveCommand([])).toBe(openCommand);
+    expect(resolveCommand([]).name).toBe("open");
   });
 
-  it("accounts for every command-band folder door", () => {
-    const registeredDoors = new Set(REGISTERED_COMMANDS.map((entry) => entry.doorPath));
+  it("accounts for every command-band folder door, including depth-3 dispatch doors", () => {
+    const doors = collectCommandDoors();
+    expect(doors).toContain("workflow-library/add/dispatch/dispatch.ts");
+    expect(doors).toContain("integrations/agents/dispatch/dispatch.ts");
+    expect(doors).toContain("integrations/providers/dispatch/dispatch.ts");
+    expect(doors).toContain("project-maintenance/update/dispatch/dispatch.ts");
+
+    const registeredDoors = new Set<string>(
+      REGISTERED_COMMANDS.map((entry) => entry.doorPath as string),
+    );
     const dispatcherDoors = new Set<string>([
-      FALLBACK_DISPATCHER.doorPath,
-      ...FALLBACK_DISPATCHER.serves.map((served) => served.doorPath),
+      FALLBACK_ENTRY.doorPath,
+      ...(FALLBACK_ENTRY.serves ?? []).map((served) => served.doorPath),
     ]);
     const nonCommandDoors = new Set(NON_COMMAND_FOLDERS.map((entry) => entry.door));
 
-    const unaccounted = collectCommandDoors().filter(
+    const unaccounted = doors.filter(
       (door) =>
         !registeredDoors.has(door) && !dispatcherDoors.has(door) && !nonCommandDoors.has(door),
     );
     expect(unaccounted).toEqual([]);
   });
 
-  it("declares the fallback dispatcher and the tokens it serves", () => {
-    expect(runOrOpenCommand.name).toBe(FALLBACK_DISPATCHER.name);
-    expect(runCommand.name).toBe("run");
-    expect(FALLBACK_DISPATCHER.serves).toEqual([
-      { token: "run", doorPath: "run-lifecycle/run/run.ts" },
-    ]);
-    expect(REGISTERED_COMMANDS.some((entry) => entry.literal === "run")).toBe(false);
-    expect(resolveCommand(["run"])).toBe(runOrOpenCommand);
-    expect(existsSync(join(COMMANDS_ROOT, FALLBACK_DISPATCHER.doorPath))).toBe(true);
+  it("declares the fallback dispatcher and the tokens it serves from the catalog", () => {
+    expect(FALLBACK_ENTRY.literal).toBe("run");
+    expect(resolveCommand(["run"]).name).toBe(FALLBACK_ENTRY.commandName);
+    expect(REGISTERED_LITERALS.includes("run")).toBe(false);
+    expect(FALLBACK_ENTRY.serves).toEqual([{ token: "run", doorPath: "run-lifecycle/run/run.ts" }]);
+    expect(existsSync(join(COMMANDS_ROOT, FALLBACK_ENTRY.doorPath))).toBe(true);
+    for (const served of FALLBACK_ENTRY.serves ?? []) {
+      expect(existsSync(join(COMMANDS_ROOT, served.doorPath))).toBe(true);
+    }
   });
 
   it("rejects unknown flags with one message shape across commands", () => {
-    const cases: readonly { readonly command: string; readonly parse: () => unknown }[] = [
-      { command: "cancel", parse: () => cancelCommand.parseArgs(["cancel", "--bogus"]) },
-      { command: "continue", parse: () => continueCommand.parseArgs(["continue", "--bogus"]) },
-      { command: "watch", parse: () => watchCommand.parseArgs(["watch", "run", "--bogus"]) },
-      { command: "output", parse: () => outputCommand.parseArgs(["output", "run", "--bogus"]) },
-      { command: "runs", parse: () => runsCommand.parseArgs(["runs", "--bogus"]) },
+    const cases: readonly {
+      readonly command: string;
+      readonly argv: readonly string[];
+      readonly unknown: string;
+    }[] = [
+      { command: "cancel", argv: ["cancel", "--bogus"], unknown: "--bogus" },
+      { command: "continue", argv: ["continue", "--bogus"], unknown: "--bogus" },
+      { command: "watch", argv: ["watch", "run", "--bogus"], unknown: "--bogus" },
+      { command: "output", argv: ["output", "run", "--bogus"], unknown: "--bogus" },
+      { command: "runs", argv: ["runs", "--bogus"], unknown: "--bogus" },
       {
         command: "retry",
-        parse: () => retryCommand.parseArgs(["retry", "project/review", "run", "--bogus"]),
+        argv: ["retry", "project/review", "run", "--bogus"],
+        unknown: "--bogus",
       },
       {
         command: "answer",
-        parse: () => answerCommand.parseArgs(["answer", "run", "wait", "--json", "{}", "--bogus"]),
+        argv: ["answer", "run", "wait", "--json", "{}", "--bogus"],
+        unknown: "--bogus",
       },
       {
         command: "run",
-        parse: () => runOrOpenCommand.parseArgs(["workflow", "--input", "{}", "extra"]),
+        argv: ["workflow", "--input", "{}", "extra"],
+        unknown: "extra",
       },
     ];
 
     for (const testCase of cases) {
       let message = "";
       try {
-        testCase.parse();
+        resolveCommand([testCase.command]).parseArgs(testCase.argv);
       } catch (error) {
         message = error instanceof Error ? error.message : String(error);
       }
       expect(message.split("\n\n")[0]).toBe(
-        `Unknown option for trailstep ${testCase.command}: ${
-          testCase.command === "run" ? "extra" : "--bogus"
-        }`,
+        `Unknown option for trailstep ${testCase.command}: ${testCase.unknown}`,
       );
     }
   });

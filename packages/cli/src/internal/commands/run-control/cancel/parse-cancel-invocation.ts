@@ -1,4 +1,8 @@
-import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
+import {
+  CliUsageError,
+  COMMAND_FLAG_SPECS,
+  parseCommandFlags,
+} from "../../../command-contract/command-contract.js";
 import type { CancelCommandArgs } from "./cancel-command.types.js";
 
 const CANCEL_USAGE =
@@ -12,8 +16,8 @@ export function parseCancelInvocation(argv: readonly string[]): CancelCommandArg
   const positionals: string[] = [];
   const flags = parseCommandFlags(argv.slice(1), {
     commandLabel: "trailstep cancel",
-    booleanFlags: ["--clear"],
-    valueFlags: ["--reason"],
+    booleanFlags: COMMAND_FLAG_SPECS.cancel.booleanFlags,
+    valueFlags: COMMAND_FLAG_SPECS.cancel.valueFlags,
     positionals,
     formatMissingValue: () => "Expected a value after --reason.",
   });

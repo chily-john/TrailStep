@@ -11,12 +11,14 @@ import {
   type TrailStepSkillInstallationMarker,
   trailStepSkillInstallTargetForScope,
 } from "../../../agents/trailstep-skill/trailstep-skill.js";
-import type {
-  CliCommand,
-  CliCommandContext,
-  TrailStepCliPrompts,
+import {
+  type CliCommand,
+  type CliCommandContext,
+  CliUsageError,
+  COMMAND_FLAG_SPECS,
+  parseCommandFlags,
+  type TrailStepCliPrompts,
 } from "../../../command-contract/command-contract.js";
-import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
 import {
   createPackageAddCommand,
   defaultPackageCommandRunner,
@@ -61,8 +63,8 @@ export const initCommand: CliCommand<InitCommandArgs> = {
 
     const flags = parseCommandFlags(argv.slice(1), {
       commandLabel: "trailstep init",
-      booleanFlags: ["--install-skill", "--no-install-skill"],
-      valueFlags: ["--scope"],
+      booleanFlags: COMMAND_FLAG_SPECS.init.booleanFlags,
+      valueFlags: COMMAND_FLAG_SPECS.init.valueFlags,
     });
     const scope = flags.scope;
     if (scope !== undefined && scope !== "local" && scope !== "project" && scope !== "global") {

@@ -6,8 +6,13 @@ import {
   resolveWaitAnswerTarget,
   type WaitAnswerTargetResolution,
 } from "@trailstep/core";
-import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { CliUsageError, parseCommandFlags } from "../../../command-contract/command-contract.js";
+import {
+  type CliCommand,
+  type CliCommandContext,
+  CliUsageError,
+  COMMAND_FLAG_SPECS,
+  parseCommandFlags,
+} from "../../../command-contract/command-contract.js";
 import { runDirectoryFor } from "../../../project/scope/scope.js";
 import { CliInputError } from "../../input/input.js";
 import { readEventsForRun } from "../../observe/observe.js";
@@ -94,8 +99,8 @@ function parseAnswerInvocation(argv: readonly string[]): AnswerCommandArgs {
   const positionals: string[] = [];
   const flags = parseCommandFlags(argv.slice(1), {
     commandLabel: "trailstep answer",
-    booleanFlags: ["--continue"],
-    valueFlags: ["--branch", "--json", "--json-file"],
+    booleanFlags: COMMAND_FLAG_SPECS.answer.booleanFlags,
+    valueFlags: COMMAND_FLAG_SPECS.answer.valueFlags,
     positionals,
     formatMissingValue: (option) => `${option} requires a value.`,
   });

@@ -1,4 +1,9 @@
-import { CliUsageError, parseCommandFlags } from "../../../../command-contract/command-contract.js";
+import {
+  AGENTS_SCOPE_VALUE_FLAGS,
+  CliUsageError,
+  COMMAND_FLAG_SPECS,
+  parseCommandFlags,
+} from "../../../../command-contract/command-contract.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 
 import { assertAgentName } from "../entry/entry.js";
@@ -36,7 +41,7 @@ function parseSetArgs(argv: readonly string[]): AgentCommandArgs {
   assertAgentName(name, "trailstep agents set requires <name>.");
   const flags = parseCommandFlags(flagsArgv, {
     commandLabel: "trailstep agents",
-    valueFlags: ["--provider", "--model", "--thinking", "--scope"],
+    valueFlags: COMMAND_FLAG_SPECS.agents.valueFlags,
     allowEmptyValue: true,
   });
   const scope = parseRequiredScope(
@@ -65,7 +70,7 @@ function parseDeleteArgs(argv: readonly string[]): AgentCommandArgs {
   assertAgentName(name, "trailstep agents delete requires <name>.");
   const flags = parseCommandFlags(flagsArgv, {
     commandLabel: "trailstep agents",
-    valueFlags: ["--scope"],
+    valueFlags: AGENTS_SCOPE_VALUE_FLAGS,
     allowEmptyValue: true,
   });
   return {
@@ -87,7 +92,7 @@ function parseRenameArgs(argv: readonly string[]): AgentCommandArgs {
   }
   const flags = parseCommandFlags(flagsArgv, {
     commandLabel: "trailstep agents",
-    valueFlags: ["--scope"],
+    valueFlags: AGENTS_SCOPE_VALUE_FLAGS,
     allowEmptyValue: true,
   });
   return {
@@ -106,7 +111,7 @@ function parseExplainArgs(argv: readonly string[]): AgentCommandArgs {
   assertAgentName(name, "trailstep agents explain requires <name>.");
   const flags = parseCommandFlags(flagsArgv, {
     commandLabel: "trailstep agents",
-    valueFlags: ["--scope"],
+    valueFlags: AGENTS_SCOPE_VALUE_FLAGS,
     allowEmptyValue: true,
   });
   if (name.includes("/")) {

@@ -2,8 +2,12 @@ import path from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "@trailstep/mcp";
 import { refreshRegisteredWorkflowMcpToolsOnStartup } from "../../../agents/mcp/registration/registration.js";
-import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { parseCommandFlags } from "../../../command-contract/command-contract.js";
+import {
+  type CliCommand,
+  type CliCommandContext,
+  COMMAND_FLAG_SPECS,
+  parseCommandFlags,
+} from "../../../command-contract/command-contract.js";
 import { projectScope } from "../../../project/scope/scope.js";
 
 interface McpCommandArgs {
@@ -18,7 +22,7 @@ export const mcpCommand: CliCommand<McpCommandArgs> = {
     }
     const flags = parseCommandFlags(argv.slice(1), {
       commandLabel: "trailstep mcp",
-      valueFlags: ["--project"],
+      valueFlags: COMMAND_FLAG_SPECS.mcp.valueFlags,
       onUnknownFlag: "ignore",
       onMissingValue: "ignore",
       allowEmptyValue: true,

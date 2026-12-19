@@ -1,4 +1,8 @@
-import { CliUsageError, parseCommandFlags } from "../../../../command-contract/command-contract.js";
+import {
+  CliUsageError,
+  COMMAND_FLAG_SPECS,
+  parseCommandFlags,
+} from "../../../../command-contract/command-contract.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import { parseScope } from "../listing/listing.js";
 
@@ -73,7 +77,7 @@ function isProviderSubcommand(value: string): boolean {
 function parseScopeFlags(argv: readonly string[]): Record<string, string | undefined> {
   return parseCommandFlags(argv, {
     commandLabel: "trailstep providers",
-    valueFlags: ["--scope"],
+    valueFlags: COMMAND_FLAG_SPECS.providers.valueFlags,
     allowEmptyValue: true,
   });
 }

@@ -1,10 +1,14 @@
-import { CliUsageError, parseCommandFlags } from "../../../../command-contract/command-contract.js";
+import {
+  CliUsageError,
+  COMMAND_FLAG_SPECS,
+  parseCommandFlags,
+} from "../../../../command-contract/command-contract.js";
 
 import type { AddCommandArgs } from "./add-command.types.js";
 
-const ADD_BOOLEAN_FLAGS: readonly string[] = ["--force", "--yes", "--dry-run"];
+const ADD_BOOLEAN_FLAGS: readonly string[] = COMMAND_FLAG_SPECS.add.booleanFlags;
 
-const ADD_VALUE_FLAGS: readonly string[] = ["--scope", "--namespace", "--name", "--workflow"];
+const ADD_VALUE_FLAGS: readonly string[] = COMMAND_FLAG_SPECS.add.valueFlags;
 
 interface SplitAddSourceAndFlagArgsResult {
   readonly source?: string;

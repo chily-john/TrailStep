@@ -7,8 +7,12 @@ import {
   restoreArchivedRun,
   unpinRun,
 } from "@trailstep/core";
-import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { CliUsageError } from "../../../command-contract/command-contract.js";
+import {
+  type CliCommand,
+  type CliCommandContext,
+  CliUsageError,
+  COMMAND_FLAG_SPECS,
+} from "../../../command-contract/command-contract.js";
 import { loadTrailStepConfig } from "../../../project/config/config.js";
 import { projectScope } from "../../../project/scope/scope.js";
 
@@ -18,11 +22,13 @@ interface StorageArgs {
   readonly dryRun?: boolean;
 }
 
+const STORAGE_DRY_RUN_FLAG = COMMAND_FLAG_SPECS.storage.booleanFlags[0];
+
 const USAGE = `Usage: trailstep storage <status|gc|restore|pin|unpin|delete> [options]
 
 Commands:
   trailstep storage status
-  trailstep storage gc --dry-run
+  trailstep storage gc ${STORAGE_DRY_RUN_FLAG}
   trailstep storage gc
   trailstep storage restore <runId>
   trailstep storage pin <runId>
@@ -43,10 +49,10 @@ export const storageCommand: CliCommand<StorageArgs> = {
       throw new CliUsageError(USAGE);
     }
     if (subcommand === "gc") {
-      if (rest.length > 1 || (rest.length === 1 && rest[0] !== "--dry-run")) {
-        throw new CliUsageError("Usage: trailstep storage gc [--dry-run]");
+      if (rest.length > 1 || (rest.length === 1 && rest[0] !== STORAGE_DRY_RUN_FLAG)) {
+        throw new CliUsageError(`Usage: trailstep storage gc [${STORAGE_DRY_RUN_FLAG}]`);
       }
-      return { subcommand, dryRun: rest[0] === "--dry-run" };
+      return { subcommand, dryRun: rest[0] === STORAGE_DRY_RUN_FLAG };
     }
     if (subcommand === "status") {
       if (rest.length !== 0) {

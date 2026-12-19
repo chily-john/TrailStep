@@ -12,9 +12,11 @@ import {
   readRunLock,
   toPublicWatchRunState,
 } from "@trailstep/core";
-import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
 import {
+  type CliCommand,
+  type CliCommandContext,
   CliUsageError,
+  COMMAND_FLAG_SPECS,
   type ParsedCommandFlag,
   parseCommandFlags,
 } from "../../../command-contract/command-contract.js";
@@ -49,8 +51,8 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
     const occurrences: ParsedCommandFlag[] = [];
     const flags = parseCommandFlags(argv.slice(1), {
       commandLabel: "trailstep watch",
-      booleanFlags: ["--json", "--jsonl", "--follow", "--no-follow"],
-      valueFlags: ["--since"],
+      booleanFlags: COMMAND_FLAG_SPECS.watch.booleanFlags,
+      valueFlags: COMMAND_FLAG_SPECS.watch.valueFlags,
       positionals,
       occurrences,
     });

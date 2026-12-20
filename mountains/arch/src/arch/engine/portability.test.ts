@@ -174,6 +174,7 @@ function readEngineSources(directory: string, base: string = directory): EngineS
 
 /** The explain-command fixture data: synthetic repos, not engine/rule policy. */
 const FIXTURE_DATA_MODULES = new Set([
+  "shared/concept-fixtures.ts",
   "shared/facts-fixtures.ts",
   "shared/rule-fixtures.ts",
   "shared/rule-lexicon-fixtures.ts",
@@ -262,7 +263,7 @@ describe("engine portability", () => {
       );
       writeFileSync(
         path.join(directory, "allowed.test.ts"),
-        'export const where = "engine/core/src";\n',
+        'export const where = "packages/app/src";\n',
         "utf8",
       );
 

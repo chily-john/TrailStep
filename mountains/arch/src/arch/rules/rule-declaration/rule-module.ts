@@ -1,6 +1,6 @@
+import type { ArchManifest } from "@mountains/policy";
 import ts from "typescript";
 import type { ArchGraph } from "../../engine/engine.js";
-import type { ArchManifest } from "../../manifest.js";
 import { createDiagnostic, type Diagnostic, type RuleContext } from "../kernel/kernel.js";
 
 function hasFolderSegment(value: string, name: string): boolean {

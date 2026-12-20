@@ -26,7 +26,7 @@
  * touched, so a source edit cannot hide behind a `package.json` location.
  */
 
-import type { ArchManifest, ArchRegistry } from "../../../manifest.js";
+import type { ArchManifest, ArchRegistry } from "@mountains/policy";
 import {
   createDiagnostic,
   createDiagnosticComparator,

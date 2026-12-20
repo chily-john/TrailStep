@@ -78,9 +78,15 @@ describe("scripts/arch-inventory.ts", () => {
     const files: Record<string, string> = {
       "package.json": '{"name":"fallback-fixture","private":true}\n',
       "pnpm-workspace.yaml": 'packages:\n  - "mountains/*"\n',
-      "mountains/arch/package.json": '{"name":"@trailstep/factory-arch","private":true}\n',
-      "mountains/arch/src/arch/manifest.ts":
-        'export const manifest = { ranks: [], unrankedGroups: [], typeOnlyFamilies: [], ruleOrder: [], rules: {}, docUri: "fixture", budgets: {} };\n',
+      ".mountain/arch.manifest.json": JSON.stringify({
+        ranks: [],
+        unrankedGroups: [],
+        typeOnlyFamilies: [],
+        ruleOrder: [],
+        rules: {},
+        docUri: "fixture",
+        budgets: {},
+      }),
     };
     for (const [relative, content] of Object.entries(files)) {
       const target = join(root, relative);

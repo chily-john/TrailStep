@@ -8,7 +8,7 @@
  * explain example use the same policy the per-diagnostic tests override.
  */
 
-import type { FolderLexicon } from "../../manifest.js";
+import type { FolderLexicon } from "@mountains/policy";
 import type { FixtureCase } from "./rule-fixtures.js";
 
 /** Terms every fixture tree may use; `events` also proves a licensed leaf. */

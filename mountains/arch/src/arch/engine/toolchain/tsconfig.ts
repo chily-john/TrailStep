@@ -1,6 +1,6 @@
 import path from "node:path";
+import { compareStrings, isInside, matchesAnyGlob, relativePosixPath } from "@mountains/policy";
 import ts from "typescript";
-import { compareStrings, isInside, matchesAnyGlob, relativePosixPath } from "./path-utils.js";
 
 /** The compiler options and file list parsed from one package tsconfig. */
 export interface LoadedTsconfig {

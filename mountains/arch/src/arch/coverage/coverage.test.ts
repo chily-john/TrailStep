@@ -1,26 +1,44 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { findRepoRoot } from "../../repo/repo.js";
-import { type ArchRegistry, manifest, treeManifest } from "../manifest.js";
-import { buildRuleGraph } from "../rules/rules.js";
-import type { ArchTree, LanguageAdapter } from "../trees/trees.js";
 import {
+  type ArchRegistry,
+  type ArchTree,
+  type LanguageAdapter,
   matchesAnyGlob,
   treeExcludeGlobs,
   treeIncludeGlobs,
+  treeManifest,
   treeSourceExtensions,
   treeTsconfigPath,
-} from "../trees/trees.js";
-import {
-  analyzedTreeFiles,
-  coverageProblems,
-  discoverWorkspacePackages,
-  enumeratedTreeFiles,
-} from "./coverage.js";
+} from "@mountains/policy";
+import { afterEach, describe, expect, it } from "vitest";
+import { buildRuleGraph } from "../rules/rules.js";
+import { FIXTURE_MANIFEST } from "../rules/shared/shared.js";
+import { analyzedTreeFiles, coverageProblems, enumeratedTreeFiles } from "./coverage.js";
 
-const REPO_ROOT = findRepoRoot();
+const BASE_TREE: ArchTree = {
+  id: "base",
+  layer: "base",
+  root: "packages/base",
+  tsconfig: "packages/base/tsconfig.json",
+  include: [],
+  gate: "report",
+  ranks: [],
+  unrankedGroups: [],
+  typeOnlyFamilies: [],
+  contractFamilyRoots: [],
+  conventions: FIXTURE_MANIFEST.conventions,
+};
+const manifest: ArchRegistry = {
+  ...FIXTURE_MANIFEST,
+  treeLayers: ["base"],
+  trees: [BASE_TREE],
+  coverageExemptions: [],
+  coverageDeferralSlices: ["S3"],
+  sourceOutOfScope: [],
+  placementCounters: { exportsDenominator: "fixture", omitted: [] },
+};
 const tempRoots: string[] = [];
 
 afterEach(() => {
@@ -67,7 +85,7 @@ function writeTsconfig(root: string, packageRoot: string, include: readonly stri
 /** A minimal tree: identity plus the fields coverage reads. */
 function tree(packageRoot: string, id = "a"): ArchTree {
   return {
-    ...manifest.trees[0],
+    ...BASE_TREE,
     id,
     root: packageRoot,
     tsconfig: path.posix.join(packageRoot, "tsconfig.json"),
@@ -518,42 +536,9 @@ describe("coverage guard", () => {
     expect(matchesAnyGlob(["scripts/**"], "scripts/check.ts")).toBe(true);
     expect(matchesAnyGlob(["scripts/**"], "packages/scripts/check.ts")).toBe(false);
     expect(matchesAnyGlob(["*.config.ts"], "vitest.config.ts")).toBe(true);
-    expect(matchesAnyGlob(["*.config.ts"], "engine/core/vitest.config.ts")).toBe(false);
+    expect(matchesAnyGlob(["*.config.ts"], "packages/app/vitest.config.ts")).toBe(false);
     expect(
-      matchesAnyGlob(["engine/dashboard/**/*.svelte"], "engine/dashboard/src/App.svelte"),
+      matchesAnyGlob(["packages/dashboard/**/*.svelte"], "packages/dashboard/src/App.svelte"),
     ).toBe(true);
   });
-
-  it("pins the retired deferral set: every workspace package is a tree", () => {
-    // S3 retires the eleven S0 deferrals by declaring their trees. The pin is
-    // the empty set, deliberately: the exemption mechanism stays available (and
-    // is exercised by the fixture tests above), but no real package is exempt.
-    expect(manifest.coverageExemptions).toEqual([]);
-
-    const packages = discoverWorkspacePackages(REPO_ROOT);
-    expect(packages).toContain("mountains/arch");
-    const treeRoots = new Set(manifest.trees.map((tree) => tree.root));
-    for (const packageRoot of packages) {
-      expect(treeRoots.has(packageRoot), packageRoot).toBe(true);
-    }
-  });
-
-  it("covers the real tree and agrees with the graph's analyzed file set", () => {
-    expect(coverageProblems(manifest, REPO_ROOT)).toEqual([]);
-
-    for (const registered of manifest.trees) {
-      const graph = buildRuleGraph({
-        projectRoot: REPO_ROOT,
-        tsconfig: treeTsconfigPath(REPO_ROOT, registered),
-        manifest: treeManifest(manifest, registered),
-        include: treeIncludeGlobs(registered),
-        exclude: treeExcludeGlobs(registered),
-        sourceExtensions: treeSourceExtensions(registered),
-      });
-      expect(
-        graph.files.map((file) => file.path),
-        registered.id,
-      ).toEqual(analyzedTreeFiles(registered, REPO_ROOT));
-    }
-  }, 60_000);
 });

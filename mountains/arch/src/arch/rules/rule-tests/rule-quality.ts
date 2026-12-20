@@ -1,7 +1,7 @@
 import path from "node:path";
+import type { ArchManifest, TestQualityCheck, TestQualityDeclaration } from "@mountains/policy";
 import ts from "typescript";
 import type { ArchGraph } from "../../engine/engine.js";
-import type { ArchManifest, TestQualityCheck, TestQualityDeclaration } from "../../manifest.js";
 import {
   buildRuleIndex,
   createDiagnostic,

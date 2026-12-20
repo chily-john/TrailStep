@@ -105,7 +105,7 @@ export function discoverWorkspacePackages(io: SurfaceIo): Discovery {
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
 /** Generated or vendored segments a tree root's recursive listing can contain. */
-const IGNORED_SEGMENTS = new Set(["node_modules", "dist", ".turbo", ".trailstep"]);
+const IGNORED_SEGMENTS = new Set(["node_modules", "dist"]);
 
 function isGenerated(file: string): boolean {
   return file.split("/").some((segment) => IGNORED_SEGMENTS.has(segment));

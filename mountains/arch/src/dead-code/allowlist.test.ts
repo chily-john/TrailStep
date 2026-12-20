@@ -5,7 +5,7 @@ const TODAY = "2026-12-11";
 
 function validEntry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    file: "engine/core/src/example.ts",
+    file: "packages/app/src/example.ts",
     symbol: "orphanExport",
     finding: "OI-003",
     reason: "waiting on the retry move",
@@ -25,7 +25,7 @@ describe("dead-code allowlist parsing", () => {
     expect(parsed.problems).toEqual([]);
     expect(parsed.entries).toEqual([
       {
-        file: "engine/core/src/example.ts",
+        file: "packages/app/src/example.ts",
         symbol: "orphanExport",
         surface: "internal",
         finding: "OI-003",
@@ -147,11 +147,11 @@ describe("dead-code allowlist parsing", () => {
       surface: "other",
       kind: "dependency",
       file: "package.json",
-      symbol: "@trailstep/provider-pi",
+      symbol: "@fixture/provider",
     });
     const permanentFile: Record<string, unknown> = {
-      file: "engine/cli/src/test-support/fixture.ts",
-      symbol: "engine/cli/src/test-support/fixture.ts",
+      file: "packages/cli/src/test-support/fixture.ts",
+      symbol: "packages/cli/src/test-support/fixture.ts",
       surface: "other",
       kind: "file",
       finding: "",
@@ -216,7 +216,7 @@ describe("dead-code allowlist parsing", () => {
 
   it("rejects missing, unknown and mistyped fields with the entry index", () => {
     const withoutReason = {
-      file: "engine/core/src/example.ts",
+      file: "packages/app/src/example.ts",
       symbol: "orphanExport",
       finding: "OI-003",
       expires: "2027-01-10",

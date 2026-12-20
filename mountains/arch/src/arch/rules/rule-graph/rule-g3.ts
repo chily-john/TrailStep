@@ -1,5 +1,5 @@
+import type { ArchManifest } from "@mountains/policy";
 import type { ArchGraph } from "../../engine/engine.js";
-import type { ArchManifest } from "../../manifest.js";
 
 /** G3 is a trend metric, never a pass/fail list: distinct cross-group edges. */
 export interface CrossGroupMetric {

@@ -1,6 +1,6 @@
 import path from "node:path";
+import type { ArchManifest } from "@mountains/policy";
 import type { ArchGraph, GraphEdge } from "../../engine/engine.js";
-import type { ArchManifest } from "../../manifest.js";
 import {
   buildRuleIndex,
   createDiagnostic,

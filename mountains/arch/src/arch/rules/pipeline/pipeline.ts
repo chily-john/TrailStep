@@ -1,33 +1,32 @@
-/**
- * Public surface of the rule pipeline: build the rule graph, run every
- * implemented per-tree rule (strict and report), and build the scorecard.
- * Diagnostics, the shared rule index, the rule contract, and the SCC helper
- * live in `kernel/`; rule implementations live in sibling capability folders.
- * This door exports only what a caller needs to run or measure the rules.
- */
-
+/** Public surface of the rule pipeline. */
 export { buildRuleGraph } from "./build-rule-graph.js";
+export { measurePlacement, type PlacementCounters } from "./placement-counters.js";
+export type { RuleRegistry } from "./rule-registry.js";
 export {
-  measurePlacement,
-  type PlacementCounters,
-} from "./placement-counters.js";
-export type { PerTreeRuleId, StrictRuleId } from "./run-rules.js";
+  BUILTIN_RULE_MODULES,
+  repoLevelRuleIds,
+} from "./rule-registry.js";
+export type { PerTreeRuleId, RepoLevelRuleId, StrictRuleId } from "./run-rules.js";
 export {
+  activeDemotions,
   BIOME_OWNED_RULE_IDS,
+  createRepoRuleContext,
+  createRuleRegistry,
+  DEFAULT_RULE_REGISTRY,
+  diskRuleContext,
   isPerTreeRuleId,
   isRepoLevelRuleId,
   isStrictRuleId,
   METRIC_RULE_IDS,
+  manifestReviewedOn,
   REPO_LEVEL_RULE_IDS,
   REVIEW_RULE_IDS,
+  runRepoRules,
   runRules,
   STRICT_RULE_IMPLEMENTATIONS,
+  scopeAllows,
 } from "./run-rules.js";
-export type {
-  RuleCount,
-  Scorecard,
-  TreeScorecard,
-} from "./scorecard.js";
+export type { RuleCount, Scorecard, TreeScorecard } from "./scorecard.js";
 export {
   buildScorecard,
   buildTreeScorecard,

@@ -1,6 +1,8 @@
+import type { FactDeclaration, RuleHomeEntry } from "@mountains/policy";
 import { describe, expect, it } from "vitest";
-import { type FactDeclaration, manifest, type RuleHomeEntry } from "../../manifest.js";
 import { FIXTURE_MANIFEST, type FixtureCase, runRuleOnFixture } from "../shared/shared.js";
+
+const manifest = FIXTURE_MANIFEST;
 
 /**
  * N-5 semantics (charter P3-D): strict since D5, one diagnostic per drift

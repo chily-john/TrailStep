@@ -171,7 +171,7 @@ async function findRecommendedConfigWarnings(
  * no `mountains/arch` at all (every installed-user project) gets no line: there
  * is nothing for that project to check, so silence is the correct report.
  */
-const ARCH_CLI_SEGMENTS = ["mountains", "arch", "dist", "cli.js"] as const;
+const ARCH_CLI_SEGMENTS = ["mountains", "arch", "dist", "cli", "cli.js"] as const;
 const ARCH_PACKAGE_SEGMENTS = ["mountains", "arch", "package.json"] as const;
 const ARCH_CHECK_TIMEOUT_MS = 30_000;
 
@@ -270,7 +270,7 @@ export function summarizeArchCheck(
   }
   if (availability.status === "unbuilt") {
     return [
-      "arch:check --changed: not available (mountains/arch is not built; run `pnpm --filter @trailstep/factory-arch build`).",
+      "arch:check --changed: not available (mountains/arch is not built; run `pnpm --filter @mountains/arch build`).",
     ];
   }
   if (outcome === null) {

@@ -21,9 +21,9 @@
  * block, so a missing metric is visible rather than silently dropped.
  */
 
+import type { ArchManifest } from "@mountains/policy";
 import ts from "typescript";
 import type { ArchGraph } from "../../engine/engine.js";
-import type { ArchManifest } from "../../manifest.js";
 import {
   buildRuleIndex,
   isFixturePath,

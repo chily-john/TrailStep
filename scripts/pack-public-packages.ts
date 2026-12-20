@@ -61,7 +61,7 @@ const forbiddenPackedPathPatterns = [
   { label: "agent/skills", pattern: /^agent\/skills(?:\/|$)/u },
   { label: "skills-lock", pattern: /^skills-lock(?:\.json)?$/u },
   { label: "node_modules", pattern: /(?:^|\/)node_modules(?:\/|$)/u },
-  { label: "coverage", pattern: /(?:^|\/)coverage(?:\/|$)/u },
+  { label: "coverage", pattern: /^coverage(?:\/|$)/u },
   { label: "turbo cache", pattern: /(?:^|\/)\.turbo(?:\/|$)/u },
 ];
 

@@ -28,13 +28,13 @@ function entry(
 describe("dead-code allowlist join", () => {
   it("splits findings into allowed and unallowlisted and reports expired entries", () => {
     const findings = [
-      finding("engine/core/src/a.ts", "allowedExport"),
-      finding("engine/core/src/a.ts", "expiredExport"),
-      finding("engine/core/src/a.ts", "unlistedType", "type"),
+      finding("packages/app/src/a.ts", "allowedExport"),
+      finding("packages/app/src/a.ts", "expiredExport"),
+      finding("packages/app/src/a.ts", "unlistedType", "type"),
     ];
     const allowlist = [
-      entry("engine/core/src/a.ts", "allowedExport"),
-      entry("engine/core/src/a.ts", "expiredExport", { expires: "2020-01-01" }),
+      entry("packages/app/src/a.ts", "allowedExport"),
+      entry("packages/app/src/a.ts", "expiredExport", { expires: "2020-01-01" }),
     ];
 
     const evaluation = evaluateDeadCode(findings, allowlist, TODAY);

@@ -1,10 +1,5 @@
+import type { ArchManifest, FolderLexicon, FolderNameDeclaration } from "@mountains/policy";
 import { describe, expect, it } from "vitest";
-import {
-  type ArchManifest,
-  type FolderLexicon,
-  type FolderNameDeclaration,
-  manifest,
-} from "../../manifest.js";
 import {
   FIXTURE_FOLDER_LEXICON,
   FIXTURE_MANIFEST,
@@ -13,6 +8,8 @@ import {
   N4_FOLDER_FIXTURES,
   runRuleOnFixture,
 } from "../shared/shared.js";
+
+const manifest = FIXTURE_MANIFEST;
 
 function withLexicon(lexicon: FolderLexicon | undefined): ArchManifest {
   return { ...FIXTURE_MANIFEST, folderLexicon: lexicon };

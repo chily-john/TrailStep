@@ -1,5 +1,5 @@
+import type { ArchManifest, ConceptEntry } from "@mountains/policy";
 import { describe, expect, it } from "vitest";
-import { type ArchManifest, type ConceptEntry, manifest } from "../../manifest.js";
 import {
   FIXTURE_MANIFEST,
   N3_CONCEPT_FIXTURES,
@@ -7,6 +7,8 @@ import {
   type RuleFixture,
   runRuleOnFixture,
 } from "../shared/shared.js";
+
+const manifest = FIXTURE_MANIFEST;
 
 const OWNER = "src/contracts/owner/owner.ts";
 
@@ -69,13 +71,13 @@ describe("N-3 concept ownership", () => {
   it("accepts an owner in another package when the module is a readable production module", () => {
     const diagnostics = run(
       {
-        "mountains/sub-agents/src/workflows.ts":
+        "packages/sub-agents/src/workflows.ts":
           'export const workflows = { delegate: ["prepare-delegate-turn"] } as const;\n',
       },
       [
         {
           concept: "workflow routing",
-          ownerPath: "mountains/sub-agents/src/workflows.ts",
+          ownerPath: "packages/sub-agents/src/workflows.ts",
           symbols: ["workflows"],
           status: "aligned",
         },
@@ -88,13 +90,13 @@ describe("N-3 concept ownership", () => {
   it("rejects a test module as an owner outside this tree", () => {
     const diagnostics = run(
       {
-        "mountains/sub-agents/src/workflows.test.ts":
+        "packages/sub-agents/src/workflows.test.ts":
           'export const workflows = { delegate: ["prepare-delegate-turn"] } as const;\n',
       },
       [
         {
           concept: "workflow routing",
-          ownerPath: "mountains/sub-agents/src/workflows.test.ts",
+          ownerPath: "packages/sub-agents/src/workflows.test.ts",
           symbols: ["workflows"],
           status: "aligned",
         },

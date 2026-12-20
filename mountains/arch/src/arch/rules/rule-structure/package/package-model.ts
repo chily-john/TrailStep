@@ -10,10 +10,9 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import type { ArchRegistry, ArchTree } from "@mountains/policy";
 import { analyzedTreeFiles } from "../../../coverage/coverage.js";
 import { collectSpecifiers } from "../../../engine/engine.js";
-import type { ArchRegistry } from "../../../manifest.js";
-import type { ArchTree } from "../../../trees/trees.js";
 import type { PackageInfo, PackageInput, PackageSourceFile } from "./package-types.js";
 
 /** The package.json slice the rule needs; every other field is irrelevant. */

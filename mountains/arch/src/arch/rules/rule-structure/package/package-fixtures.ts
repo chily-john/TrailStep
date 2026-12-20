@@ -7,7 +7,6 @@
  * class: upward, equal-layer, deep specifier, and undeclared import.
  */
 
-import type { RepoLevelRuleId } from "../../../manifest.js";
 import type { PackageInfo, PackageInput, PackageSourceFile } from "./package-types.js";
 
 export interface PackageRuleFixture {
@@ -51,7 +50,7 @@ function fixturePackage(spec: FixturePackageSpec): PackageInfo {
   };
 }
 
-export const PACKAGE_RULE_FIXTURES: Readonly<Record<RepoLevelRuleId, PackageRuleFixture>> = {
+export const PACKAGE_RULE_FIXTURES: Readonly<Record<"G9", PackageRuleFixture>> = {
   G9: {
     // Legal downward edges, a dev-only edge ignored in the upward direction,
     // and a package with no workspace dependencies at all.

@@ -47,7 +47,13 @@ import {
   discoverWorkspacePackages,
   type SurfaceIo,
 } from "./discovery/discovery.js";
-import { DEV_TOOLING_CONFIGS, TEST_CONSUMED_FILES } from "./supplements.js";
+import { DEFAULT_SURFACE_CONSUMERS, type SurfaceConsumers } from "./supplements.js";
+
+export {
+  DEFAULT_SURFACE_CONSUMERS,
+  type SurfaceConsumers,
+  type SurfaceSupplement,
+} from "./supplements.js";
 
 function siteKey(file: string, symbol: string): string {
   return `${file}\u0000${symbol}`;
@@ -73,14 +79,7 @@ export interface RequiredByRuleMatcher {
   readonly exact: ReadonlySet<string>;
 }
 
-const GENERATED_SEGMENTS = new Set([
-  "node_modules",
-  "dist",
-  ".turbo",
-  ".trailstep",
-  "fixtures",
-  "__fixtures__",
-]);
+const GENERATED_SEGMENTS = new Set(["node_modules", "dist", "fixtures", "__fixtures__"]);
 
 function isTypeScanFile(file: string): boolean {
   if (
@@ -92,7 +91,9 @@ function isTypeScanFile(file: string): boolean {
     return false;
   }
 
-  return !file.split("/").some((segment) => GENERATED_SEGMENTS.has(segment));
+  return !file
+    .split("/")
+    .some((segment) => segment.startsWith(".") || GENERATED_SEGMENTS.has(segment));
 }
 
 /**
@@ -197,16 +198,6 @@ export interface TestConsumedSurface {
   readonly sites: ReadonlySet<string>;
   readonly problems: readonly string[];
 }
-
-interface SurfaceConsumers {
-  readonly testConsumedFiles: readonly { readonly file: string; readonly reason: string }[];
-  readonly devToolingConfigs: readonly { readonly file: string; readonly reason: string }[];
-}
-
-const DEFAULT_SURFACE_CONSUMERS: SurfaceConsumers = {
-  testConsumedFiles: TEST_CONSUMED_FILES,
-  devToolingConfigs: DEV_TOOLING_CONFIGS,
-};
 
 /** Source extensions the resolver can follow; anything else is an asset. */
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);

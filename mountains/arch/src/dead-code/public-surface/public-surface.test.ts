@@ -11,7 +11,7 @@ import {
   measureDeclaredPublicSurface,
   measureTestConsumedSurface,
 } from "./public-surface.js";
-import { DEV_TOOLING_CONFIGS, TEST_CONSUMED_FILES } from "./supplements.js";
+import { DEFAULT_SURFACE_CONSUMERS } from "./supplements.js";
 
 /** The door keeps `siteKey` private; the test pins the same wire format. */
 function siteKey(file: string, symbol: string): string {
@@ -45,10 +45,10 @@ function packageFiles(
   sources: Record<string, string>,
   options: { readonly private?: boolean } = {},
 ): Record<string, string> {
-  const root = pkg === "sub-agents" ? `mountains/${pkg}` : `engine/${pkg}`;
+  const root = pkg === "core" ? "packages/app" : `packages/${pkg}`;
   const files: Record<string, string> = {
     [`${root}/package.json`]: JSON.stringify({
-      name: `@trailstep/${pkg}`,
+      name: `@fixture/${pkg}`,
       ...(options.private === true ? { private: true } : {}),
     }),
   };
@@ -74,10 +74,10 @@ describe("published-package discovery", () => {
 
     const discovery = discoverWorkspacePackages(io);
 
-    expect(discovery.published.map(({ name }) => name)).toEqual(["@trailstep/core"]);
+    expect(discovery.published.map(({ name }) => name)).toEqual(["@fixture/core"]);
     expect(discovery.workspace.map(({ name, published }) => ({ name, published }))).toEqual([
-      { name: "@trailstep/core", published: true },
-      { name: "@trailstep/dashboard", published: false },
+      { name: "@fixture/core", published: true },
+      { name: "@fixture/dashboard", published: false },
     ]);
   });
 
@@ -85,12 +85,12 @@ describe("published-package discovery", () => {
     const io = ioFromFiles(packageFiles("core", null, {}, {}));
 
     expect(() => discoverWorkspacePackages(io)).toThrow(
-      "is published but engine/core/src/index.ts",
+      "is published but packages/app/src/index.ts",
     );
   });
 
   it("rejects a malformed package.json", () => {
-    const io = ioFromFiles({ "engine/core/package.json": "{" });
+    const io = ioFromFiles({ "packages/app/package.json": "{" });
 
     expect(() => discoverWorkspacePackages(io)).toThrow("is not valid JSON");
   });
@@ -107,8 +107,8 @@ describe("declared public surface", () => {
     const surface = measureDeclaredPublicSurface(io);
 
     expect(surface.problems).toEqual([]);
-    expect(surface.sites.has(siteKey("engine/core/src/index.ts", "orphan"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/core/src/anchor.ts", "orphan"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/index.ts", "orphan"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/anchor.ts", "orphan"))).toBe(true);
   });
 
   it("follows a transitive barrel to the declaring module", () => {
@@ -121,8 +121,8 @@ describe("declared public surface", () => {
 
     const surface = measureDeclaredPublicSurface(io);
 
-    expect(surface.sites.has(siteKey("engine/core/src/middle.ts", "impl"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/core/src/impl.ts", "impl"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/middle.ts", "impl"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/impl.ts", "impl"))).toBe(true);
   });
 
   it("keeps aliases distinct at each re-export site", () => {
@@ -134,9 +134,9 @@ describe("declared public surface", () => {
 
     const surface = measureDeclaredPublicSurface(io);
 
-    expect(surface.sites.has(siteKey("engine/core/src/index.ts", "renamed"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/core/src/impl.ts", "original"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/core/src/impl.ts", "renamed"))).toBe(false);
+    expect(surface.sites.has(siteKey("packages/app/src/index.ts", "renamed"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/impl.ts", "original"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/impl.ts", "renamed"))).toBe(false);
   });
 
   it("includes every name of a star re-export", () => {
@@ -148,8 +148,8 @@ describe("declared public surface", () => {
 
     const surface = measureDeclaredPublicSurface(io);
 
-    expect(surface.sites.has(siteKey("engine/core/src/star.ts", "one"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/core/src/star.ts", "Two"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/star.ts", "one"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/star.ts", "Two"))).toBe(true);
   });
 
   it("includes a namespace re-export and the names it exposes", () => {
@@ -161,8 +161,8 @@ describe("declared public surface", () => {
 
     const surface = measureDeclaredPublicSurface(io);
 
-    expect(surface.sites.has(siteKey("engine/core/src/index.ts", "everything"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/core/src/star.ts", "one"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/index.ts", "everything"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/star.ts", "one"))).toBe(true);
   });
 
   it("includes type-only re-exports", () => {
@@ -174,7 +174,7 @@ describe("declared public surface", () => {
 
     const surface = measureDeclaredPublicSurface(io);
 
-    expect(surface.sites.has(siteKey("engine/core/src/shape.ts", "Shape"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/shape.ts", "Shape"))).toBe(true);
   });
 
   it("includes every export under the api/ seam even when the entry omits it", () => {
@@ -186,19 +186,21 @@ describe("declared public surface", () => {
 
     const surface = measureDeclaredPublicSurface(io);
 
-    expect(surface.sites.has(siteKey("engine/core/src/api/authoring.ts", "PublicType"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/api/authoring.ts", "PublicType"))).toBe(
+      true,
+    );
   });
 
   it("follows a bare workspace specifier to the other package's entry", () => {
     const io = ioFromFiles({
       ...packageFiles("core", "export const coreValue = 1;\n", {}),
-      ...packageFiles("authoring", 'export { coreValue } from "@trailstep/core";\n', {}),
+      ...packageFiles("authoring", 'export { coreValue } from "@fixture/core";\n', {}),
     });
 
     const surface = measureDeclaredPublicSurface(io);
 
-    expect(surface.sites.has(siteKey("engine/core/src/index.ts", "coreValue"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/authoring/src/index.ts", "coreValue"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/index.ts", "coreValue"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/authoring/src/index.ts", "coreValue"))).toBe(true);
   });
 
   it("never adds an internal export of a re-exported module", () => {
@@ -210,8 +212,8 @@ describe("declared public surface", () => {
 
     const surface = measureDeclaredPublicSurface(io);
 
-    expect(surface.sites.has(siteKey("engine/core/src/module.ts", "used"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/core/src/module.ts", "internalOnly"))).toBe(false);
+    expect(surface.sites.has(siteKey("packages/app/src/module.ts", "used"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/module.ts", "internalOnly"))).toBe(false);
   });
 
   it("reports a cycle and a chain beyond the hop cap instead of recursing forever", () => {
@@ -254,9 +256,9 @@ describe("classification", () => {
     );
     const surface = measureDeclaredPublicSurface(io);
     const findings = [
-      finding("engine/core/src/index.ts", "exported"),
-      finding("engine/core/src/module.ts", "exported"),
-      finding("engine/core/src/module.ts", "orphan"),
+      finding("packages/app/src/index.ts", "exported"),
+      finding("packages/app/src/module.ts", "exported"),
+      finding("packages/app/src/module.ts", "orphan"),
       finding("scripts/tool.ts", "orphan"),
     ];
 
@@ -280,11 +282,11 @@ describe("classification", () => {
       }),
     );
     const publicSurface = measureDeclaredPublicSurface(io);
-    const testSurface = measureTestConsumedSurface([{ root: "engine/core" }], io);
+    const testSurface = measureTestConsumedSurface([{ root: "packages/app" }], io);
     const findings = [
-      finding("engine/core/src/module.ts", "shared"),
-      finding("engine/core/src/module.ts", "testOnly"),
-      finding("engine/core/src/module.ts", "dead"),
+      finding("packages/app/src/module.ts", "shared"),
+      finding("packages/app/src/module.ts", "testOnly"),
+      finding("packages/app/src/module.ts", "dead"),
     ];
 
     const classified = classifyFindings(findings, publicSurface.sites, testSurface.sites);
@@ -298,7 +300,7 @@ describe("classification", () => {
 });
 
 describe("test-consumed surface", () => {
-  const TREES = [{ root: "engine/core" }] as const;
+  const TREES = [{ root: "packages/app" }] as const;
 
   it("finds a direct test import and its declaration site", () => {
     const io = ioFromFiles(
@@ -310,9 +312,9 @@ describe("test-consumed surface", () => {
 
     const surface = measureTestConsumedSurface(TREES, io);
 
-    expect(surface.roots).toEqual(["engine/core/src/fixture.test.ts"]);
+    expect(surface.roots).toEqual(["packages/app/src/fixture.test.ts"]);
     expect(surface.problems).toEqual([]);
-    expect(surface.sites.has(siteKey("engine/core/src/fixture.ts", "fixture"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/fixture.ts", "fixture"))).toBe(true);
   });
 
   it("follows a test-support module's own imports into the consumed set", () => {
@@ -326,8 +328,8 @@ describe("test-consumed surface", () => {
 
     const surface = measureTestConsumedSurface(TREES, io);
 
-    expect(surface.sites.has(siteKey("engine/core/src/support.ts", "support"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/core/src/deep.ts", "deep"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/support.ts", "support"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/deep.ts", "deep"))).toBe(true);
   });
 
   it("records every export of a dynamically imported module", () => {
@@ -340,8 +342,8 @@ describe("test-consumed surface", () => {
 
     const surface = measureTestConsumedSurface(TREES, io);
 
-    expect(surface.sites.has(siteKey("engine/core/src/events.ts", "one"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/core/src/events.ts", "two"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/events.ts", "one"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/events.ts", "two"))).toBe(true);
   });
 
   it("follows a side-effect import without consuming the module's exports", () => {
@@ -355,8 +357,8 @@ describe("test-consumed surface", () => {
 
     const surface = measureTestConsumedSurface(TREES, io);
 
-    expect(surface.sites.has(siteKey("engine/core/src/deep.ts", "deep"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/core/src/setup.ts", "unread"))).toBe(false);
+    expect(surface.sites.has(siteKey("packages/app/src/deep.ts", "deep"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/app/src/setup.ts", "unread"))).toBe(false);
   });
 
   it("enumerates only test-suffixed roots under the declared trees", () => {
@@ -371,8 +373,8 @@ describe("test-consumed surface", () => {
     const surface = measureTestConsumedSurface(TREES, io);
 
     expect(surface.roots).toEqual([
-      "engine/core/src/other.spec.ts",
-      "engine/core/src/support.test.ts",
+      "packages/app/src/other.spec.ts",
+      "packages/app/src/support.test.ts",
     ]);
   });
 
@@ -410,26 +412,26 @@ describe("node-next resolver", () => {
     const resolve = createNodeNextResolver(
       (file) =>
         ({
-          "engine/core/src/mod.ts": "export const mod = 1;\n",
-          "engine/core/src/folder/index.ts": "export const index = 1;\n",
+          "packages/app/src/mod.ts": "export const mod = 1;\n",
+          "packages/app/src/folder/index.ts": "export const index = 1;\n",
         })[file],
-      new Map([["@trailstep/core", "engine/core/src/index.ts"]]),
+      new Map([["@fixture/core", "packages/app/src/index.ts"]]),
     );
 
-    expect(resolve("./mod.js", "engine/core/src/index.ts")).toEqual({
+    expect(resolve("./mod.js", "packages/app/src/index.ts")).toEqual({
       kind: "file",
-      file: "engine/core/src/mod.ts",
+      file: "packages/app/src/mod.ts",
     });
-    expect(resolve("./folder", "engine/core/src/index.ts")).toEqual({
+    expect(resolve("./folder", "packages/app/src/index.ts")).toEqual({
       kind: "file",
-      file: "engine/core/src/folder/index.ts",
+      file: "packages/app/src/folder/index.ts",
     });
-    expect(resolve("@trailstep/core", "engine/authoring/src/index.ts")).toEqual({
+    expect(resolve("@fixture/core", "packages/authoring/src/index.ts")).toEqual({
       kind: "file",
-      file: "engine/core/src/index.ts",
+      file: "packages/app/src/index.ts",
     });
-    expect(resolve("node:fs", "engine/core/src/index.ts")).toEqual({ kind: "external" });
-    expect(resolve("./gone.js", "engine/core/src/index.ts")).toEqual({ kind: "missing" });
+    expect(resolve("node:fs", "packages/app/src/index.ts")).toEqual({ kind: "external" });
+    expect(resolve("./gone.js", "packages/app/src/index.ts")).toEqual({ kind: "missing" });
   });
 });
 
@@ -449,19 +451,19 @@ describe("test-consumed supplementary classification", () => {
       ),
       ...packageFiles("sub-agents", "export const root = 1;\n", {
         "consumer.test.ts":
-          'import { runStub, type FakeOutputRouteInput } from "@trailstep/trailtest";\nvoid runStub;\ntype T = FakeOutputRouteInput;\n',
+          'import { runStub, type FakeOutputRouteInput } from "@fixture/trailtest";\nvoid runStub;\ntype T = FakeOutputRouteInput;\n',
       }),
     });
 
-    const surface = measureTestConsumedSurface([{ root: "mountains/sub-agents" }], io);
+    const surface = measureTestConsumedSurface([{ root: "packages/sub-agents" }], io);
 
     expect(surface.problems).toEqual([]);
-    expect(surface.sites.has(siteKey("engine/trailtest/src/index.ts", "RunOptions"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/trailtest/src/runner.ts", "RunOptions"))).toBe(true);
-    expect(surface.sites.has(siteKey("engine/trailtest/src/index.ts", "FakeOutputRoute"))).toBe(
+    expect(surface.sites.has(siteKey("packages/trailtest/src/index.ts", "RunOptions"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/trailtest/src/runner.ts", "RunOptions"))).toBe(true);
+    expect(surface.sites.has(siteKey("packages/trailtest/src/index.ts", "FakeOutputRoute"))).toBe(
       true,
     );
-    expect(surface.sites.has(siteKey("engine/trailtest/src/fake.ts", "FakeOutputRoute"))).toBe(
+    expect(surface.sites.has(siteKey("packages/trailtest/src/fake.ts", "FakeOutputRoute"))).toBe(
       true,
     );
   });
@@ -472,7 +474,7 @@ describe("test-consumed supplementary classification", () => {
         "export const VOCAB = 1;\nexport function discover(): number { return 1; }\n",
     });
 
-    const surface = measureTestConsumedSurface([{ root: "engine/core" }], io, {
+    const surface = measureTestConsumedSurface([{ root: "packages/app" }], io, {
       testConsumedFiles: [
         { file: "scripts/inventory.ts", reason: "loaded via pathToFileURL in a test" },
       ],
@@ -486,61 +488,58 @@ describe("test-consumed supplementary classification", () => {
 
   it("classifies exports consumed by a dev-tooling config as test support", () => {
     const io = ioFromFiles({
-      "engine/dashboard/package.json": JSON.stringify({
-        name: "@trailstep/dashboard",
+      "packages/dashboard/package.json": JSON.stringify({
+        name: "@fixture/dashboard",
         private: true,
       }),
-      "engine/dashboard/vite.config.ts":
+      "packages/dashboard/vite.config.ts":
         'import { plugin } from "./src/server/server";\nvoid plugin;\n',
-      "engine/dashboard/src/server/server.ts": 'export { plugin } from "./plugin.js";\n',
-      "engine/dashboard/src/server/plugin.ts":
+      "packages/dashboard/src/server/server.ts": 'export { plugin } from "./plugin.js";\n',
+      "packages/dashboard/src/server/plugin.ts":
         "export function plugin(): void {}\nexport function deadInternal(): void {}\n",
     });
 
-    const surface = measureTestConsumedSurface([{ root: "engine/dashboard" }], io);
+    const surface = measureTestConsumedSurface([{ root: "packages/dashboard" }], io, {
+      testConsumedFiles: [],
+      devToolingConfigs: [
+        { file: "packages/dashboard/vite.config.ts", reason: "fixture dev config" },
+      ],
+    });
 
     expect(surface.problems).toEqual([]);
-    expect(surface.roots).toContain("engine/dashboard/vite.config.ts");
-    expect(surface.sites.has(siteKey("engine/dashboard/src/server/server.ts", "plugin"))).toBe(
+    expect(surface.roots).toContain("packages/dashboard/vite.config.ts");
+    expect(surface.sites.has(siteKey("packages/dashboard/src/server/server.ts", "plugin"))).toBe(
       true,
     );
-    expect(surface.sites.has(siteKey("engine/dashboard/src/server/plugin.ts", "plugin"))).toBe(
+    expect(surface.sites.has(siteKey("packages/dashboard/src/server/plugin.ts", "plugin"))).toBe(
       true,
     );
     expect(
-      surface.sites.has(siteKey("engine/dashboard/src/server/plugin.ts", "deadInternal")),
+      surface.sites.has(siteKey("packages/dashboard/src/server/plugin.ts", "deadInternal")),
     ).toBe(false);
   });
 
-  it("keeps a typed reason on every committed supplement entry", () => {
-    expect(
-      TEST_CONSUMED_FILES.find(
-        (entry) => entry.file === "scripts/arch-inventory.ts",
-      )?.reason.trim(),
-    ).not.toBe("");
-    expect(
-      DEV_TOOLING_CONFIGS.find(
-        (entry) => entry.file === "engine/dashboard/vite.config.ts",
-      )?.reason.trim(),
-    ).not.toBe("");
+  it("uses empty default supplements for the generic checker", () => {
+    expect(DEFAULT_SURFACE_CONSUMERS.testConsumedFiles).toEqual([]);
+    expect(DEFAULT_SURFACE_CONSUMERS.devToolingConfigs).toEqual([]);
   });
 });
 
 describe("required-by-rule classification", () => {
   it("classifies roster owner symbols and distinct declaration sites, not re-export doors", () => {
     const io = ioFromFiles({
-      "engine/core/src/owner.ts": "export const OwnerSymbol = 1;\n",
-      "engine/core/src/types.ts": "export interface DistinctType { readonly value: number }\n",
-      "engine/core/src/door.ts": 'export type { DistinctType } from "./types.js";\n',
-      "engine/core/src/orphan.ts": "export const orphan = 1;\n",
+      "packages/app/src/owner.ts": "export const OwnerSymbol = 1;\n",
+      "packages/app/src/types.ts": "export interface DistinctType { readonly value: number }\n",
+      "packages/app/src/door.ts": 'export type { DistinctType } from "./types.js";\n',
+      "packages/app/src/orphan.ts": "export const orphan = 1;\n",
     });
     const matcher = buildRequiredByRuleMatcher(
       [
         {
-          root: "engine/core",
+          root: "packages/app",
           concepts: [
             {
-              ownerPath: "engine/core/src/owner.ts",
+              ownerPath: "packages/app/src/owner.ts",
               symbols: ["OwnerSymbol"],
               distinctFrom: [{ types: ["DistinctType", "OtherType"] }],
             },
@@ -550,27 +549,27 @@ describe("required-by-rule classification", () => {
       io,
     );
     const findings = [
-      finding("engine/core/src/owner.ts", "OwnerSymbol"),
-      finding("engine/core/src/types.ts", "DistinctType"),
-      finding("engine/core/src/door.ts", "DistinctType"),
-      finding("engine/core/src/orphan.ts", "orphan"),
+      finding("packages/app/src/owner.ts", "OwnerSymbol"),
+      finding("packages/app/src/types.ts", "DistinctType"),
+      finding("packages/app/src/door.ts", "DistinctType"),
+      finding("packages/app/src/orphan.ts", "orphan"),
     ];
 
     const classified = classifyFindings(
       findings,
       new Set(),
       new Set([
-        siteKey("engine/core/src/types.ts", "DistinctType"),
-        siteKey("engine/core/src/door.ts", "DistinctType"),
+        siteKey("packages/app/src/types.ts", "DistinctType"),
+        siteKey("packages/app/src/door.ts", "DistinctType"),
       ]),
       matcher,
     );
 
     expect(classified.map(({ file, surface }) => ({ file, surface }))).toEqual([
-      { file: "engine/core/src/owner.ts", surface: "requiredByRule" },
-      { file: "engine/core/src/types.ts", surface: "requiredByRule" },
-      { file: "engine/core/src/door.ts", surface: "test" },
-      { file: "engine/core/src/orphan.ts", surface: "internal" },
+      { file: "packages/app/src/owner.ts", surface: "requiredByRule" },
+      { file: "packages/app/src/types.ts", surface: "requiredByRule" },
+      { file: "packages/app/src/door.ts", surface: "test" },
+      { file: "packages/app/src/orphan.ts", surface: "internal" },
     ]);
   });
 });

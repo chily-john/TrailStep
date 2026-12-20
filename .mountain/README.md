@@ -23,6 +23,10 @@ These files are the repository copy of that accepted run. The run directory rema
 | Unchecked coverage (stated limits) | [`unchecked.md`](unchecked.md) |
 | Review advisories | [`advisories.md`](advisories.md) |
 
+## Architecture manifest config
+
+`arch.manifest.json` in this directory is the consumer-loaded architecture manifest data for `@mountains/arch` (JSON, loaded by `@mountains/policy` from any project root). Edit it to change rules, scopes, demotions, trees, conventions or budgets; the policy pack and checker never compile TrailStep-specific values into the generic packages.
+
 ## Reading order
 
 1. `charter.md` — purpose, guarantees, boundaries and the recommended internal architecture. Start here.

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readKnipReport } from "./knip-report.js";
 
 function issue(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return { file: "engine/core/src/example.ts", ...overrides };
+  return { file: "packages/app/src/example.ts", ...overrides };
 }
 
 describe("knip report normalization", () => {
@@ -12,7 +12,7 @@ describe("knip report normalization", () => {
         issue({
           exports: [{ name: "zValue" }, { name: "aValue" }],
           types: [{ name: "SomeType" }],
-          files: [{ name: "engine/core/src/example.ts" }],
+          files: [{ name: "packages/app/src/example.ts" }],
           dependencies: [{ name: "left-pad" }],
           duplicates: [[{ name: "alpha" }, { name: "beta" }]],
           enumMembers: [{ name: "EnumMember" }],
@@ -22,20 +22,20 @@ describe("knip report normalization", () => {
     });
 
     expect(findings.findings).toEqual([
-      { file: "engine/core/src/example.ts", symbol: "SomeType", kind: "type" },
-      { file: "engine/core/src/example.ts", symbol: "aValue", kind: "export" },
-      { file: "engine/core/src/example.ts", symbol: "zValue", kind: "export" },
+      { file: "packages/app/src/example.ts", symbol: "SomeType", kind: "type" },
+      { file: "packages/app/src/example.ts", symbol: "aValue", kind: "export" },
+      { file: "packages/app/src/example.ts", symbol: "zValue", kind: "export" },
     ]);
     expect(findings.other).toEqual([
-      { kind: "dependency", file: "engine/core/src/example.ts", symbol: "left-pad" },
-      { kind: "duplicate", file: "engine/core/src/example.ts", symbol: "alpha|beta" },
-      { kind: "enum-member", file: "engine/core/src/example.ts", symbol: "EnumMember" },
+      { kind: "dependency", file: "packages/app/src/example.ts", symbol: "left-pad" },
+      { kind: "duplicate", file: "packages/app/src/example.ts", symbol: "alpha|beta" },
+      { kind: "enum-member", file: "packages/app/src/example.ts", symbol: "EnumMember" },
       {
         kind: "file",
-        file: "engine/core/src/example.ts",
-        symbol: "engine/core/src/example.ts",
+        file: "packages/app/src/example.ts",
+        symbol: "packages/app/src/example.ts",
       },
-      { kind: "unknown-future-key", file: "engine/core/src/example.ts", symbol: "futureName" },
+      { kind: "unknown-future-key", file: "packages/app/src/example.ts", symbol: "futureName" },
     ]);
   });
 

@@ -126,14 +126,12 @@ function assertPublicPackageVersion(manifest: Manifest): void {
  * Package-name contract for a release workspace package. Engine packages keep
  * the @trailstep scope, mountains packages move to @mountains except the
  * explicitly transitional legacy names (deprecated create-flows alias,
- * sub-agents awaiting post-split pruning, and the private factory arch package
- * pending checker extraction).
+ * sub-agents awaiting post-split pruning).
  */
 const LEGACY_RELEASE_PACKAGE_NAMES: Readonly<Record<string, string>> = {
   "mountains/flows": "@mountains/flows",
   "mountains/create-flows": "@trailstep/create-flows",
   "mountains/sub-agents": "@trailstep/sub-agents",
-  "mountains/arch": "@trailstep/factory-arch",
 };
 
 function expectedReleasePackageName(directory: string): string {

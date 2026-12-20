@@ -7,7 +7,6 @@
  */
 
 export { PACKAGE_RULE_FIXTURES, packageFixtureFiles } from "./package-fixtures.js";
-export { collectPackageInput } from "./package-model.js";
 export type {
   PackageInfo,
   PackageInput,

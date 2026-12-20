@@ -1,6 +1,6 @@
 import path from "node:path";
+import type { ArchManifest, RuleId } from "@mountains/policy";
 import { describe, expect, it } from "vitest";
-import { type ArchManifest, manifest, type RuleId } from "../manifest.js";
 import {
   colocatedTestChildren,
   diagnosticJson,
@@ -24,9 +24,15 @@ import {
   withFixtureIndex,
 } from "./shared/shared.js";
 
+const manifest = FIXTURE_MANIFEST as ArchManifest;
+const specOf = (id: string) =>
+  (manifest.rules as Record<string, import("@mountains/policy").RuleSpec>)[
+    id
+  ] as import("@mountains/policy").RuleSpec;
+
 const STRICT_RULE_IDS = manifest.ruleOrder.filter(
   (ruleId) =>
-    manifest.rules[ruleId].severity === "strict" &&
+    specOf(ruleId).severity === "strict" &&
     !(REPO_LEVEL_RULE_IDS as readonly string[]).includes(ruleId),
 );
 
@@ -43,6 +49,7 @@ function withFile(fixture: FixtureCase, path: string, source: string): FixtureCa
 describe("strict rule fixtures", () => {
   for (const ruleId of STRICT_RULE_IDS) {
     const fixture = RULE_FIXTURES[ruleId as keyof typeof RULE_FIXTURES];
+    if (fixture === undefined) throw new Error(`missing fixture for ${ruleId}`);
     const implementation =
       STRICT_RULE_IMPLEMENTATIONS[ruleId as keyof typeof STRICT_RULE_IMPLEMENTATIONS];
 
@@ -59,8 +66,8 @@ describe("strict rule fixtures", () => {
         expect(diagnostic.rule).toBe(ruleId);
         expect(diagnostic.severity).toBe("strict");
         expect(diagnostic.set).toBe("hard");
-        expect(diagnostic.fix).toBe(manifest.rules[ruleId].fix);
-        expect(diagnostic.docAnchor).toBe(manifest.rules[ruleId].anchor);
+        expect(diagnostic.fix).toBe(specOf(ruleId).fix);
+        expect(diagnostic.docAnchor).toBe(specOf(ruleId).anchor);
         expect(diagnostic.file).not.toBe("");
         expect(diagnostic.target).not.toBe("");
         expect(diagnostic.message).not.toBe("");
@@ -634,7 +641,7 @@ describe("diagnostic rendering", () => {
     expect(rendered).toContain(`Target: ${diagnostic.target}`);
     expect(rendered).toContain("Rule: G2 (");
     expect(rendered).toContain(manifest.docUri);
-    expect(rendered).toContain(`Fix: ${manifest.rules.G2.fix}`);
+    expect(rendered).toContain(`Fix: ${specOf("G2").fix}`);
     expect(rendered).toContain("Set: hard (blocking)");
 
     const json = diagnosticJson(diagnostic);
@@ -658,9 +665,9 @@ describe("diagnostic rendering", () => {
       line: diagnostic.line,
       column: diagnostic.column,
       target: diagnostic.target,
-      fix: manifest.rules.G2.fix,
+      fix: specOf("G2").fix,
       doc: manifest.docUri,
-      anchor: manifest.rules.G2.anchor,
+      anchor: specOf("G2").anchor,
       set: "hard",
     });
   });

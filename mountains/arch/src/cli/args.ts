@@ -12,34 +12,9 @@
  * a `--skip G1`-style toggle has no place in this parser.
  */
 
-type CliMode =
-  | "report"
-  | "check"
-  | "changed"
-  | "ratchet"
-  | "dead-code"
-  | "explain"
-  | "emit-skill"
-  | "emit-prompt";
-type CliFormat = "human" | "json" | "sarif";
+import type { CliFormat, CliMode, CliOptions } from "./checks/checks.js";
 
-export interface CliOptions {
-  readonly mode: CliMode;
-  readonly format: CliFormat;
-  readonly rule: string | null;
-  readonly out: string | null;
-  /** Set only by `--base <ref>`; changed and ratchet modes only. */
-  readonly base: string | null;
-  /** Set only by `--gate`; dead-code mode only. */
-  readonly gate: boolean;
-  /** Set only by `--fail-on-unallowlisted`; dead-code gate mode only. */
-  readonly failOnUnallowlisted: boolean;
-  /** Set only by `--emit-skill <path>`; absent for every other mode. */
-  readonly emitSkill?: string;
-  /** Set only by `--emit-prompt <path>`; absent for every other mode. */
-  readonly emitPrompt?: string;
-  readonly help: boolean;
-}
+export type { CliFormat, CliMode, CliOptions };
 
 /** A command line the CLI refuses to run; the entrypoint exits 2. */
 export class CliUsageError extends Error {
@@ -49,7 +24,7 @@ export class CliUsageError extends Error {
   }
 }
 
-const HELP = `trailstep architecture gate (Story 106)
+const HELP = `architecture gate
 
 Usage:
   pnpm arch:check [--report] [--json | --sarif] [--out <path>]
@@ -113,15 +88,14 @@ Modes:
                   good/bad example. An unknown rule ID exits 1.
   --emit-skill <path>
                   Regenerates the agent skill text from the manifest and writes
-                  it to <path>. Never runs the checker. The committed artifact is
-                  .agents/skills/trailstep-architecture/SKILL.md; its drift test
-                  fails until this regeneration runs.
+                  it to <path>. Never runs the checker. A consumer policy pack may
+                  designate the sanctioned artifact path; its drift test fails
+                  until regeneration runs.
   --emit-prompt <path>
                   Regenerates the mechanical-rule prompt snippet from the
-                  manifest and writes it to <path>. Never runs the checker. The
-                  committed artifact is
-                  mountains/flows/src/shared/architecture-context/architecture-rules.md;
-                  its drift test fails until this regeneration runs.
+                  manifest and writes it to <path>. Never runs the checker. A
+                  consumer policy pack may designate the sanctioned artifact path;
+                  its drift test fails until regeneration runs.
 
 Output:
   --json          Report mode prints the scorecard JSON (Story 105's golden
@@ -138,11 +112,11 @@ Output:
                   path. Relative paths resolve against the current directory.
 
 Scorecard artifact:
-  Default: .trailstep/arch/architecture-scorecard.json (gitignored run output,
-  never a committed path).
+  Default: .mountain/arch-scorecard.json (or the manifest scorecardPath; gitignored
+  run output, never a committed path).
 
 Dead-code artifacts:
-  Backlog: .trailstep/arch/dead-code-backlog.json (gitignored run output) unless
+  Backlog: .mountain/arch/dead-code-backlog.json or the policy-configured path, unless
   --out names another path. Allowlist: dead-code.allowlist.json at the repo
   root, beside knip.jsonc: repo-wide policy for this lane, not checker source.
   An entry carries an OI/BH finding id and an ISO expiry at most 90 days out;

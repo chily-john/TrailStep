@@ -1,0 +1,184 @@
+/**
+ * The open rule registry.
+ *
+ * Built-in rule modules register by default; a consumer may add new modules or
+ * override a built-in implementation by passing extra modules to
+ * `createRuleRegistry` / `runArchCheck({ rules })`. Manifest rule IDs are
+ * validated against the registry, so an unknown rule is an error rather than a
+ * silently skipped diagnostic.
+ */
+
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import type { ArchRegistry, RuleId } from "@mountains/policy";
+import { workspacePackageDirectories } from "../../../workspace/workspace.js";
+import type {
+  DeclarativeRuleModule,
+  RepoRuleContext,
+  RepoRuleModule,
+  RuleModule,
+  TreeRuleModule,
+} from "../kernel/kernel.js";
+import {
+  m6AmbientEnv,
+  n1ReservedFilenames,
+  n3ConceptOwnership,
+  n4FolderLexicon,
+  n5DurableFactWriters,
+  s5BannedFolderNames,
+  s6InternalImportsSurface,
+  s9MissingLevel,
+  v4RepeatedPrefixes,
+  v6bDoorOwnsExports,
+  v6FrontDoorPresence,
+} from "../rule-declaration/rule-declaration.js";
+import { g1Cycles, g2UpwardImports } from "../rule-graph/rule-graph.js";
+import {
+  g4NcaViolations,
+  g5FolderWidth,
+  g8ReachIns,
+  runPackageRule,
+} from "../rule-structure/rule-structure.js";
+import { t1ColocatedTests, t2CrossCuttingTests, t3TestQuality } from "../rule-tests/rule-tests.js";
+
+/** The built-in per-tree rule implementations. */
+const BUILTIN_TREE_MODULES: readonly TreeRuleModule[] = [
+  { id: "G1", appliesTo: "per-tree", run: g1Cycles },
+  { id: "G2", appliesTo: "per-tree", run: g2UpwardImports },
+  { id: "G4", appliesTo: "per-tree", run: g4NcaViolations },
+  { id: "G5", appliesTo: "per-tree", run: g5FolderWidth },
+  { id: "G8", appliesTo: "per-tree", run: g8ReachIns },
+  { id: "S-5", appliesTo: "per-tree", run: s5BannedFolderNames },
+  { id: "S-6", appliesTo: "per-tree", run: s6InternalImportsSurface },
+  { id: "S-9", appliesTo: "per-tree", run: s9MissingLevel },
+  { id: "V-4", appliesTo: "per-tree", run: v4RepeatedPrefixes },
+  { id: "V-6", appliesTo: "per-tree", run: v6FrontDoorPresence },
+  { id: "V-6b", appliesTo: "per-tree", run: v6bDoorOwnsExports },
+  { id: "N-1", appliesTo: "per-tree", run: n1ReservedFilenames },
+  { id: "N-3", appliesTo: "per-tree", run: n3ConceptOwnership },
+  { id: "N-4", appliesTo: "per-tree", run: n4FolderLexicon },
+  { id: "N-5", appliesTo: "per-tree", run: n5DurableFactWriters },
+  { id: "M-6", appliesTo: "per-tree", run: m6AmbientEnv },
+  { id: "T-1", appliesTo: "per-tree", run: t1ColocatedTests },
+  { id: "T-2", appliesTo: "per-tree", run: t2CrossCuttingTests },
+  { id: "T-3", appliesTo: "per-tree", run: t3TestQuality },
+];
+
+/** Built-in repo-level rules (G9 runs once over the whole workspace). */
+const BUILTIN_REPO_MODULES: readonly RepoRuleModule[] = [
+  {
+    id: "G9",
+    appliesTo: "repo-level",
+    run: (manifest, context) => runPackageRule(context.registry, context.repoRoot, manifest),
+  },
+];
+
+/** Built-in declarative rules: metrics, Biome-owned pointer, and review-only rules. */
+const BUILTIN_DECLARATIVE_MODULES: readonly DeclarativeRuleModule[] = [
+  { id: "G3", appliesTo: "declarative" },
+  { id: "G6", appliesTo: "declarative" },
+  { id: "M-2", appliesTo: "declarative" },
+  { id: "M-7", appliesTo: "declarative" },
+  { id: "S-3", appliesTo: "declarative" },
+];
+
+/** Every built-in rule module, in stable order. */
+export const BUILTIN_RULE_MODULES: readonly RuleModule[] = [
+  ...BUILTIN_TREE_MODULES,
+  ...BUILTIN_REPO_MODULES,
+  ...BUILTIN_DECLARATIVE_MODULES,
+];
+
+/** The registry interface callers use to inspect or run modules. */
+export interface RuleRegistry {
+  readonly modules: ReadonlyMap<RuleId, RuleModule>;
+  get(id: RuleId): RuleModule | undefined;
+  has(id: RuleId): boolean;
+  ids(): readonly RuleId[];
+  perTreeModules(): readonly TreeRuleModule[];
+  repoModules(): readonly RepoRuleModule[];
+}
+
+function addModules(
+  target: Map<RuleId, RuleModule>,
+  modules: readonly RuleModule[],
+  allowOverride: boolean,
+): void {
+  const seen = new Set<RuleId>();
+  for (const module of modules) {
+    if (typeof module.id !== "string" || module.id.trim() === "") {
+      throw new Error("rule registry: every rule module must declare a non-empty id");
+    }
+    if (seen.has(module.id)) {
+      throw new Error(`rule registry: duplicate rule id "${module.id}"`);
+    }
+    seen.add(module.id);
+    if (target.has(module.id) && !allowOverride) {
+      throw new Error(`rule registry: duplicate rule id "${module.id}"`);
+    }
+    target.set(module.id, module);
+  }
+}
+
+/**
+ * Creates a registry from the built-ins plus optional consumer modules. A
+ * consumer module may override a built-in id; duplicate ids inside the extra
+ * list are rejected.
+ */
+export function createRuleRegistry(extra: readonly RuleModule[] = []): RuleRegistry {
+  const modules = new Map<RuleId, RuleModule>();
+  addModules(modules, BUILTIN_RULE_MODULES, false);
+  addModules(modules, extra, true);
+  return {
+    modules,
+    get: (id) => modules.get(id),
+    has: (id) => modules.has(id),
+    ids: () => [...modules.keys()],
+    perTreeModules: () =>
+      [...modules.values()].filter(
+        (module): module is TreeRuleModule => module.appliesTo === "per-tree",
+      ),
+    repoModules: () =>
+      [...modules.values()].filter(
+        (module): module is RepoRuleModule => module.appliesTo === "repo-level",
+      ),
+  };
+}
+
+/** The default registry: built-ins only. */
+export const DEFAULT_RULE_REGISTRY: RuleRegistry = createRuleRegistry();
+
+/** Repo-level rule IDs declared by a registry, in registry order. */
+export function repoLevelRuleIds(
+  registry: RuleRegistry = DEFAULT_RULE_REGISTRY,
+): readonly RuleId[] {
+  return registry.repoModules().map((module) => module.id);
+}
+
+/** Builds the production repo-rule context for a CLI/API invocation. */
+export function createRepoRuleContext(registry: ArchRegistry, repoRoot: string): RepoRuleContext {
+  const tryRead = (repoRelativePath: string): string | undefined => {
+    try {
+      return readFileSync(path.resolve(repoRoot, repoRelativePath), "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+  const listFiles = (repoRelativeDir: string): readonly string[] => {
+    const directory = path.resolve(repoRoot, repoRelativeDir);
+    if (!existsSync(directory)) return [];
+    return readdirSync(directory, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) =>
+        path.relative(repoRoot, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"),
+      )
+      .sort();
+  };
+  return {
+    repoRoot,
+    registry,
+    readText: tryRead,
+    listFiles,
+    listWorkspacePackages: () => workspacePackageDirectories(repoRoot),
+  };
+}

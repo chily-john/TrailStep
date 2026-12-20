@@ -49,7 +49,9 @@ Current phase status and open ordering amendments live in that doc, not here.
 │   ├── flows/            # Reusable workflow package (`@mountains/flows`: architecture-charter, grill-it-away, take-it-away)
 │   ├── create-flows/     # Deprecated `@trailstep/create-flows` compatibility alias for `@mountains/flows`
 │   ├── sub-agents/       # Reusable delegate/sub-agent workflows
-│   └── arch/             # Repo-shape guards and the future architecture checker (`@trailstep/factory-arch`)
+│   ├── arch/             # Generic architecture checker (`@mountains/arch`)
+│   ├── policy/           # Generic manifest schema, defaults and loader (`@mountains/policy`)
+│   └── trailstep-policy/ # TrailStep-only policy pack: repo rules and allowlists (private)
 ├── .mountain/            # Project-local accepted architecture charter, decisions, coverage, limits, and authoring surface lock
 ├── scripts/              # Single-file, dependency-free pre-install entry points (run before `pnpm install`; `node:` imports only)
 ├── .github/              # CI, release, dependency review, CODEOWNERS, PR/branch-protection guidance

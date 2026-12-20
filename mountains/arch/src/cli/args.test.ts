@@ -219,12 +219,12 @@ describe("architecture CLI argument parsing", () => {
     expect(help).toContain("merge-base HEAD");
     expect(help).toContain("--base <ref>");
     expect(help).toContain("never a HEAD-only fallback");
-    expect(help).toContain(".trailstep/arch/architecture-scorecard.json");
+    expect(help).toContain(".mountain/arch-scorecard.json");
     expect(help).toContain("There are no per-rule flags");
     expect(help).toContain("--check");
     expect(help).toContain("Full-tree blocking gate");
     expect(help).toContain("--emit-prompt <path>");
-    expect(help).toContain("mountains/flows/src/shared/architecture-context/architecture-rules.md");
+    expect(help).toContain("Regenerates the mechanical-rule prompt snippet");
   });
 
   it("documents the ratchet rule and its base requirement", () => {

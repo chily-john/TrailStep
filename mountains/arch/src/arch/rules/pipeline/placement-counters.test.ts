@@ -1,6 +1,6 @@
+import type { ArchManifest } from "@mountains/policy";
 import { describe, expect, it } from "vitest";
 import { buildFixtureGraph } from "../../engine/engine.js";
-import type { ArchManifest } from "../../manifest.js";
 import { FIXTURE_MANIFEST } from "../shared/shared.js";
 import { measurePlacement } from "./placement-counters.js";
 

@@ -33,6 +33,11 @@ apply here and its gate commands, when they differ from the TrailStep examples b
 - `T-1` — Move the test beside its unit as `foo.test.ts`, or move a cross-cutting test to `<package-root>/test/` per T-2.
 - `T-2` — Move CLI/MCP/end-to-end tests to `<package-root>/test/`; there is no third location.
 - `T-3` — Assert the production behavior the test claims to prove (or delete the placeholder and cite the test that does), and exercise a production module.
+- `R-package-exports` — Expose only the package root through package.json#exports, or record a reviewed exemption in the policy pack.
+- `R-package-tsconfig` — Restore the package tsconfig shape (rootDir src, outDir dist, extends tsconfig.base.json, no reach-in compiler options).
+- `R-preinstall-scripts` — Keep scripts/ to TypeScript and shell entry points with no runtime relative imports.
+- `R-turbo-cache-inputs` — List tsconfig.base.json in turbo.json globalDependencies so cache keys include the base config.
+- `R-lint-entrypoint` — Keep one root biome check . invocation and no per-package or turbo lint tasks.
 
 ### Budgets
 

@@ -27,6 +27,5 @@ export {
   compareStrings,
   isInside,
   loadTsconfig,
-  matchesAnyGlob,
   relativePosixPath,
 } from "./toolchain/toolchain.js";

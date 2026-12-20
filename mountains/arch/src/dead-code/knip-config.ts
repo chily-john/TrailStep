@@ -27,10 +27,10 @@
 export const KNIP_CONFIG_PATH = "knip.jsonc";
 
 /** Where an exemption is declared. */
-type KnipConfigScope = "ignore" | "ignore-dependencies" | "project-exception";
+export type KnipConfigScope = "ignore" | "ignore-dependencies" | "project-exception";
 
 /** What kind of thing the exemption hides. */
-type KnipConfigCategory =
+export type KnipConfigCategory =
   | "generated-output"
   | "local-runtime"
   | "test-only-fixture"
@@ -38,7 +38,7 @@ type KnipConfigCategory =
   | "runtime-resolved";
 
 /** One reviewed exemption: the record the backlog carries. */
-interface KnipConfigReviewEntry {
+export interface KnipConfigReviewEntry {
   /** The workspace key (`.` for the root workspace and global lists). */
   readonly workspace: string;
   readonly scope: KnipConfigScope;
@@ -50,7 +50,7 @@ interface KnipConfigReviewEntry {
 }
 
 /** A config entry with no review row, or a review row with no config entry. */
-interface KnipConfigRef {
+export interface KnipConfigRef {
   readonly workspace: string;
   readonly scope: KnipConfigScope;
   readonly pattern: string;
@@ -74,83 +74,6 @@ interface KnipConfigShape {
   readonly ignoreDependencies: readonly string[];
   readonly projectExceptions: readonly { readonly workspace: string; readonly pattern: string }[];
 }
-
-/**
- * The measured exemptions at PA2. Every row names what the entry hides and why
- * it cannot move into the allowlist today; `migrate` is the short list the
- * amendment's fix pass revisits.
- */
-const COMMITTED_KNIP_REVIEW: readonly KnipConfigReviewEntry[] = [
-  {
-    workspace: ".",
-    scope: "ignore",
-    pattern: "**/dist/**",
-    category: "generated-output",
-    verdict: "keep",
-    reason: "Build output is generated from src; a dead export inside dist is not source.",
-  },
-  {
-    workspace: ".",
-    scope: "ignore",
-    pattern: "**/.turbo/**",
-    category: "generated-output",
-    verdict: "keep",
-    reason: "Turbo cache output, regenerated on every build and never hand-edited.",
-  },
-  {
-    workspace: ".",
-    scope: "ignore",
-    pattern: "**/.trailstep/**",
-    category: "local-runtime",
-    verdict: "keep",
-    reason: "Local run artifacts and generated MCP tool JSON; they are outputs, not imports.",
-  },
-  {
-    workspace: ".",
-    scope: "ignore-dependencies",
-    pattern: "add-mcp",
-    category: "runtime-resolved",
-    verdict: "keep",
-    reason:
-      "Resolved through createRequire at the CLI's add-mcp spawn; it is an intentional production dependency of @trailstep/mcp, not an unused import.",
-  },
-  {
-    workspace: "engine/dashboard",
-    scope: "project-exception",
-    pattern: "src/server/events.ts",
-    category: "dev-tooling",
-    verdict: "keep",
-    reason:
-      "Vite dev-server event streaming, reachable only from vite.config.ts; not production runtime code and not a test fixture.",
-  },
-  {
-    workspace: "engine/dashboard",
-    scope: "project-exception",
-    pattern: "src/server/vite-plugin.ts",
-    category: "dev-tooling",
-    verdict: "keep",
-    reason:
-      "Vite plugin loaded by vite.config.ts only; the Vite plugin is disabled for knip itself.",
-  },
-  {
-    workspace: "mountains/arch",
-    scope: "project-exception",
-    pattern: "src/repo/**/*.ts",
-    category: "test-only-fixture",
-    verdict: "migrate",
-    reason:
-      "Repo-shape guards are pure test-only functions by design (the W0 pattern); their consumers are the guard tests. Symbol entries can replace this folder exception once the fix pass reaches it, because each guard is an exported function.",
-  },
-  {
-    workspace: "mountains/arch",
-    scope: "project-exception",
-    pattern: "src/arch/validation/manifest-validation.ts",
-    category: "test-only-fixture",
-    verdict: "keep",
-    reason:
-      "Imported only by the manifest self-tests; it is a test-only helper by design, and its whole-file finding is outside V-10's symbol shape.",
-  },
-];
 
 const SCOPE_ORDER: readonly KnipConfigScope[] = [
   "ignore",
@@ -303,7 +226,7 @@ function compareText(left: string, right: string): number {
  */
 export function reviewKnipConfig(
   text: string,
-  review: readonly KnipConfigReviewEntry[] = COMMITTED_KNIP_REVIEW,
+  review: readonly KnipConfigReviewEntry[] = [],
 ): KnipConfigReview {
   const config = parseKnipConfig(text);
   const declared: KnipConfigRef[] = [

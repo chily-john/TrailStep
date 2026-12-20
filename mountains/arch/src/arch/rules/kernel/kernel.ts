@@ -1,13 +1,4 @@
-/**
- * Public surface of the rule kernel.
- *
- * The kernel is the shared, rule-free vocabulary every rule folder imports:
- * the diagnostic contract and factory (`rule-contract.ts`, `diagnostics.ts`),
- * the folder/file index over the graph (`graph-index.ts`), and the SCC helper
- * G1 and `--changed` both use. It imports the engine and the manifest, never a
- * rule implementation, so no rule folder can close a cycle through it.
- */
-
+/** Public surface of the rule kernel. */
 export {
   applyExemptions,
   createDiagnostic,
@@ -38,9 +29,17 @@ export {
 } from "./graph-index.js";
 export type {
   CheckFinding,
+  DeclarativeRuleModule,
   Diagnostic,
+  DiagnosticOrigin,
+  DiagnosticSet,
   OperationalDiagnostic,
+  RepoRuleContext,
+  RepoRuleFunction,
+  RepoRuleModule,
   RuleContext,
   RuleFunction,
+  RuleModule,
+  TreeRuleModule,
 } from "./rule-contract.js";
 export { componentMembership, stronglyConnectedComponents } from "./scc.js";

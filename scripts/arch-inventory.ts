@@ -3,9 +3,10 @@
  * Deterministic repository inventory for the architecture-charter workflow
  * (V1.5 coverage contract).
  *
- * This script is repo-local on purpose: it may import the private
- * `mountains/arch` manifest, while the published `@mountains/flows`
- * package must not. The workflow runs this script when the target project
+ * This script is repo-local on purpose: it reads the consumer manifest in
+ * `.mountain/arch.manifest.json` and the generic checker layout reader;
+ * the published `@mountains/flows` package must not depend on it. The
+ * workflow runs this script when the target project
  * contains it and otherwise reads a cached copy written by:
  *
  *   node scripts/arch-inventory.ts > .trailstep/arch/architecture-inventory.json
@@ -23,7 +24,6 @@
  * never records what the code means.
  */
 
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -32,14 +32,14 @@ import type {
   DiscoveredProjectRoots,
   UnavailableRoot,
   WorkspacePackage,
-} from "../mountains/arch/src/repo/root.js";
+} from "../mountains/arch/src/workspace/root.js";
 
 // The workspace reader lives in the architecture-tooling package because it is
 // consumed by both the gates and the pre-install scripts. The script loads it
 // through one computed URL (the documented pre-install boundary seam) instead
 // of a relative import, which the pre-install guard forbids.
 const workspaceModule = (await import(
-  new URL("../mountains/arch/src/repo/root.ts", import.meta.url).href
+  new URL("../mountains/arch/src/workspace/root.ts", import.meta.url).href
 )) as {
   readonly discoverProjectRoots: (root: string) => DiscoveredProjectRoots;
   readonly workspacePackagePathForName: (root: string, packageName: string) => string | undefined;
@@ -49,7 +49,7 @@ export type {
   DiscoveredProjectRoots,
   UnavailableRoot,
   WorkspacePackage,
-} from "../mountains/arch/src/repo/root.js";
+} from "../mountains/arch/src/workspace/root.js";
 
 interface ManifestGroup {
   readonly name: string;
@@ -251,7 +251,7 @@ const RULE_FAMILIES = [
  * The canonical doc's rule vocabulary, in one place.
  *
  * This is deliberately hard-coded while `codebase-architecture.md` is prose.
- * `mountains/arch/src/repo/arch-inventory.test.ts` compares this constant with a
+ * `mountains/trailstep-policy/src/repo/arch-inventory.test.ts` compares this constant with a
  * committed fixture and with the expected per-family counts, so adding a doc
  * rule fails loudly instead of silently shrinking the coverage denominator.
  *
@@ -526,43 +526,22 @@ export function readWiring(root: string): ArchitectureInventory["wiring"] {
 }
 
 function loadManifest(root: string): ArchManifest {
-  const packageRoot = workspaceModule.workspacePackagePathForName(root, "@trailstep/factory-arch");
-  if (packageRoot === undefined) {
-    throw new Error(
-      `cannot read the target project's manifest module: workspace layout names no @trailstep/factory-arch package`,
-    );
-  }
-  const manifestPath = join(root, packageRoot, "src", "arch", "manifest.ts");
+  const manifestPath = join(root, ".mountain", "arch.manifest.json");
   if (!existsSync(manifestPath)) {
-    throw new Error(`cannot read the target project's manifest module at ${manifestPath}`);
-  }
-  const loaderUrl = new URL("../mountains/arch/typescript-loader.mjs", import.meta.url).href;
-  const script = `const { manifest } = await import(${JSON.stringify(pathToFileURL(manifestPath).href)}); process.stdout.write(JSON.stringify(manifest));`;
-  const result = spawnSync(
-    process.execPath,
-    ["--import", loaderUrl, "--input-type=module", "-e", script],
-    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-  );
-  if (result.error !== undefined) {
-    throw new Error(
-      `cannot load the target project's manifest from ${manifestPath}: ${result.error.message}`,
-    );
-  }
-  if (result.status !== 0) {
-    throw new Error(
-      `cannot load the target project's manifest from ${manifestPath}: ${(result.stderr ?? "").trim() || `exit ${String(result.status)}`}`,
-    );
+    throw new Error(`cannot read the target project's architecture manifest at ${manifestPath}`);
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(result.stdout);
-  } catch {
+    parsed = readJson(manifestPath);
+  } catch (error) {
     throw new Error(
-      `the target project's manifest module at ${manifestPath} did not report a parseable manifest`,
+      `cannot parse the target project's architecture manifest at ${manifestPath}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   if (!isRecord(parsed)) {
-    throw new Error(`the target project's manifest module at ${manifestPath} reported no manifest`);
+    throw new Error(
+      `the target project's architecture manifest at ${manifestPath} reported no manifest`,
+    );
   }
   return parsed as unknown as ArchManifest;
 }

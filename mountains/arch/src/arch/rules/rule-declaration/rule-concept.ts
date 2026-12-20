@@ -1,6 +1,6 @@
+import type { ArchManifest, ConceptEntry } from "@mountains/policy";
 import ts from "typescript";
 import type { ArchGraph } from "../../engine/engine.js";
-import type { ArchManifest, ConceptEntry } from "../../manifest.js";
 import {
   buildRuleIndex,
   createDiagnostic,

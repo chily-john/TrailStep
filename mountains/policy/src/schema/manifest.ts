@@ -1,0 +1,181 @@
+/**
+ * Generic architecture manifest and tree-policy vocabulary.
+ *
+ * This package owns the manifest schema as data: no repository paths, package
+ * names, rule implementations or project-specific values live here. A
+ * consumer supplies the manifest through `.mountain/arch.manifest.json` and
+ * registers rule implementations through the checker's open rule registry.
+ */
+
+/** How a rule is enforced. `review` rules have no checker implementation. */
+export type RuleSeverity = "strict" | "report" | "review";
+
+/**
+ * A rule identifier. The checker's rule registry owns the known set, so a
+ * consumer may add or override rules and validate their IDs against it.
+ */
+export type RuleId = string;
+
+/** The declared scope of a rule or demotion, evaluated centrally by the checker. */
+export interface RuleScope {
+  /** Project-root-relative globs; present means only matching paths are in scope. */
+  readonly include?: readonly string[];
+  /** Project-root-relative globs always excluded from this rule or demotion. */
+  readonly exclude?: readonly string[];
+  /** Group names whose files are in scope (evaluated against the tree graph). */
+  readonly groups?: readonly string[];
+  /** Rank numbers whose files are in scope (evaluated against the tree graph). */
+  readonly ranks?: readonly number[];
+}
+
+/**
+ * The closed T-3 check vocabulary. A `testQuality` declaration names one
+ * check, so an exemption cannot silence a different finding on the same file.
+ */
+export type TestQualityCheck =
+  | "test-no-assertion"
+  | "test-tautology"
+  | "test-no-production-call"
+  | "test-empty-body";
+
+/** One declared T-3 exemption with an OI/BH finding id and an expiry date. */
+export interface TestQualityDeclaration {
+  readonly path: string;
+  readonly check: TestQualityCheck;
+  readonly reason: string;
+  readonly finding: string;
+  readonly expires: string;
+}
+
+/** The T-3 expiring allowlist. */
+export interface TestQualityPolicy {
+  readonly reviewedOn: string;
+  readonly declarations: readonly TestQualityDeclaration[];
+}
+
+/** One rule's severity, doc anchor, optional scope, and one-line fix recipe. */
+export interface RuleSpec {
+  readonly severity: RuleSeverity;
+  readonly anchor: string;
+  readonly fix: string;
+  readonly owner?: "biome";
+  readonly notes?: string;
+  readonly scope?: RuleScope;
+}
+
+/** One documented semantic exemption, matched by rule plus path. */
+export interface Exemption {
+  readonly rule: RuleId;
+  readonly path: string;
+  readonly reason: string;
+}
+
+/**
+ * A strict → report demotion recorded by `demotionProtocol`. Scope makes the
+ * lowering folder- or path-specific; expiry makes every open record a dated,
+ * greppable fact instead of a silent per-folder switch.
+ */
+export interface DemotionRecord {
+  readonly rule: RuleId;
+  readonly scope: RuleScope;
+  readonly from: "strict";
+  readonly to: "report";
+  readonly noiseCount: number;
+  readonly reason: string;
+  readonly reviewedCommit: string;
+  /** `YYYY-MM-DD`; validation rejects a record expired against the review date. */
+  readonly expiresAt: string;
+}
+
+/** One placement counter the scorecard summary deliberately does not compute. */
+export interface OmittedPlacementCounter {
+  readonly counter: string;
+  readonly reason: string;
+}
+
+export interface DemotionProtocol {
+  readonly minimumNoiseCount: number;
+  readonly requiresReviewedCommit: true;
+  readonly requiresScorecardTelemetry: true;
+  /** The policy review date demotion expiries are judged against. */
+  readonly reviewedOn?: string;
+}
+
+export interface ArchManifest {
+  readonly ranks: readonly import("./manifest-types.js").RankLayer[];
+  readonly unrankedGroups: readonly import("./manifest-types.js").UnrankedGroup[];
+  readonly dispatchers: readonly string[];
+  readonly typeOnlyFamilies: readonly string[];
+  readonly contractFamilyRoots: readonly string[];
+  readonly docUri: string;
+  readonly conventions: import("./manifest-types.js").ArchConventions;
+  readonly rules: Readonly<Record<RuleId, RuleSpec>>;
+  readonly ruleOrder: readonly RuleId[];
+  readonly concepts: readonly import("./manifest-types.js").ConceptEntry[];
+  readonly facts: readonly import("./manifest-types.js").FactDeclaration[];
+  readonly ruleHomes: readonly import("./manifest-types.js").RuleHomeEntry[];
+  readonly folderLexicon?: import("./manifest-types.js").FolderLexicon;
+  readonly budgets: {
+    readonly folderWidth: {
+      readonly owner: { readonly gate: number };
+      readonly bandRoot: { readonly gate: number };
+    };
+    readonly fileLines: {
+      readonly limit: number;
+      readonly owner: "biome";
+      readonly biomeRule: string;
+    };
+  };
+  readonly exemptions: readonly Exemption[];
+  readonly testQuality: TestQualityPolicy;
+  readonly demotionProtocol: DemotionProtocol;
+  readonly demotions: readonly DemotionRecord[];
+}
+
+export interface ArchRegistry extends ArchManifest {
+  readonly treeLayers: readonly string[];
+  readonly trees: readonly import("./manifest-types.js").ArchTree[];
+  readonly coverageExemptions: readonly import("./manifest-types.js").CoverageExemption[];
+  readonly sourceOutOfScope: readonly import("./manifest-types.js").SourceOutOfScope[];
+  /** Optional consumer-defined deferral slice vocabulary for coverage exemptions. */
+  readonly coverageDeferralSlices?: readonly string[];
+  /** Optional SARIF tool driver name; defaults to `arch-check`. */
+  readonly toolName?: string;
+  /** Optional scorecard artifact path; defaults to `.mountain/arch-scorecard.json`. */
+  readonly scorecardPath?: string;
+  readonly placementCounters: {
+    readonly exportsDenominator: string;
+    readonly omitted: readonly OmittedPlacementCounter[];
+  };
+}
+
+/**
+ * Merges the shared policy with one tree's body into the single object the
+ * engine and the rules receive. It deliberately carries no `trees`, `gate` or
+ * coverage lists, so a rule cannot branch on the registry.
+ */
+export function treeManifest(
+  manifest: ArchManifest,
+  tree: import("./manifest-types.js").ArchTree,
+): ArchManifest {
+  return {
+    ranks: tree.ranks,
+    unrankedGroups: tree.unrankedGroups,
+    dispatchers: tree.dispatchers ?? [],
+    typeOnlyFamilies: tree.typeOnlyFamilies,
+    contractFamilyRoots: tree.contractFamilyRoots,
+    concepts: tree.concepts ?? [],
+    facts: tree.facts ?? [],
+    ruleHomes: tree.ruleHomes ?? [],
+    folderLexicon: tree.folderLexicon,
+    docUri: tree.docUri ?? manifest.docUri,
+    conventions: tree.conventions,
+    rules: manifest.rules,
+    ruleOrder: manifest.ruleOrder,
+    budgets: manifest.budgets,
+    exemptions: manifest.exemptions,
+    testQuality: manifest.testQuality,
+    demotionProtocol: manifest.demotionProtocol,
+    demotions: manifest.demotions,
+  };
+}

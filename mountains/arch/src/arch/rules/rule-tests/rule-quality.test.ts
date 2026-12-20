@@ -1,6 +1,8 @@
+import type { TestQualityDeclaration } from "@mountains/policy";
 import { describe, expect, it } from "vitest";
-import { manifest, type TestQualityDeclaration } from "../../manifest.js";
 import { FIXTURE_MANIFEST, type FixtureCase, runRuleOnFixture } from "../shared/shared.js";
+
+const manifest = FIXTURE_MANIFEST;
 
 /**
  * T-3 semantics, pinned per check. Every case is a graph fixture, so the

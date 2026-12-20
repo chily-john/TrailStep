@@ -8,8 +8,8 @@ import type { ClassificationSurface } from "./public-surface/public-surface.js";
 
 const TODAY = "2026-12-11";
 const TREES: readonly { readonly id: string; readonly root: string }[] = [
-  { id: "core", root: "engine/core" },
-  { id: "factory-arch", root: "mountains/arch" },
+  { id: "core", root: "packages/app" },
+  { id: "checker", root: "packages/checker" },
 ];
 
 function finding(
@@ -79,11 +79,11 @@ describe("dead-code backlog", () => {
     const backlog = backlogOf({
       findings: [
         finding("scripts/arch-inventory.ts", "readWiring"),
-        finding("engine/core/src/a.ts", "alpha"),
-        finding("mountains/arch/src/repo/repo.ts", "findRepoRoot"),
-        finding("engine/core/src/b.ts", "beta", "type"),
+        finding("packages/app/src/a.ts", "alpha"),
+        finding("packages/checker/src/repo/repo.ts", "findRepoRoot"),
+        finding("packages/app/src/b.ts", "beta", "type"),
       ],
-      allowlist: [entry("engine/core/src/a.ts", "alpha")],
+      allowlist: [entry("packages/app/src/a.ts", "alpha")],
     });
 
     expect(backlog.counts).toEqual({
@@ -100,8 +100,8 @@ describe("dead-code backlog", () => {
     });
     expect(backlog.byKind).toEqual({ export: 3, type: 1 });
     expect(backlog.trees.map(({ id, root, count }) => ({ id, root, count }))).toEqual([
-      { id: "core", root: "engine/core", count: 1 },
-      { id: "factory-arch", root: "mountains/arch", count: 1 },
+      { id: "core", root: "packages/app", count: 1 },
+      { id: "checker", root: "packages/checker", count: 1 },
       { id: "(repo root)", root: ".", count: 1 },
     ]);
     expect(backlog.trees[0]?.findings.map((item) => item.symbol)).toEqual(["beta"]);
@@ -116,17 +116,17 @@ describe("dead-code backlog", () => {
   it("reports public surface and internal dead exports as separate lists", () => {
     const backlog = backlogOf({
       findings: [
-        finding("engine/core/src/api/authoring.ts", "PublicType", "type", "public"),
-        finding("engine/core/src/api/authoring.ts", "publicAllowed", "export", "public"),
-        finding("engine/core/src/internal/thing.ts", "internalThing"),
-        finding("engine/core/src/internal/thing.ts", "internalAllowed"),
+        finding("packages/app/src/api/authoring.ts", "PublicType", "type", "public"),
+        finding("packages/app/src/api/authoring.ts", "publicAllowed", "export", "public"),
+        finding("packages/app/src/internal/thing.ts", "internalThing"),
+        finding("packages/app/src/internal/thing.ts", "internalAllowed"),
       ],
       allowlist: [
-        entry("engine/core/src/api/authoring.ts", "publicAllowed", undefined, "public"),
-        entry("engine/core/src/internal/thing.ts", "internalAllowed"),
+        entry("packages/app/src/api/authoring.ts", "publicAllowed", undefined, "public"),
+        entry("packages/app/src/internal/thing.ts", "internalAllowed"),
       ],
       surface: {
-        packages: ["@trailstep/core"],
+        packages: ["@fixture/core"],
         problems: [],
         testRoots: 0,
         testProblems: [],
@@ -134,7 +134,7 @@ describe("dead-code backlog", () => {
     });
 
     expect(backlog.surface).toEqual({
-      packages: ["@trailstep/core"],
+      packages: ["@fixture/core"],
       problems: [],
       testRoots: 0,
       testProblems: [],
@@ -153,17 +153,17 @@ describe("dead-code backlog", () => {
   it("lists the four classes separately and groups only internal dead by tree", () => {
     const backlog = backlogOf({
       findings: [
-        finding("engine/core/src/api/authoring.ts", "PublicType", "type", "public"),
-        finding("engine/core/src/internal/fixture.ts", "fixtureValue", "export", "test"),
-        finding("engine/core/src/internal/owner.ts", "RequiredType", "type", "requiredByRule"),
-        finding("engine/core/src/internal/thing.ts", "internalThing"),
+        finding("packages/app/src/api/authoring.ts", "PublicType", "type", "public"),
+        finding("packages/app/src/internal/fixture.ts", "fixtureValue", "export", "test"),
+        finding("packages/app/src/internal/owner.ts", "RequiredType", "type", "requiredByRule"),
+        finding("packages/app/src/internal/thing.ts", "internalThing"),
       ],
-      allowlist: [entry("engine/core/src/internal/fixture.ts", "fixtureValue", undefined, "test")],
+      allowlist: [entry("packages/app/src/internal/fixture.ts", "fixtureValue", undefined, "test")],
       surface: {
-        packages: ["@trailstep/core"],
+        packages: ["@fixture/core"],
         problems: [],
         testRoots: 1,
-        testProblems: ["engine/core/src/internal/fixture.test.ts: cannot resolve"],
+        testProblems: ["packages/app/src/internal/fixture.test.ts: cannot resolve"],
       },
     });
 
@@ -179,7 +179,7 @@ describe("dead-code backlog", () => {
     expect(backlog.requiredByRuleExports.map(({ symbol }) => symbol)).toEqual(["RequiredType"]);
     expect(backlog.surface.testRoots).toBe(1);
     expect(backlog.surface.testProblems).toEqual([
-      "engine/core/src/internal/fixture.test.ts: cannot resolve",
+      "packages/app/src/internal/fixture.test.ts: cannot resolve",
     ]);
     expect(backlog.trees.map(({ id, count }) => ({ id, count }))).toEqual([
       { id: "core", count: 1 },
@@ -190,12 +190,12 @@ describe("dead-code backlog", () => {
   it("assigns a finding to the deepest declared root", () => {
     const backlog = backlogOf({
       findings: [
-        finding("engine/core/src/internal/run-store/a.ts", "nested"),
-        finding("engine/core/src/other/b.ts", "outer"),
+        finding("packages/app/src/internal/run-store/a.ts", "nested"),
+        finding("packages/app/src/other/b.ts", "outer"),
       ],
       trees: [
-        { id: "core", root: "engine/core" },
-        { id: "internal", root: "engine/core/src/internal" },
+        { id: "core", root: "packages/app" },
+        { id: "internal", root: "packages/app/src/internal" },
       ],
     });
 
@@ -208,17 +208,20 @@ describe("dead-code backlog", () => {
 
   it("carries the artifacts the fix pass needs: other findings, problems, expiry and staleness", () => {
     const backlog = backlogOf({
-      findings: [finding("engine/core/src/a.ts", "alpha"), finding("engine/core/src/a.ts", "beta")],
+      findings: [
+        finding("packages/app/src/a.ts", "alpha"),
+        finding("packages/app/src/a.ts", "beta"),
+      ],
       allowlist: [
-        entry("engine/core/src/a.ts", "beta", "2020-01-01"),
-        entry("engine/core/src/a.ts", "gone"),
+        entry("packages/app/src/a.ts", "beta", "2020-01-01"),
+        entry("packages/app/src/a.ts", "gone"),
       ],
       other: [
-        { kind: "dependency", file: "package.json", symbol: "@trailstep/provider-pi" },
+        { kind: "dependency", file: "package.json", symbol: "@fixture/provider" },
         {
           kind: "file",
-          file: "engine/cli/src/fixture.ts",
-          symbol: "engine/cli/src/fixture.ts",
+          file: "packages/cli/src/fixture.ts",
+          symbol: "packages/cli/src/fixture.ts",
         },
       ],
       problems: [{ index: null, message: "allowlist is not valid JSON: unexpected end" }],

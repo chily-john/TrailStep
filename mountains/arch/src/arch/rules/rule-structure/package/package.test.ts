@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findRepoRoot } from "../../../../repo/repo.js";
-import { manifest } from "../../../manifest.js";
+import { FIXTURE_MANIFEST } from "../../shared/shared.js";
 import {
-  collectPackageInput,
   evaluatePackageRule,
   PACKAGE_RULE_FIXTURES,
   type PackageInfo,
@@ -10,7 +8,7 @@ import {
   scopePackageDiagnostics,
 } from "./package.js";
 
-const REPO_ROOT = findRepoRoot();
+const manifest = FIXTURE_MANIFEST;
 
 function withEdge(
   input: PackageInput,
@@ -268,58 +266,4 @@ describe("G9 package boundary rule", () => {
       }),
     ).toThrowError(/declared by more than one tree/);
   });
-});
-
-describe("G9 over the real workspace", () => {
-  it("is clean on the committed registry and driven by its treeLayers order", () => {
-    const input = collectPackageInput(manifest, REPO_ROOT);
-    expect(input.packages.map((pkg) => pkg.name)).toContain("@trailstep/mcp");
-    expect(evaluatePackageRule(manifest, input)).toEqual([]);
-
-    // Reordering the project's layer list alone must reclassify real edges.
-    const reversed = evaluatePackageRule(manifest, {
-      ...input,
-      treeLayers: [...input.treeLayers].reverse(),
-    });
-    expect(reversed.length).toBeGreaterThan(0);
-    expect(
-      reversed.every((diagnostic) => diagnostic.message.startsWith("package-layer-upward")),
-    ).toBe(true);
-  }, 30_000);
-
-  it("catches a seeded upward edge and a seeded deep specifier on the real model", () => {
-    const input = collectPackageInput(manifest, REPO_ROOT);
-    const seeded: PackageInput = {
-      ...input,
-      packages: input.packages.map((pkg) =>
-        pkg.name === "@trailstep/core"
-          ? {
-              ...pkg,
-              dependencies: [...pkg.dependencies, "@trailstep/cli"],
-              files: [
-                ...pkg.files,
-                {
-                  path: "engine/core/src/package-import.ts",
-                  isTest: false,
-                  specifiers: [
-                    {
-                      specifier: "@trailstep/cli/package.json",
-                      kind: "value",
-                      line: 1,
-                      column: 1,
-                    },
-                  ],
-                },
-              ],
-            }
-          : pkg,
-      ),
-    };
-
-    const diagnostics = evaluatePackageRule(manifest, seeded);
-    expect(diagnostics.map((diagnostic) => diagnostic.message.split(":")[0])).toEqual([
-      "package-layer-upward",
-      "package-deep-specifier",
-    ]);
-  }, 30_000);
 });

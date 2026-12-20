@@ -1,5 +1,5 @@
+import type { ArchManifest } from "@mountains/policy";
 import type { ArchGraph } from "../../engine/engine.js";
-import type { ArchManifest } from "../../manifest.js";
 import { createDiagnostic, type Diagnostic } from "../kernel/kernel.js";
 
 /** Unordered key for a §8.1 forbidden peer pair. */

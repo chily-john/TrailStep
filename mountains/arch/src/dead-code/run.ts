@@ -20,26 +20,33 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { TREES } from "../arch/arch.js";
-import { workspacePackageDirectories } from "../repo/repo.js";
+import { type ArchRegistry, loadArchRegistry } from "@mountains/policy";
+import { workspacePackageDirectories } from "../workspace/workspace.js";
 import { type ParsedAllowlist, parseAllowlist, todayIso } from "./allowlist.js";
 import { buildBacklog, type DeadCodeBacklog } from "./backlog.js";
 import { evaluateDeadCode } from "./gate.js";
-import { KNIP_CONFIG_PATH, type KnipConfigReview, reviewKnipConfig } from "./knip-config.js";
+import {
+  KNIP_CONFIG_PATH,
+  type KnipConfigReview,
+  type KnipConfigReviewEntry,
+  reviewKnipConfig,
+} from "./knip-config.js";
 import { type KnipFindings, readKnipReport } from "./knip-report.js";
 import {
   buildRequiredByRuleMatcher,
   classifyFindings,
+  DEFAULT_SURFACE_CONSUMERS,
   measureDeclaredPublicSurface,
   measureTestConsumedSurface,
   type RequiredByRuleMatcher,
+  type SurfaceConsumers,
 } from "./public-surface/public-surface.js";
 
 /** The committed allowlist, relative to the repo root. */
 const DEAD_CODE_ALLOWLIST_PATH = "dead-code.allowlist.json";
 
-/** Default backlog artifact, under the gitignored `.trailstep/` run tree. */
-const DEFAULT_DEAD_CODE_BACKLOG_PATH = ".trailstep/arch/dead-code-backlog.json";
+/** Default backlog artifact in the consumer config home. */
+const DEFAULT_DEAD_CODE_BACKLOG_PATH = ".mountain/arch/dead-code-backlog.json";
 
 /** One knip invocation's parsed-or-not output and its exit status. */
 interface KnipRun {
@@ -48,7 +55,7 @@ interface KnipRun {
 }
 
 /** Every external effect the lane needs; tests replace it with an in-memory double. */
-interface DeadCodeIo {
+export interface DeadCodeIo {
   readonly readText: (file: string) => string;
   /** Repo-relative POSIX path; `undefined` when the file is not readable. */
   readonly tryReadText: (file: string) => string | undefined;
@@ -72,6 +79,14 @@ interface DeadCodeRunOptions {
   readonly failOnUnallowlisted: boolean;
   /** Print the backlog JSON on stdout as well as writing it. */
   readonly json: boolean;
+}
+
+export interface DeadCodePolicyConfig {
+  readonly registry?: ArchRegistry;
+  readonly knipConfigReview?: readonly KnipConfigReviewEntry[];
+  readonly surfaceConsumers?: SurfaceConsumers;
+  readonly allowlistPath?: string;
+  readonly backlogPath?: string;
 }
 
 function messageOf(error: unknown): string {
@@ -176,6 +191,7 @@ function defaultDeadCodeIo(repoRoot: string): DeadCodeIo {
 
 interface Measurement {
   readonly today: string;
+  readonly registry: ArchRegistry;
   readonly allowlist: ParsedAllowlist;
   readonly findings: KnipFindings;
   readonly publicSurface: ReturnType<typeof measureDeclaredPublicSurface>;
@@ -184,8 +200,13 @@ interface Measurement {
   readonly knipConfig: KnipConfigReview;
 }
 
-function measure(options: DeadCodeRunOptions, io: DeadCodeIo): Measurement {
+function measure(
+  options: DeadCodeRunOptions,
+  io: DeadCodeIo,
+  config: DeadCodePolicyConfig,
+): Measurement {
   const today = todayIso(io.now());
+  const registry = config.registry ?? loadArchRegistry(options.repoRoot);
 
   let allowlistText: string;
   try {
@@ -212,6 +233,7 @@ function measure(options: DeadCodeRunOptions, io: DeadCodeIo): Measurement {
 
   return {
     today,
+    registry,
     allowlist: parseAllowlistText(allowlistText, today),
     findings: readKnipReport(knip.json),
     publicSurface: measureDeclaredPublicSurface({
@@ -219,16 +241,20 @@ function measure(options: DeadCodeRunOptions, io: DeadCodeIo): Measurement {
       listWorkspacePackages: io.listWorkspacePackages,
       listFiles: io.listFiles,
     }),
-    testSurface: measureTestConsumedSurface(TREES, {
+    testSurface: measureTestConsumedSurface(
+      registry.trees,
+      {
+        readText: io.tryReadText,
+        listWorkspacePackages: io.listWorkspacePackages,
+        listFiles: io.listFiles,
+      },
+      config.surfaceConsumers ?? DEFAULT_SURFACE_CONSUMERS,
+    ),
+    requiredByRule: buildRequiredByRuleMatcher(registry.trees, {
       readText: io.tryReadText,
-      listWorkspacePackages: io.listWorkspacePackages,
       listFiles: io.listFiles,
     }),
-    requiredByRule: buildRequiredByRuleMatcher(TREES, {
-      readText: io.tryReadText,
-      listFiles: io.listFiles,
-    }),
-    knipConfig: reviewKnipConfig(knipConfigText),
+    knipConfig: reviewKnipConfig(knipConfigText, config.knipConfigReview ?? []),
   };
 }
 
@@ -362,6 +388,11 @@ export interface DeadCodeCliOptions {
   readonly gate: boolean;
   readonly failOnUnallowlisted: boolean;
   readonly json: boolean;
+  readonly registry?: ArchRegistry;
+  readonly knipConfigReview?: readonly KnipConfigReviewEntry[];
+  readonly surfaceConsumers?: SurfaceConsumers;
+  readonly allowlistPath?: string;
+  readonly backlogPath?: string;
 }
 
 /**
@@ -372,27 +403,42 @@ export interface DeadCodeCliOptions {
 export function runDeadCodeCli(
   options: DeadCodeCliOptions,
   io: DeadCodeIo = defaultDeadCodeIo(options.repoRoot),
+  config: DeadCodePolicyConfig = {},
 ): number {
+  const merged: DeadCodePolicyConfig = {
+    registry: options.registry ?? config.registry,
+    knipConfigReview: options.knipConfigReview ?? config.knipConfigReview,
+    surfaceConsumers: options.surfaceConsumers ?? config.surfaceConsumers,
+    allowlistPath: options.allowlistPath ?? config.allowlistPath,
+  };
   return runDeadCode(
     {
       repoRoot: options.repoRoot,
-      allowlistPath: path.resolve(options.repoRoot, DEAD_CODE_ALLOWLIST_PATH),
+      allowlistPath: path.resolve(
+        options.repoRoot,
+        options.allowlistPath ?? DEAD_CODE_ALLOWLIST_PATH,
+      ),
       backlogPath:
         options.out === null
-          ? path.resolve(options.repoRoot, DEFAULT_DEAD_CODE_BACKLOG_PATH)
+          ? path.resolve(options.repoRoot, options.backlogPath ?? DEFAULT_DEAD_CODE_BACKLOG_PATH)
           : path.resolve(options.cwd, options.out),
       gate: options.gate,
       failOnUnallowlisted: options.failOnUnallowlisted,
       json: options.json,
     },
     io,
+    merged,
   );
 }
 
 /** Runs the lane and returns its exit code; never throws for a reporting error. */
-function runDeadCode(options: DeadCodeRunOptions, io: DeadCodeIo): number {
+function runDeadCode(
+  options: DeadCodeRunOptions,
+  io: DeadCodeIo,
+  config: DeadCodePolicyConfig = {},
+): number {
   try {
-    const measurement = measure(options, io);
+    const measurement = measure(options, io, config);
     const classified = classifyFindings(
       measurement.findings.findings,
       measurement.publicSurface.sites,
@@ -408,7 +454,7 @@ function runDeadCode(options: DeadCodeRunOptions, io: DeadCodeIo): number {
     const backlog = buildBacklog({
       allowlistPath: displayPath(options.repoRoot, options.allowlistPath),
       allowlistEntryCount: measurement.allowlist.entries.length,
-      trees: TREES,
+      trees: measurement.registry.trees,
       evaluation,
       surface: {
         packages: measurement.publicSurface.packages.map((pkg) => pkg.name),

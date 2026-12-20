@@ -1,5 +1,5 @@
+import type { ArchManifest, RuleId } from "@mountains/policy";
 import type { ArchGraph } from "../../engine/engine.js";
-import { type ArchManifest, REPO_LEVEL_RULE_IDS, type RuleId } from "../../manifest.js";
 import type { Diagnostic } from "../kernel/kernel.js";
 import { buildRuleIndex, diagnosticJson, type FolderClass } from "../kernel/kernel.js";
 import {
@@ -17,6 +17,7 @@ import {
   measureFolderWidths,
   ncaCandidateCount,
 } from "../rule-structure/rule-structure.js";
+import { DEFAULT_RULE_REGISTRY, type RuleRegistry, repoLevelRuleIds } from "./rule-registry.js";
 
 export type { DispatcherCycles };
 // The scorecard owns the metric, so the rule helper is re-exported here for the
@@ -164,16 +165,19 @@ export interface Scorecard {
 function ruleCounts(
   manifest: ArchManifest,
   diagnostics: readonly Diagnostic[],
-  options: { readonly includeRepoLevel: boolean } = { includeRepoLevel: true },
+  options: { readonly includeRepoLevel: boolean; readonly repoLevelIds: readonly RuleId[] } = {
+    includeRepoLevel: true,
+    repoLevelIds: repoLevelRuleIds(DEFAULT_RULE_REGISTRY),
+  },
 ): Record<RuleId, RuleCount> {
   const counts = {} as Record<RuleId, RuleCount>;
   for (const ruleId of manifest.ruleOrder) {
-    if (!options.includeRepoLevel && (REPO_LEVEL_RULE_IDS as readonly string[]).includes(ruleId)) {
+    if (!options.includeRepoLevel && options.repoLevelIds.includes(ruleId)) {
       continue;
     }
     const matching = diagnostics.filter((diagnostic) => diagnostic.rule === ruleId);
     counts[ruleId] = {
-      severity: manifest.rules[ruleId].severity,
+      severity: manifest.rules[ruleId]?.severity ?? "review",
       violations: matching.length,
       files: new Set(matching.map((diagnostic) => diagnostic.file)).size,
     };
@@ -247,6 +251,7 @@ export function buildTreeScorecard(
   manifest: ArchManifest,
   diagnostics: readonly Diagnostic[],
   tree: TreeScorecardInfo,
+  registry: RuleRegistry = DEFAULT_RULE_REGISTRY,
 ): TreeScorecard {
   const index = buildRuleIndex(graph, manifest);
   const production = index.productionFiles.length;
@@ -293,7 +298,10 @@ export function buildTreeScorecard(
     },
     parseErrors: graph.parseErrors.length,
     resolutionErrors: graph.stats.resolutionErrors,
-    rules: ruleCounts(manifest, diagnostics, { includeRepoLevel: false }),
+    rules: ruleCounts(manifest, diagnostics, {
+      includeRepoLevel: false,
+      repoLevelIds: repoLevelRuleIds(registry),
+    }),
     metrics: {
       dispatcherCycles: computeDispatcherCycles(graph, manifest),
       scc: { ...scc, owners },
@@ -401,13 +409,13 @@ export function buildScorecard(
   const rules = {} as Record<RuleId, RuleCount>;
   for (const ruleId of manifest.ruleOrder) {
     rules[ruleId] = {
-      severity: manifest.rules[ruleId].severity,
+      severity: manifest.rules[ruleId]?.severity ?? "review",
       violations:
         trees.reduce((total, tree) => total + (tree.rules[ruleId]?.violations ?? 0), 0) +
-        repoRules[ruleId].violations,
+        (repoRules[ruleId]?.violations ?? 0),
       files:
         trees.reduce((total, tree) => total + (tree.rules[ruleId]?.files ?? 0), 0) +
-        repoRules[ruleId].files,
+        (repoRules[ruleId]?.files ?? 0),
     };
   }
 

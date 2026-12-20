@@ -1,5 +1,5 @@
+import type { ArchManifest } from "@mountains/policy";
 import type { ArchGraph } from "../../engine/engine.js";
-import type { ArchManifest } from "../../manifest.js";
 import {
   buildRuleIndex,
   colocatedTestChildren,

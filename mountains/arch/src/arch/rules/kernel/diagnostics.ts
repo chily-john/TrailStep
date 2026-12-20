@@ -1,5 +1,5 @@
+import type { ArchManifest, RuleId } from "@mountains/policy";
 import type { ParseError, ResolutionError } from "../../engine/engine.js";
-import type { ArchManifest, RuleId } from "../../manifest.js";
 import type {
   CheckFinding,
   Diagnostic,
@@ -40,6 +40,9 @@ export function createDiagnostic(
   input: DiagnosticInput,
 ): Diagnostic {
   const spec = manifest.rules[rule];
+  if (spec === undefined) {
+    throw new Error(`diagnostic references unknown rule "${rule}"`);
+  }
   return {
     rule,
     severity: spec.severity,

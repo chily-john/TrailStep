@@ -76,16 +76,16 @@
       ]
     },
     "mountains/arch": {
-      // The CLI (`node mountains/arch/dist/cli.js`) is the production entry; repo-shape guards
-      // under src/repo are test-only pure functions by design (W0 pattern).
-      "entry": ["src/cli/cli.ts!", "src/**/*.test.ts"],
-      "project": [
-        "src/**/*.ts!",
-        "!src/**/*.test.ts!",
-        "src/repo/**/*.ts",
-        // Imported only by the manifest self-tests; it is a test-only helper by design.
-        "src/arch/validation/manifest-validation.ts"
-      ]
+      "entry": ["src/index.ts!", "src/cli/cli.ts!", "src/**/*.test.ts"],
+      "project": ["src/**/*.ts!", "!src/**/*.test.ts!"]
+    },
+    "mountains/policy": {
+      "entry": ["src/index.ts!", "src/**/*.test.ts"],
+      "project": ["src/**/*.ts!", "!src/**/*.test.ts!"]
+    },
+    "mountains/trailstep-policy": {
+      "entry": ["launch.mjs!", "src/**/*.test.ts"],
+      "project": ["src/**/*.ts!", "!src/**/*.test.ts!"]
     }
   }
 }

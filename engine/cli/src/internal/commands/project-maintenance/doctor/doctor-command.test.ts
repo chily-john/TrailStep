@@ -427,15 +427,16 @@ describe("doctor command", () => {
     const ready = tmpDir(task, "arch-ready");
     await writeJson(join(ready, "mountains", "arch", "package.json"), { name: "x" });
     await mkdir(join(ready, "mountains", "arch", "dist"), { recursive: true });
-    await writeFile(join(ready, "mountains", "arch", "dist", "cli.js"), "", "utf8");
+    await mkdir(join(ready, "mountains", "arch", "dist", "cli"), { recursive: true });
+    await writeFile(join(ready, "mountains", "arch", "dist", "cli", "cli.js"), "", "utf8");
     expect(await locateArchCli(ready)).toEqual({
       status: "ready",
-      cliPath: join(ready, "mountains", "arch", "dist", "cli.js"),
+      cliPath: join(ready, "mountains", "arch", "dist", "cli", "cli.js"),
     });
   });
 
   it("renders one arch verdict per state without ever gating", () => {
-    const ready = { status: "ready", cliPath: "/repo/mountains/arch/dist/cli.js" } as const;
+    const ready = { status: "ready", cliPath: "/repo/mountains/arch/dist/cli/cli.js" } as const;
     const diagnostic = {
       rule: "G8",
       file: "engine/core/src/authoring/x.ts",
@@ -512,9 +513,10 @@ describe("doctor command", () => {
   }) => {
     const cwd = resolve(tmpDir(task, "arch-reports"));
     await writeJson(join(cwd, "mountains", "arch", "package.json"), { name: "x" });
-    await writeJson(join(cwd, "mountains", "arch", "dist", "cli.js"), { name: "x" });
+    await writeJson(join(cwd, "mountains", "arch", "dist", "cli", "cli.js"), { name: "x" });
+    await mkdir(join(cwd, "mountains", "arch", "dist", "cli"), { recursive: true });
     await writeFile(
-      join(cwd, "mountains", "arch", "dist", "cli.js"),
+      join(cwd, "mountains", "arch", "dist", "cli", "cli.js"),
       `process.stdout.write(JSON.stringify([{ rule: "G8", file: "engine/core/src/a.ts", line: 3, message: "Reach-in.", fix: "Import the front door." }]));\nprocess.exitCode = 1;\n`,
       "utf8",
     );

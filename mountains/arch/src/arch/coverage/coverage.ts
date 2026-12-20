@@ -30,18 +30,7 @@
 
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
-import { workspacePackageDirectories } from "../../repo/repo.js";
-import { treeManifest } from "../arch.js";
-import {
-  buildGraph,
-  compareStrings,
-  isInside,
-  loadTsconfig,
-  relativePosixPath,
-} from "../engine/engine.js";
-import type { ArchRegistry } from "../manifest.js";
-import type { ArchTree } from "../trees/trees.js";
+import type { ArchRegistry, ArchTree } from "@mountains/policy";
 import {
   coverageExemptionProblem,
   matchesAnyGlob,
@@ -51,9 +40,19 @@ import {
   treeExcludeProblem,
   treeIncludeGlobs,
   treeLayerProblems,
+  treeManifest,
   treeSourceExtensions,
   treeTsconfigPath,
-} from "../trees/trees.js";
+} from "@mountains/policy";
+import ts from "typescript";
+import { workspacePackageDirectories } from "../../workspace/workspace.js";
+import {
+  buildGraph,
+  compareStrings,
+  isInside,
+  loadTsconfig,
+  relativePosixPath,
+} from "../engine/engine.js";
 
 /** One coverage failure; the same shape as a manifest problem, on purpose. */
 export interface CoverageProblem {
@@ -67,14 +66,14 @@ const IGNORED_DIRECTORY_NAMES = new Set([
   "dist",
   ".turbo",
   ".git",
-  ".trailstep",
+  ".architecture",
   ".vite",
 ]);
 
 /**
  * Generated tool output directories that are skipped only at the tree/package
  * root (`<tree>/coverage`, `<tree>/coverage-tmp`). A real source folder named
- * `coverage` nested deeper (`mountains/arch/src/arch/coverage/`) is analyzed
+ * `coverage` nested deeper (`packages/checker/src/arch/coverage/`) is analyzed
  * source and must never be silently omitted.
  */
 const ROOT_GENERATED_DIRECTORY_NAMES = new Set(["coverage", "coverage-tmp"]);
@@ -321,7 +320,7 @@ export function coverageProblems(manifest: ArchRegistry, root: string): readonly
         `coverage exemption "${exemption.root}" has no reason`,
       );
     }
-    const deferral = coverageExemptionProblem(exemption);
+    const deferral = coverageExemptionProblem(exemption, manifest.coverageDeferralSlices ?? []);
     if (deferral !== null) {
       add(deferral.code, deferral.message);
     }

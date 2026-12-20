@@ -12,15 +12,13 @@
  * is removed in a `finally`, on the failure path included.
  */
 
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import type { ArchRegistry, ArchTree } from "../arch/arch.js";
-import { workspacePackagePathForName } from "../repo/repo.js";
-import { createGitRunner, type GitRunner } from "./changed.js";
-import type { ArchReport, ArchReportPaths } from "./report.js";
+import type { ArchRegistry, ArchTree } from "@mountains/policy";
+import { loadArchRegistry } from "@mountains/policy";
+import { createGitRunner } from "./changed.js";
+import type { ArchReport, ArchReportPaths, GitRunner, RatchetPolicy } from "./checks/checks.js";
 
 type RatchetGate = "block" | "report";
 
@@ -273,10 +271,6 @@ export function ratchetScorecardProblems(
 type RatchetMeasure = (paths: ArchReportPaths) => ArchReport;
 
 /** The policy that belongs to one checkout: its trees plus shared registry. */
-export interface RatchetPolicy {
-  readonly trees: readonly ArchTree[];
-  readonly registry: ArchRegistry;
-}
 
 export interface RatchetSeams {
   /** The working tree the ratchet compares HEAD from. */
@@ -297,50 +291,12 @@ export interface RatchetSeams {
 }
 
 /**
- * Loads the manifest module committed in another checkout, in a child Node
- * process so this process's module cache and policy imports stay untouched.
- * The child needs no `node_modules`: Node strips the TypeScript types and the
- * repo's `.js`-to-`.ts` loader resolves the manifest's relative imports.
+ * Loads the consumer manifest committed in another checkout from
+ * `.mountain/arch.manifest.json`. Missing or malformed manifest data is a
+ * loud operational error, never an empty comparison.
  */
-function loadPolicyFromCheckout(repoRoot: string, loaderRoot: string): RatchetPolicy {
-  const basePackageRoot = workspacePackagePathForName(repoRoot, "@trailstep/factory-arch");
-  if (basePackageRoot === undefined) {
-    throw new Error(
-      `base checkout at ${repoRoot} has no committed manifest module: the workspace layout names no @trailstep/factory-arch package; cannot load its architecture policy`,
-    );
-  }
-  const manifestPath = path.join(repoRoot, basePackageRoot, "src", "arch", "manifest.ts");
-  if (!existsSync(manifestPath)) {
-    throw new Error(
-      `base checkout at ${repoRoot} has no committed manifest module at ${manifestPath}; cannot load its architecture policy`,
-    );
-  }
-  const loaderPackageRoot = workspacePackagePathForName(loaderRoot, "@trailstep/factory-arch");
-  const loaderPath =
-    loaderPackageRoot === undefined
-      ? ""
-      : path.join(loaderRoot, loaderPackageRoot, "typescript-loader.mjs");
-  const script = `const { manifest } = await import(${JSON.stringify(pathToFileURL(manifestPath).href)}); process.stdout.write(JSON.stringify(manifest));`;
-  const args = [
-    ...(loaderPath !== "" && existsSync(loaderPath)
-      ? ["--import", pathToFileURL(loaderPath).href]
-      : []),
-    "--input-type=module",
-    "-e",
-    script,
-  ];
-  let stdout: string;
-  try {
-    stdout = execFileSync(process.execPath, args, {
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`cannot load architecture policy from ${repoRoot}: ${detail}`);
-  }
-  const registry = JSON.parse(stdout) as ArchRegistry;
+function loadPolicyFromCheckout(repoRoot: string): RatchetPolicy {
+  const registry = loadArchRegistry(repoRoot);
   return { trees: registry.trees, registry };
 }
 
@@ -412,9 +368,7 @@ export function runRatchet(baseRef: string, seams: RatchetSeams): RatchetOutcome
     if (!added.ok) {
       throw new Error(`git worktree add failed: ${added.stderr.trim() || "git exited non-zero"}`);
     }
-    const basePolicy = (
-      seams.loadPolicy ?? ((root) => loadPolicyFromCheckout(root, seams.repoRoot))
-    )(worktree);
+    const basePolicy = (seams.loadPolicy ?? loadPolicyFromCheckout)(worktree);
     const baseReport = seams.measure({
       repoRoot: worktree,
       trees: basePolicy.trees,
@@ -423,7 +377,7 @@ export function runRatchet(baseRef: string, seams: RatchetSeams): RatchetOutcome
     const headReport = seams.measure({
       repoRoot: seams.repoRoot,
       trees: seams.trees,
-      registry: seams.registry,
+      registry: seams.registry as ArchRegistry,
     });
 
     const problems = [

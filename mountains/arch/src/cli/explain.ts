@@ -8,15 +8,16 @@
  * passed in here, so this module stays a pure renderer.
  */
 
-import type { ArchManifest, ArchRegistry, ArchTree, RuleId } from "../arch/arch.js";
-import { treeManifest } from "../arch/arch.js";
+import type { ArchManifest, ArchRegistry, ArchTree, RuleId } from "@mountains/policy";
+import { treeManifest } from "@mountains/policy";
 import {
   bandRootsOf,
   type Diagnostic,
   isPerTreeRuleId,
   isRepoLevelRuleId,
+  type RuleRegistry,
   renderDiagnostic,
-} from "../arch/rules/rules.js";
+} from "../arch/arch.js";
 
 export interface ExplainExample {
   readonly passFiles: readonly string[];
@@ -232,7 +233,7 @@ function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
       ];
     }
     case "G3":
-      return [`Severity: ${manifest.rules[ruleId].severity} (no violation list)`];
+      return [`Severity: ${manifest.rules[ruleId]?.severity ?? "unknown"} (no violation list)`];
     default:
       return ["No rule-specific target list in the manifest; the doc anchor defines it."];
   }
@@ -251,8 +252,12 @@ export function renderExplain(
   manifest: ArchRegistry,
   ruleId: RuleId,
   example: ExplainExample | null,
+  ruleRegistry?: RuleRegistry,
 ): string {
   const spec = manifest.rules[ruleId];
+  if (spec === undefined) {
+    return `${ruleId} — unknown rule\n`;
+  }
   const lines = [
     `${ruleId} — ${spec.anchor}`,
     `Severity: ${spec.severity}`,
@@ -268,7 +273,11 @@ export function renderExplain(
   lines.push("Legal targets:", ...legalTargets(manifest, ruleId).map((line) => `  ${line}`));
   lines.push("Example:");
 
-  if (!(isPerTreeRuleId(ruleId) || isRepoLevelRuleId(ruleId)) || example === null) {
+  const implemented =
+    ruleRegistry === undefined
+      ? isPerTreeRuleId(ruleId) || isRepoLevelRuleId(ruleId)
+      : isPerTreeRuleId(ruleId, ruleRegistry) || isRepoLevelRuleId(ruleId, ruleRegistry);
+  if (!implemented || example === null) {
     lines.push(
       "  none — this rule has no checker implementation (report metric, Biome-owned, or review-only).",
     );

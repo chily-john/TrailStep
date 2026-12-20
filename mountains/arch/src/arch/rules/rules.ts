@@ -1,48 +1,59 @@
-/**
- * Public surface of the architecture rule layer (Story 105). Engine stays
- * rule-free; this folder owns rule semantics, diagnostics, and the scorecard.
- * The CLI (Story 106) consumes `runRules` + `buildScorecard`.
- *
- * The implementations are grouped by the question they answer — whole-graph
- * (`rule-graph/`), folder structure (`rule-structure/`), declarations
- * (`rule-declaration/`), and tests (`rule-tests/`) — with the shared kernel in
- * `kernel/`, the pipeline in `pipeline/`, and the production fixtures in
- * `shared/`. Callers import this door, never a subfolder file, so a deep import
- * fails G8.
- */
-
+/** Public surface of the architecture rule layer. */
 export {
   bandRootsOf,
   buildRuleIndex,
   type CheckFinding,
   createDiagnostic,
+  type DeclarativeRuleModule,
   type Diagnostic,
   diagnosticJson,
   findingJson,
   isOperationalDiagnostic,
   type OperationalDiagnostic,
   parseErrorDiagnostics,
+  type RepoRuleContext,
+  type RepoRuleFunction,
+  type RepoRuleModule,
+  type RuleContext,
+  type RuleFunction,
   type RuleIndex,
+  type RuleModule,
   renderDiagnostic,
   renderFinding,
   resolutionErrorDiagnostics,
   scopeOperationalDiagnostics,
   stronglyConnectedComponents,
+  type TreeRuleModule,
 } from "./kernel/kernel.js";
 export {
+  activeDemotions,
+  BIOME_OWNED_RULE_IDS,
+  BUILTIN_RULE_MODULES,
   buildRuleGraph,
   buildScorecard,
   buildTreeScorecard,
+  createRepoRuleContext,
+  createRuleRegistry,
+  DEFAULT_RULE_REGISTRY,
+  diskRuleContext,
   isPerTreeRuleId,
   isRepoLevelRuleId,
   isStrictRuleId,
+  METRIC_RULE_IDS,
+  manifestReviewedOn,
   measurePlacement,
   type PlacementCounters,
   REPO_LEVEL_RULE_IDS,
+  REVIEW_RULE_IDS,
   type RuleCount,
+  type RuleRegistry,
+  repoLevelRuleIds,
+  runRepoRules,
   runRules,
   type Scorecard,
+  STRICT_RULE_IMPLEMENTATIONS,
   type StrictRuleId,
+  scopeAllows,
   scorecardJson,
   type TreeScorecard,
 } from "./pipeline/pipeline.js";
@@ -56,4 +67,9 @@ export {
   runPackageRule,
   scopePackageDiagnostics,
 } from "./rule-structure/rule-structure.js";
-export { FIXTURE_MANIFEST, RULE_FIXTURES, runRuleOnFixture } from "./shared/shared.js";
+export {
+  FIXTURE_MANIFEST,
+  RULE_FIXTURES,
+  ruleFixtureFor,
+  runRuleOnFixture,
+} from "./shared/shared.js";

@@ -5,11 +5,11 @@ import type { DelegateTurnInput } from "./schema.js";
 
 const architecture = `## Project architecture
 
-### Critical product guarantees (architecture/charter.md)
+### Critical product guarantees (.mountain/charter.md)
 
 ARCH_TOKEN: run continuity is a disk read.
 
-### Named replaceable boundaries (architecture/charter.md)
+### Named replaceable boundaries (.mountain/charter.md)
 
 BOUNDARY_TOKEN: provider flags stay out of core.`;
 
@@ -89,7 +89,7 @@ describe("delegateTurnPrompt architecture fallback", () => {
 
     expect(prompt).toContain("If an architecture section is present above, it is normative");
     expect(prompt).toContain(
-      "read the target project's `architecture/README.md` and architecture skill before planning",
+      "read the target project's `.mountain/README.md` and architecture skill before planning",
     );
     expect(prompt).toContain("do not invent conventions");
   });

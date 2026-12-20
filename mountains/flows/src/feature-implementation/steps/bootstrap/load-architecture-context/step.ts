@@ -17,7 +17,7 @@ const LOAD_ARCHITECTURE_CONTEXT_STEP_ID = "load-architecture-context";
  * the first agent step so a project that never ran the architecture-charter
  * workflow fails with an actionable code instead of an unguided prompt.
  *
- * On a completed-step replay this step must not read `architecture/` again: the
+ * On a completed-step replay this step must not read `.mountain/` again: the
  * value the original live run persisted is the run's ruling, and re-resolving
  * would silently re-plan a resumed run against a changed tree (or fail mid-walk
  * when a ref no longer resolves). Both paths forward the ruling to the first

@@ -68,7 +68,7 @@ export function resolveArchitectureContext({
         failure: refUnknownFailure(
           stepId,
           ref,
-          `the file architecture/${sourcePath ?? "<unknown>"} is missing`,
+          `the file .mountain/${sourcePath ?? "<unknown>"} is missing`,
         ),
       };
     }
@@ -84,7 +84,7 @@ export function resolveArchitectureContext({
           failure: refUnknownFailure(
             stepId,
             ref,
-            `architecture/charter.md has no \`## \` section with slug "${parsed.slug}"`,
+            `.mountain/charter.md has no \`## \` section with slug "${parsed.slug}"`,
           ),
         };
       }
@@ -224,7 +224,7 @@ function refAmbiguousFailure(
   const renderedHeadings = headings.map((heading) => `"${heading}"`).join(", ");
   return {
     code: ARCHITECTURE_CONTEXT_FAILURE_CODES.refAmbiguous,
-    message: `Step "${stepId}" declares architecture ref "${ref}", but architecture/charter.md has ${headings.length} \`## \` sections with the same slug: ${renderedHeadings}. Rename one section so the ref names exactly one ruling.`,
+    message: `Step "${stepId}" declares architecture ref "${ref}", but .mountain/charter.md has ${headings.length} \`## \` sections with the same slug: ${renderedHeadings}. Rename one section so the ref names exactly one ruling.`,
     details: { stepId, ref, headings },
   };
 }

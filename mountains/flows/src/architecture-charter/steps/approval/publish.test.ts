@@ -72,7 +72,7 @@ describe("planArchitecturePublication", () => {
 });
 
 describe("publishArchitectureArtifacts", () => {
-  it("creates architecture/ at the project root and reports every file as created", async () => {
+  it("creates .mountain/ at the project root and reports every file as created", async () => {
     const project = await projectDirectory();
 
     const result = await publishArchitectureArtifacts({

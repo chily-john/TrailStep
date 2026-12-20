@@ -126,7 +126,7 @@ export interface TestQualityDeclaration {
   readonly path: string;
   readonly check: TestQualityCheck;
   readonly reason: string;
-  /** An OI/BH id from `architecture/open-issues.md` or the bug hunt. */
+  /** An OI/BH id from `.mountain/open-issues.md` or the bug hunt. */
   readonly finding: string;
   /** `YYYY-MM-DD`; the rule reads `reviewedOn`, never the wall clock. */
   readonly expires: string;

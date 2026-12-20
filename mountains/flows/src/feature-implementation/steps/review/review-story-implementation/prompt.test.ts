@@ -11,7 +11,7 @@ import { reviewStoryImplementationPrompt } from "./prompt.js";
 async function acceptedArchitectureContext(): Promise<ResolvedArchitectureContext> {
   const charter = await readFile(
     new URL(
-      "../../../../shared/architecture-context/fixtures/accepted/architecture/charter.md",
+      "../../../../shared/architecture-context/fixtures/accepted/.mountain/charter.md",
       import.meta.url,
     ),
     "utf8",
@@ -107,7 +107,7 @@ describe("reviewStoryImplementationPrompt", () => {
     }
 
     expect(section(prompt, "Implementation context")).toBeUndefined();
-    expect(prompt).toContain("### Critical product guarantees (architecture/charter.md)");
+    expect(prompt).toContain("### Critical product guarantees (.mountain/charter.md)");
     expect(prompt).toContain("Story 001: Active widget story");
     expect(prompt).toContain("Recorded story start commit: abc123");
     expect(section(prompt, "Story review git metadata")).toContain("- src/widget.ts");

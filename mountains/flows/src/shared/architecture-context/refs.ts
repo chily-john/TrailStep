@@ -44,7 +44,7 @@ export function parseArchitectureRef(ref: ArchitectureRef): ParsedArchitectureRe
   return namedFile === undefined ? undefined : { kind: "file", ref, file: namedFile };
 }
 
-/** Path of the file a ref reads, relative to `<project>/architecture/`. */
+/** Path of the file a ref reads, relative to `<project>/.mountain/`. */
 export function architectureFilePath(ref: ArchitectureRef): string | undefined {
   const parsed = parseArchitectureRef(ref);
   if (parsed === undefined) {

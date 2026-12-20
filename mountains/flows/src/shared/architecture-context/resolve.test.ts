@@ -8,7 +8,7 @@ import { parseCharterSections, resolveArchitectureContext } from "./resolve.js";
 const STEP_ID = "create-or-improve-implementation-strategy";
 
 async function fixtureFiles(): Promise<ArchitectureFileContents> {
-  const root = new URL("./fixtures/accepted/architecture/", import.meta.url);
+  const root = new URL("./fixtures/accepted/.mountain/", import.meta.url);
   const read = async (path: string): Promise<string> => readFile(new URL(path, root), "utf8");
   const [charter, openQuestions, coverage, unchecked, decision] = await Promise.all([
     read("charter.md"),
@@ -168,7 +168,7 @@ describe("resolveArchitectureContext", () => {
     }
     expect(result.failure.code).toBe("architecture_context_ref_unknown");
     expect(result.failure.message).toContain("decision/ARCH-999");
-    expect(result.failure.message).toContain("architecture/decisions/ARCH-999.md");
+    expect(result.failure.message).toContain(".mountain/decisions/ARCH-999.md");
   });
 
   it("fails with architecture_context_ref_unknown for an invalid ref grammar", async () => {

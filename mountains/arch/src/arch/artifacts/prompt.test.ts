@@ -88,7 +88,7 @@ describe("generated mechanical-rule prompt snippet", () => {
     expect(text).toContain("Owner folder: 8 logical children");
     expect(text).toContain("Band root: 12 logical children");
     expect(text).toContain("File: 600 lines");
-    expect(text).toContain("architecture/README.md");
+    expect(text).toContain(".mountain/README.md");
     expect(text).toContain(manifest.docUri);
   });
 

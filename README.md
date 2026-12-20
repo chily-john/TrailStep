@@ -213,7 +213,7 @@ The bullets at the top are powered by one mechanism: continuations. A workflow s
 - `.do(...)` is plain TypeScript — run code, inspect the repo, call APIs, then route to the next step, loop back, fan out delegates, or finish.
 - `.display(...)` / `.wait(...)` add durable progress events and human-approval pauses where needed.
 
-See [Authoring workflows](https://github.com/chily-john/trailstep/blob/main/engine/authoring/README.md) and [Architecture](https://github.com/chily-john/trailstep/blob/main/architecture/README.md) for the full lifecycle.
+See [Authoring workflows](https://github.com/chily-john/trailstep/blob/main/engine/authoring/README.md) and [Architecture](https://github.com/chily-john/trailstep/blob/main/.mountain/README.md) for the full lifecycle.
 
 ## Parallel sub-agents in one minute
 
@@ -255,7 +255,7 @@ The same primitives power larger reusable workflow packages. `@trailstep/sub-age
 ## Documentation
 
 - Package READMEs (`engine/*/README.md`, `mountains/*/README.md`) ship with each package and are the in-repo usage reference for that package.
-- [`architecture/README.md`](architecture/README.md) is the generated, accepted architecture charter and decision set for this repository; it is replaced wholesale by a later accepted `architecture-charter` run.
+- [`.mountain/README.md`](.mountain/README.md) is the generated, accepted architecture charter and decision set for this repository; it is replaced wholesale by a later accepted `architecture-charter` run.
 - The canonical project documentation and design/architecture records live in the OpenViking doc store at `viking://resources/trailstep/docs/`, not in an in-repo `docs/` directory. [`OPENVIKING.md`](OPENVIKING.md) is the setup guide for that local index.
 - Contributor documentation conventions are in [`CONTRIBUTING.md`](CONTRIBUTING.md#documentation).
 

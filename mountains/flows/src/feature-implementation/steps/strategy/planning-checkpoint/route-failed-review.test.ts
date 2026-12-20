@@ -99,7 +99,7 @@ async function architectureContextWith(
 ): Promise<ResolvedArchitectureContext> {
   const charter = await readFile(
     new URL(
-      "../../../../shared/architecture-context/fixtures/accepted/architecture/charter.md",
+      "../../../../shared/architecture-context/fixtures/accepted/.mountain/charter.md",
       import.meta.url,
     ),
     "utf8",

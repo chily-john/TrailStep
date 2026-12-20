@@ -13,7 +13,7 @@ export interface PublishAcceptedArtifactsInput extends Record<string, unknown> {
 }
 
 /**
- * Copies the accepted artifact set into `<project>/architecture/`.
+ * Copies the accepted artifact set into `<project>/.mountain/`.
  *
  * This is the only step that writes outside the run directory. It reads the
  * documents the previous step rendered rather than re-rendering them, so the

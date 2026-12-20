@@ -20,7 +20,7 @@ import {
 import { resolveArchitectureContext } from "./resolve.js";
 
 async function acceptedCharter(): Promise<string> {
-  return readFile(new URL("./fixtures/accepted/architecture/charter.md", import.meta.url), "utf8");
+  return readFile(new URL("./fixtures/accepted/.mountain/charter.md", import.meta.url), "utf8");
 }
 
 async function acceptedContext(
@@ -143,9 +143,9 @@ const PROMPT_CASES: Record<FeatureImplementationArchitectureStepId, PromptCase> 
   "open-pull-request": { kind: "no-prompt" },
 };
 
-/** A rendered ref starts with its provenance heading, e.g. `### Product purpose (architecture/charter.md)`. */
+/** A rendered ref starts with its provenance heading, e.g. `### Product purpose (.mountain/charter.md)`. */
 function provenanceLine(ref: ResolvedArchitectureContext["refs"][number]): string {
-  return `### ${ref.heading} (architecture/${ref.sourcePath})`;
+  return `### ${ref.heading} (.mountain/${ref.sourcePath})`;
 }
 
 function promptFor(
@@ -240,7 +240,7 @@ describe("feature-implementation architecture refs", () => {
         continue;
       }
 
-      const renderedHeadings = prompt.match(/^### .+ \(architecture\/[^)]+\)$/gmu) ?? [];
+      const renderedHeadings = prompt.match(/^### .+ \(\.mountain\/[^)]+\)$/gmu) ?? [];
       expect(new Set(renderedHeadings).size, `${stepId} rendered headings`).toBe(
         new Set(refs).size,
       );

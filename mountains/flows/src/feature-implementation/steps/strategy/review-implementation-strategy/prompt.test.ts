@@ -14,7 +14,7 @@ async function acceptedArchitectureContext(
 ): Promise<ResolvedArchitectureContext> {
   const charter = await readFile(
     new URL(
-      "../../../../shared/architecture-context/fixtures/accepted/architecture/charter.md",
+      "../../../../shared/architecture-context/fixtures/accepted/.mountain/charter.md",
       import.meta.url,
     ),
     "utf8",
@@ -61,10 +61,10 @@ describe("reviewImplementationStrategyPrompt", () => {
     });
 
     expect(section(prompt, "Project architecture")).toContain(
-      "### Critical product guarantees (architecture/charter.md)",
+      "### Critical product guarantees (.mountain/charter.md)",
     );
     expect(section(prompt, "Project architecture")).toContain(
-      "### Named replaceable boundaries (architecture/charter.md)",
+      "### Named replaceable boundaries (.mountain/charter.md)",
     );
     expect(section(prompt, "Feature doc")).toContain("FEATURE_DOC_TOKEN");
     expect(section(prompt, "Implementation strategy under review")).toContain("STRATEGY_TOKEN");

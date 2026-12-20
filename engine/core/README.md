@@ -43,6 +43,6 @@ export const trailstepProvider = {
 
 ## More docs
 
-- [Architecture](https://github.com/chily-john/trailstep/blob/main/architecture/README.md)
+- [Architecture](https://github.com/chily-john/trailstep/blob/main/.mountain/README.md)
 - [Authoring workflows](https://github.com/chily-john/trailstep/blob/main/engine/authoring/README.md)
 - [CLI reference](https://github.com/chily-john/trailstep/blob/main/engine/cli/README.md)

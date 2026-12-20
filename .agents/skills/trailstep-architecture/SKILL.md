@@ -95,7 +95,7 @@ file lines 600 (style/noExcessiveLinesPerFile, biome-owned).
 - The rules in this skill — the G/S/V/N/M/T set, their severities, fix recipes and
   budgets — are the universal architecture methodology every agent must apply. Their
   normative source remains the single home named in the recovery loop below.
-- When the project publishes an `architecture/` directory, `architecture/README.md` is
+- When the project publishes an `.mountain/` directory, `.mountain/README.md` is
   the entry point to how the rules apply here: its charter, decisions and open
   questions record the project-specific nuances. It is not a competing methodology,
   and it never relaxes a strict rule.

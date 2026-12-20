@@ -46,7 +46,7 @@ interface ProjectArchitectureGuidance {
 }
 
 export const PROJECT_ARCHITECTURE_GUIDANCE: ProjectArchitectureGuidance = {
-  entryPoint: "architecture/README.md",
+  entryPoint: ".mountain/README.md",
   precedence: [
     "the universal rule wins: raise the conflict as a finding,",
     "  not as licence to follow the project's version. Amending a rule is its own process.",
@@ -80,7 +80,7 @@ function inlineRuleList(manifest: ArchRegistry, severity: RuleSpec["severity"]):
 
 /**
  * The authority/routing section. It adds no rule text: it says that the rules
- * above are the universal method, that the project's `architecture/` record is
+ * above are the universal method, that the project's `.mountain/` record is
  * their application here, and which side wins if they ever disagree.
  */
 function projectArchitectureLines(guidance: ProjectArchitectureGuidance): string[] {

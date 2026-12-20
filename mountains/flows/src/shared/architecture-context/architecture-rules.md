@@ -1,6 +1,6 @@
 ## Architecture gate (mechanical rules)
 
-These rules are the universal method. This project's `architecture/README.md` owns how they
+These rules are the universal method. This project's `.mountain/README.md` owns how they
 apply here and its gate commands, when they differ from the TrailStep examples below.
 
 ### Commands

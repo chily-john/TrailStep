@@ -184,18 +184,18 @@ describe("generated architecture skill", () => {
       .map((bullet) => bullet.replace(/\s+/g, " ").trim())
       .filter((bullet) => bullet.includes("is the entry point"));
 
-    if (existsSync(path.join(REPO_ROOT, "architecture", "README.md"))) {
+    if (existsSync(path.join(REPO_ROOT, ".mountain", "README.md"))) {
       // The directory has landed: the section must name its README as the entry point.
-      expect(section.replace(/\s+/g, " ")).toContain("`architecture/README.md` is the entry point");
+      expect(section.replace(/\s+/g, " ")).toContain("`.mountain/README.md` is the entry point");
       return;
     }
 
-    // No `architecture/` directory yet: one conditional bullet that names the
+    // No `.mountain/` directory yet: one conditional bullet that names the
     // path, so it is ready to become unconditional when the project publishes it.
     expect(entryPointBullets).toHaveLength(1);
     expect(
       entryPointBullets[0]?.startsWith(
-        "When the project publishes an `architecture/` directory, `architecture/README.md` is the entry point",
+        "When the project publishes an `.mountain/` directory, `.mountain/README.md` is the entry point",
       ),
     ).toBe(true);
   });
@@ -224,13 +224,11 @@ describe("generated architecture skill", () => {
 
     const rerouted = renderSkill(manifest, {
       ...PROJECT_ARCHITECTURE_GUIDANCE,
-      entryPoint: "architecture/OTHER.md",
+      entryPoint: ".mountain/OTHER.md",
     });
     expect(rerouted).not.toBe(committed);
-    expect(rerouted.replace(/\s+/g, " ")).toContain("`architecture/OTHER.md` is the entry point");
-    expect(rerouted.replace(/\s+/g, " ")).not.toContain(
-      "`architecture/README.md` is the entry point",
-    );
+    expect(rerouted.replace(/\s+/g, " ")).toContain("`.mountain/OTHER.md` is the entry point");
+    expect(rerouted.replace(/\s+/g, " ")).not.toContain("`.mountain/README.md` is the entry point");
 
     const reweighted = renderSkill(manifest, {
       ...PROJECT_ARCHITECTURE_GUIDANCE,

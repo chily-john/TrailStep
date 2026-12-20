@@ -4,7 +4,7 @@ import { delegateInputShape, normalizeDelegateInput } from "./schema.js";
 
 const architecture = `## Project architecture
 
-### Critical product guarantees (architecture/charter.md)
+### Critical product guarantees (.mountain/charter.md)
 
 ARCH_TOKEN: run continuity is a disk read.`;
 

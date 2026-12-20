@@ -10,7 +10,7 @@ import {
 import { architectureFilePath } from "./refs.js";
 import { resolveArchitectureContext } from "./resolve.js";
 
-const ARCHITECTURE_DIRECTORY = "architecture";
+const ARCHITECTURE_DIRECTORY = ".mountain";
 const README_PATH = "README.md";
 
 export interface LoadArchitectureContextOptions {
@@ -27,7 +27,7 @@ function architectureContextMissingFailure(
   const location = projectDirectory === undefined ? "" : ` under ${projectDirectory}`;
   return {
     code: ARCHITECTURE_CONTEXT_FAILURE_CODES.missing,
-    message: `Step "${stepId}" requires the project architecture, but architecture/README.md is missing${location}. Run the architecture-charter (init) workflow first to create architecture/README.md, then continue this run.`,
+    message: `Step "${stepId}" requires the project architecture, but .mountain/README.md is missing${location}. Run the architecture-charter (init) workflow first to create .mountain/README.md, then continue this run.`,
     details: {
       stepId,
       ...(projectDirectory === undefined ? {} : { projectDirectory }),
@@ -37,7 +37,7 @@ function architectureContextMissingFailure(
 
 /**
  * A later step found no persisted context at all. This is a different operator
- * problem from a missing `architecture/` tree: init may already have run, so the
+ * problem from a missing `.mountain/` tree: init may already have run, so the
  * message asks for a fresh run instead of sending the operator back to init.
  */
 export function architectureContextStateMissingFailure(stepId: string): ArchitectureContextFailure {

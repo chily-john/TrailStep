@@ -9,7 +9,7 @@
  * The returned text is deterministic and self-contained: no timestamps, no
  * absolute paths, stable rule ordering from `manifest.ruleOrder`. It states the
  * universal method and keeps TrailStep's `pnpm` commands as the example; the
- * project's own `architecture/README.md` owns the actual gate commands when
+ * project's own `.mountain/README.md` owns the actual gate commands when
  * they differ.
  */
 
@@ -47,7 +47,7 @@ export function renderPrompt(manifest: ArchManifest): string {
   return [
     "## Architecture gate (mechanical rules)",
     "",
-    "These rules are the universal method. This project's `architecture/README.md` owns how they",
+    "These rules are the universal method. This project's `.mountain/README.md` owns how they",
     "apply here and its gate commands, when they differ from the TrailStep examples below.",
     "",
     "### Commands",

@@ -18,7 +18,7 @@ export function delegateTurnPrompt({ input }: { readonly input: DelegateTurnInpu
       "Architecture discipline",
       [
         "If an architecture section is present above, it is normative for this task.",
-        "If it is absent and the task changes module boundaries, read the target project's `architecture/README.md` and architecture skill before planning; do not invent conventions.",
+        "If it is absent and the task changes module boundaries, read the target project's `.mountain/README.md` and architecture skill before planning; do not invent conventions.",
       ].join("\n"),
     ),
     section(

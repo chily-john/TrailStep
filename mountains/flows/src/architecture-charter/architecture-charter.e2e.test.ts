@@ -241,13 +241,13 @@ async function snapshotProject(cwd: string): Promise<ProjectSnapshot> {
 
 function filesOutsideArchitecture(files: Readonly<Record<string, string>>): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(files).filter(([path]) => !path.startsWith("architecture/")),
+    Object.entries(files).filter(([path]) => !path.startsWith(".mountain/")),
   );
 }
 
 /**
  * Acceptance is the one moment the workflow is allowed to write into the
- * target project, and only under `architecture/`: every other file must hash
+ * target project, and only under `.mountain/`: every other file must hash
  * identically, HEAD must not move, and the published file set must be exactly
  * the accepted documents plus the generated index.
  */
@@ -260,9 +260,9 @@ function expectOnlyArchitecturePublished(
 ): void {
   expect(filesOutsideArchitecture(after.files)).toEqual(filesOutsideArchitecture(before.files));
   expect(after.head).toBe(before.head);
-  expect(after.gitStatus).toBe("?? architecture/");
+  expect(after.gitStatus).toBe("?? .mountain/");
 
-  expect(published.directory).toBe(join(cwd, "architecture"));
+  expect(published.directory).toBe(join(cwd, ".mountain"));
 
   const expectedPublishedFiles = [
     published.indexPath,
@@ -276,7 +276,7 @@ function expectOnlyArchitecturePublished(
     .map((path) => relative(cwd, path))
     .sort();
   const publishedFiles = Object.keys(after.files)
-    .filter((path) => path.startsWith("architecture/"))
+    .filter((path) => path.startsWith(".mountain/"))
     .sort();
 
   expect(publishedFiles).toEqual(expectedPublishedFiles);
@@ -824,7 +824,7 @@ describe("architecture-charter end-to-end", () => {
 
   it("refuses to publish over an architecture directory the project already owns", async () => {
     const cwd = await createProject();
-    const foreignDirectory = join(cwd, "architecture");
+    const foreignDirectory = join(cwd, ".mountain");
     await mkdir(foreignDirectory, { recursive: true });
     await writeFile(join(foreignDirectory, "README.md"), "# Our own notes\n", "utf8");
     const before = await snapshotProject(cwd);
@@ -866,7 +866,7 @@ describe("architecture-charter end-to-end", () => {
     expect(await readdir(foreignDirectory)).toEqual(["README.md"]);
   });
 
-  it("revises brownfield evidence once, then accepts the reviewed charter, publishing only architecture/", async () => {
+  it("revises brownfield evidence once, then accepts the reviewed charter, publishing only .mountain/", async () => {
     const cwd = await createProject();
     const before = await snapshotProject(cwd);
     const observation = {

@@ -13,7 +13,7 @@ async function acceptedArchitectureContext(
 ): Promise<ResolvedArchitectureContext> {
   const charter = await readFile(
     new URL(
-      "../../../../shared/architecture-context/fixtures/accepted/architecture/charter.md",
+      "../../../../shared/architecture-context/fixtures/accepted/.mountain/charter.md",
       import.meta.url,
     ),
     "utf8",
@@ -86,7 +86,7 @@ describe("writeRedTestsPrompt", () => {
     expect(section(prompt, "Exploration summary")).toContain("EXPLORATION_SUMMARY_TOKEN");
     expect(section(prompt, "Exploration test seams")).toContain("widget-exporter test seam");
     expect(section(prompt, "Project architecture")).toContain(
-      "### Determinism and durability expectations (architecture/charter.md)",
+      "### Determinism and durability expectations (.mountain/charter.md)",
     );
     expect(section(prompt, "Task")).toBeDefined();
   });

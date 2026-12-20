@@ -17,7 +17,7 @@ export {
 // FluentStepFactory, PromptedStepBuilder and StepBuilder stay top-level type
 // exports because consumer declaration emit (for example sub-agents' inferred
 // delegate step factory) cannot name them through the `authoring` namespace;
-// they remain namespace members pinned by mountains/authoring.surface.json.
+// they remain namespace members pinned by .mountain/authoring.surface.json.
 export type {
   ContinuationStepConfig,
   DoneNode,

@@ -31,7 +31,7 @@ export interface DelegateInput extends Record<string, unknown> {
    * supplied by the caller. The text must include its own heading; it is
    * rendered verbatim as its own prompt section on every turn with no wrapper
    * heading added, and it is normative for the delegate's work. The caller
-   * resolves it from the target project (for example its `architecture/`
+   * resolves it from the target project (for example its `.mountain/`
    * directory).
    */
   readonly architecture?: string;
@@ -158,7 +158,7 @@ export const delegateWorktreeInputShape = {
 } as const;
 
 export const architectureInputDescription =
-  "Pre-rendered markdown section for the target project's architecture rulings, supplied by the caller. The supplied text must include its own heading; delegate prompts render it verbatim (no wrapper heading is added) before the Mode section, and these rulings are normative for the delegate's work. The caller resolves them from the target project (for example its `architecture/` directory); omit this field when the project has no rulings to carry.";
+  "Pre-rendered markdown section for the target project's architecture rulings, supplied by the caller. The supplied text must include its own heading; delegate prompts render it verbatim (no wrapper heading is added) before the Mode section, and these rulings are normative for the delegate's work. The caller resolves them from the target project (for example its `.mountain/` directory); omit this field when the project has no rulings to carry.";
 
 export const delegateInputShape = jsonSchema<DelegateInput>({
   type: "object",

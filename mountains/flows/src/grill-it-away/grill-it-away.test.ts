@@ -51,14 +51,14 @@ async function handleNonGreenStoryPhase(request: {
 
 async function createGrillItAwayProject(prefix: string): Promise<string> {
   const cwd = tmpProject(prefix);
-  await mkdir(join(cwd, "architecture"), { recursive: true });
+  await mkdir(join(cwd, ".mountain"), { recursive: true });
   await writeFile(
-    join(cwd, "architecture", "README.md"),
+    join(cwd, ".mountain", "README.md"),
     "# Architecture\n\nAccepted architecture rulings for this test project.\n",
     "utf8",
   );
   await writeFile(
-    join(cwd, "architecture", "charter.md"),
+    join(cwd, ".mountain", "charter.md"),
     [
       "# Accepted Architecture Charter",
       "",
@@ -278,10 +278,10 @@ describe("grill-it-away", () => {
 
     expect(implementationStrategyPrompt).toContain("## Project architecture");
     expect(implementationStrategyPrompt).toContain(
-      "### Critical product guarantees (architecture/charter.md)",
+      "### Critical product guarantees (.mountain/charter.md)",
     );
     expect(implementationStrategyPrompt).toContain(
-      "### Named replaceable boundaries (architecture/charter.md)",
+      "### Named replaceable boundaries (.mountain/charter.md)",
     );
 
     const grillStartedIndex = result.events.findIndex(
@@ -295,18 +295,18 @@ describe("grill-it-away", () => {
     expect(createFeatureDocStartedIndex).toBeGreaterThan(grillStartedIndex);
 
     expect(createFeatureDocPrompt).toContain(transcript);
-    expect(createFeatureDocPrompt).toContain("### Product purpose (architecture/charter.md)");
-    expect(createFeatureDocPrompt).toContain("### Important non-goals (architecture/charter.md)");
+    expect(createFeatureDocPrompt).toContain("### Product purpose (.mountain/charter.md)");
+    expect(createFeatureDocPrompt).toContain("### Important non-goals (.mountain/charter.md)");
     expect(createFeatureDocPrompt).not.toContain("### Critical product guarantees");
 
     // Story-loop entrants re-read the persisted context instead of inheriting
     // the planner's input, so the red-test prompt proves that path is threaded.
     expect(writeRedTestsPrompt).toContain(
-      "### Determinism and durability expectations (architecture/charter.md)",
+      "### Determinism and durability expectations (.mountain/charter.md)",
     );
     expect(writeRedTestsPrompt).not.toContain("### Critical product guarantees");
     expect(reviewStoryImplementationPrompt).toContain(
-      "### Critical product guarantees (architecture/charter.md)",
+      "### Critical product guarantees (.mountain/charter.md)",
     );
     expect(reviewStoryImplementationPrompt).not.toContain("### Determinism and durability");
   });

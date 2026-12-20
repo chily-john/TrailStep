@@ -4,7 +4,7 @@ import { dirname, join, posix, sep } from "node:path";
 import type { ArchitectureCharterPublishedOutput } from "../../shared/shared.js";
 
 /** Directory created at the target project's root for the accepted architecture. */
-export const PUBLISHED_ARCHITECTURE_DIRECTORY = "architecture";
+export const PUBLISHED_ARCHITECTURE_DIRECTORY = ".mountain";
 
 /**
  * Provenance marker written into the published README. The marker is what makes
@@ -73,7 +73,7 @@ function publishedArchitectureFilePath(directory: string, relativePath: string):
 }
 
 /**
- * Builds the file set published into `<project>/architecture/`. The accepted
+ * Builds the file set published into `<project>/.mountain/`. The accepted
  * documents are copied verbatim; only the README is generated here, so the
  * published copy stays byte-identical to the accepted run artifacts.
  */

@@ -76,7 +76,7 @@ export function buildCheckpointMessage(input: CheckpointPresentationInput): stri
     "",
     "Acceptance notes are recorded as provenance only, not as revision instructions.",
     "",
-    "Accepting also publishes the accepted set into the target project at `architecture/` (README index, charter, open questions, decisions) so later agents and workflows can read the accepted architecture without the run directory. Files there are generated: a later accepted run replaces them, and an `architecture/` directory this workflow did not create is never overwritten.",
+    "Accepting also publishes the accepted set into the target project at `.mountain/` (README index, charter, open questions, decisions) so later agents and workflows can read the accepted architecture without the run directory. Files there are generated: a later accepted run replaces them, and a `.mountain/` directory this workflow did not create is never overwritten.",
   ];
 
   if (input.exhaustion !== undefined) {

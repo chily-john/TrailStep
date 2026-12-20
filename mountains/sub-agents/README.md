@@ -88,7 +88,7 @@ JSON stdin input is useful for one-shot richer context:
 printf '%s\n' '{"task":"Investigate failing parser tests","context":"Parser fixtures fail only on Windows paths.","mode":"explore","cwd":"./packages/parser","maxTurns":6}' | trailstep project/delegate --input-file -
 ```
 
-`architecture` is optional: when the caller has resolved the target project's architecture rulings, it passes the pre-rendered markdown section (for example from the project's `architecture/` directory). The supplied text must include its own heading; every delegate turn renders it verbatim as normative guidance without adding a wrapper heading. Callers resolve it, and delegates never read or invent rulings themselves. `delegateParallel` accepts it as a shared default with an optional per-task override.
+`architecture` is optional: when the caller has resolved the target project's architecture rulings, it passes the pre-rendered markdown section (for example from the project's `.mountain/` directory). The supplied text must include its own heading; every delegate turn renders it verbatim as normative guidance without adding a wrapper heading. Callers resolve it, and delegates never read or invent rulings themselves. `delegateParallel` accepts it as a shared default with an optional per-task override.
 
 For reusable/debuggable inputs, save the JSON and run:
 

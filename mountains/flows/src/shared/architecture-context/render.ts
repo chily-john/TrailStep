@@ -19,12 +19,12 @@ export function architectureSection(
     const resolved = resolvedByRef.get(ref);
     if (resolved === undefined) {
       const sourcePath = architectureFilePath(ref);
-      const source = sourcePath === undefined ? ref : `architecture/${sourcePath}`;
+      const source = sourcePath === undefined ? ref : `.mountain/${sourcePath}`;
       throw new Error(
         `Architecture ref "${ref}" (${source}) is absent from the resolved architecture context. Resolve it with loadArchitectureContext before rendering the prompt.`,
       );
     }
-    return `### ${resolved.heading} (architecture/${resolved.sourcePath})\n\n${resolved.content.trim()}`;
+    return `### ${resolved.heading} (.mountain/${resolved.sourcePath})\n\n${resolved.content.trim()}`;
   });
 
   return `## Project architecture\n\n${blocks.join("\n\n")}`;

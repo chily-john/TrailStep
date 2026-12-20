@@ -15,7 +15,7 @@ const strategyRelevantSections = [
 
 async function strategyContext(declaresMechanicalRules = true) {
   const architectureRoot = new URL(
-    "../../../../shared/architecture-context/fixtures/accepted/architecture/",
+    "../../../../shared/architecture-context/fixtures/accepted/.mountain/",
     import.meta.url,
   );
   const charter = await readFile(new URL("charter.md", architectureRoot), "utf8");
@@ -61,13 +61,13 @@ describe("createOrImproveImplementationStrategyPrompt", () => {
     const prompt = await strategyPrompt();
 
     expect(prompt).toContain("## Project architecture");
-    expect(prompt).toContain("### Critical product guarantees (architecture/charter.md)");
-    expect(prompt).toContain("### Named replaceable boundaries (architecture/charter.md)");
+    expect(prompt).toContain("### Critical product guarantees (.mountain/charter.md)");
+    expect(prompt).toContain("### Named replaceable boundaries (.mountain/charter.md)");
     expect(prompt).toContain("Run continuity is a disk read");
     expect(prompt).toContain("### Run store and durable artifacts");
 
-    expect(prompt).not.toContain("### Product purpose (architecture/charter.md)");
-    expect(prompt).not.toContain("### Important non-goals (architecture/charter.md)");
+    expect(prompt).not.toContain("### Product purpose (.mountain/charter.md)");
+    expect(prompt).not.toContain("### Important non-goals (.mountain/charter.md)");
   });
 
   it("injects mechanical rules only when the target architecture declares them", async () => {
@@ -129,10 +129,10 @@ describe("createOrImproveImplementationStrategyPrompt", () => {
     expect(task).toContain("IMPROVEMENT_TOKEN");
   });
 
-  it("pins the project-architecture fallback contract (wording pin: architecture/README.md and convention files are the contract fallback sources)", async () => {
+  it("pins the project-architecture fallback contract (wording pin: .mountain/README.md and convention files are the contract fallback sources)", async () => {
     const prompt = await strategyPrompt();
 
-    expect(prompt).toContain("architecture/README.md");
+    expect(prompt).toContain(".mountain/README.md");
     expect(prompt).toContain("CLAUDE.md");
     expect(prompt).toContain("AGENTS.md");
     expect(prompt).toContain("ADRs");

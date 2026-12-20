@@ -43,7 +43,7 @@ function mutateReviewerRefs(next: readonly ArchitectureRef[]): () => void {
 async function acceptedArchitectureContext(): Promise<ResolvedArchitectureContext> {
   const charter = await readFile(
     new URL(
-      "../../../../shared/architecture-context/fixtures/accepted/architecture/charter.md",
+      "../../../../shared/architecture-context/fixtures/accepted/.mountain/charter.md",
       import.meta.url,
     ),
     "utf8",

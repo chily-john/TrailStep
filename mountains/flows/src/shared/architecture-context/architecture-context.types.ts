@@ -28,12 +28,12 @@ export interface ArchitectureContextFailure {
   readonly details?: Readonly<Record<string, unknown>>;
 }
 
-/** One declared ref resolved against the files under `<project>/architecture/`. */
+/** One declared ref resolved against the files under `<project>/.mountain/`. */
 export interface ResolvedArchitectureRef {
   readonly ref: ArchitectureRef;
   /** Heading the ref names: a charter `##` heading, a decision title, or a file title. */
   readonly heading: string;
-  /** Path relative to `<project>/architecture/`, e.g. `charter.md`. */
+  /** Path relative to `<project>/.mountain/`, e.g. `charter.md`. */
   readonly sourcePath: string;
   /** Markdown body of the referenced section or file, without the duplicated title. */
   readonly content: string;
@@ -58,5 +58,5 @@ export type ArchitectureResolution =
   | { readonly ok: true; readonly context: ResolvedArchitectureContext }
   | { readonly ok: false; readonly failure: ArchitectureContextFailure };
 
-/** File contents keyed by path relative to `<project>/architecture/`. */
+/** File contents keyed by path relative to `<project>/.mountain/`. */
 export type ArchitectureFileContents = Readonly<Record<string, string>>;

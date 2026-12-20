@@ -11,7 +11,7 @@ import { createFeatureDocPrompt } from "./prompt.js";
 async function acceptedArchitectureContext(): Promise<ResolvedArchitectureContext> {
   const charter = await readFile(
     new URL(
-      "../../../../shared/architecture-context/fixtures/accepted/architecture/charter.md",
+      "../../../../shared/architecture-context/fixtures/accepted/.mountain/charter.md",
       import.meta.url,
     ),
     "utf8",
@@ -62,8 +62,8 @@ describe("createFeatureDocPrompt", () => {
     expect(projectIndex).toBeLessThan(conversationIndex);
     expect(conversationIndex).toBeLessThan(taskIndex);
 
-    expect(prompt).toContain("### Product purpose (architecture/charter.md)");
-    expect(prompt).toContain("### Important non-goals (architecture/charter.md)");
+    expect(prompt).toContain("### Product purpose (.mountain/charter.md)");
+    expect(prompt).toContain("### Important non-goals (.mountain/charter.md)");
     expect(prompt).toContain(conversation.trim());
     expect(prompt).toContain("feature-doc.md");
   });
@@ -76,8 +76,8 @@ describe("createFeatureDocPrompt", () => {
       },
     });
 
-    expect(prompt).not.toContain("### Critical product guarantees (architecture/charter.md)");
-    expect(prompt).not.toContain("### Named replaceable boundaries (architecture/charter.md)");
+    expect(prompt).not.toContain("### Critical product guarantees (.mountain/charter.md)");
+    expect(prompt).not.toContain("### Named replaceable boundaries (.mountain/charter.md)");
   });
 
   it("declares the required feature-doc output headings in its format contract", async () => {

@@ -21,7 +21,7 @@
  *   targets one list never suppresses a finding in another.
  * - `kind` names the knip class for an `other` entry (for example `file` or
  *   `dependency`); it is required there and forbidden on symbol entries.
- * - `finding` is an OI/BH id from `architecture/open-issues.md` or the bug hunt,
+ * - `finding` is an OI/BH id from `.mountain/open-issues.md` or the bug hunt,
  *   or an AS sweep finding id. It may be empty only for
  *   `reason: "test-only fixture"`, which is permanent by definition.
  * - `expires` is an ISO calendar date no more than 90 days out (the amendment's

@@ -1,7 +1,7 @@
 import type { AgentPrompt, DoneNode, JsonSchemaObject, PlainObject } from "@trailstep/core";
 import { authoring } from "@trailstep/core";
 
-// Caller-facing facade over the core authoring namespace. `mountains/authoring.surface.json`
+// Caller-facing facade over the core authoring namespace. `.mountain/authoring.surface.json`
 // is the single authoritative surface lock for this package, enforced by the
 // parity assertions in this package's index.test.ts and core's index.test.ts.
 // Seven authoring-namespace helpers (isStepNode, isDoneNode, isFailNode,

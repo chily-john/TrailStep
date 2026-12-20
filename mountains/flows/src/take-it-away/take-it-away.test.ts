@@ -41,14 +41,14 @@ async function createTakeItAwayProject(): Promise<string> {
 }
 
 async function writeArchitectureFixture(cwd: string): Promise<void> {
-  await mkdir(join(cwd, "architecture"), { recursive: true });
+  await mkdir(join(cwd, ".mountain"), { recursive: true });
   await writeFile(
-    join(cwd, "architecture", "README.md"),
+    join(cwd, ".mountain", "README.md"),
     "# Architecture\n\nAccepted architecture rulings for this test project.\n",
     "utf8",
   );
   await writeFile(
-    join(cwd, "architecture", "charter.md"),
+    join(cwd, ".mountain", "charter.md"),
     [
       "# Accepted Architecture Charter",
       "",
@@ -177,7 +177,7 @@ describe("take-it-away", () => {
       return;
     }
     expect(result.failure.code).toBe("architecture_context_missing");
-    expect(result.failure.message).toContain("architecture/README.md");
+    expect(result.failure.message).toContain(".mountain/README.md");
     expect(result.failure.message).toContain("architecture-charter");
     expect(result.failure.message).toContain("init");
     expect(agentRequests).toEqual([]);
@@ -231,7 +231,7 @@ describe("take-it-away", () => {
     // tree would fail with architecture_context_ref_unknown instead of planning
     // against the persisted rulings.
     await writeFile(
-      join(cwd, "architecture", "charter.md"),
+      join(cwd, ".mountain", "charter.md"),
       [
         "# Accepted Architecture Charter",
         "",
@@ -271,7 +271,7 @@ describe("take-it-away", () => {
     expect(retried.failure.code).not.toBe("architecture_context_missing");
     expect(strategyPrompt).toContain(originalRuling);
     expect(strategyPrompt).not.toContain(changedRuling);
-    expect(strategyPrompt).toContain("### Critical product guarantees (architecture/charter.md)");
+    expect(strategyPrompt).toContain("### Critical product guarantees (.mountain/charter.md)");
   });
 
   it("keeps the persisted rulings when a resumed run sees changed content under the same headings", async () => {
@@ -316,7 +316,7 @@ describe("take-it-away", () => {
     // resumed run that re-read the tree would replan silently against the
     // changed content instead of failing with architecture_context_ref_unknown.
     await writeFile(
-      join(cwd, "architecture", "charter.md"),
+      join(cwd, ".mountain", "charter.md"),
       [
         "# Accepted Architecture Charter",
         "",

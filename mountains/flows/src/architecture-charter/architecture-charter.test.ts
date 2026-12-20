@@ -682,8 +682,8 @@ describe("architecture-charter workflow review, revision, and acceptance", () =>
     if (!published) {
       throw new Error("Expected the accepted run to publish an architecture directory.");
     }
-    expect(published.directory).toBe(join(cwd, "architecture"));
-    expect(published.charterPath).toBe(join(cwd, "architecture", "charter.md"));
+    expect(published.directory).toBe(join(cwd, ".mountain"));
+    expect(published.charterPath).toBe(join(cwd, ".mountain", "charter.md"));
     expect(published.decisions.map((decision) => decision.id)).toEqual(["ARCH-001"]);
     await expect(readFile(published.charterPath, "utf8")).resolves.toBe(acceptedCharter);
     await expect(readFile(published.openQuestionsPath, "utf8")).resolves.toBe(acceptedQuestions);

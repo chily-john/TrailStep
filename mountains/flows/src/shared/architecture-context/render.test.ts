@@ -39,9 +39,9 @@ describe("architectureSection", () => {
     );
 
     expect(block.startsWith("## Project architecture")).toBe(true);
-    expect(block).toContain("### Critical product guarantees (architecture/charter.md)");
+    expect(block).toContain("### Critical product guarantees (.mountain/charter.md)");
     expect(block).toContain("GUARANTEE_TOKEN");
-    expect(block).toContain("### Named replaceable boundaries (architecture/charter.md)");
+    expect(block).toContain("### Named replaceable boundaries (.mountain/charter.md)");
     expect(block).toContain("### Provider adapter seam");
     expect(block).toContain("BOUNDARY_TOKEN");
   });
@@ -66,7 +66,7 @@ describe("architectureSection", () => {
 
   it("throws when a declared ref was never resolved", () => {
     expect(() => architectureSection(["open-questions"], context)).toThrow(
-      /architecture\/open-questions/,
+      /\.mountain\/open-questions/,
     );
   });
 });

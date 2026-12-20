@@ -54,7 +54,7 @@ describe("loadArchitectureContext", () => {
       return;
     }
     expect(result.failure.code).toBe("architecture_context_missing");
-    expect(result.failure.message).toContain("architecture/README.md");
+    expect(result.failure.message).toContain(".mountain/README.md");
     expect(result.failure.message).toContain("architecture-charter");
     expect(result.failure.message).toContain("init");
     expect(result.failure.message).toContain(notInitialisedProject);
@@ -114,9 +114,9 @@ describe("loadArchitectureContext", () => {
     }
 
     const declaredCwd = tmpProject("trailstep-arch-declared-");
-    await mkdir(join(declaredCwd, "architecture"), { recursive: true });
+    await mkdir(join(declaredCwd, ".mountain"), { recursive: true });
     await writeFile(
-      join(declaredCwd, "architecture", "README.md"),
+      join(declaredCwd, ".mountain", "README.md"),
       "# Architecture\n\nGate: `pnpm arch:check --check`.\n",
       "utf8",
     );
@@ -131,8 +131,8 @@ describe("loadArchitectureContext", () => {
     }
 
     const manifestCwd = tmpProject("trailstep-arch-manifest-");
-    await mkdir(join(manifestCwd, "architecture"), { recursive: true });
-    await writeFile(join(manifestCwd, "architecture", "README.md"), "# Architecture\n", "utf8");
+    await mkdir(join(manifestCwd, ".mountain"), { recursive: true });
+    await writeFile(join(manifestCwd, ".mountain", "README.md"), "# Architecture\n", "utf8");
     await writeFile(
       join(manifestCwd, "package.json"),
       JSON.stringify({ name: "fixture", scripts: { "arch:check": "node gate.mjs" } }),
@@ -158,8 +158,8 @@ describe("loadArchitectureContext", () => {
 
     for (const readme of readmes) {
       const cwd = tmpProject("trailstep-arch-undeclared-");
-      await mkdir(join(cwd, "architecture"), { recursive: true });
-      await writeFile(join(cwd, "architecture", "README.md"), readme, "utf8");
+      await mkdir(join(cwd, ".mountain"), { recursive: true });
+      await writeFile(join(cwd, ".mountain", "README.md"), readme, "utf8");
       const result = await loadArchitectureContext({
         projectDirectory: cwd,
         stepId: STEP_ID,

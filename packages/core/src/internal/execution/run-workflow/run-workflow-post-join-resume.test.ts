@@ -3,7 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-import { done, type Event, fail, parallel, step, type Workflow } from "../../../api/authoring.js";
+import {
+  done,
+  type Event,
+  fail,
+  parallel,
+  state,
+  step,
+  type Workflow,
+} from "../../../api/authoring.js";
 import { type PlainObject, runWorkflow } from "../../../index.js";
 import { readDerivedBranch, readDerivedRunState } from "./run-workflow.test-support.js";
 
@@ -176,6 +184,65 @@ describe("runWorkflow post-join resume", () => {
       )
       .at(-1)?.payload.wait as { readonly artifactPaths?: unknown } | undefined;
     expect(consumedWait?.artifactPaths).toEqual(waiting.wait.artifactPaths);
+  });
+
+  it("keeps the post-join branch's persisted state when continuing its wait", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-post-join-branch-state-"));
+    const branchA = step({ id: "post-join-state-branch-a" }).do(() => done({ value: "a" }));
+    const branchB = step({ id: "post-join-state-branch-b" }).do(() => done({ value: "b" }));
+    const approval = step({ id: "post-join-state-approval" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve after the parallel join?",
+        output: { approved: "boolean" },
+      })
+      .do(async () => done({ value: await state.get<string>("postJoinBranchState") }));
+    const afterJoin = step({ id: "post-join-state-join" }).do(async () => {
+      await state.set("postJoinBranchState", "preserved");
+      return approval({});
+    });
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "post-join-branch-state-workflow",
+      start() {
+        return parallel([branchA({}), branchB({})]).post(afterJoin);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "post-join-branch-state",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error("expected the post-join wait to park the run");
+    }
+    const branchId = await readPostJoinBranchId(waiting.runDir);
+
+    await writeFile(
+      join(waiting.runDir, waiting.wait.artifactPaths.answerFile),
+      `${JSON.stringify({ approved: true }, null, 2)}\n`,
+      "utf8",
+    );
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(`${resumed.failure.code}: ${resumed.failure.message}`);
+    }
+    expect(resumed.output).toEqual({ value: "preserved" });
+    const branchState = JSON.parse(
+      await readFile(join(waiting.runDir, "branches", `${branchId}.state.json`), "utf8"),
+    ) as Record<string, unknown>;
+    expect(branchState.postJoinBranchState).toBe("preserved");
   });
 
   it("resumes a legacy post-join wait without branch identity or fresh branch metadata", async () => {

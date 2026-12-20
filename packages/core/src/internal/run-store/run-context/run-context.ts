@@ -1,6 +1,10 @@
 // Front door for the run-context family: the ambient run context storage, the
 // context factory, and step-scoped context shadowing.
-export { createQueuedRunState, createRunContext } from "./create-run-context.js";
+export {
+  createQueuedRunState,
+  createRunContext,
+  runInBranchStateScope,
+} from "./create-run-context.js";
 export {
   currentRunContext,
   isReplayingCompletedStep,

@@ -10,11 +10,14 @@ import type {
 import { errorMessage } from "../../../json/json.js";
 import {
   type JsonStateDocument,
+  readBranchRunState,
   readGlobalState,
   readRunState,
+  writeBranchRunState,
   writeGlobalState,
   writeRunState,
 } from "../artifacts/artifacts.js";
+import { runContextStorage } from "./run-context-storage.js";
 
 export function createRunContext(options: {
   readonly runId: string;
@@ -274,4 +277,28 @@ export function createQueuedGlobalState(options: {
       });
     },
   };
+}
+
+/**
+ * Runs `fn` with the active run context's scoped `state` replaced by the
+ * branch's persisted state (``branches/<branchId>.state.json``). Global state
+ * stays shared at the run level, matching the scheduler's branch execution.
+ */
+export async function runInBranchStateScope<T>(
+  runDir: string,
+  branchId: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const parentContext = runContextStorage.getStore();
+  if (parentContext === undefined) {
+    return await fn();
+  }
+  const branchContext = {
+    ...parentContext,
+    state: createQueuedRunState({
+      read: () => readBranchRunState(runDir, branchId),
+      write: (nextState) => writeBranchRunState(runDir, branchId, nextState),
+    }),
+  };
+  return await runContextStorage.run(branchContext, fn);
 }

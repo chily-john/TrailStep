@@ -4,6 +4,7 @@ import type { PlainObject } from "../../../json/json.js";
 import { type ContinuationResult, isStepNode } from "../../authoring/step/step.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
 import { createEvent } from "../../run-store/events/events.js";
+import { runInBranchStateScope } from "../../run-store/run-context/run-context.js";
 import {
   forwardRuntimeOptions,
   type ResumeWaitOptions,
@@ -142,27 +143,35 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
     await emit(event);
   };
 
-  const result = await runContinuation({
-    ...forwardRuntimeOptions(options),
-    node: rootNode,
-    workflowId,
-    emit: trackedEmit,
-    initialSource: options.isRetry
-      ? `retry for workflow ${workflowId}`
-      : options.isResume
-        ? `resume for workflow ${workflowId}`
-        : `workflow.start for workflow ${workflowId}`,
-    // The original run already used one step-index slot per step.started
-    // event ever recorded (successful or failed) -- newly-dispatched steps
-    // after resume must continue that sequence, not restart at 1, or their
-    // artifact directories collide with the pre-resume steps' directories.
-    initialExecutedSteps:
-      options.isResume || options.isRetry || options.isWaitContinue
-        ? initialExecutedSteps
-        : undefined,
-    ...(options.waitResume === undefined ? {} : { resumeWait: options.waitResume }),
-    ...(resumedBranchId === undefined ? {} : { branchId: resumedBranchId }),
-  });
+  const continueInScope = async (): Promise<RunContinuationResult> =>
+    await runContinuation({
+      ...forwardRuntimeOptions(options),
+      node: rootNode,
+      workflowId,
+      emit: trackedEmit,
+      initialSource: options.isRetry
+        ? `retry for workflow ${workflowId}`
+        : options.isResume
+          ? `resume for workflow ${workflowId}`
+          : `workflow.start for workflow ${workflowId}`,
+      // The original run already used one step-index slot per step.started
+      // event ever recorded (successful or failed) -- newly-dispatched steps
+      // after resume must continue that sequence, not restart at 1, or their
+      // artifact directories collide with the pre-resume steps' directories.
+      initialExecutedSteps:
+        options.isResume || options.isRetry || options.isWaitContinue
+          ? initialExecutedSteps
+          : undefined,
+      ...(options.waitResume === undefined ? {} : { resumeWait: options.waitResume }),
+      ...(resumedBranchId === undefined ? {} : { branchId: resumedBranchId }),
+    });
+  // A resumed non-root branch (post-join wait continue or branch-scoped retry)
+  // reads and writes that branch's persisted state, matching the scheduler's
+  // branch-context scope; root branches continue to use run-level state.
+  const result =
+    resumedBranchId === undefined || resumedBranchId === "root"
+      ? await continueInScope()
+      : await runInBranchStateScope(options.runDir, resumedBranchId, continueInScope);
 
   // A single-continuation resume/retry/continue runs the branch itself (the
   // scheduler is not running it), so this path must emit the branch's terminal

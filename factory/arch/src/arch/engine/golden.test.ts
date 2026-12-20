@@ -133,10 +133,14 @@ const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
 // A17 PS-R6 (single archive manifest/parser/path owner in artifacts/paths plus
 // evidence/summaries delegation) re-anchors 280/1234/711/523 ->
 // 280/1244/720/524 (ten production edges: nine value, one type).
+// A17 post-review fix re-anchors 283/1270/738/532 -> 283/1272/740/532: the
+// shared branch-state scope helper in run-store/run-context replaces the inline
+// branch state wiring in branch-runner and is imported by the single-
+// continuation handoff (two production value edges).
 const GOLDEN = {
   files: { expected: 283, delta: 5 },
-  edges: { expected: 1270, delta: 15 },
-  valueEdges: { expected: 738, delta: 10 },
+  edges: { expected: 1272, delta: 15 },
+  valueEdges: { expected: 740, delta: 10 },
   typeEdges: { expected: 532, delta: 10 },
 } as const;
 
@@ -258,11 +262,13 @@ const GOLDEN = {
 // A17 PS-C6 adds the shared workflow-reference contract and watch-observation
 // modules plus their colocated tests: 281/1259/732/527 ->
 // 283/1270/738/532 (two production files, two test files, six value edges and
-// five type edges).
+// five type edges). The A17 post-review fix shares the run-context branch-state
+// scope helper between branch-runner and the single-continuation handoff:
+// 283/1270/738/532 -> 283/1272/740/532 (two production value edges).
 const MEASURED = {
   files: 283,
-  edges: 1270,
-  valueEdges: 738,
+  edges: 1272,
+  valueEdges: 740,
   typeEdges: 532,
 } as const;
 

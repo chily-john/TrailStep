@@ -6,15 +6,11 @@ import {
 } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult } from "../../../authoring/step/step.js";
-import {
-  readBranchRunState,
-  resolveStepArtifactPaths,
-  writeBranchRunState,
-} from "../../../run-store/artifacts/artifacts.js";
+import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import {
-  createQueuedRunState,
   runContextStorage,
+  runInBranchStateScope,
 } from "../../../run-store/run-context/run-context.js";
 import { allocateBranchId, branchKeyOf } from "../../../run-store/run-state/run-state.js";
 import {
@@ -184,19 +180,13 @@ async function runWithBranchState<T>(
   branchId: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const parentContext = runContextStorage.getStore();
-  if (!parentContext || (!runtime.splitOccurred && branchId === runtime.rootBranchId)) {
+  if (
+    runContextStorage.getStore() === undefined ||
+    (!runtime.splitOccurred && branchId === runtime.rootBranchId)
+  ) {
     return await fn();
   }
-
-  const branchContext = {
-    ...parentContext,
-    state: createQueuedRunState({
-      read: () => readBranchRunState(runtime.options.runDir, branchId),
-      write: (nextState) => writeBranchRunState(runtime.options.runDir, branchId, nextState),
-    }),
-  };
-  return await runContextStorage.run(branchContext, fn);
+  return await runInBranchStateScope(runtime.options.runDir, branchId, fn);
 }
 
 export async function runBranch(

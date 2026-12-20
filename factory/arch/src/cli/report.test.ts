@@ -485,11 +485,14 @@ describe("real registry", () => {
     // seven test edges).
     // A17 PS-C6 adds the shared workflow-reference and watch-observation
     // modules plus their colocated tests, and reroutes MCP/CLI consumers:
-    // files 408/284/124 -> 412/286/126 and total edges 1639 -> 1654.
+    // files 408/284/124 -> 412/286/126 and total edges 1639 -> 1654. The A17
+    // post-review fix shares the run-context branch-state scope helper between
+    // branch-runner and the single-continuation handoff: total edges 1654 ->
+    // 1656 (+2 production value edges; files hold).
     // Re-anchor deliberately when a later slice changes the tree; do not widen
     // silently.
     expect(core.files).toEqual({ total: 412, production: 286, tests: 126, components: 0 });
-    expect(core.edges.total).toBe(1654);
+    expect(core.edges.total).toBe(1656);
     expect(core.strictViolations).toBe(0);
     expect(core.gate).toBe("block");
 
@@ -1420,9 +1423,10 @@ describe("real registry", () => {
     // leaf, and adds MCP contract/resolver/shared-tool wiring: aggregate files
     // 1105 -> 1108 and edges 3453 -> 3475. A17 PS-R13 adds the shared
     // trailtest step-id scanner module and its seeded test: aggregate files
-    // 1108 -> 1110 and edges 3475 -> 3478.
+    // 1108 -> 1110 and edges 3475 -> 3478. The A17 post-review fix adds two
+    // core branch-state scope edges: aggregate edges 3478 -> 3480.
     expect(report.scorecard.files.total).toBe(1110);
-    expect(report.scorecard.edges.total).toBe(3478);
+    expect(report.scorecard.edges.total).toBe(3480);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

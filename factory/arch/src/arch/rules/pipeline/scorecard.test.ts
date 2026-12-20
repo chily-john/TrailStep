@@ -217,9 +217,12 @@ describe("golden scorecard over packages/core/src", () => {
     // hygiene vocabulary module with five value and two type production
     // edges: 280/1252/727/525 -> 281/1259/732/527. A17 PS-C6 adds the shared
     // workflow-reference and watch-observation modules and their colocated
-    // tests: 281/1259/732/527 -> 283/1270/738/532.
+    // tests: 281/1259/732/527 -> 283/1270/738/532. The A17 post-review fix
+    // shares the run-context branch-state scope helper between branch-runner
+    // and the single-continuation handoff: 283/1270/738/532 ->
+    // 283/1272/740/532 (two production value edges).
     expect(first.files.production).toBe(283);
-    expect(first.edges.production).toEqual({ total: 1270, value: 738, type: 532 });
+    expect(first.edges.production).toEqual({ total: 1272, value: 740, type: 532 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

@@ -4,7 +4,7 @@
  * (V1.5 coverage contract).
  *
  * This script is repo-local on purpose: it may import the private
- * `factory/arch` manifest, while the published `@trailstep/create-flows`
+ * `mountains/arch` manifest, while the published `@mountains/flows`
  * package must not. The workflow runs this script when the target project
  * contains it and otherwise reads a cached copy written by:
  *
@@ -32,14 +32,14 @@ import type {
   DiscoveredProjectRoots,
   UnavailableRoot,
   WorkspacePackage,
-} from "../factory/arch/src/repo/root.js";
+} from "../mountains/arch/src/repo/root.js";
 
 // The workspace reader lives in the architecture-tooling package because it is
 // consumed by both the gates and the pre-install scripts. The script loads it
 // through one computed URL (the documented pre-install boundary seam) instead
 // of a relative import, which the pre-install guard forbids.
 const workspaceModule = (await import(
-  new URL("../factory/arch/src/repo/root.ts", import.meta.url).href
+  new URL("../mountains/arch/src/repo/root.ts", import.meta.url).href
 )) as {
   readonly discoverProjectRoots: (root: string) => DiscoveredProjectRoots;
   readonly workspacePackagePathForName: (root: string, packageName: string) => string | undefined;
@@ -49,7 +49,7 @@ export type {
   DiscoveredProjectRoots,
   UnavailableRoot,
   WorkspacePackage,
-} from "../factory/arch/src/repo/root.js";
+} from "../mountains/arch/src/repo/root.js";
 
 interface ManifestGroup {
   readonly name: string;
@@ -229,7 +229,7 @@ export interface ArchitectureInventory {
   };
 }
 
-const EVENTS_CONTRACT_PATH = "packages/core/src/contracts/events/events.types.ts";
+const EVENTS_CONTRACT_PATH = "engine/core/src/contracts/events/events.types.ts";
 const SCORECARD_PATH = ".trailstep/arch/architecture-scorecard.json";
 const KNIP_PATHS = ["knip.jsonc", "knip.json", "knip.ts", "knip.js"] as const;
 const CI_PATH = ".github/workflows/ci.yml";
@@ -251,7 +251,7 @@ const RULE_FAMILIES = [
  * The canonical doc's rule vocabulary, in one place.
  *
  * This is deliberately hard-coded while `codebase-architecture.md` is prose.
- * `factory/arch/src/repo/arch-inventory.test.ts` compares this constant with a
+ * `mountains/arch/src/repo/arch-inventory.test.ts` compares this constant with a
  * committed fixture and with the expected per-family counts, so adding a doc
  * rule fails loudly instead of silently shrinking the coverage denominator.
  *
@@ -340,7 +340,7 @@ function computeAnalyzedRoots(manifest: ArchManifest): readonly string[] {
 /**
  * The package source root the analyzer's tsconfig covers, derived from a
  * manifest group root (`packages/<name>/src/<capability>` ->
- * `packages/<name>/src`, `factory/arch/src` -> `factory/arch/src`). This is
+ * `packages/<name>/src`, `mountains/arch/src` -> `mountains/arch/src`). This is
  * recomputed from the manifest, never read from the scorecard.
  */
 function analyzedRootForGroup(groupRoot: string): string | null {
@@ -537,7 +537,7 @@ function loadManifest(root: string): ArchManifest {
   if (!existsSync(manifestPath)) {
     throw new Error(`cannot read the target project's manifest module at ${manifestPath}`);
   }
-  const loaderUrl = new URL("../factory/arch/typescript-loader.mjs", import.meta.url).href;
+  const loaderUrl = new URL("../mountains/arch/typescript-loader.mjs", import.meta.url).href;
   const script = `const { manifest } = await import(${JSON.stringify(pathToFileURL(manifestPath).href)}); process.stdout.write(JSON.stringify(manifest));`;
   const result = spawnSync(
     process.execPath,

@@ -115,7 +115,7 @@ for (const pattern of [
 
 for (const path of [
   ".tmp/example/events.jsonl",
-  "packages/dashboard/.tmp/example/.trailstep/runs/run-a/events.jsonl",
+  "engine/dashboard/.tmp/example/.trailstep/runs/run-a/events.jsonl",
   ".trailstep/config-local.json",
   ".trailstep/runs/example/events.jsonl",
   ".claude/settings.json",
@@ -127,8 +127,8 @@ for (const path of [
 
 assertNotIgnored(".trailstep/.gitignore");
 assertNotIgnored(".trailstep/config.json");
-assertNotIgnored("packages/cli/trailstep-skill/SKILL.md");
-assertNotIgnored("packages/cli/trailstep-authoring-skill/SKILL.md");
+assertNotIgnored("engine/cli/trailstep-skill/SKILL.md");
+assertNotIgnored("engine/cli/trailstep-authoring-skill/SKILL.md");
 assertNoTrackedLocalArtifacts();
 assertPackageFilesExcludeLocalArtifacts();
 

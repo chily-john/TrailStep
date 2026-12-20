@@ -1,0 +1,233 @@
+{
+  "name": "@trailstep/sub-agents",
+  "version": "0.3.5",
+  "description": "Reusable TrailStep sub-agent workflows for delegated focused work.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/chily-john/trailstep.git"
+  },
+  "bugs": {
+    "url": "https://github.com/chily-john/trailstep/issues"
+  },
+  "homepage": "https://github.com/chily-john/trailstep#readme",
+  "keywords": [
+    "trailstep-workflow"
+  ],
+  "trailstep": {
+    "workflows": {
+      "delegate": "./dist/index.js#delegate",
+      "delegateExplore": "./dist/index.js#delegateExplore",
+      "delegateSimpleExplore": "./dist/index.js#delegateSimpleExplore",
+      "delegateArchitectPlanner": "./dist/index.js#delegateArchitectPlanner",
+      "delegateReview": "./dist/index.js#delegateReview",
+      "delegateImplement": "./dist/index.js#delegateImplement",
+      "delegateQuickImplementor": "./dist/index.js#delegateQuickImplementor",
+      "delegateSmartImplementor": "./dist/index.js#delegateSmartImplementor",
+      "delegateRelentlessDebugger": "./dist/index.js#delegateRelentlessDebugger",
+      "delegateSchemaFormatter": "./dist/index.js#delegateSchemaFormatter",
+      "delegateParallel": "./dist/index.js#delegateParallel"
+    },
+    "recommendedConfig": {
+      "agents": {
+        "generalist": [
+          {
+            "provider": "pi",
+            "model": "opencode-go/deepseek-v4.1-flash",
+            "thinking": "medium"
+          }
+        ],
+        "planner": [
+          {
+            "provider": "pi",
+            "model": "opencode-go/deepseek-v4.1-flash",
+            "thinking": "medium"
+          }
+        ],
+        "explorer": [
+          {
+            "provider": "pi",
+            "model": "opencode-go/deepseek-v4.1-flash",
+            "thinking": "low"
+          }
+        ],
+        "quick-implementor": [
+          {
+            "provider": "pi",
+            "model": "opencode-go/deepseek-v4.1-flash",
+            "thinking": "medium"
+          }
+        ],
+        "smart-implementor": [
+          {
+            "provider": "pi",
+            "model": "opencode-go/deepseek-v4.1-flash",
+            "thinking": "medium"
+          }
+        ],
+        "debugger": [
+          {
+            "provider": "pi",
+            "model": "opencode-go/deepseek-v4.1-flash",
+            "thinking": "medium"
+          }
+        ],
+        "reviewer": [
+          {
+            "provider": "pi",
+            "model": "opencode-go/deepseek-v4.1-flash",
+            "thinking": "medium"
+          }
+        ],
+        "expert": [
+          {
+            "provider": "pi",
+            "model": "opencode-go/deepseek-v4.1-flash",
+            "thinking": "medium"
+          }
+        ],
+        "formatter": [
+          {
+            "provider": "pi",
+            "model": "opencode-go/deepseek-v4.1-flash",
+            "thinking": "low"
+          }
+        ],
+        "fixer": [
+          {
+            "ref": "debugger"
+          }
+        ]
+      },
+      "workflows": {
+        "delegate": {
+          "agents": {
+            "delegateAgent": [
+              {
+                "ref": "smart-implementor"
+              }
+            ]
+          }
+        },
+        "delegateExplore": {
+          "agents": {
+            "delegateAgent": [
+              {
+                "ref": "explorer"
+              }
+            ]
+          }
+        },
+        "delegateSimpleExplore": {
+          "agents": {
+            "delegateAgent": [
+              {
+                "ref": "explorer"
+              }
+            ]
+          }
+        },
+        "delegateArchitectPlanner": {
+          "agents": {
+            "delegateAgent": [
+              {
+                "ref": "explorer"
+              }
+            ]
+          }
+        },
+        "delegateReview": {
+          "agents": {
+            "delegateAgent": [
+              {
+                "ref": "reviewer"
+              }
+            ]
+          }
+        },
+        "delegateImplement": {
+          "agents": {
+            "delegateAgent": [
+              {
+                "ref": "smart-implementor"
+              }
+            ]
+          }
+        },
+        "delegateQuickImplementor": {
+          "agents": {
+            "delegateAgent": [
+              {
+                "ref": "quick-implementor"
+              }
+            ]
+          }
+        },
+        "delegateSmartImplementor": {
+          "agents": {
+            "delegateAgent": [
+              {
+                "ref": "smart-implementor"
+              }
+            ]
+          }
+        },
+        "delegateRelentlessDebugger": {
+          "agents": {
+            "delegateAgent": [
+              {
+                "ref": "debugger"
+              }
+            ]
+          }
+        },
+        "delegateSchemaFormatter": {
+          "agents": {
+            "delegateAgent": [
+              {
+                "ref": "formatter"
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --sourcemap --clean",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:fast": "vitest run"
+  },
+  "dependencies": {
+    "@trailstep/authoring": "workspace:^"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.5.8",
+    "@trailstep/trailtest": "workspace:^",
+    "@types/node": "^26.2.0",
+    "tsup": "^8.5.0",
+    "typescript": "^5.8.3",
+    "vitest": "^5.1.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@trailstep/authoring": "^0.4.4"
+  }
+}

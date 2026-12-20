@@ -147,7 +147,7 @@
       }
     },
     {
-      "includes": ["packages/*/src/internal/**"],
+      "includes": ["engine/*/src/internal/**"],
       "linter": {
         "rules": {
           "style": {
@@ -157,7 +157,7 @@
       }
     },
     {
-      "includes": ["packages/dashboard/src/App.svelte", "packages/dashboard/src/App.test.ts"],
+      "includes": ["engine/dashboard/src/App.svelte", "engine/dashboard/src/App.test.ts"],
       "linter": {
         "rules": {
           "style": {
@@ -172,7 +172,7 @@
       }
     },
     {
-      "includes": ["packages/mcp/src/tools/**"],
+      "includes": ["engine/mcp/src/tools/**"],
       "linter": {
         "rules": {
           "style": {
@@ -187,7 +187,7 @@
       }
     },
     {
-      "includes": ["packages/core/src/contracts/evidence/provider-evidence-adapter.schema.ts"],
+      "includes": ["engine/core/src/contracts/evidence/provider-evidence-adapter.schema.ts"],
       "linter": {
         "rules": {
           "style": {
@@ -202,7 +202,7 @@
       }
     },
     {
-      "includes": ["packages/provider-pi/src/sessions/usage.ts"],
+      "includes": ["engine/provider-pi/src/sessions/usage.ts"],
       "linter": {
         "rules": {
           "style": {

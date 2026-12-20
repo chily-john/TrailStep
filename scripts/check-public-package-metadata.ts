@@ -122,6 +122,35 @@ function assertPublicPackageVersion(manifest: Manifest): void {
   assert.notEqual(declaredVersion, "0.0.0", `${manifest.name} must not publish as 0.0.0`);
 }
 
+/**
+ * Package-name contract for a release workspace package. Engine packages keep
+ * the @trailstep scope, mountains packages move to @mountains except the
+ * explicitly transitional legacy names (deprecated create-flows alias,
+ * sub-agents awaiting post-split pruning, and the private factory arch package
+ * pending checker extraction).
+ */
+const LEGACY_RELEASE_PACKAGE_NAMES: Readonly<Record<string, string>> = {
+  "mountains/flows": "@mountains/flows",
+  "mountains/create-flows": "@trailstep/create-flows",
+  "mountains/sub-agents": "@trailstep/sub-agents",
+  "mountains/arch": "@trailstep/factory-arch",
+};
+
+function expectedReleasePackageName(directory: string): string {
+  const legacy = LEGACY_RELEASE_PACKAGE_NAMES[directory];
+  if (legacy !== undefined) {
+    return legacy;
+  }
+  const root = directory.split("/")[0] ?? directory;
+  if (root === "engine") {
+    return `@trailstep/${basename(directory)}`;
+  }
+  if (root === "mountains") {
+    return `@mountains/${basename(directory)}`;
+  }
+  return `@trailstep/${basename(directory)}`;
+}
+
 function verifyPublicPackageMetadata(root: string): void {
   const rootPackage = readJson<Manifest>(root, "package.json");
   const changesetConfig = readJson<{ ignore?: string[] }>(root, ".changeset/config.json");
@@ -163,8 +192,8 @@ function verifyPublicPackageMetadata(root: string): void {
     const manifest = readJson<Manifest>(root, `${pkg.path}/package.json`);
     assert.equal(
       manifest.name,
-      `@trailstep/${basename(pkg.path)}`,
-      `${pkg.path}/package.json must name @trailstep/<directory>`,
+      expectedReleasePackageName(pkg.path),
+      `${pkg.path}/package.json must name ${expectedReleasePackageName(pkg.path)}`,
     );
   }
 
@@ -212,19 +241,24 @@ function verifyPublicPackageMetadata(root: string): void {
     "@trailstep/cli must declare peer compatibility with the current @trailstep/core version",
   );
   assert.equal(
-    manifestByName.get("@trailstep/create-flows")?.dependencies?.["@trailstep/authoring"],
-    "workspace:*",
-    "@trailstep/create-flows must keep @trailstep/authoring as a workspace dependency",
+    manifestByName.get("@mountains/flows")?.dependencies?.["@trailstep/authoring"],
+    "workspace:^",
+    "@mountains/flows must keep @trailstep/authoring as a cross-layer workspace dependency",
   );
   assert.equal(
-    manifestByName.get("@trailstep/create-flows")?.peerDependencies?.["@trailstep/authoring"],
+    manifestByName.get("@mountains/flows")?.peerDependencies?.["@trailstep/authoring"],
     expectedCaretPeerRange(manifestByName, "@trailstep/authoring"),
-    "@trailstep/create-flows must declare peer compatibility with the current @trailstep/authoring version",
+    "@mountains/flows must declare peer compatibility with the current @trailstep/authoring version",
+  );
+  assert.equal(
+    manifestByName.get("@trailstep/create-flows")?.dependencies?.["@mountains/flows"],
+    "workspace:^",
+    "@trailstep/create-flows deprecated alias must depend on @mountains/flows across layers",
   );
   assert.equal(
     manifestByName.get("@trailstep/sub-agents")?.dependencies?.["@trailstep/authoring"],
-    "workspace:*",
-    "@trailstep/sub-agents must keep @trailstep/authoring as a workspace dependency",
+    "workspace:^",
+    "@trailstep/sub-agents must keep @trailstep/authoring as a cross-layer workspace dependency",
   );
   assert.equal(
     manifestByName.get("@trailstep/sub-agents")?.peerDependencies?.["@trailstep/authoring"],
@@ -245,6 +279,13 @@ function verifyPublicPackageMetadata(root: string): void {
           depRange,
           "workspace:*",
           `root ${depField}[${depName}] must be workspace:* so version bumps never desync pnpm-lock.yaml from package.json (run pnpm install after any manifest change)`,
+        );
+      }
+      if (depName.startsWith("@mountains/")) {
+        assert.equal(
+          depRange,
+          "workspace:^",
+          `root ${depField}[${depName}] must be workspace:^ across the layer boundary so published ranges are real`,
         );
       }
     }

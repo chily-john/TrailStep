@@ -9,9 +9,9 @@ import { configDefaults } from "vitest/config";
  */
 export const sharedResolveConfig = {
   alias: {
-    "@trailstep/core": fileURLToPath(new URL("./packages/core/src/index.ts", import.meta.url)),
+    "@trailstep/core": fileURLToPath(new URL("./engine/core/src/index.ts", import.meta.url)),
     "@trailstep/trailtest": fileURLToPath(
-      new URL("./packages/trailtest/src/index.ts", import.meta.url),
+      new URL("./engine/trailtest/src/index.ts", import.meta.url),
     ),
   },
 };

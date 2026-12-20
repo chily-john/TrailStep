@@ -42,7 +42,7 @@ flowchart TD
 - **Parallel when it helps:** fan out independent explore / implement / review delegates to isolated git worktrees, then continue the main flow (see [Parallel sub-agents](#parallel-sub-agents-in-one-minute)).
 - **Provider-agnostic:** works with Pi, Claude Code, and pluggable providers — no lock-in.
 - **Agent-native:** `trailstep add` publishes workflows through the TrailStep MCP server and packaged skills so agents know when and how to run them.
-- **Observable:** local run artifacts and a local dashboard ([run it yourself](packages/dashboard/README.md)) for every step, delegate, and review.
+- **Observable:** local run artifacts and a local dashboard ([run it yourself](engine/dashboard/README.md)) for every step, delegate, and review.
 
 ### Without TrailStep vs. with TrailStep
 
@@ -82,14 +82,14 @@ trailstep open
 Add the public reusable workflow package through the same interactive TUI:
 
 ```bash
-trailstep add @trailstep/create-flows@latest
+trailstep add @mountains/flows@latest
 ```
 
 Choose **project** scope, select the workflows you want (or **Select all**), and install the TrailStep usage skill. After that, supported agents can discover and run the workflows through the TrailStep MCP server tools (`trst_*`) or installed skills. In agents that expose MCP tools, this lets you invoke workflows from the agent UI instead of manually typing CLI commands.
 
 TrailStep can register workflows from:
 
-- npm packages, such as `@trailstep/create-flows@latest`
+- npm packages, such as `@mountains/flows@latest`
 - GitHub package specs, such as `github:acme/trailstep-workflows`
 - local workflow files or bundles, such as `./workflows/review.ts#review`
 
@@ -109,7 +109,7 @@ Use this version for CI, bootstrap scripts, or terminals where prompts are unava
 
 ```bash
 trailstep init --scope project --install-skill
-trailstep add @trailstep/create-flows@latest --scope project --workflow "*" --yes
+trailstep add @mountains/flows@latest --scope project --workflow "*" --yes
 trailstep workflows
 trailstep project/grill-it-away
 trailstep project/take-it-away --input-file feature-request.json
@@ -213,7 +213,7 @@ The bullets at the top are powered by one mechanism: continuations. A workflow s
 - `.do(...)` is plain TypeScript — run code, inspect the repo, call APIs, then route to the next step, loop back, fan out delegates, or finish.
 - `.display(...)` / `.wait(...)` add durable progress events and human-approval pauses where needed.
 
-See [Authoring workflows](https://github.com/chily-john/trailstep/blob/main/packages/authoring/README.md) and [Architecture](https://github.com/chily-john/trailstep/blob/main/architecture/README.md) for the full lifecycle.
+See [Authoring workflows](https://github.com/chily-john/trailstep/blob/main/engine/authoring/README.md) and [Architecture](https://github.com/chily-john/trailstep/blob/main/architecture/README.md) for the full lifecycle.
 
 ## Parallel sub-agents in one minute
 
@@ -234,7 +234,7 @@ Fan out independent tasks — explore, implement, review — to focused delegate
 Save that as `delegate-parallel-input.json` and run it. Inside a checkout of this repository, use the workspace build of the CLI — note that `pnpm exec trailstep` resolves to the globally installed CLI, not the dev build:
 
 ```bash
-node packages/cli/dist/index.js ./packages/sub-agents#delegateParallel --input-file delegate-parallel-input.json
+node engine/cli/dist/index.js ./mountains/sub-agents#delegateParallel --input-file delegate-parallel-input.json
 ```
 
 With `@trailstep/sub-agents` registered, the published equivalent is:
@@ -246,11 +246,11 @@ trailstep project/delegateParallel --input-file delegate-parallel-input.json
 - Each task runs in a managed git worktree at `.trailstep/worktrees/<runName>/<taskId>` (branch `trailstep/delegate/<runName>/<taskId>`), cleaned up automatically when it completes cleanly.
 - `delegateParallel` returns the raw parallel branch outputs; merging and final aggregation are intentionally left to the parent agent.
 
-See [`packages/sub-agents/README.md`](packages/sub-agents/README.md) for delegate modes and options.
+See [`mountains/sub-agents/README.md`](mountains/sub-agents/README.md) for delegate modes and options.
 
 ## From tiny workflows to workflow systems
 
-The same primitives power larger reusable workflow packages. `@trailstep/sub-agents` publishes delegate workflows for focused sub-agent work, and `@trailstep/create-flows` currently publishes durable, retry-aware workflows built from the same primitives: the interactive `grill-it-away` clarify loop, the `take-it-away` implementation pipeline, and `architectureCharter` for evidence-linked architecture charters. Workflow state and sub-agent memory are recorded under `.trailstep/runs/<runName>/`, so interrupted work resumes with `trailstep retry` or `trailstep continue` instead of restarting planning; the clarify → plan → review → implement shape is the loop shown at the top of this README. See [`packages/create-flows/README.md`](packages/create-flows/README.md) for full behavior and usage details. These workflows are examples of what can be built on TrailStep; they are not the limit of the model.
+The same primitives power larger reusable workflow packages. `@trailstep/sub-agents` publishes delegate workflows for focused sub-agent work, and `@mountains/flows` currently publishes durable, retry-aware workflows built from the same primitives: the interactive `grill-it-away` clarify loop, the `take-it-away` implementation pipeline, and `architectureCharter` for evidence-linked architecture charters. Workflow state and sub-agent memory are recorded under `.trailstep/runs/<runName>/`, so interrupted work resumes with `trailstep retry` or `trailstep continue` instead of restarting planning; the clarify → plan → review → implement shape is the loop shown at the top of this README. See [`mountains/flows/README.md`](mountains/flows/README.md) for full behavior and usage details. These workflows are examples of what can be built on TrailStep; they are not the limit of the model.
 
 ## Documentation
 

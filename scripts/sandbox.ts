@@ -15,7 +15,7 @@ import type { ArchInventoryApi } from "./arch-inventory.js";
 // success unless --keep is passed, and always kept (with its path printed) on
 // failure.
 //
-// Isolation mirrors packages/cli/src/test/setup-clean-env.ts: HOME/USERPROFILE
+// Isolation mirrors engine/cli/src/test/setup-clean-env.ts: HOME/USERPROFILE
 // point into the sandbox and TRAILSTEP_* variables are stripped. The CLI has no
 // global `--project` flag (only `trailstep mcp` does), so every CLI command
 // runs with the sandbox as its cwd, which scopes `.trailstep/config.json`,

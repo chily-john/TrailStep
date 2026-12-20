@@ -3,7 +3,7 @@
   // devDependency; `pnpm check:dead-code` runs the raw report, and the
   // V-10 lane (`pnpm check:dead-code:report` / strict `:gate`) runs knip itself
   // and joins the findings against `dead-code.allowlist.json` beside this file.
-  // The allowlist lives here, not inside factory/arch: it is repo-wide policy
+  // The allowlist lives here, not inside mountains/arch: it is repo-wide policy
   // for this lane, and every entry carries an OI/BH finding id plus an ISO
   // expiry (<= 90 days) except permanent `test-only fixture` entries. Exit 1
   // means findings, not an operational failure.
@@ -28,13 +28,29 @@
       "entry": ["scripts/*.ts!"],
       "project": ["scripts/**/*.ts!"]
     },
-    "packages/*": {
+    "engine/*": {
       // Public barrel is the only production entry; tests are dev entries so their imports
       // never mask an unbacked entry export in `--production`.
       "entry": ["src/index.ts!", "src/**/*.test.ts", "test/**/*.test.ts"],
       "project": ["src/**/*.ts!", "!src/**/*.test.ts!", "!src/test/**!", "test/**/*.ts"]
     },
-    "packages/dashboard": {
+    "mountains/flows": {
+      // Public barrel is the only production entry; tests are dev entries so their imports
+      // never mask an unbacked entry export in `--production`.
+      "entry": ["src/index.ts!", "src/**/*.test.ts", "test/**/*.test.ts"],
+      "project": ["src/**/*.ts!", "!src/**/*.test.ts!", "!src/test/**!", "test/**/*.ts"]
+    },
+    "mountains/sub-agents": {
+      // Public barrel is the only production entry; tests are dev entries so their imports
+      // never mask an unbacked entry export in `--production`.
+      "entry": ["src/index.ts!", "src/**/*.test.ts", "test/**/*.test.ts"],
+      "project": ["src/**/*.ts!", "!src/**/*.test.ts!", "!src/test/**!", "test/**/*.ts"]
+    },
+    "mountains/create-flows": {
+      "entry": ["src/index.ts!", "src/**/*.test.ts"],
+      "project": ["src/**/*.ts!", "!src/**/*.test.ts!"]
+    },
+    "engine/dashboard": {
       // The Vite config is an explicit entry below; disabling the Vite plugin
       // avoids loading it (the config imports workspace packages whose ESM-only
       // exports do not resolve under knip's config loader).
@@ -59,8 +75,8 @@
         "index.html!"
       ]
     },
-    "factory/arch": {
-      // The CLI (`node factory/arch/dist/cli.js`) is the production entry; repo-shape guards
+    "mountains/arch": {
+      // The CLI (`node mountains/arch/dist/cli.js`) is the production entry; repo-shape guards
       // under src/repo are test-only pure functions by design (W0 pattern).
       "entry": ["src/cli/cli.ts!", "src/**/*.test.ts"],
       "project": [

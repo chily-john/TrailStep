@@ -1,7 +1,7 @@
 [
   {
-    "file": "packages/cli/src/internal/packages/providers/provider-evidence-loader.ts",
-    "symbol": "packages/cli/src/internal/packages/providers/provider-evidence-loader.ts",
+    "file": "engine/cli/src/internal/packages/providers/provider-evidence-loader.ts",
+    "symbol": "engine/cli/src/internal/packages/providers/provider-evidence-loader.ts",
     "surface": "other",
     "kind": "file",
     "finding": "AS13-5",
@@ -9,32 +9,32 @@
     "expires": "2027-02-15"
   },
   {
-    "file": "packages/cli/src/test-support/project-root-fixture.ts",
-    "symbol": "packages/cli/src/test-support/project-root-fixture.ts",
+    "file": "engine/cli/src/test-support/project-root-fixture.ts",
+    "symbol": "engine/cli/src/test-support/project-root-fixture.ts",
     "surface": "other",
     "kind": "file",
     "finding": "",
     "reason": "test-only fixture"
   },
   {
-    "file": "packages/cli/src/test-support/provider-fixtures.ts",
-    "symbol": "packages/cli/src/test-support/provider-fixtures.ts",
+    "file": "engine/cli/src/test-support/provider-fixtures.ts",
+    "symbol": "engine/cli/src/test-support/provider-fixtures.ts",
     "surface": "other",
     "kind": "file",
     "finding": "",
     "reason": "test-only fixture"
   },
   {
-    "file": "packages/cli/src/test-support/test-support.ts",
-    "symbol": "packages/cli/src/test-support/test-support.ts",
+    "file": "engine/cli/src/test-support/test-support.ts",
+    "symbol": "engine/cli/src/test-support/test-support.ts",
     "surface": "other",
     "kind": "file",
     "finding": "",
     "reason": "test-only fixture"
   },
   {
-    "file": "packages/core/src/internal/execution/run-workflow/run-workflow.test-support.ts",
-    "symbol": "packages/core/src/internal/execution/run-workflow/run-workflow.test-support.ts",
+    "file": "engine/core/src/internal/execution/run-workflow/run-workflow.test-support.ts",
+    "symbol": "engine/core/src/internal/execution/run-workflow/run-workflow.test-support.ts",
     "surface": "other",
     "kind": "file",
     "finding": "",

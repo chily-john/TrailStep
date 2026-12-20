@@ -1,0 +1,238 @@
+# @mountains/flows
+
+`@mountains/flows` is a public package of reusable, general-purpose TrailStep workflows. It demonstrates how TrailStep's small step model can grow into larger, long-horizon coding workflows with typed handoffs, review loops, and retryable boundaries.
+
+## Workflows
+
+- `architectureCharter`: default registered id `architecture-charter`; runs a non-interactive evidence reconnaissance first, researches only blocking evidence-answerable questions in parallel, and opens the interactive product session only when human-only questions, missing product context, or an incomplete evidence ledger require it. It derives internal seams and produces a compact, evidence-linked architecture charter — purpose, patterns, and intended future expansion — through independent review and one human checkpoint. A deterministic inventory step gives brownfield runs a coverage denominator of packages, manifest groups, rules, durable artifacts and doc anchors. Agents write only run artifacts; acceptance publishes the accepted set into `architecture/` at the target project's root and touches nothing else.
+- `grillItAway`: default registered id `grill-it-away`; starts interactively by asking clarifying questions, then runs the implementation pipeline.
+- `takeItAway`: default registered id `take-it-away`; starts from an already-organic conversation, ticket, or feature request, then runs the implementation pipeline.
+
+`grillItAway` and `takeItAway` end with a typed output containing implementation status, feature/implementation document paths, completed story count, completed story titles, and a summary. `architectureCharter` ends with a typed acceptance output containing the accepted charter, open-questions, discovery, transcript, and decision-document paths plus its discovery/review/human-revision counters.
+
+## Declared routing
+
+`workflows` is the package's declared routing manifest: per registered workflow, the step ids a run visits in order — a flat list for a workflow with one terminal route, one route per scenario when the workflow branches. It is data, not a runner: import it to answer "is this step reachable?" without tracing `do()` bodies.
+
+`workflow-routing.test.ts` keeps the declaration honest: every `step({ id })` string literal under `src/` must appear in the manifest and every declared id must exist in `src/`, the manifest keys must equal `package.json#trailstep.workflows`, and a stubbed in-process greenfield `architectureCharter` dry run must visit exactly the declared ids in the declared order.
+
+## Recommended setup
+
+Install the TrailStep CLI if you do not already have it, then use the interactive setup from your project root:
+
+```bash
+npm install --global @trailstep/cli
+trailstep init
+trailstep add @mountains/flows@latest
+```
+
+Choose **project** scope, install the TrailStep usage skill, select the workflows you want, and install the registered workflows. Supported coding agents discover and run the workflows from the agent UI through the installed skills and MCP integrations.
+
+<details>
+<summary>Scriptable setup</summary>
+
+```bash
+# Initialize config and install the packaged TrailStep usage skill.
+trailstep init --scope project --install-skill
+
+# Preview without installing or registering.
+trailstep add @mountains/flows@latest --scope project --workflow "*" --dry-run
+
+# Install/register the workflows.
+trailstep add @mountains/flows@latest --scope project --workflow "*" --yes
+```
+
+</details>
+
+Run registered workflows directly if you prefer the CLI:
+
+```bash
+trailstep project/grill-it-away
+trailstep project/take-it-away --input-file feature-request.json
+trailstep project/architecture-charter --input-file architecture-charter.json
+trailstep retry project/take-it-away <runName>
+```
+
+## Which workflow should I use?
+
+### `grill-it-away`
+
+Use this when you have an idea but not a complete feature request. The first step is interactive: the grilling agent asks questions until it can produce the normalized `take-it-away` input.
+
+```text
+rough idea --> interactive grill step --> { conversation } --> implementation pipeline
+```
+
+### `architectureCharter`
+
+Use this to establish a first working architecture for a new or existing project without having to choose every internal seam yourself. The architect derives internal seams and ownership from product direction and, in brownfield mode, from repository evidence.
+
+Input is a JSON object. `mode` is required: `greenfield` treats the user's product direction as the only evidence, while `brownfield` inspects the current repository read-only and grounds observations in source paths. `projectName` and `context` are optional; `context` is initial background or a product request, not pre-approved architecture.
+
+```json
+{
+  "mode": "brownfield",
+  "projectName": "Task Log",
+  "context": "A durable task log for a small team."
+}
+```
+
+A deterministic `inventory` step runs first. Greenfield runs skip its ledger. Brownfield runs read a repo-local `scripts/arch-inventory.ts` (or a cached `.trailstep/arch/architecture-inventory.json`) and emit `inventory.json` plus a coverage matrix whose cells are keyed by package name, manifest group/rank, rule id, doc anchor, durable artifact and gate surface. Discovery must return a status for every source and citation for every covered cell. The inventory step fails closed with `architecture_charter_inventory_unavailable` when no inventory artifact exists or the manifest or analyzed roots cannot be read; a missing optional source inside a loaded inventory is recorded as `unchecked: source-unavailable`, never `out-of-scope`.
+
+For a brownfield run, a non-interactive `recon` pass records evidence-linked observations, classifies each candidate question as answerable from the repository or only by the human, and records likely churn, extension points, and expansion risks. Only blocking, evidence-answerable questions are researched, one parallel branch per question. The compile step dedupes answers, flags contradictions, and returns inference-based answers to the human for confirmation instead of adopting them. The interactive discovery session is conditional: it runs only when human-only questions remain, no product context is supplied, or the evidence ledger is incomplete; otherwise the run goes straight to drafting. Greenfield runs always open the product session. The workflow then drafts and renders a structured proposal and sends it to an independent reviewer. Review findings carry `blocking` or `advisory` severity: advisory findings are shown to you but never block, while blocking findings are revised within a bounded three-draft cycle, after which the exhausted proposal still goes to the human checkpoint rather than failing the run. The reviewer records each earlier blocking finding as addressed, not-addressed, or regressed against the previous proposal instead of re-reviewing from scratch. An earlier blocking finding recorded as not-addressed or regressed must be re-raised as blocking, so a disclosed unfixed blocking finding cannot pass review; a missing entry or a false `addressed` status is not independently detected. Questions that genuinely need product input are batched into at most two interactive discovery follow-ups. One consolidated checkpoint then accepts, revises, or aborts the recommended working model.
+
+#### Answering the architecture checkpoint
+
+The checkpoint is a durable wait and the only approval gate. Watch the pending wait, answer it, then continue the run:
+
+- `trst_watch` reports the pending wait and its message, including the proposal paths and the exact answer shape.
+- `trst_answer` persists `{"action":"accept"|"revise"|"abort","notes":"..."}`. `revise` requires non-empty notes; they return to drafting, then a fresh independent review, then another checkpoint. `accept` records optional notes as acceptance provenance only. `abort` fails the run with `architecture_charter_aborted` and preserves the proposal.
+- `trst_resume` continues the same run. Resuming at the checkpoint does not repeat completed discovery, drafting, or review work, and earlier proposal artifacts are never rewritten.
+
+Without MCP, write the answer JSON to the pending wait's `artifactPaths.answerFile` and run `trailstep continue <runName>`.
+
+#### Artifacts
+
+Every attempt keeps its own durable run artifacts under `.trailstep/runs/<runName>/steps/`: the proposed charter, proposed open questions, one document per proposed decision, the discovery report with observations and evidence, the raw transcript, and the review and checkpoint evidence. Acceptance writes a separate accepted artifact set, and publishes that set into `architecture/` at the target project's root: `README.md` (generated index and provenance), `charter.md`, `open-questions.md`, `decisions/ARCH-00N.md`, `unchecked.md` (the stated limits), `advisories.md` (the final review's advisory findings, verbatim), and `coverage.md` when the run had a coverage ledger. Those copies are byte-identical to the accepted run artifacts. The accepted output reports both the run-dir paths and the published paths under `architecture`, including `limits` paths for the coverage limits. Open questions in the accepted set remain unresolved unless separately answered; unchecked cells are explicitly not verified, not out of scope.
+
+`architectureCharter` never writes project source, project configuration or Git state, and it does not commit, push, or open pull requests. Its only write outside the run directory is the accepted set under `architecture/`, written only after human acceptance. Publishing replaces files a previous accepted run generated (the README's generated-file marker is the ownership signal) and refuses with `architecture_charter_publish_conflict`, before writing anything, when `architecture/` holds content this workflow did not create. Read-only agent behavior is enforced by agent instructions and workflow design, not by an operating-system sandbox: it is a tested workflow guarantee, not hard filesystem isolation.
+
+#### Failure codes and known limitations
+
+Explicit failure codes include `architecture_charter_checkpoint_answer_invalid` (an object-shaped answer with an unknown action, unknown fields, or non-string notes, or no checkpoint answer found in replayed wait state), `architecture_charter_revision_notes_required` (a third empty `revise` at the same checkpoint), `architecture_charter_aborted` and `architecture_charter_discovery_aborted` (user aborts), `architecture_charter_discovery_followups_exhausted`, `architecture_charter_revision_routing_invalid` (deterministic budgets or routing invariants), `architecture_charter_inventory_unavailable` (the brownfield manifest/analyzed roots could not be read; the run fails closed instead of degrading to no coverage), `architecture_charter_coverage_invalid` (a revision still names an unresolved `ruleRefs` or `manifestGroups` after one bounded correction), and `architecture_charter_ids_unstable` (an additional contract-violation code: a revision reused a decision or open-question id retired by an earlier revision).
+
+Known core-layer limitation: `@trailstep/core` rejects a checkpoint answer whose JSON is not an object before the workflow's permissive wait schema runs (`engine/core/src/internal/execution/continuation/run-continuation/wait/phase.ts`). A non-object answer therefore fails with the runtime's generic `answer must be a plain object` error instead of `architecture_charter_checkpoint_answer_invalid`. Object-shaped invalid answers do reach the workflow and produce the contract code.
+
+### `take-it-away`
+
+Use this when you already have enough context in a conversation, ticket, issue, or feature request. It skips the interactive grill step and starts the implementation pipeline directly.
+
+Input is a JSON object. `autoCommit` and `pullRequest.enabled` both default to `true`; disable them only when you want to manage commits or PR creation yourself. `planningCheckpoint.enabled` defaults to `false`; enable it to pause for human approval after plan/story slicing and before story execution.
+
+```json
+{
+  "conversation": "We need a workflow that exports widget reports...",
+  "autoCommit": true,
+  "pullRequest": {
+    "enabled": true,
+    "base": "main",
+    "remote": "origin",
+    "draft": false
+  },
+  "planningCheckpoint": {
+    "enabled": false
+  }
+}
+```
+
+## Step architecture
+
+`grill-it-away` and `take-it-away` share the same implementation pipeline after initial intake:
+
+```mermaid
+flowchart TD
+  A[grill-it-away interactive intake] --> B1[initialize-take-it-away]
+  B[take-it-away conversation input] --> B1
+  B1 --> C[create-feature-doc]
+  C --> D[create-or-improve-implementation-strategy]
+  D --> E[review-implementation-strategy]
+  E -->|needs work| D
+  E -->|passes| F[slice-implementation-stories]
+  F --> F2[split-implementation-stories]
+  F2 --> P{planning checkpoint enabled?}
+  P -->|yes| Q[planning-checkpoint]
+  Q -->|approve| R0[story-router]
+  Q -->|revise| D
+  P -->|no| R0
+  R0 --> G[story-isolation-preflight]
+  G --> G2[deterministic-context-preflight]
+  G2 --> R[write-red-tests]
+  R --> S[implement-green]
+  S --> T[validate-story deterministic code step]
+  T -->|failed validation| R0
+  T -->|passes| H[review-story-implementation]
+  H -->|failed review| R0
+  H -->|passes| I[commit-reviewed-story / mark complete]
+  I --> J{more stories?}
+  J -->|yes| R0
+  J -->|no| K[open-pull-request]
+  K --> L[done]
+  R0 -->|validation retry escalation| SD[story-doctor]
+  SD --> T
+```
+
+After `slice-implementation-stories`, `split-implementation-stories` turns the reviewed strategy into queued stories plus optional per-story context blocks. From there the `story-router` owns active-story routing: it starts each story, sends failed reviews and validations back through retry routes (escalating to `story-doctor` past the threshold), and either hands the next queued story back to `story-isolation-preflight` or ends the run at `open-pull-request`.
+
+Stories run strictly one at a time. Full parallelization of create-flows (running multiple stories concurrently) is roadmap and is not yet implemented.
+
+The important TrailStep pattern is not the specific feature methodology; it is the architecture:
+
+- each stage is a focused step with its own prompt and agent role
+- each step passes structured output to the next step
+- planning and implementation have review loops
+- stories are split so implementation work happens one story at a time (sequential today; parallel story execution is roadmap, not yet implemented)
+- failed runs can be retried through TrailStep instead of restarting the entire conversation
+
+### Reliability and recovery
+
+After `slice-implementation-stories`, the story router owns active-story routing. It records the active story, route, retry counts, retry limit, and latest concise review or validation evidence so retryable story work can resume from `.trailstep/runs/<runName>/` artifacts.
+
+The review retry cap is 3 failed reviews. Failed reviews route back through `implement-green` until that finite cap is reached; exhausted review routes fail explicitly and leave router state available for inspection.
+
+The validation retry cap is 3 failed validations. Validation failures first route back through `implement-green`; the story-doctor threshold is 2 validation failures, so repeated failures escalate to `story-doctor` before the finite cap is exhausted. Exhausted validation routes fail explicitly and preserve their router state.
+
+Blocked story phases fail explicitly without guessing a next step. Resolve the underlying blocked condition, then recover the failed run with `trailstep retry <workflow-ref> <runName> --failed`: retry re-enters the blocked phase as a fresh step instead of replaying the terminal blocked failure. `trailstep continue` resumes a waiting or cancelled run, not a failed one. Do not manually edit `.trailstep/runs` state files.
+
+Starting a new story resets per-story clean state and retry budgets, including phase attempts and latest phase summaries, while preserving completed-story progress and the remaining story queue.
+
+Reviewer prompt hygiene keeps reviews bounded: reviewer prompts include the active story, concise phase summaries, file lists, git status, the story baseline, and committed/uncommitted diffstat, without full diff bodies or hunks.
+
+Mechanical architecture-rule guidance is injected into the planner, reviewer and implementer prompts only when the target project's own architecture or manifest declares the gate (for example an `arch:check` script or a gate section in `architecture/README.md`); projects that declare none receive none of TrailStep's rule vocabulary.
+
+The `autoCommit` input option controls automatic story commits and defaults to `true`. `commit-reviewed-story` creates one commit per passing story; when `autoCommit` is `false`, TrailStep requires a clean story boundary before prompting the next story.
+
+The `pullRequest` input option controls the final code-only PR step and defaults to enabled. At the end of a successful run, TrailStep uses the existing feature doc, implementation strategy, completed-story list, and reviewed commits to push the current branch and run `gh pr create`. If the working tree is dirty or PR creation is unsafe, the workflow still completes and returns a warning with suggested `git`/`gh` commands to run after review.
+
+## Agent roles
+
+The workflows declare role defaults so TrailStep can target different kinds of agent work:
+
+- **architect**: interactively discovers product direction and drafts the structured architecture charter proposal.
+- **architectureReviewer**: independently reviews the charter proposal without editing it or approving product tradeoffs.
+- **grillingAgent**: clarifies vague requests interactively.
+- **featureWriter**: turns the request/conversation into a standalone feature document.
+- **planner**: creates or improves an architecture-aware implementation strategy.
+- **reviewer**: reviews the implementation strategy before story slicing.
+- **slicer**: turns the reviewed strategy into implementation-ready stories.
+- **testWriter**: writes red tests for the active story.
+- **storyImplementer**: implements one story at a time until validation passes.
+- **storyDoctor**: diagnoses and repairs repeated active-story validation failures before the workflow exhausts retries.
+- **storyReviewer**: reviews the isolated active-story changes before commit.
+
+`@mountains/flows` installs workflows only. It ships no agent presets and does not add agents or workflow role mappings to your TrailStep config. Roles resolve from the configuration you provide: workflow role mappings and top-level role/size entries are combined in precedence order, with `agents.default` as the final fallback. To give `architect` or `architectureReviewer` dedicated models, map those roles in your own config; `trailstep agents explain <namespace>/architecture-charter` shows the merged routing.
+
+## Safety notes
+
+`grillItAway` and `takeItAway` are intended to change the current project when they reach implementation steps. Review your working tree before and after runs. `architectureCharter` agents write only run artifacts, and acceptance adds one directory: the accepted architecture under `architecture/` at the project root. It never changes project source, configuration or Git state.
+
+By default, `commit-reviewed-story` creates reviewed story commits and the final `open-pull-request` step opens a PR with the GitHub CLI. Set `autoCommit` or `pullRequest.enabled` to `false` in workflow input when you want to manage those actions manually.
+
+Generated run artifacts live under `.trailstep/runs` by default. Inspect them when needed, but do not edit them to recover workflow state; use `trailstep continue` for waiting or cancelled runs and `trailstep retry <workflow-ref> <runName> --failed` for failed runs.
+
+## Direct package install
+
+If you want to import the workflows from TypeScript or run bundle refs directly after installing them yourself, install the package and its peer dependency:
+
+```bash
+npm install @mountains/flows @trailstep/authoring
+```
+
+Then direct bundle refs use manifest names:
+
+```bash
+trailstep @mountains/flows#takeItAway --input-file feature-request.json
+trailstep @mountains/flows#grillItAway
+trailstep @mountains/flows#architectureCharter --input-file architecture-charter.json
+```
+
+Use the equivalent install command for your package manager if you use `pnpm`, `yarn`, or `bun`.

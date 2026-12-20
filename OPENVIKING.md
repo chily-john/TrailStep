@@ -7,7 +7,8 @@ takeover plus `openviking_*` tools (`search`, `find`, `read`, `tree`, `grep`,
 `glob`, `add_resource`, ...).
 
 Nothing in TrailStep requires it. The index data is rebuildable and stays out
-of git — only `OPENVIKING.md` and `ov.conf.example` are committed.
+of git — of the OpenViking setup files, only `OPENVIKING.md` and
+`ov.conf.example` are committed.
 
 ## Model choices
 
@@ -122,8 +123,8 @@ Prereqs: Python 3.10+, Node.js 22.19+, the `pi` agent.
    - The `.claude` / `.agents` / `.pi` directories are excluded in
      `--ignore-dirs` because in some checkouts they can be symlinks into your
      agent configuration and a repo-root import then fails with an `IO Error`.
-     In this checkout `.agents` and `.pi` are ordinary directories and
-     `.claude` is absent, but keep them excluded for portability.
+     In this checkout `.agents` is an ordinary directory and `.claude` and
+     `.pi` are absent, but keep them excluded for portability.
 
    The canonical documentation lives only in OpenViking at
    `viking://resources/trailstep/docs/`; there is no in-repo `docs/`

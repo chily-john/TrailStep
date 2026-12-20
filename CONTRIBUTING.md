@@ -15,7 +15,7 @@ Thank you for helping improve TrailStep. This project welcomes issues, ideas, do
 2. For user-facing features, API changes, workflow semantics, release behavior, or architecture changes, open an issue first and wait for maintainer direction.
 3. Keep pull requests focused. Smaller PRs are much easier to review and merge.
 4. Include tests or explain why tests are not practical for the change.
-5. Update docs/examples when user-facing behavior changes.
+5. Update the affected package README (or the canonical OpenViking docs) when user-facing behavior changes; see [Documentation](#documentation).
 
 ## Local setup
 
@@ -36,6 +36,19 @@ pnpm check:public-packages
 pnpm run pack:public:dry-run
 node scripts/check-local-artifact-ignore.ts
 ```
+
+## Documentation
+
+TrailStep's canonical documentation and design/architecture records live in the OpenViking doc store at `viking://resources/trailstep/docs/`, not in an in-repo `docs/` directory. The OpenViking setup guide is committed as [`OPENVIKING.md`](OPENVIKING.md).
+
+In-repo documentation is limited to:
+
+- this contributor guide and the root [`README.md`](README.md);
+- package READMEs (`packages/*/README.md`), which ship to npm;
+- the generated, accepted architecture charter copy under `architecture/`, which is replaced by a later accepted `architecture-charter` run rather than hand-edited;
+- `OPENVIKING.md`, kept outside the store so its rebuild instructions survive.
+
+Do not add a repo `docs/` or `examples/` directory. Update the relevant package README for package behavior, and write or update canonical project docs in OpenViking through the maintainer doc workflow.
 
 ## Changesets and versioning
 

@@ -42,7 +42,7 @@ flowchart TD
 - **Parallel when it helps:** fan out independent explore / implement / review delegates to isolated git worktrees, then continue the main flow (see [Parallel sub-agents](#parallel-sub-agents-in-one-minute)).
 - **Provider-agnostic:** works with Pi, Claude Code, and pluggable providers — no lock-in.
 - **Agent-native:** `trailstep add` publishes workflows through the TrailStep MCP server and packaged skills so agents know when and how to run them.
-- **Observable:** local run artifacts and a dashboard for every step, delegate, and review.
+- **Observable:** local run artifacts and a local dashboard ([run it yourself](packages/dashboard/README.md)) for every step, delegate, and review.
 
 ### Without TrailStep vs. with TrailStep
 
@@ -251,6 +251,13 @@ See [`packages/sub-agents/README.md`](packages/sub-agents/README.md) for delegat
 ## From tiny workflows to workflow systems
 
 The same primitives power larger reusable workflow packages. `@trailstep/sub-agents` publishes delegate workflows for focused sub-agent work, and `@trailstep/create-flows` currently publishes durable, retry-aware workflows built from the same primitives: the interactive `grill-it-away` clarify loop, the `take-it-away` implementation pipeline, and `architectureCharter` for evidence-linked architecture charters. Workflow state and sub-agent memory are recorded under `.trailstep/runs/<runName>/`, so interrupted work resumes with `trailstep retry` or `trailstep continue` instead of restarting planning; the clarify → plan → review → implement shape is the loop shown at the top of this README. See [`packages/create-flows/README.md`](packages/create-flows/README.md) for full behavior and usage details. These workflows are examples of what can be built on TrailStep; they are not the limit of the model.
+
+## Documentation
+
+- Package READMEs (`packages/*/README.md`) ship with each package and are the in-repo usage reference for that package.
+- [`architecture/README.md`](architecture/README.md) is the generated, accepted architecture charter and decision set for this repository; it is replaced wholesale by a later accepted `architecture-charter` run.
+- The canonical project documentation and design/architecture records live in the OpenViking doc store at `viking://resources/trailstep/docs/`, not in an in-repo `docs/` directory. [`OPENVIKING.md`](OPENVIKING.md) is the setup guide for that local index.
+- Contributor documentation conventions are in [`CONTRIBUTING.md`](CONTRIBUTING.md#documentation).
 
 ## Contributing
 

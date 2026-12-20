@@ -1,7 +1,7 @@
 {
   "name": "@trailstep/dashboard",
   "version": "0.1.0",
-  "description": "TrailStep dashboard placeholder shell.",
+  "description": "Local Svelte/Vite dashboard for TrailStep run artifacts.",
   "license": "Apache-2.0",
   "type": "module",
   "repository": {

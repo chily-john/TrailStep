@@ -143,6 +143,17 @@ export interface RuleHomeEntry {
   readonly rule: RuleHome;
   /** Repo-relative module path that owns the rule's single implementation. */
   readonly home: string;
+  /**
+   * Optional owning symbol names. N-5 requires the home module to contain at
+   * least one declared symbol so a moved or hollowed-out home fails closed.
+   * Consumer data, never compiled into the generic checker.
+   */
+  readonly symbols?: readonly string[];
+  /**
+   * Permit a home outside the declaring tree when it resolves to another repo
+   * production source module (a cross-tree single home). Defaults to false.
+   */
+  readonly allowOutsideTree?: boolean;
   readonly note?: string;
 }
 

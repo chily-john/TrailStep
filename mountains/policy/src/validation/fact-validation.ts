@@ -155,6 +155,41 @@ export function treeFactProblems(
         `rule "${key}" home "${home.home}" must be a repo-relative path`,
       );
     }
+    const rawSymbols: unknown = (home as { readonly symbols?: unknown }).symbols;
+    if (rawSymbols !== undefined) {
+      if (!Array.isArray(rawSymbols)) {
+        add(
+          "rule-home-symbols-invalid",
+          `rule "${key}" symbols must be an array of non-empty identifier names`,
+        );
+      } else {
+        const seenSymbols = new Set<string>();
+        for (const symbol of rawSymbols) {
+          if (typeof symbol !== "string" || !/^[A-Za-z_$][A-Za-z0-9_$]*$/u.test(symbol)) {
+            add(
+              "rule-home-symbols-invalid",
+              `rule "${key}" symbol "${String(symbol)}" must be a non-empty identifier name`,
+            );
+            continue;
+          }
+          if (seenSymbols.has(symbol)) {
+            add(
+              "rule-home-symbol-duplicate",
+              `rule "${key}" declares symbol "${symbol}" more than once`,
+            );
+          }
+          seenSymbols.add(symbol);
+        }
+      }
+    }
+    const rawAllowOutside: unknown = (home as { readonly allowOutsideTree?: unknown })
+      .allowOutsideTree;
+    if (rawAllowOutside !== undefined && typeof rawAllowOutside !== "boolean") {
+      add(
+        "rule-home-allow-outside-tree-invalid",
+        `rule "${key}" allowOutsideTree must be a boolean`,
+      );
+    }
   }
 
   return problems;

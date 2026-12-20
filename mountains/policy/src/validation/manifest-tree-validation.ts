@@ -23,6 +23,60 @@ import { ruleHomeVocabularyProblems, treeFactProblems } from "./fact-validation.
 import { folderLexiconProblems } from "./lexicon-validation.js";
 import type { ManifestProblem } from "./manifest-validation.js";
 
+export interface RuleModuleProblem {
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface RuleModuleValidation {
+  readonly specifiers: readonly string[];
+  readonly problems: readonly RuleModuleProblem[];
+}
+
+/** Shared fail-closed validator for manifest-declared consumer rule modules. */
+export function validateRuleModules(rawRuleModules: unknown): RuleModuleValidation {
+  if (rawRuleModules === undefined) return { specifiers: [], problems: [] };
+  if (!Array.isArray(rawRuleModules)) {
+    return {
+      specifiers: [],
+      problems: [
+        {
+          code: "rule-modules-invalid",
+          message: "ruleModules must be an array of project-relative module paths",
+        },
+      ],
+    };
+  }
+  const specifiers: string[] = [];
+  const problems: RuleModuleProblem[] = [];
+  const seen = new Set<string>();
+  for (const entry of rawRuleModules) {
+    const specifier = typeof entry === "string" ? entry.trim() : "";
+    const validPath =
+      specifier !== "" &&
+      !specifier.startsWith("/") &&
+      !specifier.includes("\\") &&
+      !specifier.split("/").includes("..");
+    if (!validPath) {
+      problems.push({
+        code: "rule-module-path-invalid",
+        message: `ruleModules entry "${String(entry)}" must be a non-empty project-relative '/'-separated path`,
+      });
+      continue;
+    }
+    if (seen.has(specifier)) {
+      problems.push({
+        code: "rule-module-duplicate",
+        message: `ruleModules declares "${specifier}" more than once`,
+      });
+      continue;
+    }
+    seen.add(specifier);
+    specifiers.push(specifier);
+  }
+  return { specifiers, problems };
+}
+
 function isDirectory(path: string): boolean {
   try {
     return statSync(path).isDirectory();
@@ -379,32 +433,8 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
   for (const problem of ruleHomeVocabularyProblems(manifest.ruleHomeVocabulary)) {
     add(problem.code, problem.message);
   }
-  const rawRuleModules: unknown = manifest.ruleModules;
-  if (rawRuleModules !== undefined) {
-    if (!Array.isArray(rawRuleModules)) {
-      add("rule-modules-invalid", "ruleModules must be an array of project-relative module paths");
-    } else {
-      const seenModules = new Set<string>();
-      for (const entry of rawRuleModules) {
-        const specifier = typeof entry === "string" ? entry.trim() : "";
-        if (
-          specifier === "" ||
-          specifier.startsWith("/") ||
-          specifier.includes("\\") ||
-          specifier.split("/").includes("..")
-        ) {
-          add(
-            "rule-module-path-invalid",
-            `ruleModules entry "${String(entry)}" must be a non-empty project-relative '/'-separated path`,
-          );
-          continue;
-        }
-        if (seenModules.has(specifier)) {
-          add("rule-module-duplicate", `ruleModules declares "${specifier}" more than once`);
-        }
-        seenModules.add(specifier);
-      }
-    }
+  for (const problem of validateRuleModules(manifest.ruleModules).problems) {
+    add(problem.code, problem.message);
   }
 
   // The registry is fail-closed: a tree without its folder or its toolchain is

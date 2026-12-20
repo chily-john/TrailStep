@@ -227,6 +227,19 @@ describe("consumer-loaded generic checker", () => {
     );
   });
 
+  it("rejects malformed manifest ruleModules through the shared policy validation", () => {
+    const base = manifestRegistry();
+    for (const [ruleModules, pattern] of [
+      ["rules.mjs", /project-relative module paths/],
+      [["/absolute.mjs"], /project-relative/],
+      [["../escape.mjs"], /project-relative/],
+      [["rules.mjs", "rules.mjs"], /more than once/],
+    ] as const) {
+      const root = writeFixture(CLEAN_FILES, { ...base, ruleModules } as unknown as ArchRegistry);
+      expect(() => runArchCheck({ root })).toThrow(pattern);
+    }
+  });
+
   it("loads manifest-declared consumer rule modules and fails closed on bad modules", () => {
     const rulesSource = `export const rules = [{
   id: "R-fixture",

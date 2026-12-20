@@ -12,7 +12,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import type { ArchRegistry, RuleId } from "@mountains/policy";
+import { type ArchRegistry, type RuleId, validateRuleModules } from "@mountains/policy";
 import { workspacePackageDirectories } from "../../../workspace/workspace.js";
 import type {
   DeclarativeRuleModule,
@@ -153,27 +153,12 @@ export const DEFAULT_RULE_REGISTRY: RuleRegistry = createRuleRegistry();
 const VALID_APPLIES_TO = new Set(["per-tree", "repo-level", "declarative"]);
 
 function ruleSpecifiersFromManifest(manifest: ArchRegistry): readonly string[] {
-  const raw: unknown = manifest.ruleModules;
-  if (raw === undefined) return [];
-  if (!Array.isArray(raw)) {
-    throw new Error("architecture manifest ruleModules must be an array of module paths");
+  const result = validateRuleModules(manifest.ruleModules);
+  const problem = result.problems[0];
+  if (problem !== undefined) {
+    throw new Error(`architecture manifest ${problem.message}`);
   }
-  return raw.map((entry) => {
-    if (typeof entry !== "string" || entry.trim() === "") {
-      throw new Error(`architecture manifest ruleModules entry ${JSON.stringify(entry)} is empty`);
-    }
-    const specifier = entry.trim();
-    if (
-      specifier.startsWith("/") ||
-      specifier.includes("\\") ||
-      specifier.split("/").includes("..")
-    ) {
-      throw new Error(
-        `architecture manifest ruleModules entry "${specifier}" must be a project-relative '/'-separated path`,
-      );
-    }
-    return specifier;
-  });
+  return result.specifiers;
 }
 
 function validateRuleModuleExport(value: unknown, specifier: string): readonly RuleModule[] {

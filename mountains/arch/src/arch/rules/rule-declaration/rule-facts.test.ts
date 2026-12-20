@@ -164,8 +164,9 @@ describe("N-5: declared rule homes are owned and shaped", () => {
   const RULE_HOME_FIXTURE: FixtureCase = {
     files: {
       ...CLEAN_FIXTURE.files,
-      "src/contracts/owner/paths.ts": "export const runStatePath = (runDir: string) => runDir;\n",
-      "src/contracts/owner/config.ts": "export const mutateConfigScopes = async () => undefined;\n",
+      "src/contracts/owner/paths.ts":
+        "export const resolveOwnerPath = (runDir: string) => runDir;\nexport const defaultOwnerRoot = (runDir: string) => runDir;\n",
+      "src/contracts/owner/identity.ts": "export const validateOwnerId = (id: string) => id;\n",
       "src/contracts/owner/plain.ts": "export const plain = 1;\n",
     },
   };
@@ -177,23 +178,51 @@ describe("N-5: declared rule homes are owned and shaped", () => {
     });
   }
 
-  it("accepts a rule home that exists and contains the rule's owning symbols", () => {
+  it("accepts a rule home that exists and contains a consumer-declared owning symbol", () => {
     const diagnostics = runWithRuleHomes([
-      { rule: "path-resolution", home: "src/contracts/owner/paths.ts" },
-      { rule: "config-write", home: "src/contracts/owner/config.ts" },
+      {
+        rule: "owner-paths",
+        home: "src/contracts/owner/paths.ts",
+        symbols: ["resolveOwnerPath", "defaultOwnerRoot"],
+      },
+      {
+        rule: "owner-identity",
+        home: "src/contracts/owner/identity.ts",
+        symbols: ["validateOwnerId"],
+      },
     ]);
     expect(diagnostics).toEqual([]);
+  });
+
+  it("skips the shape check for a rule home with no declared symbols", () => {
+    expect(
+      runWithRuleHomes([{ rule: "owner-plain", home: "src/contracts/owner/plain.ts" }]),
+    ).toEqual([]);
   });
 
   it("reports rule-home-missing for a nonexistent home and rule-home-shape-invalid for a wrong module", () => {
     expect(
       codes(
-        runWithRuleHomes([{ rule: "path-resolution", home: "src/contracts/owner/missing.ts" }]),
+        runWithRuleHomes([
+          {
+            rule: "owner-paths",
+            home: "src/contracts/owner/missing.ts",
+            symbols: ["resolveOwnerPath"],
+          },
+        ]),
       ),
     ).toEqual(["rule-home-missing"]);
 
     expect(
-      codes(runWithRuleHomes([{ rule: "path-resolution", home: "src/contracts/owner/plain.ts" }])),
+      codes(
+        runWithRuleHomes([
+          {
+            rule: "owner-paths",
+            home: "src/contracts/owner/plain.ts",
+            symbols: ["resolveOwnerPath", "defaultOwnerRoot"],
+          },
+        ]),
+      ),
     ).toEqual(["rule-home-shape-invalid"]);
   });
 
@@ -201,8 +230,8 @@ describe("N-5: declared rule homes are owned and shaped", () => {
     expect(
       codes(
         runWithRuleHomes([
-          { rule: "path-resolution", home: "src/contracts/owner/paths.ts" },
-          { rule: "path-resolution", home: "src/contracts/owner/config.ts" },
+          { rule: "owner-paths", home: "src/contracts/owner/paths.ts" },
+          { rule: "owner-paths", home: "src/contracts/owner/identity.ts" },
         ]),
       ),
     ).toContain("rule-home-duplicate-rule");
@@ -210,10 +239,41 @@ describe("N-5: declared rule homes are owned and shaped", () => {
     expect(
       codes(
         runWithRuleHomes([
-          { rule: "path-resolution", home: "src/contracts/owner/paths.ts" },
-          { rule: "run-identity", home: "src/contracts/owner/paths.ts" },
+          { rule: "owner-paths", home: "src/contracts/owner/paths.ts" },
+          { rule: "owner-identity", home: "src/contracts/owner/paths.ts" },
         ]),
       ),
     ).toContain("rule-home-duplicate-path");
+  });
+
+  it("allows a declared cross-tree home only when allowOutsideTree is true", () => {
+    const EXTERNAL_HOME = "other/cli/src/config/transaction.ts";
+    const externalSource = "export const applyOwnerConfig = async () => undefined;\n";
+    const externalContext = {
+      readSource: (filePath: string) =>
+        filePath === EXTERNAL_HOME || filePath === "external/config.ts"
+          ? externalSource
+          : RULE_HOME_FIXTURE.files[filePath],
+    };
+    const runExternal = (ruleHomes: readonly RuleHomeEntry[]) =>
+      runRuleOnFixture("N-5", RULE_HOME_FIXTURE, externalContext, {
+        ...factsManifest([BASE_FACT]),
+        ruleHomes,
+      } as typeof manifest);
+
+    const home = {
+      rule: "owner-config",
+      home: EXTERNAL_HOME,
+      symbols: ["applyOwnerConfig"],
+    };
+    expect(runExternal([{ ...home, allowOutsideTree: true }])).toEqual([]);
+    expect(codes(runExternal([home]))).toEqual(["rule-home-not-in-tree"]);
+
+    const outsideSource = {
+      ...home,
+      home: "external/config.ts",
+      allowOutsideTree: true,
+    };
+    expect(codes(runExternal([outsideSource]))).toEqual(["rule-home-not-in-tree"]);
   });
 });

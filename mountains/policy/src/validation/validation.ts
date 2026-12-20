@@ -1,6 +1,12 @@
 /** Public surface of the generic manifest validation layer. */
 
-export { registryProblems, treeBodyProblems } from "./manifest-tree-validation.js";
+export {
+  type RuleModuleProblem,
+  type RuleModuleValidation,
+  registryProblems,
+  treeBodyProblems,
+  validateRuleModules,
+} from "./manifest-tree-validation.js";
 export {
   assertManifestValid,
   type ManifestProblem,

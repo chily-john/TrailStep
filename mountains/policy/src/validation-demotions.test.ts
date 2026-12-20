@@ -11,6 +11,7 @@ import {
   DEFAULT_TREE_CONVENTIONS,
   manifestProblems,
   type RuleSpec,
+  validateRuleModules,
 } from "./index.js";
 
 const roots: string[] = [];
@@ -136,6 +137,53 @@ describe("scoped rule specs and demotions", () => {
     expect(
       manifestProblems(withRuleHomes([home], ["Bad_Rule"]), root).map((p) => p.code),
     ).toContain("rule-home-vocabulary-invalid");
+    expect(
+      manifestProblems(
+        withRuleHomes([
+          { ...home, symbols: ["resolveCustomPath", "defaultCustomRoot"], allowOutsideTree: true },
+        ]),
+        root,
+      ),
+    ).toEqual([]);
+    expect(
+      manifestProblems(withRuleHomes([{ ...home, symbols: "not-an-array" }]), root).map(
+        (p) => p.code,
+      ),
+    ).toContain("rule-home-symbols-invalid");
+    expect(
+      manifestProblems(withRuleHomes([{ ...home, symbols: ["not-an-identifier"] }]), root).map(
+        (p) => p.code,
+      ),
+    ).toContain("rule-home-symbols-invalid");
+    expect(
+      manifestProblems(withRuleHomes([{ ...home, symbols: ["dup", "dup"] }]), root).map(
+        (p) => p.code,
+      ),
+    ).toContain("rule-home-symbol-duplicate");
+    expect(
+      manifestProblems(withRuleHomes([{ ...home, allowOutsideTree: "yes" }]), root).map(
+        (p) => p.code,
+      ),
+    ).toContain("rule-home-allow-outside-tree-invalid");
+  });
+
+  it("validates ruleModules through one shared policy helper", () => {
+    const { root, registry } = fixtureRoot();
+    const codes = (ruleModules: unknown) =>
+      manifestProblems({ ...registry, ruleModules } as unknown as ArchRegistry, root).map(
+        (problem) => problem.code,
+      );
+    expect(validateRuleModules(undefined)).toEqual({ specifiers: [], problems: [] });
+    expect(validateRuleModules([" rules.mjs ", "tools/rules.mjs"])).toEqual({
+      specifiers: ["rules.mjs", "tools/rules.mjs"],
+      problems: [],
+    });
+    expect(codes(["rules.mjs"])).toEqual([]);
+    expect(codes("rules.mjs")).toContain("rule-modules-invalid");
+    for (const bad of ["", 42, "/absolute.mjs", "win\\rules.mjs", "../escape.mjs"]) {
+      expect(codes([bad]), String(bad)).toContain("rule-module-path-invalid");
+    }
+    expect(codes(["rules.mjs", "rules.mjs"])).toContain("rule-module-duplicate");
   });
 
   it("accepts a scoped demotion with a future expiry", () => {

@@ -28,7 +28,7 @@ import {
  * - `rule-home-not-in-tree`: a declared rule home is outside the tree and not a
  *   repo production source module;
  * - `rule-home-shape-invalid`: a declared rule home exists but does not contain
- *   the symbol family that rule claims to own;
+ *   any owning symbol the consumer declared for that rule;
  * - `rule-home-duplicate-rule` / `rule-home-duplicate-path`: a rule declares two
  *   homes, or one module is declared as the home of two rules.
  *
@@ -158,15 +158,10 @@ function artifactLiterals(
 const WRITE_PRIMITIVE =
   /\b(?:writeFile|appendFile|atomicWriteJson|writeDocumentArtifact|rename)\s*\(/u;
 
-/** The symbol family each declared cross-cutting rule home must contain. */
-const RULE_HOME_MARKERS: Readonly<Record<string, RegExp>> = {
-  "path-resolution": /\b(?:runStatePath|branchStatePath|defaultRunsRoot)\b/u,
-  "config-write": /\b(?:mutateConfigScopes|mutateConfigScope)\b/u,
-  "terminal-state": /\b(?:isLifecycleReopenEvent|selectCurrentLifecycleCycle)\b/u,
-  "attempt-accounting": /\battemptBudget\b/u,
-  "schema-version": /\bRUN_STATE_SCHEMA_VERSION\b/u,
-  "run-identity": /\bvalidateRunIdentifier\b/u,
-};
+/** Compiles consumer-declared owning symbol names into a word-bounded matcher. */
+function ruleHomeSymbolPattern(symbols: readonly string[]): RegExp {
+  return new RegExp(`\\b(?:${symbols.map(escapeRegExp).join("|")})\\b`, "u");
+}
 
 function isCrossTreeProductionSource(filePath: string): boolean {
   return (
@@ -297,7 +292,7 @@ function ruleHomeFindings(
       continue;
     }
     const allowedCrossTree =
-      entry.rule === "config-write" && isCrossTreeProductionSource(entry.home);
+      entry.allowOutsideTree === true && isCrossTreeProductionSource(entry.home);
     if (!productionFiles.has(entry.home) && !allowedCrossTree) {
       diagnostics.push(
         createDiagnostic(manifest, "N-5", {
@@ -308,13 +303,17 @@ function ruleHomeFindings(
       );
       continue;
     }
-    const marker = RULE_HOME_MARKERS[entry.rule];
-    if (marker !== undefined && !marker.test(source)) {
+    const symbols = entry.symbols;
+    if (
+      symbols !== undefined &&
+      symbols.length > 0 &&
+      !ruleHomeSymbolPattern(symbols).test(source)
+    ) {
       diagnostics.push(
         createDiagnostic(manifest, "N-5", {
           file: entry.home,
           target: entry.rule,
-          message: `rule-home-shape-invalid: rule "${entry.rule}" declares home "${entry.home}", which does not contain the rule's owning symbols.`,
+          message: `rule-home-shape-invalid: rule "${entry.rule}" declares home "${entry.home}", which does not contain the rule's declared owning symbols.`,
         }),
       );
     }

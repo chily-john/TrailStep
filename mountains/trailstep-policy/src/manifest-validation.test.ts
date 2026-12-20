@@ -1,7 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { findRepoRoot } from "@mountains/arch";
+import {
+  buildGraph,
+  DEFAULT_RULE_REGISTRY,
+  diskRuleContext,
+  findRepoRoot,
+  treeManifest,
+} from "@mountains/arch";
 import { assertManifestValid, manifestProblems, treeTsconfigPath } from "@mountains/policy";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -895,5 +901,101 @@ describe("manifest validation: declared facts and rule homes", () => {
     expect(problemCodes(manifestProblems(malformed, REPO_ROOT))).toContain(
       "rule-home-path-invalid",
     );
+  });
+});
+
+describe("TrailStep consumer-declared N-5 rule homes", () => {
+  const coreTree = manifest.trees.find((tree) => tree.id === "core");
+  if (coreTree === undefined) throw new Error("manifest has no core tree");
+  const corePolicy = treeManifest(manifest, coreTree);
+  const coreGraph = buildGraph({
+    projectRoot: REPO_ROOT,
+    tsconfig: join(REPO_ROOT, "engine", "core", "tsconfig.json"),
+    manifest: corePolicy,
+    includeTests: false,
+  });
+
+  function n5Diagnostics(policy: typeof corePolicy) {
+    const module = DEFAULT_RULE_REGISTRY.get("N-5");
+    if (module === undefined || module.appliesTo !== "per-tree") {
+      throw new Error("built-in N-5 per-tree rule is missing");
+    }
+    return module
+      .run(coreGraph, policy, diskRuleContext(coreGraph))
+      .filter((d) => d.rule === "N-5");
+  }
+
+  function n5Codes(policy: typeof corePolicy): string[] {
+    return n5Diagnostics(policy).map((diagnostic) => diagnostic.message.split(":")[0] ?? "");
+  }
+
+  it("pins the six TrailStep rule homes, symbol families and config-write exemption", () => {
+    expect(coreTree.ruleHomes).toEqual([
+      {
+        rule: "path-resolution",
+        home: "engine/core/src/internal/run-store/artifacts/paths.ts",
+        symbols: ["runStatePath", "branchStatePath", "defaultRunsRoot"],
+      },
+      {
+        rule: "config-write",
+        home: "engine/cli/src/internal/project/config/transaction.ts",
+        symbols: ["mutateConfigScopes", "mutateConfigScope"],
+        allowOutsideTree: true,
+      },
+      {
+        rule: "terminal-state",
+        home: "engine/core/src/internal/run-store/events/lifecycle-cycle.ts",
+        symbols: ["isLifecycleReopenEvent", "selectCurrentLifecycleCycle"],
+      },
+      {
+        rule: "attempt-accounting",
+        home: "engine/core/src/internal/run-store/run-state/attempts.ts",
+        symbols: ["attemptBudget"],
+      },
+      {
+        rule: "schema-version",
+        home: "engine/core/src/contracts/run-state/run-state.types.ts",
+        symbols: ["RUN_STATE_SCHEMA_VERSION"],
+      },
+      {
+        rule: "run-identity",
+        home: "engine/core/src/internal/run-store/run-identifier.ts",
+        symbols: ["validateRunIdentifier"],
+      },
+    ]);
+  });
+
+  it("validates all six TrailStep rule homes against the real core tree", () => {
+    expect(n5Codes(corePolicy)).toEqual([]);
+  });
+
+  it("fails closed when a rule home loses its symbol family or cross-tree exemption", () => {
+    const wrongSymbolHome = {
+      ...corePolicy,
+      ruleHomes: corePolicy.ruleHomes.map((entry) =>
+        entry.rule === "path-resolution"
+          ? { ...entry, home: "engine/core/src/internal/run-store/run-store.ts" }
+          : entry,
+      ),
+    };
+    expect(n5Codes(wrongSymbolHome)).toContain("rule-home-shape-invalid");
+
+    const missingExemption = {
+      ...corePolicy,
+      ruleHomes: corePolicy.ruleHomes.map((entry) => {
+        if (entry.rule !== "config-write") return entry;
+        const { allowOutsideTree: _omitted, ...rest } = entry;
+        return rest;
+      }),
+    };
+    expect(n5Codes(missingExemption)).toContain("rule-home-not-in-tree");
+
+    const wrongConfigSymbol = {
+      ...corePolicy,
+      ruleHomes: corePolicy.ruleHomes.map((entry) =>
+        entry.rule === "config-write" ? { ...entry, symbols: ["missingConfigSymbol"] } : entry,
+      ),
+    };
+    expect(n5Codes(wrongConfigSymbol)).toContain("rule-home-shape-invalid");
   });
 });

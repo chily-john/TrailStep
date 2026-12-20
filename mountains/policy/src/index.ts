@@ -63,6 +63,9 @@ export {
   assertManifestValid,
   type ManifestProblem,
   manifestProblems,
+  type RuleModuleProblem,
+  type RuleModuleValidation,
   registryProblems,
   treeBodyProblems,
+  validateRuleModules,
 } from "./validation/validation.js";

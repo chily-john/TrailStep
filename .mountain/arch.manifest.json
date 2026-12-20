@@ -426,27 +426,34 @@
       "ruleHomes": [
         {
           "rule": "path-resolution",
-          "home": "engine/core/src/internal/run-store/artifacts/paths.ts"
+          "home": "engine/core/src/internal/run-store/artifacts/paths.ts",
+          "symbols": ["runStatePath", "branchStatePath", "defaultRunsRoot"]
         },
         {
           "rule": "config-write",
-          "home": "engine/cli/src/internal/project/config/transaction.ts"
+          "home": "engine/cli/src/internal/project/config/transaction.ts",
+          "symbols": ["mutateConfigScopes", "mutateConfigScope"],
+          "allowOutsideTree": true
         },
         {
           "rule": "terminal-state",
-          "home": "engine/core/src/internal/run-store/events/lifecycle-cycle.ts"
+          "home": "engine/core/src/internal/run-store/events/lifecycle-cycle.ts",
+          "symbols": ["isLifecycleReopenEvent", "selectCurrentLifecycleCycle"]
         },
         {
           "rule": "attempt-accounting",
-          "home": "engine/core/src/internal/run-store/run-state/attempts.ts"
+          "home": "engine/core/src/internal/run-store/run-state/attempts.ts",
+          "symbols": ["attemptBudget"]
         },
         {
           "rule": "schema-version",
-          "home": "engine/core/src/contracts/run-state/run-state.types.ts"
+          "home": "engine/core/src/contracts/run-state/run-state.types.ts",
+          "symbols": ["RUN_STATE_SCHEMA_VERSION"]
         },
         {
           "rule": "run-identity",
-          "home": "engine/core/src/internal/run-store/run-identifier.ts"
+          "home": "engine/core/src/internal/run-store/run-identifier.ts",
+          "symbols": ["validateRunIdentifier"]
         }
       ],
       "folderLexicon": {
@@ -1951,27 +1958,34 @@
   "ruleHomes": [
     {
       "rule": "path-resolution",
-      "home": "engine/core/src/internal/run-store/artifacts/paths.ts"
+      "home": "engine/core/src/internal/run-store/artifacts/paths.ts",
+      "symbols": ["runStatePath", "branchStatePath", "defaultRunsRoot"]
     },
     {
       "rule": "config-write",
-      "home": "engine/cli/src/internal/project/config/transaction.ts"
+      "home": "engine/cli/src/internal/project/config/transaction.ts",
+      "symbols": ["mutateConfigScopes", "mutateConfigScope"],
+      "allowOutsideTree": true
     },
     {
       "rule": "terminal-state",
-      "home": "engine/core/src/internal/run-store/events/lifecycle-cycle.ts"
+      "home": "engine/core/src/internal/run-store/events/lifecycle-cycle.ts",
+      "symbols": ["isLifecycleReopenEvent", "selectCurrentLifecycleCycle"]
     },
     {
       "rule": "attempt-accounting",
-      "home": "engine/core/src/internal/run-store/run-state/attempts.ts"
+      "home": "engine/core/src/internal/run-store/run-state/attempts.ts",
+      "symbols": ["attemptBudget"]
     },
     {
       "rule": "schema-version",
-      "home": "engine/core/src/contracts/run-state/run-state.types.ts"
+      "home": "engine/core/src/contracts/run-state/run-state.types.ts",
+      "symbols": ["RUN_STATE_SCHEMA_VERSION"]
     },
     {
       "rule": "run-identity",
-      "home": "engine/core/src/internal/run-store/run-identifier.ts"
+      "home": "engine/core/src/internal/run-store/run-identifier.ts",
+      "symbols": ["validateRunIdentifier"]
     }
   ],
   "ruleHomeVocabulary": [

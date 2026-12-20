@@ -1387,26 +1387,33 @@ const PINNED_TREES = [
       {
         rule: "path-resolution",
         home: "engine/core/src/internal/run-store/artifacts/paths.ts",
+        symbols: ["runStatePath", "branchStatePath", "defaultRunsRoot"],
       },
       {
         rule: "config-write",
         home: "engine/cli/src/internal/project/config/transaction.ts",
+        symbols: ["mutateConfigScopes", "mutateConfigScope"],
+        allowOutsideTree: true,
       },
       {
         rule: "terminal-state",
         home: "engine/core/src/internal/run-store/events/lifecycle-cycle.ts",
+        symbols: ["isLifecycleReopenEvent", "selectCurrentLifecycleCycle"],
       },
       {
         rule: "attempt-accounting",
         home: "engine/core/src/internal/run-store/run-state/attempts.ts",
+        symbols: ["attemptBudget"],
       },
       {
         rule: "schema-version",
         home: "engine/core/src/contracts/run-state/run-state.types.ts",
+        symbols: ["RUN_STATE_SCHEMA_VERSION"],
       },
       {
         rule: "run-identity",
         home: "engine/core/src/internal/run-store/run-identifier.ts",
+        symbols: ["validateRunIdentifier"],
       },
     ],
     folderLexicon: {
@@ -2798,6 +2805,37 @@ describe("policy content pin", () => {
 
   it("pins the shared doc URI", () => {
     expect(manifest.docUri).toBe(PINNED_DOC_URI);
+  });
+
+  it("keeps the top-level manifest body equal to the core tree body", () => {
+    const core = manifest.trees.find((tree) => tree.id === "core");
+    expect(core).toBeDefined();
+    if (core === undefined) return;
+    expect({
+      ranks: manifest.ranks,
+      unrankedGroups: manifest.unrankedGroups,
+      dispatchers: manifest.dispatchers ?? [],
+      typeOnlyFamilies: manifest.typeOnlyFamilies,
+      contractFamilyRoots: manifest.contractFamilyRoots,
+      concepts: manifest.concepts,
+      facts: manifest.facts,
+      ruleHomes: manifest.ruleHomes,
+      folderLexicon: manifest.folderLexicon,
+      conventions: manifest.conventions,
+      docUri: manifest.docUri,
+    }).toEqual({
+      ranks: core.ranks,
+      unrankedGroups: core.unrankedGroups,
+      dispatchers: core.dispatchers ?? [],
+      typeOnlyFamilies: core.typeOnlyFamilies,
+      contractFamilyRoots: core.contractFamilyRoots,
+      concepts: core.concepts ?? [],
+      facts: core.facts ?? [],
+      ruleHomes: core.ruleHomes ?? [],
+      folderLexicon: core.folderLexicon,
+      conventions: core.conventions,
+      docUri: core.docUri ?? manifest.docUri,
+    });
   });
 
   it("pins the whole tree-body field set", () => {

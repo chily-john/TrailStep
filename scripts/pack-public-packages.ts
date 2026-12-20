@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { ArchInventoryApi } from "./arch-inventory.js";
@@ -95,6 +95,65 @@ function assertCoverageGuardSamples(): void {
   }
 }
 assertCoverageGuardSamples();
+
+// The generic checker/policy packages are repository-agnostic. Their packed
+// dist must contain only modules compiled from current src and no repository
+// strings or TrailStep rule vocabulary from stale build output.
+const GENERIC_PACKAGE_NAMES = new Set(["@mountains/arch", "@mountains/policy"]);
+const GENERIC_DIST_FORBIDDEN = [
+  /trailstep/iu,
+  /factory-arch/u,
+  /\.trailstep/u,
+  /mountains\/(?:flows|sub-agents|arch|trailstep-policy)/u,
+  /engine\/(?:core|cli|authoring|dashboard|trailtest|mcp|provider-[a-z]+)/u,
+  /create-flows/iu,
+  /report-trees/iu,
+  /cli-tree/iu,
+  /core-trees/iu,
+  /factory\//u,
+  /packages\/core/u,
+  /\bcore pilot\b/iu,
+  /\bpath-resolution\b/u,
+  /\bconfig-write\b/u,
+  /\bterminal-state\b/u,
+  /\battempt-accounting\b/u,
+  /\bschema-version\b/u,
+  /\brun-identity\b/u,
+  /\brunStatePath\b/u,
+  /\bbranchStatePath\b/u,
+  /\bdefaultRunsRoot\b/u,
+  /\bmutateConfigScopes?\b/u,
+  /\bisLifecycleReopenEvent\b/u,
+  /\bselectCurrentLifecycleCycle\b/u,
+  /\battemptBudget\b/u,
+  /\bRUN_STATE_SCHEMA_VERSION\b/u,
+  /\bvalidateRunIdentifier\b/u,
+];
+const GENERIC_DIST_MODULE = /^dist\/(.+)\.(?:d\.ts\.map|d\.ts|js\.map|js)$/u;
+
+function assertGenericDistContents(pkg: PublicPackage, files: ReadonlySet<string>): void {
+  if (!GENERIC_PACKAGE_NAMES.has(pkg.name)) return;
+  for (const filePath of files) {
+    if (!filePath.startsWith("dist/")) continue;
+    const module = GENERIC_DIST_MODULE.exec(filePath);
+    assert.ok(
+      module !== null,
+      `${pkg.name} packed file "${filePath}" is not a compiled module from dist`,
+    );
+    const sourceBase = module?.[1] ?? "";
+    assert.ok(
+      existsSync(join(root, pkg.directory, "src", `${sourceBase}.ts`)),
+      `${pkg.name} packed file "${filePath}" has no current source module src/${sourceBase}.ts`,
+    );
+    const content = readFileSync(join(root, pkg.directory, filePath), "utf8");
+    for (const pattern of GENERIC_DIST_FORBIDDEN) {
+      assert.ok(
+        !pattern.test(content),
+        `${pkg.name} packed file "${filePath}" contains forbidden repository text ${pattern}`,
+      );
+    }
+  }
+}
 
 function readJson(path: string): Manifest {
   return JSON.parse(readFileSync(join(root, path), "utf8")) as Manifest;
@@ -235,6 +294,7 @@ function assertPackedContents(
       assert.ok(allowed, `${pkg.name} tarball must not include coverage output: ${filePath}`);
     }
   }
+  assertGenericDistContents(pkg, files);
 }
 
 function normalizePackagePath(path: string | undefined): string | undefined {

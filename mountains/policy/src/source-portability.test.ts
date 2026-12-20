@@ -17,11 +17,45 @@ const FORBIDDEN = [
   /factory\//u,
   /packages\/core/u,
   /\bcore pilot\b/iu,
+  /\bpath-resolution\b/u,
+  /\bconfig-write\b/u,
+  /\bterminal-state\b/u,
+  /\battempt-accounting\b/u,
+  /\bschema-version\b/u,
+  /\brun-identity\b/u,
+  /\brunStatePath\b/u,
+  /\bbranchStatePath\b/u,
+  /\bdefaultRunsRoot\b/u,
+  /\bmutateConfigScopes?\b/u,
+  /\bisLifecycleReopenEvent\b/u,
+  /\bselectCurrentLifecycleCycle\b/u,
+  /\battemptBudget\b/u,
+  /\bRUN_STATE_SCHEMA_VERSION\b/u,
+  /\bvalidateRunIdentifier\b/u,
 ];
 
 function isTest(file: string): boolean {
   return file.endsWith(".test.ts");
 }
+
+const TRAILSTEP_RULE_IDENTIFIERS = [
+  "path-resolution",
+  "config-write",
+  "terminal-state",
+  "attempt-accounting",
+  "schema-version",
+  "run-identity",
+  "runStatePath",
+  "branchStatePath",
+  "defaultRunsRoot",
+  "mutateConfigScopes",
+  "mutateConfigScope",
+  "isLifecycleReopenEvent",
+  "selectCurrentLifecycleCycle",
+  "attemptBudget",
+  "RUN_STATE_SCHEMA_VERSION",
+  "validateRunIdentifier",
+] as const;
 
 function walk(directory: string, base = directory): string[] {
   const found: string[] = [];
@@ -74,6 +108,12 @@ describe("generic policy package source guard", () => {
       expect(violations([{ file: "probe.ts", source: sample.source }]), sample.label).not.toEqual(
         [],
       );
+    }
+    for (const identifier of TRAILSTEP_RULE_IDENTIFIERS) {
+      expect(
+        violations([{ file: "probe.ts", source: `export const probe = "${identifier}";\n` }]),
+        identifier,
+      ).not.toEqual([]);
     }
     expect(
       violations([{ file: "probe.ts", source: 'export const clean = "app/src/core";\n' }]),

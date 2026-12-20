@@ -109,6 +109,10 @@ function coreDependencyViolations(directory: string, manifest: DependencyManifes
   return failures;
 }
 
+function workspaceProtocolFor(directory: string): string {
+  return directory.startsWith("mountains/") ? "workspace:^" : WORKSPACE_PROTOCOL;
+}
+
 function workspaceDependencyViolations(
   directory: string,
   manifest: DependencyManifest,
@@ -116,8 +120,9 @@ function workspaceDependencyViolations(
   packageName: string,
 ): string[] {
   const actual = manifest[field]?.[packageName];
+  const expected = workspaceProtocolFor(directory);
 
-  if (actual === WORKSPACE_PROTOCOL) {
+  if (actual === expected) {
     return [];
   }
 
@@ -125,7 +130,7 @@ function workspaceDependencyViolations(
 
   return [
     `${directory}/package.json: ${field}["${packageName}"] ${found}. ` +
-      `Fix: declare "${WORKSPACE_PROTOCOL}" so this repo's package is used instead of a registry copy.`,
+      `Fix: declare "${expected}" so this repo's package is used instead of a registry copy.`,
   ];
 }
 
@@ -306,8 +311,14 @@ function isLocalPathSpecifier(specifier: string): boolean {
     value.startsWith("/") ||
     value.startsWith("packages/") ||
     value.startsWith("factory/") ||
+    value.startsWith("engine/") ||
+    value.startsWith("mountains/") ||
+    value.startsWith("trailleap/") ||
     value.includes("/packages/") ||
-    value.includes("/factory/")
+    value.includes("/factory/") ||
+    value.includes("/engine/") ||
+    value.includes("/mountains/") ||
+    value.includes("/trailleap/")
   );
 }
 
@@ -329,7 +340,12 @@ function workspacePackageForLocalSpecifier(
   }
 
   const normalized =
-    value.startsWith("packages/") || value.startsWith("factory/") || value.startsWith("/")
+    value.startsWith("packages/") ||
+    value.startsWith("factory/") ||
+    value.startsWith("engine/") ||
+    value.startsWith("mountains/") ||
+    value.startsWith("trailleap/") ||
+    value.startsWith("/")
       ? posix.normalize(value)
       : posix.normalize(posix.join(baseDirectory, value));
 
@@ -899,7 +915,7 @@ describe("flow package dependency ladder", () => {
 
     expect(failures).toHaveLength(2);
     expect(failures[0]).toContain('dependencies["@trailstep/authoring"] is "^0.4.4"');
-    expect(failures[0]).toContain('declare "workspace:*"');
+    expect(failures[0]).toContain('declare "workspace:^"');
     expect(failures[1]).toContain('devDependencies["@trailstep/trailtest"] is missing');
   });
 });
@@ -926,9 +942,7 @@ describe("flow package core imports", () => {
     ["a dynamic import", 'const core = await import("@trailstep/core");'],
     ["an import type", 'type Event = import("@trailstep/core").Event;'],
   ])("rejects %s of core in flow source", (_label, source) => {
-    const failures = coreImportViolations([
-      { path: "mountains/flows/src/fixture.ts", source },
-    ]);
+    const failures = coreImportViolations([{ path: "mountains/flows/src/fixture.ts", source }]);
 
     expect(failures).toHaveLength(1);
     expect(failures[0]).toContain("mountains/flows/src/fixture.ts");
@@ -944,9 +958,7 @@ describe("flow package core imports", () => {
       'const path = "@trailstep/core";',
     ].join("\n");
 
-    expect(coreImportViolations([{ path: "mountains/flows/src/prose.ts", source }])).toEqual(
-      [],
-    );
+    expect(coreImportViolations([{ path: "mountains/flows/src/prose.ts", source }])).toEqual([]);
   });
 });
 

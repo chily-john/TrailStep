@@ -36,6 +36,8 @@ interface PortabilityViolation {
 const BANNED_SEGMENTS = new Set([
   "packages",
   "factory",
+  "mountains",
+  "trailleap",
   "runtime",
   "internal",
   "contracts",
@@ -210,11 +212,11 @@ describe("engine portability", () => {
     try {
       writeFileSync(
         path.join(directory, "rule-bad.ts"),
-        'export const where = "engine/core/src/runtime";\n',
+        'export const where = "mountains/core/src/runtime";\n',
         "utf8",
       );
       expect(portabilityViolations(readEngineSources(directory))).toEqual([
-        { file: "rule-bad.ts", literal: "engine/core/src/runtime", fragment: "packages" },
+        { file: "rule-bad.ts", literal: "mountains/core/src/runtime", fragment: "mountains" },
       ]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -229,14 +231,14 @@ describe("engine portability", () => {
 
     expect(
       portabilityViolations([
-        { file: "violation.ts", source: 'export const where = "engine/core/src";\n' },
+        { file: "violation.ts", source: 'export const where = "mountains/core/src";\n' },
         { file: "package-name.ts", source: 'export const dep = "@trailstep/core";\n' },
         { file: "template.ts", source: templateViolation },
       ]),
     ).toEqual([
       { file: "package-name.ts", literal: "@trailstep/core", fragment: "trailstep" },
       { file: "template.ts", literal: "factory/", fragment: "factory" },
-      { file: "violation.ts", literal: "engine/core/src", fragment: "packages" },
+      { file: "violation.ts", literal: "mountains/core/src", fragment: "mountains" },
     ]);
   });
 
@@ -258,7 +260,7 @@ describe("engine portability", () => {
       const sources = readEngineSources(directory);
       expect(sources.map((source) => source.file)).toEqual(["violation.ts"]);
       expect(portabilityViolations(sources)).toEqual([
-        { file: "violation.ts", literal: "mountains/arch", fragment: "factory" },
+        { file: "violation.ts", literal: "mountains/arch", fragment: "mountains" },
       ]);
     } finally {
       rmSync(directory, { recursive: true, force: true });

@@ -7,8 +7,8 @@ This root context file contains a map of the codebase. **OpenViking is the canon
 - For "where is X" / "what depends on Y" / architecture questions: use OpenViking `search` / `find` first, then `tree` / `grep` / `glob` to map structure.
 - For "why is it built this way" / conventions / known pitfalls: living source and tests are authoritative; read the canonical docs via OpenViking (`viking://resources/trailstep/docs/`) and check nearby package README sections.
 - Use OpenViking `read` / `tree` to verify local style, existing APIs, or implementation details in both cases.
-- For architecture-charter work: the `architectureCharter` workflow (`architecture-charter`) lives in `@trailstep/create-flows`; its canonical contract is `viking://resources/trailstep/docs/architecture/architecture-charter-workflow-orchestration.md`.
-- Do not author new documentation in the repo — write it into the OpenViking doc store (`viking://resources/trailstep/docs/`). The only in-repo documentation files are `OPENVIKING.md` (the setup guide, kept outside the store so the rebuild instructions survive) and package-level READMEs (`packages/*/README.md`), which stay in the repo because they ship to npm; they are not documentation duplication.
+- For architecture-charter work: the `architectureCharter` workflow (`architecture-charter`) lives in `@mountains/flows`; its canonical contract is `viking://resources/trailstep/docs/architecture/architecture-charter-workflow-orchestration.md`.
+- Do not author new documentation in the repo — write it into the OpenViking doc store (`viking://resources/trailstep/docs/`). The only in-repo documentation files are `OPENVIKING.md` (the setup guide, kept outside the store so the rebuild instructions survive) and package-level READMEs (`engine/*/README.md`, `mountains/*/README.md`), which stay in the repo because they ship to npm; they are not documentation duplication.
 - **Never write to `viking://resources/trailstep/docs` from a local import or restore path.** OpenViking's sync-to-existing deletes entries missing from the source, and the canonical docs exist nowhere else. Refresh the index with `scripts/refresh-openviking-index.sh` (code trees only; every write target is guarded and partial syncs exit non-zero) and snapshot the docs read-only with `scripts/refresh-openviking-index.sh --export-docs [path]` (`ov export`). Repo-root imports must keep `.claude`, `.agents` and `.pi` in `--ignore-dirs` (agent-config directories that can be symlinks in other checkouts; in this checkout `.agents` and `.pi` are ordinary directories and `.claude` is absent).
 
 ## Program order (owner-stated, official)
@@ -33,22 +33,25 @@ Current phase status and open ordering amendments live in that doc, not here.
 ## Project Structure
 
 ```text
-├── packages/             # Publishable workspace packages
+├── engine/               # Unopinionated TrailStep engine surfaces (`@trailstep/*`)
 │   ├── core/             # Framework-neutral runtime, shapes, continuation engine, events, agent targeting, provider CLI registry
 │   ├── authoring/        # TypeScript authoring helpers layered over core primitives
 │   ├── cli/              # `trailstep` workflow discovery, skill checks, config loading, and local execution command
 │   ├── mcp/              # TrailStep MCP server (`trst_*` tools over real CLI seams; generated `.trailstep/mcp` tool JSONs)
-│   ├── sub-agents/       # Reusable delegate/sub-agent workflows
 │   ├── trailtest/        # Workflow testing utilities package surface (`@trailstep/trailtest`)
 │   ├── dashboard/        # Svelte/Vite local workflow run observability UI
-│   ├── create-flows/     # Reusable general-purpose workflow packages (`@trailstep/create-flows`: architecture-charter, grill-it-away, take-it-away)
 │   ├── provider-claude/  # Claude Code provider adapter package (`@trailstep/provider-claude`)
 │   ├── provider-codex/   # Codex provider adapter package (`@trailstep/provider-codex`)
 │   ├── provider-gemini/  # Gemini provider adapter package (`@trailstep/provider-gemini`)
 │   └── provider-pi/      # Pi provider adapter package (`@trailstep/provider-pi`)
+├── trailleap/            # Composable process block layer (empty until block content is admitted)
+├── mountains/            # Opinionated factory layer (`@mountains/*`)
+│   ├── flows/            # Reusable workflow package (`@mountains/flows`: architecture-charter, grill-it-away, take-it-away)
+│   ├── create-flows/     # Deprecated `@trailstep/create-flows` compatibility alias for `@mountains/flows`
+│   ├── sub-agents/       # Reusable delegate/sub-agent workflows
+│   ├── arch/             # Repo-shape guards and the future architecture checker (`@trailstep/factory-arch`)
+│   └── authoring.surface.json # Authoring surface lock consumed by engine-authoring/core root tests
 ├── architecture/         # Accepted architecture charter, decisions, coverage, limits (`architecture/README.md`)
-├── factory/              # Private maintenance workspace packages (never published)
-│   └── arch/             # Repo-shape guards and the future architecture checker (`@trailstep/factory-arch`)
 ├── scripts/              # Single-file, dependency-free pre-install entry points (run before `pnpm install`; `node:` imports only)
 ├── .github/              # CI, release, dependency review, CODEOWNERS, PR/branch-protection guidance
 └── .changeset/           # Changesets release/versioning configuration
@@ -67,19 +70,20 @@ Current phase status and open ordering amendments live in that doc, not here.
 - Format: `pnpm format`
 - Public package metadata readiness: `pnpm check:public-packages`
 - Public package tarball readiness: `pnpm run pack:public:dry-run`
+- Packed-tarball consumer chain: `pnpm run pack:consumer:check` (after `pnpm build`)
 - Local artifact ignore readiness: `node scripts/check-local-artifact-ignore.ts`
 - Sandbox: `pnpm sandbox [--keep]` (ephemeral full-project repro)
 
 ## Environment
 
 - Use Node 24 or newer.
-- Use pnpm workspaces; packages live under `packages/*`.
+- Use pnpm workspaces; packages live under `engine/*`, `trailleap/*`, and `mountains/*`.
 - The intended remote documented by the project is `git@github.com:chily-john/TrailStep.git`.
 
 ## Gotchas
 
 - Generated output (`dist/`, `.turbo/`, coverage, package `node_modules/`, `.trailstep/runs/`) is not source of truth.
-- Search with `rg` (it respects `.gitignore`); never run `grep -r` / `find` from the repository root — that walks ~150k files in `node_modules/`, `.trailstep/` and generated output, while `rg` sees ~1.2k in under a second. Scope searches to `packages/<pkg>/src`.
+- Search with `rg` (it respects `.gitignore`); never run `grep -r` / `find` from the repository root — that walks ~150k files in `node_modules/`, `.trailstep/` and generated output, while `rg` sees ~1.2k in under a second. Scope searches to `engine/<pkg>/src` and `mountains/<pkg>/src`.
 - The OpenViking workspace is outside the repo at `~/.openviking/data` (configured by `storage.workspace` in `~/.openviking/ov.conf`; there is no repo-relative `data/` directory in this checkout). Its vector collection `~/.openviking/data/vectordb/context` is rebuildable; the sibling `~/.openviking/data/viking` tree is **not** — it holds the file contents and the canonical documentation, which exists only in OpenViking at `viking://resources/trailstep/docs/`. Never delete `<workspace>/viking`. Changing the embedding model or dimension means deleting `<workspace>/vectordb/context` and re-running the reindex (see `OPENVIKING.md`).
 - Internal `@trailstep/*` cross-links must use `workspace:*` (enforced by `pnpm check:public-packages`); never pin them to `^x.y.z` in `package.json`, or version bumps will desync `pnpm-lock.yaml` and fail CI `pnpm install --frozen-lockfile` with `ERR_PNPM_OUTDATED_LOCKFILE`.
 - After editing any `package.json`, run `pnpm install` and commit the updated `pnpm-lock.yaml` — but only regenerate the lockfile on a CLEAN tree (uncommitted manifest edits get baked into it and fail CI `--frozen-lockfile` with `ERR_PNPM_OUTDATED_LOCKFILE`). Verify with `node scripts/check-lockfile-sync.ts` before pushing.

@@ -77,7 +77,7 @@ describe("scripts/arch-inventory.ts", () => {
     const root = tmpProject("trailstep-inventory-fallback-");
     const files: Record<string, string> = {
       "package.json": '{"name":"fallback-fixture","private":true}\n',
-      "pnpm-workspace.yaml": 'packages:\n  - "factory/*"\n',
+      "pnpm-workspace.yaml": 'packages:\n  - "mountains/*"\n',
       "mountains/arch/package.json": '{"name":"@trailstep/factory-arch","private":true}\n',
       "mountains/arch/src/arch/manifest.ts":
         'export const manifest = { ranks: [], unrankedGroups: [], typeOnlyFamilies: [], ruleOrder: [], rules: {}, docUri: "fixture", budgets: {} };\n',

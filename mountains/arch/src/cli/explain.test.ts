@@ -59,7 +59,7 @@ describe("arch:explain", () => {
 
     expect(text).toContain("G9 — G9 | Package dependencies point down the layer order");
     expect(text).toContain(
-      "Layers, low → high (project order): runtime, surfaces, transport, products, tooling",
+      "Layers, low → high (project order): runtime, surfaces, transport, products, trailleap, mountains, legacy",
     );
     expect(text).toContain("Runs once per invocation over every tree package");
     expect(text).toContain("package-layer-upward");

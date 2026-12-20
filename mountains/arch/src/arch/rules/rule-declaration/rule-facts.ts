@@ -170,7 +170,7 @@ const RULE_HOME_MARKERS: Readonly<Record<string, RegExp>> = {
 
 function isCrossTreeProductionSource(filePath: string): boolean {
   return (
-    /^(?:packages|factory)\/[^/]+\/src\//u.test(filePath) &&
+    /^[^/]+\/[^/]+\/src\//u.test(filePath) &&
     !/\.test(?:-support)?\.tsx?$/u.test(filePath) &&
     !/\/fixtures\//u.test(filePath)
   );

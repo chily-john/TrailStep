@@ -158,9 +158,7 @@ describe("dead-code backlog", () => {
         finding("engine/core/src/internal/owner.ts", "RequiredType", "type", "requiredByRule"),
         finding("engine/core/src/internal/thing.ts", "internalThing"),
       ],
-      allowlist: [
-        entry("engine/core/src/internal/fixture.ts", "fixtureValue", undefined, "test"),
-      ],
+      allowlist: [entry("engine/core/src/internal/fixture.ts", "fixtureValue", undefined, "test")],
       surface: {
         packages: ["@trailstep/core"],
         problems: [],
@@ -210,10 +208,7 @@ describe("dead-code backlog", () => {
 
   it("carries the artifacts the fix pass needs: other findings, problems, expiry and staleness", () => {
     const backlog = backlogOf({
-      findings: [
-        finding("engine/core/src/a.ts", "alpha"),
-        finding("engine/core/src/a.ts", "beta"),
-      ],
+      findings: [finding("engine/core/src/a.ts", "alpha"), finding("engine/core/src/a.ts", "beta")],
       allowlist: [
         entry("engine/core/src/a.ts", "beta", "2020-01-01"),
         entry("engine/core/src/a.ts", "gone"),

@@ -14,7 +14,7 @@ describe("provider public docs", () => {
   it("documents package and local-manifest provider registration instead of built-in core providers", async () => {
     const [rootReadme, cliReadme] = await Promise.all([
       readDoc("README.md"),
-      readDoc("packages", "cli", "README.md"),
+      readDoc("engine", "cli", "README.md"),
     ]);
 
     const publicDocs = [rootReadme, cliReadme].join("\n\n");
@@ -32,7 +32,7 @@ describe("provider public docs", () => {
   it("documents the hook trust boundary for provider packages", async () => {
     const [rootReadme, cliReadme] = await Promise.all([
       readDoc("README.md"),
-      readDoc("packages", "cli", "README.md"),
+      readDoc("engine", "cli", "README.md"),
     ]);
 
     const publicDocs = [rootReadme, cliReadme].join("\n\n");
@@ -47,22 +47,22 @@ describe("provider public docs", () => {
       {
         id: "claude",
         packageName: "@trailstep/provider-claude",
-        readme: await readDoc("packages", "provider-claude", "README.md"),
+        readme: await readDoc("engine", "provider-claude", "README.md"),
       },
       {
         id: "codex",
         packageName: "@trailstep/provider-codex",
-        readme: await readDoc("packages", "provider-codex", "README.md"),
+        readme: await readDoc("engine", "provider-codex", "README.md"),
       },
       {
         id: "gemini",
         packageName: "@trailstep/provider-gemini",
-        readme: await readDoc("packages", "provider-gemini", "README.md"),
+        readme: await readDoc("engine", "provider-gemini", "README.md"),
       },
       {
         id: "pi",
         packageName: "@trailstep/provider-pi",
-        readme: await readDoc("packages", "provider-pi", "README.md"),
+        readme: await readDoc("engine", "provider-pi", "README.md"),
       },
     ];
 

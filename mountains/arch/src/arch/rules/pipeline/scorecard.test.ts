@@ -10,7 +10,7 @@ import { runRules } from "./run-rules.js";
 import { buildScorecard, buildTreeScorecard, scorecardJson } from "./scorecard.js";
 
 const REPO_ROOT = findRepoRoot();
-const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
+const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 const CORE_POLICY = treeManifest(manifest, CORE_TREE);
 const CORE_INFO = { id: "core", layer: "runtime", gate: "report", root: "engine/core" } as const;
 
@@ -273,9 +273,7 @@ describe("golden scorecard over engine/core/src", () => {
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);
-    expect(first.metrics.folderWidth.bandRoot.maxFolder).toBe(
-      "engine/core/src/internal/execution",
-    );
+    expect(first.metrics.folderWidth.bandRoot.maxFolder).toBe("engine/core/src/internal/execution");
     expect(first.metrics.folderWidth.bandRoot.overGate).toEqual([]);
     expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(16);
     expect(

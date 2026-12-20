@@ -22,7 +22,7 @@ const repoRoot = findRepoRoot();
 function relativeSpecifierFailure(file: string, specifier: string): string {
   return (
     `${file}: relative import "${specifier}". Fix: scripts/ entries run before pnpm install; ` +
-    "use node: builtins only, and put multi-file maintenance code in factory/."
+    "use node: builtins only, and put multi-file maintenance code in mountains/."
   );
 }
 
@@ -49,7 +49,7 @@ describe("pre-install scripts", () => {
     expect(message).toContain("scripts/fixture.ts");
     expect(message).toContain("./repo-files.js");
     expect(message).toContain("Fix: scripts/ entries run before pnpm install");
-    expect(message).toContain("put multi-file maintenance code in factory/");
+    expect(message).toContain("put multi-file maintenance code in mountains/");
   });
 
   it("rejects relative export-from specifiers too", () => {
@@ -157,7 +157,7 @@ describe("pre-install scripts", () => {
     expect(violation?.extension).toBe(extension);
     expect(violation?.message).toContain(`${file}: extension is ${JSON.stringify(extension)}`);
     expect(violation?.message).toContain("scripts/ holds one language");
-    expect(violation?.message).toContain("put multi-file maintenance code in factory/");
+    expect(violation?.message).toContain("put multi-file maintenance code in mountains/");
   });
 
   it("rejects an extensionless script", () => {

@@ -421,16 +421,16 @@ describe("doctor command", () => {
     expect(await locateArchCli(absent)).toEqual({ status: "absent" });
 
     const unbuilt = tmpDir(task, "arch-unbuilt");
-    await writeJson(join(unbuilt, "factory", "arch", "package.json"), { name: "x" });
+    await writeJson(join(unbuilt, "mountains", "arch", "package.json"), { name: "x" });
     expect(await locateArchCli(unbuilt)).toEqual({ status: "unbuilt" });
 
     const ready = tmpDir(task, "arch-ready");
-    await writeJson(join(ready, "factory", "arch", "package.json"), { name: "x" });
-    await mkdir(join(ready, "factory", "arch", "dist"), { recursive: true });
-    await writeFile(join(ready, "factory", "arch", "dist", "cli.js"), "", "utf8");
+    await writeJson(join(ready, "mountains", "arch", "package.json"), { name: "x" });
+    await mkdir(join(ready, "mountains", "arch", "dist"), { recursive: true });
+    await writeFile(join(ready, "mountains", "arch", "dist", "cli.js"), "", "utf8");
     expect(await locateArchCli(ready)).toEqual({
       status: "ready",
-      cliPath: join(ready, "factory", "arch", "dist", "cli.js"),
+      cliPath: join(ready, "mountains", "arch", "dist", "cli.js"),
     });
   });
 
@@ -511,10 +511,10 @@ describe("doctor command", () => {
     task,
   }) => {
     const cwd = resolve(tmpDir(task, "arch-reports"));
-    await writeJson(join(cwd, "factory", "arch", "package.json"), { name: "x" });
-    await writeJson(join(cwd, "factory", "arch", "dist", "cli.js"), { name: "x" });
+    await writeJson(join(cwd, "mountains", "arch", "package.json"), { name: "x" });
+    await writeJson(join(cwd, "mountains", "arch", "dist", "cli.js"), { name: "x" });
     await writeFile(
-      join(cwd, "factory", "arch", "dist", "cli.js"),
+      join(cwd, "mountains", "arch", "dist", "cli.js"),
       `process.stdout.write(JSON.stringify([{ rule: "G8", file: "engine/core/src/a.ts", line: 3, message: "Reach-in.", fix: "Import the front door." }]));\nprocess.exitCode = 1;\n`,
       "utf8",
     );
@@ -539,7 +539,7 @@ describe("doctor command", () => {
     task,
   }) => {
     const unbuilt = tmpDir(task, "arch-unbuilt-doctor");
-    await writeJson(join(unbuilt, "factory", "arch", "package.json"), { name: "x" });
+    await writeJson(join(unbuilt, "mountains", "arch", "package.json"), { name: "x" });
     const unbuiltLines: string[] = [];
     expect(
       await main({

@@ -133,6 +133,7 @@ describe("manifest validation", () => {
       "engine/authoring/vitest.config.ts",
       "engine/cli/vitest.config.ts",
       "mountains/flows/vitest.config.ts",
+      "mountains/create-flows/vitest.config.ts",
       "engine/dashboard/vitest.config.ts",
       "engine/mcp/vitest.config.ts",
       "engine/provider-claude/vitest.config.ts",
@@ -160,13 +161,7 @@ describe("manifest validation", () => {
         ],
       }) as unknown as ArchRegistry;
 
-    for (const path of [
-      "engine/core",
-      "engine/core/**",
-      "engine/core/*",
-      "packages/**",
-      "**",
-    ]) {
+    for (const path of ["engine/core", "engine/core/**", "engine/core/*", "engine/**", "**"]) {
       const problems = manifestProblems(withScope(path), REPO_ROOT);
       expect(problemCodes(problems), path).toContain("source-out-of-scope-vacuous");
       expect(
@@ -240,7 +235,7 @@ describe("manifest validation", () => {
       'folder root "engine/core/src/internal/run-store" does not exist',
     );
     expect(() => assertManifestValid(manifest, root)).toThrowError(
-      /Architecture manifest is invalid[\s\S]*rank-root-missing[\s\S]*packages\/core\/src\/internal\/run-store/,
+      /Architecture manifest is invalid[\s\S]*rank-root-missing[\s\S]*engine\/core\/src\/internal\/run-store/,
     );
   });
 
@@ -322,10 +317,7 @@ describe("manifest validation", () => {
   it("fails loudly for a duplicate pending contract family", () => {
     const broken: ArchRegistry = {
       ...manifest,
-      contractFamilyRoots: [
-        "engine/core/src/contracts/agents",
-        "engine/core/src/contracts/agents",
-      ],
+      contractFamilyRoots: ["engine/core/src/contracts/agents", "engine/core/src/contracts/agents"],
     };
 
     expect(problemCodes(manifestProblems(broken, REPO_ROOT))).toContain(

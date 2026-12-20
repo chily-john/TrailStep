@@ -246,7 +246,10 @@ interface AuthoringSurface {
 }
 
 function readAuthoringSurface(): AuthoringSurface {
-  const surfacePath = path.resolve(import.meta.dirname, "../../../mountains/authoring.surface.json");
+  const surfacePath = path.resolve(
+    import.meta.dirname,
+    "../../../mountains/authoring.surface.json",
+  );
   return JSON.parse(readFileSync(surfacePath, "utf8")) as AuthoringSurface;
 }
 

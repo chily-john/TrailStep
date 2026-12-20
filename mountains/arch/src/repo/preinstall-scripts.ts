@@ -8,7 +8,7 @@
  *
  * The allowlist guard keeps `scripts/` to one language plus shell wrappers:
  * TypeScript entry points (run through Node type stripping) and `.sh` boot
- * scripts. Multi-file maintenance code belongs in `factory/`, where dependencies
+ * scripts. Multi-file maintenance code belongs in `mountains/`, where dependencies
  * and a build are available.
  */
 
@@ -16,12 +16,12 @@
 export const SCRIPT_EXTENSIONS = [".ts", ".sh"] as const;
 
 /**
- * Non-vacuous floor: the six TypeScript entry points (including the
- * architecture-charter inventory) plus `refresh-openviking-index.sh`. Adding a
- * legitimate entry point is a deliberate edit to this constant, not a silent
- * pass.
+ * Non-vacuous floor: the seven TypeScript entry points (including the
+ * architecture-charter inventory and the packed-tarball consumer check) plus
+ * `refresh-openviking-index.sh`. Adding a legitimate entry point is a
+ * deliberate edit to this constant, not a silent pass.
  */
-export const SCRIPT_ENTRYPOINT_FLOOR = 7;
+export const SCRIPT_ENTRYPOINT_FLOOR = 8;
 
 /** One file whose extension is outside the `scripts/` allowlist. */
 export interface ScriptAllowlistViolation {
@@ -59,7 +59,7 @@ export function scriptAllowlistViolations(files: readonly string[]): ScriptAllow
         message:
           `${file}: extension is ${JSON.stringify(extension)}. Fix: scripts/ holds one language ` +
           "(TypeScript through Node type stripping) plus shell entry points; put multi-file " +
-          "maintenance code in factory/ instead of adding another runtime.",
+          "maintenance code in mountains/ instead of adding another runtime.",
       },
     ];
   });

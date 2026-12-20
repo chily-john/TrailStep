@@ -777,9 +777,7 @@ const PINNED_CLI_RANKS = [
     rank: 1,
     docGroups: ["project"],
     forbiddenPeers: [],
-    groups: [
-      { name: "project", root: "engine/cli/src/internal/project", targetGroup: "project" },
-    ],
+    groups: [{ name: "project", root: "engine/cli/src/internal/project", targetGroup: "project" }],
   },
   {
     rank: 2,
@@ -811,9 +809,7 @@ const PINNED_CLI_RANKS = [
     rank: 5,
     docGroups: ["notices"],
     forbiddenPeers: [],
-    groups: [
-      { name: "notices", root: "engine/cli/src/internal/notices", targetGroup: "notices" },
-    ],
+    groups: [{ name: "notices", root: "engine/cli/src/internal/notices", targetGroup: "notices" }],
   },
   {
     rank: 6,
@@ -1160,7 +1156,7 @@ const PINNED_TREES = [
   },
   {
     id: "factory-arch",
-    layer: "tooling",
+    layer: "mountains",
     root: "mountains/arch",
     tsconfig: "mountains/arch/tsconfig.json",
     include: ["src/**/*.ts"],
@@ -1219,8 +1215,8 @@ const PINNED_TREES = [
     docUri: null,
   },
   {
-    id: "create-flows",
-    layer: "products",
+    id: "flows",
+    layer: "mountains",
     root: "mountains/flows",
     tsconfig: "mountains/flows/tsconfig.json",
     // DRAIN3 D6 (test infra): moved test fixtures under test/ enter the tree
@@ -1389,7 +1385,7 @@ const PINNED_TREES = [
   },
   {
     id: "sub-agents",
-    layer: "products",
+    layer: "mountains",
     root: "mountains/sub-agents",
     tsconfig: "mountains/sub-agents/tsconfig.json",
     include: [],
@@ -1421,6 +1417,31 @@ const PINNED_TREES = [
     ranks: [],
     unrankedGroups: [
       { name: "src", root: "engine/trailtest/src", targetGroup: "src", allowedImportRanks: [] },
+    ],
+    dispatchers: [],
+    typeOnlyFamilies: [],
+    contractFamilyRoots: [],
+    conventions: PINNED_CONVENTIONS,
+    docUri: null,
+  },
+  {
+    id: "create-flows",
+    layer: "legacy",
+    root: "mountains/create-flows",
+    tsconfig: "mountains/create-flows/tsconfig.json",
+    include: [],
+    exclude: [],
+    sourceExtensions: null,
+    adapters: [],
+    gate: "block",
+    ranks: [],
+    unrankedGroups: [
+      {
+        name: "src",
+        root: "mountains/create-flows/src",
+        targetGroup: "src",
+        allowedImportRanks: [],
+      },
     ],
     dispatchers: [],
     typeOnlyFamilies: [],
@@ -1512,6 +1533,10 @@ const PINNED_SOURCE_OUT_OF_SCOPE = [
   },
   {
     path: "mountains/flows/vitest.config.ts",
+    reason: "Package test-runner config; toolchain, not analyzed source.",
+  },
+  {
+    path: "mountains/create-flows/vitest.config.ts",
     reason: "Package test-runner config; toolchain, not analyzed source.",
   },
   {

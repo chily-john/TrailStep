@@ -776,7 +776,7 @@ describe("changed-file tree mapping", () => {
     expect(mapping.problems).toEqual([]);
     expect(mapping.exempt).toEqual([]);
     expect(mapping.outOfScope).toEqual([]);
-    expect(mapping.trees.map((entry) => entry.tree.id)).toEqual(["cli", "create-flows"]);
+    expect(mapping.trees.map((entry) => entry.tree.id)).toEqual(["cli", "flows"]);
     expect(mapping.trees.map((entry) => entry.tree.gate)).toEqual(["block", "block"]);
   });
 

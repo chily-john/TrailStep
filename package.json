@@ -28,6 +28,7 @@
     "check:dead-code:report": "node mountains/arch/launch.mjs --dead-code",
     "check:dead-code:gate": "node mountains/arch/launch.mjs --dead-code --gate --fail-on-unallowlisted",
     "pack:public:dry-run": "node scripts/pack-public-packages.ts",
+    "pack:consumer:check": "node scripts/check-packed-consumer.ts",
     "sandbox": "node scripts/sandbox.ts"
   },
   "devDependencies": {

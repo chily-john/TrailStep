@@ -228,6 +228,33 @@ jobs:
           path: .trailstep/arch/architecture-scorecard.json
           if-no-files-found: warn
 
+  packed-tarball:
+    name: Packed-tarball consumer chain
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Packed-tarball consumer chain
+        run: pnpm run pack:consumer:check
+
   e2e:
     name: E2E suite
     runs-on: ubuntu-latest

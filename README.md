@@ -254,7 +254,7 @@ The same primitives power larger reusable workflow packages. `@trailstep/sub-age
 
 ## Documentation
 
-- Package READMEs (`packages/*/README.md`) ship with each package and are the in-repo usage reference for that package.
+- Package READMEs (`engine/*/README.md`, `mountains/*/README.md`) ship with each package and are the in-repo usage reference for that package.
 - [`architecture/README.md`](architecture/README.md) is the generated, accepted architecture charter and decision set for this repository; it is replaced wholesale by a later accepted `architecture-charter` run.
 - The canonical project documentation and design/architecture records live in the OpenViking doc store at `viking://resources/trailstep/docs/`, not in an in-repo `docs/` directory. [`OPENVIKING.md`](OPENVIKING.md) is the setup guide for that local index.
 - Contributor documentation conventions are in [`CONTRIBUTING.md`](CONTRIBUTING.md#documentation).

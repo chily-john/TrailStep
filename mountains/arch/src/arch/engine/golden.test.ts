@@ -7,7 +7,7 @@ import { buildGraph } from "./graph/build-graph.js";
 import { summarizeGraph } from "./summarize.js";
 
 const REPO_ROOT = findRepoRoot();
-const CORE_TSCONFIG = join(REPO_ROOT, "packages", "core", "tsconfig.json");
+const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 
 /**
  * Parent Appendix A (re-measured 2026-11-17 on the same tree): 171 files, 860

@@ -98,7 +98,7 @@ describe("tree registry", () => {
     for (const tree of generated) {
       const declared = (tree as { readonly dispatchers?: readonly string[] }).dispatchers;
       expect(declared, tree.id).toBeDefined();
-      if (tree.id === "create-flows") {
+      if (tree.id === "flows") {
         // A6 declares the story dispatcher and PF5 the planning-checkpoint
         // dispatcher; report.test.ts pins both by content.
         expect(declared).toEqual([
@@ -250,7 +250,15 @@ describe("tree registry", () => {
   });
 
   it("declares the project layer ladder as data and names one layer per tree", () => {
-    expect(TREE_LAYERS).toEqual(["runtime", "surfaces", "transport", "products", "tooling"]);
+    expect(TREE_LAYERS).toEqual([
+      "runtime",
+      "surfaces",
+      "transport",
+      "products",
+      "trailleap",
+      "mountains",
+      "legacy",
+    ]);
     expect(manifest.treeLayers).toBe(TREE_LAYERS);
     for (const tree of manifest.trees) {
       expect(manifest.treeLayers, tree.id).toContain(tree.layer);

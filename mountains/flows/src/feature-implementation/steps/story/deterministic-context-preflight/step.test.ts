@@ -18,9 +18,9 @@ import {
 describe("buildDeterministicContextPreflightBrief", () => {
   it("extracts bounded deterministic context without blocking on missing context", async () => {
     const cwd = tmpProject("trailstep-context-preflight-");
-    await mkdir(join(cwd, "packages", "create-flows"), { recursive: true });
+    await mkdir(join(cwd, "mountains", "flows"), { recursive: true });
     await writeFile(
-      join(cwd, "packages", "create-flows", "package.json"),
+      join(cwd, "mountains", "flows", "package.json"),
       JSON.stringify({ name: "@mountains/flows" }),
       "utf8",
     );
@@ -51,9 +51,7 @@ describe("buildDeterministicContextPreflightBrief", () => {
     );
     expect(brief.packageHints).toContain("@mountains/flows");
     expect(brief.symbols).toContain("ContextPreflightStep");
-    expect(brief.recommendedValidationCommands).toContain(
-      "pnpm --filter @mountains/flows test",
-    );
+    expect(brief.recommendedValidationCommands).toContain("pnpm --filter @mountains/flows test");
     expect(brief.summary).toContain("Use package-local checks only.");
   });
 

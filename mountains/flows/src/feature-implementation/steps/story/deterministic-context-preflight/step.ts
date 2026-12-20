@@ -129,7 +129,7 @@ export async function buildDeterministicContextPreflightBrief({
 function extractPathHints(text: string): readonly string[] {
   const candidates: string[] = [];
   const pathPattern =
-    /(?:^|[\s('"`])((?:\.{1,2}\/)?(?:packages|src|docs|scripts|test|tests|\.github|\.pi)\/[A-Za-z0-9_./-]+|[A-Za-z0-9_.-]+\.(?:ts|tsx|js|jsx|json|md|mjs|cjs|svelte|css|yml|yaml))/gmu;
+    /(?:^|[\s('"`])((?:\.{1,2}\/)?(?:packages|engine|mountains|trailleap|src|docs|scripts|test|tests|\.github|\.pi)\/[A-Za-z0-9_./-]+|[A-Za-z0-9_.-]+\.(?:ts|tsx|js|jsx|json|md|mjs|cjs|svelte|css|yml|yaml))/gmu;
   for (const match of text.matchAll(pathPattern)) {
     const candidate = sanitizePathCandidate(match[1]);
     if (candidate) {
@@ -258,8 +258,8 @@ async function packageHintsForFiles(
   const packageDirs = uniqueBounded(
     files.flatMap((file) => {
       const normalizedFile = file.replace(/\\/gu, "/");
-      const match = /^packages\/([^/]+)/u.exec(normalizedFile);
-      return match?.[1] ? [`packages/${match[1]}`] : [];
+      const match = /^(packages|engine|mountains|trailleap)\/([^/]+)/u.exec(normalizedFile);
+      return match?.[1] && match[2] ? [`${match[1]}/${match[2]}`] : [];
     }),
   );
 

@@ -45,17 +45,18 @@ function packageFiles(
   sources: Record<string, string>,
   options: { readonly private?: boolean } = {},
 ): Record<string, string> {
+  const root = pkg === "sub-agents" ? `mountains/${pkg}` : `engine/${pkg}`;
   const files: Record<string, string> = {
-    [`packages/${pkg}/package.json`]: JSON.stringify({
+    [`${root}/package.json`]: JSON.stringify({
       name: `@trailstep/${pkg}`,
       ...(options.private === true ? { private: true } : {}),
     }),
   };
   if (entry !== null) {
-    files[`packages/${pkg}/src/index.ts`] = entry;
+    files[`${root}/src/index.ts`] = entry;
   }
   for (const [file, text] of Object.entries(sources)) {
-    files[`packages/${pkg}/src/${file}`] = text;
+    files[`${root}/src/${file}`] = text;
   }
   return files;
 }
@@ -185,9 +186,7 @@ describe("declared public surface", () => {
 
     const surface = measureDeclaredPublicSurface(io);
 
-    expect(surface.sites.has(siteKey("engine/core/src/api/authoring.ts", "PublicType"))).toBe(
-      true,
-    );
+    expect(surface.sites.has(siteKey("engine/core/src/api/authoring.ts", "PublicType"))).toBe(true);
   });
 
   it("follows a bare workspace specifier to the other package's entry", () => {

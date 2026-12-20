@@ -115,8 +115,8 @@ describe("generated mechanical-rule prompt snippet", () => {
     expect(promptArtifactPath("/repo")).toBe(
       path.join(
         "/repo",
-        "packages",
-        "create-flows",
+        "mountains",
+        "flows",
         "src",
         "shared",
         "architecture-context",

@@ -171,8 +171,8 @@ async function findRecommendedConfigWarnings(
  * no `mountains/arch` at all (every installed-user project) gets no line: there
  * is nothing for that project to check, so silence is the correct report.
  */
-const ARCH_CLI_SEGMENTS = ["factory", "arch", "dist", "cli.js"] as const;
-const ARCH_PACKAGE_SEGMENTS = ["factory", "arch", "package.json"] as const;
+const ARCH_CLI_SEGMENTS = ["mountains", "arch", "dist", "cli.js"] as const;
+const ARCH_PACKAGE_SEGMENTS = ["mountains", "arch", "package.json"] as const;
 const ARCH_CHECK_TIMEOUT_MS = 30_000;
 
 interface ArchCheckOutcome {

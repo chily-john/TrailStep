@@ -49,6 +49,9 @@ jobs:
       - name: Public package pack dry-run
         run: pnpm run pack:public:dry-run
 
+      - name: Packed-tarball consumer chain
+        run: pnpm run pack:consumer:check
+
       - name: Prepare or publish Changesets release
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
@@ -59,12 +62,12 @@ jobs:
           # setup-node writes a .npmrc that points npm at this token, so
           # `changeset publish` (which shells out to npm) can authenticate.
           #
-          # The token must be able to publish the @trailstep scope AND must be
+          # The token must be able to publish the @trailstep AND @mountains scopes AND must be
           # allowed to publish directly. npm is restricting 2FA-bypass tokens
           # for direct publishing; a publish attempt with one fails with an
           # opaque "404 Not Found - PUT .../package" even though the account
           # owns the package. Use a granular access token scoped to
-          # @trailstep with read-write and 2FA bypass, or switch this workflow
+          # @trailstep and @mountains with read-write and 2FA bypass, or switch this workflow
           # to npm trusted publishing (OIDC) - the job already requests
           # id-token: write for it.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

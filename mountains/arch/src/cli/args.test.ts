@@ -224,7 +224,7 @@ describe("architecture CLI argument parsing", () => {
     expect(help).toContain("--check");
     expect(help).toContain("Full-tree blocking gate");
     expect(help).toContain("--emit-prompt <path>");
-    expect(help).toContain("create-flows/src/shared/architecture-context/architecture-rules.md");
+    expect(help).toContain("mountains/flows/src/shared/architecture-context/architecture-rules.md");
   });
 
   it("documents the ratchet rule and its base requirement", () => {

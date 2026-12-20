@@ -104,7 +104,7 @@ function findCliEntryInWorkspace(): string | undefined {
       return nodeModulesCandidate;
     }
 
-    const workspaceCandidate = join(current, "packages", "cli", "dist", "index.js");
+    const workspaceCandidate = join(current, "engine", "cli", "dist", "index.js");
     if (existsSync(workspaceCandidate)) {
       return workspaceCandidate;
     }

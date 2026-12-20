@@ -55,10 +55,10 @@ describe("knip config review", () => {
       "ignore **/.turbo/**",
       "ignore **/dist/**",
       "ignore-dependencies add-mcp",
-      "project-exception src/arch/validation/manifest-validation.ts",
-      "project-exception src/repo/**/*.ts",
       "project-exception src/server/events.ts",
       "project-exception src/server/vite-plugin.ts",
+      "project-exception src/arch/validation/manifest-validation.ts",
+      "project-exception src/repo/**/*.ts",
     ]);
     // The migration list is the amendment's fix-pass input, not a silent pass.
     expect(review.migrate.map(({ pattern }) => pattern)).toEqual(["src/repo/**/*.ts"]);

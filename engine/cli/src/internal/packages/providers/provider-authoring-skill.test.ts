@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../../../../");
-const skillRoots = [join(repoRoot, ".agents", "skills"), join(repoRoot, "packages", "cli")];
+const skillRoots = [join(repoRoot, ".agents", "skills"), join(repoRoot, "engine", "cli")];
 
 async function exists(path: string): Promise<boolean> {
   try {

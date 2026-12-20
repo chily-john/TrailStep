@@ -33,8 +33,7 @@ const SURFACE_FILES: Record<string, string> = {
   "engine/core/package.json": '{"name":"@trailstep/core"}',
   "engine/core/src/index.ts":
     'export { orphanExport } from "./anchor.js";\nexport type { OrphanType } from "./anchor.js";\n',
-  "engine/core/src/anchor.ts":
-    "export const orphanExport = 1;\nexport type OrphanType = string;\n",
+  "engine/core/src/anchor.ts": "export const orphanExport = 1;\nexport type OrphanType = string;\n",
   "engine/core/src/anchor.test.ts":
     'import { orphanExport } from "./anchor.js";\nvoid orphanExport;\n',
   "engine/cli/package.json": '{"name":"@trailstep/cli"}',

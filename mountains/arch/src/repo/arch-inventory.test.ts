@@ -55,7 +55,7 @@ const script = (await import(
 
 const DOC_FIXTURE_PATH = join(
   repoRoot,
-  "factory",
+  "mountains",
   "arch",
   "src",
   "repo",
@@ -304,15 +304,15 @@ describe("arch inventory workspace discovery", () => {
 
   it("reports a workspace member without a package manifest instead of dropping it", async () => {
     const root = await project({
-      "pnpm-workspace.yaml": 'packages:\n  - "factory/*"\n',
+      "pnpm-workspace.yaml": 'packages:\n  - "mountains/*"\n',
       "mountains/arch/package.json": packageJson("@fixture/arch"),
-      "factory/docs/README.md": "docs\n",
+      "mountains/docs/README.md": "docs\n",
     });
 
     const roots = script.discoverProjectRoots(root);
     expect(roots.packages.map((pkg) => pkg.path)).toEqual(["mountains/arch"]);
     expect(roots.unavailableRoots).toContainEqual({
-      path: "factory/docs",
+      path: "mountains/docs",
       reason: expect.stringContaining("no package.json"),
     });
   });
@@ -394,9 +394,7 @@ describe("arch inventory declared facts", () => {
     expect(inventory.schemaVersion).toBe(1);
     expect(inventory.facts?.map((fact) => fact.name)).toContain("run events");
     const events = inventory.facts?.find((fact) => fact.artifact === "events.jsonl");
-    expect(events?.writers).toEqual([
-      "engine/core/src/internal/run-store/artifacts/event-log.ts",
-    ]);
+    expect(events?.writers).toEqual(["engine/core/src/internal/run-store/artifacts/event-log.ts"]);
     expect(events?.readers.length).toBeGreaterThan(0);
     expect(inventory.ruleHomes?.map((home) => home.rule)).toEqual([
       "path-resolution",
@@ -411,7 +409,7 @@ describe("arch inventory declared facts", () => {
 
   it("emits an explicit fallback artifact entry when the manifest declares no facts", async () => {
     const root = await project({
-      "pnpm-workspace.yaml": 'packages:\n  - "factory/*"\n',
+      "pnpm-workspace.yaml": 'packages:\n  - "mountains/*"\n',
       "mountains/arch/package.json": packageJson("@trailstep/factory-arch", { private: true }),
       "mountains/arch/src/arch/manifest.ts":
         'export const manifest = { ranks: [], unrankedGroups: [], typeOnlyFamilies: [], ruleOrder: [], rules: {}, docUri: "fixture", budgets: {} };\n',

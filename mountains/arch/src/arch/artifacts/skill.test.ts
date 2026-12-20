@@ -101,9 +101,9 @@ describe("generated architecture skill", () => {
       "there is no `--skip <rule>`",
       manifest.docUri,
       "## Trees",
-      "Layers, low → high (project order): `runtime`, `surfaces`, `transport`, `products`, `tooling`.",
+      "Layers, low → high (project order): `runtime`, `surfaces`, `transport`, `products`, `trailleap`, `mountains`, `legacy`.",
       "- `core` — `engine/core`, layer: `runtime`, gate: block.",
-      "- `factory-arch` — `mountains/arch`, layer: `tooling`, gate: block.",
+      "- `factory-arch` — `mountains/arch`, layer: `mountains`, gate: block.",
       "`--report` and `--check` analyze every tree; `--changed` analyzes only the trees its touched",
       "files belong to. A tree's `gate` decides the verdict: `block` strict findings fail the",
     ]) {
@@ -118,12 +118,12 @@ describe("generated architecture skill", () => {
     const withDispatcher: ArchRegistry = {
       ...manifest,
       trees: manifest.trees.map((tree) =>
-        tree.id === "create-flows" ? { ...tree, dispatchers: [dispatcher] } : tree,
+        tree.id === "flows" ? { ...tree, dispatchers: [dispatcher] } : tree,
       ),
     };
 
     expect(renderSkill(withDispatcher)).toContain(
-      `- \`create-flows\` — \`mountains/flows\`, layer: \`products\`, gate: block, dispatchers: \`${dispatcher}\`.`,
+      `- \`flows\` — \`mountains/flows\`, layer: \`mountains\`, gate: block, dispatchers: \`${dispatcher}\`.`,
     );
   });
 

@@ -250,7 +250,7 @@ describe("real registry", () => {
       "factory-arch",
       "authoring",
       "cli",
-      "create-flows",
+      "flows",
       "dashboard",
       "mcp",
       "provider-claude",
@@ -259,21 +259,23 @@ describe("real registry", () => {
       "provider-pi",
       "sub-agents",
       "trailtest",
+      "create-flows",
     ]);
     expect(report.trees.map((tree) => tree.tree.layer)).toEqual([
       "runtime",
-      "tooling",
+      "mountains",
       "surfaces",
       "products",
-      "products",
+      "mountains",
       "products",
       "transport",
       "surfaces",
       "surfaces",
       "surfaces",
       "surfaces",
-      "products",
+      "mountains",
       "surfaces",
+      "legacy",
     ]);
     expect(report.scorecard.trees.map((tree) => tree.layer)).toEqual(
       report.trees.map((tree) => tree.tree.layer),
@@ -306,6 +308,8 @@ describe("real registry", () => {
       "block",
       // Per-tree promotion: trailtest had strict 0 with no recorded blocker.
       "block",
+      // The deprecated @trailstep/create-flows alias package is a blocking tree.
+      "block",
     ]);
 
     // create-flows A6 declares the first dispatcher: the story router, whose
@@ -320,8 +324,7 @@ describe("real registry", () => {
     // a stale declaration. The strategy loop gets one owner-view entry: the 5
     // folders of the `strategy` group, and no group-view entry because the
     // whole loop sits inside that one group.
-    const storyDispatcher =
-      "mountains/flows/src/feature-implementation/steps/story/story-router";
+    const storyDispatcher = "mountains/flows/src/feature-implementation/steps/story/story-router";
     const planningCheckpointDispatcher =
       "mountains/flows/src/feature-implementation/steps/strategy/planning-checkpoint";
     expect(report.trees.map((tree) => tree.scorecard.dispatchers)).toEqual([
@@ -338,10 +341,11 @@ describe("real registry", () => {
       [],
       [],
       [],
+      [],
     ]);
     for (const tree of report.scorecard.trees) {
       const expected =
-        tree.id === "create-flows"
+        tree.id === "flows"
           ? [
               { dispatcher: storyDispatcher, spokes: 2 },
               { dispatcher: storyDispatcher, spokes: 7 },
@@ -941,8 +945,8 @@ describe("real registry", () => {
       // `shared/story/story-contract.test.ts` and adjusts imports: files
       // 171 -> 170, edges 442 -> 443; strict stays 0. DRAIN3 D4 deletes the
       // unused inventory `discover.ts` production module and its test:
-      // 170/443 -> 168/441; strict stays 0.
-      { id: "create-flows", files: 168, edges: 441, strict: 0 },
+      // 170/443 -> 168/441; strict stays 0; phase 5 moved the tree to `flows`.
+      { id: "flows", files: 168, edges: 441, strict: 0 },
       // PF9 S2 makes the dashboard's `.svelte` SFC a component node: files
       // 19 -> 20 (one component) and edges 20 -> 23 (main.ts -> App.svelte,
       // App.svelte -> events/events, App.svelte -> server/server). Production
@@ -977,6 +981,9 @@ describe("real registry", () => {
       // shared step-id scanner module and its seeded test: files 8 -> 10,
       // edges 10 -> 13; strict stays 0.
       { id: "trailtest", files: 10, edges: 13, strict: 0 },
+      // Phase 5 adds the deprecated @trailstep/create-flows alias package
+      // tree (one production re-export module, one colocated test, one test import).
+      { id: "create-flows", files: 2, edges: 1, strict: 0 },
     ]);
 
     // The analyzed set per tree, literal and measured at this commit. Each
@@ -1056,7 +1063,7 @@ describe("real registry", () => {
         // Drain2 fix-now batch C6/C7 deletes `story-contract.test.ts`:
         // 170/127/43 files. DRAIN3 D4 deletes the inventory `discover.ts` and
         // `discover.test.ts` pair: 168/126/42 files.
-        id: "create-flows",
+        id: "flows",
         files: { total: 168, production: 126, tests: 42, components: 0 },
         recordedImports: { total: 10, asset: 10, component: 0 },
         parseErrors: 0,
@@ -1120,9 +1127,16 @@ describe("real registry", () => {
         parseErrors: 0,
         resolutionErrors: 0,
       },
+      {
+        id: "create-flows",
+        files: { total: 2, production: 1, tests: 1, components: 0 },
+        recordedImports: { total: 0, asset: 0, component: 0 },
+        parseErrors: 0,
+        resolutionErrors: 0,
+      },
     ]);
 
-    const createFlows = report.trees.find((tree) => tree.tree.id === "create-flows");
+    const createFlows = report.trees.find((tree) => tree.tree.id === "flows");
     expect(createFlows).toBeDefined();
     const recordedImports = createFlows?.graph.recordedImports ?? [];
     expect(recordedImports).toHaveLength(10);
@@ -1425,8 +1439,8 @@ describe("real registry", () => {
     // trailtest step-id scanner module and its seeded test: aggregate files
     // 1108 -> 1110 and edges 3475 -> 3478. The A17 post-review fix adds two
     // core branch-state scope edges: aggregate edges 3478 -> 3480.
-    expect(report.scorecard.files.total).toBe(1110);
-    expect(report.scorecard.edges.total).toBe(3480);
+    expect(report.scorecard.files.total).toBe(1112);
+    expect(report.scorecard.edges.total).toBe(3481);
     // Repo-level G9 is clean on the committed tree; the aggregate strict total
     // is the sum of every tree's strict count plus G9's zero. PF5 re-anchors
     // create-flows 3 -> 2: G1 1 -> 0 once `planning-checkpoint` is the second

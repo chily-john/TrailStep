@@ -49,7 +49,8 @@ const coreDistUrl = pathToFileURL(
 ).href;
 
 function workflowSource(): string {
-  return `import { done, step } from '${coreDistUrl}';
+  return `import { authoring } from '${coreDistUrl}';
+const { done, step } = authoring;
 
 const schema = {
   validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),

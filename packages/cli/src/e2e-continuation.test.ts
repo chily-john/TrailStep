@@ -22,7 +22,8 @@ async function writeDirectWorkflowFile(cwd: string): Promise<void> {
   await mkdir(workflowDir, { recursive: true });
   await writeFile(
     join(workflowDir, "review.mjs"),
-    `import { done, step } from '${coreImportUrl}';
+    `import { authoring } from '${coreImportUrl}';
+    const { done, step } = authoring;
 
     const schema = {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
@@ -62,7 +63,8 @@ async function writeContinuationWorkflowPackage(cwd: string): Promise<void> {
   });
   await writeFile(
     join(packageDir, "index.mjs"),
-    `import { done, shape, step } from '${coreImportUrl}';
+    `import { authoring } from '${coreImportUrl}';
+    const { done, shape, step } = authoring;
 
     const defineWorkflow = (options) => options;
     const taskShape = shape({ task: 'string' });

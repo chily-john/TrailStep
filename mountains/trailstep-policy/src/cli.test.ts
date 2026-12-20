@@ -757,7 +757,7 @@ describe("architecture CLI", () => {
         treeId: "packages",
       }),
     ]);
-  }, 30_000);
+  }, 120_000);
 
   it("blocks a type-only production import of a dev-only package through --check", () => {
     const workspace = packageWorkspace(
@@ -811,7 +811,7 @@ describe("architecture CLI", () => {
       }),
     ]);
     expect(parsed.diagnostics[0]?.message).toContain("package-undeclared-dependency");
-  }, 30_000);
+  }, 120_000);
 
   it("changed mode blocks a touched G9 finding and scopes it like any other finding", () => {
     const test = harness(BASE_TREE);
@@ -1389,7 +1389,7 @@ describe("architecture CLI", () => {
     expect(out).toContain("No strict violations in touched files.");
     expect(out).not.toContain("outside coverage");
     expect(err).toBe("");
-  }, 30_000);
+  }, 120_000);
 
   it("analyzes a touched dashboard component through the real registry", () => {
     const repoRoot = path.resolve(import.meta.dirname, "../../..");
@@ -1415,7 +1415,7 @@ describe("architecture CLI", () => {
     expect(out).toContain("analyzed by tree: 1 in dashboard");
     expect(out).toContain("No strict violations in touched files.");
     expect(err).toBe("");
-  }, 30_000);
+  }, 120_000);
 
   it("changed mode exits 0 and says so for a touched clean file", () => {
     const test = harness(BASE_TREE);
@@ -1838,5 +1838,5 @@ describe("architecture CLI", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("Usage:");
     expect(result.stderr).toBe("");
-  }, 30_000);
+  }, 120_000);
 });

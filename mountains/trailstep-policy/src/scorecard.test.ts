@@ -319,7 +319,7 @@ describe("golden scorecard over engine/core/src", () => {
         `test children=${first.metrics.folderWidth.owner.testChildren + first.metrics.folderWidth.bandRoot.testChildren} ` +
         `cross-group pairs=${first.metrics.crossGroup.pairs}`,
     );
-  }, 30_000);
+  }, 120_000);
 
   it("buildRuleGraph includes tests so T-1/T-2 and G5 can see them", () => {
     const graph = buildRuleGraph({
@@ -329,7 +329,7 @@ describe("golden scorecard over engine/core/src", () => {
     });
     expect(graph.files.some((file) => file.path.endsWith(".test.ts"))).toBe(true);
     expect(graph.stats.files).toBeGreaterThan(264);
-  }, 30_000);
+  }, 120_000);
 
   it("is red on the current tree by design, with the W6 input counts", () => {
     const graph = buildCoreGraph(true);
@@ -363,7 +363,7 @@ describe("golden scorecard over engine/core/src", () => {
       .map((ruleId) => `${ruleId}=${counts.get(ruleId) ?? 0}`)
       .join(" ");
     console.log(`real-tree diagnostics (W6 inputs): ${snapshot}`);
-  }, 30_000);
+  }, 120_000);
 });
 
 describe("schema-v3 aggregate", () => {

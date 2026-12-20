@@ -53,9 +53,7 @@ export const TREE_LAYERS = manifest.treeLayers;
 const coreTree = manifest.trees.find((tree) => tree.id === "core");
 if (coreTree === undefined) throw new Error("manifest has no core tree");
 export const CORE_TREE: ArchTree = coreTree;
-const archTree =
-  manifest.trees.find((tree) => tree.id === "arch") ??
-  manifest.trees.find((tree) => tree.id === "factory-arch");
+const archTree = manifest.trees.find((tree) => tree.id === "arch");
 if (archTree === undefined) throw new Error("manifest has no arch checker tree");
 export const FACTORY_ARCH_TREE: ArchTree = archTree;
 const flowsTree = manifest.trees.find((tree) => tree.id === "flows");

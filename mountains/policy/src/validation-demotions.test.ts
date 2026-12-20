@@ -32,7 +32,7 @@ function fixtureRoot(): { root: string; registry: ArchRegistry } {
     },
   ] as const;
   const tree: ArchTree = {
-    id: "core",
+    id: "app",
     layer: "app",
     root: "packages/app",
     tsconfig: "packages/app/tsconfig.json",
@@ -90,6 +90,54 @@ function baseDemotion() {
 }
 
 describe("scoped rule specs and demotions", () => {
+  it("validates every tree id uniformly and rejects a seeded tree violation", () => {
+    const { root, registry } = fixtureRoot();
+    expect(manifestProblems(registry, root)).toEqual([]);
+    const empty = { ...registry, trees: [] } as ArchRegistry;
+    expect(manifestProblems(empty, root).map((problem) => problem.code)).toContain("trees-empty");
+    const broken = {
+      ...registry,
+      trees: registry.trees.map((tree) => ({
+        ...tree,
+        ranks: [{ rank: -1, docGroups: ["core"], forbiddenPeers: [], groups: [] }],
+      })),
+    } as ArchRegistry;
+    const codes = manifestProblems(broken, root).map((problem) => problem.code);
+    expect(codes).toContain("rank-invalid");
+  });
+
+  it("accepts consumer-declared rule-home names and vocabulary, rejecting malformed entries", () => {
+    const { root, registry } = fixtureRoot();
+    const tree = registry.trees[0];
+    if (tree === undefined) throw new Error("fixture registry must declare a tree");
+    const home = { rule: "custom-rule", home: "packages/app/src/core/owner/owner.ts" };
+    const withRuleHomes = (ruleHomes: readonly unknown[], vocabulary?: unknown): ArchRegistry =>
+      ({
+        ...registry,
+        ...(vocabulary === undefined ? {} : { ruleHomeVocabulary: vocabulary }),
+        trees: [{ ...tree, ruleHomes }],
+      }) as unknown as ArchRegistry;
+
+    expect(manifestProblems(withRuleHomes([home]), root)).toEqual([]);
+    expect(manifestProblems(withRuleHomes([home], ["custom-rule"]), root)).toEqual([]);
+    expect(
+      manifestProblems(withRuleHomes([home], ["other-rule"]), root).map((p) => p.code),
+    ).toContain("rule-home-rule-invalid");
+    expect(
+      manifestProblems(withRuleHomes([{ rule: "Bad_Rule", home: home.home }]), root).map(
+        (p) => p.code,
+      ),
+    ).toContain("rule-home-rule-invalid");
+    expect(
+      manifestProblems(withRuleHomes([{ rule: "custom-rule", home: "/absolute.ts" }]), root).map(
+        (p) => p.code,
+      ),
+    ).toContain("rule-home-path-invalid");
+    expect(
+      manifestProblems(withRuleHomes([home], ["Bad_Rule"]), root).map((p) => p.code),
+    ).toContain("rule-home-vocabulary-invalid");
+  });
+
   it("accepts a scoped demotion with a future expiry", () => {
     const { root, registry } = fixtureRoot();
     expect(manifestProblems({ ...registry, demotions: [baseDemotion()] }, root)).toEqual([]);

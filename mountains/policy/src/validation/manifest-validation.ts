@@ -106,7 +106,7 @@ function pathExists(path: string): boolean {
  * Validates the registry against a tree root. Pure over the manifest object
  * plus small filesystem reads: the shared rule table must be internally closed,
  * every declared folder and exemption path must resolve, and every tree's body
- * is checked with the same validator as core.
+ * is checked with the same validator.
  *
  * `root` is injected so a self-test can point at a temp fixture (or a copy with
  * one folder deleted) without touching the real tree — T-4.

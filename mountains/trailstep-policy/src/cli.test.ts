@@ -199,6 +199,9 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
   };
   const registry: ArchRegistry = {
     ...manifest,
+    // The fixture registry is synthetic; consumer rule-module loading is proved
+    // through the generic launcher tests, not this harness.
+    ruleModules: [],
     trees: [fixtureTree],
     coverageExemptions: options.coverageExemptions ?? [],
     sourceOutOfScope: options.sourceOutOfScope ?? [],
@@ -317,7 +320,7 @@ function packageWorkspace(
   });
   return {
     root,
-    registry: { ...manifest, treeLayers, trees } as ArchRegistry,
+    registry: { ...manifest, ruleModules: [], treeLayers, trees } as ArchRegistry,
     filesByTree,
   };
 }

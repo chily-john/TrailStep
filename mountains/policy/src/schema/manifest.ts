@@ -139,6 +139,18 @@ export interface ArchRegistry extends ArchManifest {
   readonly sourceOutOfScope: readonly import("./manifest-types.js").SourceOutOfScope[];
   /** Optional consumer-defined deferral slice vocabulary for coverage exemptions. */
   readonly coverageDeferralSlices?: readonly string[];
+  /**
+   * Optional project-wide vocabulary for declared rule homes. When present, every
+   * `ruleHomes[].rule` must name one of these entries; when absent, rule names
+   * are validated as open kebab-case strings.
+   */
+  readonly ruleHomeVocabulary?: readonly string[];
+  /**
+   * Optional project-root-relative module paths exporting a `rules` array of
+   * consumer `RuleModule`s. The CLI launcher loads them over the built-ins and
+   * fails closed when a module is missing or malformed.
+   */
+  readonly ruleModules?: readonly string[];
   /** Optional SARIF tool driver name; defaults to `arch-check`. */
   readonly toolName?: string;
   /** Optional scorecard artifact path; defaults to `.mountain/arch-scorecard.json`. */

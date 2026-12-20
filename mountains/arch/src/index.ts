@@ -59,6 +59,13 @@ export type {
   ParseError,
   ResolutionError,
 } from "./arch/arch.js";
+/**
+ * Built-in-only compatibility exports (`BIOME_OWNED_RULE_IDS`,
+ * `METRIC_RULE_IDS`, `REPO_LEVEL_RULE_IDS`, `REVIEW_RULE_IDS`,
+ * `STRICT_RULE_IMPLEMENTATIONS`) classify the built-in rule set only; consumer
+ * rules are classified through the open registry (`DEFAULT_RULE_REGISTRY`,
+ * `createRuleRegistry`) and its `isPerTreeRuleId`/`isRepoLevelRuleId` helpers.
+ */
 export {
   activeDemotions,
   BIOME_OWNED_RULE_IDS,

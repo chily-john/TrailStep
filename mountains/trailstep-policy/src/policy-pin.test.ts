@@ -2879,10 +2879,10 @@ describe("policy content pin", () => {
     expect(Object.hasOwn(manifest.rules, "G7")).toBe(false);
   });
 
-  it("pins the T-3 allowlist: the 11 reviewed T-3c exemptions and review date", () => {
+  it("pins the T-3 allowlist: the 13 reviewed T-3c exemptions and review date", () => {
     // The structural exemptions live in the rule; the declared table is only for
     // a measured false positive, so an entry here is a reviewed decision. The
-    // eleven entries are T-3c (no production import edge) exemptions for tests
+    // thirteen entries are T-3c (no production import edge) exemptions for tests
     // whose subject is repository content, a subprocess, a component, or test
     // support; every one carries the same tracking finding and expiry.
     expect(manifest.testQuality.reviewedOn).toBe("2026-12-14");

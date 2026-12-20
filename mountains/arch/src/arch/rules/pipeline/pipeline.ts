@@ -5,6 +5,7 @@ export type { RuleRegistry } from "./rule-registry.js";
 export {
   BUILTIN_RULE_MODULES,
   repoLevelRuleIds,
+  ruleRegistryForManifest,
 } from "./rule-registry.js";
 export type { PerTreeRuleId, RepoLevelRuleId, StrictRuleId } from "./run-rules.js";
 export {

@@ -2,9 +2,9 @@
  * Tree-body and registry validation for `manifestProblems`.
  *
  * Split out of `manifest-validation.ts` to keep both files under the 600-line
- * budget (G6, Biome-owned). The body checks are shared verbatim by core and
- * every other tree; the registry checks are the fail-closed tree/coverage
- * invariants that a new tree or a deferred package must satisfy.
+ * budget (G6, Biome-owned). The body checks are shared verbatim by every tree;
+ * the registry checks are the fail-closed tree/coverage invariants that a new
+ * tree or a deferred package must satisfy.
  */
 
 import { statSync } from "node:fs";
@@ -19,7 +19,7 @@ import {
   treeLayerProblems,
   treeManifest,
 } from "../schema/schema.js";
-import { treeFactProblems } from "./fact-validation.js";
+import { ruleHomeVocabularyProblems, treeFactProblems } from "./fact-validation.js";
 import { folderLexiconProblems } from "./lexicon-validation.js";
 import type { ManifestProblem } from "./manifest-validation.js";
 
@@ -42,12 +42,11 @@ function isFile(path: string): boolean {
 /**
  * The per-tree body checks: ranks, unranked groups, declared families, and the
  * root/name/target relations among them. Kept separate from the shared rule
- * table so the registry can validate every tree with exactly the same checks
- * (a non-core tree gets no weaker validation than core).
+ * table so the registry validates every tree with the same checks, regardless
+ * of its id.
  *
- * `label` prefixes diagnostics for a non-core tree; the core top-level body
- * passes the empty label so its messages stay byte-identical to the historical
- * validator output.
+ * `label` prefixes diagnostics for a tree; the top-level manifest body passes
+ * the empty label.
  */
 export function treeBodyProblems(
   body: Pick<ArchManifest, "ranks" | "unrankedGroups" | "typeOnlyFamilies" | "contractFamilyRoots">,
@@ -353,9 +352,10 @@ function treeDispatcherProblems(
 }
 
 /**
- * The registry invariants: tree identity/roots/toolchains/globs, the core
- * compatibility check, root disjointness, coverage exemptions and the recorded
- * out-of-scope surfaces. Returns problems in a deterministic order.
+ * The registry invariants: consumer config vocabularies, tree
+ * identity/roots/toolchains/globs/bodies, root disjointness, coverage
+ * exemptions and the recorded out-of-scope surfaces. Returns problems in a
+ * deterministic order.
  */
 export function registryProblems(manifest: ArchRegistry, root: string): readonly ManifestProblem[] {
   const problems: ManifestProblem[] = [];
@@ -372,6 +372,39 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
   // error: the layer rule must never guess an order.
   for (const problem of treeLayerProblems(manifest)) {
     add(problem.code, problem.message);
+  }
+
+  // Consumer-declared rule-home vocabulary (optional) and manifest rule
+  // modules (optional) are project data and must fail closed when malformed.
+  for (const problem of ruleHomeVocabularyProblems(manifest.ruleHomeVocabulary)) {
+    add(problem.code, problem.message);
+  }
+  const rawRuleModules: unknown = manifest.ruleModules;
+  if (rawRuleModules !== undefined) {
+    if (!Array.isArray(rawRuleModules)) {
+      add("rule-modules-invalid", "ruleModules must be an array of project-relative module paths");
+    } else {
+      const seenModules = new Set<string>();
+      for (const entry of rawRuleModules) {
+        const specifier = typeof entry === "string" ? entry.trim() : "";
+        if (
+          specifier === "" ||
+          specifier.startsWith("/") ||
+          specifier.includes("\\") ||
+          specifier.split("/").includes("..")
+        ) {
+          add(
+            "rule-module-path-invalid",
+            `ruleModules entry "${String(entry)}" must be a non-empty project-relative '/'-separated path`,
+          );
+          continue;
+        }
+        if (seenModules.has(specifier)) {
+          add("rule-module-duplicate", `ruleModules declares "${specifier}" more than once`);
+        }
+        seenModules.add(specifier);
+      }
+    }
   }
 
   // The registry is fail-closed: a tree without its folder or its toolchain is
@@ -431,9 +464,9 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
         );
       }
     }
-    // Adapter declarations are checked for every tree, core included: an
-    // adapter is a resolution capability, so a malformed one must fail closed
-    // before any import can silently resolve through it.
+    // Adapter declarations are checked for every tree: an adapter is a
+    // resolution capability, so a malformed one must fail closed before any
+    // import can silently resolve through it.
     for (const problem of treeAdapterProblems(tree)) {
       add(problem.code, problem.message);
     }
@@ -470,38 +503,17 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
     )) {
       add(problem.code, problem.message);
     }
-    for (const problem of treeFactProblems(tree.facts, tree.ruleHomes, tree.id, tree.root)) {
+    for (const problem of treeFactProblems(
+      tree.facts,
+      tree.ruleHomes,
+      manifest.ruleHomeVocabulary,
+      tree.id,
+      tree.root,
+    )) {
       add(problem.code, problem.message);
     }
-    // A non-core tree owns its body; validate it with the core checks. The core
-    // tree's body IS the top-level body, validated once above, so validating it
-    // again would duplicate every diagnostic. The equality check below instead
-    // catches a core tree that drifts from the compatibility surface.
-    if (tree.id !== "core") {
-      problems.push(...treeBodyProblems(treeManifest(manifest, tree), root, `tree "${tree.id}"`));
-    }
-  }
-
-  const coreTree = manifest.trees.find((tree) => tree.id === "core");
-  if (coreTree === undefined) {
-    add("tree-core-missing", 'the registry must declare the "core" tree');
-  } else {
-    for (const field of [
-      "ranks",
-      "unrankedGroups",
-      "typeOnlyFamilies",
-      "contractFamilyRoots",
-      "facts",
-      "ruleHomes",
-      "conventions",
-    ] as const) {
-      if (JSON.stringify(coreTree[field]) !== JSON.stringify(manifest[field])) {
-        add(
-          "tree-core-drift",
-          `the core tree's ${field} differs from the manifest's top-level ${field}; they must be the same value`,
-        );
-      }
-    }
+    // Every tree owns its body and is validated identically, regardless of id.
+    problems.push(...treeBodyProblems(treeManifest(manifest, tree), root, `tree "${tree.id}"`));
   }
 
   // Roots must not nest: a tree nested inside another would double-analyze the

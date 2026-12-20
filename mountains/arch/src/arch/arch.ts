@@ -78,6 +78,7 @@ export {
   repoLevelRuleIds,
   resolutionErrorDiagnostics,
   ruleFixtureFor,
+  ruleRegistryForManifest,
   runPackageRule,
   runRepoRules,
   runRuleOnFixture,

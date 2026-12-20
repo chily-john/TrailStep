@@ -227,7 +227,7 @@ describe("tree registry", () => {
     } satisfies RankGroup;
     expect(group.name).toBe("provider-pi");
 
-    // Runtime evidence: the factory-arch tree declares a non-core group and the
+    // Runtime evidence: the arch tree declares a non-core group and the
     // validator accepts it against the real tree.
     expect(FACTORY_ARCH_TREE.unrankedGroups[0]?.name).toBe("src");
     expect(manifestProblems(manifest, REPO_ROOT)).toEqual([]);
@@ -303,7 +303,7 @@ describe("tree registry", () => {
       (problem) => problem.code,
     );
     expect(codes).toContain("trees-empty");
-    expect(codes).toContain("tree-core-missing");
+    expect(codes).not.toContain("tree-core-missing");
   });
 
   it("resolves the default tsconfig, include/exclude globs and source extensions", () => {

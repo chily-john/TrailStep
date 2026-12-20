@@ -806,6 +806,17 @@ function withCoreLexicon(lexicon: FolderLexicon | undefined): ArchRegistry {
 }
 
 describe("manifest validation: declared facts and rule homes", () => {
+  it("pins TrailStep's declared rule-home vocabulary", () => {
+    expect(manifest.ruleHomeVocabulary).toEqual([
+      "path-resolution",
+      "config-write",
+      "terminal-state",
+      "attempt-accounting",
+      "schema-version",
+      "run-identity",
+    ]);
+  });
+
   const FACT = {
     name: "events",
     artifact: "events.jsonl",

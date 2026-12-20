@@ -31,7 +31,6 @@ export {
   type RankGroup,
   type RankLayer,
   type RankLevel,
-  RULE_HOMES,
   type RuleHome,
   type RuleHomeEntry,
   type RuleId,

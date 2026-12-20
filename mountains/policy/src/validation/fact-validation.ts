@@ -1,5 +1,5 @@
 /**
- * Charter P3-D fact and rule-home validation for `manifestProblems`.
+ * Fact and rule-home validation for `manifestProblems`.
  *
  * Split out of `manifest-tree-validation.ts` to keep both files under the
  * 600-line budget (G6, Biome-owned). Paths stay structural here (containment,
@@ -7,14 +7,14 @@
  * analyzed tree is N-5's reportable finding.
  */
 
-import { type FactDeclaration, RULE_HOMES, type RuleHomeEntry } from "../schema/schema.js";
+import type { FactDeclaration, RuleHomeEntry } from "../schema/schema.js";
 
 interface FactProblem {
   readonly code: string;
   readonly message: string;
 }
 
-const RULE_HOME_VOCABULARY: ReadonlySet<string> = new Set(RULE_HOMES);
+const RULE_NAME_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 function isSafeRelativePath(value: string): boolean {
   return (
@@ -26,14 +26,55 @@ function isSafeRelativePath(value: string): boolean {
 }
 
 /**
- * Charter P3-D: facts declare one writer and readers inside the tree, and
- * ruleHomes declare the closed vocabulary's single owner per rule. Paths stay
- * structural here (containment, not filesystem existence): whether a declared
- * writer is actually in the analyzed tree is N-5's reportable finding.
+ * Validates the optional manifest-declared rule-home vocabulary: a list of
+ * unique, non-empty kebab-case rule names. Absent means rule names are open.
+ */
+export function ruleHomeVocabularyProblems(
+  vocabulary: readonly string[] | undefined,
+): FactProblem[] {
+  const problems: FactProblem[] = [];
+  if (vocabulary === undefined) {
+    return problems;
+  }
+  if (!Array.isArray(vocabulary)) {
+    problems.push({
+      code: "rule-home-vocabulary-invalid",
+      message: "ruleHomeVocabulary must be an array of non-empty kebab-case rule names",
+    });
+    return problems;
+  }
+  const seen = new Set<string>();
+  for (const entry of vocabulary) {
+    const name = typeof entry === "string" ? entry : "";
+    if (!RULE_NAME_PATTERN.test(name)) {
+      problems.push({
+        code: "rule-home-vocabulary-invalid",
+        message: `ruleHomeVocabulary entry "${String(entry)}" must be non-empty kebab-case`,
+      });
+      continue;
+    }
+    if (seen.has(name)) {
+      problems.push({
+        code: "rule-home-vocabulary-duplicate",
+        message: `ruleHomeVocabulary declares "${name}" more than once`,
+      });
+    }
+    seen.add(name);
+  }
+  return problems;
+}
+
+/**
+ * Facts declare one writer and readers inside the tree, and ruleHomes declare
+ * the consumer's single owner per cross-cutting rule. A declared vocabulary
+ * closes the rule-name set; without one, names are open validated strings.
+ * Paths stay structural here (containment, not filesystem existence): whether a
+ * declared writer is actually in the analyzed tree is N-5's reportable finding.
  */
 export function treeFactProblems(
   facts: readonly FactDeclaration[] | undefined,
   ruleHomes: readonly RuleHomeEntry[] | undefined,
+  ruleHomeVocabulary: readonly string[] | undefined,
   treeId: string,
   treeRoot: string,
 ): FactProblem[] {
@@ -86,19 +127,32 @@ export function treeFactProblems(
     }
   }
 
+  const vocabulary =
+    ruleHomeVocabulary === undefined ? undefined : new Set<string>(ruleHomeVocabulary);
   const seenRuleHomes = new Set<string>();
   for (const home of ruleHomes ?? []) {
-    if (!RULE_HOME_VOCABULARY.has(home.rule)) {
-      add("rule-home-rule-invalid", `declares rule home for unknown rule "${String(home.rule)}"`);
+    const rawRule: unknown = (home as { readonly rule?: unknown }).rule;
+    const ruleName = typeof rawRule === "string" ? rawRule : "";
+    if (!RULE_NAME_PATTERN.test(ruleName)) {
+      add(
+        "rule-home-rule-invalid",
+        `declares rule home for malformed rule name "${String(rawRule)}"`,
+      );
+    } else if (vocabulary !== undefined && !vocabulary.has(ruleName)) {
+      add(
+        "rule-home-rule-invalid",
+        `declares rule home for unknown rule "${ruleName}" (not in ruleHomeVocabulary)`,
+      );
     }
-    if (seenRuleHomes.has(home.rule)) {
-      add("rule-home-duplicate", `declares rule "${home.rule}" more than once`);
+    const key = ruleName === "" ? String(rawRule) : ruleName;
+    if (seenRuleHomes.has(key)) {
+      add("rule-home-duplicate", `declares rule "${key}" more than once`);
     }
-    seenRuleHomes.add(home.rule);
+    seenRuleHomes.add(key);
     if (!isSafeRelativePath(home.home)) {
       add(
         "rule-home-path-invalid",
-        `rule "${home.rule}" home "${home.home}" must be a repo-relative path`,
+        `rule "${key}" home "${home.home}" must be a repo-relative path`,
       );
     }
   }

@@ -23,6 +23,24 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+function runCliLauncher(cwd: string): { status: number; stdout: string; stderr: string } {
+  try {
+    const stdout = execFileSync(process.execPath, [LAUNCHER, "--check", "--json"], {
+      cwd,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    return { status: 0, stdout, stderr: "" };
+  } catch (error) {
+    const failed = error as { status?: number; stdout?: string; stderr?: string };
+    return {
+      status: failed.status ?? -1,
+      stdout: failed.stdout ?? "",
+      stderr: failed.stderr ?? "",
+    };
+  }
+}
+
 const CLEAN_FILES: Record<string, string> = {
   "src/core/owner/owner.ts": "export const owner = 1;\n",
   "src/core/owner/private.ts": "export const privateValue = 1;\n",
@@ -49,7 +67,7 @@ function manifestRegistry(extraRules: Record<string, RuleSpec> = {}): ArchRegist
     treeLayers: ["fixture"],
     trees: [
       {
-        id: "core",
+        id: "app",
         layer: "fixture",
         root: ".",
         tsconfig: "tsconfig.json",
@@ -116,8 +134,28 @@ describe("consumer-loaded generic checker", () => {
     const root = writeFixture(CLEAN_FILES, manifestRegistry());
     const result = runArchCheck({ root });
     expect(result.blocking).toBe(false);
+    expect(result.manifest.trees[0]?.id).toBe("app");
     expect(result.report.trees[0]?.tree.root).toBe(".");
     expect(result.report.scorecard.strictViolations).toBe(0);
+  });
+
+  it("validates every tree body uniformly and rejects a seeded non-core tree violation", () => {
+    const base = manifestRegistry();
+    const tree = base.trees[0];
+    if (tree === undefined) throw new Error("fixture registry must declare a tree");
+    const brokenRoot = writeFixture(CLEAN_FILES, {
+      ...base,
+      trees: [
+        {
+          ...tree,
+          ranks: tree.ranks.map((layer) => ({
+            ...layer,
+            groups: layer.groups.map((group) => ({ ...group, root: "src/missing-core" })),
+          })),
+        },
+      ],
+    } as ArchRegistry);
+    expect(() => runArchCheck({ root: brokenRoot })).toThrow(/rank-root-missing/);
   });
 
   it("blocks a seeded reach-in in the fixture tree", () => {
@@ -188,6 +226,63 @@ describe("consumer-loaded generic checker", () => {
       /not registered in the rule registry/,
     );
   });
+
+  it("loads manifest-declared consumer rule modules and fails closed on bad modules", () => {
+    const rulesSource = `export const rules = [{
+  id: "R-fixture",
+  appliesTo: "repo-level",
+  run: (manifest) => {
+    const spec = manifest.rules["R-fixture"];
+    return [{
+      rule: "R-fixture",
+      severity: spec.severity,
+      file: "package.json",
+      line: null,
+      column: null,
+      target: "fixture",
+      message: "seeded custom finding",
+      fix: spec.fix,
+      docAnchor: spec.anchor,
+      docUri: manifest.docUri,
+      set: spec.severity === "strict" ? "hard" : "report",
+    }];
+  },
+}];\n`;
+    const base = manifestRegistry({
+      "R-fixture": {
+        severity: "strict",
+        anchor: "R-fixture | fixture rule",
+        fix: "Apply the fixture fix.",
+      },
+    });
+    const withModule = { ...base, ruleModules: ["rules.mjs"] } as ArchRegistry;
+    const okRoot = writeFixture(CLEAN_FILES, withModule);
+    writeFileSync(join(okRoot, "rules.mjs"), rulesSource, "utf8");
+    const seeded = runCliLauncher(okRoot);
+    expect(seeded.status).toBe(1);
+    const seededParsed = JSON.parse(seeded.stdout) as { diagnostics: { rule: string }[] };
+    expect(seededParsed.diagnostics.some((diagnostic) => diagnostic.rule === "R-fixture")).toBe(
+      true,
+    );
+
+    const missingRoot = writeFixture(CLEAN_FILES, {
+      ...base,
+      ruleModules: ["missing-rules.mjs"],
+    } as ArchRegistry);
+    const missing = runCliLauncher(missingRoot);
+    expect(missing.status).toBe(2);
+    expect(missing.stderr).toContain("missing-rules.mjs");
+
+    const invalidRoot = writeFixture(CLEAN_FILES, withModule);
+    writeFileSync(
+      join(invalidRoot, "rules.mjs"),
+      'export const rules = [{ id: "R-fixture" }];\n',
+      "utf8",
+    );
+    const invalid = runCliLauncher(invalidRoot);
+    expect(invalid.status).toBe(2);
+    expect(invalid.stderr).toContain("appliesTo");
+  }, 120_000);
 
   it("runs the generic CLI from a non-TrailStep fixture working directory", () => {
     const cleanRoot = writeFixture(CLEAN_FILES, manifestRegistry());

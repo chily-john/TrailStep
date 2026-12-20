@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
  * Every gate, guard, script and test that needs the set of workspace package
  * roots derives it from the workspace declaration (`pnpm-workspace.yaml` or
  * the root `package.json#workspaces`) through this module. Nothing else
- * hardcodes `packages/` or `factory/`: a new top-level workspace glob is
+ * hardcodes workspace folder names: a new top-level workspace glob is
  * discovered here, so it cannot silently escape coverage, metadata, dead-code
  * or refresh.
  *

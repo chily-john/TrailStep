@@ -100,8 +100,7 @@ const KNOWN_COMPONENT_PARSERS: readonly ComponentParserId[] = ["script-block"];
 
 /**
  * A tree's adapter declarations, or an empty list when valid data. Shared by
- * `registryProblems` so every tree (core included) gets the same fail-closed
- * checks. An adapter is declaration data: a bad one never resolves an import.
+ * `registryProblems` so every tree gets the same fail-closed checks. An adapter is declaration data: a bad one never resolves an import.
  */
 export function treeAdapterProblems(tree: ArchTree): readonly TreePolicyProblem[] {
   const problems: TreePolicyProblem[] = [];

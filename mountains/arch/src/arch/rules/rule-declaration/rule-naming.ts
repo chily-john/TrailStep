@@ -232,8 +232,8 @@ function hintClause(name: string, terms: readonly string[]): string {
  * each message is a case/prefix/substring match that names a candidate; it is
  * never the decision.
  *
- * The rule is inert for a tree without a lexicon: only the core pilot declares
- * one, and the scope extension is a separate order.
+ * The rule is inert for a tree without a lexicon: a tree opts in only by
+ * declaring one.
  */
 export function n4FolderLexicon(graph: ArchGraph, manifest: ArchManifest): Diagnostic[] {
   const lexicon = manifest.folderLexicon;

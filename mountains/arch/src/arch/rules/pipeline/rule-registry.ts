@@ -3,12 +3,14 @@
  *
  * Built-in rule modules register by default; a consumer may add new modules or
  * override a built-in implementation by passing extra modules to
- * `createRuleRegistry` / `runArchCheck({ rules })`. Manifest rule IDs are
- * validated against the registry, so an unknown rule is an error rather than a
- * silently skipped diagnostic.
+ * `createRuleRegistry` / `runArchCheck({ rules })` or by declaring
+ * project-root-relative module paths in the manifest's `ruleModules` array.
+ * Manifest rule IDs are validated against the registry, so an unknown rule is
+ * an error rather than a silently skipped diagnostic.
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import type { ArchRegistry, RuleId } from "@mountains/policy";
 import { workspacePackageDirectories } from "../../../workspace/workspace.js";
@@ -147,6 +149,112 @@ export function createRuleRegistry(extra: readonly RuleModule[] = []): RuleRegis
 
 /** The default registry: built-ins only. */
 export const DEFAULT_RULE_REGISTRY: RuleRegistry = createRuleRegistry();
+
+const VALID_APPLIES_TO = new Set(["per-tree", "repo-level", "declarative"]);
+
+function ruleSpecifiersFromManifest(manifest: ArchRegistry): readonly string[] {
+  const raw: unknown = manifest.ruleModules;
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    throw new Error("architecture manifest ruleModules must be an array of module paths");
+  }
+  return raw.map((entry) => {
+    if (typeof entry !== "string" || entry.trim() === "") {
+      throw new Error(`architecture manifest ruleModules entry ${JSON.stringify(entry)} is empty`);
+    }
+    const specifier = entry.trim();
+    if (
+      specifier.startsWith("/") ||
+      specifier.includes("\\") ||
+      specifier.split("/").includes("..")
+    ) {
+      throw new Error(
+        `architecture manifest ruleModules entry "${specifier}" must be a project-relative '/'-separated path`,
+      );
+    }
+    return specifier;
+  });
+}
+
+function validateRuleModuleExport(value: unknown, specifier: string): readonly RuleModule[] {
+  if (!Array.isArray(value)) {
+    throw new Error(
+      `rule module "${specifier}" must export a rule-module array (named export "rules", default export, or its single exported array)`,
+    );
+  }
+  return value.map((entry, index) => {
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(`rule module "${specifier}" entry ${index} must be a rule module object`);
+    }
+    const record = entry as Record<string, unknown>;
+    if (typeof record.id !== "string" || record.id.trim() === "") {
+      throw new Error(
+        `rule module "${specifier}" entry ${index} must declare a non-empty string id`,
+      );
+    }
+    if (typeof record.appliesTo !== "string" || !VALID_APPLIES_TO.has(record.appliesTo)) {
+      throw new Error(
+        `rule module "${specifier}" entry "${record.id}" has invalid appliesTo "${String(record.appliesTo)}"`,
+      );
+    }
+    if (record.appliesTo !== "declarative" && typeof record.run !== "function") {
+      throw new Error(
+        `rule module "${specifier}" entry "${record.id}" must declare a run function`,
+      );
+    }
+    return entry as RuleModule;
+  });
+}
+
+function singleArrayExport(record: Record<string, unknown>): unknown {
+  const arrays = Object.entries(record).filter(
+    ([key, value]) => key !== "default" && Array.isArray(value),
+  );
+  return arrays.length === 1 ? arrays[0]?.[1] : undefined;
+}
+
+/** Loads consumer rule modules declared by project-root-relative manifest paths. */
+function loadManifestRuleModules(
+  repoRoot: string,
+  specifiers: readonly string[],
+): readonly RuleModule[] {
+  const requireFromRoot = createRequire(path.join(repoRoot, "package.json"));
+  const modules: RuleModule[] = [];
+  for (const specifier of specifiers) {
+    const resolved = path.resolve(repoRoot, specifier);
+    let loaded: unknown;
+    try {
+      loaded = requireFromRoot(resolved);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `rule module "${specifier}" could not be loaded from ${repoRoot}: ${message}`,
+      );
+    }
+    const record =
+      loaded !== null && typeof loaded === "object"
+        ? (loaded as Record<string, unknown>)
+        : undefined;
+    const exported =
+      record === undefined
+        ? undefined
+        : (record.rules ?? record.default ?? singleArrayExport(record));
+    modules.push(...validateRuleModuleExport(exported, specifier));
+  }
+  return modules;
+}
+
+/**
+ * Builds the effective registry for a loaded manifest: built-ins plus any
+ * consumer rule modules the manifest declares. No declared modules means the
+ * default built-ins-only registry.
+ */
+export function ruleRegistryForManifest(manifest: ArchRegistry, repoRoot: string): RuleRegistry {
+  const specifiers = ruleSpecifiersFromManifest(manifest);
+  return specifiers.length === 0
+    ? DEFAULT_RULE_REGISTRY
+    : createRuleRegistry(loadManifestRuleModules(repoRoot, specifiers));
+}
 
 /** Repo-level rule IDs declared by a registry, in registry order. */
 export function repoLevelRuleIds(

@@ -42,8 +42,8 @@ import {
  * (`.manifest.json` for `<runId>.manifest.json`) is a path fragment, not a
  * second artifact; a bare filename like `state.json` still flags even when a
  * declared artifact happens to end with it. A
- * tree that declares no facts and no rule homes is left alone (non-core trees
- * opt in by shipping their own table); a declared table makes the rule active.
+ * tree that declares no facts and no rule homes is left alone (a tree opts in
+ * by shipping its own table); a declared table makes the rule active.
  */
 
 const ARTIFACT_LITERAL = /["'`]([^"'`\s]+\.(?:json|jsonl|lock))["'`]/gu;

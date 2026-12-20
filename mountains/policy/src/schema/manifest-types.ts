@@ -2,14 +2,6 @@
  * The multi-tree registry's vocabulary: the tree/registry shapes, the package
  * layer ladder and the coverage-policy constants every tree entry shares.
  *
- * The registry is split by owner because the single file outgrew the 600-line
- * budget: `core-trees.ts` owns the core and checker bodies, `cli-tree.ts` and
- * `create-flows-tree.ts` their measured rank ladders, `report-trees.ts` the
- * generated package trees, and `registry.ts` the assembled list plus the policy
- * validators. `trees/trees.ts` is the folder's front door and re-exports what
- * `arch/trees.ts` exported before the split, plus the rank/convention vocabulary
- * the parent reads through that door.
- *
  * A tree is a folder (`root`) plus an id. `tsconfig` is an optional toolchain
  * detail that defaults to `<root>/tsconfig.json`; coverage is computed from the
  * filesystem under `root` using `sourceExtensions`, never from tsconfig
@@ -21,11 +13,9 @@
  * body into the one object the engine and the rules consume, so no rule learns
  * that a registry exists.
  *
- * Rollout note: `gate` is rollout metadata only. Core is the historical
- * blocking baseline (`block`); the checker and mcp were promoted by their own
- * slices, and the remaining package trees start in `report` until their rollout
- * promotes them. Severity never moves through `gate` — that is the
- * `DemotionRecord` path.
+ * Rollout note: `gate` is rollout metadata only. A tree's gate starts in
+ * `report` until its rollout promotes it to `block`. Severity never moves
+ * through `gate` — that is the `DemotionRecord` path.
  */
 
 /** How a tree participates in the blocking gates. Rollout-only; never severity. */
@@ -141,18 +131,12 @@ export interface FactDeclaration {
   readonly note?: string;
 }
 
-/** The closed cross-cutting-rule vocabulary a charter must account for. */
-export const RULE_HOMES = [
-  "path-resolution",
-  "config-write",
-  "terminal-state",
-  "attempt-accounting",
-  "schema-version",
-  "run-identity",
-] as const;
-
-/** One cross-cutting rule kind whose single owner module is declared. */
-export type RuleHome = (typeof RULE_HOMES)[number];
+/**
+ * A cross-cutting rule name. It is a validated string rather than a closed
+ * union: a consumer declares its own vocabulary in the manifest, and
+ * validation rejects malformed names.
+ */
+export type RuleHome = string;
 
 /** One declared cross-cutting rule home. */
 export interface RuleHomeEntry {
@@ -203,8 +187,7 @@ export type RankLevel = number;
 
 /**
  * The group-name vocabulary. It is a validated string rather than a closed
- * union so a new tree (a package outside `packages/core`) can declare its own
- * groups without a cast. `manifestProblems` is the validator: names must be
+ * union so a tree can declare its own groups without a cast. `manifestProblems` is the validator: names must be
  * non-empty kebab-case, each group's root must end in its name, and every
  * `targetGroup` must be declared by that tree's `docGroups` or an unranked
  * group. The type deliberately stays open; the runtime stays closed.
@@ -371,12 +354,11 @@ export interface ArchTree {
   readonly concepts?: readonly ConceptEntry[];
   /** Declared durable facts and their single writer/readers (N-5, charter P3-D). */
   readonly facts?: readonly FactDeclaration[];
-  /** Declared single homes for the six cross-cutting rules (charter P3-D). */
+  /** Declared single homes for the consumer's cross-cutting rules (N-5). */
   readonly ruleHomes?: readonly RuleHomeEntry[];
   /**
    * The tree's folder-name lexicon (N-4). Absent means the rule is inert for
-   * this tree: the core pilot declares one, every other tree opts in only by
-   * shipping a lexicon of its own.
+   * this tree: a tree opts in only by declaring a lexicon of its own.
    */
   readonly folderLexicon?: FolderLexicon;
   readonly conventions: ArchConventions;

@@ -19,7 +19,6 @@ import {
 import { coverageProblems } from "../arch/coverage/coverage.js";
 import {
   type CheckFinding,
-  DEFAULT_RULE_REGISTRY,
   evaluatePackageRule,
   findingJson,
   isPerTreeRuleId,
@@ -31,6 +30,7 @@ import {
   renderFinding,
   resolutionErrorDiagnostics,
   ruleFixtureFor,
+  ruleRegistryForManifest,
   runRuleOnFixture,
   scopeOperationalDiagnostics,
   scopePackageDiagnostics,
@@ -384,8 +384,8 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
   }
 
   try {
-    const ruleRegistry = deps.ruleRegistry ?? DEFAULT_RULE_REGISTRY;
     const registry = deps.registry ?? loadArchRegistry(deps.repoRoot);
+    const ruleRegistry = deps.ruleRegistry ?? ruleRegistryForManifest(registry, deps.repoRoot);
     (deps.validateManifest ?? assertManifestValid)(registry, deps.repoRoot, ruleRegistry.ids());
     const coverage = (deps.coverage ?? coverageProblems)(registry, deps.repoRoot);
     if (coverage.length > 0) {

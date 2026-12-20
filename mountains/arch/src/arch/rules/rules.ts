@@ -48,6 +48,7 @@ export {
   type RuleCount,
   type RuleRegistry,
   repoLevelRuleIds,
+  ruleRegistryForManifest,
   runRepoRules,
   runRules,
   type Scorecard,

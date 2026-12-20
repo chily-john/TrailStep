@@ -61,9 +61,40 @@ const forbiddenPackedPathPatterns = [
   { label: "agent/skills", pattern: /^agent\/skills(?:\/|$)/u },
   { label: "skills-lock", pattern: /^skills-lock(?:\.json)?$/u },
   { label: "node_modules", pattern: /(?:^|\/)node_modules(?:\/|$)/u },
-  { label: "coverage", pattern: /^coverage(?:\/|$)/u },
   { label: "turbo cache", pattern: /(?:^|\/)\.turbo(?:\/|$)/u },
 ];
+
+// Any `coverage` path segment is test/tool output, except the real
+// `@mountains/arch` source module that compiles to `dist/arch/coverage/coverage.*`.
+// Keeping the exception to that exact path prevents arbitrary nested coverage
+// directories from leaking into a published tarball.
+const coveragePathSegment = /(?:^|\/)coverage(?:\/|$)/u;
+const intendedCoverageModule =
+  /^dist\/arch\/coverage\/coverage(?:\.js|\.d\.ts|\.js\.map|\.d\.ts\.map)$/u;
+
+function assertCoverageGuardSamples(): void {
+  for (const allowed of [
+    "dist/arch/coverage/coverage.js",
+    "dist/arch/coverage/coverage.d.ts",
+    "dist/arch/coverage/coverage.js.map",
+    "dist/arch/coverage/coverage.d.ts.map",
+  ]) {
+    assert.ok(intendedCoverageModule.test(allowed), `intended coverage module allowed: ${allowed}`);
+  }
+  for (const forbidden of [
+    "coverage/index.html",
+    "dist/coverage/index.js",
+    "dist/arch/coverage/report.js",
+    "dist/arch/coverage/nested/coverage/index.js",
+    "other/dist/arch/coverage/coverage.js",
+  ]) {
+    assert.ok(
+      coveragePathSegment.test(forbidden) && !intendedCoverageModule.test(forbidden),
+      `nested or non-module coverage path must stay rejected: ${forbidden}`,
+    );
+  }
+}
+assertCoverageGuardSamples();
 
 function readJson(path: string): Manifest {
   return JSON.parse(readFileSync(join(root, path), "utf8")) as Manifest;
@@ -198,6 +229,10 @@ function assertPackedContents(
         !pattern.test(filePath),
         `${pkg.name} tarball must not include ${label}: ${filePath}`,
       );
+    }
+    if (coveragePathSegment.test(filePath)) {
+      const allowed = pkg.name === "@mountains/arch" && intendedCoverageModule.test(filePath);
+      assert.ok(allowed, `${pkg.name} tarball must not include coverage output: ${filePath}`);
     }
   }
 }

@@ -7,6 +7,7 @@ import { findRepoRoot } from "./root.js";
 
 const repoRoot = findRepoRoot();
 const LAUNCHER = "mountains/trailstep-policy/launch.mjs";
+const GENERIC_LAUNCHER = "mountains/arch/launch.mjs";
 const LOADER = "mountains/arch/typescript-loader.mjs";
 
 const cleanup: string[] = [];
@@ -66,8 +67,31 @@ describe("portable architecture CLI entry", () => {
 
   it("keeps the launcher and loader in source control", () => {
     expect(existsSync(join(repoRoot, LAUNCHER))).toBe(true);
+    expect(existsSync(join(repoRoot, GENERIC_LAUNCHER))).toBe(true);
     expect(existsSync(join(repoRoot, LOADER))).toBe(true);
   });
+
+  it("runs the generic launcher against the consumer manifest with declared rule modules", () => {
+    const directory = temporaryDirectory();
+    const scorecard = join(directory, "scorecard.json");
+    const stdout = execFileSync(
+      process.execPath,
+      [join(repoRoot, GENERIC_LAUNCHER), "--check", "--json", "--out", scorecard],
+      { cwd: repoRoot, encoding: "utf8", timeout: 120_000 },
+    );
+    const parsed = JSON.parse(stdout) as { scorecard: { strictViolations: number } };
+    expect(parsed.scorecard.strictViolations).toBe(0);
+    const written = JSON.parse(readFileSync(scorecard, "utf8")) as {
+      trees: unknown[];
+      files: { total: number };
+      edges: { total: number };
+      strictViolations: number;
+    };
+    expect(written.trees).toHaveLength(16);
+    expect(written.files.total).toBe(1135);
+    expect(written.edges.total).toBe(3437);
+    expect(written.strictViolations).toBe(0);
+  }, 120_000);
 
   it("runs from an unrelated working directory without a dist build", () => {
     const output = runFrom(temporaryDirectory(), join(repoRoot, LAUNCHER));

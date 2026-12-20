@@ -1,5 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -10,7 +9,14 @@ const FORBIDDEN = [
   /factory-arch/u,
   /\.trailstep/u,
   /mountains\/(?:flows|sub-agents|arch|trailstep-policy)/u,
-  /engine\/(?:core|cli|authoring|dashboard|trailtest)/u,
+  /engine\/(?:core|cli|authoring|dashboard|trailtest|mcp|provider-[a-z]+)/u,
+  /create-flows/iu,
+  /report-trees/iu,
+  /cli-tree/iu,
+  /core-trees/iu,
+  /factory\//u,
+  /packages\/core/u,
+  /\bcore pilot\b/iu,
 ];
 
 function isTest(file: string): boolean {
@@ -49,15 +55,28 @@ describe("generic policy package source guard", () => {
     expect(violations(sources)).toEqual([]);
   });
 
-  it("fails a planted repository string in a temp tree", () => {
-    const root = mkdtempSync(join(tmpdir(), "policy-portability-"));
-    try {
-      writeFileSync(join(root, "bad.ts"), 'export const where = "engine/core/src";\n', "utf8");
-      expect(
-        violations([{ file: "bad.ts", source: readFileSync(join(root, "bad.ts"), "utf8") }]),
-      ).toHaveLength(1);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+  it("fails planted repository strings for every forbidden fragment", () => {
+    const samples: readonly { readonly label: string; readonly source: string }[] = [
+      { label: "trailstep", source: 'export const where = "trailstep";\n' },
+      { label: "factory-arch", source: 'export const where = "factory-arch";\n' },
+      { label: ".trailstep", source: 'export const where = ".trailstep/runs";\n' },
+      { label: "mountains/flows", source: 'export const where = "mountains/flows/x.ts";\n' },
+      { label: "engine/core", source: 'export const where = "engine/core/src";\n' },
+      { label: "create-flows", source: 'export const where = "create-flows-tree.ts";\n' },
+      { label: "report-trees", source: 'export const where = "report-trees.ts";\n' },
+      { label: "cli-tree", source: 'export const where = "cli-tree.ts";\n' },
+      { label: "core-trees", source: 'export const where = "core-trees.ts";\n' },
+      { label: "factory/", source: 'export const where = "factory/legacy.ts";\n' },
+      { label: "packages/core", source: 'export const where = "packages/core/src";\n' },
+      { label: "core pilot", source: "// the core pilot declares one\n" },
+    ];
+    for (const sample of samples) {
+      expect(violations([{ file: "probe.ts", source: sample.source }]), sample.label).not.toEqual(
+        [],
+      );
     }
+    expect(
+      violations([{ file: "probe.ts", source: 'export const clean = "app/src/core";\n' }]),
+    ).toEqual([]);
   });
 });

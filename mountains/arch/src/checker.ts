@@ -13,9 +13,9 @@ import {
 import {
   coverageProblems,
   createRuleRegistry,
-  DEFAULT_RULE_REGISTRY,
   type RuleModule,
   type RuleRegistry,
+  ruleRegistryForManifest,
 } from "./arch/arch.js";
 import { type ArchReport, runArchReport } from "./cli/cli.js";
 
@@ -45,7 +45,9 @@ export function runArchCheck(options: RunArchCheckOptions): ArchCheckResult {
   const manifest = options.manifest ?? loadArchRegistry(options.root, loadOptions);
   const ruleRegistry =
     options.ruleRegistry ??
-    (options.rules === undefined ? DEFAULT_RULE_REGISTRY : createRuleRegistry(options.rules));
+    (options.rules === undefined
+      ? ruleRegistryForManifest(manifest, options.root)
+      : createRuleRegistry(options.rules));
   assertManifestValid(manifest, options.root, ruleRegistry.ids());
   const coverage = coverageProblems(manifest, options.root);
   if (coverage.length > 0) {

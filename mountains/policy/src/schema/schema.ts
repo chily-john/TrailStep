@@ -50,7 +50,7 @@ export type {
   TreePolicyProblem,
   UnrankedGroup,
 } from "./manifest-types.js";
-export { DEFAULT_SOURCE_EXTENSIONS, RULE_HOMES } from "./manifest-types.js";
+export { DEFAULT_SOURCE_EXTENSIONS } from "./manifest-types.js";
 export { compareStrings, isInside, matchesAnyGlob, relativePosixPath } from "./path-utils.js";
 export {
   coverageExemptionProblem,

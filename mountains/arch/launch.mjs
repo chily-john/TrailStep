@@ -3,17 +3,15 @@
  *
  * Root scripts run this file instead of a built dist entry, so a clean checkout
  * works after `pnpm install` with no separate build. The source entry is
- * resolved relative to this file, never the caller's working directory, and
- * `argv[1]` is set to the canonical source path so the CLI still sees itself as
- * the entrypoint when reached through a symlink.
+ * resolved relative to this file, never the caller's working directory; the CLI
+ * module is imported from its canonical URL and invoked explicitly so consumer
+ * rule modules can import the package's public entry without a module cycle.
  */
 
 process.env.ARCH_SOURCE_MODE = "1";
 await import("./typescript-loader.mjs");
 
-import { fileURLToPath } from "node:url";
-
 const entryUrl = new URL("./src/cli/cli.ts", import.meta.url);
+const { runCli, defaultDeps } = await import(entryUrl.href);
 
-process.argv[1] = fileURLToPath(entryUrl);
-await import(entryUrl.href);
+process.exitCode = runCli(process.argv.slice(2), defaultDeps());

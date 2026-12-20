@@ -1,9 +1,13 @@
 import type { AgentPrompt, DoneNode, JsonSchemaObject, PlainObject } from "@trailstep/core";
 import { authoring } from "@trailstep/core";
 
-// Authoring surface facade over the core authoring namespace: the public
-// names stay owned by the authoring layer; this package is the caller-facing
-// entry point for defining workflows.
+// Caller-facing facade over the core authoring namespace. `factory/authoring.surface.json`
+// is the single authoritative surface lock for this package, enforced by the
+// parity assertions in this package's index.test.ts and core's index.test.ts.
+// Seven authoring-namespace helpers (isStepNode, isDoneNode, isFailNode,
+// resolveRetryPolicy, resolveTimeoutPolicy, validateRetryPolicy,
+// validateTimeoutPolicy) remain intentionally absent from this facade pending
+// owner review (D10/D13); do not add them here.
 
 export type AbsoluteDoneNode<TOutput extends PlainObject = PlainObject> =
   authoring.AbsoluteDoneNode<TOutput>;
@@ -264,12 +268,13 @@ export function step(config: StepConfig): ReturnType<typeof authoring.step> {
   return authoring.step(config);
 }
 
-export function defineWorkflow<
+// Direct alias to the core authoring owner: no wrapper logic or stale skill
+// deprecation comment belongs here. The explicit function type keeps declaration
+// emit on this package's named facade types, as the previous wrapper did.
+export const defineWorkflow: <
   TInput extends PlainObject = PlainObject,
   TOutput extends PlainObject = PlainObject,
->(options: WorkflowBuilderOptions<TInput, TOutput>): DefinedWorkflow<TInput, TOutput> {
-  // Skill is deprecated but preserved for backward compatibility.
-  // Delegate workflows may pass skill; it is accepted but not enforced.
-  return authoring.defineWorkflow<TInput, TOutput>(options);
-}
+>(
+  options: WorkflowBuilderOptions<TInput, TOutput>,
+) => DefinedWorkflow<TInput, TOutput> = authoring.defineWorkflow;
 export { nonEmptyOptional, nonEmptyOrDefault } from "./strings.js";

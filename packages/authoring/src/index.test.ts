@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { authoring as coreAuthoring } from "@trailstep/core";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
@@ -165,7 +166,31 @@ describe("@trailstep/authoring exports", () => {
   });
 });
 
+const DEFERRED_FACADE_EXPORTS = [
+  "isStepNode",
+  "isDoneNode",
+  "isFailNode",
+  "resolveRetryPolicy",
+  "resolveTimeoutPolicy",
+  "validateRetryPolicy",
+  "validateTimeoutPolicy",
+] as const;
+
 describe("@trailstep/authoring surface lock", () => {
+  it("aliases defineWorkflow directly to the core authoring owner", () => {
+    expect(defineWorkflow).toBe(coreAuthoring.defineWorkflow);
+  });
+
+  it("keeps the owner-deferred authoring namespace helpers out of the facade", () => {
+    const surface = readAuthoringSurface();
+    const actual = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
+    const exported = new Set(actual);
+
+    expect(
+      DEFERRED_FACADE_EXPORTS.filter((name) => surface.names.includes(name) || exported.has(name)),
+    ).toEqual([]);
+  });
+
   it("has a deterministic sorted surface file", () => {
     const surface = readAuthoringSurface();
 

@@ -190,7 +190,7 @@ export interface BuildGraphOptions {
   readonly includeTests?: boolean;
   /**
    * Project-root-relative globs added to the tsconfig's file list. A tree
-   * supplies its `include` globs here (`packages/<pkg>/test` is the first
+   * supplies its `include` globs here (`<package-root>/test` is the first
    * consumer); the engine never embeds such a path itself.
    */
   readonly include?: readonly string[];

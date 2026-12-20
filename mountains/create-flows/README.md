@@ -4,5 +4,5 @@
 [`@mountains/flows`](../flows/README.md). Install `@mountains/flows` for new
 projects. This package re-exports the same workflow implementations, routing
 manifest, and durable workflow ids (`take-it-away`, `grill-it-away`,
-`architectureCharter`) so existing registrations keep working for at least one
+`architecture-charter`) so existing registrations keep working for at least one
 minor.

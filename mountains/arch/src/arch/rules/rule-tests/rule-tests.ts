@@ -99,7 +99,7 @@ function touchedGroups(index: RuleIndex, test: GraphFile): readonly string[] {
 }
 
 /**
- * T-2: cross-cutting tests live in `packages/<pkg>/test/` (doc §10: "CLI
+ * T-2: cross-cutting tests live in `<package-root>/test/` (doc §10: "CLI
  * subprocess, MCP transport, end-to-end runs"; "There is no third location").
  *
  * Mechanical definition, scoped to that category: a test is cross-cutting when

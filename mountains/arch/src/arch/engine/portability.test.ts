@@ -38,6 +38,7 @@ const BANNED_SEGMENTS = new Set([
   "factory",
   "mountains",
   "trailleap",
+  "engine",
   "runtime",
   "internal",
   "contracts",
@@ -60,6 +61,12 @@ const ENGINE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const RULES_DIRECTORY = path.join(ENGINE_DIRECTORY, "..", "rules");
 
 function bannedFragment(literal: string): string | null {
+  // Relative module specifiers/literals are local imports, not repository-root
+  // paths; an internal folder may legitimately share a root name (for example
+  // this package's own `engine/` graph folder).
+  if (literal.startsWith(".")) {
+    return null;
+  }
   const lower = literal.toLowerCase();
   const fragment = BANNED_FRAGMENTS.find((candidate) => lower.includes(candidate));
 
@@ -232,10 +239,12 @@ describe("engine portability", () => {
     expect(
       portabilityViolations([
         { file: "violation.ts", source: 'export const where = "mountains/core/src";\n' },
+        { file: "engine-path.ts", source: 'export const where = "engine/core/src/file.ts";\n' },
         { file: "package-name.ts", source: 'export const dep = "@trailstep/core";\n' },
         { file: "template.ts", source: templateViolation },
       ]),
     ).toEqual([
+      { file: "engine-path.ts", literal: "engine/core/src/file.ts", fragment: "engine" },
       { file: "package-name.ts", literal: "@trailstep/core", fragment: "trailstep" },
       { file: "template.ts", literal: "factory/", fragment: "factory" },
       { file: "violation.ts", literal: "mountains/core/src", fragment: "mountains" },

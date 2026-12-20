@@ -339,9 +339,9 @@ function computeAnalyzedRoots(manifest: ArchManifest): readonly string[] {
 
 /**
  * The package source root the analyzer's tsconfig covers, derived from a
- * manifest group root (`packages/<name>/src/<capability>` ->
- * `packages/<name>/src`, `mountains/arch/src` -> `mountains/arch/src`). This is
- * recomputed from the manifest, never read from the scorecard.
+ * manifest group root (`<root>/<package>/src/<capability>` ->
+ * `<root>/<package>/src`, `mountains/arch/src` -> `mountains/arch/src`). This
+ * is recomputed from the manifest, never read from the scorecard.
  */
 function analyzedRootForGroup(groupRoot: string): string | null {
   const parts = groupRoot.split("/");
@@ -349,12 +349,11 @@ function analyzedRootForGroup(groupRoot: string): string | null {
   if (srcIndex !== -1) {
     return parts.slice(0, srcIndex + 1).join("/");
   }
-  // A group rooted directly under a package still tells us the package.
-  const packagesIndex = parts.indexOf("packages");
-  if (packagesIndex === -1) {
+  // A group rooted directly under `<root>/<package>` still tells us the package.
+  if (parts.length < 2) {
     return null;
   }
-  return parts.slice(0, packagesIndex + 2).join("/");
+  return parts.slice(0, 2).join("/");
 }
 
 function computeAnalyzedPackages(

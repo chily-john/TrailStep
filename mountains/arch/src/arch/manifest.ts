@@ -539,12 +539,12 @@ export const manifest = deepFreeze({
     "T-1": {
       severity: "strict",
       anchor: "Unit tests are colocated",
-      fix: "Move the test beside its unit as `foo.test.ts`, or move a cross-cutting test to `packages/<pkg>/test/` per T-2.",
+      fix: "Move the test beside its unit as `foo.test.ts`, or move a cross-cutting test to `<package-root>/test/` per T-2.",
     },
     "T-2": {
       severity: "strict",
       anchor: "Cross-cutting tests (CLI subprocess, MCP transport, end-to-end runs) live in",
-      fix: "Move CLI/MCP/end-to-end tests to `packages/<pkg>/test/`; there is no third location.",
+      fix: "Move CLI/MCP/end-to-end tests to `<package-root>/test/`; there is no third location.",
     },
     "T-3": {
       severity: "strict",

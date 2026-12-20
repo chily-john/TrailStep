@@ -81,8 +81,8 @@ command; `report` findings are printed and never fail. Gate never changes a rule
 - `N-4` — Rename the folder for the capability it owns, or declare the name deliberately with a finding id and an expiry.
 - `N-5` — Declare one writer and at least one reader for every durable fact; give each durable artifact exactly one fact and split directory facts into per-file facts.
 - `M-6` — Pass the filesystem, clock, cwd, env, spawn, exit, or stdio in as a parameter instead of reading it ambiently.
-- `T-1` — Move the test beside its unit as `foo.test.ts`, or move a cross-cutting test to `packages/<pkg>/test/` per T-2.
-- `T-2` — Move CLI/MCP/end-to-end tests to `packages/<pkg>/test/`; there is no third location.
+- `T-1` — Move the test beside its unit as `foo.test.ts`, or move a cross-cutting test to `<package-root>/test/` per T-2.
+- `T-2` — Move CLI/MCP/end-to-end tests to `<package-root>/test/`; there is no third location.
 - `T-3` — Assert the production behavior the test claims to prove (or delete the placeholder and cite the test that does), and exercise a production module.
 
 Report-only (visible, never blocking): `G3`, `G6`.

@@ -9,7 +9,9 @@ coverage/
 !.trailstep/.gitignore
 !.trailstep/config.json
 .trailstep/skills/
-packages/*/.trailstep/
+engine/*/.trailstep/
+trailleap/*/.trailstep/
+mountains/*/.trailstep/
 .step[k]it/
 .claude/
 .pi/*

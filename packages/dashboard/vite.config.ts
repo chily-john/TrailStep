@@ -7,5 +7,10 @@ export default defineConfig(({ command }) => ({
   build: {
     target: "es2022",
   },
+  optimizeDeps: {
+    esbuildOptions: {
+      target: "es2022",
+    },
+  },
   plugins: [svelte(), ...(command === "serve" ? [trailstepDashboardPlugin()] : [])],
 }));

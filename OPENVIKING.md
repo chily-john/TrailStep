@@ -7,8 +7,8 @@ takeover plus `openviking_*` tools (`search`, `find`, `read`, `tree`, `grep`,
 `glob`, `add_resource`, ...).
 
 Nothing in TrailStep requires it. The index data is rebuildable and stays out
-of git — of the OpenViking setup files, only `OPENVIKING.md` and
-`ov.conf.example` are committed.
+of git — of the OpenViking setup files, only `OPENVIKING.md`,
+`ov.conf.example`, and `scripts/refresh-openviking-index.sh` are committed.
 
 ## Model choices
 
@@ -131,8 +131,9 @@ Prereqs: Python 3.10+, Node.js 22.19+, the `pi` agent.
    directory. OpenViking's sync-to-existing behaviour *deletes* entries that
    are absent from the source, so importing a partial or empty local directory
    into that URI would **wipe the canonical docs**. The refresh script syncs
-   code trees only (`packages/*`, `scripts`, `.github`, `.changeset`,
-   `AGENTS.md`), guards every write target against the canonical docs URI, and
+   code trees only (workspace roots such as `packages/*` and `factory/*`, plus
+   `scripts`, `.github`, `.changeset`, `AGENTS.md`), guards every write target
+   against the canonical docs URI, and
    exits non-zero on any partial sync.
 
    To snapshot the canonical docs for safekeeping, use the read-only export

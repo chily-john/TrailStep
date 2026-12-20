@@ -48,6 +48,11 @@ In-repo documentation is limited to:
 - the generated, accepted architecture charter copy under `architecture/`, which is replaced by a later accepted `architecture-charter` run rather than hand-edited;
 - `OPENVIKING.md`, kept outside the store so its rebuild instructions survive.
 
+Root repository metadata and agent/community files (`AGENTS.md`, `CLAUDE.md`,
+`README.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `SECURITY.md`,
+`SUPPORT.md`, the PR template) are repo metadata, not the canonical
+documentation tree.
+
 Do not add a repo `docs/` or `examples/` directory. Update the relevant package README for package behavior, and write or update canonical project docs in OpenViking through the maintainer doc workflow.
 
 ## Changesets and versioning

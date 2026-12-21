@@ -23,6 +23,15 @@ type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
 export type { TrailStepDeprecationEntry } from "./deprecation-entry.types.js";
 export type { CommandFlagParserOptions, CommandFlags, ParsedCommandFlag } from "./flags.js";
 export { parseCommandFlags } from "./flags.js";
+export {
+  argvRequestsMachineJson,
+  CliCommandError,
+  type CliCommandErrorOptions,
+  emitMachineSuccess,
+  type MachineFailure,
+  type MachineIo,
+  writeMachineFailure,
+} from "./machine.js";
 export type {
   SkillsCliProcessRunner,
   SkillsCliResolver,
@@ -114,9 +123,12 @@ export const usageText = [
 ].join("\n");
 
 export class CliUsageError extends Error {
+  readonly reason: string;
+
   constructor(message: string) {
     super(`${message}\n\n${usageText}`);
     this.name = "CliUsageError";
+    this.reason = message;
   }
 }
 

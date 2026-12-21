@@ -11,6 +11,7 @@ export function parseRunArgs(rest: readonly string[]): ParsedRunOptions | undefi
   const occurrences: ParsedCommandFlag[] = [];
   parseCommandFlags(rest, {
     commandLabel: "trailstep run",
+    booleanFlags: COMMAND_FLAG_SPECS.run.booleanFlags,
     valueFlags: COMMAND_FLAG_SPECS.run.valueFlags,
     onUnknownFlag: "value",
     rejectedFlags: {
@@ -22,9 +23,15 @@ export function parseRunArgs(rest: readonly string[]): ParsedRunOptions | undefi
 
   let inlineInput: string | undefined;
   let inputFile: string | undefined;
+  let json = false;
   const inputOverrides: InputOverride[] = [];
 
   for (const occurrence of occurrences) {
+    if (occurrence.flag === "json") {
+      json = true;
+      continue;
+    }
+
     if (occurrence.flag === "input") {
       inlineInput = occurrence.value;
       continue;
@@ -56,9 +63,12 @@ export function parseRunArgs(rest: readonly string[]): ParsedRunOptions | undefi
     ...(inlineInput === undefined ? {} : { input: { kind: "inline" as const, json: inlineInput } }),
     ...(inputFile === undefined ? {} : { input: { kind: "file" as const, path: inputFile } }),
     ...(inputOverrides.length === 0 ? {} : { inputOverrides }),
+    ...(json ? { json: true } : {}),
   };
 
-  return parsed.input === undefined && parsed.inputOverrides === undefined ? undefined : parsed;
+  return parsed.input === undefined && parsed.inputOverrides === undefined && parsed.json !== true
+    ? undefined
+    : parsed;
 }
 
 function parseSetAssignment(assignment: string): InputOverride {

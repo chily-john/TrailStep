@@ -12,7 +12,7 @@ import {
 } from "@trailstep/core";
 
 import type { CliCommandContext } from "../../command-contract/command-contract.js";
-import { CliUsageError } from "../../command-contract/command-contract.js";
+import { CliCommandError } from "../../command-contract/command-contract.js";
 import type { ConfigScopeLocation } from "../config/config.js";
 
 type ProjectScopeContext = Pick<CliCommandContext, "cwd" | "env">;
@@ -75,7 +75,8 @@ export async function runDirectoryFor(
           return;
         }
         if (await hasArchivedRunManifest(runsRoot, missingRun)) {
-          throw new CliUsageError(
+          throw new CliCommandError(
+            "run_not_found",
             `Run ${missingRun} is archived. Restore it with:\n  trailstep storage restore ${missingRun}`,
           );
         }
@@ -85,7 +86,8 @@ export async function runDirectoryFor(
   );
 
   if (resolved.kind === "missing") {
-    throw new CliUsageError(
+    throw new CliCommandError(
+      "run_not_found",
       `Run not found or unreadable: ${runNameOrRunDir} (${join(resolved.runDir, "events.jsonl")})`,
     );
   }

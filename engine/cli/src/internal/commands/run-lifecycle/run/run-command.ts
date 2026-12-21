@@ -1,15 +1,31 @@
-import type { authoring } from "@trailstep/core";
-import { runWorkflow } from "@trailstep/core";
+import type { authoring, PlainObject } from "@trailstep/core";
+import { runWorkflow, authoring as trailstepAuthoring } from "@trailstep/core";
 
-import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
+import {
+  type CliCommand,
+  type CliCommandContext,
+  CliCommandError,
+  CliUsageError,
+  emitMachineSuccess,
+} from "../../../command-contract/command-contract.js";
 import { maybeWriteRunUpdateNotice } from "../../../notices/updates/updates.js";
 import {
   loadTrailStepProjectConfig,
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
 import { projectScope } from "../../../project/scope/scope.js";
-import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
-import { applyInputOverrides, loadJsonInput } from "../../input/input.js";
+import {
+  type ResolveWorkflowReferenceOptions,
+  resolveWorkflowReference,
+  suggestWorkflowReferences,
+  WorkflowResolutionError,
+} from "../../../workflows/resolution/resolution.js";
+import {
+  applyInputOverrides,
+  inputTemplateForWorkflow,
+  loadJsonInput,
+  workflowInputSchema,
+} from "../../input/input.js";
 import { createTerminalEventLogger, writeRunWorkflowRef } from "../../observe/observe.js";
 import { generateRunName } from "./generate-run-name.js";
 import { parseRunInvocation } from "./parse-run-invocation.js";
@@ -18,6 +34,11 @@ import type { RunCommandArgs } from "./run-command.types.js";
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
 
+type Workflow<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TOutput extends Record<string, unknown> = Record<string, unknown>,
+> = authoring.Workflow<TInput, TOutput>;
+
 export const runCommand: CliCommand<RunCommandArgs> = {
   name: "run",
   parseArgs(argv: readonly string[]): RunCommandArgs {
@@ -25,7 +46,10 @@ export const runCommand: CliCommand<RunCommandArgs> = {
   },
   async run(args: RunCommandArgs, context: CliCommandContext): Promise<number> {
     const { cwd, io } = context;
-    await maybeWriteRunUpdateNotice(context);
+    const machine = args.json === true;
+    if (!machine) {
+      await maybeWriteRunUpdateNotice(context);
+    }
     const baseInput = await loadJsonInput(args.input, cwd);
     // The project root decides where config, the workflow registry and run artifacts live.
     // `cwd` stays the execution directory the agents run in.
@@ -34,15 +58,29 @@ export const runCommand: CliCommand<RunCommandArgs> = {
     const projectConfig = await loadTrailStepProjectConfig(projectRoot, {
       homeDir: context.homeDir,
     });
-    writeConfigScopeErrors(io, projectConfig.configErrors);
+    if (!machine) {
+      writeConfigScopeErrors(io, projectConfig.configErrors);
+    }
     const trailstepConfig = projectConfig.trailstepConfig;
-    const resolvedWorkflow = await resolveWorkflowReference(args.workflowId, {
+    const resolveOptions: ResolveWorkflowReferenceOptions = {
       cwd,
       projectRoot,
-      homeDir: context.homeDir,
-    });
+      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+    };
+    let resolvedWorkflow: Awaited<ReturnType<typeof resolveWorkflowReference>>;
+    try {
+      resolvedWorkflow = await resolveWorkflowReference(args.workflowId, resolveOptions);
+    } catch (error) {
+      if (machine && isWorkflowNotFoundError(error)) {
+        throw await workflowNotFoundError(args.workflowId, resolveOptions);
+      }
+      throw error;
+    }
 
     if (!resolvedWorkflow) {
+      if (machine) {
+        throw await workflowNotFoundError(args.workflowId, resolveOptions);
+      }
       io.writeError(
         `Workflow not found: ${args.workflowId}. Run trailstep workflows to see available workflows.`,
       );
@@ -50,10 +88,13 @@ export const runCommand: CliCommand<RunCommandArgs> = {
     }
 
     const input = applyInputOverrides(baseInput, args.inputOverrides, resolvedWorkflow.workflow);
+    validateWorkflowInput(resolvedWorkflow.workflow, input);
 
-    const terminalEventLogger = createTerminalEventLogger(io);
+    const terminalEventLogger = machine ? undefined : createTerminalEventLogger(io);
     const eventSink = (event: Event): void | Promise<void> => {
-      terminalEventLogger(event);
+      if (terminalEventLogger !== undefined) {
+        terminalEventLogger(event);
+      }
       return context.eventSink?.(event);
     };
 
@@ -87,6 +128,20 @@ export const runCommand: CliCommand<RunCommandArgs> = {
     });
 
     await writeRunWorkflowRef(result.runDir, args.workflowId);
+
+    if (machine) {
+      if (result.status === "failure") {
+        throw new CliCommandError(result.failure.code, result.failure.message, {
+          details: result.failure.details,
+        });
+      }
+      return emitMachineSuccess(io, {
+        runId: result.runId,
+        runDir: result.runDir,
+        status: "started",
+        workflow: args.workflowId,
+      });
+    }
 
     if (result.status === "success") {
       io.writeLine(`Workflow completed: ${resolvedWorkflow.id} at ${result.runDir}`);
@@ -125,3 +180,49 @@ export const runCommand: CliCommand<RunCommandArgs> = {
     return 1;
   },
 };
+
+function validateWorkflowInput(workflow: Workflow, input: PlainObject): void {
+  const inputSchema = workflowInputSchema(workflow);
+  if (inputSchema === undefined) {
+    return;
+  }
+  const diagnostics = trailstepAuthoring.jsonSchema<PlainObject>(inputSchema).diagnostics(input);
+  if (diagnostics.length === 0) {
+    return;
+  }
+  const summary = diagnostics
+    .map((diagnostic) => `${diagnostic.path} ${diagnostic.message}`)
+    .join("; ");
+  throw new CliCommandError(
+    "validation_failed",
+    `Workflow input failed schema validation: ${summary}`,
+    {
+      details: {
+        diagnostics,
+        inputSchema,
+        exampleInput: inputTemplateForWorkflow(workflow),
+      },
+    },
+  );
+}
+
+async function workflowNotFoundError(
+  rawRef: string,
+  options: ResolveWorkflowReferenceOptions,
+): Promise<CliCommandError> {
+  const matches = await suggestWorkflowReferences(rawRef, options);
+  const hint = "Run trailstep workflows to see available workflows.";
+  return new CliCommandError("workflow_not_found", `Workflow not found: ${rawRef}. ${hint}`, {
+    details: { suggestions: [...matches, hint] },
+  });
+}
+
+function isWorkflowNotFoundError(error: unknown): boolean {
+  if (error instanceof WorkflowResolutionError) {
+    return /not found|Missing workflow export/iu.test(error.message);
+  }
+  if (error instanceof CliUsageError) {
+    return /^Direct workflow (?:file|source) not found:/u.test(error.reason);
+  }
+  return false;
+}

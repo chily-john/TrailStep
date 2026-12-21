@@ -87,7 +87,7 @@ export const COMMAND_FLAG_SPECS = {
     valueFlags: ["--workflow"],
   },
   run: {
-    booleanFlags: [],
+    booleanFlags: ["--json"],
     valueFlags: ["--input", "--input-file", "--set"],
   },
   retry: {
@@ -324,7 +324,7 @@ export const COMMAND_CATALOG = [
     serves: [{ token: "run", doorPath: "run-lifecycle/run/run.ts" }],
     flags: COMMAND_FLAG_SPECS.run,
     usage: [
-      "trailstep <workflow-ref> [workflowRunName] [--input '<json>' | --input-file <path|->] [--set <path=value>] [--<input-key> <value>]",
+      "trailstep <workflow-ref> [workflowRunName] [--input '<json>' | --input-file <path|->] [--set <path=value>] [--<input-key> <value>] [--json]",
     ],
   },
   {

@@ -12,7 +12,10 @@ import type { WorkflowPackageRegistryMetadata } from "../../workflow-vocabulary/
 import { discoverWorkflows } from "../discovery/discovery.js";
 import type { BundleWorkflowReference, WorkflowReference } from "../reference/reference.js";
 import { parseBundleWorkflowId, parseWorkflowId } from "../reference/reference.js";
-import { findRegisteredWorkflowEntryInScopes } from "../registry/registry.js";
+import {
+  findRegisteredWorkflowEntryInScopes,
+  listRegisteredWorkflowEntries,
+} from "../registry/registry.js";
 import { hasBundleWorkflowManifest, loadBundleWorkflow } from "./bundle-resolver.js";
 import { loadDirectWorkflowFile } from "./direct-file-resolver.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
@@ -128,6 +131,67 @@ async function resolveWorkflowReferenceInternal(
     workflow: discoveredWorkflow.workflow,
     workflowRef: parsedRef,
   };
+}
+
+export async function suggestWorkflowReferences(
+  rawRef: string,
+  options: ResolveWorkflowReferenceOptions,
+): Promise<readonly string[]> {
+  const candidates = new Set<string>();
+  const projectRoot = options.projectRoot ?? options.cwd;
+
+  try {
+    const entries = await listRegisteredWorkflowEntries({
+      projectRoot,
+      ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
+    });
+    for (const entry of entries) {
+      candidates.add(`${entry.namespace}/${entry.name}`);
+    }
+  } catch {
+    // Catalog lookup for suggestions is best-effort; a config read failure
+    // must not mask the primary workflow-not-found error.
+  }
+
+  try {
+    for (const workflow of await discoverWorkflows({ cwd: projectRoot })) {
+      candidates.add(workflow.id);
+    }
+  } catch {
+    // Package discovery is likewise best-effort for suggestions.
+  }
+
+  return [...candidates]
+    .map((candidate) => ({
+      candidate,
+      distance: editDistance(rawRef.toLowerCase(), candidate.toLowerCase()),
+    }))
+    .sort((left, right) =>
+      left.distance === right.distance
+        ? left.candidate.localeCompare(right.candidate)
+        : left.distance - right.distance,
+    )
+    .slice(0, 5)
+    .map((entry) => entry.candidate);
+}
+
+function editDistance(left: string, right: string): number {
+  const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let leftIndex = 1; leftIndex <= left.length; leftIndex += 1) {
+    let diagonal = previous[0] ?? 0;
+    previous[0] = leftIndex;
+    for (let rightIndex = 1; rightIndex <= right.length; rightIndex += 1) {
+      const above = previous[rightIndex] ?? 0;
+      const cost = left[leftIndex - 1] === right[rightIndex - 1] ? 0 : 1;
+      previous[rightIndex] = Math.min(
+        (previous[rightIndex] ?? 0) + 1,
+        (previous[rightIndex - 1] ?? 0) + 1,
+        diagonal + cost,
+      );
+      diagonal = above;
+    }
+  }
+  return previous[right.length] ?? 0;
 }
 
 function parseDirectLookingBundleWorkflowId(rawRef: string): BundleWorkflowReference | undefined {

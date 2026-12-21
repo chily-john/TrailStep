@@ -154,7 +154,7 @@ trailstep cancel <runNameOrRunDir> --clear
 trailstep cancel [--reason '<text>']
 trailstep doctor
 trailstep update [--all | --project | --workflows | --workflow <name>] [--check] [--force] [--yes | --assume-yes]
-trailstep <workflow-ref> [workflowRunName] [--input '<json>' | --input-file <path|->] [--set <path=value>] [--<input-key> <value>]
+trailstep <workflow-ref> [workflowRunName] [--input '<json>' | --input-file <path|->] [--set <path=value>] [--<input-key> <value>] [--json]
 trailstep retry <workflow-ref> <runName> [--failed | --branch <branchId> | --fresh]
 trailstep runs [--json]
 trailstep mcp [--project <path>]

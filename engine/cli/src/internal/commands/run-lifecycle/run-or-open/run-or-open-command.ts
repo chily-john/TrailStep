@@ -27,7 +27,8 @@ export const runOrOpenCommand: CliCommand<RunCommandArgs> = {
       !isKnownSubcommand(token) &&
       args.workflowRunName === undefined &&
       args.input === undefined &&
-      args.inputOverrides === undefined
+      args.inputOverrides === undefined &&
+      args.json !== true
     ) {
       const scope = await projectScope(context);
       const config = await loadTrailStepConfig(scope.projectRoot, { homeDir: context.homeDir });

@@ -1,0 +1,103 @@
+import { isPlainObject } from "@trailstep/core";
+
+import { COMMAND_CATALOG } from "./command-catalog.js";
+
+/**
+ * Shared CLI machine-mode contract.
+ *
+ * One owner for emitting the bare JSON success payload and the single
+ * `{error:{code,message,details}}` failure object, plus the exit-code rule.
+ * Commands never write machine envelopes themselves.
+ */
+
+export interface MachineIo {
+  writeLine: (line: string) => void;
+  writeError: (line: string) => void;
+}
+
+export interface MachineFailure {
+  /** Stable snake_case machine discriminator. */
+  readonly code: string;
+  /** One actionable sentence for the caller. */
+  readonly message: string;
+  /** Structured diagnostics/suggestions/schema payload. */
+  readonly details?: unknown;
+  /** Process exit code. Defaults to 1; watch keeps its own 2/3 codes. */
+  readonly exitCode?: number;
+}
+
+export interface CliCommandErrorOptions {
+  readonly details?: unknown;
+  readonly exitCode?: number;
+}
+
+/** A typed CLI failure that renders cleanly in human mode and as the machine envelope. */
+export class CliCommandError extends Error {
+  readonly code: string;
+  readonly details: unknown;
+  readonly exitCode: number;
+
+  constructor(code: string, message: string, options: CliCommandErrorOptions = {}) {
+    super(message);
+    this.name = "CliCommandError";
+    this.code = code;
+    this.details = options.details;
+    this.exitCode = options.exitCode ?? 1;
+  }
+}
+
+/** Emit one bare JSON payload on stdout (no `{ok,data}` wrapper) and exit 0. */
+export function emitMachineSuccess(io: Pick<MachineIo, "writeLine">, payload: unknown): number {
+  io.writeLine(JSON.stringify(payload) ?? "null");
+  return 0;
+}
+
+/** Emit the single machine error object on stderr and exit non-zero. */
+export function writeMachineFailure(
+  io: Pick<MachineIo, "writeError">,
+  failure: MachineFailure,
+): number {
+  const payload = {
+    error: {
+      code: failure.code,
+      message: failure.message,
+      details: normalizeDetails(failure.details),
+    },
+  };
+  io.writeError(JSON.stringify(payload));
+  return failure.exitCode ?? 1;
+}
+
+/**
+ * Whether an argv invocation asks for the shared machine `--json` mode.
+ *
+ * `answer` and `continue` use `--json` as an answer/interactive-output input
+ * value, never as a machine-output mode, so they are excluded.
+ */
+export function argvRequestsMachineJson(argv: readonly string[]): boolean {
+  const token = argv[0];
+  if (token === undefined || token === "answer" || token === "continue") {
+    return false;
+  }
+  if (!argv.slice(1).includes("--json")) {
+    return false;
+  }
+  if (token === "output" || token === "watch" || token === "runs" || token === "run") {
+    return true;
+  }
+  // The fallback dispatcher serves the bare `trailstep <workflow-ref>` run form.
+  const literal = COMMAND_CATALOG.find(
+    (entry) => entry.literal === token && entry.dispatch === "literal",
+  );
+  return literal === undefined;
+}
+
+function normalizeDetails(details: unknown): Record<string, unknown> {
+  if (details === undefined) {
+    return {};
+  }
+  if (isPlainObject(details)) {
+    return details;
+  }
+  return { value: details };
+}

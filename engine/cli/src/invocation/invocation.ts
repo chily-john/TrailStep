@@ -5,10 +5,14 @@ import { fileURLToPath } from "node:url";
 import { readFailureCode } from "@trailstep/core";
 import { resolveAgentSessionTarget } from "../internal/agents/sessions/sessions.js";
 import {
+  argvRequestsMachineJson,
   type CliCommandContext,
+  CliCommandError,
   CliUsageError,
+  type MachineFailure,
   type TrailStepCliPrompts,
   usageText,
+  writeMachineFailure,
 } from "../internal/command-contract/command-contract.js";
 import { CliInputError } from "../internal/commands/input/input.js";
 import { resolveCommand } from "../internal/commands/registry/registry.js";
@@ -31,6 +35,7 @@ export async function main(options: TrailStepMainOptions = {}): Promise<number> 
     writeError: options.io?.writeError ?? console.error,
   };
   const cwd = options.cwd ?? ambientCwd();
+  const machineJson = argvRequestsMachineJson(argv);
 
   const context: CliCommandContext = {
     cwd,
@@ -70,6 +75,15 @@ export async function main(options: TrailStepMainOptions = {}): Promise<number> 
     const args = command.parseArgs(argv);
     return await command.run(args, context);
   } catch (error) {
+    if (machineJson) {
+      return writeMachineFailure(io, machineFailureFor(error));
+    }
+
+    if (error instanceof CliCommandError) {
+      io.writeError(error.message);
+      return error.exitCode;
+    }
+
     if (
       error instanceof CliUsageError ||
       error instanceof CliInputError ||
@@ -154,6 +168,90 @@ const NODE_OPERATIONAL_ERROR_CODES = new Set([
   "EPERM",
   "EROFS",
 ]);
+
+function machineFailureFor(error: unknown): MachineFailure {
+  if (error instanceof CliCommandError) {
+    return {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      exitCode: error.exitCode,
+    };
+  }
+
+  if (error instanceof CliUsageError) {
+    return { code: "usage_error", message: error.reason, details: {} };
+  }
+
+  if (error instanceof CliInputError) {
+    return {
+      code: error.code ?? "input_error",
+      message: error.message,
+      details: {},
+    };
+  }
+
+  if (error instanceof CliConfigError) {
+    return { code: "config_error", message: error.message, details: {} };
+  }
+
+  if (error instanceof WorkflowResolutionError) {
+    return {
+      code: /not found|Missing workflow export/iu.test(error.message)
+        ? "workflow_not_found"
+        : "workflow_resolution_failed",
+      message: error.message,
+      details: {},
+    };
+  }
+
+  const failureCode = readFailureCode(error);
+  if (failureCode !== undefined) {
+    return {
+      code: failureCode,
+      message: error instanceof Error ? error.message : String(error),
+      details: readFailureDetails(error),
+    };
+  }
+
+  if (error instanceof SyntaxError) {
+    return { code: "input_error", message: `Invalid JSON input: ${error.message}`, details: {} };
+  }
+
+  const operationalMessage = formatNodeOperationalError(error);
+  if (operationalMessage !== undefined) {
+    return {
+      code: "operational_error",
+      message: operationalMessage,
+      details: { nodeCode: readNodeErrorCode(error) },
+    };
+  }
+
+  return {
+    code: "internal_error",
+    message: error instanceof Error ? error.message : String(error),
+    details: {},
+  };
+}
+
+function readFailureDetails(error: unknown): unknown {
+  if (typeof error !== "object" || error === null || !("failure" in error)) {
+    return undefined;
+  }
+  const failure: unknown = (error as { readonly failure?: unknown }).failure;
+  if (typeof failure !== "object" || failure === null || !("details" in failure)) {
+    return undefined;
+  }
+  return (failure as { readonly details?: unknown }).details;
+}
+
+function readNodeErrorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return undefined;
+  }
+  const code = (error as { readonly code?: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+}
 
 function formatNodeOperationalError(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null || !("code" in error)) {

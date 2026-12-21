@@ -42,6 +42,61 @@ export function workflowInputSchema(workflow?: Workflow): Record<string, unknown
   return input?.jsonSchema;
 }
 
+/** The example input template for a workflow's declared schema (one shared home). */
+export function inputTemplateForWorkflow(workflow?: Workflow): Record<string, unknown> {
+  const schema = workflowInputSchema(workflow);
+  const template = templateForSchema(schema);
+  return isPlainObject(template) ? template : {};
+}
+
+function templateForSchema(schema: Record<string, unknown> | undefined): unknown {
+  if (!schema) {
+    return {};
+  }
+
+  if ("default" in schema) {
+    return structuredClone(schema.default);
+  }
+
+  const enumValues = schema.enum;
+  if (Array.isArray(enumValues) && enumValues.length > 0) {
+    return structuredClone(enumValues[0]);
+  }
+
+  const type = selectSchemaType(schema);
+  if (type === "object") {
+    const properties = schema.properties;
+    if (!isPlainObject(properties)) {
+      return {};
+    }
+
+    return Object.fromEntries(
+      Object.entries(properties).map(([key, propertySchema]) => [
+        key,
+        isPlainObject(propertySchema) ? templateForSchema(propertySchema) : null,
+      ]),
+    );
+  }
+
+  if (type === "array") {
+    return [];
+  }
+
+  if (type === "boolean") {
+    return false;
+  }
+
+  if (type === "number" || type === "integer") {
+    return 0;
+  }
+
+  if (type === "string") {
+    return "";
+  }
+
+  return null;
+}
+
 function setInputPath(target: PlainObject, rawPath: string, value: unknown): void {
   const segments = rawPath.split(".");
   if (segments.length === 0 || segments.some((segment) => segment.length === 0)) {

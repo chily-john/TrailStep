@@ -17,8 +17,10 @@ import {
 import {
   type CliCommand,
   type CliCommandContext,
+  CliCommandError,
   CliUsageError,
   COMMAND_FLAG_SPECS,
+  emitMachineSuccess,
   type ParsedCommandFlag,
   parseCommandFlags,
 } from "../../../command-contract/command-contract.js";
@@ -100,10 +102,10 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
       await access(resolved.runDir, constants.F_OK);
     } catch (error) {
       if (isNodeError(error) && error.code === "ENOENT") {
-        context.io.writeError(
+        throw new CliCommandError(
+          "run_not_found",
           `Run not found or unreadable: ${args.runNameOrRunDir} (${eventsFile})`,
         );
-        return 1;
       }
       throw error;
     }
@@ -120,14 +122,12 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
       if (args.outputMode !== "json") {
         return;
       }
-      context.io.writeLine(
-        JSON.stringify({
-          runId: args.runNameOrRunDir,
-          runDir: resolved.runDir,
-          state: toPublicWatchRunState(classification),
-          events: observedEvents,
-        }),
-      );
+      emitMachineSuccess(context.io, {
+        runId: args.runNameOrRunDir,
+        runDir: resolved.runDir,
+        state: toPublicWatchRunState(classification),
+        events: observedEvents,
+      });
     };
     let offset = 0;
     let lastClassification: RunStateClassification | undefined;

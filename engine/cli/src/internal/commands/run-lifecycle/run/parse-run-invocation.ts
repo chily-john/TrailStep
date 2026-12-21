@@ -20,5 +20,6 @@ export function parseRunInvocation(argv: readonly string[]): RunCommandArgs {
     ...(parsedOptions?.inputOverrides !== undefined
       ? { inputOverrides: parsedOptions.inputOverrides }
       : {}),
+    ...(parsedOptions?.json === true ? { json: true } : {}),
   };
 }

@@ -7,8 +7,10 @@ import {
 import {
   type CliCommand,
   type CliCommandContext,
+  CliCommandError,
   CliUsageError,
   COMMAND_FLAG_SPECS,
+  emitMachineSuccess,
   parseCommandFlags,
 } from "../../../command-contract/command-contract.js";
 import { runDirectoryFor } from "../../../project/scope/scope.js";
@@ -67,33 +69,43 @@ export const outputCommand: CliCommand<OutputCommandArgs> = {
       const terminal = findLifecycleTerminalEvent(cycleEvents);
       const message = terminal?.event.payload.message;
       if (typeof message !== "string") {
-        context.io.writeError(`No final workflow message found for ${resolved.displayName}.`);
-        return 1;
+        throw new CliCommandError(
+          "message_not_found",
+          `No final workflow message found for ${resolved.displayName}.`,
+        );
       }
-      context.io.writeLine(formatOutputValue(message, args.json));
+      if (args.json) {
+        return emitMachineSuccess(context.io, message);
+      }
+      context.io.writeLine(formatOutputValue(message, false));
       return 0;
     }
 
     const completed = findFinalOutputEvent(cycleEvents);
 
     if (!completed) {
-      context.io.writeError(
+      throw new CliCommandError(
+        "output_not_found",
         `No final workflow output found for ${resolved.displayName}; run status is ${describeRunStatus(cycleEvents)}.`,
       );
-      return 1;
     }
 
     let value: unknown = completed.payload.output;
     if (args.field !== undefined) {
       const fieldValue = readField(value, args.field);
       if (!fieldValue.found) {
-        context.io.writeError(`Final workflow output has no field: ${args.field}.`);
-        return 1;
+        throw new CliCommandError(
+          "output_field_not_found",
+          `Final workflow output has no field: ${args.field}.`,
+        );
       }
       value = fieldValue.value;
     }
 
-    context.io.writeLine(formatOutputValue(value, args.json || args.field === undefined));
+    if (args.json) {
+      return emitMachineSuccess(context.io, value);
+    }
+    context.io.writeLine(formatOutputValue(value, args.field === undefined));
     return 0;
   },
 };

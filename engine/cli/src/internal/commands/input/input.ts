@@ -4,4 +4,8 @@
 
 export type { InputOverride, InputSource } from "./input.types.js";
 export { CliInputError, loadJsonInput } from "./load-input.js";
-export { applyInputOverrides, workflowInputSchema } from "./overrides.js";
+export {
+  applyInputOverrides,
+  inputTemplateForWorkflow,
+  workflowInputSchema,
+} from "./overrides.js";

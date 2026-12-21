@@ -8,6 +8,7 @@ import {
   type CliCommand,
   type CliCommandContext,
   COMMAND_FLAG_SPECS,
+  emitMachineSuccess,
   parseCommandFlags,
 } from "../../../command-contract/command-contract.js";
 import { projectScope } from "../../../project/scope/scope.js";
@@ -28,8 +29,7 @@ export const runsCommand: CliCommand<{ readonly json: boolean }> = {
       runsRoot: scope.runsRoot,
     });
     if (args.json) {
-      context.io.writeLine(JSON.stringify(summaries));
-      return 0;
+      return emitMachineSuccess(context.io, summaries);
     }
 
     const activeRuns = summaries.filter((summary) => summary.status === "active");

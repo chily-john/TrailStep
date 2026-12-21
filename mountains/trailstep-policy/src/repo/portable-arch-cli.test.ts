@@ -89,7 +89,7 @@ describe("portable architecture CLI entry", () => {
     };
     expect(written.trees).toHaveLength(16);
     expect(written.files.total).toBe(1141);
-    expect(written.edges.total).toBe(3445);
+    expect(written.edges.total).toBe(3446);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

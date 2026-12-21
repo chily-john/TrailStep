@@ -33,7 +33,7 @@ Tool descriptions and the MCP server instructions teach these shortcuts and the 
 
 ## Shared wrapper mapping
 
-The wrapper spawns the CLI without a shell and captures stdout/stderr/exit. Exit `0` payloads are returned as `structuredContent` equal to the CLI bare JSON payload plus serialized JSON text content (with `outputSchema` defined on each tool). Non-zero exits are returned as `isError: true` with the CLI error envelope JSON text `{error:{code,message,details}}`. Missing CLI entry/spawn failures return an actionable structured error envelope. Watch states (including crashed/unknown) are normal structured results, not protocol failures. Internal spawns add no extra agent-visible tool calls.
+The wrapper spawns the CLI without a shell and captures stdout/stderr/exit. Exit `0` payloads are returned as `structuredContent` equal to the CLI bare JSON payload plus serialized JSON text content (with `outputSchema` defined on each tool). Non-zero exits are returned as `isError: true` with the CLI error envelope JSON text `{error:{code,message,details}}`. Missing CLI entry returns `cli_entry_not_found`; a spawn failure returns the stable snake_case `spawn_failed` with the underlying `errno` in `details` — both actionable isError error envelopes. Watch states (including crashed/unknown) are normal structured results, not protocol failures. Internal spawns add no extra agent-visible tool calls.
 
 ## Retired per-workflow tool generation
 
@@ -61,7 +61,7 @@ The written entry carries `exposure: "codemode"` for the whole server plus a `to
 ## Environment
 
 - `TRAILSTEP_RUNS_ROOT` — overrides the runs root for run resolution and background run placement (resolved against the run cwd; default `<cwd>/.trailstep/runs`).
-- `TRAILSTEP_CLI_ENTRY` — absolute path of the `@trailstep/cli` entry used to spawn CLI commands; falls back to the running process when it is the CLI, then a workspace/installed CLI lookup. On win32 the `run` PATH fallback is refused, so Windows callers must set this variable or `trst_run_workflow` reports an error.
+- `TRAILSTEP_CLI_ENTRY` — absolute path of the `@trailstep/cli` entry used to spawn CLI commands; falls back to the running process when it is the CLI (detected from the built `<package>/dist/index.js` layout plus `<package>/package.json`), then a workspace/installed CLI lookup. The CLI background-continue adapter keeps its own resolution helper to avoid an MCP→CLI import cycle; both helpers follow this same explicit → env → running-process → workspace order. On win32 the `run` PATH fallback is refused, so Windows callers must set this variable or `trst_run_workflow` reports an error.
 
 ## Tests
 

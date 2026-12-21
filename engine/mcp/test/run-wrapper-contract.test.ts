@@ -69,9 +69,10 @@ export default {
       expect(payload.runId).toEqual(expect.any(String));
       expect(payload.runDir).toContain(payload.runId);
       expect(existsSync(path.join(payload.runDir, "events.jsonl"))).toBe(true);
-      if ("structuredContent" in call) {
-        expect(call.structuredContent).toEqual(payload);
-      }
+      // Unconditional parity: dropping structuredContent must fail this test.
+      expect(call.structuredContent).toBeDefined();
+      expect(call.structuredContent).toEqual(payload);
+      expect(JSON.parse(firstText(call))).toEqual(call.structuredContent);
     } finally {
       await client.close();
     }
@@ -102,6 +103,7 @@ export default {
         arguments: { workflow, input: { mode: "fast" } },
       });
       expect(call.isError).toBe(true);
+      expect(call.structuredContent).toBeUndefined();
       const payload = JSON.parse(firstText(call)) as {
         error: {
           code: string;
@@ -146,6 +148,7 @@ export default {
         arguments: { workflow: "project/releas" },
       });
       expect(call.isError).toBe(true);
+      expect(call.structuredContent).toBeUndefined();
       const payload = JSON.parse(firstText(call)) as {
         error: { code: string; details: { suggestions?: string[] } };
       };
@@ -163,6 +166,24 @@ export default {
     try {
       const call = await client.callTool({ name: "trst_run_workflow", arguments: {} });
       expect(call.isError).toBe(true);
+      expect(call.structuredContent).toBeUndefined();
+      const payload = JSON.parse(firstText(call)) as { error: { code: string; message: string } };
+      expect(payload.error.code).toBe("usage_error");
+      expect(payload.error.message).toContain("workflow");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("accepts only the documented workflow argument, not a legacy workflowRef alias", async () => {
+    const client = await connectedClient(tmpProject("mcp-run-alias-"));
+    try {
+      const call = await client.callTool({
+        name: "trst_run_workflow",
+        arguments: { workflowRef: "./flows/demo.mjs" },
+      });
+      expect(call.isError).toBe(true);
+      expect(call.structuredContent).toBeUndefined();
       const payload = JSON.parse(firstText(call)) as { error: { code: string; message: string } };
       expect(payload.error.code).toBe("usage_error");
       expect(payload.error.message).toContain("workflow");

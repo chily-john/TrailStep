@@ -241,6 +241,75 @@ export default {
     expect(third.workflows).toHaveLength(1);
     expect(third.nextCursor).toBeNull();
   });
+
+  it("honors TRAILSTEP_CLI_ENTRY over the workspace lookup", async () => {
+    const dir = await tempProject("mcp-list-env-entry-");
+    const log = join(dir, "argv.json");
+    const stub = join(dir, "env-stub-cli.mjs");
+    await writeFile(
+      stub,
+      `import { writeFileSync } from "node:fs";
+writeFileSync(process.env.MCP_ARGV_LOG, JSON.stringify(process.argv.slice(2)), "utf8");
+process.stdout.write(JSON.stringify({ workflows: [], nextCursor: null }) + "\\n");`,
+      "utf8",
+    );
+    const payload = await trstListWorkflows({
+      cwd: dir,
+      env: { TRAILSTEP_CLI_ENTRY: stub, MCP_ARGV_LOG: log },
+    });
+    expect(payload).toEqual({ workflows: [], nextCursor: null });
+    expect(JSON.parse(await readFileLog(log))).toEqual(["workflows", "list", "--json"]);
+  });
+
+  it("detects the running CLI entry through the built dist layout package.json", async () => {
+    const dir = await tempProject("mcp-list-process-entry-");
+    const log = join(dir, "argv.json");
+    const packageRoot = join(dir, "package");
+    const distDir = join(packageRoot, "dist");
+    await mkdir(distDir, { recursive: true });
+    const entry = join(distDir, "index.js");
+    await writeFile(
+      entry,
+      `import { writeFileSync } from "node:fs";
+writeFileSync(process.env.MCP_ARGV_LOG, JSON.stringify(process.argv.slice(2)), "utf8");
+process.stdout.write(JSON.stringify({ workflows: [], nextCursor: null }) + "\\n");`,
+      "utf8",
+    );
+    await writeFile(
+      join(packageRoot, "package.json"),
+      JSON.stringify({ name: "@trailstep/cli", version: "0.0.0", type: "module" }),
+      "utf8",
+    );
+    const originalArgv = [...process.argv];
+    process.argv[1] = entry;
+    try {
+      const payload = await trstListWorkflows({ cwd: dir, env: { MCP_ARGV_LOG: log } });
+      expect(payload).toEqual({ workflows: [], nextCursor: null });
+      expect(JSON.parse(await readFileLog(log))).toEqual(["workflows", "list", "--json"]);
+    } finally {
+      process.argv.length = 0;
+      process.argv.push(...originalArgv);
+    }
+  });
+
+  it("maps a CLI spawn failure to stable snake_case spawn_failed with errno detail", async () => {
+    const dir = await tempProject("mcp-list-spawn-fail-");
+    const stub = join(dir, "stub-cli.mjs");
+    await writeFile(stub, "process.exit(0);\n", "utf8");
+    let failure: unknown;
+    try {
+      await trstListWorkflows({ cwd: join(dir, "missing-cwd"), cliEntry: stub });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(ToolReportError);
+    const payload = (failure as ToolReportError).payload as {
+      error: { code: string; message: string; details: { errno?: string } };
+    };
+    expect(payload.error.code).toBe("spawn_failed");
+    expect(payload.error.details.errno).toBe("ENOENT");
+    expect(payload.error.message).toContain("Failed to spawn");
+  });
 });
 
 async function readFileLog(path: string): Promise<string> {

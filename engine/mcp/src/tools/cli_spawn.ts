@@ -20,6 +20,28 @@ export interface SpawnCliRequest {
   readonly cwd: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly cliEntry?: string;
+  /** Home directory override for the spawned CLI's global discovery. */
+  readonly homeDir?: string;
+}
+
+/**
+ * Build the child environment once: process.env is always the base, caller
+ * overrides win, and an explicit homeDir redirects the CLI's global config
+ * discovery via HOME/USERPROFILE.
+ */
+export function buildSpawnEnv(
+  env?: Readonly<Record<string, string | undefined>>,
+  homeDir?: string,
+): Record<string, string | undefined> {
+  const merged: Record<string, string | undefined> = {
+    ...process.env,
+    ...env,
+  };
+  if (homeDir !== undefined) {
+    merged.HOME = homeDir;
+    merged.USERPROFILE = homeDir;
+  }
+  return merged;
 }
 
 type SpawnCliOutcome =
@@ -28,10 +50,7 @@ type SpawnCliOutcome =
 
 /** Spawn the CLI and parse the shared machine JSON contract. */
 async function spawnCliJson(request: SpawnCliRequest): Promise<SpawnCliOutcome> {
-  const env: Record<string, string | undefined> = {
-    ...process.env,
-    ...request.env,
-  };
+  const env = buildSpawnEnv(request.env, request.homeDir);
   const cliEntry = resolveCliEntry(env, {
     ...(request.cliEntry === undefined ? {} : { cliEntry: request.cliEntry }),
     allowWorkspaceLookup: true,
@@ -110,11 +129,13 @@ async function spawnCliJson(request: SpawnCliRequest): Promise<SpawnCliOutcome> 
   });
 
   if (outcome.kind === "error") {
+    const errno = nodeErrorCode(outcome.error);
     return {
       ok: false,
       failure: errorEnvelope(
-        nodeErrorCode(outcome.error) ?? "spawn_failed",
+        "spawn_failed",
         `Failed to spawn the TrailStep CLI: ${errorMessage(outcome.error)}`,
+        errno === undefined ? {} : { errno },
       ),
     };
   }
@@ -314,7 +335,9 @@ function detectCliEntryFromProcess(): string | undefined {
     return undefined;
   }
   try {
-    const packageJsonPath = join(dirname(resolvedEntry), "package.json");
+    // The built CLI entry lives at `<package>/dist/index.js`, so its manifest
+    // is one directory above the entry (the build never emits dist/package.json).
+    const packageJsonPath = join(dirname(resolvedEntry), "..", "package.json");
     const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as { name?: unknown };
     return packageJson.name === "@trailstep/cli" ? resolvedEntry : undefined;
   } catch {

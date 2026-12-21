@@ -339,7 +339,13 @@ describe("MCP server contract", () => {
     expect(descriptions.trst_run_workflow).toContain("--input-file");
     expect(descriptions.trst_run_workflow).not.toContain("per-workflow tool");
     expect(descriptions.trst_run_workflow).not.toContain("trst_list ");
+    expect(descriptions.trst_run_workflow).toContain("trst_watch");
+    expect(descriptions.trst_run_workflow).not.toContain(
+      "blocks until the run finishes or needs an answer",
+    );
     expect(descriptions.trst_watch).toContain("Blocking wait-for-attention");
+    expect(descriptions.trst_watch).not.toContain("blocks until the run finishes or needs you");
+    expect(descriptions.trst_watch).not.toContain("covers the whole budget");
     expect(descriptions.trst_watch).toContain("the run settles (terminal or crashed)");
     expect(descriptions.trst_watch).toContain("it needs an answer (waiting)");
     expect(descriptions.trst_watch).toContain("new events arrive");
@@ -355,16 +361,30 @@ describe("MCP server contract", () => {
     }
     expect(descriptions.trst_watch).toContain("branchId");
     expect(descriptions.trst_watch).toContain("do not poll in a loop");
+    expect(descriptions.trst_watch).toContain("25 s");
     expect(descriptions.trst_watch).toContain("effectiveWaitMs");
+    expect(descriptions.trst_watch).toContain(
+      "client may treat progress notifications as a keep-alive",
+    );
+    expect(descriptions.trst_watch).not.toContain("server keeps the request alive");
+    expect(descriptions.trst_watch).not.toContain("notifications reset");
+    expect(descriptions.trst_watch).toContain("unknown-run-state");
+    expect(descriptions.trst_watch).toContain("no-live-process");
     expect(descriptions.trst_watch).not.toContain("per-workflow");
+    expect(descriptions.trst_answer).toContain("Required: runId");
     expect(descriptions.trst_answer).toContain("Required: runId and waitId");
     expect(descriptions.trst_answer).toContain("plain JSON object");
     expect(descriptions.trst_answer).toContain("continueAfterAnswer");
     expect(descriptions.trst_answer).toContain("avoiding a separate trst_resume");
     expect(descriptions.trst_resume).toContain("Required: runId");
+    expect(descriptions.trst_resume).toContain("status");
     expect(descriptions.trst_resume).toContain("status derived from the run trail");
+    expect(descriptions.trst_resume).toContain("in the background");
     expect(descriptions.trst_resume).toContain("trst_watch");
     expect(descriptions.trst_resume).toContain("continueAfterAnswer:true");
+    expect(descriptions.trst_resume).not.toContain(
+      "blocks until the run finishes or needs an answer",
+    );
 
     const watch = listed.tools.find((tool) => tool.name === "trst_watch");
     const properties = (watch?.inputSchema.properties ?? {}) as Record<
@@ -374,7 +394,14 @@ describe("MCP server contract", () => {
     expect(properties.maxWaitMs?.description).toContain("300000");
     expect(properties.maxWaitMs?.description).toContain("5 minutes");
     expect(properties.maxWaitMs?.description).toContain("single-shot");
+    expect(properties.maxWaitMs?.description).toContain("25 s");
+    expect(properties.maxWaitMs?.description).toContain("state depends on the run");
+    expect(properties.maxWaitMs?.description).not.toContain("in-progress snapshot");
+    expect(properties.waitFor?.description).toContain("at call start");
+    expect(properties.waitFor?.description).toContain("subsequent new event");
+    expect(properties.waitFor?.description).toContain("deadline");
     expect(properties.waitFor?.description).toContain("waits[]");
+    expect(properties.waitFor?.description).not.toContain("ignores pending waits");
   });
 
   it("sends server instructions teaching the six-tool call budget and loop", async () => {
@@ -398,7 +425,11 @@ describe("MCP server contract", () => {
     expect(instructions).toContain("diagnostics");
     expect(instructions).toContain("exampleInput");
     expect(instructions).toContain("continueAfterAnswer:true");
+    expect(instructions).toContain("waiting");
+    expect(instructions).toContain("in-progress");
     expect(instructions).toMatch(/do not poll in a loop/iu);
+    expect(instructions).not.toContain("keeps the request alive");
+    expect(instructions).not.toContain("notifications reset client request timeouts");
     expect(instructions).not.toContain("per-workflow");
     expect(instructions).not.toContain("trst_list ");
   });
@@ -407,6 +438,7 @@ describe("MCP server contract", () => {
     const client = await connectedClient(tmpProject("mcp-contract-"));
     const call = await client.callTool({ name: "trst_run_workflow", arguments: {} });
     expect(call.isError).toBe(true);
+    expect(call.structuredContent).toBeUndefined();
     expect(firstText(call)).toContain("workflow");
   });
 
@@ -426,6 +458,7 @@ describe("MCP server contract", () => {
         arguments: { workflow: "flows/demo" },
       });
       expect(call.isError).toBe(true);
+      expect(call.structuredContent).toBeUndefined();
       const payload = JSON.parse(firstText(call)) as {
         error?: { code?: unknown; message?: unknown; details?: unknown };
       };
@@ -451,6 +484,7 @@ describe("MCP server contract", () => {
     // persisted, so the tool result must surface it as an isError result
     // (consistent with the run_workflow status:"failed" convention).
     expect(call.isError).toBe(true);
+    expect(call.structuredContent).toBeUndefined();
     const payload = JSON.parse(firstText(call)) as {
       error?: { code?: unknown; message?: unknown };
     };
@@ -515,6 +549,7 @@ describe("MCP server contract", () => {
       });
 
       expect(call.isError).toBe(true);
+      expect(call.structuredContent).toBeUndefined();
       const payload = JSON.parse(firstText(call)) as {
         error?: {
           code?: unknown;
@@ -546,6 +581,7 @@ describe("MCP server contract", () => {
     // did not succeed, so the tool result must surface it as an isError result
     // (consistent with the run_workflow status:"failed" convention).
     expect(call.isError).toBe(true);
+    expect(call.structuredContent).toBeUndefined();
     const payload = JSON.parse(firstText(call)) as {
       error?: { code?: unknown; message?: unknown };
     };
@@ -560,6 +596,7 @@ describe("MCP server contract", () => {
       arguments: { runId: "no-such-run", verbosity: "brief" },
     });
     expect(call.isError).toBe(true);
+    expect(call.structuredContent).toBeUndefined();
     const payload = JSON.parse(firstText(call)) as {
       error?: { code?: unknown; message?: unknown };
     };
@@ -625,6 +662,7 @@ describe("MCP server contract", () => {
     const client = await connectedClient(tmpProject("mcp-contract-"));
     const call = await client.callTool({ name: "no_such_tool", arguments: {} });
     expect(call.isError).toBe(true);
+    expect(call.structuredContent).toBeUndefined();
     expect(firstText(call)).toContain("Unknown tool");
   });
 
@@ -776,6 +814,7 @@ describe("MCP server contract", () => {
     );
 
     expect(call.isError).toBe(true);
+    expect(call.structuredContent).toBeUndefined();
     expect(traced.progressNotifications).toEqual([]);
   });
 
@@ -965,11 +1004,24 @@ describe("MCP server contract", () => {
     expect(INSTRUCTIONS_FALLBACK).not.toContain("`trst_list`");
     expect(INSTRUCTIONS_FALLBACK).toContain("never force list before run");
     expect(INSTRUCTIONS_FALLBACK).toContain("continueAfterAnswer:true");
+    expect(INSTRUCTIONS_FALLBACK).toContain("the run settles, needs an answer, new events arrive");
+    expect(INSTRUCTIONS_FALLBACK).not.toContain("keep the request alive");
+    expect(INSTRUCTIONS_FALLBACK).not.toContain("blocks until the run finishes or needs an answer");
+    expect(INSTRUCTIONS_FALLBACK).not.toContain("in-progress snapshot");
 
     const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8");
     expect(readme).toContain("trst_list_workflows");
     expect(readme).toContain("trst_describe_workflow");
     expect(readme).toContain("continueAfterAnswer");
+    expect(readme).toContain(
+      "one call blocks until the run settles, needs an answer, new events arrive, or the budget expires",
+    );
+    expect(readme).toContain("cancelled run may carry none");
+    expect(readme).toContain("the watch will not observe further progress");
+    expect(readme).not.toContain("one call covers the whole budget");
+    expect(readme).not.toContain("exactly one of `output`");
+    expect(readme).not.toContain("because the notifications reset client request timeouts");
+    expect(readme).not.toContain("in-progress snapshot");
     expect(readme).not.toContain("mcp.perWorkflowTools");
     expect(readme).not.toContain("Per-workflow tools (the default");
     expect(readme).not.toContain("`trst_list` discovery tool");

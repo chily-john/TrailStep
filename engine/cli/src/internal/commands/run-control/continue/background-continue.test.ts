@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { authoring } from "@trailstep/core";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import {
   type ContinueRunnerOptions,
@@ -171,6 +171,30 @@ describe("trst_resume delegates to the real continue path", () => {
     expect(result.resumed).toBe(true);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.env).toEqual(env);
+  });
+
+  it("defaults env to process.env so TRAILSTEP_RUNS_ROOT is honored without explicit env", async () => {
+    const cwd = await makeTempDir("trst-resume-process-env");
+    const runsRoot = join(cwd, "custom-runs");
+    const runDir = join(runsRoot, "env-resume");
+    await writeRunEvents(runDir, "workflow.completed");
+    vi.stubEnv("TRAILSTEP_RUNS_ROOT", runsRoot);
+    try {
+      const calls: ContinueRunnerOptions[] = [];
+      const result = await trstResume({
+        runId: "env-resume",
+        cwd,
+        runner: async (options) => {
+          calls.push(options);
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+      });
+      expect(result.resumed).toBe(true);
+      expect(result.runDir).toBe(runDir);
+      expect(calls[0]?.runDir).toBe(runDir);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("does not call continue for a run directory without events", async () => {
@@ -413,6 +437,7 @@ describe("trst_resume starts the continue detached and returns in bounded time",
         "writeFileSync(",
         "  process.env.TRST_TEST_ENV_DUMP,",
         "  JSON.stringify({",
+        "    inherited: process.env.TRST_TEST_INHERITED,",
         "    marker: process.env.TRST_TEST_MARKER,",
         "    runsRoot: process.env.TRAILSTEP_RUNS_ROOT ?? null,",
         "    hasPath: Boolean(process.env.PATH),",
@@ -425,32 +450,40 @@ describe("trst_resume starts the continue detached and returns in bounded time",
       "utf8",
     );
 
-    const result = await trstResume({
-      runId: "env-run",
-      cwd: root,
-      env: {
-        PATH: "/test/bin",
-        TRAILSTEP_CLI_ENTRY: scriptPath,
-        TRAILSTEP_RUNS_ROOT: runsRoot,
-        TRST_TEST_ENV_DUMP: dumpPath,
-        TRST_TEST_MARKER: "caller",
-      },
-      verifyStartTimeoutMs: 10_000,
-    });
+    vi.stubEnv("TRST_TEST_INHERITED", "from-process");
+    vi.stubEnv("TRST_TEST_MARKER", "from-process");
+    try {
+      const result = await trstResume({
+        runId: "env-run",
+        cwd: root,
+        env: {
+          TRAILSTEP_CLI_ENTRY: scriptPath,
+          TRAILSTEP_RUNS_ROOT: runsRoot,
+          TRST_TEST_ENV_DUMP: dumpPath,
+          TRST_TEST_MARKER: "caller",
+        },
+        verifyStartTimeoutMs: 10_000,
+      });
 
-    expect(result.resumed).toBe(true);
-    expect(result.runDir).toBe(runDir);
+      expect(result.resumed).toBe(true);
+      expect(result.runDir).toBe(runDir);
 
-    const dump = JSON.parse(await waitForFile(dumpPath)) as {
-      marker?: string;
-      runsRoot?: string | null;
-      hasPath?: boolean;
-    };
-    // Caller env wins over process.env…
-    expect(dump.marker).toBe("caller");
-    expect(dump.runsRoot).toBe(runsRoot);
-    // …while the rest of process.env still reaches the child.
-    expect(dump.hasPath).toBe(true);
+      const dump = JSON.parse(await waitForFile(dumpPath)) as {
+        inherited?: string;
+        marker?: string;
+        runsRoot?: string | null;
+        hasPath?: boolean;
+      };
+      // Caller env wins over process.env…
+      expect(dump.marker).toBe("caller");
+      expect(dump.runsRoot).toBe(runsRoot);
+      // …while the rest of process.env (including PATH) reaches the child even
+      // though the caller env omitted it.
+      expect(dump.inherited).toBe("from-process");
+      expect(dump.hasPath).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   }, 20_000);
 });
 
@@ -585,5 +618,29 @@ describe("CLI entry resolution for the continue adapter", () => {
     }
     expect(existsSync(entry)).toBe(true);
     expect(entry.replace(/\\/gu, "/")).toContain("engine/cli/dist/index.js");
+  });
+
+  it("detects the running CLI through the built dist layout package.json", async () => {
+    const packageRoot = await mkdtemp(join(tmpdir(), "trst-cli-entry-detect-"));
+    const distDir = join(packageRoot, "dist");
+    const entry = join(distDir, "index.js");
+    await mkdir(distDir, { recursive: true });
+    await writeFile(entry, "// cli entry\n", "utf8");
+    await writeFile(
+      join(packageRoot, "package.json"),
+      JSON.stringify({ name: "@trailstep/cli", version: "0.0.0" }),
+      "utf8",
+    );
+    const originalArgv = [...process.argv];
+    process.argv[1] = entry;
+    try {
+      // allow no workspace fallback check in this function: process detection
+      // must return the running built entry itself.
+      expect(resolveContinueCliEntry(undefined, {})).toBe(entry);
+    } finally {
+      process.argv.length = 0;
+      process.argv.push(...originalArgv);
+      await rm(packageRoot, { recursive: true, force: true });
+    }
   });
 });

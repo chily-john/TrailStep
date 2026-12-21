@@ -26,6 +26,7 @@ import {
   resolveProjectScope,
 } from "@trailstep/core";
 import {
+  buildSpawnEnv,
   errorMessage,
   nodeErrorCode,
   resolveCliEntry,
@@ -45,6 +46,8 @@ export interface RunWorkflowToolOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Absolute path to the trailstep CLI entry (e.g. engine/cli/dist/index.js). */
   readonly cliEntry?: string;
+  /** Home directory override for the spawned CLI's global discovery. */
+  readonly homeDir?: string;
   /** Test seam mirroring the CLI's run-name clock. */
   readonly now?: () => Date;
   /** Test seam mirroring the CLI's run-name random suffix. */
@@ -86,10 +89,7 @@ export async function runWorkflowTool(
   const workflowRef = validateWorkflowRef(options.workflowRef);
   const input = validateInput(options.input);
   const cwd = options.cwd ?? process.cwd();
-  const env: Record<string, string | undefined> = {
-    ...process.env,
-    ...options.env,
-  };
+  const env = buildSpawnEnv(options.env, options.homeDir);
 
   const runName = generateRunName({
     exportName: deriveWorkflowExportName(workflowRef),
@@ -197,12 +197,13 @@ export async function runWorkflowTool(
 }
 
 function spawnFailureResult(error: unknown): RunWorkflowFailedResult {
+  const errno = nodeErrorCode(error);
   return {
     status: "failed",
     error: {
-      code: nodeErrorCode(error) ?? "spawn_failed",
+      code: "spawn_failed",
       message: `run_workflow: failed to spawn the background run: ${errorMessage(error)}`,
-      details: {},
+      details: errno === undefined ? {} : { errno },
     },
   };
 }
@@ -240,12 +241,13 @@ async function verifyRunMaterialization(options: {
 
   const earlyFailure = async (): Promise<StartVerification | undefined> => {
     if (spawnError !== undefined) {
+      const errno = nodeErrorCode(spawnError);
       return {
         ok: false,
         error: {
-          code: nodeErrorCode(spawnError) ?? "spawn_failed",
+          code: "spawn_failed",
           message: `run_workflow: failed to spawn the background run: ${spawnError.message}`,
-          details: {},
+          details: errno === undefined ? {} : { errno },
         },
       };
     }

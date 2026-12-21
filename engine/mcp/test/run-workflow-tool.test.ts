@@ -249,7 +249,8 @@ describe("run_workflow start verification (never reports a run that never exists
     );
 
     expect(result.status).toBe("failed");
-    expect(result.error.code).toBe("ENOENT");
+    expect(result.error.code).toBe("spawn_failed");
+    expect(result.error.details).toEqual({ errno: "ENOENT" });
     expect(result.error.message).toMatch(/failed to spawn/u);
   });
 

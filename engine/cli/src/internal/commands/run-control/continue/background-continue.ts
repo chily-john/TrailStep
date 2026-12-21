@@ -34,6 +34,8 @@ import {
   selectCurrentLifecycleCycle,
 } from "@trailstep/core";
 
+import { ambientEnv } from "../../../../invocation/invocation.js";
+
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
 
@@ -99,7 +101,9 @@ export async function startContinueInBackground(
   options: BackgroundContinueOptions,
 ): Promise<BackgroundContinueResult> {
   const invocationCwd = options.cwd ?? process.cwd();
-  const env = options.env ?? {};
+  // Match trst_watch and run_workflow: when no explicit env is passed, honor
+  // the process environment (TRAILSTEP_RUNS_ROOT / TRAILSTEP_PROJECT_ROOT).
+  const env = options.env ?? ambientEnv();
   const scope = await resolveProjectScope({ cwd: invocationCwd, env });
   const context: RunDirectoryContext = {
     projectRoot: scope.projectRoot,
@@ -258,7 +262,9 @@ function detectCliEntryFromProcess(): string | undefined {
     return undefined;
   }
   try {
-    const packageJsonPath = join(dirname(resolvedEntry), "package.json");
+    // The built CLI entry lives at `<package>/dist/index.js`, so its manifest
+    // is one directory above the entry (the build never emits dist/package.json).
+    const packageJsonPath = join(dirname(resolvedEntry), "..", "package.json");
     const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as { name?: unknown };
     return packageJson.name === "@trailstep/cli" ? resolvedEntry : undefined;
   } catch {
@@ -460,7 +466,7 @@ async function spawnContinueDetached(options: {
 
   const child = spawn(process.execPath, [options.cliEntry, "continue", options.runDir], {
     cwd: options.cwd,
-    env: { ...(options.env ?? {}) },
+    env: { ...ambientEnv(), ...options.env },
     stdio: "ignore",
     detached: true,
     shell: false,

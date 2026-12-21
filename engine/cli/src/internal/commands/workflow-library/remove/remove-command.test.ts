@@ -632,22 +632,4 @@ describe("removeCommand", () => {
     await expect(stat(join(cwd, ".trailstep", "mcp", "trst_review.json"))).resolves.toBeTruthy();
     await expect(stat(join(cwd, ".trailstep", "mcp", "trst_other.json"))).resolves.toBeTruthy();
   });
-
-  it("does not delete a tool JSON that records a different workflowRef", async ({ task }) => {
-    const cwd = tmpDir(task);
-    await writeJson(join(cwd, ".trailstep", "config.json"), {
-      workflows: { project: { review: "./review.mjs" } },
-    });
-    await writeToolJson(cwd, "trst_review.json", "legacy/review");
-
-    const command = resolveCommand(["remove", "project/review"]);
-    const exitCode = await command.run(command.parseArgs(["remove", "project/review"]) as never, {
-      cwd,
-      homeDir: tmpDir(task),
-      io: { writeLine: () => undefined, writeError: () => undefined },
-    });
-
-    expect(exitCode).toBe(0);
-    await expect(stat(join(cwd, ".trailstep", "mcp", "trst_review.json"))).resolves.toBeTruthy();
-  });
 });

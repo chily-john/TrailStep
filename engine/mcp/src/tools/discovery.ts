@@ -10,6 +10,7 @@ export async function trstListWorkflows(options: {
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly cliEntry?: string;
+  readonly homeDir?: string;
 }): Promise<Record<string, unknown>> {
   const args = ["workflows", "list"];
   if (options.query !== undefined) {
@@ -33,6 +34,7 @@ export async function trstListWorkflows(options: {
     cwd: options.cwd ?? process.cwd(),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.cliEntry === undefined ? {} : { cliEntry: options.cliEntry }),
+    ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
   });
 }
 
@@ -41,11 +43,13 @@ export async function trstDescribeWorkflow(options: {
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly cliEntry?: string;
+  readonly homeDir?: string;
 }): Promise<Record<string, unknown>> {
   return await runCliJson({
     args: ["workflows", "describe", options.ref, "--json"],
     cwd: options.cwd ?? process.cwd(),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.cliEntry === undefined ? {} : { cliEntry: options.cliEntry }),
+    ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
   });
 }

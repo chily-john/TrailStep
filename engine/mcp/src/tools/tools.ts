@@ -105,6 +105,7 @@ interface ToolDispatchContext {
   readonly projectDir: string;
   readonly extra: CallToolExtra;
   readonly watchProgressIntervalMs?: number;
+  readonly homeDir?: string;
 }
 
 interface ToolDispatchOptions extends ToolDispatchContext {
@@ -180,6 +181,7 @@ async function dispatchListWorkflows(
     ...(typeof args.cursor === "string" ? { cursor: args.cursor } : {}),
     ...(detail === "brief" || detail === "full" ? { detail } : {}),
     cwd: context.cwd,
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
   });
 }
 
@@ -191,14 +193,18 @@ async function dispatchDescribeWorkflow(
   if (ref === undefined) {
     throw new ToolReportError(errorEnvelope("usage_error", "`ref` must be a non-empty string."));
   }
-  return await trstDescribeWorkflow({ ref, cwd: context.cwd });
+  return await trstDescribeWorkflow({
+    ref,
+    cwd: context.cwd,
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+  });
 }
 
 async function dispatchRunWorkflow(
   args: Record<string, unknown>,
   context: ToolDispatchOptions,
 ): Promise<Record<string, unknown>> {
-  const workflow = readOptionalString(args.workflow) ?? readOptionalString(args.workflowRef);
+  const workflow = readOptionalString(args.workflow);
   if (workflow === undefined) {
     throw new ToolReportError(
       errorEnvelope("usage_error", "`workflow` must be a non-empty string."),
@@ -214,6 +220,7 @@ async function dispatchRunWorkflow(
     workflowRef: workflow,
     ...(args.input === undefined ? {} : { input: args.input }),
     cwd: context.cwd,
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
   });
   if (result.status === "failed") {
     const error = result.error;
@@ -302,6 +309,7 @@ async function dispatchAnswer(
       : { branchId: readOptionalString(args.branchId) }),
     ...(args.continueAfterAnswer === true ? { continueAfterAnswer: true } : {}),
     cwd: context.cwd,
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
   });
 }
 
@@ -313,7 +321,11 @@ async function dispatchResume(
   if (runId === undefined) {
     throw new ToolReportError(errorEnvelope("usage_error", "`runId` must be a non-empty string."));
   }
-  return await trstResume({ runId, cwd: context.cwd });
+  return await trstResume({
+    runId,
+    cwd: context.cwd,
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+  });
 }
 
 function readOptionalString(value: unknown): string | undefined {

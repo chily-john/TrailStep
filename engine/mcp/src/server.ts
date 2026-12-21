@@ -46,7 +46,7 @@ export const tools: readonly McpToolDefinition[] = GENERIC_MCP_TOOL_DEFINITIONS;
 export interface CreateServerOptions {
   /** Project directory the server operates against (already absolute). */
   readonly projectDir?: string;
-  /** Retained for caller compatibility; no per-workflow layer is read. */
+  /** Home directory override passed to spawned CLI discovery (HOME/USERPROFILE). */
   readonly homeDir?: string;
   /** Test seam: cadence for per-poll `notifications/progress` messages. */
   readonly progressIntervalMs?: number;
@@ -86,7 +86,14 @@ export function createServer(options: CreateServerOptions = {}): Server {
     const name = request.params.name;
     const args = (request.params.arguments ?? {}) as Record<string, unknown>;
     try {
-      const result = await dispatchTool(name, args, projectDir, extra, options.progressIntervalMs);
+      const result = await dispatchTool(
+        name,
+        args,
+        projectDir,
+        extra,
+        options.progressIntervalMs,
+        options.homeDir,
+      );
       return {
         content: [{ type: "text" as const, text: JSON.stringify(result) }],
         structuredContent: result,
@@ -167,11 +174,13 @@ async function dispatchTool(
   projectDir: string,
   extra: CallToolExtra,
   progressIntervalMs: number | undefined,
+  homeDir: string | undefined,
 ): Promise<Record<string, unknown>> {
   return await dispatchGenericTool(name, args, {
     projectDir,
     extra,
     ...(progressIntervalMs === undefined ? {} : { watchProgressIntervalMs: progressIntervalMs }),
+    ...(homeDir === undefined ? {} : { homeDir }),
   });
 }
 

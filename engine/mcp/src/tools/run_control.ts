@@ -15,6 +15,7 @@ export async function trstAnswer(options: {
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly cliEntry?: string;
+  readonly homeDir?: string;
   readonly continueAfterAnswer?: boolean;
 }): Promise<Record<string, unknown>> {
   if (!isPlainObject(options.answer)) {
@@ -42,6 +43,7 @@ export async function trstAnswer(options: {
       cwd: options.cwd ?? process.cwd(),
       ...(options.env === undefined ? {} : { env: options.env }),
       ...(options.cliEntry === undefined ? {} : { cliEntry: options.cliEntry }),
+      ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
     });
   } finally {
     await staged.cleanup();
@@ -53,11 +55,13 @@ export async function trstResume(options: {
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly cliEntry?: string;
+  readonly homeDir?: string;
 }): Promise<Record<string, unknown>> {
   return await runCliJson({
     args: ["continue", options.runId, "--background", "--machine-json"],
     cwd: options.cwd ?? process.cwd(),
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.cliEntry === undefined ? {} : { cliEntry: options.cliEntry }),
+    ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
   });
 }

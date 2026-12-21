@@ -27,6 +27,7 @@ import type { TrailStepCliIo, TrailStepMainOptions } from "./invocation.types.js
 
 export { runIfMain } from "./entry.js";
 export type { TrailStepCliIo, TrailStepMainOptions } from "./invocation.types.js";
+export { ambientEnv };
 
 export async function main(options: TrailStepMainOptions = {}): Promise<number> {
   const argv = options.argv ?? ambientArgv();

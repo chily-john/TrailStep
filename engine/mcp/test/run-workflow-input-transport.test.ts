@@ -194,7 +194,8 @@ process.exit(7);
     if (result.status !== "failed") {
       throw new Error("expected failed, got started");
     }
-    expect(result.error.code).toBe("ERR_INVALID_ARG_VALUE");
+    expect(result.error.code).toBe("spawn_failed");
+    expect(result.error.details).toEqual({ errno: "ERR_INVALID_ARG_VALUE" });
     expect(result.error.message).toContain("failed to spawn the background run");
     expect(result.error.message).toContain("null bytes");
     // No run was ever started, so no identity is invented.

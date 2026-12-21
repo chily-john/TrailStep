@@ -33,13 +33,16 @@ export function applyInputOverrides(
   return input;
 }
 
-export function workflowInputSchema(workflow?: Workflow): Record<string, unknown> | undefined {
+export function workflowInputValidator(workflow?: Workflow): authoring.Schema | undefined {
   if (!workflow) {
     return undefined;
   }
 
-  const input = workflow.inputShape ? normalizeShape(workflow.inputShape) : workflow.input;
-  return input?.jsonSchema;
+  return workflow.inputShape ? normalizeShape(workflow.inputShape) : workflow.input;
+}
+
+function workflowInputSchema(workflow?: Workflow): Record<string, unknown> | undefined {
+  return workflowInputValidator(workflow)?.jsonSchema;
 }
 
 /** The example input template for a workflow's declared schema (one shared home). */

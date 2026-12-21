@@ -247,6 +247,7 @@ export {
   cancellationMarkerPath,
   cancellationPayload,
   clearCancellationMarker,
+  coerceScalarStrings,
   findAnsweredParallelBranches,
   isExplicitlyRetryable,
   isRetryableStepFailure,

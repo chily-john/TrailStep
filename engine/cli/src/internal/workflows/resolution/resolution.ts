@@ -154,7 +154,9 @@ export async function suggestWorkflowReferences(
   }
 
   try {
-    for (const workflow of await discoverWorkflows({ cwd: projectRoot })) {
+    // Match resolution's cwd so suggestions only come from the catalog
+    // resolution itself would consult.
+    for (const workflow of await discoverWorkflows({ cwd: options.cwd })) {
       candidates.add(workflow.id);
     }
   } catch {
@@ -166,6 +168,10 @@ export async function suggestWorkflowReferences(
       candidate,
       distance: editDistance(rawRef.toLowerCase(), candidate.toLowerCase()),
     }))
+    .filter((entry) => {
+      const maxLength = Math.max(rawRef.length, entry.candidate.length);
+      return entry.distance <= Math.max(2, Math.ceil(maxLength / 3));
+    })
     .sort((left, right) =>
       left.distance === right.distance
         ? left.candidate.localeCompare(right.candidate)

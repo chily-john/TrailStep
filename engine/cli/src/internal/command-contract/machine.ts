@@ -1,6 +1,6 @@
 import { isPlainObject } from "@trailstep/core";
 
-import { COMMAND_CATALOG } from "./command-catalog.js";
+import { COMMAND_CATALOG, COMMAND_FLAG_SPECS } from "./command-catalog.js";
 
 /**
  * Shared CLI machine-mode contract.
@@ -79,17 +79,46 @@ export function argvRequestsMachineJson(argv: readonly string[]): boolean {
   if (token === undefined || token === "answer" || token === "continue") {
     return false;
   }
-  if (!argv.slice(1).includes("--json")) {
-    return false;
+
+  let spec: { readonly booleanFlags: readonly string[]; readonly valueFlags: readonly string[] };
+  let unknownFlagTakesValue = false;
+  if (token === "output" || token === "watch" || token === "runs") {
+    spec = COMMAND_FLAG_SPECS[token];
+  } else if (token === "run") {
+    spec = COMMAND_FLAG_SPECS.run;
+    unknownFlagTakesValue = true;
+  } else {
+    // The fallback dispatcher serves the bare `trailstep <workflow-ref>` run form.
+    const literal = COMMAND_CATALOG.find(
+      (entry) => entry.literal === token && entry.dispatch === "literal",
+    );
+    if (literal !== undefined) {
+      return false;
+    }
+    spec = COMMAND_FLAG_SPECS.run;
+    unknownFlagTakesValue = true;
   }
-  if (token === "output" || token === "watch" || token === "runs" || token === "run") {
-    return true;
+
+  for (let index = 1; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === undefined) {
+      continue;
+    }
+    if (spec.booleanFlags.includes(argument)) {
+      if (argument === "--json") {
+        return true;
+      }
+      continue;
+    }
+    if (spec.valueFlags.includes(argument)) {
+      index += 1;
+      continue;
+    }
+    if (unknownFlagTakesValue && argument.startsWith("--") && argument.length > 2) {
+      index += 1;
+    }
   }
-  // The fallback dispatcher serves the bare `trailstep <workflow-ref>` run form.
-  const literal = COMMAND_CATALOG.find(
-    (entry) => entry.literal === token && entry.dispatch === "literal",
-  );
-  return literal === undefined;
+  return false;
 }
 
 function normalizeDetails(details: unknown): Record<string, unknown> {

@@ -77,7 +77,7 @@ export const usageText = [
   "  A cancellation request with no terminal event is reported as crashed/unknown, not exit 0, when no live owner can act on it.",
   "  These codes apply with and without --follow; --no-follow only stops the polling after the events already on disk are printed.",
   "  --jsonl streams each event as one JSON line (NDJSON); --json prints one JSON snapshot document with runId, runDir, state, and events when watch stops.",
-  "  Stop reasons are written to stderr so --json and --jsonl stdout stay machine-readable.",
+  "  Stop reasons are written to stderr in human and --jsonl modes; --json keeps stderr quiet.",
   "",
   "Agent explain:",
   "  trailstep agents explain <name> reports the merged effective config across global, project and local for one agent entry, its resolved targets, and its referrers.",

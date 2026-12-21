@@ -588,8 +588,7 @@ describe("watch command", () => {
       }),
     ).resolves.toBe(3);
 
-    expect(errors.join("\n")).toContain("Watch stopped: run state is unknown.");
-    expect(errors.join("\n")).toContain("Cancellation was requested");
+    expect(errors).toEqual([]);
     expect(lines).toHaveLength(1);
     const snapshot = JSON.parse(lines[0] as string) as {
       readonly state?: string;
@@ -643,7 +642,7 @@ describe("watch command", () => {
       }),
     ).resolves.toBe(3);
 
-    expect(errors.join("\n")).toContain("Watch stopped: run state is unknown.");
+    expect(errors).toEqual([]);
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0] as string)).toMatchObject({ state: "crashed", events: [] });
   });
@@ -726,6 +725,39 @@ describe("watch command", () => {
       { type: "step.display" },
       { type: "step.progress" },
     ]);
+  });
+
+  it("keeps --json stderr quiet while skipping a malformed event line", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    const runDir = await writeRunEvents(cwd, "malformed-json-run", [
+      event("step.display", { stepId: "delegate-turn", payload: { message: "Before" } }),
+    ]);
+    await writeRunTrack(cwd, "malformed-json-run");
+    await writeLiveLock(cwd, "malformed-json-run");
+    await appendFile(join(runDir, "events.jsonl"), "{not json}\n", "utf8");
+    await appendFile(
+      join(runDir, "events.jsonl"),
+      `${JSON.stringify(event("step.progress", { payload: { message: "After" } }))}\n`,
+      "utf8",
+    );
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["watch", "malformed-json-run", "--json", "--no-follow"],
+        cwd,
+        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      }),
+    ).resolves.toBe(0);
+
+    expect(errors).toEqual([]);
+    expect(lines).toHaveLength(1);
+    const snapshot = JSON.parse(lines[0] as string) as {
+      readonly events?: readonly { readonly type?: string }[];
+    };
+    expect(snapshot.events?.map((entry) => entry.type)).toEqual(["step.display", "step.progress"]);
   });
 
   it("skips and reports a line that is not a TrailStep event", async ({ task }) => {

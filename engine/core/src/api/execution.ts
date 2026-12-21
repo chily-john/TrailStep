@@ -15,6 +15,7 @@ export type {
   WorkingAgentProcessResult,
   WorkingAgentProcessRunner,
 } from "../contracts/process/process.types.js";
+export { coerceScalarStrings } from "../internal/authoring/shape/shape.js";
 export type {
   LaunchInteractiveAgentTargetOptions,
   LaunchInteractiveAgentTargetResult,

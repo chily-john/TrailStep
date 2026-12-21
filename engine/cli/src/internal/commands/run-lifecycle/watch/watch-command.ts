@@ -110,6 +110,7 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
       throw error;
     }
 
+    const machineJson = args.outputMode === "json";
     const writeEvent = createWatchEventWriter(args.outputMode, context);
     // The shared classifier folds state from the trail plus the run lock, so
     // liveness changes stay observable every poll. Everything else reads the
@@ -138,7 +139,7 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
         runDir: resolved.runDir,
         eventsFile,
         cursor: offset,
-        report: (message) => context.io.writeError(message),
+        report: machineJson ? () => undefined : (message) => context.io.writeError(message),
         missingRunError: () =>
           new CliInputError(`Run not found or unreadable: ${args.runNameOrRunDir} (${eventsFile})`),
       });
@@ -176,8 +177,9 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
       const stop = describeWatchStop(decision, classification);
       if (stop !== undefined) {
         writeJsonSnapshot(classification);
-        if (stop.message !== undefined) {
-          // Stop reasons go to stderr so stdout stays machine-readable.
+        if (stop.message !== undefined && !machineJson) {
+          // Human and --jsonl modes keep stop reasons on stderr; --json is
+          // machine mode and keeps stderr quiet.
           context.io.writeError(stop.message);
         }
         return stop.exitCode;

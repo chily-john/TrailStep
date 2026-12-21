@@ -78,6 +78,64 @@ function eventLine(
   });
 }
 
+async function writeScalarWorkflow(cwd: string): Promise<string> {
+  const workflowDir = join(cwd, "workflows");
+  await mkdir(workflowDir, { recursive: true });
+  const path = join(workflowDir, "scalar.mjs");
+  await writeFile(
+    path,
+    `import { authoring } from '@trailstep/core';
+    const { done, jsonSchema, step } = authoring;
+    export default {
+      id: 'scalar',
+      input: jsonSchema({
+        type: 'object',
+        properties: {
+          count: { type: 'number' },
+          limit: { type: 'integer' },
+          enabled: { type: 'boolean' },
+        },
+        required: ['count', 'limit', 'enabled'],
+        additionalProperties: false,
+      }),
+      start: (input) => step({ id: 'echo' }).do((stepInput) => done(stepInput))(input),
+    };`,
+    "utf8",
+  );
+  return "./workflows/scalar.mjs";
+}
+
+async function writeCustomSchemaWorkflow(cwd: string): Promise<string> {
+  const workflowDir = join(cwd, "workflows");
+  await mkdir(workflowDir, { recursive: true });
+  const path = join(workflowDir, "custom-schema.mjs");
+  await writeFile(
+    path,
+    `import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
+    const hasToken = (value) =>
+      typeof value === 'object' && value !== null && !Array.isArray(value) &&
+      typeof value.token === 'string';
+    const schema = {
+      validate: hasToken,
+      diagnostics: (value) =>
+        hasToken(value) ? [] : [{ path: '/token', message: 'must be a string' }],
+      assert: (value, label) => {
+        if (hasToken(value)) return value;
+        throw new Error(label + ' must include a string token');
+      },
+    };
+    export default {
+      id: 'custom-schema',
+      input: schema,
+      output: schema,
+      start: (input) => step({ id: 'echo' }).do((stepInput) => done(stepInput))(input),
+    };`,
+    "utf8",
+  );
+  return "./workflows/custom-schema.mjs";
+}
+
 async function writeCompletedRun(cwd: string, runId: string): Promise<void> {
   const runDir = join(cwd, ".trailstep", "runs", runId);
   await mkdir(runDir, { recursive: true });
@@ -219,6 +277,137 @@ describe("shared CLI machine --json contract", () => {
     await expect(
       stat(join(cwd, ".trailstep", "runs", "valid-run", "events.jsonl")),
     ).resolves.toBeDefined();
+  });
+
+  it("accepts stringified scalar input in machine and human modes", async ({ task }) => {
+    const cwd = await createCwd(task.id);
+    const workflow = await writeScalarWorkflow(cwd);
+
+    const machine = await runCli(cwd, [
+      workflow,
+      "scalar-machine-run",
+      "--input",
+      '{"count":"3","limit":"7","enabled":"true"}',
+      "--json",
+    ]);
+    expect(machine.code).toBe(0);
+    expect(machine.errors).toEqual([]);
+    expect(machine.lines).toHaveLength(1);
+    expect(JSON.parse(machine.lines[0] as string)).toMatchObject({
+      runId: "scalar-machine-run",
+      status: "started",
+      workflow,
+    });
+    const machineOutput = await runCli(cwd, [
+      "output",
+      "scalar-machine-run",
+      "--field",
+      "count",
+      "--json",
+    ]);
+    expect(machineOutput.code).toBe(0);
+    expect(machineOutput.errors).toEqual([]);
+    expect(JSON.parse(machineOutput.lines[0] as string)).toBe(3);
+
+    const human = await runCli(cwd, [
+      workflow,
+      "scalar-human-run",
+      "--input",
+      '{"count":"4","limit":"9","enabled":"false"}',
+    ]);
+    expect(human.code).toBe(0);
+    expect(human.errors).toEqual([]);
+    expect(human.lines.join("\n")).toContain("Workflow completed");
+    const humanOutput = await runCli(cwd, ["output", "scalar-human-run", "--field", "count"]);
+    expect(humanOutput.code).toBe(0);
+    expect(humanOutput.lines).toEqual(["4"]);
+
+    const invalid = await runCli(cwd, [
+      workflow,
+      "scalar-invalid-run",
+      "--input",
+      '{"count":"not-a-number","limit":"7","enabled":"true"}',
+      "--json",
+    ]);
+    expect(invalid.code).toBe(1);
+    expect(invalid.lines).toEqual([]);
+    expect(invalid.errors).toHaveLength(1);
+    const failure = JSON.parse(invalid.errors[0] as string) as {
+      readonly error?: { readonly code?: unknown };
+    };
+    expect(failure.error?.code).toBe("validation_failed");
+    await expect(stat(join(cwd, ".trailstep", "runs", "scalar-invalid-run"))).rejects.toMatchObject(
+      {
+        code: "ENOENT",
+      },
+    );
+  });
+
+  it("validates custom input schemas that lack a JSON schema before creating a run", async ({
+    task,
+  }) => {
+    const cwd = await createCwd(task.id);
+    const workflow = await writeCustomSchemaWorkflow(cwd);
+
+    const invalid = await runCli(cwd, [
+      workflow,
+      "custom-invalid-run",
+      "--input",
+      '{"other":"missing-token"}',
+      "--json",
+    ]);
+
+    expect(invalid.code).toBe(1);
+    expect(invalid.lines).toEqual([]);
+    expect(invalid.errors).toHaveLength(1);
+    const payload = JSON.parse(invalid.errors[0] as string) as {
+      readonly error?: {
+        readonly code?: unknown;
+        readonly message?: unknown;
+        readonly details?: {
+          readonly diagnostics?: readonly { readonly path?: unknown; readonly message?: unknown }[];
+          readonly inputSchema?: unknown;
+          readonly exampleInput?: unknown;
+        };
+      };
+    };
+    expect(payload.error?.code).toBe("validation_failed");
+    expect(payload.error?.message).toContain("/token must be a string");
+    expect(payload.error?.details?.diagnostics).toEqual([
+      { path: "/token", message: "must be a string" },
+    ]);
+    expect(payload.error?.details).toHaveProperty("inputSchema");
+    expect(payload.error?.details?.inputSchema).toBeNull();
+    expect(payload.error?.details?.exampleInput).toEqual({});
+    await expect(stat(join(cwd, ".trailstep", "runs", "custom-invalid-run"))).rejects.toMatchObject(
+      { code: "ENOENT" },
+    );
+
+    const valid = await runCli(cwd, [
+      workflow,
+      "custom-valid-run",
+      "--input",
+      '{"token":"ok"}',
+      "--json",
+    ]);
+    expect(valid.code).toBe(0);
+    expect(valid.errors).toEqual([]);
+    await expect(
+      stat(join(cwd, ".trailstep", "runs", "custom-valid-run", "events.jsonl")),
+    ).resolves.toBeDefined();
+  });
+
+  it("does not treat a value flag's --json value as machine mode", async ({ task }) => {
+    const cwd = await createCwd(task.id);
+    await writeCompletedRun(cwd, "field-value-run");
+
+    const result = await runCli(cwd, ["output", "field-value-run", "--field", "--json"]);
+
+    expect(result.code).toBe(1);
+    expect(result.lines).toEqual([]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toContain("Final workflow output has no field: --json.");
+    expect(() => JSON.parse(result.errors[0] as string)).toThrow();
   });
 
   it("returns suggestions for an unknown workflow ref", async ({ task }) => {

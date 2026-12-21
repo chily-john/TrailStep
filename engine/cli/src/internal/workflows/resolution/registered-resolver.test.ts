@@ -1,7 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { resolveWorkflowReference } from "./resolution.js";
+import { resolveWorkflowReference, suggestWorkflowReferences } from "./resolution.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
 
 async function writeJson(path: string, value: unknown): Promise<void> {
@@ -324,5 +324,59 @@ describe("registered workflow resolver", () => {
     await expect(resolveWorkflowReference("team/release", { cwd, homeDir })).rejects.toThrow(
       new WorkflowResolutionError("Registered workflow namespace not found for ref: team/release"),
     );
+  });
+});
+
+describe("workflow reference suggestions", () => {
+  it("keeps only close matches and discovers from the resolution cwd", async ({ task }) => {
+    const base = join(
+      "node_modules",
+      ".tmp-trailstep-registered-resolver-tests",
+      task.id,
+      "suggest",
+    );
+    const projectRoot = join(base, "project");
+    const cwd = join(projectRoot, "nested");
+    const homeDir = join(base, "home");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await writeProjectWorkflow(projectRoot);
+    await writeJson(join(projectRoot, ".trailstep", "config.json"), {
+      workflows: {
+        project: {
+          release: "./.trailstep/workflows/release.mjs",
+        },
+      },
+    });
+    const packageDir = join(cwd, "node_modules", "@acme", "cwd-workflows");
+    await mkdir(packageDir, { recursive: true });
+    await writeJson(join(cwd, "package.json"), {
+      name: "nested-consumer",
+      dependencies: { "@acme/cwd-workflows": "1.0.0" },
+    });
+    await writeJson(join(packageDir, "package.json"), {
+      name: "@acme/cwd-workflows",
+      version: "1.0.0",
+      type: "module",
+      main: "./index.mjs",
+      keywords: ["trailstep-workflow"],
+    });
+    await writeFile(
+      join(packageDir, "index.mjs"),
+      `export const reviewFeature = {
+        id: 'reviewFeature',
+        inputShape: { task: 'string' },
+        start: (input) => ({ kind: 'done', output: input }),
+      };`,
+      "utf8",
+    );
+    const options = { cwd, projectRoot, homeDir };
+
+    await expect(suggestWorkflowReferences("project/releas", options)).resolves.toContain(
+      "project/release",
+    );
+    await expect(
+      suggestWorkflowReferences("@acme/cwd-workflows:reviewFeatur", options),
+    ).resolves.toContain("@acme/cwd-workflows:reviewFeature");
+    await expect(suggestWorkflowReferences("zzzzzzzzzz", options)).resolves.toEqual([]);
   });
 });

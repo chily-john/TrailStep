@@ -1,5 +1,5 @@
 import type { authoring, PlainObject } from "@trailstep/core";
-import { runWorkflow, authoring as trailstepAuthoring } from "@trailstep/core";
+import { coerceScalarStrings, runWorkflow } from "@trailstep/core";
 
 import {
   type CliCommand,
@@ -24,7 +24,7 @@ import {
   applyInputOverrides,
   inputTemplateForWorkflow,
   loadJsonInput,
-  workflowInputSchema,
+  workflowInputValidator,
 } from "../../input/input.js";
 import { createTerminalEventLogger, writeRunWorkflowRef } from "../../observe/observe.js";
 import { generateRunName } from "./generate-run-name.js";
@@ -182,11 +182,15 @@ export const runCommand: CliCommand<RunCommandArgs> = {
 };
 
 function validateWorkflowInput(workflow: Workflow, input: PlainObject): void {
-  const inputSchema = workflowInputSchema(workflow);
+  const inputSchema = workflowInputValidator(workflow);
   if (inputSchema === undefined) {
     return;
   }
-  const diagnostics = trailstepAuthoring.jsonSchema<PlainObject>(inputSchema).diagnostics(input);
+  // Match core's shared workflow-input semantics: coerce stringified scalars
+  // before validating, and route custom schemas through their own validator.
+  const inputSchemaJson = inputSchema.jsonSchema as Record<string, unknown> | undefined;
+  const coerced = coerceScalarStrings(input, inputSchemaJson);
+  const diagnostics = inputSchema.diagnostics(coerced);
   if (diagnostics.length === 0) {
     return;
   }
@@ -199,7 +203,7 @@ function validateWorkflowInput(workflow: Workflow, input: PlainObject): void {
     {
       details: {
         diagnostics,
-        inputSchema,
+        inputSchema: inputSchemaJson ?? null,
         exampleInput: inputTemplateForWorkflow(workflow),
       },
     },

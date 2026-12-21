@@ -229,7 +229,7 @@ describe("golden scorecard over engine/core/src", () => {
     // and the single-continuation handoff: 283/1270/738/532 ->
     // 283/1272/740/532 (two production value edges).
     expect(first.files.production).toBe(283);
-    expect(first.edges.production).toEqual({ total: 1272, value: 740, type: 532 });
+    expect(first.edges.production).toEqual({ total: 1273, value: 741, type: 532 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

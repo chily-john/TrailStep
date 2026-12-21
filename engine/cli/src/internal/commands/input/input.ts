@@ -7,5 +7,5 @@ export { CliInputError, loadJsonInput } from "./load-input.js";
 export {
   applyInputOverrides,
   inputTemplateForWorkflow,
-  workflowInputSchema,
+  workflowInputValidator,
 } from "./overrides.js";

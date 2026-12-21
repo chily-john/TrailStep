@@ -227,9 +227,10 @@ describe("golden scorecard over engine/core/src", () => {
     // tests: 281/1259/732/527 -> 283/1270/738/532. The A17 post-review fix
     // shares the run-context branch-state scope helper between branch-runner
     // and the single-continuation handoff: 283/1270/738/532 ->
-    // 283/1272/740/532 (two production value edges).
-    expect(first.files.production).toBe(283);
-    expect(first.edges.production).toEqual({ total: 1273, value: 741, type: 532 });
+    // 283/1272/740/532 (two production value edges). Slice B adds the shared
+    // workflow-tag normalization module: 283/1273/741/532 -> 284/1275/743/532.
+    expect(first.files.production).toBe(284);
+    expect(first.edges.production).toEqual({ total: 1275, value: 743, type: 532 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

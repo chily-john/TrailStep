@@ -23,6 +23,8 @@ export interface Workflow<
 > {
   readonly id: string;
   readonly description?: string;
+  /** Optional discovery tags; normalized to trimmed lowercase unique values. */
+  readonly tags?: readonly string[];
   readonly skill?: string | WorkflowSkillOptions;
   readonly input?: Schema<TInput>;
   readonly output?: Schema<TOutput>;

@@ -6,6 +6,7 @@ import {
   isDirectWorkflowFileReference,
   lookupRegisteredWorkflowTarget,
 } from "@trailstep/core";
+import { CliCommandError, CliUsageError } from "../../command-contract/command-contract.js";
 import { packageInstallRootForMetadata } from "../../packages/installer/installer.js";
 import { loadTrailStepProjectConfig } from "../../project/config/config.js";
 import type { WorkflowPackageRegistryMetadata } from "../../workflow-vocabulary/workflow-vocabulary.js";
@@ -179,6 +180,32 @@ export async function suggestWorkflowReferences(
     )
     .slice(0, 5)
     .map((entry) => entry.candidate);
+}
+
+/**
+ * One owner for the CLI's unknown-workflow-ref machine error: stable code,
+ * actionable message, and suggestion details used by run and describe.
+ */
+export async function workflowNotFoundCommandError(
+  rawRef: string,
+  options: ResolveWorkflowReferenceOptions,
+): Promise<CliCommandError> {
+  const matches = await suggestWorkflowReferences(rawRef, options);
+  const hint = "Run trailstep workflows to see available workflows.";
+  return new CliCommandError("workflow_not_found", `Workflow not found: ${rawRef}. ${hint}`, {
+    details: { suggestions: [...matches, hint] },
+  });
+}
+
+/** Whether a resolver failure means the requested workflow ref was not found. */
+export function isWorkflowNotFoundError(error: unknown): boolean {
+  if (error instanceof WorkflowResolutionError) {
+    return /not found|Missing workflow export/iu.test(error.message);
+  }
+  if (error instanceof CliUsageError) {
+    return /^Direct workflow (?:file|source) not found:/u.test(error.reason);
+  }
+  return false;
 }
 
 function editDistance(left: string, right: string): number {

@@ -2,6 +2,7 @@ import type { PlainObject } from "../../../json/json.js";
 import { validateRetryPolicy } from "../policies/policies.js";
 import type { WorkflowInvocationOptions } from "../step/step.js";
 import type { DefinedWorkflow, WorkflowBuilderOptions } from "./workflow.types.js";
+import { normalizeWorkflowTags } from "./workflow-tags.js";
 
 export type { DefinedWorkflow, WorkflowBuilderOptions } from "./workflow.types.js";
 
@@ -32,7 +33,11 @@ export function defineWorkflow<
     return makeInvocation();
   }) as unknown as DefinedWorkflow<TInput, TOutput>;
 
-  return Object.assign(workflow, options);
+  const normalizedOptions =
+    options.tags === undefined
+      ? options
+      : { ...options, tags: normalizeWorkflowTags(options.tags) };
+  return Object.assign(workflow, normalizedOptions);
 }
 
 function assertBuilderObject(

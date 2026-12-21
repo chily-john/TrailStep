@@ -42,6 +42,7 @@ export {
   isFailNode,
   isStepNode,
   normalizeShape,
+  normalizeWorkflowTags,
   resolveRetryPolicy,
   resolveTimeoutPolicy,
   validateRetryPolicy,

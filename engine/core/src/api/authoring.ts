@@ -24,6 +24,7 @@ export {
   list,
   loadFragments,
   normalizeShape,
+  normalizeWorkflowTags,
   parallel,
   promptSections,
   promptTemplate,

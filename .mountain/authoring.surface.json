@@ -197,6 +197,7 @@
     "list",
     "loadFragments",
     "normalizeShape",
+    "normalizeWorkflowTags",
     "notify",
     "parallel",
     "projectDirectory",

@@ -1,6 +1,10 @@
 import { refreshRegisteredWorkflowMcpTools } from "../../../agents/mcp/registration/registration.js";
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import { CliUsageError } from "../../../command-contract/command-contract.js";
+import {
+  CliUsageError,
+  emitMachineSuccess,
+  parseCommandFlags,
+} from "../../../command-contract/command-contract.js";
 import type { ConfigScopePlan } from "../../../project/config/config.js";
 import {
   mutateConfigScope,
@@ -10,6 +14,12 @@ import {
 import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompts.js";
 import { projectScopeLocation } from "../../../project/scope/scope.js";
 import type { WorkflowRegistryContext } from "../../../workflow-vocabulary/workflow-vocabulary.js";
+import {
+  describeWorkflow,
+  listWorkflowCatalog,
+  type WorkflowListEntry,
+  type WorkflowListPayload,
+} from "../../../workflows/catalog/catalog.js";
 import { discoverWorkflows } from "../../../workflows/discovery/discovery.js";
 import {
   cleanupRemovedWorkflowPackageInstall,
@@ -27,7 +37,18 @@ import {
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
 import { warnIfGeneratedSkillDirectoryExists } from "../../../workflows/skills/skills.js";
 
-type WorkflowsCommandArgs = Record<string, never>;
+type WorkflowsCommandArgs =
+  | { readonly action?: never }
+  | {
+      readonly action: "list";
+      readonly query?: string;
+      readonly tag?: string;
+      readonly limit?: string;
+      readonly cursor?: string;
+      readonly detail?: string;
+      readonly json: boolean;
+    }
+  | { readonly action: "describe"; readonly ref: string; readonly json: boolean };
 
 const SCOPE_HEADINGS: readonly {
   readonly scope: RegisteredWorkflowEntry["scope"];
@@ -51,12 +72,56 @@ export const workflowsCommand: CliCommand<WorkflowsCommandArgs> = {
   name: "workflows",
   parseArgs(argv: readonly string[]): WorkflowsCommandArgs {
     const rest = argv[0] === "workflows" ? argv.slice(1) : argv;
-    if (rest.length > 0) {
-      throw new CliUsageError(`Unknown option for trailstep workflows: ${rest.join(" ")}`);
+    if (rest.length === 0) {
+      return {};
     }
-    return {};
+
+    const [first, ...tail] = rest;
+    if (first === "list") {
+      const flags = parseCommandFlags(tail, {
+        commandLabel: "trailstep workflows list",
+        booleanFlags: ["--json"],
+        valueFlags: ["--query", "--tag", "--limit", "--cursor", "--detail"],
+      });
+      return {
+        action: "list",
+        json: flags.json === "true",
+        ...(flags.query === undefined ? {} : { query: flags.query }),
+        ...(flags.tag === undefined ? {} : { tag: flags.tag }),
+        ...(flags.limit === undefined ? {} : { limit: flags.limit }),
+        ...(flags.cursor === undefined ? {} : { cursor: flags.cursor }),
+        ...(flags.detail === undefined ? {} : { detail: flags.detail }),
+      };
+    }
+
+    if (first === "describe") {
+      const positionals: string[] = [];
+      const flags = parseCommandFlags(tail, {
+        commandLabel: "trailstep workflows describe",
+        booleanFlags: ["--json"],
+        valueFlags: [],
+        positionals,
+      });
+      if (positionals.length !== 1) {
+        throw new CliUsageError("Usage: trailstep workflows describe <ref> [--json]");
+      }
+      return {
+        action: "describe",
+        ref: positionals[0] as string,
+        json: flags.json === "true",
+      };
+    }
+
+    throw new CliUsageError(`Unknown option for trailstep workflows: ${rest.join(" ")}`);
   },
-  async run(_args: WorkflowsCommandArgs, context: CliCommandContext): Promise<number> {
+  async run(args: WorkflowsCommandArgs, context: CliCommandContext): Promise<number> {
+    if (args.action === "list") {
+      return runWorkflowsList(args, context);
+    }
+    if (args.action === "describe") {
+      return runWorkflowsDescribe(args, context);
+    }
+
     const registryContext: WorkflowRegistryContext = await projectScopeLocation(context);
 
     for (;;) {
@@ -105,6 +170,84 @@ export const workflowsCommand: CliCommand<WorkflowsCommandArgs> = {
     }
   },
 };
+
+async function runWorkflowsList(
+  args: Extract<WorkflowsCommandArgs, { readonly action: "list" }>,
+  context: CliCommandContext,
+): Promise<number> {
+  const location = await projectScopeLocation(context);
+  const payload = await listWorkflowCatalog({
+    cwd: context.cwd,
+    projectRoot: location.projectRoot,
+    ...(location.homeDir === undefined ? {} : { homeDir: location.homeDir }),
+    ...(args.query === undefined ? {} : { query: args.query }),
+    ...(args.tag === undefined ? {} : { tag: args.tag }),
+    ...(args.limit === undefined ? {} : { limit: args.limit }),
+    ...(args.cursor === undefined ? {} : { cursor: args.cursor }),
+    ...(args.detail === undefined ? {} : { detail: args.detail }),
+  });
+  if (args.json) {
+    return emitMachineSuccess(context.io, payload);
+  }
+  writeHumanList(context, payload);
+  return 0;
+}
+
+async function runWorkflowsDescribe(
+  args: Extract<WorkflowsCommandArgs, { readonly action: "describe" }>,
+  context: CliCommandContext,
+): Promise<number> {
+  const location = await projectScopeLocation(context);
+  const payload = await describeWorkflow({
+    ref: args.ref,
+    cwd: context.cwd,
+    projectRoot: location.projectRoot,
+    ...(location.homeDir === undefined ? {} : { homeDir: location.homeDir }),
+  });
+  if (args.json) {
+    return emitMachineSuccess(context.io, payload);
+  }
+  writeHumanDescribe(context, payload);
+  return 0;
+}
+
+function writeHumanList(context: CliCommandContext, payload: WorkflowListPayload): void {
+  if (payload.workflows.length === 0) {
+    context.io.writeLine("No registered workflows matched.");
+    return;
+  }
+  for (const entry of payload.workflows) {
+    const tags = entry.tags === undefined ? "" : ` [${entry.tags.join(", ")}]`;
+    const inputs = entry.hasInputs
+      ? ` (inputs: ${(entry.requiredInputs ?? []).join(", ") || "optional"})`
+      : "";
+    const description = entry.description.length > 0 ? entry.description : "(no description)";
+    context.io.writeLine(`${entry.ref}${tags}${inputs} — ${description}`);
+    if (entry.inputSchema !== undefined || entry.exampleInput !== undefined) {
+      context.io.writeLine(`  inputSchema: ${JSON.stringify(entry.inputSchema ?? null)}`);
+      context.io.writeLine(`  exampleInput: ${JSON.stringify(entry.exampleInput ?? {})}`);
+    }
+  }
+  if (payload.nextCursor !== null) {
+    context.io.writeLine(`Next cursor: ${payload.nextCursor}`);
+  }
+}
+
+function writeHumanDescribe(context: CliCommandContext, entry: WorkflowListEntry): void {
+  const description = entry.description.length > 0 ? entry.description : "(no description)";
+  context.io.writeLine(`ref: ${entry.ref}`);
+  context.io.writeLine(`name: ${entry.name}`);
+  context.io.writeLine(`description: ${description}`);
+  if (entry.tags !== undefined) {
+    context.io.writeLine(`tags: ${entry.tags.join(", ")}`);
+  }
+  context.io.writeLine(`hasInputs: ${entry.hasInputs}`);
+  if (entry.hasInputs) {
+    context.io.writeLine(`requiredInputs: ${(entry.requiredInputs ?? []).join(", ")}`);
+    context.io.writeLine(`inputSchema: ${JSON.stringify(entry.inputSchema ?? null, null, 2)}`);
+    context.io.writeLine(`exampleInput: ${JSON.stringify(entry.exampleInput ?? {}, null, 2)}`);
+  }
+}
 
 function printScopeGroup(
   context: CliCommandContext,
@@ -187,7 +330,7 @@ async function runEntryFlow(
     if (packageSummary !== undefined) {
       context.io.writeLine(packageSummary);
     }
-    context.io.writeLine(dim(await describeWorkflow(selected, context)));
+    context.io.writeLine(dim(await describeRegisteredWorkflow(selected, context)));
     context.io.writeLine("");
 
     const namespaceLabel = `Namespace: ${selected.namespace}`;
@@ -223,7 +366,7 @@ async function runEntryFlow(
   }
 }
 
-async function describeWorkflow(
+async function describeRegisteredWorkflow(
   entry: RegisteredWorkflowEntry,
   context: CliCommandContext,
 ): Promise<string> {

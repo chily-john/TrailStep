@@ -24,4 +24,8 @@ export {
   parallel,
   step,
 } from "./step/step.js";
-export { defineWorkflow, isWorkflowInvocationNode } from "./workflow/workflow.js";
+export {
+  defineWorkflow,
+  isWorkflowInvocationNode,
+  normalizeWorkflowTags,
+} from "./workflow/workflow.js";

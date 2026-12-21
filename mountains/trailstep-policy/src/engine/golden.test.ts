@@ -265,10 +265,13 @@ const GOLDEN = {
 // 283/1270/738/532 -> 283/1272/740/532 (two production value edges).
 // Slice A fix round 1 exports coerceScalarStrings from the core api/execution
 // seam: 283/1272/740/532 -> 283/1273/741/532 (one production value edge).
+// Slice B adds the shared workflow-tag normalization module (`workflow-tags.ts`)
+// imported by `define-workflow.ts` and the workflow door: 283/1273/741/532 ->
+// 284/1275/743/532 (one production file, two production value edges).
 const MEASURED = {
-  files: 283,
-  edges: 1273,
-  valueEdges: 741,
+  files: 284,
+  edges: 1275,
+  valueEdges: 743,
   typeEdges: 532,
 } as const;
 

@@ -5,7 +5,6 @@ import {
   type CliCommand,
   type CliCommandContext,
   CliCommandError,
-  CliUsageError,
   emitMachineSuccess,
 } from "../../../command-contract/command-contract.js";
 import { maybeWriteRunUpdateNotice } from "../../../notices/updates/updates.js";
@@ -15,10 +14,10 @@ import {
 } from "../../../project/config/config.js";
 import { projectScope } from "../../../project/scope/scope.js";
 import {
+  isWorkflowNotFoundError,
   type ResolveWorkflowReferenceOptions,
   resolveWorkflowReference,
-  suggestWorkflowReferences,
-  WorkflowResolutionError,
+  workflowNotFoundCommandError,
 } from "../../../workflows/resolution/resolution.js";
 import {
   applyInputOverrides,
@@ -72,14 +71,14 @@ export const runCommand: CliCommand<RunCommandArgs> = {
       resolvedWorkflow = await resolveWorkflowReference(args.workflowId, resolveOptions);
     } catch (error) {
       if (machine && isWorkflowNotFoundError(error)) {
-        throw await workflowNotFoundError(args.workflowId, resolveOptions);
+        throw await workflowNotFoundCommandError(args.workflowId, resolveOptions);
       }
       throw error;
     }
 
     if (!resolvedWorkflow) {
       if (machine) {
-        throw await workflowNotFoundError(args.workflowId, resolveOptions);
+        throw await workflowNotFoundCommandError(args.workflowId, resolveOptions);
       }
       io.writeError(
         `Workflow not found: ${args.workflowId}. Run trailstep workflows to see available workflows.`,
@@ -208,25 +207,4 @@ function validateWorkflowInput(workflow: Workflow, input: PlainObject): void {
       },
     },
   );
-}
-
-async function workflowNotFoundError(
-  rawRef: string,
-  options: ResolveWorkflowReferenceOptions,
-): Promise<CliCommandError> {
-  const matches = await suggestWorkflowReferences(rawRef, options);
-  const hint = "Run trailstep workflows to see available workflows.";
-  return new CliCommandError("workflow_not_found", `Workflow not found: ${rawRef}. ${hint}`, {
-    details: { suggestions: [...matches, hint] },
-  });
-}
-
-function isWorkflowNotFoundError(error: unknown): boolean {
-  if (error instanceof WorkflowResolutionError) {
-    return /not found|Missing workflow export/iu.test(error.message);
-  }
-  if (error instanceof CliUsageError) {
-    return /^Direct workflow (?:file|source) not found:/u.test(error.reason);
-  }
-  return false;
 }

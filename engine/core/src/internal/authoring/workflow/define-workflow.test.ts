@@ -128,6 +128,22 @@ describe("defineWorkflow", () => {
     expect(result.output).toEqual({ ok: true });
   });
 
+  it("normalizes tags: trim, lowercase, drop empties, dedupe, stable order", () => {
+    const tagged = defineWorkflow<Input, Output>({
+      id: "tagged-workflow",
+      tags: [" Implementation ", "implementation", "", "   ", "Review", "review"],
+      start: () => done({ ok: true }),
+    });
+
+    expect(tagged.tags).toEqual(["implementation", "review"]);
+
+    const tagless = defineWorkflow<Input, Output>({
+      id: "tagless-workflow",
+      start: () => done({ ok: true }),
+    });
+    expect(tagless.tags).toBeUndefined();
+  });
+
   it("types continuation callbacks that return a step node and workflow invocation array", () => {
     const SomeStep = step({ id: "some-step" }).do((input: Input) => done({ ok: input.value > 0 }));
     const SomeWorkflow = defineWorkflow<Input, Output>({

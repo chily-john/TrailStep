@@ -139,6 +139,8 @@ trailstep providers test <provider> [--scope <local|project|global>]
 trailstep providers migrate [--scope <local|project|global>]
 trailstep providers remove <provider> [--scope <local|project|global>]
 trailstep workflows
+trailstep workflows list [--query <q>] [--tag <tag>] [--limit <n>] [--cursor <c>] [--detail brief|full] [--json]
+trailstep workflows describe <ref> [--json]
 trailstep input-template <workflow-ref>
 trailstep output <runNameOrRunDir> [--json] [--field <path>] [--message]
 trailstep watch <runNameOrRunDir> [--json | --jsonl] [--since beginning] [--follow | --no-follow]

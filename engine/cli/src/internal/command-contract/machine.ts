@@ -84,6 +84,8 @@ export function argvRequestsMachineJson(argv: readonly string[]): boolean {
   let unknownFlagTakesValue = false;
   if (token === "output" || token === "watch" || token === "runs") {
     spec = COMMAND_FLAG_SPECS[token];
+  } else if (token === "workflows") {
+    spec = COMMAND_FLAG_SPECS.workflows;
   } else if (token === "run") {
     spec = COMMAND_FLAG_SPECS.run;
     unknownFlagTakesValue = true;

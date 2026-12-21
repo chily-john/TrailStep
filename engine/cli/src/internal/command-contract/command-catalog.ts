@@ -51,7 +51,10 @@ export const COMMAND_FLAG_SPECS = {
     booleanFlags: [],
     valueFlags: ["--scope"],
   },
-  workflows: { booleanFlags: [], valueFlags: [] },
+  workflows: {
+    booleanFlags: ["--json"],
+    valueFlags: ["--query", "--tag", "--limit", "--cursor", "--detail"],
+  },
   "input-template": { booleanFlags: [], valueFlags: [] },
   output: {
     booleanFlags: ["--json", "--message"],
@@ -224,7 +227,11 @@ export const COMMAND_CATALOG = [
     doorPath: "workflow-library/workflows/workflows.ts",
     dispatch: "literal",
     flags: COMMAND_FLAG_SPECS.workflows,
-    usage: ["trailstep workflows"],
+    usage: [
+      "trailstep workflows",
+      "trailstep workflows list [--query <q>] [--tag <tag>] [--limit <n>] [--cursor <c>] [--detail brief|full] [--json]",
+      "trailstep workflows describe <ref> [--json]",
+    ],
   },
   {
     literal: "input-template",

@@ -12,3 +12,4 @@ export type {
   WorkflowSkillOptions,
 } from "./workflow.types.js";
 export { isWorkflowInvocationNode } from "./workflow-node.js";
+export { normalizeWorkflowTags } from "./workflow-tags.js";

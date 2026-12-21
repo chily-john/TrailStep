@@ -88,8 +88,8 @@ describe("portable architecture CLI entry", () => {
       strictViolations: number;
     };
     expect(written.trees).toHaveLength(16);
-    expect(written.files.total).toBe(1137);
-    expect(written.edges.total).toBe(3442);
+    expect(written.files.total).toBe(1140);
+    expect(written.edges.total).toBe(3452);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

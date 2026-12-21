@@ -1,22 +1,25 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { resolve } from "node:path";
 import {
   isPlainObject,
   persistWaitAnswer,
+  readWaitQuestion,
   resolveWaitAnswerTarget,
   type WaitAnswerTargetResolution,
 } from "@trailstep/core";
 import {
   type CliCommand,
   type CliCommandContext,
+  CliCommandError,
   CliUsageError,
   COMMAND_FLAG_SPECS,
+  emitMachineSuccess,
   parseCommandFlags,
 } from "../../../command-contract/command-contract.js";
 import { runDirectoryFor } from "../../../project/scope/scope.js";
 import { CliInputError } from "../../input/input.js";
 import { readEventsForRun } from "../../observe/observe.js";
-import { continueCommand } from "../continue/continue.js";
+import { continueCommand, startContinueInBackground } from "../continue/continue.js";
 
 export interface AnswerCommandArgs {
   readonly runNameOrRunDir: string;
@@ -25,6 +28,7 @@ export interface AnswerCommandArgs {
   readonly json?: string;
   readonly jsonFile?: string;
   readonly continueAfterAnswer?: boolean;
+  readonly machineJson?: boolean;
 }
 
 export const answerCommand: CliCommand<AnswerCommandArgs> = {
@@ -41,7 +45,18 @@ export const answerCommand: CliCommand<AnswerCommandArgs> = {
       ...(args.branchId === undefined ? {} : { branchId: args.branchId }),
     });
     if (target.status !== "found") {
-      context.io.writeError(renderTargetError(target, args.runNameOrRunDir));
+      const message = renderTargetError(target, args.runNameOrRunDir);
+      if (args.machineJson) {
+        throw new CliCommandError(machineTargetCode(target), message, {
+          details: {
+            runId: args.runNameOrRunDir,
+            runDir: resolvedRun.runDir,
+            waitId: args.waitId,
+            ...(args.branchId === undefined ? {} : { branchId: args.branchId }),
+          },
+        });
+      }
+      context.io.writeError(message);
       return 1;
     }
 
@@ -53,21 +68,83 @@ export const answerCommand: CliCommand<AnswerCommandArgs> = {
       answer,
     });
     if (persisted.status !== "persisted") {
+      if (args.machineJson) {
+        throw new CliCommandError("wait_answer_failed", persisted.message, {
+          details: {
+            runDir: resolvedRun.runDir,
+            waitId: args.waitId,
+            branchId: target.branchId,
+          },
+        });
+      }
       context.io.writeError(persisted.message);
       return 1;
     }
-    context.io.writeLine(`Wrote wait answer: ${persisted.answerPath}`);
+    if (!args.machineJson) {
+      context.io.writeLine(`Wrote wait answer: ${persisted.answerPath}`);
+    }
 
     if (args.continueAfterAnswer) {
-      return await continueCommand.run(
-        { mode: "run", runNameOrRunDir: args.runNameOrRunDir },
-        context,
-      );
+      if (!args.machineJson) {
+        return await continueCommand.run(
+          { mode: "run", runNameOrRunDir: args.runNameOrRunDir },
+          context,
+        );
+      }
+      const baseResult = {
+        persisted: true,
+        runDir: resolvedRun.runDir,
+        waitId: args.waitId,
+        branchId: target.branchId,
+        answerFile: persisted.answerFile,
+        question: readWaitQuestion(target.wait),
+        recommendation: JSON.stringify(answer),
+      };
+      const continued = await startContinueInBackground({
+        runId: resolvedRun.runDir,
+        cwd: context.cwd,
+        env: context.env,
+      });
+      if (!continued.resumed || continued.error !== undefined) {
+        throw new CliCommandError(
+          continued.code ?? "continue_not_started",
+          continued.error ?? "Continue after answer did not start.",
+          { details: { ...baseResult, continued } },
+        );
+      }
+      return emitMachineSuccess(context.io, { ...baseResult, continued });
+    }
+
+    if (args.machineJson) {
+      return emitMachineSuccess(context.io, {
+        persisted: true,
+        runDir: resolvedRun.runDir,
+        waitId: args.waitId,
+        branchId: target.branchId,
+        answerFile: persisted.answerFile,
+        question: readWaitQuestion(target.wait),
+        recommendation: JSON.stringify(answer),
+      });
     }
 
     return 0;
   },
 };
+
+function machineTargetCode(
+  target: Exclude<WaitAnswerTargetResolution, { status: "found" }>,
+): string {
+  switch (target.status) {
+    case "not-found":
+      return "wait_not_found";
+    case "ambiguous":
+      return "wait_target_ambiguous";
+    case "legacy-cancel-ambiguous":
+      return "wait_target_ambiguous";
+    case "no-answer-artifact":
+      return "wait_not_answerable";
+  }
+}
 
 function renderTargetError(
   target: Exclude<WaitAnswerTargetResolution, { status: "found" }>,
@@ -117,6 +194,8 @@ function parseAnswerInvocation(argv: readonly string[]): AnswerCommandArgs {
   const jsonFile = flags["json-file"];
   const continueAfterAnswer = flags.continue === "true";
 
+  const machineJson = flags["machine-json"] === "true";
+
   if (
     (json === undefined && jsonFile === undefined) ||
     (json !== undefined && jsonFile !== undefined)
@@ -131,6 +210,7 @@ function parseAnswerInvocation(argv: readonly string[]): AnswerCommandArgs {
     ...(json === undefined ? {} : { json }),
     ...(jsonFile === undefined ? {} : { jsonFile }),
     ...(continueAfterAnswer ? { continueAfterAnswer } : {}),
+    ...(machineJson ? { machineJson } : {}),
   };
 }
 
@@ -138,7 +218,7 @@ async function loadAnswerJson(args: AnswerCommandArgs, cwd: string): Promise<unk
   let text = args.json;
   if (text === undefined) {
     try {
-      text = await readFile(join(cwd, args.jsonFile ?? ""), "utf8");
+      text = await readFile(resolve(cwd, args.jsonFile ?? ""), "utf8");
     } catch (error) {
       throw new CliInputError(`Unable to read wait answer JSON file: ${args.jsonFile ?? ""}`, {
         cause: error,

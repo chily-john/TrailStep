@@ -27,6 +27,7 @@ export function parseContinueInvocation(argv: readonly string[]): ContinueComman
   const positionals: string[] = [];
   const flags = parseCommandFlags(rawArgs, {
     commandLabel: "trailstep continue",
+    booleanFlags: COMMAND_FLAG_SPECS.continue.booleanFlags,
     valueFlags: COMMAND_FLAG_SPECS.continue.valueFlags,
     rejectOptionLikeValueFlags: MODE_FLAGS,
     positionals,
@@ -39,8 +40,13 @@ export function parseContinueInvocation(argv: readonly string[]): ContinueComman
   const humanTurns = parseHumanTurns(flags["human-turns"]);
   const withHumanTurns = humanTurns === undefined ? {} : { humanTurns };
   const modes = MODE_FLAGS.filter((flag) => flags[flag.slice(2)] !== undefined);
+  const machineJson = flags["machine-json"] === "true";
+  const background = flags.background === "true";
 
   if (positionals.length === 0 && modes.length === 0) {
+    if (machineJson || background) {
+      throw new CliUsageError("--background and --machine-json require a workflow run target.");
+    }
     return { mode: "select", ...withHumanTurns };
   }
 
@@ -52,8 +58,19 @@ export function parseContinueInvocation(argv: readonly string[]): ContinueComman
           "--human-turns is only valid when continuing an interactive session, not a workflow run.",
         );
       }
-      return { mode: "run", runNameOrRunDir: value };
+      return {
+        mode: "run",
+        runNameOrRunDir: value,
+        ...(background ? { background: true } : {}),
+        ...(machineJson ? { machineJson: true } : {}),
+      };
     }
+  }
+
+  if (machineJson || background) {
+    throw new CliUsageError(
+      "--background and --machine-json apply only to trailstep continue <runNameOrRunDir>.",
+    );
   }
 
   if (modes.length !== 1) {

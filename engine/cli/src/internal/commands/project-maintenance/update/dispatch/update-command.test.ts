@@ -2183,17 +2183,17 @@ describe("updateCommand", () => {
     expect(config.agents?.planner).toEqual([{ provider: "pi", model: "mimo" }]);
   });
 
-  it("validates generated MCP tool JSON with update --workflows --check and exits non-zero when stale", async ({
+  it("does not regenerate retired per-workflow MCP tool JSON on update --workflows", async ({
     task,
   }) => {
     const cwd = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-check`),
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-no-mcp-json`),
     );
     await mkdir(join(cwd, ".git"), { recursive: true });
     const homeDir = join(
       "node_modules",
       ".tmp-trailstep-update-command-tests",
-      `${task.id}-check-home`,
+      `${task.id}-no-mcp-json-home`,
     );
     await rm(cwd, { recursive: true, force: true });
     await rm(homeDir, { recursive: true, force: true });
@@ -2210,34 +2210,16 @@ describe("updateCommand", () => {
       "utf8",
     );
 
-    const staleErrors: string[] = [];
-    const staleExit = await main({
-      argv: ["update", "--workflows", "--check"],
-      cwd,
-      homeDir,
-      io: { writeLine: () => undefined, writeError: (line) => staleErrors.push(line) },
-    });
-    expect(staleExit).toBe(1);
-    expect(staleErrors.join("\n")).toContain("Stale MCP tool JSON (missing) for project/alpha");
-    expect(staleErrors.join("\n")).toContain("trst_alpha.json");
-
-    const refreshExit = await main({
+    const exit = await main({
       argv: ["update", "--workflows", "--assume-yes"],
       cwd,
       homeDir,
       io: { writeLine: () => undefined, writeError: () => undefined },
     });
-    expect(refreshExit).toBe(0);
-
-    const freshLines: string[] = [];
-    const freshExit = await main({
-      argv: ["update", "--workflows", "--check"],
-      cwd,
-      homeDir,
-      io: { writeLine: (line) => freshLines.push(line), writeError: () => undefined },
+    expect(exit).toBe(0);
+    await expect(stat(join(cwd, ".trailstep", "mcp", "trst_alpha.json"))).rejects.toMatchObject({
+      code: "ENOENT",
     });
-    expect(freshExit).toBe(0);
-    expect(freshLines.join("\n")).toContain("MCP tool JSON is fresh.");
   });
 
   it("anchors project self-update package resolution, mutation and installs at the project root from a nested directory", async ({

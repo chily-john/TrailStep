@@ -64,7 +64,6 @@ export const usageText = [
   "  trailstep update updates the globally installed TrailStep CLI binary only and refreshes tracked packaged skill installs when possible; it does not mutate project authoring/runtime dependencies.",
   "  trailstep update --project plans TrailStep project package updates for @trailstep/core, @trailstep/authoring, @trailstep/cli, @trailstep/mcp, and @trailstep/provider-* in package.json.",
   "  trailstep update --workflows plans npm-backed workflow package updates from registered metadata across project and global install roots.",
-  "  trailstep update --workflows --check reports stale or orphaned generated MCP tool JSON without writing and exits non-zero when any entry is stale or orphaned.",
   "  trailstep update --workflow <name> updates one registered workflow package target; local-file refs are skipped because they have no package version.",
   "  trailstep update --all combines global CLI, project TrailStep package, and workflow package updates per install root.",
   "  trailstep doctor also reports stale package recommendedConfig entries for registered package workflows.",

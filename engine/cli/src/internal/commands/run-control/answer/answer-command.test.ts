@@ -20,6 +20,7 @@ function waitEvent(options: {
   readonly branchId?: string;
   readonly answerFile?: string;
   readonly requestFile?: string;
+  readonly message?: string;
 }): Event {
   return {
     id: `evt-${options.type}-${options.branchId ?? "root"}-${options.waitId ?? "none"}`,
@@ -32,6 +33,7 @@ function waitEvent(options: {
     payload: {
       ...(options.waitId === undefined ? {} : { waitId: options.waitId }),
       ...(options.branchId === undefined ? {} : { branchId: options.branchId }),
+      ...(options.message === undefined ? {} : { message: options.message }),
       ...(options.answerFile === undefined && options.requestFile === undefined
         ? {}
         : {
@@ -524,5 +526,124 @@ describe("answer command project scope", () => {
       readFile(join(runDir, "steps/0001-ask/waits/ask/answer.json"), "utf8"),
     ).resolves.toContain('"approved": true');
     await expect(pathExists(join(cwd, ".trailstep"))).resolves.toBe(false);
+  });
+});
+
+describe("answer command --machine-json contract", () => {
+  it("emits one bare JSON payload with persisted fields on stdout and quiet stderr", async () => {
+    const runDir = tmpRunDir("machine-json-answer");
+    await writeRunEvents(runDir, [
+      waitEvent({ type: "workflow.started" }),
+      waitEvent({
+        type: "wait.started",
+        stepId: "ask",
+        waitId: "approval",
+        message: "Approve?",
+        requestFile: "steps/0001-ask/waits/approval/request.json",
+        answerFile: "steps/0001-ask/waits/approval/answer.json",
+      }),
+    ]);
+    await writeWaitRequestFixture(runDir, "steps/0001-ask/waits/approval/request.json");
+    const lines: string[] = [];
+    const errors: string[] = [];
+    const answer = { approved: true };
+
+    const exitCode = await main({
+      argv: ["answer", runDir, "approval", "--json", JSON.stringify(answer), "--machine-json"],
+      cwd: process.cwd(),
+      env: {},
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(errors).toEqual([]);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] as string)).toEqual({
+      persisted: true,
+      runDir: expect.stringContaining("machine-json-answer"),
+      waitId: "approval",
+      branchId: "root",
+      answerFile: "steps/0001-ask/waits/approval/answer.json",
+      question: "Approve?",
+      recommendation: JSON.stringify(answer),
+    });
+    await expect(
+      readFile(join(runDir, "steps/0001-ask/waits/approval/answer.json"), "utf8"),
+    ).resolves.toContain('"approved": true');
+  });
+
+  it("emits one JSON error envelope on stderr with empty stdout for an unresolved wait", async () => {
+    const runDir = tmpRunDir("machine-json-answer-missing-wait");
+    await writeRunEvents(runDir, [waitEvent({ type: "workflow.started" })]);
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["answer", runDir, "approval", "--json", '{"approved":true}', "--machine-json"],
+      cwd: process.cwd(),
+      env: {},
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(lines).toEqual([]);
+    expect(errors).toHaveLength(1);
+    const payload = JSON.parse(errors[0] as string) as {
+      error: { code: string; message: string; details: Record<string, unknown> };
+    };
+    expect(payload.error.code).toBe("wait_not_found");
+    expect(payload.error.message).toContain("Pending wait not found");
+    expect(payload.error.details.waitId).toBe("approval");
+  });
+
+  it("surfaces continue-not-started as an error envelope carrying the persisted answer report", async () => {
+    const runDir = tmpRunDir("machine-json-answer-continue-fail");
+    await writeRunEvents(runDir, [
+      waitEvent({ type: "workflow.started" }),
+      waitEvent({
+        type: "wait.started",
+        stepId: "ask",
+        waitId: "approval",
+        requestFile: "steps/0001-ask/waits/approval/request.json",
+        answerFile: "steps/0001-ask/waits/approval/answer.json",
+      }),
+    ]);
+    await writeWaitRequestFixture(runDir, "steps/0001-ask/waits/approval/request.json");
+    const failingCli = join(dirname(runDir), "failing-continue-cli.mjs");
+    await writeFile(failingCli, "process.exit(7);\n", "utf8");
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: [
+        "answer",
+        runDir,
+        "approval",
+        "--json",
+        '{"approved":true}',
+        "--continue",
+        "--machine-json",
+      ],
+      cwd: process.cwd(),
+      env: { TRAILSTEP_CLI_ENTRY: failingCli },
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(lines).toEqual([]);
+    expect(errors).toHaveLength(1);
+    const payload = JSON.parse(errors[0] as string) as {
+      error: {
+        code: string;
+        details: {
+          persisted?: boolean;
+          continued?: { resumed?: boolean; error?: string };
+        };
+      };
+    };
+    expect(payload.error.code).toBe("continue_failed");
+    expect(payload.error.details.persisted).toBe(true);
+    expect(payload.error.details.continued?.resumed).toBe(false);
+    expect(typeof payload.error.details.continued?.error).toBe("string");
   });
 });

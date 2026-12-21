@@ -153,12 +153,7 @@ export interface TrailStepStorageConfig {
 }
 
 export interface TrailStepMcpConfig {
-  /**
-   * When true (the default), the TrailStep MCP server exposes one tool per
-   * generated per-workflow MCP tool JSON. When false, the server exposes a
-   * single `trst_list` discovery tool instead.
-   */
-  readonly perWorkflowTools?: boolean;
+  /** Legacy MCP tool-mode keys are ignored; the server exposes the fixed six-tool surface. */
   readonly [key: string]: unknown;
 }
 

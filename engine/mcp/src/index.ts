@@ -2,9 +2,7 @@
  * TrailStep MCP server entry (foreground stdio server).
  *
  * Parses `--project <dir>` to an absolute path, connects the low-level server
- * over stdio, and stays alive for the transport lifetime. No detached spawn,
- * no startup timeout, no stdin string matching — the SDK transport owns the
- * JSON-RPC handshake.
+ * over stdio, and stays alive for the transport lifetime.
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,22 +10,9 @@ import { serveStdio, tools } from "./server.js";
 
 export type { CreateServerOptions, McpToolDefinition } from "./server.js";
 export { createServer, serveStdio } from "./server.js";
-// Answer / resume adapters over the real CLI wait-answer and continue seams
-// (see ./tools/). Answers are persisted into the run's real wait answer files;
-// there is no run_context.json side-channel.
 export {
   GENERIC_MCP_TOOL_NAMES,
-  loadPerWorkflowTools,
   MCP_SERVER_DESCRIPTION,
-  type PerWorkflowToolDefinition,
-  resolvePerWorkflowToolsEnabled,
-  type TrstAnswerOptions,
-  type TrstAnswerResult,
-  type TrstListOptions,
-  type TrstListResult,
-  type TrstListWorkflowEntry,
-  type TrstResumeOptions,
-  type TrstResumeResult,
   type TrstWatchCrash,
   type TrstWatchCrashCode,
   type TrstWatchFailure,
@@ -42,7 +27,8 @@ export {
   type TrstWatchWaitFor,
   trst_watch,
   trstAnswer as trst_answer,
-  trstList as trst_list,
+  trstDescribeWorkflow as trst_describe_workflow,
+  trstListWorkflows as trst_list_workflows,
   trstResume as trst_resume,
 } from "./tools/tools.js";
 export { tools };
@@ -74,12 +60,10 @@ function isMainModule(): boolean {
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  // Resolve --project to an absolute path; default to the current directory.
   const projectDir = path.resolve(args.project ?? ".");
 
   const server = await serveStdio({ projectDir });
 
-  // Stay alive while the stdio transport is open; exit cleanly on signals.
   const shutdown = (): void => {
     void server.close().then(() => process.exit(0));
   };
@@ -95,5 +79,4 @@ if (isMainModule()) {
   });
 }
 
-// Re-exported tool registry surface (names) for consumers importing the package.
 export const toolNames: readonly string[] = tools.map((tool) => tool.name);

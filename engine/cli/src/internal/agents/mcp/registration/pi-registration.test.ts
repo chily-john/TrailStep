@@ -92,6 +92,8 @@ describe("pi mcp registration", () => {
       env: { TRAILSTEP_CLI_ENTRY: CLI_ENTRY },
       exposure: "codemode",
       toolExposure: {
+        trst_list_workflows: "direct",
+        trst_describe_workflow: "direct",
         trst_run_workflow: "direct",
         trst_watch: "direct",
         trst_answer: "direct",
@@ -289,6 +291,8 @@ describe("pi mcp registration", () => {
             env: { TRAILSTEP_CLI_ENTRY: CLI_ENTRY },
             exposure: "codemode",
             toolExposure: {
+              trst_list_workflows: "direct",
+              trst_describe_workflow: "direct",
               trst_run_workflow: "direct",
               trst_watch: "direct",
               trst_answer: "direct",
@@ -329,6 +333,8 @@ describe("pi mcp registration", () => {
             env: { TRAILSTEP_CLI_ENTRY: "/other/cli.js" },
             exposure: "codemode",
             toolExposure: {
+              trst_list_workflows: "direct",
+              trst_describe_workflow: "direct",
               trst_run_workflow: "direct",
               trst_watch: "direct",
               trst_answer: "direct",

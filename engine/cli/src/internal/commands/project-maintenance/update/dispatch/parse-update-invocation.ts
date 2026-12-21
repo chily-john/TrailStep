@@ -8,7 +8,6 @@ const [
   UPDATE_ALL_FLAG,
   UPDATE_PROJECT_FLAG,
   UPDATE_WORKFLOWS_FLAG,
-  UPDATE_CHECK_FLAG,
   UPDATE_FORCE_FLAG,
   UPDATE_YES_FLAG,
   UPDATE_ASSUME_YES_FLAG,
@@ -24,18 +23,12 @@ export function parseUpdateInvocation(argv: readonly string[]): UpdateCommandArg
   let hasExplicitScope = false;
   let force = false;
   let assumeYes = false;
-  let check = false;
 
   for (let index = 1; index < argv.length; index += 1) {
     const arg = argv[index] ?? "";
 
     if (arg === UPDATE_FORCE_FLAG) {
       force = true;
-      continue;
-    }
-
-    if (arg === UPDATE_CHECK_FLAG) {
-      check = true;
       continue;
     }
 
@@ -90,11 +83,7 @@ export function parseUpdateInvocation(argv: readonly string[]): UpdateCommandArg
     throw new CliUsageError(`Unexpected argument: ${arg}`);
   }
 
-  if (check && scope.kind !== "workflows") {
-    throw new CliUsageError("trailstep update --check requires --workflows.");
-  }
-
-  return { scope, force, assumeYes, check };
+  return { scope, force, assumeYes };
 }
 
 function setScope(

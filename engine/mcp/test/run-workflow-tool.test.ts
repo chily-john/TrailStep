@@ -36,7 +36,7 @@ function requireRunDir(result: RunWorkflowFailedResult): string {
 }
 
 // Thin-adapter test: bounded return (the tool waits only until the run's
-// directory materializes — default 2 s budget) with real runId/runDir, while
+// directory materializes — default 10 s budget) with real runId/runDir, while
 // the spawned `trailstep run` keeps executing in the background and eventually
 // writes events.jsonl into the returned runDir.
 //
@@ -104,7 +104,7 @@ describe("run_workflow tool (thin adapter)", () => {
         cwd,
         cliEntry,
         // Generous materialization budget so slow CI measures the fast path, not
-        // the timeout; the default stays 2000 ms for the MCP surface.
+        // the timeout; the default stays 10000 ms for the MCP surface.
         verifyStartTimeoutMs: 15_000,
         now: () => new Date("2026-01-02T03:04:05.678Z"),
         randomSuffix: () => "aabbccdd",

@@ -372,9 +372,3 @@ export async function offerMcpRegistration(
     ...(addMcpAgentTargets.length > 0 ? { addMcpManualCommand } : {}),
   };
 }
-
-export {
-  checkRegisteredWorkflowMcpTools,
-  refreshRegisteredWorkflowMcpTools,
-  refreshRegisteredWorkflowMcpToolsOnStartup,
-} from "./refresh.js";

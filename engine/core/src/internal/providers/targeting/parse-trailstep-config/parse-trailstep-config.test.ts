@@ -379,7 +379,7 @@ describe("parseTrailStepConfig", () => {
     expect(parsed.workflows?.review?.settings).toEqual({});
   });
 
-  it("parses the mcp section and keeps the perWorkflowTools flag", () => {
+  it("tolerates and ignores the retired mcp.perWorkflowTools key", () => {
     const parsed = parseTrailStepConfig({
       version: 1,
       customProviders: {},
@@ -387,18 +387,18 @@ describe("parseTrailStepConfig", () => {
       mcp: { perWorkflowTools: false },
     });
 
-    expect(parsed.mcp?.perWorkflowTools).toBe(false);
+    expect(parsed.mcp).toBeUndefined();
   });
 
-  it("reports diagnostics for a non-boolean mcp.perWorkflowTools", () => {
-    expect(() =>
-      parseTrailStepConfig({
-        version: 1,
-        customProviders: {},
-        agents: {},
-        mcp: { perWorkflowTools: "yes" },
-      }),
-    ).toThrow(TrailStepFailureError);
+  it("ignores malformed legacy mcp.perWorkflowTools without diagnostics", () => {
+    const parsed = parseTrailStepConfig({
+      version: 1,
+      customProviders: {},
+      agents: {},
+      mcp: { perWorkflowTools: "yes" },
+    });
+
+    expect(parsed.mcp).toBeUndefined();
   });
 
   it("parses storage lifecycle retention durations and workflow overrides", () => {

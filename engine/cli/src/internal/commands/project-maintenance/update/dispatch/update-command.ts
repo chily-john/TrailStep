@@ -22,12 +22,10 @@ import {
 import { projectScopeLocation } from "../../../../project/scope/scope.js";
 import {
   applyRecommendedConfigApplications,
-  checkRegisteredWorkflowMcpToolsAndReport,
   confirmRecommendedConfigAdditions,
   planRecommendedConfigApplications,
   type RecommendedConfigApplication,
   recommendedConfigPackagesWithAdditions,
-  refreshRegisteredWorkflowMcpToolsAndReport,
   refreshTrailStepSkillsAfterUpdate,
 } from "../refresh/refresh.js";
 import { createDependencyUpdateGroups, isChangedDependencyUpdate } from "./dependency-groups.js";
@@ -40,9 +38,6 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
   parseArgs: parseUpdateInvocation,
   async run(args, context) {
     try {
-      if (args.check) {
-        return await checkRegisteredWorkflowMcpToolsAndReport(context);
-      }
       const projectRoot = (await projectScopeLocation(context)).projectRoot;
       const globalCliPlan =
         args.scope.kind === "global" || args.scope.kind === "all"
@@ -130,9 +125,6 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
       const hasSkillChanges = staleSkillInstallations.length > 0;
       const hasPackageChanges = hasGlobalCliChanges || hasSelfChanges || hasWorkflowChanges;
       if (!hasPackageChanges && !hasSkillChanges && !hasRecommendedConfigAdditions) {
-        if (workflowPlan !== undefined) {
-          await refreshRegisteredWorkflowMcpToolsAndReport(context);
-        }
         context.io.writeLine(noChangesMessage(args, globalCliPlan, selfPlan, workflowPlan));
         return 0;
       }
@@ -282,11 +274,6 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
       }
       if (applyRecommendedConfig) {
         await applyRecommendedConfigApplications(recommendedConfigApplications, context);
-      }
-      if (workflowPlan !== undefined) {
-        // Per-workflow MCP tool JSON is regenerated on every `update` covering
-        // workflows, rewritten unconditionally (hash compare is logging-only).
-        await refreshRegisteredWorkflowMcpToolsAndReport(context);
       }
       context.io.writeLine("Update complete.");
       return 0;

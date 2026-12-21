@@ -122,9 +122,14 @@ describe("mcp command (foreground stdio server)", () => {
       expect(() => process.kill(pid, 0)).not.toThrow();
       const toolsStillAlive = await client.listTools();
       expect(toolNames).toEqual(toolsStillAlive.tools.map((tool) => tool.name));
-      for (const expected of ["trst_run_workflow"]) {
-        expect(toolNames).toContain(expected);
-      }
+      expect(toolNames).toEqual([
+        "trst_list_workflows",
+        "trst_describe_workflow",
+        "trst_run_workflow",
+        "trst_watch",
+        "trst_answer",
+        "trst_resume",
+      ]);
 
       // Tool dispatch works end-to-end and returns structured results.
       const call = await client.callTool({
@@ -143,10 +148,10 @@ describe("mcp command (foreground stdio server)", () => {
     }
   }, 30_000);
 
-  it("refreshes generated tool JSON at startup and honors the kill-switch", async () => {
-    const projectDir = join(tmpRoot, "startup-refresh");
-    const homeDir = join(tmpRoot, "startup-refresh-home");
-    await mkdir(join(projectDir, ".trailstep"), { recursive: true });
+  it("prunes legacy TrailStep-owned generated tool JSON at startup and preserves foreign files", async () => {
+    const projectDir = join(tmpRoot, "startup-prune");
+    const homeDir = join(tmpRoot, "startup-prune-home");
+    await mkdir(join(projectDir, ".trailstep", "mcp"), { recursive: true });
     await mkdir(join(homeDir, ".trailstep"), { recursive: true });
     await writeFile(
       join(projectDir, ".trailstep", "config.json"),
@@ -158,57 +163,51 @@ describe("mcp command (foreground stdio server)", () => {
       'export const alpha = { id: "alpha", description: "Alpha flow.", start: (input) => input };\n',
       "utf8",
     );
-    const artifactPath = join(projectDir, ".trailstep", "mcp", "trst_alpha.json");
-
-    const killed = await spawnMcpClient(projectDir, {
-      homeDir,
-      env: { TRAILSTEP_MCP_STARTUP_REFRESH: "0" },
-    });
-    try {
-      await killed.listTools();
-    } finally {
-      await killed.close();
-    }
-    expect(existsSync(artifactPath)).toBe(false);
+    const legacyOwned = join(projectDir, ".trailstep", "mcp", "trst_alpha.json");
+    const foreign = join(projectDir, ".trailstep", "mcp", "trst_foreign.json");
+    await writeFile(legacyOwned, JSON.stringify({ generatedBy: "trailstep" }), "utf8");
+    await writeFile(foreign, JSON.stringify({ owner: "someone" }), "utf8");
 
     const client = await spawnMcpClient(projectDir, { homeDir });
     try {
       const tools = (await client.listTools()).tools.map((tool) => tool.name);
-      expect(tools).toContain("trst_alpha");
+      expect(tools).toEqual([
+        "trst_list_workflows",
+        "trst_describe_workflow",
+        "trst_run_workflow",
+        "trst_watch",
+        "trst_answer",
+        "trst_resume",
+      ]);
+      expect(tools).not.toContain("trst_alpha");
     } finally {
       await client.close();
     }
-    expect(existsSync(artifactPath)).toBe(true);
+    expect(existsSync(legacyOwned)).toBe(false);
+    expect(existsSync(foreign)).toBe(true);
+    expect(existsSync(join(projectDir, ".trailstep", "mcp", "trst_alpha.json"))).toBe(false);
   }, 30_000);
 
-  it("anchors startup refresh and server resources on the resolved project root from a nested cwd", async () => {
+  it("anchors startup cleanup and server resources on the resolved project root from a nested cwd", async () => {
     const projectDir = join(tmpRoot, "nested-project");
     const nestedCwd = join(projectDir, "packages", "sub");
     await mkdir(join(projectDir, ".git"), { recursive: true });
-    await mkdir(join(projectDir, ".trailstep"), { recursive: true });
+    await mkdir(join(projectDir, ".trailstep", "mcp"), { recursive: true });
     await mkdir(nestedCwd, { recursive: true });
-    await writeFile(
-      join(projectDir, ".trailstep", "config.json"),
-      JSON.stringify({ workflows: { project: { alpha: "./alpha.mjs" } } }),
-      "utf8",
-    );
-    await writeFile(
-      join(projectDir, "alpha.mjs"),
-      'export const alpha = { id: "alpha", description: "Alpha flow.", start: (input) => input };\n',
-      "utf8",
-    );
+    const legacyOwned = join(projectDir, ".trailstep", "mcp", "trst_alpha.json");
+    await writeFile(legacyOwned, JSON.stringify({ generatedBy: "trailstep" }), "utf8");
 
     const client = await spawnMcpClient(projectDir, { argv: ["mcp"], cwd: nestedCwd });
     try {
       const tools = (await client.listTools()).tools.map((tool) => tool.name);
-      expect(tools).toContain("trst_alpha");
+      expect(tools).toHaveLength(6);
       const resource = await client.readResource({ uri: "trailstep://project" });
       const text = (resource.contents as readonly { readonly text?: string }[])[0]?.text ?? "";
       expect(JSON.parse(text)).toEqual({ projectDir: resolve(projectDir) });
     } finally {
       await client.close();
     }
-    expect(existsSync(join(projectDir, ".trailstep", "mcp", "trst_alpha.json"))).toBe(true);
+    expect(existsSync(legacyOwned)).toBe(false);
     await expect(stat(join(nestedCwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
   }, 30_000);
 

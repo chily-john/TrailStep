@@ -479,3 +479,22 @@ describe("provider evidence scope resolution", () => {
     });
   });
 });
+
+describe("legacy mcp.perWorkflowTools tolerance", () => {
+  it("loads a project config carrying the retired key without errors and drops the flag", async () => {
+    const paths = await sandbox();
+    await writeScopeConfig(paths.projectConfigPath, {
+      version: 1,
+      mcp: { perWorkflowTools: "yes" },
+      agents: { default: [{ provider: "pi" }] },
+    });
+
+    const loaded = await loadTrailStepProjectConfig(paths.projectDir, {
+      homeDir: paths.homeDir,
+    });
+
+    expect(loaded.configErrors).toEqual([]);
+    expect(loaded.trailstepConfig?.mcp).toBeUndefined();
+    expect(loaded.trailstepConfig?.agents.default).toEqual([{ provider: "pi" }]);
+  });
+});

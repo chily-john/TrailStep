@@ -112,8 +112,10 @@ describe("run_workflow input transport (--input-file)", () => {
     // every multi-byte character.
     expect(record.inputText).toBe(serialized);
 
-    // The payload travels by file, not by argv.
+    // The payload travels by file, not by argv, and the wrapper uses the CLI
+    // machine JSON contract.
     expect(record.argv[2]).toBe("--input-file");
+    expect(record.argv).toContain("--json");
     const stagedPath = record.argv[3];
     expect(stagedPath).toBeDefined();
     if (stagedPath === undefined) {

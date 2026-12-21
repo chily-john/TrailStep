@@ -287,49 +287,63 @@ afterAll(async () => {
 });
 
 describe("MCP server contract", () => {
-  it("lists all four tools with object input schemas and required fields", async () => {
+  it("lists exactly the six static tools with object input schemas and required fields", async () => {
     const client = await connectedClient(tmpProject("mcp-contract-"));
     const listed = await client.listTools();
     const names = listed.tools.map((tool) => tool.name).sort();
-    expect(names).toEqual(["trst_answer", "trst_resume", "trst_run_workflow", "trst_watch"]);
+    expect(names).toEqual([
+      "trst_answer",
+      "trst_describe_workflow",
+      "trst_list_workflows",
+      "trst_resume",
+      "trst_run_workflow",
+      "trst_watch",
+    ]);
 
     for (const tool of listed.tools) {
       expect(tool.inputSchema.type).toBe("object");
       expect(tool.description?.length ?? 0).toBeGreaterThan(0);
+      expect(tool.outputSchema).toBeDefined();
     }
     const required = Object.fromEntries(
       listed.tools.map((tool) => [tool.name, tool.inputSchema.required ?? []]),
     );
+    expect(required.trst_list_workflows).toEqual([]);
+    expect(required.trst_describe_workflow).toContain("ref");
     expect(required.trst_run_workflow).toContain("workflow");
     expect(required.trst_watch).toContain("runId");
     expect(required.trst_answer).toEqual(expect.arrayContaining(["runId", "waitId", "answer"]));
     expect(required.trst_resume).toContain("runId");
   });
 
-  it("describes the per-workflow tool preference and the watch loop in the tool descriptions", async () => {
+  it("teaches the six-tool call budget and the watch loop in tool descriptions", async () => {
     const client = await connectedClient(tmpProject("mcp-contract-"));
     const listed = await client.listTools();
     const descriptions = Object.fromEntries(
       listed.tools.map((tool) => [tool.name, tool.description ?? ""]),
     );
 
-    expect(descriptions.trst_run_workflow).toContain("per-workflow tool");
-    expect(descriptions.trst_run_workflow).toContain("trst_delegate");
-    expect(descriptions.trst_run_workflow).toContain("trst_watch");
-    expect(descriptions.trst_run_workflow).toContain(
-      "blocks until the run settles, needs an answer, new events arrive, or the budget expires",
-    );
-    expect(descriptions.trst_run_workflow).not.toContain(
-      "blocks until the run finishes or needs an answer",
-    );
+    expect(descriptions.trst_list_workflows).toContain("nextCursor:null");
+    expect(descriptions.trst_list_workflows).toContain('detail="full"');
+    expect(descriptions.trst_list_workflows).toContain("Never force list before run");
+    expect(descriptions.trst_list_workflows).not.toContain("per-workflow");
+    expect(descriptions.trst_describe_workflow).toContain("hasInputs");
+    expect(descriptions.trst_describe_workflow).toContain("inputSchema:null");
+    expect(descriptions.trst_describe_workflow).toContain("workflow_not_found");
+    expect(descriptions.trst_run_workflow).toContain("1 setup call");
+    expect(descriptions.trst_run_workflow).toContain("hasInputs:false");
+    expect(descriptions.trst_run_workflow).toContain("trst_describe_workflow");
+    expect(descriptions.trst_run_workflow).toContain("trst_list_workflows");
+    expect(descriptions.trst_run_workflow).toContain("diagnostics");
+    expect(descriptions.trst_run_workflow).toContain("exampleInput");
+    expect(descriptions.trst_run_workflow).toContain("--input-file");
+    expect(descriptions.trst_run_workflow).not.toContain("per-workflow tool");
+    expect(descriptions.trst_run_workflow).not.toContain("trst_list ");
     expect(descriptions.trst_watch).toContain("Blocking wait-for-attention");
-    expect(descriptions.trst_watch).toContain("one call blocks until one of four things happens");
     expect(descriptions.trst_watch).toContain("the run settles (terminal or crashed)");
     expect(descriptions.trst_watch).toContain("it needs an answer (waiting)");
     expect(descriptions.trst_watch).toContain("new events arrive");
     expect(descriptions.trst_watch).toContain("the budget expires");
-    expect(descriptions.trst_watch).not.toContain("blocks until the run finishes or needs you");
-    expect(descriptions.trst_watch).not.toContain("covers the whole budget");
     expect(descriptions.trst_watch).toContain("persisted per-run cursor");
     expect(descriptions.trst_watch).toContain("trst_answer");
     expect(descriptions.trst_watch).toContain("trst_resume");
@@ -341,31 +355,16 @@ describe("MCP server contract", () => {
     }
     expect(descriptions.trst_watch).toContain("branchId");
     expect(descriptions.trst_watch).toContain("do not poll in a loop");
-    expect(descriptions.trst_watch).toContain("25 s");
     expect(descriptions.trst_watch).toContain("effectiveWaitMs");
-    expect(descriptions.trst_watch).toContain("the watch will not observe further progress");
-    expect(descriptions.trst_watch).toContain("cancelled run may carry neither");
-    expect(descriptions.trst_watch).toContain(
-      "client may treat progress notifications as a keep-alive",
-    );
-    expect(descriptions.trst_watch).not.toContain("server keeps the request alive");
-    expect(descriptions.trst_watch).not.toContain("notifications reset");
-    expect(descriptions.trst_watch).toContain("unknown-run-state");
-    expect(descriptions.trst_watch).toContain("no-live-process");
-    expect(descriptions.trst_answer).toContain("Required: runId");
+    expect(descriptions.trst_watch).not.toContain("per-workflow");
     expect(descriptions.trst_answer).toContain("Required: runId and waitId");
     expect(descriptions.trst_answer).toContain("plain JSON object");
     expect(descriptions.trst_answer).toContain("continueAfterAnswer");
+    expect(descriptions.trst_answer).toContain("avoiding a separate trst_resume");
     expect(descriptions.trst_resume).toContain("Required: runId");
-    expect(descriptions.trst_resume).toContain("status");
-    expect(descriptions.trst_resume).toContain("in the background");
+    expect(descriptions.trst_resume).toContain("status derived from the run trail");
     expect(descriptions.trst_resume).toContain("trst_watch");
-    expect(descriptions.trst_resume).toContain(
-      "blocks until the run settles, needs an answer, new events arrive, or the budget expires",
-    );
-    expect(descriptions.trst_resume).not.toContain(
-      "blocks until the run finishes or needs an answer",
-    );
+    expect(descriptions.trst_resume).toContain("continueAfterAnswer:true");
 
     const watch = listed.tools.find((tool) => tool.name === "trst_watch");
     const properties = (watch?.inputSchema.properties ?? {}) as Record<
@@ -375,35 +374,33 @@ describe("MCP server contract", () => {
     expect(properties.maxWaitMs?.description).toContain("300000");
     expect(properties.maxWaitMs?.description).toContain("5 minutes");
     expect(properties.maxWaitMs?.description).toContain("single-shot");
-    expect(properties.maxWaitMs?.description).toContain("25 s");
-    expect(properties.maxWaitMs?.description).toContain("state depends on the run");
-    expect(properties.maxWaitMs?.description).not.toContain("in-progress snapshot");
-    expect(properties.waitFor?.description).toContain("at call start");
-    expect(properties.waitFor?.description).toContain("subsequent new event");
-    expect(properties.waitFor?.description).toContain("deadline");
     expect(properties.waitFor?.description).toContain("waits[]");
-    expect(properties.waitFor?.description).not.toContain("ignores pending waits");
   });
 
-  it("sends server instructions that point at the instructions resource", async () => {
+  it("sends server instructions teaching the six-tool call budget and loop", async () => {
     const client = await connectedClient(tmpProject("mcp-contract-"));
     const instructions = client.getInstructions();
     expect(instructions).toContain(INSTRUCTIONS_RESOURCE_URI);
-    expect(instructions).toContain("trst_run_workflow");
-    expect(instructions).toContain("trst_watch");
-    expect(instructions).toContain("trst_answer");
-    expect(instructions).toContain("trst_resume");
-    expect(instructions).toContain("waiting");
-    expect(instructions).toContain("in-progress");
+    for (const tool of [
+      "trst_list_workflows",
+      "trst_describe_workflow",
+      "trst_run_workflow",
+      "trst_watch",
+      "trst_answer",
+      "trst_resume",
+    ]) {
+      expect(instructions).toContain(tool);
+    }
+    expect(instructions).toContain("1 setup call");
+    expect(instructions).toContain("hasInputs:false");
+    expect(instructions).toContain("never require list/describe");
+    expect(instructions).toContain("Never force list before run");
+    expect(instructions).toContain("diagnostics");
+    expect(instructions).toContain("exampleInput");
+    expect(instructions).toContain("continueAfterAnswer:true");
     expect(instructions).toMatch(/do not poll in a loop/iu);
-    expect(instructions).toContain("the run settles");
-    expect(instructions).toContain("needs an answer");
-    expect(instructions).toContain("new events arrive");
-    expect(instructions).toContain("budget expires");
-    expect(instructions).toContain("cancelled run may carry neither");
-    expect(instructions).toContain("client may treat progress notifications as a keep-alive");
-    expect(instructions).not.toContain("keeps the request alive");
-    expect(instructions).not.toContain("notifications reset client request timeouts");
+    expect(instructions).not.toContain("per-workflow");
+    expect(instructions).not.toContain("trst_list ");
   });
 
   it("trst_run_workflow rejects a missing workflow without spawning", async () => {
@@ -430,15 +427,11 @@ describe("MCP server contract", () => {
       });
       expect(call.isError).toBe(true);
       const payload = JSON.parse(firstText(call)) as {
-        status?: unknown;
-        error?: unknown;
-        workflow?: unknown;
+        error?: { code?: unknown; message?: unknown; details?: unknown };
       };
-      expect(payload.status).toBe("failed");
-      const error = payload.error as { code?: unknown; message?: unknown };
-      expect(error.code).toBe("cli_entry_not_found");
-      expect(error.message).toEqual(expect.stringContaining("CLI entry not found"));
-      expect(payload.workflow).toBe("flows/demo");
+      expect(payload.error?.code).toBe("cli_entry_not_found");
+      expect(payload.error?.message).toEqual(expect.stringContaining("CLI entry not found"));
+      expect(payload.error?.details).toEqual({});
     } finally {
       if (savedCliEntry === undefined) {
         delete process.env.TRAILSTEP_CLI_ENTRY;
@@ -458,9 +451,11 @@ describe("MCP server contract", () => {
     // persisted, so the tool result must surface it as an isError result
     // (consistent with the run_workflow status:"failed" convention).
     expect(call.isError).toBe(true);
-    const payload = JSON.parse(firstText(call)) as { persisted?: unknown; error?: unknown };
-    expect(payload.persisted).toBe(false);
-    expect(typeof payload.error).toBe("string");
+    const payload = JSON.parse(firstText(call)) as {
+      error?: { code?: unknown; message?: unknown };
+    };
+    expect(payload.error?.code).toBe("run_not_found");
+    expect(typeof payload.error?.message).toBe("string");
   });
 
   it("trst_answer surfaces a failed continue as an isError result, not plain success", async () => {
@@ -501,14 +496,12 @@ describe("MCP server contract", () => {
       "utf8",
     );
 
-    // A continue that dies before producing events: the answer persisted, but the
-    // run is not moving, so reporting success would leave the calling agent
-    // watching a run that can never progress.
-    const failingCli = path.join(projectDir, "failing-continue.mjs");
-    fs.writeFileSync(failingCli, "process.exit(7);\n", "utf8");
-
+    // The run's workflowRef is missing, so the real CLI continue exits non-zero
+    // before producing events: the answer persisted, but the run is not moving,
+    // so reporting success would leave the calling agent watching a run that can
+    // never progress.
     const savedCliEntry = process.env.TRAILSTEP_CLI_ENTRY;
-    process.env.TRAILSTEP_CLI_ENTRY = failingCli;
+    delete process.env.TRAILSTEP_CLI_ENTRY;
     try {
       const client = await connectedClient(projectDir);
       const call = await client.callTool({
@@ -523,16 +516,21 @@ describe("MCP server contract", () => {
 
       expect(call.isError).toBe(true);
       const payload = JSON.parse(firstText(call)) as {
-        persisted?: unknown;
-        continued?: { resumed?: unknown; error?: unknown };
+        error?: {
+          code?: unknown;
+          message?: unknown;
+          details?: {
+            persisted?: unknown;
+            continued?: { resumed?: unknown; error?: unknown };
+          };
+        };
       };
-      expect(payload.persisted).toBe(true);
-      expect(payload.continued?.resumed).toBe(false);
-      expect(typeof payload.continued?.error).toBe("string");
+      expect(payload.error?.code).toBe("continue_failed");
+      expect(payload.error?.details?.persisted).toBe(true);
+      expect(payload.error?.details?.continued?.resumed).toBe(false);
+      expect(typeof payload.error?.details?.continued?.error).toBe("string");
     } finally {
-      if (savedCliEntry === undefined) {
-        delete process.env.TRAILSTEP_CLI_ENTRY;
-      } else {
+      if (savedCliEntry !== undefined) {
         process.env.TRAILSTEP_CLI_ENTRY = savedCliEntry;
       }
     }
@@ -548,9 +546,11 @@ describe("MCP server contract", () => {
     // did not succeed, so the tool result must surface it as an isError result
     // (consistent with the run_workflow status:"failed" convention).
     expect(call.isError).toBe(true);
-    const payload = JSON.parse(firstText(call)) as { resumed?: unknown; error?: unknown };
-    expect(payload.resumed).toBe(false);
-    expect(typeof payload.error).toBe("string");
+    const payload = JSON.parse(firstText(call)) as {
+      error?: { code?: unknown; message?: unknown };
+    };
+    expect(payload.error?.code).toBe("run_not_found");
+    expect(typeof payload.error?.message).toBe("string");
   });
 
   it("trst_watch surfaces a missing run as an isError tool result", async () => {
@@ -560,7 +560,11 @@ describe("MCP server contract", () => {
       arguments: { runId: "no-such-run", verbosity: "brief" },
     });
     expect(call.isError).toBe(true);
-    expect(firstText(call)).toContain("trst_watch");
+    const payload = JSON.parse(firstText(call)) as {
+      error?: { code?: unknown; message?: unknown };
+    };
+    expect(payload.error?.code).toBe("run_not_found");
+    expect(payload.error?.message).toContain("trst_watch");
   });
 
   it("classifies event-less runs from the trail and lock: live lock is started, lockless is unknown", async () => {
@@ -914,6 +918,8 @@ describe("MCP server contract", () => {
     const resource = await client.readResource({ uri: INSTRUCTIONS_RESOURCE_URI });
     const text = firstResourceText(resource);
     expect(text).toContain("generic");
+    expect(text).toContain('"list": "trst_list_workflows"');
+    expect(text).toContain('"describe": "trst_describe_workflow"');
     expect(text).toContain('"watch": "trst_watch"');
     expect(text).toContain('"answer": "trst_answer"');
     expect(text).toContain('"resume": "trst_resume"');
@@ -947,38 +953,34 @@ describe("MCP server contract", () => {
     expect(INSTRUCTIONS_FALLBACK).toContain("trst_watch");
     expect(INSTRUCTIONS_FALLBACK).toContain("trst_answer");
     expect(INSTRUCTIONS_FALLBACK).toContain("trst_resume");
-    expect(INSTRUCTIONS_FALLBACK).toContain("trst_list");
+    expect(INSTRUCTIONS_FALLBACK).toContain("trst_list_workflows");
+    expect(INSTRUCTIONS_FALLBACK).toContain("trst_describe_workflow");
+    expect(INSTRUCTIONS_FALLBACK).toContain('"list": "trst_list_workflows"');
+    expect(INSTRUCTIONS_FALLBACK).toContain('"describe": "trst_describe_workflow"');
     expect(INSTRUCTIONS_FALLBACK).toContain('"watch": "trst_watch"');
     expect(INSTRUCTIONS_FALLBACK).toContain('"answer": "trst_answer"');
     expect(INSTRUCTIONS_FALLBACK).toContain('"resume": "trst_resume"');
     expect(INSTRUCTIONS_FALLBACK).not.toContain("embed failed");
-    expect(INSTRUCTIONS_FALLBACK).toContain("the run settles, needs an answer, new events arrive");
-    expect(INSTRUCTIONS_FALLBACK).toContain("cancelled run may carry neither");
-    expect(INSTRUCTIONS_FALLBACK).toContain(
-      "client may treat progress notifications as a keep-alive",
-    );
-    expect(INSTRUCTIONS_FALLBACK).not.toContain("keep the request alive");
-    expect(INSTRUCTIONS_FALLBACK).not.toContain("blocks until the run finishes or needs an answer");
-    expect(INSTRUCTIONS_FALLBACK).not.toContain("in-progress snapshot");
+    expect(INSTRUCTIONS_FALLBACK).not.toContain("per-workflow");
+    expect(INSTRUCTIONS_FALLBACK).not.toContain("`trst_list`");
+    expect(INSTRUCTIONS_FALLBACK).toContain("never force list before run");
+    expect(INSTRUCTIONS_FALLBACK).toContain("continueAfterAnswer:true");
 
-    // The README is an agent-facing surface too; keep it honest about the same
-    // four early-return conditions, cancelled runs, and client-neutral progress.
     const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8");
-    expect(readme).toContain(
-      "one call blocks until the run settles, needs an answer, new events arrive, or the budget expires",
-    );
-    expect(readme).toContain("cancelled run may carry none");
-    expect(readme).toContain("client may treat those notifications as a keep-alive");
-    expect(readme).not.toContain("one call covers the whole budget");
-    expect(readme).not.toContain("exactly one of `output`");
-    expect(readme).not.toContain("because the notifications reset client request timeouts");
-    expect(readme).not.toContain("in-progress snapshot");
+    expect(readme).toContain("trst_list_workflows");
+    expect(readme).toContain("trst_describe_workflow");
+    expect(readme).toContain("continueAfterAnswer");
+    expect(readme).not.toContain("mcp.perWorkflowTools");
+    expect(readme).not.toContain("Per-workflow tools (the default");
+    expect(readme).not.toContain("`trst_list` discovery tool");
 
     const instructionsPath = path.resolve(".trailstep/mcp/instructions.md");
     if (fs.existsSync(instructionsPath)) {
       const content = fs.readFileSync(instructionsPath, "utf8");
       expect(content).toContain("Embedded generic snippet");
       expect(content).toContain("Embedded static snippet");
+      expect(content).toContain('"list": "trst_list_workflows"');
+      expect(content).toContain('"describe": "trst_describe_workflow"');
       expect(content).toContain('"watch": "trst_watch"');
       expect(content).toContain('"answer": "trst_answer"');
       expect(content).toContain('"resume": "trst_resume"');

@@ -69,20 +69,27 @@ export function writeMachineFailure(
 }
 
 /**
- * Whether an argv invocation asks for the shared machine `--json` mode.
+ * Whether an argv invocation asks for the shared machine JSON mode.
  *
  * `answer` and `continue` use `--json` as an answer/interactive-output input
- * value, never as a machine-output mode, so they are excluded.
+ * value, so they opt into machine output with the explicit `--machine-json`
+ * flag; every other command uses `--json` directly.
  */
 export function argvRequestsMachineJson(argv: readonly string[]): boolean {
   const token = argv[0];
-  if (token === undefined || token === "answer" || token === "continue") {
+  if (token === undefined) {
     return false;
   }
 
   let spec: { readonly booleanFlags: readonly string[]; readonly valueFlags: readonly string[] };
   let unknownFlagTakesValue = false;
-  if (token === "output" || token === "watch" || token === "runs") {
+  if (
+    token === "output" ||
+    token === "watch" ||
+    token === "runs" ||
+    token === "answer" ||
+    token === "continue"
+  ) {
     spec = COMMAND_FLAG_SPECS[token];
   } else if (token === "workflows") {
     spec = COMMAND_FLAG_SPECS.workflows;
@@ -107,7 +114,7 @@ export function argvRequestsMachineJson(argv: readonly string[]): boolean {
       continue;
     }
     if (spec.booleanFlags.includes(argument)) {
-      if (argument === "--json") {
+      if (argument === "--json" || argument === "--machine-json") {
         return true;
       }
       continue;

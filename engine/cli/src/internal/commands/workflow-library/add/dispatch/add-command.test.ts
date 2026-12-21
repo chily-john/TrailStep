@@ -1125,9 +1125,12 @@ describe("addCommand", () => {
     });
     expect(filterMcpOfferLines(lines)).toEqual([
       "Registered acme/review -> ./workflows/review.mjs in project config.",
-      "Generated MCP tool JSON for acme/review.",
     ]);
     expect(errors).toEqual([]);
+    // Retired per-workflow tool JSON generation writes no artifact on add.
+    await expect(stat(join(cwd, ".trailstep", "mcp", "trst_review.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
 
   it("registers a selected workflow from a direct source barrel", async ({ task }) => {
@@ -1195,7 +1198,6 @@ describe("addCommand", () => {
     });
     expect(filterMcpOfferLines(lines)).toEqual([
       "Registered acme/dailyNote -> ./workflows#dailyNote in project config.",
-      "Generated MCP tool JSON for acme/dailyNote.",
     ]);
   });
 
@@ -1318,7 +1320,6 @@ describe("addCommand", () => {
     });
     expect(filterMcpOfferLines(lines)).toEqual([
       "Registered acme/review -> ./workflows/review.mjs in local config.",
-      "Generated MCP tool JSON for acme/review.",
     ]);
   });
 

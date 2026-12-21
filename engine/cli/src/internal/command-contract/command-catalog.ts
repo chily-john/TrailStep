@@ -65,11 +65,11 @@ export const COMMAND_FLAG_SPECS = {
     valueFlags: ["--since"],
   },
   continue: {
-    booleanFlags: [],
+    booleanFlags: ["--background", "--machine-json"],
     valueFlags: [...CONTINUE_MODE_VALUE_FLAGS, "--human-turns"],
   },
   answer: {
-    booleanFlags: ["--continue"],
+    booleanFlags: ["--continue", "--machine-json"],
     valueFlags: ["--branch", "--json", "--json-file"],
   },
   cancel: {
@@ -78,15 +78,7 @@ export const COMMAND_FLAG_SPECS = {
   },
   doctor: { booleanFlags: [], valueFlags: [] },
   update: {
-    booleanFlags: [
-      "--all",
-      "--project",
-      "--workflows",
-      "--check",
-      "--force",
-      "--yes",
-      "--assume-yes",
-    ],
+    booleanFlags: ["--all", "--project", "--workflows", "--force", "--yes", "--assume-yes"],
     valueFlags: ["--workflow"],
   },
   run: {
@@ -271,7 +263,7 @@ export const COMMAND_CATALOG = [
     flags: COMMAND_FLAG_SPECS.continue,
     usage: [
       "trailstep continue",
-      "trailstep continue <runNameOrRunDir>",
+      "trailstep continue <runNameOrRunDir> [--background] [--machine-json]",
       "trailstep continue --interactive-file <path> [--human-turns <n>]",
       "trailstep continue --session-file <path> [--human-turns <n>]",
       "trailstep continue --json-file <path> [--human-turns <n>]",
@@ -286,7 +278,7 @@ export const COMMAND_CATALOG = [
     dispatch: "literal",
     flags: COMMAND_FLAG_SPECS.answer,
     usage: [
-      "trailstep answer <runNameOrRunDir> <waitId> [--json '<json>' | --json-file <path>] [--branch <branchId>] [--continue]",
+      "trailstep answer <runNameOrRunDir> <waitId> [--json '<json>' | --json-file <path>] [--branch <branchId>] [--continue] [--machine-json]",
     ],
   },
   {
@@ -319,7 +311,7 @@ export const COMMAND_CATALOG = [
     dispatch: "literal",
     flags: COMMAND_FLAG_SPECS.update,
     usage: [
-      "trailstep update [--all | --project | --workflows | --workflow <name>] [--check] [--force] [--yes | --assume-yes]",
+      "trailstep update [--all | --project | --workflows | --workflow <name>] [--force] [--yes | --assume-yes]",
     ],
   },
   {

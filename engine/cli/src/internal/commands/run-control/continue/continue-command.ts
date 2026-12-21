@@ -1,40 +1,26 @@
 import { readFile } from "node:fs/promises";
-import { basename, isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 
 import {
   atomicWriteJson,
   authoring,
-  clearCancellationMarker,
-  findAnsweredParallelBranches,
   isPlainObject,
   type PlainObject,
-  readCancellationMarker,
   readInteractiveSessionProtocol,
-  runWorkflow,
 } from "@trailstep/core";
 
 import type { CliCommand, CliCommandContext } from "../../../command-contract/command-contract.js";
-import {
-  isNodeError,
-  loadTrailStepProjectConfig,
-  writeConfigScopeErrors,
-} from "../../../project/config/config.js";
-import { projectScope, runDirectoryFor } from "../../../project/scope/scope.js";
-import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
+import { projectScope } from "../../../project/scope/scope.js";
 import { CliInputError } from "../../input/input.js";
-import {
-  createTerminalEventLogger,
-  findLatestPendingWait,
-  readEventsForRun,
-  readRunWorkflowRef,
-  readWaitAnswerFile,
-} from "../../observe/observe.js";
 import { findActiveInteractiveSessions } from "./active-interactive-sessions.js";
 import type { ContinueCommandArgs } from "./continue-command.types.js";
+import {
+  continueWaitingRun,
+  runBackgroundContinueHuman,
+  runBackgroundContinueMachine,
+  runContinueMachine,
+} from "./continue-run.js";
 import { parseContinueInvocation } from "./parse-continue-invocation.js";
-
-type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
-  authoring.Event<TPayload>;
 
 interface InteractiveSessionProtocol {
   readonly raw: Record<string, unknown>;
@@ -67,6 +53,15 @@ export const continueCommand: CliCommand<ContinueCommandArgs> = {
   parseArgs: parseContinueInvocation,
   async run(args, context) {
     if (args.mode === "run") {
+      if (args.background && args.machineJson) {
+        return await runBackgroundContinueMachine(args.runNameOrRunDir, context);
+      }
+      if (args.background) {
+        return await runBackgroundContinueHuman(args.runNameOrRunDir, context);
+      }
+      if (args.machineJson) {
+        return await runContinueMachine(args.runNameOrRunDir, context);
+      }
       return await continueWaitingRun(args.runNameOrRunDir, context);
     }
 
@@ -91,153 +86,6 @@ export const continueCommand: CliCommand<ContinueCommandArgs> = {
     return 0;
   },
 };
-
-async function continueWaitingRun(
-  runNameOrRunDir: string,
-  context: CliCommandContext,
-): Promise<number> {
-  // Config, the workflow registry and run artifacts are project-root concerns; the agents keep
-  // running in the invocation directory.
-  const scope = await projectScope(context);
-  const projectRoot = scope.projectRoot;
-  const resolvedRun = await runDirectoryFor(runNameOrRunDir, context);
-  // Continuing a cancelled run consumes its pending cancellation: the marker is
-  // cleared here (and again defensively inside runWorkflow) so the run resumes
-  // from where it stopped instead of staying permanently bricked.
-  if (await readCancellationMarker(resolvedRun.runDir)) {
-    await clearCancellationMarker(resolvedRun.runDir);
-    context.io.writeLine(`Cleared pending cancellation: ${basename(resolvedRun.runDir)}`);
-  }
-  const events = await readEventsForRun(resolvedRun.runDir);
-  const startedEvent = events.find((event) => event.type === "workflow.started");
-  if (!startedEvent) {
-    context.io.writeError(`Run has no workflow.started event: ${resolvedRun.runDir}`);
-    return 1;
-  }
-
-  const answeredBranches = await findAnsweredParallelBranches(resolvedRun.runDir, events);
-  // Parallel tracks gate on answered branches (branch-aware), mirroring the
-  // runtime's wait-continue handling: once a branch of a split track has its
-  // answer artifact in place, the run resumes that branch. Runs without an
-  // answered parallel branch keep the single pending-wait gate below.
-  if (answeredBranches.length === 0) {
-    const pendingWait = findLatestPendingWait(events);
-    if (!pendingWait) {
-      context.io.writeError(`Run is not waiting: ${resolvedRun.runDir}`);
-      return 1;
-    }
-
-    if (!isCheckWait(pendingWait)) {
-      const answerFile = readWaitAnswerFile(pendingWait);
-      if (!answerFile) {
-        context.io.writeError(
-          `Pending wait ${String(pendingWait.payload.waitId ?? "<missing>")} has no answer artifact.`,
-        );
-        return 1;
-      }
-
-      try {
-        await readFile(resolve(resolvedRun.runDir, answerFile), "utf8");
-      } catch (error) {
-        if (isNodeError(error) && error.code === "ENOENT") {
-          context.io.writeLine(
-            `Workflow still waiting: ${basename(resolvedRun.runDir)} (${String(
-              pendingWait.payload.waitId ?? "<missing>",
-            )})`,
-          );
-          context.io.writeLine(`Missing answer: ${answerFile}`);
-          return 0;
-        }
-        throw error;
-      }
-    }
-  }
-
-  const workflowRef =
-    (await readRunWorkflowRef(resolvedRun.runDir)) ?? readWorkflowRef(startedEvent);
-  if (!workflowRef) {
-    context.io.writeError(
-      `Run ${basename(resolvedRun.runDir)} does not record a workflowRef and cannot be continued.`,
-    );
-    return 1;
-  }
-
-  const projectConfig = await loadTrailStepProjectConfig(projectRoot, {
-    homeDir: context.homeDir,
-  });
-  writeConfigScopeErrors(context.io, projectConfig.configErrors);
-  const trailstepConfig = projectConfig.trailstepConfig;
-  const resolvedWorkflow = await resolveWorkflowReference(workflowRef, {
-    cwd: context.cwd,
-    projectRoot,
-    homeDir: context.homeDir,
-  });
-  if (!resolvedWorkflow) {
-    context.io.writeError(
-      `Workflow not found for continue: ${workflowRef}. Run trailstep workflows to see available workflows.`,
-    );
-    return 1;
-  }
-
-  const terminalEventLogger = createTerminalEventLogger(context.io);
-  const eventSink = (event: Event): void | Promise<void> => {
-    terminalEventLogger(event);
-    return context.eventSink?.(event);
-  };
-  const result = await runWorkflow({
-    workflow: resolvedWorkflow.workflow,
-    // `projectCwd` is where prompts and artifacts resolve; `cwd` is where agents run.
-    projectCwd: projectRoot,
-    cwd: context.cwd,
-    eventSink,
-    env: context.env,
-    ...(context.processRunner === undefined ? {} : { processRunner: context.processRunner }),
-    ...(context.workingAgentProcessRunner === undefined
-      ? {}
-      : { workingAgentProcessRunner: context.workingAgentProcessRunner }),
-    ...(trailstepConfig === undefined ? {} : { trailstepConfig }),
-    continue: { runDir: resolvedRun.runDir },
-  });
-
-  if (result.status === "success") {
-    context.io.writeLine(`Workflow completed: ${resolvedWorkflow.id} at ${result.runDir}`);
-    return 0;
-  }
-
-  if (result.status === "waiting") {
-    context.io.writeLine(`Workflow waiting: ${result.runId}`);
-    context.io.writeLine("");
-    context.io.writeLine(`Waiting for ${result.wait.waitId}:`);
-    context.io.writeLine(`  ${result.wait.message}`);
-    if (result.wait.retryAfterSeconds !== undefined) {
-      context.io.writeLine(`  Retry after: ${result.wait.retryAfterSeconds}s`);
-    }
-    return 0;
-  }
-
-  if (result.status === "cancelled") {
-    context.io.writeLine(`Workflow cancelled: ${result.runId}`);
-    return 0;
-  }
-
-  context.io.writeError(
-    `Workflow failed: ${resolvedWorkflow.id} at ${result.runDir}: ${result.failure.message}`,
-  );
-  return 1;
-}
-
-function isCheckWait(event: Event): boolean {
-  return event.payload.kind === "check";
-}
-
-function readWorkflowRef(startedEvent: Event): string | undefined {
-  const workflowRef = startedEvent.payload.workflowRef;
-  if (typeof workflowRef === "string" && workflowRef.length > 0) {
-    return workflowRef;
-  }
-
-  return startedEvent.workflowId;
-}
 
 async function resolveContinueTarget(
   args: ContinueCommandArgs,

@@ -5,7 +5,6 @@ import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
-import { generateMcpToolJson } from "../../../agents/mcp/tool-json/tool-json.js";
 import { resolveCommand } from "../../registry/command-registry.js";
 import { workflowsCommand } from "./workflows-command.js";
 
@@ -563,7 +562,9 @@ describe("workflowsCommand", () => {
     expect(config.workflowMetadata?.project?.review).toBeUndefined();
   });
 
-  it("syncs generated MCP tool JSON when the selected workflow is renamed", async ({ task }) => {
+  it("does not write per-workflow MCP tool JSON when the selected workflow is renamed", async ({
+    task,
+  }) => {
     const cwd = tmpDir(task);
     await mkdir(cwd, { recursive: true });
     await writeFile(
@@ -575,14 +576,12 @@ describe("workflowsCommand", () => {
       workflows: { project: { review: "./review.mjs" } },
     });
     await writeJson(join(cwd, "package.json"), { name: "consumer" });
-    await generateMcpToolJson(
-      {
-        id: "review",
-        description: "Review flow.",
-        workflowRef: "project/review",
-        sourceContent: "stale",
-      },
-      { projectDir: cwd },
+    // A pre-existing foreign file in the retired mcp directory must survive.
+    await mkdir(join(cwd, ".trailstep", "mcp"), { recursive: true });
+    await writeFile(
+      join(cwd, ".trailstep", "mcp", "notes.json"),
+      JSON.stringify({ name: "notes" }),
+      "utf8",
     );
 
     let actionMenuVisits = 0;
@@ -614,29 +613,25 @@ describe("workflowsCommand", () => {
     await expect(stat(join(cwd, ".trailstep", "mcp", "trst_review.json"))).rejects.toMatchObject({
       code: "ENOENT",
     });
-    const toolJson = (await readJson(
-      join(cwd, ".trailstep", "mcp", "trst_reviewFeature.json"),
-    )) as { readonly workflowRef?: string };
-    expect(toolJson.workflowRef).toBe("project/reviewed");
+    await expect(
+      stat(join(cwd, ".trailstep", "mcp", "trst_reviewFeature.json")),
+    ).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(stat(join(cwd, ".trailstep", "mcp", "notes.json"))).resolves.toBeTruthy();
   });
 
-  it("cleans generated MCP tool JSON when the selected workflow is removed", async ({ task }) => {
+  it("does not delete or write generated MCP tool JSON when the selected workflow is removed", async ({
+    task,
+  }) => {
     const cwd = tmpDir(task);
     await writeJson(join(cwd, ".trailstep", "config.json"), {
       workflows: { project: { review: "./review.mjs" } },
     });
     await writeJson(join(cwd, "package.json"), { name: "consumer" });
-    await generateMcpToolJson(
-      {
-        id: "review",
-        description: "Review flow.",
-        workflowRef: "project/review",
-        sourceContent: "stale",
-      },
-      { projectDir: cwd },
-    );
-    const stalePath = join(cwd, ".trailstep", "mcp", "trst_review.json");
-    await expect(stat(stalePath)).resolves.toBeTruthy();
+    await mkdir(join(cwd, ".trailstep", "mcp"), { recursive: true });
+    const legacyPath = join(cwd, ".trailstep", "mcp", "trst_review.json");
+    await writeFile(legacyPath, JSON.stringify({ generatedBy: "trailstep" }), "utf8");
 
     let actionMenuVisits = 0;
     const exitCode = await workflowsCommand.run(workflowsCommand.parseArgs(["workflows"]), {
@@ -664,7 +659,8 @@ describe("workflowsCommand", () => {
     });
 
     expect(exitCode).toBe(0);
-    await expect(stat(stalePath)).rejects.toMatchObject({ code: "ENOENT" });
+    // Interactive remove no longer runs per-workflow tool cleanup; startup prune owns it.
+    await expect(stat(legacyPath)).resolves.toBeTruthy();
   });
 
   it("removes package-backed workflow metadata with the selected registration", async ({

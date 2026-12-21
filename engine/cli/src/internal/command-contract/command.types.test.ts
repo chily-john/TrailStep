@@ -107,7 +107,6 @@ describe("usageText", () => {
     expect(lineFor("update")).toMatch(/--project/);
     expect(lineFor("update")).toMatch(/--workflows/);
     expect(lineFor("update")).toMatch(/--workflow <name>/);
-    expect(lineFor("update")).toMatch(/--check/);
     expect(lineFor("update")).toMatch(/--force/);
     expect(lineFor("update")).toMatch(/--yes \| --assume-yes/);
   });
@@ -156,7 +155,6 @@ describe("usageText", () => {
     expect(usageText).toContain("Package-backed workflow lifecycle:");
     expect(usageText).toContain("trailstep update --project");
     expect(usageText).toContain("trailstep update --workflows");
-    expect(usageText).toContain("trailstep update --workflows --check");
     expect(usageText).toContain("trailstep update --workflow <name>");
     expect(usageText).toContain("trailstep update --all");
   });

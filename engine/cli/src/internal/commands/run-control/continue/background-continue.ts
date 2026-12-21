@@ -1,33 +1,23 @@
 /**
- * MCP trst_resume tool.
+ * Background continue support for `trailstep continue <run> --background`
+ * and the MCP `trst_resume` contract.
  *
- * Adapter over the real TrailStep continue path: the tool resolves the run
- * directory with the same helpers the CLI uses, then delegates to the CLI
- * `continue` command entry (the same code path `trailstep continue <run>`
- * executes, which itself drives core runWorkflow continue:{runDir}). It never
- * fabricates a {resumed:true} result without the continue machinery running.
- *
- * The continue is started **detached** and the tool returns as soon as the
- * continue has demonstrably begun: a continue re-enters the whole workflow and
- * spawns agents, so awaiting it inside the MCP request outlived the client's
- * transport timeout, and a retrying agent then started a SECOND continue
- * process on the same run directory. `status` is derived from the run's parsed
- * event trail (never from human-readable CLI prose, whose wording can change).
- *
- * Only one continue may drive a run at a time. Before spawning, resume checks
- * the durable run lock for a live owner and takes a short-lived per-run resume
- * claim (an atomic link-created file in tmp, owned by this process and then by
- * the spawned child). A second resume — concurrent in this process, in another
- * MCP server, or after a lock was acquired by another continue — attaches to
- * the running work with `status: "already-running"` and never spawns a duplicate.
+ * A continue re-enters the whole workflow and can take minutes, so this starts
+ * a detached CLI continue and returns as soon as the child has demonstrably
+ * begun. Only one continue may drive a run at a time: before spawning, it
+ * checks the durable run lock for a live owner and takes a short-lived per-run
+ * resume claim (an atomic link-created file in tmp, owned by this process and
+ * then by the spawned child).
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { link, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 import {
   type authoring,
@@ -44,14 +34,12 @@ import {
   selectCurrentLifecycleCycle,
 } from "@trailstep/core";
 
-import { resolveCliEntry, TRAILSTEP_CLI_ENTRY_ENV } from "./cli-entry.js";
-
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
 
-export { resolveCliEntry };
+const TRAILSTEP_CLI_ENTRY_ENV = "TRAILSTEP_CLI_ENTRY";
 
-type ContinueStatus =
+export type ContinueStatus =
   | "completed"
   | "waiting"
   | "cancelled"
@@ -60,57 +48,58 @@ type ContinueStatus =
   | "unknown"
   | "already-running";
 
-export interface TrstResumeOptions {
+export interface BackgroundContinueOptions {
   /** Run name (under the runs root) or run directory path. */
   readonly runId: string;
   /** Execution cwd for run-directory and workflow resolution. Defaults to process.cwd(). */
   readonly cwd?: string;
-  readonly env?: Record<string, string | undefined>;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Explicit CLI entry path (highest precedence). */
+  readonly cliEntry?: string;
   /**
    * Injectable continue runner (test seam). An injected runner is awaited to
-   * completion — its result is all the tool has to go on — while the default
-   * path starts a detached `trailstep continue` and returns once it began.
+   * completion; the default path starts a detached CLI continue and returns
+   * once it began.
    */
   readonly runner?: ContinueRunner;
-  /** Bound (ms) for the post-spawn verification that the continue started. Defaults to 2000. */
+  /** Bound (ms) for the post-spawn verification that the continue started. */
   readonly verifyStartTimeoutMs?: number;
 }
 
-export interface TrstResumeResult {
+export interface BackgroundContinueResult {
   readonly resumed: boolean;
   readonly runDir?: string;
   readonly status?: ContinueStatus;
-  /** True when the continue is still executing in the background; poll trst_watch. */
+  /** True when the continue is still executing in the background. */
   readonly background?: boolean;
   /** True when a live continue already owns the run; no child was spawned. */
   readonly alreadyRunning?: boolean;
   readonly error?: string;
+  /** Stable CLI failure discriminator (only present on failure). */
+  readonly code?: string;
 }
 
 export interface ContinueRunnerOptions {
   readonly cliEntry: string;
   readonly runDir: string;
   readonly cwd: string;
-  /** Caller-provided env, merged over process.env by the detached spawn. */
   readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
-interface ContinueRunnerResult {
+export type ContinueRunner = (options: ContinueRunnerOptions) => Promise<{
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
-}
+}>;
 
-export type ContinueRunner = (options: ContinueRunnerOptions) => Promise<ContinueRunnerResult>;
-
-const defaultVerifyStartTimeoutMs = 2_000;
+const defaultVerifyStartTimeoutMs = 10_000;
 const verifyPollIntervalMs = 50;
 
-export async function trstResume(options: TrstResumeOptions): Promise<TrstResumeResult> {
+export async function startContinueInBackground(
+  options: BackgroundContinueOptions,
+): Promise<BackgroundContinueResult> {
   const invocationCwd = options.cwd ?? process.cwd();
-  // Match trst_watch and run_workflow: when no explicit env is passed, honor
-  // the process environment (TRAILSTEP_RUNS_ROOT / TRAILSTEP_PROJECT_ROOT).
-  const env = options.env ?? process.env;
+  const env = options.env ?? {};
   const scope = await resolveProjectScope({ cwd: invocationCwd, env });
   const context: RunDirectoryContext = {
     projectRoot: scope.projectRoot,
@@ -123,12 +112,18 @@ export async function trstResume(options: TrstResumeOptions): Promise<TrstResume
   } catch (error) {
     return {
       resumed: false,
+      code: "run_not_found",
       error: error instanceof Error ? error.message : String(error),
     };
   }
+  if (resolvedRun.kind === "missing") {
+    return {
+      resumed: false,
+      code: "run_not_found",
+      error: `Run not found or unreadable: ${options.runId}`,
+    };
+  }
 
-  // A run directory without events cannot be continued; report instead of
-  // spawning a doomed continue process.
   let events: readonly Event[];
   try {
     events = await readEventsForRun(resolvedRun.runDir);
@@ -136,6 +131,7 @@ export async function trstResume(options: TrstResumeOptions): Promise<TrstResume
     return {
       resumed: false,
       runDir: resolvedRun.runDir,
+      code: "run_not_continuable",
       error: error instanceof Error ? error.message : String(error),
     };
   }
@@ -145,24 +141,21 @@ export async function trstResume(options: TrstResumeOptions): Promise<TrstResume
     return {
       resumed: false,
       runDir: resolvedRun.runDir,
+      code: "run_not_continuable",
       error: `Run has no workflow.started event: ${resolvedRun.runDir}`,
     };
   }
 
-  // The `TRAILSTEP_CLI_ENTRY` override must also be honored when the tool is
-  // called without an explicit env (the MCP server passes none): operators
-  // configure it in the server's process environment.
-  const cliEntry = resolveCliEntry(env);
+  const cliEntry = resolveContinueCliEntry(options.cliEntry, env);
   if (!cliEntry) {
     return {
       resumed: false,
       runDir: resolvedRun.runDir,
+      code: "cli_entry_not_found",
       error: `Could not resolve the @trailstep/cli entry; set ${TRAILSTEP_CLI_ENTRY_ENV}.`,
     };
   }
 
-  // A live continue already holds the run lock: attach to it and never spawn
-  // a second process for the same run.
   if (await runHasLiveOwner(resolvedRun.runDir)) {
     return alreadyRunningResult(resolvedRun.runDir);
   }
@@ -175,8 +168,6 @@ export async function trstResume(options: TrstResumeOptions): Promise<TrstResume
   const runner = options.runner;
   if (runner !== undefined) {
     try {
-      // Test seam: keep the injected runner fully blocking in behaviour, so the
-      // existing tests keep testing what they were written to test.
       const runResult = await runner({
         cliEntry,
         runDir: resolvedRun.runDir,
@@ -207,6 +198,7 @@ export async function trstResume(options: TrstResumeOptions): Promise<TrstResume
       resumed: false,
       runDir: resolvedRun.runDir,
       status: "failed",
+      code: "continue_failed",
       error: error instanceof Error ? error.message : String(error),
     };
   }
@@ -217,13 +209,11 @@ export async function trstResume(options: TrstResumeOptions): Promise<TrstResume
       resumed: false,
       runDir: resolvedRun.runDir,
       status: "failed",
+      code: "continue_failed",
       ...(started.error === undefined ? {} : { error: started.error }),
     };
   }
 
-  // The continue is running (or already finished). Status is derived from the
-  // whole run trail (run-global), not only events this resume appended, so it
-  // reports the run's current state instead of scraping stdout.
   const after = await readEventsForRun(resolvedRun.runDir).catch(() => [] as readonly Event[]);
   const status = statusFromEvents(after);
   return {
@@ -234,13 +224,80 @@ export async function trstResume(options: TrstResumeOptions): Promise<TrstResume
   };
 }
 
-/** Whether a live process currently owns the run lock. */
+/**
+ * Resolve the CLI entry used for the detached child: an explicit option, the
+ * `TRAILSTEP_CLI_ENTRY` override, the running process when it IS the CLI, then
+ * a workspace build lookup for in-repo tests.
+ */
+export function resolveContinueCliEntry(
+  cliEntry: string | undefined,
+  env: Readonly<Record<string, string | undefined>> = {},
+): string | undefined {
+  const explicit = cliEntry?.trim();
+  if (explicit) {
+    return explicit;
+  }
+  const fromEnv = env[TRAILSTEP_CLI_ENTRY_ENV]?.trim();
+  if (fromEnv) {
+    return fromEnv;
+  }
+  const fromProcess = detectCliEntryFromProcess();
+  if (fromProcess) {
+    return fromProcess;
+  }
+  return findCliEntryInWorkspace();
+}
+
+function detectCliEntryFromProcess(): string | undefined {
+  const entry = process.argv[1];
+  if (!entry) {
+    return undefined;
+  }
+  const resolvedEntry = resolve(entry);
+  if (basename(resolvedEntry) !== "index.js" || !existsSync(resolvedEntry)) {
+    return undefined;
+  }
+  try {
+    const packageJsonPath = join(dirname(resolvedEntry), "package.json");
+    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as { name?: unknown };
+    return packageJson.name === "@trailstep/cli" ? resolvedEntry : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function findCliEntryInWorkspace(): string | undefined {
+  let current = dirname(fileURLToPath(import.meta.url));
+  while (true) {
+    const nodeModulesCandidate = join(
+      current,
+      "node_modules",
+      "@trailstep",
+      "cli",
+      "dist",
+      "index.js",
+    );
+    if (existsSync(nodeModulesCandidate)) {
+      return nodeModulesCandidate;
+    }
+    const workspaceCandidate = join(current, "engine", "cli", "dist", "index.js");
+    if (existsSync(workspaceCandidate)) {
+      return workspaceCandidate;
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return undefined;
+    }
+    current = parent;
+  }
+}
+
 async function runHasLiveOwner(runDir: string): Promise<boolean> {
   const observation = await observeRunLock(runDir);
   return observation.status === "observed" && observation.owner === "live";
 }
 
-function alreadyRunningResult(runDir: string): TrstResumeResult {
+function alreadyRunningResult(runDir: string): BackgroundContinueResult {
   return {
     resumed: true,
     runDir,
@@ -251,9 +308,7 @@ function alreadyRunningResult(runDir: string): TrstResumeResult {
 }
 
 interface ResumeClaim {
-  /** Record the spawned child's pid so liveness follows the continue, not the server. */
   readonly attachChild: (pid: number | undefined) => Promise<void>;
-  /** Remove the claim when it still belongs to this acquisition. */
   readonly release: () => Promise<void>;
 }
 
@@ -266,7 +321,6 @@ interface ResumeClaimRecord {
   readonly createdAt: number;
 }
 
-/** The claim window before the child pid is recorded (spawn/verification start). */
 const resumeClaimFreshWindowMs = 30_000;
 
 function resumeClaimPath(runDir: string): string {
@@ -308,11 +362,6 @@ function claimIsActive(record: ResumeClaimRecord | undefined): boolean {
   return Date.now() - record.createdAt < resumeClaimFreshWindowMs && isPidAlive(record.serverPid);
 }
 
-/**
- * Take the per-run resume claim atomically, or return `undefined` when another
- * resume owns it (or its continue is still alive). `link()` is the atomic
- * publish: a reader can never observe a partially written claim.
- */
 async function acquireResumeClaim(runDir: string): Promise<ResumeClaim | undefined> {
   const claimPath = resumeClaimPath(runDir);
   const nonce = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -373,18 +422,10 @@ async function readClaim(claimPath: string): Promise<ResumeClaimRecord | undefin
   }
 }
 
-/**
- * Map a **blocking** continue result to a resume result.
- *
- * Used by the injected-runner seam (and available for callers that ran the
- * continue themselves). `status` comes from the run's parsed event trail, never
- * from CLI prose; the prose is consulted only to surface the CLI's own error
- * text when the continue failed.
- */
 async function describeContinueResult(
   runDir: string,
-  runResult: ContinueRunnerResult,
-): Promise<TrstResumeResult> {
+  runResult: { readonly exitCode: number; readonly stdout: string; readonly stderr: string },
+): Promise<BackgroundContinueResult> {
   const events = await readEventsForRun(runDir).catch(() => [] as readonly Event[]);
   const resumed = runResult.exitCode === 0;
   const status: ContinueStatus = resumed ? statusFromEvents(events) : "failed";
@@ -398,22 +439,10 @@ async function describeContinueResult(
     resumed,
     runDir,
     status,
-    ...(error === undefined ? {} : { error }),
+    ...(error === undefined ? {} : { error, code: "continue_failed" }),
   };
 }
 
-/**
- * Starts `trailstep continue` in the background and returns as soon as the continue has
- * demonstrably begun. The previous implementation awaited the whole continue, which took
- * minutes and outlived the MCP client's transport timeout — so the calling agent retried and a
- * second process drove the same run directory.
- *
- * Progress evidence is attributed to the spawned child: the run lock now held by its pid
- * with a new nonce, or trail growth while the child holds the lock. The per-run resume
- * claim blocks concurrent MCP resumes but not external CLI writers, so an unrelated writer
- * cannot make this call report started early. A child that already exited is decisive:
- * exit code 0 means the continue ran to completion, a non-zero code means it failed.
- */
 async function spawnContinueDetached(options: {
   readonly cliEntry: string;
   readonly runDir: string;
@@ -431,7 +460,7 @@ async function spawnContinueDetached(options: {
 
   const child = spawn(process.execPath, [options.cliEntry, "continue", options.runDir], {
     cwd: options.cwd,
-    env: { ...process.env, ...options.env },
+    env: { ...(options.env ?? {}) },
     stdio: "ignore",
     detached: true,
     shell: false,
@@ -454,8 +483,6 @@ async function spawnContinueDetached(options: {
     if (spawnError !== undefined) {
       return { status: "failed", error: `Could not start the continue: ${spawnError.message}` };
     }
-    // Progress is attributed to the spawned child: a new lock nonce held by
-    // its pid, or trail growth while it owns the lock.
     const lock = await readRunLock(options.runDir);
     const childOwnsLock = child.pid !== undefined && lock?.pid === child.pid;
     if (childOwnsLock && lock !== undefined && lock.nonce !== lockBefore?.nonce) {
@@ -478,17 +505,9 @@ async function spawnContinueDetached(options: {
   if (spawnError !== undefined) {
     return { status: "failed", error: `Could not start the continue: ${spawnError.message}` };
   }
-  // No observable progress and no exit: the continue is alive but slow to start
-  // (module load, workflow discovery). Report it as started rather than failing
-  // a run that is probably fine.
   return { status: "started" };
 }
 
-/**
- * Classify a detached continue that already exited inside the verification window: exit code 0
- * means it ran to completion (the trail is authoritative for the resulting status), a non-zero
- * code means it failed before producing any new events.
- */
 function describeEarlyExit(exit: {
   readonly code: number | null;
   readonly signal: NodeJS.Signals | null;
@@ -506,18 +525,10 @@ function describeEarlyExit(exit: {
 /**
  * Status derived from the trail, never from CLI prose.
  *
- * This is the resume vocabulary (`running` / `waiting` / terminal), not the
- * full evidence state: an open run is "running" because its current lifecycle
- * cycle has no terminal event yet. That says nothing about whether a continue
- * process is still alive — the caller follows up with `trst_watch`, whose
- * classifier reports a live owner, a crash, or `unknown` from the real
- * artifacts.
- *
  * The current cycle starts after the latest `workflow.resumed` or
  * `workflow.retryStarted`. A terminal event wins; a cancellation request is
- * **not** terminal on its own, so while one is pending in the current cycle
- * this never reports waiting (answering a wait would discard the request). A
- * request superseded by a reopen is ignored.
+ * not terminal on its own, so while one is pending in the current cycle this
+ * never reports waiting.
  */
 export function statusFromEvents(events: readonly Event[]): ContinueStatus {
   const cycleEvents = selectCurrentLifecycleCycle(events);

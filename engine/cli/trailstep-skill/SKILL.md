@@ -55,17 +55,17 @@ trailstep input-template <workflow-ref>
 trailstep output <runNameOrRunDir> [--json] [--field <path>] [--message]
 trailstep watch <runNameOrRunDir> [--json | --jsonl] [--since beginning] [--follow | --no-follow]
 trailstep continue
-trailstep continue <runNameOrRunDir>
+trailstep continue <runNameOrRunDir> [--background] [--machine-json]
 trailstep continue --interactive-file <path> [--human-turns <n>]
 trailstep continue --session-file <path> [--human-turns <n>]
 trailstep continue --json-file <path> [--human-turns <n>]
 trailstep continue --json '<json>' [--human-turns <n>]
-trailstep answer <runNameOrRunDir> <waitId> [--json '<json>' | --json-file <path>] [--branch <branchId>] [--continue]
+trailstep answer <runNameOrRunDir> <waitId> [--json '<json>' | --json-file <path>] [--branch <branchId>] [--continue] [--machine-json]
 trailstep cancel <runNameOrRunDir> [--reason '<text>']
 trailstep cancel <runNameOrRunDir> --clear
 trailstep cancel [--reason '<text>']
 trailstep doctor
-trailstep update [--all | --project | --workflows | --workflow <name>] [--check] [--force] [--yes | --assume-yes]
+trailstep update [--all | --project | --workflows | --workflow <name>] [--force] [--yes | --assume-yes]
 trailstep <workflow-ref> [workflowRunName] [--input '<json>' | --input-file <path|->] [--set <path=value>] [--<input-key> <value>] [--json]
 trailstep retry <workflow-ref> <runName> [--failed | --branch <branchId> | --fresh]
 trailstep runs [--json]
@@ -121,11 +121,11 @@ Use direct refs for local files, registered refs for named project or user workf
 ## MCP server
 
 - Run the TrailStep MCP server for a project with `trailstep mcp [--project <dir>]` — a foreground stdio server exposing registered workflows to MCP clients as `trst_*` tools.
-- `trailstep add` generates per-workflow tool JSONs under `.trailstep/mcp/`; `trailstep update --workflows` and `trailstep mcp` startup refresh them (startup refresh is stderr-only, non-fatal, and disabled with `TRAILSTEP_MCP_STARTUP_REFRESH=0`). Refresh prunes orphaned TrailStep-owned tool JSONs; `trailstep update --workflows --check` reports stale or orphaned files without writing and exits non-zero when any is stale or orphaned. Never hand-edit generated `.trailstep/mcp` artifacts.
-- Default exposure is one `trst_<id>` tool per workflow. Set `mcp.perWorkflowTools: false` in TrailStep config to fall back to `trst_list` plus the generic `trst_run_workflow`, `trst_watch`, `trst_answer`, and `trst_resume` tools.
+- The MCP server exposes exactly six static tools: `trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_watch`, `trst_answer`, and `trst_resume`. Discover saved workflows with `trailstep workflows list --json`, describe any resolvable ref with `trailstep workflows describe <ref> --json`, then run, watch, answer, and continue.
+- Per-workflow `.trailstep/mcp/trst_<id>.json` tool generation and refresh are retired; `trailstep mcp` startup prunes legacy TrailStep-owned (`generatedBy: "trailstep"`) tool JSONs and leaves foreign files untouched. A legacy per-workflow tool-mode config key is tolerated and ignored. Never hand-edit `.trailstep/mcp` artifacts.
 - `trailstep init` and `trailstep add` offer to register the server with detected coding agents via `add-mcp` (project, local gitignored, or global scope); declining or running headless prints the exact manual `npx add-mcp ...` command. pi is registered by writing pi's own MCP server entry directly (project/local scope: `<project>/.pi/mcp.json`; global scope: `$PI_CODING_AGENT_DIR` or `~/.pi/agent/mcp.json`) so pi's `exposure` / `toolExposure` profile can be applied; every other coding agent is registered through `add-mcp`.
 - MCP tools honor the same environment contract as the CLI: `TRAILSTEP_RUNS_ROOT` overrides the runs root, and `TRAILSTEP_CLI_ENTRY` points at the CLI entry used for background runs and resumes (effectively required on Windows — the win32 PATH fallback is refused).
-- `trst_run_workflow` is non-blocking: it returns `{runId, runDir, status, workflow}` immediately with `status: "started"` only once the run directory materializes, or `status: "failed"` plus `error` (reported as an MCP `isError` result) when the run never starts; observe it with `trst_watch` and answer waits with `trst_answer`.
+- `trst_run_workflow` is non-blocking: it returns `{runId, runDir, status, workflow}` immediately with `status: "started"` only once the run directory materializes, or an MCP `isError` error envelope (including validation diagnostics/schema/example) when the run never starts; observe it with `trst_watch` and answer waits with `trst_answer` (pass `continueAfterAnswer: true` to persist and resume in one step).
 - The MCP tool surface covers starting, watching, answering, resuming, and listing workflow runs; cancel, retry, storage, and other lifecycle operations stay on the CLI.
 
 ## Safety and run artifacts

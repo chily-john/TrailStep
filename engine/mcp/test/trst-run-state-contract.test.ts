@@ -2,10 +2,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type { authoring } from "@trailstep/core";
-import { readRunEvents } from "@trailstep/core";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { statusFromEvents } from "../src/tools/trst_resume.js";
 import { trst_watch } from "../src/tools/trst_watch.js";
 import {
   cleanupSandboxes,
@@ -139,7 +137,7 @@ function writeContractRun(row: ContractRow, sandbox: TmpSandbox): void {
   }
 }
 
-describe("run-state contract matrix (MCP watch and resume)", () => {
+describe("run-state contract matrix (MCP watch)", () => {
   it.each(matrix.rows)("$id: $description", async (row) => {
     const sandbox = createSandbox(row.id);
     writeContractRun(row, sandbox);
@@ -160,8 +158,5 @@ describe("run-state contract matrix (MCP watch and resume)", () => {
         `${row.id} crash reason includes "${fragment}"`,
       ).toContain(fragment.toLowerCase());
     }
-
-    const events = await readRunEvents(sandbox.runDir);
-    expect(statusFromEvents(events), `${row.id} resume status`).toBe(row.expect.resume);
   });
 });

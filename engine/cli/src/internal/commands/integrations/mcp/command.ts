@@ -1,7 +1,7 @@
 import path from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "@trailstep/mcp";
-import { refreshRegisteredWorkflowMcpToolsOnStartup } from "../../../agents/mcp/registration/registration.js";
+import { pruneGeneratedMcpToolJsonsOnStartup } from "../../../agents/mcp/tool-json/tool-json.js";
 import {
   type CliCommand,
   type CliCommandContext,
@@ -42,13 +42,11 @@ export const mcpCommand: CliCommand<McpCommandArgs> = {
     const projectDir = (await projectScope({ cwd: startDir, env: context.env })).projectRoot;
     process.chdir(projectDir);
 
-    // Self-refreshing cache: regenerate per-workflow MCP tool JSON before the
-    // server reads it. stderr only (stdout is the MCP transport), non-fatal,
-    // with TRAILSTEP_MCP_STARTUP_REFRESH=0 as a kill-switch.
-    await refreshRegisteredWorkflowMcpToolsOnStartup({
+    // Retired per-workflow tool JSON cleanup: remove only stale
+    // TrailStep-owned generated files before the server starts. stderr only
+    // (stdout is the MCP transport), non-fatal, foreign files preserved.
+    await pruneGeneratedMcpToolJsonsOnStartup({
       cwd: projectDir,
-      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
-      env: context.env ?? {},
       writeStderr: (message) => {
         process.stderr.write(message);
       },

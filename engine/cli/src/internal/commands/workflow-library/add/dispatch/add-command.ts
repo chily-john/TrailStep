@@ -11,7 +11,6 @@ import {
   type AddRegistrationPlan,
   applyRecommendedConfigForPreparedSource,
   buildAddRegistrationPlan,
-  generateMcpToolJsonForRegistration,
   promptForUncoveredWorkflowRolesForRegistrations,
 } from "../registration/registration.js";
 import {
@@ -118,10 +117,6 @@ export const addCommand: CliCommand<AddCommandArgs> = {
       context.io.writeLine(
         `Registered ${namespace}/${registration.name} -> ${registration.registryTarget.targetRef} in ${scope} config.`,
       );
-    }
-
-    for (const registration of successfulRegistrations) {
-      await generateMcpToolJsonForRegistration(namespace, registration, projectRoot, context);
     }
 
     if (successfulRegistrations.length > 0) {

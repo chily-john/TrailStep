@@ -10,7 +10,6 @@ describe("parseUpdateInvocation", () => {
       scope: { kind: "global" },
       force: false,
       assumeYes: false,
-      check: false,
     });
   });
 
@@ -32,22 +31,9 @@ describe("parseUpdateInvocation", () => {
     });
   });
 
-  it("parses --check with --workflows and rejects it for other scopes", () => {
-    expect(parseUpdateInvocation(["update", "--workflows", "--check"])).toEqual({
-      scope: { kind: "workflows" },
-      force: false,
-      assumeYes: false,
-      check: true,
-    });
-    expect(parseUpdateInvocation(["update", "--check", "--workflows"])).toMatchObject({
-      scope: { kind: "workflows" },
-      check: true,
-    });
-    expect(() => parseUpdateInvocation(["update", "--check"])).toThrow(
-      /--check requires --workflows/,
-    );
-    expect(() => parseUpdateInvocation(["update", "--project", "--check"])).toThrow(
-      /--check requires --workflows/,
+  it("rejects the retired --check option", () => {
+    expect(() => parseUpdateInvocation(["update", "--workflows", "--check"])).toThrow(
+      /Unknown option: --check/,
     );
   });
 
@@ -56,7 +42,6 @@ describe("parseUpdateInvocation", () => {
       scope: { kind: "global" },
       force: true,
       assumeYes: true,
-      check: false,
     });
   });
 
@@ -65,7 +50,6 @@ describe("parseUpdateInvocation", () => {
       scope: { kind: "global" },
       force: false,
       assumeYes: true,
-      check: false,
     });
   });
 

@@ -18,13 +18,6 @@ export {
 } from "./api/invocation.js";
 export { parseWorkflowId, type WorkflowReference } from "./api/reference.js";
 export { WorkflowResolutionError } from "./api/resolution.js";
-export {
-  generateMcpToolJson,
-  McpToolGenerationError,
-  type McpToolWorkflowInput,
-  mcpToolInputFromWorkflow,
-  workflowSourceSnapshot,
-} from "./api/tool-json.js";
 
 // The shebang and this call are the only executable content: `bin` and the
 // package `exports` both point at `dist/index.js`, so importing the package must

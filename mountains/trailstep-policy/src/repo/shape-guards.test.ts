@@ -1054,7 +1054,6 @@ describe("6. api surface statements", () => {
       "cli:engine/cli/src/api/invocation.ts",
       "cli:engine/cli/src/api/reference.ts",
       "cli:engine/cli/src/api/resolution.ts",
-      "cli:engine/cli/src/api/tool-json.ts",
       "core:engine/core/src/api/authoring.ts",
       "core:engine/core/src/api/contracts.ts",
       "core:engine/core/src/api/deprecations.ts",
@@ -1068,7 +1067,7 @@ describe("6. api surface statements", () => {
     const perTree = new Map<string, number>();
     for (const entry of measured) perTree.set(entry.tree, (perTree.get(entry.tree) ?? 0) + 1);
     expect([...perTree.entries()]).toEqual([
-      ["cli", 8],
+      ["cli", 7],
       ["core", 8],
     ]);
     expect(apiShapeViolations(apiFiles, PUBLIC_SURFACES)).toEqual([]);

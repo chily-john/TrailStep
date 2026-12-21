@@ -25,9 +25,8 @@ export type PiMcpScope = "project" | "local" | "global";
 const PI_MCP_SERVER_EXPOSURE = "codemode" as const;
 
 /**
- * Generic run-loop tools stay `direct` so the model can call them without a
- * codemode script. The 14 large-schema per-workflow `trst_*` tools keep the
- * default `codemode` exposure so they cost nothing per turn.
+ * The fixed six static tools stay `direct` so the model can call them without a
+ * codemode script; the tool list no longer grows with workflow count.
  */
 const PI_MCP_DIRECT_TOOL_NAMES = GENERIC_MCP_TOOL_NAMES;
 

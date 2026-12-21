@@ -3,10 +3,11 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { authoring } from "@trailstep/core";
+import { type authoring, readRunEvents } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
+import { statusFromEvents } from "../../run-control/continue/background-continue.js";
 
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
@@ -149,6 +150,9 @@ describe("run-state contract matrix (CLI watch)", () => {
         writeError: (line) => errors.push(line),
       },
     });
+
+    const events = await readRunEvents(join(cwd, ".trailstep", "runs", row.id));
+    expect(statusFromEvents(events), `${row.id} resume status`).toBe(row.expect.resume);
 
     expect(exitCode, `${row.id} exit code`).toBe(row.expect.cli.exitCode);
     if (row.expect.cli.stderrIncludes.length === 0) {

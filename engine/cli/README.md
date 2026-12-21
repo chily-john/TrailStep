@@ -145,17 +145,17 @@ trailstep input-template <workflow-ref>
 trailstep output <runNameOrRunDir> [--json] [--field <path>] [--message]
 trailstep watch <runNameOrRunDir> [--json | --jsonl] [--since beginning] [--follow | --no-follow]
 trailstep continue
-trailstep continue <runNameOrRunDir>
+trailstep continue <runNameOrRunDir> [--background] [--machine-json]
 trailstep continue --interactive-file <path> [--human-turns <n>]
 trailstep continue --session-file <path> [--human-turns <n>]
 trailstep continue --json-file <path> [--human-turns <n>]
 trailstep continue --json '<json>' [--human-turns <n>]
-trailstep answer <runNameOrRunDir> <waitId> [--json '<json>' | --json-file <path>] [--branch <branchId>] [--continue]
+trailstep answer <runNameOrRunDir> <waitId> [--json '<json>' | --json-file <path>] [--branch <branchId>] [--continue] [--machine-json]
 trailstep cancel <runNameOrRunDir> [--reason '<text>']
 trailstep cancel <runNameOrRunDir> --clear
 trailstep cancel [--reason '<text>']
 trailstep doctor
-trailstep update [--all | --project | --workflows | --workflow <name>] [--check] [--force] [--yes | --assume-yes]
+trailstep update [--all | --project | --workflows | --workflow <name>] [--force] [--yes | --assume-yes]
 trailstep <workflow-ref> [workflowRunName] [--input '<json>' | --input-file <path|->] [--set <path=value>] [--<input-key> <value>] [--json]
 trailstep retry <workflow-ref> <runName> [--failed | --branch <branchId> | --fresh]
 trailstep runs [--json]
@@ -177,9 +177,9 @@ See the repository [CLI reference](https://github.com/chily-john/trailstep/blob/
 
 ## MCP server
 
-`trailstep mcp` runs the TrailStep MCP server in the foreground over stdio, exposing registered workflows to MCP clients as `trst_*` tools. `trailstep add` generates per-workflow MCP tool JSONs under `.trailstep/mcp/`; any `trailstep update` that covers workflows (`--workflows`, `--workflow`, `--all`) rewrites the JSONs for every registered workflow; and `trailstep mcp` refreshes them at startup (stderr-only, non-fatal, disabled with `TRAILSTEP_MCP_STARTUP_REFRESH=0`) before the server loads them. Refresh prunes orphaned `trst_*.json` files owned by TrailStep (`generatedBy: "trailstep"`) and leaves foreign files alone; `trailstep update --workflows --check` reports stale or orphaned files without writing and exits non-zero when any entry is stale or orphaned. Never hand-edit generated `.trailstep/mcp` artifacts. `trailstep init` and `trailstep add` also offer to register the server with your coding agent. pi is registered by writing pi's `mcp.json` entry directly (project/local scope: `<project>/.pi/mcp.json`; global scope: `$PI_CODING_AGENT_DIR` or `~/.pi/agent/mcp.json`) so pi's `exposure` / `toolExposure` profile can be applied, and every other coding agent is registered via `add-mcp`.
+`trailstep mcp` runs the TrailStep MCP server in the foreground over stdio. The server exposes exactly six static tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_watch`, `trst_answer`, `trst_resume`) and is a thin wrapper that spawns this CLI machine contract. Per-workflow `.trailstep/mcp/trst_<id>.json` tool generation and refresh are retired; startup cleanup removes only legacy `trst_*.json` files owned by TrailStep (`generatedBy: "trailstep"`) and preserves foreign files. A legacy per-workflow tool-mode config key is tolerated and ignored. `trailstep init` and `trailstep add` also offer to register the server with your coding agent. pi is registered by writing pi's `mcp.json` entry directly (project/local scope: `<project>/.pi/mcp.json`; global scope: `$PI_CODING_AGENT_DIR` or `~/.pi/agent/mcp.json`) so pi's `exposure` / `toolExposure` profile can be applied, and every other coding agent is registered via `add-mcp`.
 
-See the [CLI reference - MCP server section](https://github.com/chily-john/trailstep/blob/main/engine/cli/README.md#mcp-server) for the tool inventory, the `mcp.perWorkflowTools` list/fallback mode, registration scopes, and MCP-related environment variables.
+See the [CLI reference - MCP server section](https://github.com/chily-john/trailstep/blob/main/engine/cli/README.md#mcp-server) for the six-tool inventory, the discovery/run/watch/answer/resume contract, registration scopes, and MCP-related environment variables.
 
 ## Managed agent sessions
 

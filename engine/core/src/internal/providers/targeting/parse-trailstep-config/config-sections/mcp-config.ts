@@ -2,12 +2,12 @@ import type { TrailStepMcpConfig } from "../../../../../contracts/agents/agents.
 import { isRecord } from "../../../../../json/json.js";
 
 /**
- * Parses the optional `mcp` config section (MCP server behavior switches).
+ * Parses the optional `mcp` config section.
  *
- * `perWorkflowTools` must be a boolean when present; invalid values are
- * reported as diagnostics and dropped from the parsed section. The effective
- * default (`true`) is applied by the MCP server when the key or section is
- * absent, mirroring how other optional sections stay absent when unset.
+ * The retired `perWorkflowTools` mode flag is tolerated and ignored (it has no
+ * tool-mode effect, and malformed legacy values never fail config loading).
+ * The section is returned absent when empty so unrelated callers see no
+ * section for an all-legacy config.
  */
 export function parseMcpConfig(
   path: string,
@@ -24,11 +24,7 @@ export function parseMcpConfig(
   }
 
   const config: Record<string, unknown> = { ...value };
+  delete config.perWorkflowTools;
 
-  if (value.perWorkflowTools !== undefined && typeof value.perWorkflowTools !== "boolean") {
-    diagnostics.push(`${path}.perWorkflowTools must be a boolean when present.`);
-    delete config.perWorkflowTools;
-  }
-
-  return config as TrailStepMcpConfig;
+  return Object.keys(config).length === 0 ? undefined : (config as TrailStepMcpConfig);
 }

@@ -1,9 +1,5 @@
 // Front door for everything `trailstep update` refreshes after a successful
-// dependency update: MCP tool JSON, recommended config and TrailStep skills.
-export {
-  checkRegisteredWorkflowMcpToolsAndReport,
-  refreshRegisteredWorkflowMcpToolsAndReport,
-} from "./mcp.js";
+// dependency update: recommended config and TrailStep skills.
 export {
   applyRecommendedConfigApplications,
   confirmRecommendedConfigAdditions,

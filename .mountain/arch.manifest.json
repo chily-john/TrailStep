@@ -1171,13 +1171,8 @@
           "ownerPath": "engine/mcp/src/server.ts",
           "symbols": ["McpToolDefinition", "tools"],
           "status": "aligned",
-          "note": "Every listed tool is a name, description and JSON input schema; the per-workflow loader produces the same shape plus the ref it was generated for.",
-          "distinctFrom": [
-            {
-              "types": ["McpToolDefinition", "PerWorkflowToolDefinition"],
-              "reason": "PerWorkflowToolDefinition adds `workflowRef`, the ref the server presets on dispatch; server.ts imports tools/per_workflow.ts, so pointing the loader at McpToolDefinition would close a server -> tools -> per_workflow -> server cycle"
-            }
-          ]
+          "note": "Every listed tool is one of the fixed six static tools: a name, description and JSON input/output schema.",
+          "distinctFrom": []
         }
       ],
       "include": ["test/**/*.ts"]

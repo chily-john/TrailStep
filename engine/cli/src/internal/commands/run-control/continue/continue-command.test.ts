@@ -1267,3 +1267,96 @@ describe("continue no-arg session discovery project scope", () => {
     );
   });
 });
+
+describe("continue --background/--machine-json contract", () => {
+  it("parses the run-mode machine and background flags", () => {
+    expect(
+      parseContinueInvocation(["continue", "run-1", "--background", "--machine-json"]),
+    ).toEqual({
+      mode: "run",
+      runNameOrRunDir: "run-1",
+      background: true,
+      machineJson: true,
+    });
+    expect(() =>
+      parseContinueInvocation(["continue", "--json", '{"a":1}', "--machine-json"]),
+    ).toThrow(/--background and --machine-json apply only/u);
+  });
+
+  it("emits a bare background continue payload derived from the run trail", async ({ task }) => {
+    const root = join(
+      process.cwd(),
+      "node_modules",
+      ".tmp-trailstep-continue-tests",
+      `${task.id}-machine-bg`,
+    );
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(join(root, ".trailstep", "runs", "run-1"), { recursive: true });
+    await markProjectRoot(root);
+    await writeFile(
+      join(root, ".trailstep", "runs", "run-1", "events.jsonl"),
+      `${JSON.stringify({
+        id: "evt-start",
+        runId: "run-1",
+        workflowId: "wf",
+        type: "workflow.started",
+        timestamp: new Date(0).toISOString(),
+        schemaVersion: "v0",
+        payload: {},
+      })}\n`,
+      "utf8",
+    );
+    const fakeCli = join(root, "stub-continue-cli.mjs");
+    await writeFile(fakeCli, "process.exit(0);\n", "utf8");
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["continue", "run-1", "--background", "--machine-json"],
+      cwd: root,
+      env: { TRAILSTEP_CLI_ENTRY: fakeCli },
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(errors).toEqual([]);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] as string)).toEqual({
+      resumed: true,
+      runDir: expect.stringContaining("run-1"),
+      status: "running",
+      background: true,
+    });
+  });
+
+  it("emits one JSON error envelope on stderr for an unresolved run", async ({ task }) => {
+    const root = join(
+      process.cwd(),
+      "node_modules",
+      ".tmp-trailstep-continue-tests",
+      `${task.id}-machine-miss`,
+    );
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(root, { recursive: true });
+    await markProjectRoot(root);
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["continue", "no-such-run", "--background", "--machine-json"],
+      cwd: root,
+      env: {},
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(lines).toEqual([]);
+    expect(errors).toHaveLength(1);
+    const payload = JSON.parse(errors[0] as string) as {
+      error: { code: string; message: string; details: Record<string, unknown> };
+    };
+    expect(payload.error.code).toBe("run_not_found");
+    expect(payload.error.message).toContain("no-such-run");
+    expect(payload.error.details).toEqual({ resumed: false });
+  });
+});

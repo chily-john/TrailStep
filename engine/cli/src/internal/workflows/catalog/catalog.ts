@@ -28,7 +28,7 @@ export interface WorkflowListEntry {
   readonly tags?: readonly string[];
   readonly hasInputs: boolean;
   readonly requiredInputs?: readonly string[];
-  readonly inputSchema?: Readonly<Record<string, unknown>> | null;
+  readonly inputSchema?: Readonly<Record<string, unknown>>;
   readonly exampleInput?: Record<string, unknown>;
 }
 
@@ -51,12 +51,14 @@ export type DescribeWorkflowOptions = ResolveWorkflowReferenceOptions & {
   readonly ref: string;
 };
 
-interface InputMetadata {
-  readonly hasInputs: boolean;
-  readonly requiredInputs?: readonly string[];
-  readonly inputSchema?: Readonly<Record<string, unknown>> | null;
-  readonly exampleInput?: Record<string, unknown>;
-}
+type InputMetadata =
+  | { readonly hasInputs: false }
+  | {
+      readonly hasInputs: true;
+      readonly requiredInputs: readonly string[];
+      readonly inputSchema: Readonly<Record<string, unknown>>;
+      readonly exampleInput: Record<string, unknown>;
+    };
 
 /**
  * Reads the layered local/project/global registry and returns the canonical
@@ -127,17 +129,6 @@ function deriveInputMetadata(workflow: Workflow): InputMetadata {
   }
 
   const jsonSchema = validator.jsonSchema;
-  if (!isPlainObject(jsonSchema)) {
-    // A runtime Schema without a JSON schema declares input honestly, but no
-    // JSON schema is available: report null schema and the shared empty template.
-    return {
-      hasInputs: true,
-      requiredInputs: [],
-      inputSchema: null,
-      exampleInput: inputTemplateForWorkflow(workflow),
-    };
-  }
-
   const properties = isPlainObject(jsonSchema.properties) ? jsonSchema.properties : undefined;
   if (properties === undefined || Object.keys(properties).length === 0) {
     return { hasInputs: false };
@@ -170,7 +161,7 @@ function buildWorkflowEntry(
     tags?: readonly string[];
     hasInputs: boolean;
     requiredInputs?: readonly string[];
-    inputSchema?: Readonly<Record<string, unknown>> | null;
+    inputSchema?: Readonly<Record<string, unknown>>;
     exampleInput?: Record<string, unknown>;
   } = {
     ref,
@@ -181,10 +172,10 @@ function buildWorkflowEntry(
   };
 
   if (input.hasInputs) {
-    entry.requiredInputs = input.requiredInputs ?? [];
+    entry.requiredInputs = input.requiredInputs;
     if (detail === "full") {
-      entry.inputSchema = input.inputSchema ?? null;
-      entry.exampleInput = input.exampleInput ?? {};
+      entry.inputSchema = input.inputSchema;
+      entry.exampleInput = input.exampleInput;
     }
   }
 

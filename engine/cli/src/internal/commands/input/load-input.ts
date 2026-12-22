@@ -8,11 +8,13 @@ import type { InputSource } from "./input.types.js";
 
 export class CliInputError extends Error {
   readonly code: string | undefined;
+  readonly details: unknown;
 
-  constructor(message: string, options?: { cause?: unknown; code?: string }) {
+  constructor(message: string, options?: { cause?: unknown; code?: string; details?: unknown }) {
     super(message, options);
     this.name = "CliInputError";
     this.code = options?.code;
+    this.details = options?.details;
   }
 }
 

@@ -38,7 +38,37 @@ export function workflowInputValidator(workflow?: Workflow): authoring.Schema | 
     return undefined;
   }
 
-  return workflow.inputShape ? normalizeShape(workflow.inputShape) : workflow.input;
+  const inputShape = workflow.inputShape;
+  if (inputShape !== undefined) {
+    try {
+      return normalizeShape(inputShape);
+    } catch (error) {
+      throw invalidWorkflowInputSchemaError(workflow, "inputShape", error);
+    }
+  }
+  if (workflow.input === undefined) {
+    return undefined;
+  }
+  try {
+    return normalizeShape(workflow.input);
+  } catch (error) {
+    throw invalidWorkflowInputSchemaError(workflow, "input", error);
+  }
+}
+
+function invalidWorkflowInputSchemaError(
+  workflow: Workflow,
+  field: "input" | "inputShape",
+  error: unknown,
+): CliInputError {
+  const reason = error instanceof Error ? error.message : String(error);
+  return new CliInputError(
+    `Workflow ${workflow.id} has an invalid input schema (${field}): ${reason}`,
+    {
+      code: "invalid_workflow_schema",
+      details: { workflowId: workflow.id, field },
+    },
+  );
 }
 
 function workflowInputSchema(workflow?: Workflow): Record<string, unknown> | undefined {

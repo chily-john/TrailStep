@@ -28,6 +28,7 @@ async function writeWorkflowFile(
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
       assert: (value) => value,
+      jsonSchema: { type: 'object' },
     };
     export const ${workflowName} = {
       id: '${workflowName}',
@@ -53,7 +54,7 @@ async function writeBundleWorkflowPackage(
   });
   await writeFile(
     join(packageDir, "index.mjs"),
-    `const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value };
+    `const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value, jsonSchema: { type: 'object' } };
     export const ${exportName} = { id: '${exportName}', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };`,
     "utf8",
   );
@@ -378,5 +379,34 @@ describe("workflow reference suggestions", () => {
       suggestWorkflowReferences("@acme/cwd-workflows:reviewFeatur", options),
     ).resolves.toContain("@acme/cwd-workflows:reviewFeature");
     await expect(suggestWorkflowReferences("zzzzzzzzzz", options)).resolves.toEqual([]);
+  });
+
+  it("excludes registered entries whose target fails resolution from suggestions", async ({
+    task,
+  }) => {
+    const projectRoot = join(
+      "node_modules",
+      ".tmp-trailstep-registered-resolver-tests",
+      task.id,
+      "unresolved-suggestions",
+    );
+    const homeDir = join(projectRoot, "home");
+    await rm(projectRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await writeProjectWorkflow(projectRoot);
+    await writeJson(join(projectRoot, ".trailstep", "config.json"), {
+      workflows: {
+        project: {
+          release: "./.trailstep/workflows/release.mjs",
+          broken: "./.trailstep/workflows/missing.mjs",
+        },
+      },
+    });
+    const options = { cwd: projectRoot, projectRoot, homeDir };
+
+    await expect(suggestWorkflowReferences("project/releas", options)).resolves.toContain(
+      "project/release",
+    );
+    await expect(suggestWorkflowReferences("project/broke", options)).resolves.toEqual([]);
+    await expect(suggestWorkflowReferences("project/broken", options)).resolves.toEqual([]);
   });
 });

@@ -107,10 +107,23 @@ async function writeCatalogProject(cwd: string): Promise<void> {
     "workflows/custom-schema.mjs",
     `import { authoring } from '@trailstep/core';
     const { defineWorkflow, done } = authoring;
+    const hasToken = (value) =>
+      typeof value === 'object' && value !== null && !Array.isArray(value) &&
+      typeof value.token === 'string';
     const schema = {
-      validate: (value) => typeof value === 'object' && value !== null,
-      diagnostics: () => [],
-      assert: (value) => value,
+      validate: hasToken,
+      diagnostics: (value) =>
+        hasToken(value) ? [] : [{ path: '/token', message: 'must be a string' }],
+      assert: (value, label) => {
+        if (hasToken(value)) return value;
+        throw new Error(label + ' must include a string token');
+      },
+      jsonSchema: {
+        type: 'object',
+        properties: { token: { type: 'string' } },
+        required: ['token'],
+        additionalProperties: false,
+      },
     };
     export default defineWorkflow({
       id: 'custom-schema',
@@ -297,7 +310,7 @@ describe("workflows list --json", () => {
     });
     expect(byRef.get("project/custom-schema")).toMatchObject({
       hasInputs: true,
-      requiredInputs: [],
+      requiredInputs: ["token"],
     });
   });
 
@@ -566,12 +579,18 @@ describe("workflows describe --json", () => {
     expect(emptyShape).not.toHaveProperty("tags");
   });
 
-  it("declares a custom schema honestly without claiming an unavailable JSON schema", async ({
+  it("describes a valid custom runtime Schema including jsonSchema in describe and list full detail", async ({
     task,
   }) => {
     const cwd = await createCwd(task.id);
     await writeCatalogProject(cwd);
 
+    const expectedSchema = {
+      type: "object",
+      properties: { token: { type: "string" } },
+      required: ["token"],
+      additionalProperties: false,
+    };
     const custom = parseSuccess(
       await runCli(cwd, ["workflows", "describe", "project/custom-schema", "--json"]),
     );
@@ -580,10 +599,80 @@ describe("workflows describe --json", () => {
       name: "custom-schema",
       description: "Custom runtime schema",
       hasInputs: true,
-      requiredInputs: [],
-      inputSchema: null,
-      exampleInput: {},
+      requiredInputs: ["token"],
+      inputSchema: expectedSchema,
+      exampleInput: { token: "" },
     });
+
+    const listed = parseSuccess(
+      await runCli(cwd, [
+        "workflows",
+        "list",
+        "--json",
+        "--query",
+        "custom-schema",
+        "--detail",
+        "full",
+      ]),
+    );
+    expect(listed.workflows).toEqual([
+      {
+        ref: "project/custom-schema",
+        name: "custom-schema",
+        description: "Custom runtime schema",
+        hasInputs: true,
+        requiredInputs: ["token"],
+        inputSchema: expectedSchema,
+        exampleInput: { token: "" },
+      },
+    ]);
+  });
+
+  it("fails closed with invalid_workflow_schema for malformed custom schemas through describe, list, and input-template", async ({
+    task,
+  }) => {
+    const cwd = await createCwd(task.id);
+    await writeWorkflowFile(
+      cwd,
+      "workflows/malformed.mjs",
+      `const schema = {
+        validate: (value) => typeof value === 'object' && value !== null,
+        diagnostics: () => [],
+        assert: (value) => value,
+      };
+      export default {
+        id: 'malformed',
+        description: 'Malformed custom schema',
+        input: schema,
+        start: () => ({ kind: 'done', output: { ok: true } }),
+      };`,
+    );
+    await writeJson(join(cwd, ".trailstep", "config.json"), {
+      version: 1,
+      workflows: {
+        project: {
+          malformed: "./workflows/malformed.mjs",
+        },
+      },
+    });
+
+    for (const argv of [
+      ["workflows", "describe", "./workflows/malformed.mjs", "--json"],
+      ["workflows", "describe", "project/malformed", "--json"],
+      ["workflows", "list", "--json"],
+    ]) {
+      const failure = parseMachineFailure(await runCli(cwd, argv));
+      expect(failure.error.code).toBe("invalid_workflow_schema");
+      expect(failure.error.message).toContain("jsonSchema");
+      expect(failure.error.details).toEqual({ workflowId: "malformed", field: "input" });
+    }
+
+    const template = await runCli(cwd, ["input-template", "./workflows/malformed.mjs"]);
+    expect(template.code).toBe(1);
+    expect(template.lines).toEqual([]);
+    expect(template.errors).toHaveLength(1);
+    expect(template.errors[0]).toContain("invalid input schema");
+    expect(template.errors[0]).toContain("jsonSchema");
   });
 
   it("resolves non-registered direct-file and bundle refs with the run resolver", async ({
@@ -681,6 +770,195 @@ describe("workflows describe --json", () => {
       await runCli(cwd, ["workflows", "describe", "--json", "project/review"]),
     );
     expect(flagBeforeRef.hasInputs).toBe(false);
+  });
+});
+
+function simpleWorkflowSource(id: string, description: string): string {
+  return `export default {
+    id: '${id}',
+    description: '${description}',
+    start: () => ({ kind: 'done', output: { ok: true } }),
+  };`;
+}
+
+describe("workflows list catalog layering and skipping", () => {
+  it("prefers local over project for the same registered ref", async ({ task }) => {
+    const cwd = await createCwd(task.id);
+    await writeWorkflowFile(
+      cwd,
+      "workflows/project.mjs",
+      simpleWorkflowSource("project-variant", "Project variant"),
+    );
+    await writeWorkflowFile(
+      cwd,
+      "workflows/local.mjs",
+      simpleWorkflowSource("local-variant", "Local variant"),
+    );
+    await writeJson(join(cwd, ".trailstep", "config.json"), {
+      version: 1,
+      workflows: { shared: { demo: "./workflows/project.mjs" } },
+    });
+    await writeJson(join(cwd, ".trailstep", "config-local.json"), {
+      version: 1,
+      workflows: { shared: { demo: "./workflows/local.mjs" } },
+    });
+
+    const payload = parseSuccess(await runCli(cwd, ["workflows", "list", "--json"]));
+    expect(payload.workflows).toEqual([
+      {
+        ref: "shared/demo",
+        name: "local-variant",
+        description: "Local variant",
+        hasInputs: false,
+      },
+    ]);
+  });
+
+  it("lets a project namespace shadow the whole global namespace of the same name", async ({
+    task,
+  }) => {
+    const cwd = await createCwd(task.id);
+    const homeDir = join(cwd, "home");
+    await writeWorkflowFile(
+      cwd,
+      "workflows/project-alpha.mjs",
+      simpleWorkflowSource("project-alpha", "Project alpha"),
+    );
+    await writeWorkflowFile(
+      homeDir,
+      "workflows/global-alpha.mjs",
+      simpleWorkflowSource("global-alpha", "Global alpha"),
+    );
+    await writeWorkflowFile(
+      homeDir,
+      "workflows/global-beta.mjs",
+      simpleWorkflowSource("global-beta", "Global beta"),
+    );
+    await writeWorkflowFile(
+      homeDir,
+      "workflows/global-cleanup.mjs",
+      simpleWorkflowSource("global-cleanup", "Global cleanup"),
+    );
+    await writeJson(join(cwd, ".trailstep", "config.json"), {
+      version: 1,
+      workflows: { team: { alpha: "./workflows/project-alpha.mjs" } },
+    });
+    await writeJson(join(homeDir, ".trailstep", "config.json"), {
+      version: 1,
+      workflows: {
+        team: {
+          alpha: "./workflows/global-alpha.mjs",
+          beta: "./workflows/global-beta.mjs",
+        },
+        global: { disney: "./workflows/global-cleanup.mjs" },
+      },
+    });
+
+    const payload = parseSuccess(await runCli(cwd, ["workflows", "list", "--json"]));
+    expect(
+      (payload.workflows as readonly Record<string, unknown>[]).map((entry) => [
+        entry.ref,
+        entry.name,
+      ]),
+    ).toEqual([
+      ["global/disney", "global-cleanup"],
+      ["team/alpha", "project-alpha"],
+    ]);
+  });
+
+  it("keeps reserved project/global namespaces in their own layer and ignores cross-layer entries", async ({
+    task,
+  }) => {
+    const cwd = await createCwd(task.id);
+    const homeDir = join(cwd, "home");
+    await writeWorkflowFile(
+      cwd,
+      "workflows/project-regular.mjs",
+      simpleWorkflowSource("project-regular", "Project regular"),
+    );
+    await writeWorkflowFile(
+      cwd,
+      "workflows/project-global.mjs",
+      simpleWorkflowSource("project-global", "Project global namespace entry"),
+    );
+    await writeWorkflowFile(
+      homeDir,
+      "workflows/global-cleanup.mjs",
+      simpleWorkflowSource("global-cleanup", "Global cleanup"),
+    );
+    await writeWorkflowFile(
+      homeDir,
+      "workflows/global-project.mjs",
+      simpleWorkflowSource("global-project", "Global project namespace entry"),
+    );
+    await writeJson(join(cwd, ".trailstep", "config.json"), {
+      version: 1,
+      workflows: {
+        global: { rogue: "./workflows/project-global.mjs" },
+        project: { regular: "./workflows/project-regular.mjs" },
+      },
+    });
+    await writeJson(join(homeDir, ".trailstep", "config.json"), {
+      version: 1,
+      workflows: {
+        project: { rogue: "./workflows/global-project.mjs" },
+        global: { cleanup: "./workflows/global-cleanup.mjs" },
+      },
+    });
+
+    const payload = parseSuccess(await runCli(cwd, ["workflows", "list", "--json"]));
+    expect(
+      (payload.workflows as readonly Record<string, unknown>[]).map((entry) => entry.ref),
+    ).toEqual(["global/cleanup", "project/regular"]);
+  });
+
+  it("skips an unresolved registered entry while healthy entries still list and paginate", async ({
+    task,
+  }) => {
+    const cwd = await createCwd(task.id);
+    await writeWorkflowFile(
+      cwd,
+      "workflows/alpha.mjs",
+      simpleWorkflowSource("alpha", "Alpha flow"),
+    );
+    await writeWorkflowFile(cwd, "workflows/zeta.mjs", simpleWorkflowSource("zeta", "Zeta flow"));
+    await writeJson(join(cwd, ".trailstep", "config.json"), {
+      version: 1,
+      workflows: {
+        project: {
+          zeta: "./workflows/zeta.mjs",
+          broken: "./workflows/missing.mjs",
+          alpha: "./workflows/alpha.mjs",
+        },
+      },
+    });
+
+    const all = parseSuccess(await runCli(cwd, ["workflows", "list", "--json"]));
+    expect((all.workflows as readonly Record<string, unknown>[]).map((entry) => entry.ref)).toEqual(
+      ["project/alpha", "project/zeta"],
+    );
+    expect(all.nextCursor).toBeNull();
+
+    const first = parseSuccess(await runCli(cwd, ["workflows", "list", "--json", "--limit", "1"]));
+    expect(
+      (first.workflows as readonly Record<string, unknown>[]).map((entry) => entry.ref),
+    ).toEqual(["project/alpha"]);
+    expect(first.nextCursor).toEqual(expect.any(String));
+    const second = parseSuccess(
+      await runCli(cwd, [
+        "workflows",
+        "list",
+        "--json",
+        "--limit",
+        "1",
+        "--cursor",
+        first.nextCursor as string,
+      ]),
+    );
+    expect(
+      (second.workflows as readonly Record<string, unknown>[]).map((entry) => entry.ref),
+    ).toEqual(["project/zeta"]);
+    expect(second.nextCursor).toBeNull();
   });
 });
 

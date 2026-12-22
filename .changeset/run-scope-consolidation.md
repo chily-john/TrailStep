@@ -18,6 +18,6 @@ config commands (`agents`, `providers`) now anchor on the resolved project root,
 `TRAILSTEP_RUNS_ROOT` is honored by the dashboard too. MCP `trst_answer` and `trst_resume` now
 default their environment to `process.env` when no explicit `env` is supplied (matching
 `trst_watch` and `run_workflow`), so `TRAILSTEP_RUNS_ROOT`/`TRAILSTEP_PROJECT_ROOT` apply without
-extra wiring, and `trailstep mcp` anchors its startup refresh, tool JSONs, config layer, and resources
-on the resolved project root rather than the invocation cwd. The CLI's duplicated root/runs-root
+extra wiring, and `trailstep mcp` anchors its startup legacy tool JSON cleanup, config layer, and
+resources on the resolved project root rather than the invocation cwd. The CLI's duplicated root/runs-root
 modules are deleted.

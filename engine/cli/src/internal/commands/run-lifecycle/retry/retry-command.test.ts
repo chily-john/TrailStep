@@ -23,6 +23,7 @@ async function writeRetryWorkflow(cwd: string): Promise<void> {
         if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value;
         throw new Error(label + ' must be an object');
       },
+      jsonSchema: { type: 'object' },
     };
     export const retryFeature = {
       id: 'retryFeature',
@@ -64,6 +65,7 @@ async function writeWaitingWorkflow(cwd: string): Promise<void> {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
       assert: (value) => value,
+      jsonSchema: { type: 'object' },
     };
     export default {
       id: 'waiting',

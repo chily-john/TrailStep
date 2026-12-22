@@ -59,6 +59,7 @@ const schema = {
     if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value;
     throw new Error(label + ' must be an object');
   },
+  jsonSchema: { type: 'object' },
 };
 
 export default {

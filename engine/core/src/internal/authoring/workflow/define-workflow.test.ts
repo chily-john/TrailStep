@@ -144,6 +144,29 @@ describe("defineWorkflow", () => {
     expect(tagless.tags).toBeUndefined();
   });
 
+  it("fails closed when input or inputShape is a malformed custom Schema", () => {
+    const malformedSchema = {
+      validate: (value: unknown): value is Input => typeof value === "object" && value !== null,
+      diagnostics: () => [],
+      assert: (value: unknown) => value as Input,
+    } as unknown as Schema<Input>;
+
+    expect(() =>
+      defineWorkflow<Input, Output>({
+        id: "malformed-input-workflow",
+        input: malformedSchema,
+        start: () => done({ ok: true }),
+      }),
+    ).toThrow(/plain-object jsonSchema/u);
+    expect(() =>
+      defineWorkflow<Input, Output>({
+        id: "malformed-input-shape-workflow",
+        inputShape: malformedSchema as unknown as Schema<Input>,
+        start: () => done({ ok: true }),
+      }),
+    ).toThrow(/plain-object jsonSchema/u);
+  });
+
   it("types continuation callbacks that return a step node and workflow invocation array", () => {
     const SomeStep = step({ id: "some-step" }).do((input: Input) => done({ ok: input.value > 0 }));
     const SomeWorkflow = defineWorkflow<Input, Output>({

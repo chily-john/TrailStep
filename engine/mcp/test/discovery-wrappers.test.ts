@@ -143,7 +143,7 @@ export default {
     expect(none.workflows).toEqual([]);
   });
 
-  it("describes a resolvable direct ref and tolerates nullable custom inputSchema", async () => {
+  it("describes a resolvable direct ref with a valid custom runtime Schema including jsonSchema", async () => {
     const dir = await tempProject("mcp-describe-real-");
     const custom = await writeWorkflow(
       dir,
@@ -158,6 +158,12 @@ const schema = {
     if (hasToken(value)) return value;
     throw new Error(label + ' must include a string token');
   },
+  jsonSchema: {
+    type: 'object',
+    properties: { token: { type: 'string' } },
+    required: ['token'],
+    additionalProperties: false,
+  },
 };
 export default {
   id: 'custom',
@@ -169,14 +175,61 @@ export default {
     );
 
     const payload = await trstDescribeWorkflow({ ref: custom, cwd: dir, cliEntry });
-    expect(payload).toMatchObject({
+    expect(payload).toEqual({
       ref: join(dir, "workflows", "custom.mjs"),
       name: "custom",
       description: "Custom schema flow.",
       hasInputs: true,
-      inputSchema: null,
-      exampleInput: {},
+      requiredInputs: ["token"],
+      inputSchema: {
+        type: "object",
+        properties: { token: { type: "string" } },
+        required: ["token"],
+        additionalProperties: false,
+      },
+      exampleInput: { token: "" },
     });
+  });
+
+  it("fails closed with invalid_workflow_schema for malformed custom schemas on describe and list", async () => {
+    const dir = await tempProject("mcp-describe-malformed-");
+    const malformed = await writeWorkflow(
+      dir,
+      "malformed.mjs",
+      `const schema = {
+  validate: (value) => typeof value === 'object' && value !== null,
+  diagnostics: () => [],
+  assert: (value) => value,
+};
+export default {
+  id: 'malformed',
+  description: 'Malformed schema flow.',
+  input: schema,
+  output: schema,
+  start: (input) => ({ kind: 'done', output: input }),
+};`,
+    );
+    await registerWorkflow(dir, "malformed", malformed);
+
+    for (const call of [
+      () => trstDescribeWorkflow({ ref: malformed, cwd: dir, cliEntry }),
+      () => trstDescribeWorkflow({ ref: "project/malformed", cwd: dir, cliEntry }),
+      () => trstListWorkflows({ cwd: dir, cliEntry }),
+    ]) {
+      let failure: unknown;
+      try {
+        await call();
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toBeInstanceOf(ToolReportError);
+      const envelope = (failure as ToolReportError).payload as {
+        error: { code: string; message: string; details?: { workflowId?: string } };
+      };
+      expect(envelope.error.code).toBe("invalid_workflow_schema");
+      expect(envelope.error.message).toContain("jsonSchema");
+      expect(envelope.error.details?.workflowId).toBe("malformed");
+    }
   });
 
   it("maps an unknown describe ref to a workflow_not_found tool error with suggestions", async () => {

@@ -52,10 +52,11 @@ const LEAN_DELEGATE_EXECUTION: AgentExecutionConfig = {
 
 /**
  * Shared sentence fragments for the delegate workflow descriptions. The
- * description of a workflow is what a calling model sees in the generated
- * per-workflow MCP tool JSON, so it has to carry the required task semantics,
- * the optional context guidance, the mode behavior, the turn budget, the
- * summarize flag, the worktree option, and the question loop.
+ * description of a workflow is what a calling model sees through
+ * `trst_describe_workflow` / `trailstep workflows describe` (there are no
+ * generated per-workflow MCP tools), so it has to carry the required task
+ * semantics, the optional context guidance, the mode behavior, the turn
+ * budget, the summarize flag, the worktree option, and the question loop.
  */
 const TASK_SENTENCE =
   "`task` is required and must be the bounded delegated work the delegate should attempt";
@@ -76,8 +77,9 @@ const QUESTION_SENTENCE =
  * Builds a delegate workflow description: the action sentence, the required
  * task semantics, the optional context guidance, the mode behavior, the turn
  * budget, the summarize flag, the worktree option, and the question loop. The
- * composed string is the whole `defineWorkflow` description, which the
- * generated per-workflow MCP tool JSON publishes as the tool description.
+ * composed string is the whole `defineWorkflow` description, which
+ * `trst_describe_workflow` / `trailstep workflows describe` publishes as the
+ * workflow description.
  */
 function delegateWorkflowDescription(action: string, modeSentence: string): string {
   return `${action} ${TASK_SENTENCE}; ${CONTEXT_SENTENCE} ${ARCHITECTURE_SENTENCE}; ${modeSentence}; ${MAX_TURNS_SENTENCE}; ${SUMMARIZE_SENTENCE} and ${WORKTREE_SENTENCE}. ${QUESTION_SENTENCE}`;

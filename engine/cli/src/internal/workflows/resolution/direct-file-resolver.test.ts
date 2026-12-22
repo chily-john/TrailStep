@@ -6,18 +6,18 @@ import { describe, expect, it } from "vitest";
 import { loadDirectWorkflowFile } from "./direct-file-resolver.js";
 
 const workflowSource = [
-  "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value };",
+  "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value, jsonSchema: { type: 'object' } };",
   "export default { id: 'review', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
 ].join("\n");
 
 const namedWorkflowSource = [
-  "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value };",
+  "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value, jsonSchema: { type: 'object' } };",
   "export const notAWorkflow = { id: 'nope' };",
   "export const review = { id: 'review', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
 ].join("\n");
 
 const multipleWorkflowSource = [
-  "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value };",
+  "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value, jsonSchema: { type: 'object' } };",
   "export const review = { id: 'review', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
   "export const cleanup = { id: 'cleanup', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
 ].join("\n");
@@ -197,7 +197,7 @@ describe("loadDirectWorkflowFile", () => {
     await mkdir(workflowDir, { recursive: true });
     await writeFile(
       join(workflowDir, "daily-note.ts"),
-      "const schema = { validate: () => true, diagnostics: () => [], assert: (value: unknown) => value };\nexport const dailyNote = { id: 'dailyNote', inputShape: schema, start: (input: unknown) => ({ kind: 'done', output: input }) };",
+      "const schema = { validate: () => true, diagnostics: () => [], assert: (value: unknown) => value, jsonSchema: { type: 'object' } };\nexport const dailyNote = { id: 'dailyNote', inputShape: schema, start: (input: unknown) => ({ kind: 'done', output: input }) };",
       "utf8",
     );
     await writeFile(

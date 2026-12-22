@@ -39,6 +39,7 @@ async function writeWaitingWorkflowFile(
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
       assert: (value) => value,
+      jsonSchema: { type: 'object' },
     };
     async function incrementCount(cwd, file) {
       const path = join(cwd, file);
@@ -99,6 +100,7 @@ async function writeCheckWaitingWorkflowFile(cwd: string): Promise<void> {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
       assert: (value) => value,
+      jsonSchema: { type: 'object' },
     };
     async function incrementCount(cwd) {
       const path = join(cwd, 'check-count.txt');
@@ -138,6 +140,7 @@ async function writeParallelWaitingWorkflowFile(cwd: string): Promise<void> {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
       assert: (value) => value,
+      jsonSchema: { type: 'object' },
     };
     const branchA = step({ id: 'parallel-branch-a' })
       .wait({ id: 'approval', kind: 'input', message: 'Approve branch A?', output: { approved: 'boolean' } })

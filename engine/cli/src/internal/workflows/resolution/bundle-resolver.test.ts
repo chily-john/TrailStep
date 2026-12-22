@@ -15,7 +15,7 @@ async function writeJson(path: string, value: unknown): Promise<void> {
 }
 
 const workflowModuleSource = [
-  "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value };",
+  "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value, jsonSchema: { type: 'object' } };",
   "export const reviewWorkflow = { id: 'reviewWorkflow', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
 ].join("\n");
 

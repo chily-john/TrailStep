@@ -4,7 +4,6 @@
 
 CLI surface fixes from the 2026-12-14 sweep discuss set:
 
-- `trailstep watch --json` now emits one JSON snapshot document (`{ runId, runDir, state, events }`) when watch stops, while `--jsonl` keeps streaming newline-delimited events. Usage text documents the split.
 - `trailstep watch` classifies state incrementally: event bytes are tailed from the last cursor and the shared classifier result is reused while neither the trail nor `run.lock` nor its owner's pid liveness changed, so idle polls no longer rescan the accumulated trail every 50 ms and a dead lock owner still settles as crashed (exit 2).
 - Stored provider registrations preserve `env.values` when `env.required`/`env.optional` declarations coexist instead of replacing the environment block.
 - Bundle package entrypoint resolution now shares workflow discovery's `exports` > `module` > `main` > `./index.js` fallback so module-only and index-defaulted workflow packages resolve consistently.

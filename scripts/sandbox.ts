@@ -306,23 +306,26 @@ async function fixtureStage(sandbox: string): Promise<void> {
   await writeFile(join(packageDir, "package.json"), `${JSON.stringify(fixturePackage, null, 2)}\n`);
 
   const coreUrl = pathToFileURL(coreDist).href;
-  const reviewSource = `import { done, step } from "${coreUrl}";
+  const reviewSource = `import { authoring } from "${coreUrl}";
 
-const schema = {
-  validate: (value) => typeof value === "object" && value !== null && !Array.isArray(value),
-  diagnostics: () => [],
-  assert: (value, label) => {
-    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-      return value;
-    }
-    throw new Error(label + " must be an object");
-  },
-};
+const { done, jsonSchema, step } = authoring;
+const inputSchema = jsonSchema({
+  type: "object",
+  properties: { ok: { type: "boolean" } },
+  required: ["ok"],
+  additionalProperties: false,
+});
+const outputSchema = jsonSchema({
+  type: "object",
+  properties: { ok: { type: "boolean" }, prepared: { type: "boolean" } },
+  required: ["ok", "prepared"],
+  additionalProperties: false,
+});
 
 const workflow = {
   id: "review",
-  input: schema,
-  output: schema,
+  input: inputSchema,
+  output: outputSchema,
   start: (input) =>
     step({ id: "prepare" })
       .do((stepInput) => done({ ...stepInput, prepared: true }))(input),

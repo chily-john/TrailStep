@@ -92,8 +92,11 @@ describe("portable architecture CLI entry", () => {
     // Slice C baseline 1141/3446 (watch cursor/log/result modules and their
     // imports in the CLI tree). Slice D fix round 1 adds +1 CLI test edge
     // (markProjectRoot import in watch-command.test.ts) -> 1142/3449.
+    // Residual cleanup adds the defining/shared-resolver validation edges
+    // (core defineWorkflow -> shape, MCP tools re-export seam): 1142/3449 ->
+    // 1142/3452.
     expect(written.files.total).toBe(1142);
-    expect(written.edges.total).toBe(3449);
+    expect(written.edges.total).toBe(3452);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

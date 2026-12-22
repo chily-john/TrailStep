@@ -229,8 +229,10 @@ describe("golden scorecard over engine/core/src", () => {
     // and the single-continuation handoff: 283/1270/738/532 ->
     // 283/1272/740/532 (two production value edges). Slice B adds the shared
     // workflow-tag normalization module: 283/1273/741/532 -> 284/1275/743/532.
+    // Residual cleanup adds the defineWorkflow -> shape front-door validation
+    // edge: 284/1275/743/532 -> 284/1276/744/532.
     expect(first.files.production).toBe(284);
-    expect(first.edges.production).toEqual({ total: 1275, value: 743, type: 532 });
+    expect(first.edges.production).toEqual({ total: 1276, value: 744, type: 532 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

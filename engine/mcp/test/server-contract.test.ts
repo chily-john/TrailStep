@@ -329,7 +329,8 @@ describe("MCP server contract", () => {
     expect(descriptions.trst_list_workflows).toContain("Never force list before run");
     expect(descriptions.trst_list_workflows).not.toContain("per-workflow");
     expect(descriptions.trst_describe_workflow).toContain("hasInputs");
-    expect(descriptions.trst_describe_workflow).toContain("inputSchema:null");
+    expect(descriptions.trst_describe_workflow).not.toContain("inputSchema:null");
+    expect(descriptions.trst_describe_workflow).toContain("invalid_workflow_schema");
     expect(descriptions.trst_describe_workflow).toContain("workflow_not_found");
     expect(descriptions.trst_run_workflow).toContain("1 setup call");
     expect(descriptions.trst_run_workflow).toContain("hasInputs:false");

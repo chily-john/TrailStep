@@ -23,6 +23,7 @@ async function writeDirectWorkflowFile(cwd: string): Promise<void> {
         if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value;
         throw new Error(label + ' must be an object');
       },
+      jsonSchema: { type: 'object' },
     };
     export default {
       id: 'review',
@@ -103,6 +104,7 @@ async function writeWaitingWorkflowFile(cwd: string): Promise<void> {
       validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
       diagnostics: () => [],
       assert: (value) => value,
+      jsonSchema: { type: 'object' },
     };
     export default {
       id: 'waiting',
@@ -126,6 +128,7 @@ async function writeAmbiguousDirectWorkflowFile(cwd: string): Promise<void> {
       validate: () => true,
       diagnostics: () => [],
       assert: (value) => value,
+      jsonSchema: { type: 'object' },
     };
     export const review = {
       id: 'review',
@@ -182,6 +185,7 @@ async function writeRegisteredWorkflowFile(
         if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value;
         throw new Error(label + ' must be an object');
       },
+      jsonSchema: { type: 'object' },
     };
     export const ${workflowName} = {
       id: '${workflowName}',
@@ -242,6 +246,7 @@ async function writeBundleWorkflowPackage(cwd: string): Promise<void> {
         if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value;
         throw new Error(label + ' must be an object');
       },
+      jsonSchema: { type: 'object' },
     };
     export const reviewWorkflow = {
       id: 'reviewWorkflow',
@@ -301,6 +306,7 @@ async function writeGlobalBundleWorkflowPackage(homeDir: string): Promise<void> 
         if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value;
         throw new Error(label + ' must be an object');
       },
+      jsonSchema: { type: 'object' },
     };
     export const reviewWorkflow = {
       id: 'reviewWorkflow',
@@ -339,6 +345,7 @@ async function writeWorkflowPackage(cwd: string): Promise<void> {
         if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value;
         throw new Error(label + ' must be an object');
       },
+      jsonSchema: { type: 'object' },
     };
     export const reviewFeature = {
       id: 'reviewFeature',

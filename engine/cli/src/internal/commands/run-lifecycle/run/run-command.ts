@@ -187,7 +187,7 @@ function validateWorkflowInput(workflow: Workflow, input: PlainObject): void {
   }
   // Match core's shared workflow-input semantics: coerce stringified scalars
   // before validating, and route custom schemas through their own validator.
-  const inputSchemaJson = inputSchema.jsonSchema as Record<string, unknown> | undefined;
+  const inputSchemaJson = inputSchema.jsonSchema;
   const coerced = coerceScalarStrings(input, inputSchemaJson);
   const diagnostics = inputSchema.diagnostics(coerced);
   if (diagnostics.length === 0) {
@@ -202,7 +202,7 @@ function validateWorkflowInput(workflow: Workflow, input: PlainObject): void {
     {
       details: {
         diagnostics,
-        inputSchema: inputSchemaJson ?? null,
+        inputSchema: inputSchemaJson,
         exampleInput: inputTemplateForWorkflow(workflow),
       },
     },

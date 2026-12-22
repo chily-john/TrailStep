@@ -22,7 +22,7 @@ async function createWorkflowPackage(cwd: string): Promise<void> {
   await writeFile(
     join(packageDir, "index.mjs"),
     [
-      "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value };",
+      "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value, jsonSchema: { type: 'object' } };",
       "export const reviewFeature = { id: 'reviewFeature', inputShape: { task: 'string' }, output: schema, start: (input) => ({ kind: 'done', output: input }) };",
       "export const invalidExport = { id: 'invalidExport' };",
       "export default { id: 'defaultWorkflow', inputShape: { task: 'string' }, start: (input) => ({ kind: 'done', output: input }) };",

@@ -12,12 +12,10 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
-import { existsSync, readFileSync } from "node:fs";
 import { link, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
 import {
   type authoring,
@@ -34,12 +32,12 @@ import {
   selectCurrentLifecycleCycle,
 } from "@trailstep/core";
 
+import { resolveCliEntry, TRAILSTEP_CLI_ENTRY_ENV } from "@trailstep/mcp";
+
 import { ambientEnv } from "../../../../invocation/invocation.js";
 
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
-
-const TRAILSTEP_CLI_ENTRY_ENV = "TRAILSTEP_CLI_ENTRY";
 
 export type ContinueStatus =
   | "completed"
@@ -229,73 +227,19 @@ export async function startContinueInBackground(
 }
 
 /**
- * Resolve the CLI entry used for the detached child: an explicit option, the
- * `TRAILSTEP_CLI_ENTRY` override, the running process when it IS the CLI, then
- * a workspace build lookup for in-repo tests.
+ * Resolve the CLI entry used for the detached child through the shared
+ * `@trailstep/mcp` resolver (explicit option, `TRAILSTEP_CLI_ENTRY` override,
+ * running CLI process, then workspace lookup) so CLI and MCP apply one
+ * normalization/resolution policy.
  */
 export function resolveContinueCliEntry(
   cliEntry: string | undefined,
   env: Readonly<Record<string, string | undefined>> = {},
 ): string | undefined {
-  const explicit = cliEntry?.trim();
-  if (explicit) {
-    return explicit;
-  }
-  const fromEnv = env[TRAILSTEP_CLI_ENTRY_ENV]?.trim();
-  if (fromEnv) {
-    return fromEnv;
-  }
-  const fromProcess = detectCliEntryFromProcess();
-  if (fromProcess) {
-    return fromProcess;
-  }
-  return findCliEntryInWorkspace();
-}
-
-function detectCliEntryFromProcess(): string | undefined {
-  const entry = process.argv[1];
-  if (!entry) {
-    return undefined;
-  }
-  const resolvedEntry = resolve(entry);
-  if (basename(resolvedEntry) !== "index.js" || !existsSync(resolvedEntry)) {
-    return undefined;
-  }
-  try {
-    // The built CLI entry lives at `<package>/dist/index.js`, so its manifest
-    // is one directory above the entry (the build never emits dist/package.json).
-    const packageJsonPath = join(dirname(resolvedEntry), "..", "package.json");
-    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as { name?: unknown };
-    return packageJson.name === "@trailstep/cli" ? resolvedEntry : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function findCliEntryInWorkspace(): string | undefined {
-  let current = dirname(fileURLToPath(import.meta.url));
-  while (true) {
-    const nodeModulesCandidate = join(
-      current,
-      "node_modules",
-      "@trailstep",
-      "cli",
-      "dist",
-      "index.js",
-    );
-    if (existsSync(nodeModulesCandidate)) {
-      return nodeModulesCandidate;
-    }
-    const workspaceCandidate = join(current, "engine", "cli", "dist", "index.js");
-    if (existsSync(workspaceCandidate)) {
-      return workspaceCandidate;
-    }
-    const parent = dirname(current);
-    if (parent === current) {
-      return undefined;
-    }
-    current = parent;
-  }
+  return resolveCliEntry(env, {
+    ...(cliEntry === undefined ? {} : { cliEntry }),
+    allowWorkspaceLookup: true,
+  });
 }
 
 async function runHasLiveOwner(runDir: string): Promise<boolean> {

@@ -57,14 +57,14 @@
 - Resolution: The enforceable verdict is packages/core/src under the manifest's strict rules; everything outside that root, the report/review/delegated rules and the unwired knip rule remain unchecked or review-enforced (ARCH-006).
 - Resolution basis: evidence
 
-### ARCH-Q-006 — How do CLI commands, workflow packages, content workflows and MCP tools extend the product without changing core, and which registry or generated artifact carries each extension?
+### ARCH-Q-006 — How do CLI commands, workflow packages, content workflows and MCP tools extend the product without changing core, and which registry carries each extension?
 
 - Kind: question
 - Blocking: no
 - Consequence: Surface and content growth are the expected expansion paths, so these seams define the variation axes.
 - Related decisions: ARCH-005
 - Answerability: evidence
-- Resolution: Core has no extension registry: CLI commands and generic MCP tools are source registries in their packages, per-workflow MCP tools are generated JSON, and workflows register through manifests and scope config (ARCH-005).
+- Resolution: Core has no extension registry: CLI commands are a source registry in the CLI package, the MCP server exposes six static tools in its server table as a thin CLI wrapper (no per-workflow generated tools or JSON), and workflows register through manifests and scope config and are discoverable via CLI/MCP discovery (ARCH-005).
 - Resolution basis: evidence
 
 ### ARCH-Q-007 — Which failure codes and recovery routes are externally visible behavior for resume, replay, run-lock contention, run identity and architecture-context loading?

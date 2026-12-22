@@ -113,16 +113,26 @@ async function writeCustomSchemaWorkflow(cwd: string): Promise<string> {
     path,
     `import { authoring } from '@trailstep/core';
     const { done, step } = authoring;
-    const hasToken = (value) =>
+    const isValid = (value) =>
       typeof value === 'object' && value !== null && !Array.isArray(value) &&
-      typeof value.token === 'string';
+      typeof value.token === 'string' &&
+      (value.count === undefined || typeof value.count === 'number');
     const schema = {
-      validate: hasToken,
+      validate: isValid,
       diagnostics: (value) =>
-        hasToken(value) ? [] : [{ path: '/token', message: 'must be a string' }],
+        isValid(value) ? [] : [{ path: '/token', message: 'must be a string' }],
       assert: (value, label) => {
-        if (hasToken(value)) return value;
+        if (isValid(value)) return value;
         throw new Error(label + ' must include a string token');
+      },
+      jsonSchema: {
+        type: 'object',
+        properties: {
+          token: { type: 'string' },
+          count: { type: 'number' },
+        },
+        required: ['token'],
+        additionalProperties: false,
       },
     };
     export default {
@@ -376,9 +386,16 @@ describe("shared CLI machine --json contract", () => {
     expect(payload.error?.details?.diagnostics).toEqual([
       { path: "/token", message: "must be a string" },
     ]);
-    expect(payload.error?.details).toHaveProperty("inputSchema");
-    expect(payload.error?.details?.inputSchema).toBeNull();
-    expect(payload.error?.details?.exampleInput).toEqual({});
+    expect(payload.error?.details?.inputSchema).toEqual({
+      type: "object",
+      properties: {
+        token: { type: "string" },
+        count: { type: "number" },
+      },
+      required: ["token"],
+      additionalProperties: false,
+    });
+    expect(payload.error?.details?.exampleInput).toEqual({ token: "", count: 0 });
     await expect(stat(join(cwd, ".trailstep", "runs", "custom-invalid-run"))).rejects.toMatchObject(
       { code: "ENOENT" },
     );
@@ -395,6 +412,88 @@ describe("shared CLI machine --json contract", () => {
     await expect(
       stat(join(cwd, ".trailstep", "runs", "custom-valid-run", "events.jsonl")),
     ).resolves.toBeDefined();
+
+    // Custom runtime schemas still validate through their own validator and
+    // use their declared jsonSchema for scalar coercion before validation.
+    const coerced = await runCli(cwd, [
+      workflow,
+      "custom-coerced-run",
+      "--input",
+      '{"token":"ok","count":"3"}',
+      "--json",
+    ]);
+    expect(coerced.code).toBe(0);
+    expect(coerced.errors).toEqual([]);
+    await expect(
+      stat(join(cwd, ".trailstep", "runs", "custom-coerced-run", "events.jsonl")),
+    ).resolves.toBeDefined();
+  });
+
+  it("fails closed with invalid_workflow_schema when a direct workflow schema lacks jsonSchema", async ({
+    task,
+  }) => {
+    const cwd = await createCwd(task.id);
+    const workflowDir = join(cwd, "workflows");
+    await mkdir(workflowDir, { recursive: true });
+    const workflow = "./workflows/malformed-schema.mjs";
+    await writeFile(
+      join(cwd, workflow),
+      `const schema = {
+        validate: (value) => typeof value === 'object' && value !== null,
+        diagnostics: () => [],
+        assert: (value) => value,
+      };
+      export default {
+        id: 'malformed-schema',
+        input: schema,
+        start: (input) => ({ kind: 'done', output: input }),
+      };`,
+      "utf8",
+    );
+
+    const result = await runCli(cwd, [
+      workflow,
+      "malformed-schema-run",
+      "--input",
+      '{"ok":true}',
+      "--json",
+    ]);
+    expect(result.code).toBe(1);
+    expect(result.lines).toEqual([]);
+    expect(result.errors).toHaveLength(1);
+    const payload = JSON.parse(result.errors[0] as string) as {
+      readonly error?: {
+        readonly code?: unknown;
+        readonly message?: unknown;
+        readonly details?: Record<string, unknown>;
+      };
+    };
+    expect(payload.error?.code).toBe("invalid_workflow_schema");
+    expect(payload.error?.message).toContain("jsonSchema");
+    expect(payload.error?.details).toEqual({ workflowId: "malformed-schema", field: "input" });
+    await expect(
+      stat(join(cwd, ".trailstep", "runs", "malformed-schema-run")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("treats legacy --resume as a rejected flag with no value in either --json order", async ({
+    task,
+  }) => {
+    const cwd = await createCwd(task.id);
+    for (const argv of [
+      ["./workflows/simple.mjs", "r1", "--resume", "--json"],
+      ["./workflows/simple.mjs", "r1", "--json", "--resume"],
+    ]) {
+      const result = await runCli(cwd, argv);
+      expect(result.code).toBe(1);
+      expect(result.lines).toEqual([]);
+      expect(result.errors).toHaveLength(1);
+      const payload = JSON.parse(result.errors[0] as string) as {
+        readonly error?: { readonly code?: unknown; readonly message?: unknown };
+      };
+      expect(payload.error?.code).toBe("usage_error");
+      expect(payload.error?.message).toContain("trailstep retry");
+    }
   });
 
   it("does not treat a value flag's --json value as machine mode", async ({ task }) => {

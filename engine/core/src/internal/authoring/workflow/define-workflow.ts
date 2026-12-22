@@ -1,5 +1,6 @@
 import type { PlainObject } from "../../../json/json.js";
 import { validateRetryPolicy } from "../policies/policies.js";
+import { assertSchemaContract, assertShapeInputContract } from "../shape/shape.js";
 import type { WorkflowInvocationOptions } from "../step/step.js";
 import type { DefinedWorkflow, WorkflowBuilderOptions } from "./workflow.types.js";
 import { normalizeWorkflowTags } from "./workflow-tags.js";
@@ -13,6 +14,12 @@ export function defineWorkflow<
   assertBuilderObject(options, "defineWorkflow");
   if (typeof options.start !== "function") {
     throw new TypeError("defineWorkflow requires a start function.");
+  }
+  if (options.input !== undefined) {
+    assertSchemaContract(options.input, "defineWorkflow input");
+  }
+  if (options.inputShape !== undefined) {
+    assertShapeInputContract(options.inputShape, "defineWorkflow inputShape");
   }
   if (options.retry !== undefined) {
     validateRetryPolicy(options.retry);

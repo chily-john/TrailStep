@@ -15,6 +15,7 @@ interface CommandFlagSpec {
   readonly valueFlags: readonly string[];
   readonly equalsValueFlags?: readonly string[];
   readonly rejectOptionLikeValueFlags?: readonly string[];
+  readonly rejectedFlags?: Readonly<Record<string, string>>;
 }
 
 export const AGENTS_SCOPE_VALUE_FLAGS = ["--scope"] as const;
@@ -84,6 +85,10 @@ export const COMMAND_FLAG_SPECS = {
   run: {
     booleanFlags: ["--json"],
     valueFlags: ["--input", "--input-file", "--set"],
+    rejectedFlags: {
+      "--resume":
+        "Legacy --resume is no longer supported. Use trailstep retry <workflow-ref> <runName> instead.",
+    },
   },
   retry: {
     booleanFlags: ["--failed", "--fresh"],

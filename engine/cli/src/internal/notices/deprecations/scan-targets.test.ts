@@ -240,7 +240,7 @@ describe("resolveDeprecationScanTargets", () => {
     await writeFile(
       join(discoveredDir, "dist", "workflows.mjs"),
       [
-        "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value };",
+        "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value, jsonSchema: { type: 'object' } };",
         "export const review = { id: 'review', inputShape: {}, output: schema, start: () => ({ kind: 'done', output: {} }) };",
       ].join("\n"),
       "utf8",

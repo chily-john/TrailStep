@@ -9,11 +9,11 @@
 
 ## Decision
 
-Core has no extension registry. CLI commands register in the CLI command registry, generic MCP tools in the MCP server table, and per-workflow MCP tools are generated JSON artifacts. Workflow packages advertise workflows in their package manifest and register selections in scope config; content workflows use the package-local workflow.ts convention. Core's own surface is one package entry with internal capability folders and front doors; adding content or a surface edits the owning package, never core.
+Core has no extension registry. CLI commands register in the CLI command registry and the MCP server exposes six static `trst_*` tools in its server table as thin wrappers over the CLI machine contract; there are no per-workflow generated tools or JSON artifacts. Workflow packages advertise workflows in their package manifest and register selections in scope config; workflows are discoverable via CLI/MCP discovery; content workflows use the package-local workflow.ts convention. Core's own surface is one package entry with internal capability folders and front doors; adding content or a surface edits the owning package, never core.
 
 ## Rationale
 
-The registries and generated artifacts are explicit in source, and core has no workspace dependencies while the extension packages depend on core or authoring. The 'without changing core' property follows from dependency direction and registry placement, not from a separate compatibility promise. Command registration is an internal source registry, not a third-party runtime plugin API.
+The registries are explicit in source, and core has no workspace dependencies while the extension packages depend on core or authoring. The 'without changing core' property follows from dependency direction and registry placement, not from a separate compatibility promise. Command and static MCP tool registration is an internal source registry, not a third-party runtime plugin API.
 
 ## Rejected alternatives
 
@@ -25,29 +25,29 @@ It would pull surface policy into the low-level runtime and make every extension
 
 The current surface is a source registry, not a third-party plugin API; dynamic discovery would widen the trust and versioning problem.
 
-### Hand-maintain per-workflow MCP tools in the server.
+### Generate or hand-maintain per-workflow MCP tools in the server.
 
-Generated tool JSON keeps workflow schema and server code decoupled.
+The delivered contract keeps one CLI-owned machine contract behind six static MCP tools: workflows are discoverable dynamically via CLI/MCP discovery, and startup only prunes legacy TrailStep-owned tool JSON instead of generating per-workflow tools.
 
 ## Implementation consequences
 
-- Adding a CLI command or generic MCP tool edits its owning package and registry entry; core stays untouched.
-- Adding a workflow edits the package manifest/config, and add/update generate or refresh the MCP tool JSON.
+- Adding a CLI command or static MCP tool edits its owning package and registry entry; core stays untouched.
+- Adding a workflow edits the package manifest/config; it needs no MCP surface edit because the six static tools discover workflows dynamically (startup only prunes legacy TrailStep-owned tool JSON).
 - Content packages keep workflow.ts as their front door and share only concepts used by a second workflow.
 
 ## Migration consequences
 
 - Moving a registry into core would be a deliberate architecture change, not an extension.
-- Retiring a generated MCP tool leaves stale workflowRefs that the server skips.
+- Retiring legacy generated MCP tool JSON leaves no per-workflow dispatch state: `trailstep mcp` startup prunes only TrailStep-owned `trst_*.json` files and leaves foreign files untouched.
 
 ## Evidence
 
-- packages/cli/src/internals/command-framework/command-registry.ts — explicit command imports and argv registry
-- packages/cli/src/internals/mcp-tools/mcp-tool-generation.ts — generated per-workflow tool JSON
-- packages/mcp/src/server.ts — generic tools table and per-workflow dispatch
-- packages/create-flows/package.json and packages/create-flows/src/index.ts — content workflow manifest and exports
-- packages/sub-agents/package.json and packages/sub-agents/src/index.ts — second content package
-- packages/core/package.json — no workspace dependencies
+- engine/cli/src/internal/command-contract/command-catalog.ts — explicit command registry and flags
+- engine/mcp/src/server.ts and engine/mcp/src/tools/tool_definitions.ts — six static tools table over the CLI machine contract
+- engine/mcp/src/server.ts — thin spawn-and-forward wrapper, no per-workflow dispatch
+- mountains/flows/package.json and mountains/flows/src/index.ts — content workflow manifest and exports
+- mountains/sub-agents/package.json and mountains/sub-agents/src/index.ts — second content package
+- engine/core/package.json — no workspace dependencies
 - viking://resources/trailstep/docs/architecture/codebase-architecture.md#§7.2 — open-set registries and extension recipes
 
 ## Related guarantees

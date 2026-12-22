@@ -87,7 +87,7 @@ export const GENERIC_MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
               tags: { type: "array", items: { type: "string" } },
               hasInputs: { type: "boolean" },
               requiredInputs: { type: "array", items: { type: "string" } },
-              inputSchema: { type: ["object", "null"] },
+              inputSchema: { type: "object" },
               exampleInput: { type: "object" },
             },
             required: ["ref", "name", "description", "hasInputs"],
@@ -102,7 +102,7 @@ export const GENERIC_MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: MCP_TOOL_NAMES.describeWorkflow,
     description:
-      "Describe any CLI-resolvable TrailStep workflow ref (registered, package/bundle, or direct file) with the same resolver as run: returns ref, name, description, tags?, hasInputs and, when hasInputs:true, requiredInputs, inputSchema and exampleInput. Custom runtime schemas may report inputSchema:null. Call-budget: for a known ref with inputs call describe -> trst_run_workflow; no separate input-template call is needed. Unknown refs return a workflow_not_found error envelope.",
+      "Describe any CLI-resolvable TrailStep workflow ref (registered, package/bundle, or direct file) with the same resolver as run: returns ref, name, description, tags?, hasInputs and, when hasInputs:true, requiredInputs, inputSchema and exampleInput. inputSchema is never null: a runtime Schema without a plain-object jsonSchema fails closed with invalid_workflow_schema. Call-budget: for a known ref with inputs call describe -> trst_run_workflow; no separate input-template call is needed. Unknown refs return a workflow_not_found error envelope.",
     inputSchema: {
       type: "object",
       properties: {
@@ -123,7 +123,7 @@ export const GENERIC_MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
         tags: { type: "array", items: { type: "string" } },
         hasInputs: { type: "boolean" },
         requiredInputs: { type: "array", items: { type: "string" } },
-        inputSchema: { type: ["object", "null"] },
+        inputSchema: { type: "object" },
         exampleInput: { type: "object" },
       },
       ["ref", "name", "description", "hasInputs"],

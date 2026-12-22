@@ -81,7 +81,11 @@ export function argvRequestsMachineJson(argv: readonly string[]): boolean {
     return false;
   }
 
-  let spec: { readonly booleanFlags: readonly string[]; readonly valueFlags: readonly string[] };
+  let spec: {
+    readonly booleanFlags: readonly string[];
+    readonly valueFlags: readonly string[];
+    readonly rejectedFlags?: Readonly<Record<string, string>>;
+  };
   let unknownFlagTakesValue = false;
   if (
     token === "output" ||
@@ -111,6 +115,11 @@ export function argvRequestsMachineJson(argv: readonly string[]): boolean {
   for (let index = 1; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === undefined) {
+      continue;
+    }
+    if (spec.rejectedFlags?.[argument] !== undefined) {
+      // Rejected flags fail the command but take no value; the remaining
+      // arguments (including --json) still select machine mode.
       continue;
     }
     if (spec.booleanFlags.includes(argument)) {

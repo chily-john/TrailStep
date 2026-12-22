@@ -164,7 +164,19 @@ export async function suggestWorkflowReferences(
     // Package discovery is likewise best-effort for suggestions.
   }
 
-  return [...candidates]
+  const resolvable: string[] = [];
+  for (const candidate of candidates) {
+    try {
+      const resolved = await resolveWorkflowReference(candidate, options);
+      if (resolved !== undefined) {
+        resolvable.push(candidate);
+      }
+    } catch {
+      // Do not suggest a catalog/discovered entry whose target fails resolution.
+    }
+  }
+
+  return resolvable
     .map((candidate) => ({
       candidate,
       distance: editDistance(rawRef.toLowerCase(), candidate.toLowerCase()),

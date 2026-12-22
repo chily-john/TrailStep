@@ -13,6 +13,9 @@ export { createServer, serveStdio } from "./server.js";
 export {
   GENERIC_MCP_TOOL_NAMES,
   MCP_SERVER_DESCRIPTION,
+  type ResolveCliEntryOptions,
+  resolveCliEntry,
+  TRAILSTEP_CLI_ENTRY_ENV,
   type TrstWatchCrash,
   type TrstWatchCrashCode,
   type TrstWatchDigestEntry,

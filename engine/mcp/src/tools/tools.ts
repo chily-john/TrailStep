@@ -369,6 +369,8 @@ function readProgressToken(meta: CallToolExtra["_meta"]): string | number | unde
   return typeof token === "string" || typeof token === "number" ? token : undefined;
 }
 
+export type { ResolveCliEntryOptions } from "./cli_spawn.js";
+export { resolveCliEntry, TRAILSTEP_CLI_ENTRY_ENV } from "./cli_spawn.js";
 export { trstDescribeWorkflow, trstListWorkflows } from "./discovery.js";
 export { trstAnswer, trstResume } from "./run_control.js";
 export { type ErrorEnvelope, errorEnvelope, ToolReportError } from "./tool_result.js";

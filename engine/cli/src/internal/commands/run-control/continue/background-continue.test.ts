@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { authoring } from "@trailstep/core";
+import { resolveCliEntry } from "@trailstep/mcp";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -603,10 +604,19 @@ describe("statusFromEvents derives the continue status from the trail, never fro
 });
 
 describe("CLI entry resolution for the continue adapter", () => {
-  it("honors the TRAILSTEP_CLI_ENTRY override", () => {
-    expect(
-      resolveContinueCliEntry(undefined, { TRAILSTEP_CLI_ENTRY: "C:/cli/dist/index.js" }),
-    ).toBe("C:/cli/dist/index.js");
+  it("honors the TRAILSTEP_CLI_ENTRY override with the shared MCP path normalization", () => {
+    const env = { TRAILSTEP_CLI_ENTRY: "C:/cli/dist/index.js" };
+    expect(resolveContinueCliEntry(undefined, env)).toBe(resolve("C:/cli/dist/index.js"));
+    expect(resolveContinueCliEntry(undefined, env)).toBe(
+      resolveCliEntry(env, { allowWorkspaceLookup: true }),
+    );
+  });
+
+  it("normalizes an explicit CLI entry through the same policy as the MCP resolver", () => {
+    expect(resolveContinueCliEntry("./cli/dist/index.js", {})).toBe(resolve("./cli/dist/index.js"));
+    expect(resolveContinueCliEntry("./cli/dist/index.js", {})).toBe(
+      resolveCliEntry({}, { cliEntry: "./cli/dist/index.js", allowWorkspaceLookup: true }),
+    );
   });
 
   it("resolves an existing workspace cli entry (or undefined when unbuilt)", () => {

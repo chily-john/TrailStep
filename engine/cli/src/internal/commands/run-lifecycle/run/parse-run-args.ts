@@ -14,10 +14,9 @@ export function parseRunArgs(rest: readonly string[]): ParsedRunOptions | undefi
     booleanFlags: COMMAND_FLAG_SPECS.run.booleanFlags,
     valueFlags: COMMAND_FLAG_SPECS.run.valueFlags,
     onUnknownFlag: "value",
-    rejectedFlags: {
-      "--resume":
-        "Legacy --resume is no longer supported. Use trailstep retry <workflow-ref> <runName> instead.",
-    },
+    ...(COMMAND_FLAG_SPECS.run.rejectedFlags === undefined
+      ? {}
+      : { rejectedFlags: COMMAND_FLAG_SPECS.run.rejectedFlags }),
     occurrences,
   });
 

@@ -76,7 +76,7 @@ export const usageText = [
   '  On failure the process exits non-zero, stdout stays empty, and stderr carries exactly one JSON object {"error":{"code":"stable_snake_case","message":"one actionable sentence","details":{...}}}.',
   "  Exit code 0 is success (including watch normal stops and timeout snapshots), 1 is a generic command failure (usage, resolution, validation, runtime), and watch keeps 2 for crashed/stale and 3 for unknown state; error.code is the canonical machine discriminator.",
   "  --jsonl streams raw NDJSON event lines (watch); --json remains one JSON document.",
-  '  trailstep <workflow-ref> --json validates workflow input before creating a run and returns {runId,runDir,status:"started",workflow}; validation errors use code validation_failed with details.diagnostics, details.inputSchema and details.exampleInput, and unknown refs use code workflow_not_found with details.suggestions.',
+  '  trailstep <workflow-ref> --json validates workflow input before creating a run and returns {runId,runDir,status:"started",workflow}; validation errors use code validation_failed with details.diagnostics, details.inputSchema and details.exampleInput, unknown refs use code workflow_not_found with details.suggestions, and a runtime Schema without a plain-object jsonSchema fails closed with code invalid_workflow_schema.',
   "",
   "Workflow discovery and tags:",
   "  trailstep workflows with no args keeps the interactive editor; trailstep workflows list reads the saved/registered catalog only.",

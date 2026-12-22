@@ -268,10 +268,12 @@ const GOLDEN = {
 // Slice B adds the shared workflow-tag normalization module (`workflow-tags.ts`)
 // imported by `define-workflow.ts` and the workflow door: 283/1273/741/532 ->
 // 284/1275/743/532 (one production file, two production value edges).
+// Residual cleanup adds the defineWorkflow -> shape front-door validation edge:
+// 284/1275/743/532 -> 284/1276/744/532.
 const MEASURED = {
   files: 284,
-  edges: 1275,
-  valueEdges: 743,
+  edges: 1276,
+  valueEdges: 744,
   typeEdges: 532,
 } as const;
 

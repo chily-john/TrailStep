@@ -189,7 +189,7 @@ function machineFailureFor(error: unknown): MachineFailure {
     return {
       code: error.code ?? "input_error",
       message: error.message,
-      details: {},
+      details: error.details ?? {},
     };
   }
 

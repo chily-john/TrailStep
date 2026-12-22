@@ -10,7 +10,7 @@ import { resolveWorkflowReference } from "../../../../workflows/resolution/resol
 import { resolveCommand } from "../../../registry/command-registry.js";
 
 const workflowSource = [
-  "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value };",
+  "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value, jsonSchema: { type: 'object' } };",
   "export default { id: 'review', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
 ].join("\n");
 
@@ -381,7 +381,7 @@ describe("addCommand", () => {
     await writeFile(
       join(cwd, "workflows", "multi.mjs"),
       [
-        "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value };",
+        "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value, jsonSchema: { type: 'object' } };",
         "export const one = { id: 'one', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
         "export const two = { id: 'two', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
       ].join("\n"),
@@ -1144,7 +1144,7 @@ describe("addCommand", () => {
     await writeFile(
       join(cwd, "workflows", "daily-note.ts"),
       [
-        "const schema = { validate: () => true, diagnostics: () => [], assert: (value: unknown) => value };",
+        "const schema = { validate: () => true, diagnostics: () => [], assert: (value: unknown) => value, jsonSchema: { type: 'object' } };",
         "export const dailyNote = { id: 'dailyNote', inputShape: schema, start: (input: unknown) => ({ kind: 'done', output: input }) };",
       ].join("\n"),
       "utf8",
@@ -1440,7 +1440,7 @@ describe("addCommand", () => {
     await writeFile(
       join(packageDir, "index.mjs"),
       [
-        "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value };",
+        "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value, jsonSchema: { type: 'object' } };",
         "export const reviewWorkflow = { id: 'review', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
         "export const cleanupWorkflow = { id: 'cleanup', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
       ].join("\n"),

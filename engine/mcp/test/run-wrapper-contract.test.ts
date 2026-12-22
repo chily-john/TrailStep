@@ -128,6 +128,42 @@ export default {
     }
   }, 30_000);
 
+  it("fails closed with invalid_workflow_schema for a malformed custom input schema and creates no run", async () => {
+    const projectDir = tmpProject("mcp-run-malformed-schema-");
+    const workflow = writeWorkflow(
+      projectDir,
+      "malformed.mjs",
+      `const schema = {
+  validate: (value) => typeof value === 'object' && value !== null,
+  diagnostics: () => [],
+  assert: (value) => value,
+};
+export default {
+  id: 'malformed',
+  input: schema,
+  start: (input) => ({ kind: 'done', output: input }),
+};`,
+    );
+    const client = await connectedClient(projectDir);
+    try {
+      const call = await client.callTool({
+        name: "trst_run_workflow",
+        arguments: { workflow, input: { ok: true } },
+      });
+      expect(call.isError).toBe(true);
+      expect(call.structuredContent).toBeUndefined();
+      const payload = JSON.parse(firstText(call)) as {
+        error: { code: string; message: string; details?: { workflowId?: string } };
+      };
+      expect(payload.error.code).toBe("invalid_workflow_schema");
+      expect(payload.error.message).toContain("jsonSchema");
+      expect(payload.error.details?.workflowId).toBe("malformed");
+      expect(existsSync(path.join(projectDir, ".trailstep", "runs"))).toBe(false);
+    } finally {
+      await client.close();
+    }
+  }, 30_000);
+
   it("maps an unknown workflow ref to workflow_not_found with suggestions", async () => {
     const projectDir = tmpProject("mcp-run-unknown-");
     writeWorkflow(

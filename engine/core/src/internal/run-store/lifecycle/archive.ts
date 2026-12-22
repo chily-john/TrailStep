@@ -115,6 +115,11 @@ export async function restoreArchivedRun(options: {
   readonly writeRestoreFile?: (target: string, data: Buffer) => Promise<void>;
 }): Promise<void> {
   const runDir = await validateStorageRunId(options.runsRoot, options.runId);
+  if (await pathExists(runDir)) {
+    throw new Error(
+      `Run ${options.runId} already exists in hot storage; refusing to overwrite it.`,
+    );
+  }
   const manifestRead = await readArchiveManifest(options.runsRoot, options.runId);
   if (manifestRead.problem !== undefined) {
     const reason =
@@ -130,11 +135,6 @@ export async function restoreArchivedRun(options: {
   }
   const payloadPath = archivePayloadPath(options.runsRoot, options.runId);
   const manifestPath = archiveManifestPath(options.runsRoot, options.runId);
-  if (await pathExists(runDir)) {
-    throw new Error(
-      `Run ${options.runId} already exists in hot storage; refusing to overwrite it.`,
-    );
-  }
   const stagingRoot = join(options.runsRoot, RUNS_ROOT_STAGING_DIR_NAME);
   await mkdir(stagingRoot, { recursive: true });
   const stagingDir = await mkdtemp(join(stagingRoot, "restore-"));

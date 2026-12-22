@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
@@ -21,10 +21,11 @@ interface ValidatedEntry {
 /**
  * Writes one standard gzip-compressed tar payload for a run directory.
  *
- * Only regular files and directories are supported. Any other entry type
- * (symlink, hardlink, device, FIFO, socket, or other special file) fails the
- * archive before any payload is written, so archival is lossless and can
- * never silently drop data or carry a link that escapes the run directory.
+ * Only regular files (with a single link) and directories are supported. Any
+ * other entry type (symlink, hardlink with nlink > 1, device, FIFO, socket, or
+ * other special file) fails the archive before any payload, manifest or hot-run
+ * removal happens, so archival is lossless and can never silently drop data,
+ * emit a tar link entry, or carry a link that escapes the run directory.
  * Entry names stay relative to `sourceDir`.
  */
 export async function writeTarGzPayload(sourceDir: string, destinationPath: string): Promise<void> {
@@ -100,6 +101,12 @@ async function collectArchiveEntries(root: string): Promise<string[]> {
         entries.push(archivePath);
         await visit(target);
       } else if (child.isFile()) {
+        const stats = await lstat(target);
+        if (stats.nlink > 1) {
+          throw new Error(
+            `Run directory contains an unsafe entry that cannot be archived: ${archivePath} (hardlink with ${stats.nlink} links).`,
+          );
+        }
         entries.push(archivePath);
       } else {
         const kind = child.isSymbolicLink()

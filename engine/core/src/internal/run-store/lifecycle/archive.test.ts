@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -228,6 +228,45 @@ describe("storage archive and restore", () => {
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("fails archive creation on a hardlinked file and preserves the hot run with no archive output", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    await writeTerminalRun(runsRoot, "hardlinked-entry", "workflow-a", "2026-01-01T00:00:00.000Z");
+    await writeFile(join(runsRoot, "hardlinked-entry", "artifact.txt"), "hello", "utf8");
+    await link(
+      join(runsRoot, "hardlinked-entry", "artifact.txt"),
+      join(runsRoot, "hardlinked-entry", "artifact-link.txt"),
+    );
+
+    await expect(
+      archiveRun({
+        runsRoot,
+        runId: "hardlinked-entry",
+        now: new Date("2026-01-03T00:00:00.000Z"),
+      }),
+    ).rejects.toThrow(/unsafe entry.*hardlink/u);
+
+    await expect(
+      readFile(join(runsRoot, "hardlinked-entry", "artifact.txt"), "utf8"),
+    ).resolves.toBe("hello");
+    await expect(
+      readFile(join(runsRoot, "hardlinked-entry", "artifact-link.txt"), "utf8"),
+    ).resolves.toBe("hello");
+    await expect(stat(join(runsRoot, "hardlinked-entry", "events.jsonl"))).resolves.toBeDefined();
+    const archiveEntries = await readdir(join(runsRoot, ".archive")).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") {
+          return [];
+        }
+        throw error;
+      },
+    );
+    expect(archiveEntries).toEqual([]);
+  });
+
   it("restores a historical archive without injecting synthetic state", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
@@ -281,6 +320,50 @@ describe("storage archive and restore", () => {
     await expect(restoreArchivedRun({ runsRoot, runId: "restore-conflict" })).rejects.toThrow(
       "already exists in hot storage",
     );
+  });
+
+  it("reports the existing hot run before a missing or invalid manifest without side effects", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    const cases: readonly {
+      readonly runId: string;
+      readonly manifestText?: string;
+    }[] = [
+      { runId: "existing-without-manifest" },
+      { runId: "existing-with-invalid-manifest", manifestText: "{not json" },
+    ];
+    for (const candidate of cases) {
+      const runDir = join(runsRoot, candidate.runId);
+      await mkdir(runDir, { recursive: true });
+      await writeFile(join(runDir, "artifact.txt"), "hot-content", "utf8");
+      const archiveDir = join(runsRoot, ".archive");
+      await mkdir(archiveDir, { recursive: true });
+      const payloadPath = join(archiveDir, `${candidate.runId}.tar.gz`);
+      await writeFile(payloadPath, "payload-sentinel", "utf8");
+      const manifestPath = join(archiveDir, `${candidate.runId}.manifest.json`);
+      if (candidate.manifestText !== undefined) {
+        await writeFile(manifestPath, candidate.manifestText, "utf8");
+      }
+      const payloadBefore = await readFile(payloadPath);
+      const manifestBefore =
+        candidate.manifestText === undefined ? undefined : await readFile(manifestPath);
+
+      await expect(restoreArchivedRun({ runsRoot, runId: candidate.runId })).rejects.toThrow(
+        /already exists in hot storage/u,
+      );
+
+      await expect(readFile(join(runDir, "artifact.txt"), "utf8")).resolves.toBe("hot-content");
+      expect((await readFile(payloadPath)).equals(payloadBefore)).toBe(true);
+      if (manifestBefore !== undefined) {
+        expect((await readFile(manifestPath)).equals(manifestBefore)).toBe(true);
+      } else {
+        await expect(stat(manifestPath)).rejects.toMatchObject({ code: "ENOENT" });
+      }
+      await expect(stat(join(runsRoot, ".staging"))).rejects.toMatchObject({ code: "ENOENT" });
+    }
   });
 
   it("archives, restores, and deletes tracked run artifacts as one cleanup unit", async ({

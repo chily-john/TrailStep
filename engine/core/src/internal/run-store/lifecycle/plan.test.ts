@@ -10,9 +10,11 @@ import { listRunSummaries } from "../summaries/summaries.js";
 import { readArchiveManifests } from "./archive.js";
 import {
   applyStorageLifecycle,
+  DEFAULT_STORAGE_LIFECYCLE_CONFIG,
   pinRun,
   planStorageLifecycle,
   readStorageLifecycleStatus,
+  resolveStorageLifecyclePolicy,
 } from "./lifecycle.js";
 
 describe("storage lifecycle planning", () => {
@@ -163,6 +165,101 @@ describe("storage lifecycle planning", () => {
     });
     expect(actions.map((action) => `${action.action}:${action.runId}`)).toEqual([
       "delete-archive:old-terminal",
+    ]);
+  });
+
+  it("pins the built-in storage lifecycle defaults", () => {
+    expect(DEFAULT_STORAGE_LIFECYCLE_CONFIG).toEqual({
+      enabled: true,
+      archiveAfter: "7d",
+      deleteAfter: "30d",
+      tmp: { archiveAfter: "1d", deleteAfter: "2d" },
+      runOn: ["run", "open", "runs"],
+      throttle: "1h",
+    });
+    expect(resolveStorageLifecyclePolicy(undefined)).toEqual({
+      enabled: true,
+      archiveAfterDays: 7,
+      deleteAfterDays: 30,
+      tmpRetention: { archiveAfterDays: 1, deleteAfterDays: 2 },
+      runOnEntries: ["run", "open", "runs"],
+      throttleMs: 3_600_000,
+      workflows: {},
+    });
+  });
+
+  it("resolves raw config overrides, false opt-outs, and workflow retention", () => {
+    expect(
+      resolveStorageLifecyclePolicy({
+        enabled: false,
+        archiveAfter: "12h",
+        deleteAfter: false,
+        tmp: { archiveAfter: false, deleteAfter: "4d" },
+        runOn: ["run", "runs"],
+        throttle: false,
+        workflows: {
+          review: { archiveAfter: "2d", deleteAfter: false },
+        },
+      }),
+    ).toEqual({
+      enabled: false,
+      archiveAfterDays: 0.5,
+      deleteAfterDays: false,
+      tmpRetention: { archiveAfterDays: false, deleteAfterDays: 4 },
+      runOnEntries: ["run", "runs"],
+      throttleMs: false,
+      workflows: {
+        review: { archiveAfterDays: 2, deleteAfterDays: false },
+      },
+    });
+
+    expect(
+      resolveStorageLifecyclePolicy({ workflows: { review: { archiveAfter: "2d" } } }).workflows,
+    ).toEqual({ review: { archiveAfterDays: 2 } });
+  });
+
+  it("applies built-in defaults when policy is omitted and honors explicit opt-out", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    await writeTerminalRun(runsRoot, "default-archive", "workflow-a", "2026-01-01T00:00:00.000Z");
+    await writeTerminalRun(runsRoot, "default-delete", "workflow-a", "2025-11-01T00:00:00.000Z");
+    const now = new Date("2026-01-10T00:00:00.000Z");
+
+    await expect(readStorageLifecycleStatus({ cwd, runsRoot })).resolves.toMatchObject({
+      enabled: true,
+    });
+
+    const planned = await planStorageLifecycle({ cwd, runsRoot, now });
+    expect(planned.map((action) => `${action.action}:${action.runId}`).sort()).toEqual([
+      "archive:default-archive",
+      "delete-hot:default-delete",
+    ]);
+
+    await expect(
+      planStorageLifecycle({ cwd, runsRoot, now, policy: { enabled: false } }),
+    ).resolves.toEqual([]);
+    await expect(
+      readStorageLifecycleStatus({ cwd, runsRoot, policy: { enabled: false } }),
+    ).resolves.toMatchObject({ enabled: false });
+
+    const archiveOnly = await planStorageLifecycle({
+      cwd,
+      runsRoot,
+      now,
+      policy: { deleteAfterDays: false },
+    });
+    expect(archiveOnly.map((action) => `${action.action}:${action.runId}`).sort()).toEqual([
+      "archive:default-archive",
+      "archive:default-delete",
+    ]);
+
+    const applied = await applyStorageLifecycle({ cwd, runsRoot, now });
+    expect(applied.map((action) => `${action.action}:${action.runId}`).sort()).toEqual([
+      "archive:default-archive",
+      "delete-hot:default-delete",
     ]);
   });
 });

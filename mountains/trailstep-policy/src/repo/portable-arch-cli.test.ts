@@ -94,9 +94,11 @@ describe("portable architecture CLI entry", () => {
     // (markProjectRoot import in watch-command.test.ts) -> 1142/3449.
     // Residual cleanup adds the defining/shared-resolver validation edges
     // (core defineWorkflow -> shape, MCP tools re-export seam): 1142/3449 ->
-    // 1142/3452.
-    expect(written.files.total).toBe(1142);
-    expect(written.edges.total).toBe(3452);
+    // 1142/3452. The S1a storage lifecycle config/defaults slice adds the core
+    // state/lock persistence module and its re-exports plus its test: 1142/3452
+    // -> 1145/3461.
+    expect(written.files.total).toBe(1145);
+    expect(written.edges.total).toBe(3461);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

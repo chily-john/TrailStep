@@ -231,8 +231,11 @@ describe("golden scorecard over engine/core/src", () => {
     // workflow-tag normalization module: 283/1273/741/532 -> 284/1275/743/532.
     // Residual cleanup adds the defineWorkflow -> shape front-door validation
     // edge: 284/1275/743/532 -> 284/1276/744/532.
-    expect(first.files.production).toBe(284);
-    expect(first.edges.production).toEqual({ total: 1276, value: 744, type: 532 });
+    // S1a storage lifecycle config/defaults adds the core state/lock persistence
+    // module plus its front-door/public re-exports: 284/1276/744/532 ->
+    // 285/1283/749/534 (one production file, five value and two type edges).
+    expect(first.files.production).toBe(285);
+    expect(first.edges.production).toEqual({ total: 1283, value: 749, type: 534 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -275,11 +278,13 @@ describe("golden scorecard over engine/core/src", () => {
     // A17 PS-C6 adds workflow-reference.test.ts (provider targeting owner child)
     // and watch-observation.test.ts (run-store summaries band-root child):
     // owner test children 96 -> 97, bandRoot test children 15 -> 16.
+    // S1a storage lifecycle config/defaults adds state.test.ts under the
+    // run-store lifecycle owner folder: owner test children 97 -> 98.
     expect(first.metrics.folderWidth.owner.folders).toBe(83);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("engine/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(97);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(98);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);

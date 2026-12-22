@@ -152,7 +152,7 @@ Use direct refs for local files, registered refs for named project or user workf
 
 - Do not manually edit `.trailstep/runs`.
 - Local run artifacts are runtime outputs, not source of truth.
-- Configure filesystem run cleanup under `storage.lifecycle` with duration strings such as `compressAfter: "7d"` and `deleteAfter: "30d"`; per-workflow overrides live under `storage.lifecycle.workflows`.
+- Configure filesystem run cleanup under `storage.lifecycle` with duration strings such as `archiveAfter: "7d"` and `deleteAfter: "30d"`; defaults are archiveAfter `7d`, deleteAfter `30d`, tmp archiveAfter `1d`/deleteAfter `2d`, runOn run/open/runs, and throttle `1h`; per-workflow overrides live under `storage.lifecycle.workflows`, and `trailstep init` writes the explicit defaults while preserving existing values.
 - `trailstep storage gc` applies the configured lifecycle and skips pinned runs. `restore` refuses to overwrite hot runs and removes the archive copy after success. `pin`/`unpin` operate on hot runs; restore archived runs first. `delete` removes hot or archived runs but refuses pinned runs.
 - Use `trailstep continue` for normal continuation and `trailstep retry` for failed steps instead of adding a custom resume path.
 - Keep reusable workflow behavior in workflow source and package exports, not in generated run directories.

@@ -401,7 +401,7 @@ describe("parseTrailStepConfig", () => {
     expect(parsed.mcp).toBeUndefined();
   });
 
-  it("parses storage lifecycle retention durations and workflow overrides", () => {
+  it("parses storage lifecycle retention durations, tmp retention, and workflow overrides", () => {
     const parsed = parseTrailStepConfig({
       version: 1,
       customProviders: {},
@@ -409,12 +409,13 @@ describe("parseTrailStepConfig", () => {
       storage: {
         lifecycle: {
           enabled: true,
-          compressAfter: "7d",
+          archiveAfter: "7d",
           deleteAfter: "30d",
+          tmp: { archiveAfter: "1d", deleteAfter: "2d" },
           runOn: ["run", "runs"],
           throttle: "12h",
           workflows: {
-            review: { compressAfter: "2d", deleteAfter: false },
+            review: { archiveAfter: "2d", deleteAfter: false },
           },
         },
       },
@@ -422,13 +423,39 @@ describe("parseTrailStepConfig", () => {
 
     expect(parsed.storage?.lifecycle).toEqual({
       enabled: true,
-      compressAfter: "7d",
+      archiveAfter: "7d",
       deleteAfter: "30d",
+      tmp: { archiveAfter: "1d", deleteAfter: "2d" },
       runOn: ["run", "runs"],
       throttle: "12h",
       workflows: {
-        review: { compressAfter: "2d", deleteAfter: false },
+        review: { archiveAfter: "2d", deleteAfter: false },
       },
+    });
+  });
+
+  it("accepts throttle false and per-field false retention opt-outs", () => {
+    const parsed = parseTrailStepConfig({
+      version: 1,
+      customProviders: {},
+      agents: {},
+      storage: {
+        lifecycle: {
+          enabled: false,
+          archiveAfter: false,
+          deleteAfter: false,
+          tmp: { archiveAfter: false, deleteAfter: "4d" },
+          throttle: false,
+        },
+      },
+    });
+
+    expect(parsed.storage?.lifecycle).toEqual({
+      enabled: false,
+      archiveAfter: false,
+      deleteAfter: false,
+      tmp: { archiveAfter: false, deleteAfter: "4d" },
+      throttle: false,
     });
   });
 
@@ -441,12 +468,13 @@ describe("parseTrailStepConfig", () => {
         storage: {
           lifecycle: {
             enabled: "yes",
-            compressAfter: "soon",
+            archiveAfter: "soon",
             deleteAfter: 30,
+            tmp: { archiveAfter: "1fortnight", deleteAfter: 2 },
             runOn: ["run", "invalid"],
             throttle: 1,
             workflows: {
-              review: { compressAfter: "1fortnight" },
+              review: { archiveAfter: "1fortnight" },
             },
           },
         },
@@ -459,10 +487,61 @@ describe("parseTrailStepConfig", () => {
         diagnostics: [
           "storage.lifecycle.runOn entries must be one of run, open, or runs.",
           "storage.lifecycle.enabled must be a boolean when present.",
-          "storage.lifecycle.throttle must be a string or false when present.",
-          "storage.lifecycle.compressAfter must be a duration string (for example 7d, 12h, or 2w) or false when present.",
+          "storage.lifecycle.throttle must be a duration string (for example 1h, 30m, or 2w) or false when present.",
+          "storage.lifecycle.archiveAfter must be a duration string (for example 7d, 12h, or 2w) or false when present.",
           "storage.lifecycle.deleteAfter must be a duration string (for example 7d, 12h, or 2w) or false when present.",
-          "storage.lifecycle.workflows.review.compressAfter must be a duration string (for example 7d, 12h, or 2w) or false when present.",
+          "storage.lifecycle.tmp.archiveAfter must be a duration string (for example 7d, 12h, or 2w) or false when present.",
+          "storage.lifecycle.tmp.deleteAfter must be a duration string (for example 7d, 12h, or 2w) or false when present.",
+          "storage.lifecycle.workflows.review.archiveAfter must be a duration string (for example 7d, 12h, or 2w) or false when present.",
+        ],
+      });
+    }
+  });
+
+  it("rejects an invalid throttle duration string with a clear diagnostic", () => {
+    try {
+      parseTrailStepConfig({
+        version: 1,
+        customProviders: {},
+        agents: {},
+        storage: { lifecycle: { throttle: "soon" } },
+      });
+      throw new Error("Expected parseTrailStepConfig to reject an invalid throttle duration.");
+    } catch (error) {
+      expect(error).toBeInstanceOf(TrailStepFailureError);
+      expect((error as TrailStepFailureError).failure.details).toEqual({
+        diagnostics: [
+          "storage.lifecycle.throttle must be a duration string (for example 1h, 30m, or 2w) or false when present.",
+        ],
+      });
+    }
+  });
+
+  it("reports the legacy compressAfter key as renamed at every lifecycle scope", () => {
+    try {
+      parseTrailStepConfig({
+        version: 1,
+        customProviders: {},
+        agents: {},
+        storage: {
+          lifecycle: {
+            compressAfter: "7d",
+            tmp: { compressAfter: "1d" },
+            workflows: {
+              review: { compressAfter: "2d" },
+            },
+          },
+        },
+      });
+      throw new Error("Expected parseTrailStepConfig to reject the legacy compressAfter key.");
+    } catch (error) {
+      expect(error).toBeInstanceOf(TrailStepFailureError);
+      expect((error as TrailStepFailureError).failure.code).toBe("validation_failed");
+      expect((error as TrailStepFailureError).failure.details).toEqual({
+        diagnostics: [
+          "storage.lifecycle.compressAfter has been renamed to archiveAfter; use archiveAfter.",
+          "storage.lifecycle.tmp.compressAfter has been renamed to archiveAfter; use archiveAfter.",
+          "storage.lifecycle.workflows.review.compressAfter has been renamed to archiveAfter; use archiveAfter.",
         ],
       });
     }

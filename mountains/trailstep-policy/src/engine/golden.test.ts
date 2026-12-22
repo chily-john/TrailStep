@@ -270,11 +270,14 @@ const GOLDEN = {
 // 284/1275/743/532 (one production file, two production value edges).
 // Residual cleanup adds the defineWorkflow -> shape front-door validation edge:
 // 284/1275/743/532 -> 284/1276/744/532.
+// S1a storage lifecycle config/defaults adds the core state/lock persistence
+// module plus its front-door/public re-exports: 284/1276/744/532 ->
+// 285/1283/749/534.
 const MEASURED = {
-  files: 284,
-  edges: 1276,
-  valueEdges: 744,
-  typeEdges: 532,
+  files: 285,
+  edges: 1283,
+  valueEdges: 749,
+  typeEdges: 534,
 } as const;
 
 function expectWithin(

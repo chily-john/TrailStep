@@ -1375,6 +1375,18 @@ const PINNED_TREES = [
           "engine/core/src/internal/run-store/lifecycle/paths.ts",
         ],
       },
+      {
+        name: "storage lifecycle state",
+        artifact: ".storage-lifecycle.json",
+        writers: ["engine/core/src/internal/run-store/lifecycle/state.ts"],
+        readers: ["engine/core/src/internal/run-store/lifecycle/state.ts"],
+      },
+      {
+        name: "storage lifecycle lock",
+        artifact: ".storage-lifecycle.lock",
+        writers: ["engine/core/src/internal/run-store/lifecycle/state.ts"],
+        readers: ["engine/core/src/internal/run-store/lifecycle/state.ts"],
+      },
     ],
     ruleHomes: [
       {

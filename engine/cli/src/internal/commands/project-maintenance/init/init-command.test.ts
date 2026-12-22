@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
+import { DEFAULT_STORAGE_LIFECYCLE_CONFIG } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import {
@@ -170,10 +171,7 @@ describe("initCommand", () => {
           if (prompt === "Configure another agent?") {
             return false;
           }
-          if (
-            prompt === "Install the TrailStep usage and authoring skills?" ||
-            prompt === "Configure recommended run artifact lifecycle storage?"
-          ) {
+          if (prompt === "Install the TrailStep usage and authoring skills?") {
             return false;
           }
           if (prompt.startsWith("Register the TrailStep MCP server")) {
@@ -203,6 +201,7 @@ describe("initCommand", () => {
       "Don't see your provider? Add any TrailStep-compatible provider manifest/package with trailstep providers add <path-or-package>.",
     );
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       providers: {
         pi: {
           source: {
@@ -282,10 +281,7 @@ describe("initCommand", () => {
             if (prompt === "Configure another agent?") {
               return false;
             }
-            if (
-              prompt === "Install the TrailStep usage and authoring skills?" ||
-              prompt === "Configure recommended run artifact lifecycle storage?"
-            ) {
+            if (prompt === "Install the TrailStep usage and authoring skills?") {
               return false;
             }
             if (prompt.startsWith("Register the TrailStep MCP server")) {
@@ -365,10 +361,7 @@ describe("initCommand", () => {
           if (prompt === "Configure another agent?") {
             return false;
           }
-          if (
-            prompt === "Install the TrailStep usage and authoring skills?" ||
-            prompt === "Configure recommended run artifact lifecycle storage?"
-          ) {
+          if (prompt === "Install the TrailStep usage and authoring skills?") {
             return false;
           }
           if (prompt.startsWith("Register the TrailStep MCP server")) {
@@ -386,6 +379,7 @@ describe("initCommand", () => {
       "Reasoning/thinking override",
     ]);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       agents: { default: [{ provider: "claude" }] },
     });
   });
@@ -430,10 +424,7 @@ describe("initCommand", () => {
           if (prompt === "Configure another agent?") {
             return false;
           }
-          if (
-            prompt === "Install the TrailStep usage and authoring skills?" ||
-            prompt === "Configure recommended run artifact lifecycle storage?"
-          ) {
+          if (prompt === "Install the TrailStep usage and authoring skills?") {
             return false;
           }
           if (prompt.startsWith("Register the TrailStep MCP server")) {
@@ -446,6 +437,7 @@ describe("initCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       agents: { default: [{ provider: "codex", thinking: "xhigh" }] },
     });
   });
@@ -525,10 +517,7 @@ describe("initCommand", () => {
           if (prompt === "Configure another agent?") {
             return false;
           }
-          if (
-            prompt === "Install the TrailStep usage and authoring skills?" ||
-            prompt === "Configure recommended run artifact lifecycle storage?"
-          ) {
+          if (prompt === "Install the TrailStep usage and authoring skills?") {
             return false;
           }
           if (prompt.startsWith("Register the TrailStep MCP server")) {
@@ -541,6 +530,7 @@ describe("initCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       customProviders: {
         "local-agent": {
           binary: "agent-bin",
@@ -629,10 +619,7 @@ describe("initCommand", () => {
           if (prompt === "Configure another agent?") {
             return false;
           }
-          if (
-            prompt === "Install the TrailStep usage and authoring skills?" ||
-            prompt === "Configure recommended run artifact lifecycle storage?"
-          ) {
+          if (prompt === "Install the TrailStep usage and authoring skills?") {
             return false;
           }
           if (prompt.startsWith("Register the TrailStep MCP server")) {
@@ -645,6 +632,7 @@ describe("initCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       agents: { default: [{ provider: "claude", model: "sonnet" }] },
     });
   });
@@ -725,10 +713,7 @@ describe("initCommand", () => {
           if (prompt === "Custom provider supports thinking overrides?") {
             return false;
           }
-          if (
-            prompt === "Install the TrailStep usage and authoring skills?" ||
-            prompt === "Configure recommended run artifact lifecycle storage?"
-          ) {
+          if (prompt === "Install the TrailStep usage and authoring skills?") {
             return false;
           }
           if (prompt.startsWith("Register the TrailStep MCP server")) {
@@ -741,6 +726,7 @@ describe("initCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config-local.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       customProviders: {
         "local-agent": {
           binary: "agent-bin",
@@ -798,9 +784,6 @@ describe("initCommand", () => {
         async confirm(prompt) {
           confirmPrompts.push(prompt);
           if (prompt === "Configure another agent?") {
-            return false;
-          }
-          if (prompt === "Configure recommended run artifact lifecycle storage?") {
             return false;
           }
           if (prompt === "Install the TrailStep usage and authoring skills?") {
@@ -884,9 +867,6 @@ describe("initCommand", () => {
           if (prompt === "Configure another agent?") {
             return false;
           }
-          if (prompt === "Configure recommended run artifact lifecycle storage?") {
-            return false;
-          }
           if (prompt.startsWith("Register the TrailStep MCP server")) {
             return false;
           }
@@ -904,6 +884,7 @@ describe("initCommand", () => {
     expect(confirmPrompts).not.toContain("Install the TrailStep usage and authoring skills?");
     expect(skillsCalls).toHaveLength(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       agents: { default: [{ provider: "claude", model: "sonnet" }] },
     });
   });
@@ -952,9 +933,6 @@ describe("initCommand", () => {
           async confirm(prompt) {
             confirmPrompts.push(prompt);
             if (prompt === "Configure another agent?") {
-              return false;
-            }
-            if (prompt === "Configure recommended run artifact lifecycle storage?") {
               return false;
             }
             if (prompt.startsWith("Register the TrailStep MCP server")) {
@@ -1015,9 +993,6 @@ describe("initCommand", () => {
           },
           async confirm(prompt) {
             if (prompt === "Configure another agent?") {
-              return false;
-            }
-            if (prompt === "Configure recommended run artifact lifecycle storage?") {
               return false;
             }
             if (prompt.startsWith("Register the TrailStep MCP server")) {
@@ -1123,9 +1098,6 @@ describe("initCommand", () => {
             if (prompt === "Configure another agent?") {
               return false;
             }
-            if (prompt === "Configure recommended run artifact lifecycle storage?") {
-              return false;
-            }
             if (prompt.startsWith("Register the TrailStep MCP server")) {
               return false;
             }
@@ -1157,6 +1129,7 @@ describe("initCommand", () => {
     expect(skillsCalls[1]?.args.slice(3)).toEqual(["--agent", "*", "-y"]);
     expect(lines).toContain("Installed TrailStep usage and authoring skills.");
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       agents: { default: [{ provider: "claude", model: "sonnet" }] },
       skillInstallations: {
         trailstep: await packagedSkillMarker("project"),
@@ -1218,9 +1191,6 @@ describe("initCommand", () => {
             if (prompt === "Configure another agent?") {
               return false;
             }
-            if (prompt === "Configure recommended run artifact lifecycle storage?") {
-              return false;
-            }
             if (prompt.startsWith("Register the TrailStep MCP server")) {
               return false;
             }
@@ -1240,6 +1210,7 @@ describe("initCommand", () => {
     expect(skillsCalls[0]?.args.slice(-1)).toEqual(["-g"]);
     expect(skillsCalls[1]?.args.slice(-1)).toEqual(["-g"]);
     expect(await readJson(resolve(homeDir, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       agents: { default: [{ provider: "claude", model: "sonnet" }] },
       skillInstallations: {
         trailstep: await packagedSkillMarker("user"),
@@ -1288,9 +1259,6 @@ describe("initCommand", () => {
             if (prompt === "Configure another agent?") {
               return false;
             }
-            if (prompt === "Configure recommended run artifact lifecycle storage?") {
-              return false;
-            }
             if (prompt.startsWith("Register the TrailStep MCP server")) {
               return false;
             }
@@ -1305,6 +1273,7 @@ describe("initCommand", () => {
     );
 
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       agents: { default: [{ provider: "claude", model: "sonnet" }] },
     });
   });
@@ -1371,10 +1340,7 @@ describe("initCommand", () => {
           if (prompt === "Configure another agent?") {
             return false;
           }
-          if (
-            prompt === "Install the TrailStep usage and authoring skills?" ||
-            prompt === "Configure recommended run artifact lifecycle storage?"
-          ) {
+          if (prompt === "Install the TrailStep usage and authoring skills?") {
             return false;
           }
           if (prompt.startsWith("Register the TrailStep MCP server")) {
@@ -1401,6 +1367,7 @@ describe("initCommand", () => {
     expect(packageCommands).toHaveLength(1);
     expect(resolve(packageCommands[0]?.cwd ?? "")).toBe(root);
     expect(await readJson(resolve(root, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       providers: {
         pi: {
           source: {
@@ -1482,10 +1449,7 @@ describe("initCommand", () => {
           if (prompt === "Configure another agent?") {
             return false;
           }
-          if (
-            prompt === "Install the TrailStep usage and authoring skills?" ||
-            prompt === "Configure recommended run artifact lifecycle storage?"
-          ) {
+          if (prompt === "Install the TrailStep usage and authoring skills?") {
             return false;
           }
           if (prompt.startsWith("Register the TrailStep MCP server")) {
@@ -1512,6 +1476,7 @@ describe("initCommand", () => {
     expect(packageCommands).toHaveLength(1);
     expect(resolve(packageCommands[0]?.cwd ?? "")).toBe(packageStore);
     expect(await readJson(resolve(homeDir, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       providers: {
         pi: {
           source: {
@@ -1528,6 +1493,87 @@ describe("initCommand", () => {
     await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
     await expect(stat(join(root, "package.json"))).rejects.toMatchObject({ code: "ENOENT" });
     await expect(stat(join(root, "node_modules"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("fills missing storage lifecycle defaults while preserving existing lifecycle values", async ({
+    task,
+  }) => {
+    const cwd = join(
+      "node_modules",
+      ".tmp-trailstep-init-command-tests",
+      `${task.id}-${randomUUID()}`,
+    );
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    await seedTestProviderConfig(configPath);
+    await writeJson(configPath, {
+      storage: {
+        lifecycle: {
+          enabled: false,
+          archiveAfter: "14d",
+          tmp: { deleteAfter: "5d" },
+          workflows: {
+            review: { archiveAfter: "2d", deleteAfter: false },
+          },
+        },
+      },
+    });
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
+    const command = resolveCommand(["init", "--scope", "project", "--no-install-skill"]);
+
+    const exitCode = await command.run(
+      command.parseArgs(["init", "--scope", "project", "--no-install-skill"]) as never,
+      {
+        cwd,
+        io: { writeLine: () => undefined, writeError: () => undefined },
+        prompts: {
+          async text(prompt) {
+            throw new Error(`Unexpected text prompt: ${prompt}`);
+          },
+          async select(prompt) {
+            if (prompt === "Provider") {
+              return "claude";
+            }
+            if (prompt === "Model override") {
+              return "Use provider default";
+            }
+            if (prompt === "Reasoning/thinking override") {
+              return "Use provider default";
+            }
+            if (prompt.startsWith("Register the TrailStep MCP server")) {
+              return "no";
+            }
+            throw new Error(`Unexpected select prompt: ${prompt}`);
+          },
+          async confirm(prompt) {
+            if (prompt === "Configure another agent?") {
+              return false;
+            }
+            if (prompt.startsWith("Register the TrailStep MCP server")) {
+              return false;
+            }
+            throw new Error(`Unexpected confirm prompt: ${prompt}`);
+          },
+        },
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(await readJson(configPath)).toEqual({
+      storage: {
+        lifecycle: {
+          enabled: false,
+          archiveAfter: "14d",
+          deleteAfter: "30d",
+          tmp: { deleteAfter: "5d", archiveAfter: "1d" },
+          runOn: ["run", "open", "runs"],
+          throttle: "1h",
+          workflows: {
+            review: { archiveAfter: "2d", deleteAfter: false },
+          },
+        },
+      },
+      agents: { default: [{ provider: "claude" }] },
+    });
   });
 
   it("rejects omitted scope when prompts are unavailable", async () => {

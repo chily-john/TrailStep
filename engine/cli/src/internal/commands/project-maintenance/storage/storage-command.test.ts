@@ -8,6 +8,9 @@ import { describe, expect, it } from "vitest";
 import { main } from "../../../../index.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+
 describe("storage command", () => {
   it("prints usage for bare storage when prompts are unavailable", async ({ task }) => {
     const cwd = resolve(join("node_modules", ".tmp-trailstep-storage-command-tests", task.id));
@@ -108,7 +111,7 @@ describe("storage command mutating safety paths", () => {
     const runsRoot = join(cwd, "runs");
     await writeLifecycleConfig(cwd, {
       enabled: true,
-      compressAfter: "1d",
+      archiveAfter: "1d",
       deleteAfter: "3650d",
     });
     await writeTerminalRun(runsRoot, "old-run", "2020-01-01T00:00:00.000Z");
@@ -128,7 +131,7 @@ describe("storage command mutating safety paths", () => {
   it("refuses to restore over an existing hot run", async ({ task }) => {
     const cwd = await setupStorageProject(task, "restore-overwrite");
     const runsRoot = join(cwd, "runs");
-    await writeLifecycleConfig(cwd, { enabled: true, compressAfter: "1d", deleteAfter: false });
+    await writeLifecycleConfig(cwd, { enabled: true, archiveAfter: "1d", deleteAfter: false });
     await writeTerminalRun(runsRoot, "restore-conflict", "2020-01-01T00:00:00.000Z");
 
     const gc = await runStorage(cwd, ["storage", "gc"]);
@@ -185,7 +188,7 @@ describe("storage command mutating safety paths", () => {
   }) => {
     const cwd = await setupStorageProject(task, "corrupt-manifest-warning");
     const runsRoot = join(cwd, "runs");
-    await writeLifecycleConfig(cwd, { enabled: true, compressAfter: "1d", deleteAfter: false });
+    await writeLifecycleConfig(cwd, { enabled: true, archiveAfter: "1d", deleteAfter: false });
     await mkdir(join(runsRoot, ".archive"), { recursive: true });
     await writeFile(join(runsRoot, ".archive", "broken.manifest.json"), "{not json\n", "utf8");
 
@@ -204,7 +207,7 @@ describe("storage command mutating safety paths", () => {
   it("distinguishes archived runs from hot runs for pin, unpin, and restore", async ({ task }) => {
     const cwd = await setupStorageProject(task, "archived-vs-hot");
     const runsRoot = join(cwd, "runs");
-    await writeLifecycleConfig(cwd, { enabled: true, compressAfter: "1d", deleteAfter: false });
+    await writeLifecycleConfig(cwd, { enabled: true, archiveAfter: "1d", deleteAfter: false });
     await writeTerminalRun(runsRoot, "archived-run", "2020-01-01T00:00:00.000Z");
     await runStorage(cwd, ["storage", "gc"]);
 
@@ -246,7 +249,7 @@ describe("storage lifecycle duration parity", () => {
       const runsRoot = join(cwd, "runs");
       await writeLifecycleConfig(cwd, {
         enabled: true,
-        compressAfter: duration,
+        archiveAfter: duration,
         deleteAfter: false,
       });
       await writeTerminalRun(runsRoot, `old-${index}`, "2020-01-01T00:00:00.000Z");
@@ -258,14 +261,123 @@ describe("storage lifecycle duration parity", () => {
     }
   });
 
-  it("imports the shared duration parser instead of defining a local copy", async () => {
+  it("delegates policy resolution to core instead of mapping durations locally", async () => {
     const source = await readFile(
       fileURLToPath(new URL("./storage-command.ts", import.meta.url)),
       "utf8",
     );
 
-    expect(source).toContain("parseStorageLifecycleDurationDays");
-    expect(source).not.toMatch(/function\s+durationDays\s*\(/u);
+    expect(source).toContain("resolveStorageLifecyclePolicy");
+    expect(source).not.toContain("parseStorageLifecycleDurationDays");
+    expect(source).not.toMatch(/function\s+(?:toPolicyDays|readLifecycleDuration)\s*\(/u);
+  });
+});
+
+describe("storage lifecycle defaults and precedence", () => {
+  it("applies built-in defaults when no config file exists", async ({ task }) => {
+    const cwd = await setupStorageProject(task, "defaults-no-config");
+    const runsRoot = join(cwd, "runs");
+    await writeTerminalRun(
+      runsRoot,
+      "archive-default",
+      new Date(Date.now() - 10 * DAY_MS).toISOString(),
+    );
+    await writeTerminalRun(
+      runsRoot,
+      "delete-default",
+      new Date(Date.now() - 40 * DAY_MS).toISOString(),
+    );
+
+    const status = await runStorage(cwd, ["storage", "status"]);
+    expect(status.exitCode).toBe(0);
+    expect(status.lines).toContain("Lifecycle enabled: yes");
+
+    const dryRun = await runStorage(cwd, ["storage", "gc", "--dry-run"]);
+    expect(dryRun.exitCode).toBe(0);
+    expect(dryRun.lines.join("\n")).toContain("Would apply: archive archive-default");
+    expect(dryRun.lines.join("\n")).toContain("Would apply: delete-hot delete-default");
+
+    const apply = await runStorage(cwd, ["storage", "gc"]);
+    expect(apply.exitCode).toBe(0);
+    await expect(stat(join(runsRoot, "archive-default"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(runsRoot, "delete-default"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(
+      stat(join(runsRoot, ".archive", "archive-default.manifest.json")),
+    ).resolves.toBeTruthy();
+  });
+
+  it("merges global, project, and local lifecycle config by precedence", async ({ task }) => {
+    const cwd = await setupStorageProject(task, "scope-precedence");
+    const homeDir = join(cwd, "home");
+    const runsRoot = join(cwd, "runs");
+    await writeScopeLifecycleConfig("global", cwd, homeDir, {
+      archiveAfter: "1d",
+      deleteAfter: false,
+    });
+    await writeTerminalRun(runsRoot, "old-run", new Date(Date.now() - 36 * HOUR_MS).toISOString());
+
+    const globalOnly = await runStorage(cwd, ["storage", "gc", "--dry-run"], { homeDir });
+    expect(globalOnly.exitCode).toBe(0);
+    expect(globalOnly.lines.join("\n")).toContain("Would apply: archive old-run");
+
+    await writeScopeLifecycleConfig("project", cwd, homeDir, {
+      archiveAfter: "2d",
+      deleteAfter: false,
+    });
+    const projectOverride = await runStorage(cwd, ["storage", "gc", "--dry-run"], { homeDir });
+    expect(projectOverride.exitCode).toBe(0);
+    expect(projectOverride.lines.join("\n")).toContain("no storage lifecycle actions");
+
+    await writeScopeLifecycleConfig("local", cwd, homeDir, {
+      archiveAfter: "12h",
+      deleteAfter: false,
+    });
+    const localOverride = await runStorage(cwd, ["storage", "gc", "--dry-run"], { homeDir });
+    expect(localOverride.exitCode).toBe(0);
+    expect(localOverride.lines.join("\n")).toContain("Would apply: archive old-run");
+  });
+
+  it("disables the lifecycle when global enabled is false", async ({ task }) => {
+    const cwd = await setupStorageProject(task, "global-disabled");
+    const homeDir = join(cwd, "home");
+    const runsRoot = join(cwd, "runs");
+    await writeScopeLifecycleConfig("global", cwd, homeDir, { enabled: false });
+    await writeTerminalRun(runsRoot, "old-run", "2020-01-01T00:00:00.000Z");
+
+    const status = await runStorage(cwd, ["storage", "status"], { homeDir });
+    expect(status.exitCode).toBe(0);
+    expect(status.lines).toContain("Lifecycle enabled: no");
+
+    const dryRun = await runStorage(cwd, ["storage", "gc", "--dry-run"], { homeDir });
+    expect(dryRun.exitCode).toBe(0);
+    expect(dryRun.lines.join("\n")).toContain("Lifecycle is disabled.");
+    expect(dryRun.lines.join("\n")).toContain("no storage lifecycle actions");
+    expect(dryRun.lines.join("\n")).not.toContain("Would apply: archive");
+    expect(dryRun.lines.join("\n")).not.toContain("Would apply: delete");
+  });
+
+  it("honors per-field archiveAfter and deleteAfter false opt-outs", async ({ task }) => {
+    const cwd = await setupStorageProject(task, "per-field-opt-out");
+    const runsRoot = join(cwd, "runs");
+    await writeTerminalRun(runsRoot, "old-run", new Date(Date.now() - 10 * DAY_MS).toISOString());
+
+    await writeLifecycleConfig(cwd, {
+      archiveAfter: false,
+      deleteAfter: "1d",
+    });
+    const deleteOnly = await runStorage(cwd, ["storage", "gc", "--dry-run"]);
+    expect(deleteOnly.exitCode).toBe(0);
+    expect(deleteOnly.lines.join("\n")).toContain("Would apply: delete-hot old-run");
+    expect(deleteOnly.lines.join("\n")).not.toContain("Would apply: archive old-run");
+
+    await writeLifecycleConfig(cwd, {
+      archiveAfter: "1d",
+      deleteAfter: false,
+    });
+    const archiveOnly = await runStorage(cwd, ["storage", "gc", "--dry-run"]);
+    expect(archiveOnly.exitCode).toBe(0);
+    expect(archiveOnly.lines.join("\n")).toContain("Would apply: archive old-run");
+    expect(archiveOnly.lines.join("\n")).not.toContain("Would apply: delete-hot old-run");
   });
 });
 
@@ -286,8 +398,20 @@ async function writeLifecycleConfig(
   cwd: string,
   lifecycle: Record<string, unknown>,
 ): Promise<void> {
+  await writeScopeLifecycleConfig("project", cwd, join(cwd, "home"), lifecycle);
+}
+
+async function writeScopeLifecycleConfig(
+  scope: "global" | "project" | "local",
+  cwd: string,
+  homeDir: string,
+  lifecycle: Record<string, unknown>,
+): Promise<void> {
+  const directory = scope === "global" ? join(homeDir, ".trailstep") : join(cwd, ".trailstep");
+  const fileName = scope === "local" ? "config-local.json" : "config.json";
+  await mkdir(directory, { recursive: true });
   await writeFile(
-    join(cwd, ".trailstep", "config.json"),
+    join(directory, fileName),
     `${JSON.stringify({ storage: { lifecycle } }, null, 2)}\n`,
     "utf8",
   );
@@ -296,6 +420,7 @@ async function writeLifecycleConfig(
 async function runStorage(
   cwd: string,
   argv: readonly string[],
+  options: { readonly homeDir?: string } = {},
 ): Promise<{
   readonly exitCode: number;
   readonly lines: readonly string[];
@@ -305,6 +430,7 @@ async function runStorage(
   const errors: string[] = [];
   const exitCode = await main({
     cwd,
+    homeDir: options.homeDir ?? join(cwd, "home"),
     env: { TRAILSTEP_RUNS_ROOT: "runs" },
     argv,
     prompts: undefined,

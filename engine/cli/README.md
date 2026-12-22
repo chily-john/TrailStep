@@ -32,7 +32,7 @@ trailstep workflows
 trailstep project/grill-it-away
 ```
 
-Use the interactive prompts to choose project scope, configure your agent/provider, install the TrailStep usage skill, and select workflows. Registered workflows let supported coding agents discover and invoke workflows from the agent UI through the installed skills and MCP integrations.
+Use the interactive prompts to choose project scope, configure your agent/provider, install the TrailStep usage skill, and select workflows. Registered workflows let supported coding agents discover and invoke workflows from the agent UI through the installed skills and MCP integrations. `trailstep init` always writes the explicit default `storage.lifecycle` block (`enabled: true`, `archiveAfter: "7d"`, `deleteAfter: "30d"`, `tmp: { archiveAfter: "1d", deleteAfter: "2d" }`, `runOn: ["run", "open", "runs"]`, `throttle: "1h"`) into the chosen scope, filling missing defaults without overwriting existing lifecycle values.
 
 <details>
 <summary>Scriptable setup</summary>
@@ -171,7 +171,9 @@ trailstep storage delete <runId>
 
 See the repository [CLI reference](https://github.com/chily-john/trailstep/blob/main/engine/cli/README.md) for the full command list and detailed behavior.
 
-### Storage lifecycle limitations
+### Storage lifecycle
+
+`storage.lifecycle` config uses duration strings or `false` per field: `archiveAfter` (default `7d`) archives terminal runs, `deleteAfter` (default `30d`) deletes hot or archived runs, and `tmp.archiveAfter`/`tmp.deleteAfter` default to `1d`/`2d`. `enabled` defaults to `true`; `enabled: false` disables the lifecycle globally, and a per-field `false` opts that action out. The earlier `compressAfter` key was renamed to `archiveAfter` and is rejected with a diagnostic. `runOn` defaults to `["run", "open", "runs"]`, `throttle` (duration string or `false`) defaults to `1h`, and per-workflow retention overrides live under `storage.lifecycle.workflows`. Built-in defaults live in core policy resolution, so a project with no config file gets the default effective behavior and `trailstep storage gc` delegates to the same core resolver.
 
 `trailstep storage gc` archives or deletes terminal, unpinned runs according to `storage.lifecycle`. Two liveness limitations are intentionally accepted for now. First, the `run.lock` check and the archive/delete filesystem mutation are not atomic: a process can acquire the lock after the check but before the directory is renamed or removed, so a just-started run may still be archived or deleted. A future fix would hold an exclusive lifecycle lock across the mutation or make it a compare-and-swap rename. Second, lock liveness is pid-only: if a run process died and its pid was reused by an unrelated live process, the stale lock looks live and archive/delete is blocked indefinitely. There is no stale-lock escape in this version; a future fix would check process start time or a boot identifier, or require an explicit operator override.
 

@@ -16,10 +16,28 @@ export { pinRun, unpinRun } from "./pin.js";
 export type {
   StorageLifecycleAction,
   StorageLifecyclePolicy,
+  StorageLifecycleRetentionPolicy,
+  StorageLifecycleRunOn,
   StorageLifecycleStatus,
 } from "./policy.js";
 export {
   applyStorageLifecycle,
+  DEFAULT_STORAGE_LIFECYCLE_CONFIG,
   planStorageLifecycle,
   readStorageLifecycleStatus,
+  resolveStorageLifecyclePolicy,
 } from "./policy.js";
+export type {
+  StorageLifecycleEntry,
+  StorageLifecycleLockOwner,
+  StorageLifecycleState,
+} from "./state.js";
+export {
+  readStorageLifecycleLock,
+  readStorageLifecycleState,
+  releaseStorageLifecycleLock,
+  storageLifecycleLockPath,
+  storageLifecycleStatePath,
+  writeStorageLifecycleLock,
+  writeStorageLifecycleState,
+} from "./state.js";

@@ -71,5 +71,8 @@ export type {
   TrailStepMcpConfig,
   TrailStepSettings,
   TrailStepStorageConfig,
+  TrailStepStorageLifecycleConfig,
+  TrailStepStorageLifecycleRetentionConfig,
+  TrailStepStorageLifecycleTmpConfig,
   TrailStepWorkflowConfig,
 } from "./trailstep-config.types.js";

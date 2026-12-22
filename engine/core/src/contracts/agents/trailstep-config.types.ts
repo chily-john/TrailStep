@@ -134,17 +134,26 @@ export interface TrailStepWorkflowConfig {
   readonly settings?: TrailStepSettings;
 }
 
-interface TrailStepStorageLifecycleRetentionConfig {
-  /** Duration string such as "7d"; false disables compression for the matching scope. */
-  readonly compressAfter?: string | false;
+export interface TrailStepStorageLifecycleRetentionConfig {
+  /** Duration string such as "7d"; false disables archiving for the matching scope. */
+  readonly archiveAfter?: string | false;
   /** Duration string such as "30d"; false disables deletion for the matching scope. */
   readonly deleteAfter?: string | false;
 }
 
-interface TrailStepStorageLifecycleConfig extends TrailStepStorageLifecycleRetentionConfig {
+export interface TrailStepStorageLifecycleTmpConfig {
+  /** Duration string such as "1d"; false disables tmp archiving. */
+  readonly archiveAfter?: string | false;
+  /** Duration string such as "2d"; false disables tmp deletion. */
+  readonly deleteAfter?: string | false;
+}
+
+export interface TrailStepStorageLifecycleConfig extends TrailStepStorageLifecycleRetentionConfig {
   readonly enabled?: boolean;
   readonly runOn?: readonly ("run" | "open" | "runs")[];
+  /** Duration string such as "1h"; false disables throttling. */
   readonly throttle?: string | false;
+  readonly tmp?: TrailStepStorageLifecycleTmpConfig;
   readonly workflows?: Readonly<Record<string, TrailStepStorageLifecycleRetentionConfig>>;
 }
 

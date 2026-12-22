@@ -1,10 +1,10 @@
-import type { StorageLifecycleAction, StorageLifecyclePolicy } from "@trailstep/core";
+import type { StorageLifecycleAction } from "@trailstep/core";
 import {
   applyStorageLifecycle,
   deleteRun,
-  parseStorageLifecycleDurationDays,
   pinRun,
   readStorageLifecycleStatus,
+  resolveStorageLifecyclePolicy,
   restoreArchivedRun,
   unpinRun,
 } from "@trailstep/core";
@@ -75,7 +75,8 @@ export const storageCommand: CliCommand<StorageArgs> = {
 
     const scope = await projectScope(context);
     const runsRoot = scope.runsRoot;
-    const policy = await loadStorageLifecyclePolicy(context, scope.projectRoot);
+    const config = await loadTrailStepConfig(scope.projectRoot, { homeDir: context.homeDir });
+    const policy = resolveStorageLifecyclePolicy(config?.storage?.lifecycle);
 
     if (selected === "status") {
       const status = await readStorageLifecycleStatus({
@@ -146,59 +147,6 @@ export const storageCommand: CliCommand<StorageArgs> = {
     return 0;
   },
 };
-
-async function loadStorageLifecyclePolicy(
-  context: CliCommandContext,
-  projectRoot: string,
-): Promise<StorageLifecyclePolicy> {
-  const config = await loadTrailStepConfig(projectRoot, { homeDir: context.homeDir });
-  const lifecycle = config?.storage?.lifecycle;
-  if (lifecycle === undefined) {
-    return {};
-  }
-
-  return {
-    ...(lifecycle.enabled === undefined ? {} : { enabled: lifecycle.enabled }),
-    ...(toPolicyDays(readLifecycleDuration(lifecycle, "compressAfter")) === undefined
-      ? {}
-      : { archiveAfterDays: toPolicyDays(readLifecycleDuration(lifecycle, "compressAfter")) }),
-    ...(toPolicyDays(readLifecycleDuration(lifecycle, "deleteAfter")) === undefined
-      ? {}
-      : { deleteAfterDays: toPolicyDays(readLifecycleDuration(lifecycle, "deleteAfter")) }),
-    ...(lifecycle.workflows === undefined
-      ? {}
-      : {
-          workflows: Object.fromEntries(
-            Object.entries(lifecycle.workflows).map(([workflowId, workflowLifecycle]) => [
-              workflowId,
-              {
-                ...(toPolicyDays(workflowLifecycle.compressAfter) === undefined
-                  ? {}
-                  : { archiveAfterDays: toPolicyDays(workflowLifecycle.compressAfter) }),
-                ...(toPolicyDays(workflowLifecycle.deleteAfter) === undefined
-                  ? {}
-                  : { deleteAfterDays: toPolicyDays(workflowLifecycle.deleteAfter) }),
-              },
-            ]),
-          ),
-        }),
-  } as StorageLifecyclePolicy;
-}
-
-function readLifecycleDuration(
-  value: object,
-  key: "compressAfter" | "deleteAfter",
-): string | false | undefined {
-  const field = (value as Record<string, unknown>)[key];
-  return typeof field === "string" || field === false ? field : undefined;
-}
-
-function toPolicyDays(value: string | false | undefined): number | false | undefined {
-  if (value === false) {
-    return false;
-  }
-  return typeof value === "string" ? parseStorageLifecycleDurationDays(value) : undefined;
-}
 
 function writeStorageWarnings(context: CliCommandContext, warnings: readonly string[]): void {
   for (const warning of warnings) {

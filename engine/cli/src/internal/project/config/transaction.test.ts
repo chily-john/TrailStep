@@ -241,14 +241,14 @@ describe("mutateConfigScope", () => {
   it("keeps a pre-existing unrelated key through the update", async () => {
     const location = await sandbox();
     const path = configScopePath("project", location);
-    await writeJson(path, { storage: { lifecycle: { compressAfter: "7d" } } });
+    await writeJson(path, { storage: { lifecycle: { archiveAfter: "7d" } } });
     await mutateConfigScope("project", location, (config) => ({
       ...config,
       settings: { timeout: 1000 },
     }));
 
     expect((await loadConfigScope("project", location)).value).toEqual({
-      storage: { lifecycle: { compressAfter: "7d" } },
+      storage: { lifecycle: { archiveAfter: "7d" } },
       settings: { timeout: 1000 },
     });
   });

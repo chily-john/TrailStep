@@ -48,25 +48,23 @@ function parseLifecycleConfig(
   if (value.enabled !== undefined && typeof value.enabled !== "boolean") {
     diagnostics.push("storage.lifecycle.enabled must be a boolean when present.");
   }
-  if (
-    value.throttle !== undefined &&
-    value.throttle !== false &&
-    typeof value.throttle !== "string"
-  ) {
-    diagnostics.push("storage.lifecycle.throttle must be a string or false when present.");
-  }
+  validateThrottle("storage.lifecycle.throttle", value.throttle, diagnostics);
 
   const retention = parseRetentionConfig("storage.lifecycle", value, diagnostics);
+  const tmp = parseRetentionConfig("storage.lifecycle.tmp", value.tmp, diagnostics);
   const workflows = parseWorkflowRetentionConfigs(value.workflows, diagnostics);
 
   return {
     ...(typeof value.enabled === "boolean" ? { enabled: value.enabled } : {}),
     ...(runOn === undefined ? {} : { runOn: runOn as readonly ("run" | "open" | "runs")[] }),
-    ...(value.throttle === undefined ||
-    (value.throttle !== false && typeof value.throttle !== "string")
-      ? {}
-      : { throttle: value.throttle }),
+    ...(typeof value.throttle === "string" &&
+    parseStorageLifecycleDurationDays(value.throttle) !== undefined
+      ? { throttle: value.throttle }
+      : value.throttle === false
+        ? { throttle: false }
+        : {}),
     ...(retention === undefined ? {} : retention),
+    ...(tmp === undefined ? {} : { tmp }),
     ...(workflows === undefined ? {} : { workflows }),
   };
 }
@@ -113,19 +111,34 @@ function parseRetentionConfig(
     return undefined;
   }
 
-  validateDurationOrFalse(`${path}.compressAfter`, value.compressAfter, diagnostics);
+  if (Object.hasOwn(value, "compressAfter")) {
+    diagnostics.push(`${path}.compressAfter has been renamed to archiveAfter; use archiveAfter.`);
+  }
+  validateDurationOrFalse(`${path}.archiveAfter`, value.archiveAfter, diagnostics);
   validateDurationOrFalse(`${path}.deleteAfter`, value.deleteAfter, diagnostics);
 
   return {
-    ...(value.compressAfter === undefined ||
-    (value.compressAfter !== false && typeof value.compressAfter !== "string")
+    ...(value.archiveAfter === undefined ||
+    (value.archiveAfter !== false && typeof value.archiveAfter !== "string")
       ? {}
-      : { compressAfter: value.compressAfter }),
+      : { archiveAfter: value.archiveAfter }),
     ...(value.deleteAfter === undefined ||
     (value.deleteAfter !== false && typeof value.deleteAfter !== "string")
       ? {}
       : { deleteAfter: value.deleteAfter }),
   };
+}
+
+function validateThrottle(path: string, value: unknown, diagnostics: string[]): void {
+  if (value === undefined || value === false) {
+    return;
+  }
+  if (typeof value === "string" && parseStorageLifecycleDurationDays(value) !== undefined) {
+    return;
+  }
+  diagnostics.push(
+    `${path} must be a duration string (for example 1h, 30m, or 2w) or false when present.`,
+  );
 }
 
 function validateDurationOrFalse(path: string, value: unknown, diagnostics: string[]): void {

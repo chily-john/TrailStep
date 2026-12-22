@@ -1,3 +1,4 @@
+import { DEFAULT_STORAGE_LIFECYCLE_CONFIG } from "@trailstep/core";
 import { runAgentSetupWizard } from "../../../agents/config/config.js";
 import { offerMcpRegistration } from "../../../agents/mcp/registration/registration.js";
 import {
@@ -52,7 +53,6 @@ interface InitCommandArgs {
 
 const SCOPE_PROMPT_LABEL = "Where should agent config be written?";
 const SKILL_INSTALL_PROMPT_LABEL = "Install the TrailStep usage and authoring skills?";
-const STORAGE_LIFECYCLE_PROMPT_LABEL = "Configure recommended run artifact lifecycle storage?";
 const OFFICIAL_PROVIDER_ADD_GUIDANCE =
   "Don't see your provider? Add any TrailStep-compatible provider manifest/package with trailstep providers add <path-or-package>.";
 const PROVIDER_CHOICES = OFFICIAL_PROVIDER_PACKAGES.map((provider) => provider.packageName).sort();
@@ -127,7 +127,7 @@ export const initCommand: CliCommand<InitCommandArgs> = {
         });
       }
 
-      nextConfig = await configureStorageLifecyclePreset(nextConfig, context);
+      nextConfig = withStorageLifecycleDefaults(nextConfig);
       configResult = await mutateConfigScope(scope, location, () => nextConfig);
     } catch (error) {
       for (const entry of [...installedProviderSnapshots].reverse()) {
@@ -182,27 +182,24 @@ function resolveSkillInstallMode(flags: Record<string, string | undefined>): Ski
   return "prompt";
 }
 
-async function configureStorageLifecyclePreset(
-  config: Record<string, unknown>,
-  context: CliCommandContext,
-): Promise<Record<string, unknown>> {
-  const shouldConfigure = context.prompts?.confirm
-    ? await context.prompts.confirm(STORAGE_LIFECYCLE_PROMPT_LABEL)
-    : (await promptSelect(
-        STORAGE_LIFECYCLE_PROMPT_LABEL,
-        ["no", "yes"] as const,
-        context.prompts,
-        "trailstep init requires a yes/no answer.",
-      )) === "yes";
-  if (!shouldConfigure) {
-    return config;
-  }
+function withStorageLifecycleDefaults(config: Record<string, unknown>): Record<string, unknown> {
   const storage = toMutableRecord(config.storage);
+  const lifecycle = toMutableRecord(storage.lifecycle);
+  const tmp = toMutableRecord(lifecycle.tmp);
+  const defaults = DEFAULT_STORAGE_LIFECYCLE_CONFIG;
+  const defaultTmp = defaults.tmp ?? {};
   storage.lifecycle = {
-    ...toMutableRecord(toMutableRecord(config.storage).lifecycle),
-    enabled: true,
-    compressAfter: "7d",
-    deleteAfter: "30d",
+    ...lifecycle,
+    enabled: lifecycle.enabled ?? defaults.enabled,
+    archiveAfter: lifecycle.archiveAfter ?? defaults.archiveAfter,
+    deleteAfter: lifecycle.deleteAfter ?? defaults.deleteAfter,
+    tmp: {
+      ...tmp,
+      archiveAfter: tmp.archiveAfter ?? defaultTmp.archiveAfter,
+      deleteAfter: tmp.deleteAfter ?? defaultTmp.deleteAfter,
+    },
+    runOn: lifecycle.runOn ?? defaults.runOn,
+    throttle: lifecycle.throttle ?? defaults.throttle,
   };
   return { ...config, storage };
 }

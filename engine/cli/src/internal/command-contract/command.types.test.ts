@@ -132,7 +132,9 @@ describe("usageText", () => {
     }
     expect(usageText).toContain("trailstep storage gc [--dry-run]");
     expect(usageText).toContain("storage.lifecycle");
-    expect(usageText).toContain('compressAfter: "7d"');
+    expect(usageText).toContain('archiveAfter: "7d"');
+    expect(usageText).not.toContain("compressAfter");
+    expect(usageText).toContain("trailstep init writes the explicit defaults");
     expect(usageText).toContain("refuses pinned runs");
   });
 

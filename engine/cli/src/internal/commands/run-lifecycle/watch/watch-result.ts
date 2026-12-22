@@ -206,6 +206,8 @@ function buildNormalDigest(
   const terminalCompleted = terminalCompletedOutput(classification, state);
   const seenMessages = new Set<string>();
   if (terminalCompleted !== undefined) {
+    // Seeding the terminal message means repeated text is omitted globally,
+    // including an identical message on an earlier lifecycle-cycle completion.
     const terminalMessage = digestMessage(terminalCompleted.payload.message);
     if (terminalMessage !== undefined) {
       seenMessages.add(terminalMessage);

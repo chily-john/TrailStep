@@ -960,6 +960,47 @@ describe("watch verbosity, digests, and raw lines", () => {
     ]);
   });
 
+  it("normal deduplicates an identical earlier completion message and suppresses the terminal one", async () => {
+    const cwd = await tempCwd();
+    const identicalMessage = "same completion text both cycles";
+    await writeRunEvents(cwd, "normal-reopened-identical", [
+      event("workflow.started"),
+      event("workflow.completed", {
+        payload: { message: identicalMessage, output: { cycle: 1 } },
+      }),
+      event("workflow.resumed"),
+      event("workflow.completed", {
+        payload: { message: identicalMessage, output: { cycle: 2 } },
+      }),
+    ]);
+    await writeLock(cwd, "normal-reopened-identical");
+    const result = singleJson(
+      (
+        await runWatch(cwd, [
+          "normal-reopened-identical",
+          "--json",
+          "--verbosity",
+          "normal",
+          "--max-wait-ms",
+          "0",
+        ])
+      ).lines,
+    );
+    expect(result.state).toBe("terminal");
+    expect(result.output).toEqual({ cycle: 2 });
+    const digest = result.digest as {
+      readonly type?: string;
+      readonly message?: string;
+    }[];
+    expect(digest).toEqual([
+      { type: "workflow.started" },
+      { type: "workflow.completed" },
+      { type: "workflow.resumed" },
+      { type: "workflow.completed" },
+    ]);
+    expect(JSON.stringify(result)).not.toContain(identicalMessage);
+  });
+
   it("full returns raw JSONL lines with the 200-line cap and cursor-through-emitted-lines replay", async () => {
     const cwd = await tempCwd();
     const allLines = Array.from({ length: 205 }, (_, index) =>

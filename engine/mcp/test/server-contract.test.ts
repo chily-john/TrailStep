@@ -356,6 +356,8 @@ describe("MCP server contract", () => {
     expect(descriptions.trst_watch).toContain("bounded transition digest");
     expect(descriptions.trst_watch).toContain("ownerPid");
     expect(descriptions.trst_watch).toContain("ownerAlive");
+    expect(descriptions.trst_watch).toContain("point-in-time PID probe");
+    expect(descriptions.trst_watch).toContain("PID reuse");
     expect(descriptions.trst_watch).toContain("bounded raw JSONL lines");
     expect(descriptions.trst_watch).toContain("persisted per-run cursor");
     expect(descriptions.trst_watch).toContain("trst_answer");
@@ -452,6 +454,8 @@ describe("MCP server contract", () => {
     expect(instructions).toContain("240 minutes");
     expect(instructions).toContain("timedOut");
     expect(instructions).toContain("progress token");
+    expect(instructions).toContain("point-in-time PID probe");
+    expect(instructions).toContain("PID reuse");
     expect(instructions).not.toContain("keeps the request alive");
     expect(instructions).not.toContain("notifications reset client request timeouts");
     expect(instructions).not.toContain("per-workflow");
@@ -1123,6 +1127,8 @@ describe("MCP server contract", () => {
     expect(INSTRUCTIONS_FALLBACK).toContain("240 minutes");
     expect(INSTRUCTIONS_FALLBACK).toContain("timedOut:true");
     expect(INSTRUCTIONS_FALLBACK).toContain("progress token");
+    expect(INSTRUCTIONS_FALLBACK).toContain("point-in-time PID probe");
+    expect(INSTRUCTIONS_FALLBACK).toContain("PID reuse");
     expect(INSTRUCTIONS_FALLBACK).not.toContain("keep the request alive");
     expect(INSTRUCTIONS_FALLBACK).not.toContain("blocks until the run finishes or needs an answer");
     expect(INSTRUCTIONS_FALLBACK).not.toContain("in-progress snapshot");

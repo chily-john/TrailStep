@@ -395,6 +395,281 @@ describe("pi mcp registration", () => {
     expect(parsed.mcpServers.trailstep?.command).toBe("/other/node");
   });
 
+  it("reconciles a stale TrailStep node entry from an old global install and preserves non-managed fields", async () => {
+    const configPath = join(projectDir, ".pi", "mcp.json");
+    const oldGlobalEntry = "/old/.local/lib/node_modules/@trailstep/cli/dist/index.js";
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    await writeFile(
+      configPath,
+      JSON.stringify(
+        {
+          autoEnableCodemode: true,
+          mcpServers: {
+            other: { command: "other-bin", args: ["serve"] },
+            trailstep: {
+              command: "/old/bin/node",
+              args: [oldGlobalEntry, "mcp"],
+              env: { TRAILSTEP_CLI_ENTRY: oldGlobalEntry, EXTRA_VAR: "keep" },
+              exposure: "direct",
+              toolExposure: { trst_run_workflow: "direct" },
+              description: "legacy description",
+              timeout: 30,
+              cwd: "/stale/cwd",
+              enabled: true,
+              customPiField: { nested: true },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+
+    const result = await writePiMcpServerEntry({
+      env: {},
+      projectDir,
+      scope: "project",
+      serverName: mcpServerNameForScope("project"),
+      serverCommand: {
+        command: NODE_BINARY,
+        args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      },
+      cliEntryPath: CLI_ENTRY,
+    });
+
+    expect(result.status).toBe("updated");
+    const parsed = JSON.parse(await readFile(configPath, "utf8")) as {
+      autoEnableCodemode: boolean;
+      mcpServers: Record<string, Record<string, unknown>>;
+    };
+    expect(parsed.autoEnableCodemode).toBe(true);
+    expect(parsed.mcpServers.other).toEqual({ command: "other-bin", args: ["serve"] });
+    expect(parsed.mcpServers.trailstep).toMatchObject({
+      command: NODE_BINARY,
+      args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      env: { TRAILSTEP_CLI_ENTRY: CLI_ENTRY, EXTRA_VAR: "keep" },
+      exposure: "codemode",
+      description: PI_MCP_SERVER_DESCRIPTION,
+      timeout: 30,
+      cwd: "/stale/cwd",
+      enabled: true,
+      customPiField: { nested: true },
+    });
+    expect(parsed.mcpServers.trailstep?.toolExposure).toEqual(
+      Object.fromEntries(GENERIC_MCP_TOOL_NAMES.map((name) => [name, "direct"])),
+    );
+  });
+
+  it("reconciles a stale bare trailstep shim with an old TrailStep CLI entry", async () => {
+    const configPath = join(projectDir, ".pi", "mcp.json");
+    const oldGlobalEntry = "/old/.local/lib/node_modules/@trailstep/cli/dist/index.js";
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          trailstep: {
+            command: "trailstep",
+            args: ["mcp", "--project", projectDir],
+            env: { TRAILSTEP_CLI_ENTRY: oldGlobalEntry },
+            exposure: "direct",
+            toolExposure: { trst_run_workflow: "direct" },
+            description: "legacy description",
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const result = await writePiMcpServerEntry({
+      env: {},
+      projectDir,
+      scope: "project",
+      serverName: mcpServerNameForScope("project"),
+      serverCommand: {
+        command: NODE_BINARY,
+        args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      },
+      cliEntryPath: CLI_ENTRY,
+    });
+
+    expect(result.status).toBe("updated");
+    const parsed = JSON.parse(await readFile(configPath, "utf8")) as {
+      mcpServers: Record<string, Record<string, unknown>>;
+    };
+    expect(parsed.mcpServers.trailstep).toMatchObject({
+      command: NODE_BINARY,
+      args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      env: { TRAILSTEP_CLI_ENTRY: CLI_ENTRY },
+      exposure: "codemode",
+      description: PI_MCP_SERVER_DESCRIPTION,
+    });
+    expect(Object.keys(parsed.mcpServers.trailstep?.toolExposure ?? {})).toHaveLength(
+      GENERIC_MCP_TOOL_NAMES.length,
+    );
+  });
+
+  it("reconciles a bare trailstep shim without TRAILSTEP_CLI_ENTRY", async () => {
+    const configPath = join(userAgentDir, "mcp.json");
+    await mkdir(userAgentDir, { recursive: true });
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          "trailstep-global": {
+            command: "trailstep",
+            args: ["mcp"],
+            exposure: "codemode",
+            toolExposure: {},
+            description: "legacy description",
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const result = await writePiMcpServerEntry({
+      env: { PI_CODING_AGENT_DIR: userAgentDir },
+      projectDir,
+      scope: "global",
+      serverName: mcpServerNameForScope("global"),
+      serverCommand: { command: NODE_BINARY, args: [CLI_ENTRY, "mcp"] },
+      cliEntryPath: CLI_ENTRY,
+    });
+
+    expect(result.status).toBe("updated");
+    expect(result.configPath).toBe(configPath);
+    const parsed = JSON.parse(await readFile(configPath, "utf8")) as {
+      mcpServers: Record<string, Record<string, unknown>>;
+    };
+    expect(parsed.mcpServers["trailstep-global"]).toMatchObject({
+      command: NODE_BINARY,
+      args: [CLI_ENTRY, "mcp"],
+      env: { TRAILSTEP_CLI_ENTRY: CLI_ENTRY },
+    });
+  });
+
+  it("updates a same-launch entry missing discovery tools and with a stale description", async () => {
+    const configPath = join(projectDir, ".pi", "mcp.json");
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          trailstep: {
+            command: NODE_BINARY,
+            args: [CLI_ENTRY, "mcp", "--project", projectDir],
+            env: { TRAILSTEP_CLI_ENTRY: CLI_ENTRY },
+            exposure: "codemode",
+            toolExposure: { trst_run_workflow: "direct" },
+            description: "legacy description",
+            timeout: 15,
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const result = await writePiMcpServerEntry({
+      env: {},
+      projectDir,
+      scope: "project",
+      serverName: mcpServerNameForScope("project"),
+      serverCommand: {
+        command: NODE_BINARY,
+        args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      },
+      cliEntryPath: CLI_ENTRY,
+    });
+
+    expect(result.status).toBe("updated");
+    const parsed = JSON.parse(await readFile(configPath, "utf8")) as {
+      mcpServers: Record<string, Record<string, unknown>>;
+    };
+    expect(parsed.mcpServers.trailstep?.description).toBe(PI_MCP_SERVER_DESCRIPTION);
+    expect(Object.keys(parsed.mcpServers.trailstep?.toolExposure ?? {})).toHaveLength(
+      GENERIC_MCP_TOOL_NAMES.length,
+    );
+    expect(parsed.mcpServers.trailstep?.timeout).toBe(15);
+  });
+
+  it("removes TRAILSTEP_CLI_ENTRY when the new launch has no env while preserving extra env", async () => {
+    const configPath = join(projectDir, ".pi", "mcp.json");
+    const oldGlobalEntry = "/old/.local/lib/node_modules/@trailstep/cli/dist/index.js";
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          trailstep: {
+            command: "/old/bin/node",
+            args: [oldGlobalEntry, "mcp"],
+            env: { TRAILSTEP_CLI_ENTRY: oldGlobalEntry, EXTRA_VAR: "keep" },
+            exposure: "direct",
+            toolExposure: {},
+            description: "legacy description",
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const result = await writePiMcpServerEntry({
+      env: {},
+      projectDir,
+      scope: "project",
+      serverName: mcpServerNameForScope("project"),
+      serverCommand: { command: "trailstep", args: ["mcp", "--project", projectDir] },
+    });
+
+    expect(result.status).toBe("updated");
+    const parsed = JSON.parse(await readFile(configPath, "utf8")) as {
+      mcpServers: Record<string, { env?: Record<string, string> }>;
+    };
+    expect(parsed.mcpServers.trailstep?.env).toEqual({ EXTRA_VAR: "keep" });
+  });
+
+  it("is idempotent after reconciling a stale TrailStep entry", async () => {
+    const configPath = join(projectDir, ".pi", "mcp.json");
+    const oldGlobalEntry = "/old/.local/lib/node_modules/@trailstep/cli/dist/index.js";
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          trailstep: {
+            command: "/old/bin/node",
+            args: [oldGlobalEntry, "mcp"],
+            env: { TRAILSTEP_CLI_ENTRY: oldGlobalEntry },
+            exposure: "direct",
+            toolExposure: {},
+            description: "legacy description",
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const request = {
+      projectDir,
+      scope: "project" as const,
+      serverName: mcpServerNameForScope("project"),
+      serverCommand: {
+        command: NODE_BINARY,
+        args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      },
+      cliEntryPath: CLI_ENTRY,
+      env: {},
+    };
+
+    expect((await writePiMcpServerEntry(request)).status).toBe("updated");
+    const first = await readFile(configPath, "utf8");
+    expect((await writePiMcpServerEntry(request)).status).toBe("registered");
+    const second = await readFile(configPath, "utf8");
+    expect(second).toBe(first);
+  });
+
   it("reports malformed JSON instead of throwing", async () => {
     const configPath = join(projectDir, ".pi", "mcp.json");
     await mkdir(join(projectDir, ".pi"), { recursive: true });
@@ -505,6 +780,44 @@ describe("offerMcpRegistration with pi detected", () => {
       mcpServers: Record<string, Record<string, unknown>>;
     };
     expect(parsed.mcpServers.trailstep?.exposure).toBe("codemode");
+  });
+
+  it("surfaces an updated result when reconciling a stale TrailStep pi entry", async () => {
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    const oldGlobalEntry = "/old/.local/lib/node_modules/@trailstep/cli/dist/index.js";
+    await writeFile(
+      join(projectDir, ".pi", "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          trailstep: {
+            command: "/old/bin/node",
+            args: [oldGlobalEntry, "mcp"],
+            env: { TRAILSTEP_CLI_ENTRY: oldGlobalEntry },
+            exposure: "direct",
+            toolExposure: {},
+            description: "legacy description",
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const capture = captureRunner();
+    const { lines, io } = recordingIo();
+    const outcome = await offerMcpRegistration({
+      projectDir,
+      io,
+      runner: capture.runner,
+      assumeYes: true,
+      addMcpEntryPath: "/abs/node_modules/add-mcp/bin.js",
+      nodeBinaryPath: NODE_BINARY,
+      cliEntryPath: CLI_ENTRY,
+    });
+
+    expect(outcome.status).toBe("registered");
+    expect(outcome.piWriteStatus).toBe("updated");
+    expect(capture.requests).toHaveLength(0);
+    expect(lines.some((line) => line.includes("Updated the TrailStep MCP server"))).toBe(true);
   });
 
   it("does not report registered when the pi write fails and prints the manual command", async () => {

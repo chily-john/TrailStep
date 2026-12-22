@@ -157,8 +157,8 @@ export async function writePiMcpServerEntry(request: PiMcpWriteRequest): Promise
   const existing = servers[request.serverName];
   if (existing !== undefined) {
     const sameLaunch = isSameServerLaunch(existing, entry);
-    if (!sameLaunch) {
-      // Never clobber a differently-configured server entry.
+    if (!sameLaunch && !isTrailStepManagedEntry(existing)) {
+      // Never clobber a genuinely foreign differently-configured server entry.
       return {
         status: "existing",
         configPath,
@@ -166,21 +166,26 @@ export async function writePiMcpServerEntry(request: PiMcpWriteRequest): Promise
         reason: `a differently-configured "${request.serverName}" server is already registered`,
       };
     }
-    if (!piEntriesEqual(existing, entry)) {
-      // Same launch with a differing exposure / toolExposure: update in place.
-      document.mcpServers = { ...servers, [request.serverName]: entry };
-      try {
-        await writeJsonAtomically(configPath, document);
-      } catch (error) {
-        return {
-          status: "failed",
-          configPath,
-          serverName: request.serverName,
-          reason: `could not write ${configPath}: ${describeError(error)}`,
-        };
-      }
+    // A recognizably TrailStep-managed entry that differs in launch (for
+    // example an old global-install CLI path or a bare shim) is reconciled in
+    // place; non-managed pi/entry fields are preserved.
+    const merged = mergePiServerEntry(existing, entry);
+    const changed = !sameLaunch || !piEntriesEqual(existing, entry);
+    document.mcpServers = { ...servers, [request.serverName]: merged };
+    try {
+      await writeJsonAtomically(configPath, document);
+    } catch (error) {
+      return {
+        status: "failed",
+        configPath,
+        serverName: request.serverName,
+        reason: `could not write ${configPath}: ${describeError(error)}`,
+      };
+    }
+    if (changed) {
       return { status: "updated", configPath, serverName: request.serverName };
     }
+    return { status: "registered", configPath, serverName: request.serverName };
   }
 
   document.mcpServers = { ...servers, [request.serverName]: entry };
@@ -351,8 +356,11 @@ function piEntriesEqual(existing: unknown, entry: PiMcpServerEntry): boolean {
   if (typeof existing !== "object" || existing === null || Array.isArray(existing)) {
     return false;
   }
-  const record = existing as { exposure?: unknown; toolExposure?: unknown };
+  const record = existing as { exposure?: unknown; toolExposure?: unknown; description?: unknown };
   if (record.exposure !== entry.exposure) {
+    return false;
+  }
+  if (record.description !== entry.description) {
     return false;
   }
   const existingTools =
@@ -376,6 +384,106 @@ function piEntriesEqual(existing: unknown, entry: PiMcpServerEntry): boolean {
  * argument when the server is launched through an interpreter, and unknown
  * for the bare `trailstep` shim.
  */
+/**
+ * Structural TrailStep CLI entry-shape check for a registered launch path. Matches
+ * both the published package layout (`.../@trailstep/cli/dist/index.js`) and a
+ * workspace layout (`.../cli/dist/index.js`) on POSIX or Windows separators.
+ */
+function isTrailStepCliEntryPath(value: unknown): boolean {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    return false;
+  }
+  const normalized = value.replaceAll("\\", "/");
+  return (
+    /(?:^|\/)@trailstep\/cli\/dist\/index\.js$/.test(normalized) ||
+    /(?:^|\/)cli\/dist\/index\.js$/.test(normalized)
+  );
+}
+
+function isMcpServerArgs(args: readonly string[]): boolean {
+  return args[0] === "mcp";
+}
+
+/**
+ * Recognizes an existing pi server entry as TrailStep-managed by launch shape
+ * rather than by a hardcoded checkout path: a bare `trailstep` shim (optionally
+ * resolving through a TrailStep-shaped `TRAILSTEP_CLI_ENTRY`), or an interpreter
+ * launch whose CLI entry path has the TrailStep CLI entry shape and whose server
+ * args start with `mcp`.
+ */
+function isTrailStepManagedEntry(existing: unknown): boolean {
+  if (typeof existing !== "object" || existing === null || Array.isArray(existing)) {
+    return false;
+  }
+  const record = existing as { command?: unknown; args?: unknown; env?: unknown };
+  if (typeof record.command !== "string") {
+    return false;
+  }
+  const args = Array.isArray(record.args)
+    ? record.args.filter((arg) => typeof arg === "string")
+    : [];
+  if (args.length !== (Array.isArray(record.args) ? record.args.length : 0)) {
+    return false;
+  }
+  if (record.command === "trailstep") {
+    const shimEntry =
+      typeof record.env === "object" && record.env !== null && !Array.isArray(record.env)
+        ? (record.env as Record<string, unknown>).TRAILSTEP_CLI_ENTRY
+        : undefined;
+    if (typeof shimEntry === "string" && shimEntry.trim().length > 0) {
+      return isTrailStepCliEntryPath(shimEntry) && isMcpServerArgs(args);
+    }
+    return isMcpServerArgs(args);
+  }
+  return isTrailStepCliEntryPath(args[0]) && isMcpServerArgs(args.slice(1));
+}
+
+/**
+ * Merges the generated managed fields into an existing pi entry, preserving
+ * non-managed pi fields (`timeout`, `cwd`, `enabled`, unknown keys) and extra
+ * env variables while updating/removing the managed `TRAILSTEP_CLI_ENTRY`.
+ */
+function mergePiServerEntry(existing: unknown, entry: PiMcpServerEntry): Record<string, unknown> {
+  if (typeof existing !== "object" || existing === null || Array.isArray(existing)) {
+    return entry as unknown as Record<string, unknown>;
+  }
+  const {
+    env: existingEnvRaw,
+    command: _existingCommand,
+    args: _existingArgs,
+    exposure: _existingExposure,
+    toolExposure: _existingToolExposure,
+    description: _existingDescription,
+    ...extraFields
+  } = existing as Record<string, unknown>;
+  const mergedEnv: Record<string, unknown> = {};
+  if (
+    typeof existingEnvRaw === "object" &&
+    existingEnvRaw !== null &&
+    !Array.isArray(existingEnvRaw)
+  ) {
+    for (const [key, value] of Object.entries(existingEnvRaw as Record<string, unknown>)) {
+      if (key !== "TRAILSTEP_CLI_ENTRY") {
+        mergedEnv[key] = value;
+      }
+    }
+  }
+  if (entry.env !== undefined) {
+    for (const [key, value] of Object.entries(entry.env)) {
+      mergedEnv[key] = value;
+    }
+  }
+  return {
+    command: entry.command,
+    args: [...entry.args],
+    ...(Object.keys(mergedEnv).length > 0 ? { env: mergedEnv } : {}),
+    exposure: entry.exposure,
+    toolExposure: { ...entry.toolExposure },
+    description: entry.description,
+    ...extraFields,
+  };
+}
+
 function deriveCliEntryPath(serverCommand: PiMcpLaunchSpec): string | undefined {
   if (serverCommand.command === "trailstep") {
     return undefined;

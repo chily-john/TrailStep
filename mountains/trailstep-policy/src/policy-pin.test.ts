@@ -1368,7 +1368,7 @@ const PINNED_TREES = [
       {
         name: "archive manifest",
         artifact: "<runId>.manifest.json",
-        writers: ["engine/core/src/internal/run-store/lifecycle/archive/archive.ts"],
+        writers: ["engine/core/src/internal/run-store/lifecycle/archive.ts"],
         readers: [
           "engine/core/src/internal/evidence/archive/archive.ts",
           "engine/core/src/internal/run-store/summaries/run-summaries.ts",

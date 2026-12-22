@@ -284,8 +284,9 @@ describe("golden scorecard over engine/core/src", () => {
     // owner test children 96 -> 97, bandRoot test children 15 -> 16.
     // S1a storage lifecycle config/defaults adds state.test.ts under the
     // run-store lifecycle owner folder: owner test children 97 -> 98.
-    // S1b adds the lifecycle/archive codec owner folder: 83 -> 84 folders
-    // (the moved archive.test.ts stays one test child in its new folder).
+    // S1b adds the lifecycle/archive codec owner folder: 83 -> 84 folders.
+    // archive.test.ts stays in the lifecycle folder, so owner test children
+    // hold at 98.
     expect(first.metrics.folderWidth.owner.folders).toBe(84);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("engine/core/src/api");

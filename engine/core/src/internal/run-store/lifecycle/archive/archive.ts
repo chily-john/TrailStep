@@ -21,9 +21,11 @@ interface ValidatedEntry {
 /**
  * Writes one standard gzip-compressed tar payload for a run directory.
  *
- * Only regular files and directories are included; symlinks and other special
- * entries are deliberately skipped so an archive can never carry a link that
- * escapes the run directory. Entry names stay relative to `sourceDir`.
+ * Only regular files and directories are supported. Any other entry type
+ * (symlink, hardlink, device, FIFO, socket, or other special file) fails the
+ * archive before any payload is written, so archival is lossless and can
+ * never silently drop data or carry a link that escapes the run directory.
+ * Entry names stay relative to `sourceDir`.
  */
 export async function writeTarGzPayload(sourceDir: string, destinationPath: string): Promise<void> {
   const entries = await collectArchiveEntries(sourceDir);
@@ -99,6 +101,21 @@ async function collectArchiveEntries(root: string): Promise<string[]> {
         await visit(target);
       } else if (child.isFile()) {
         entries.push(archivePath);
+      } else {
+        const kind = child.isSymbolicLink()
+          ? "symbolic link"
+          : child.isFIFO()
+            ? "FIFO"
+            : child.isSocket()
+              ? "socket"
+              : child.isBlockDevice()
+                ? "block device"
+                : child.isCharacterDevice()
+                  ? "character device"
+                  : "special file";
+        throw new Error(
+          `Run directory contains an unsafe entry that cannot be archived: ${archivePath} (${kind}).`,
+        );
       }
     }
   }

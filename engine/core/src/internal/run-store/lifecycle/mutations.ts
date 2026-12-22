@@ -32,8 +32,12 @@ export async function deleteRun(options: {
   }
   const manifestRead = await readArchiveManifest(options.runsRoot, options.runId);
   if (manifestRead.problem !== undefined) {
+    const reason =
+      manifestRead.problem.code === "unreadable"
+        ? "an unreadable archive manifest"
+        : `an unsupported or invalid archive manifest (${manifestRead.problem.code})`;
     throw new Error(
-      `Run ${options.runId} has an unreadable archive manifest and cannot be deleted: ${manifestRead.problem.message}`,
+      `Run ${options.runId} has ${reason} and cannot be deleted: ${manifestRead.problem.message}`,
     );
   }
   if (manifestRead.manifest === undefined) {

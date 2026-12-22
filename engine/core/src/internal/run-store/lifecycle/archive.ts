@@ -115,6 +115,19 @@ export async function restoreArchivedRun(options: {
   readonly writeRestoreFile?: (target: string, data: Buffer) => Promise<void>;
 }): Promise<void> {
   const runDir = await validateStorageRunId(options.runsRoot, options.runId);
+  const manifestRead = await readArchiveManifest(options.runsRoot, options.runId);
+  if (manifestRead.problem !== undefined) {
+    const reason =
+      manifestRead.problem.code === "unreadable"
+        ? "an unreadable archive manifest"
+        : `an unsupported or invalid archive manifest (${manifestRead.problem.code})`;
+    throw new Error(
+      `Run ${options.runId} has ${reason} and cannot be restored: ${manifestRead.problem.message}`,
+    );
+  }
+  if (manifestRead.manifest === undefined) {
+    throw new Error(`Run ${options.runId} cannot be restored: archive manifest is missing.`);
+  }
   const payloadPath = archivePayloadPath(options.runsRoot, options.runId);
   const manifestPath = archiveManifestPath(options.runsRoot, options.runId);
   if (await pathExists(runDir)) {

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -278,7 +278,7 @@ describe("pi mcp registration", () => {
     expect(parsed.mcpServers.trailstep?.toolExposure?.trst_run_workflow).toBe("direct");
   });
 
-  it("treats a bare trailstep shim entry with TRAILSTEP_CLI_ENTRY as the same launch", async () => {
+  it("updates a bare trailstep shim entry with TRAILSTEP_CLI_ENTRY to the explicit interpreter launch", async () => {
     const configPath = join(projectDir, ".pi", "mcp.json");
     await mkdir(join(projectDir, ".pi"), { recursive: true });
     await writeFile(
@@ -317,7 +317,11 @@ describe("pi mcp registration", () => {
       cliEntryPath: CLI_ENTRY,
     });
 
-    expect(result.status).toBe("registered");
+    expect(result.status).toBe("updated");
+    const parsed = JSON.parse(await readFile(configPath, "utf8")) as {
+      mcpServers: Record<string, { command?: string }>;
+    };
+    expect(parsed.mcpServers.trailstep?.command).toBe(NODE_BINARY);
   });
 
   it("refuses when the shim entry resolves to a different CLI entry", async () => {
@@ -668,6 +672,273 @@ describe("pi mcp registration", () => {
     expect((await writePiMcpServerEntry(request)).status).toBe("registered");
     const second = await readFile(configPath, "utf8");
     expect(second).toBe(first);
+  });
+
+  it("refuses a foreign interpreter launching /other/cli/dist/index.js", async () => {
+    const configPath = join(projectDir, ".pi", "mcp.json");
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    const original = JSON.stringify({
+      mcpServers: {
+        trailstep: {
+          command: "/other/node",
+          args: ["/other/cli/dist/index.js", "mcp"],
+          env: { KEEP: "1" },
+          cwd: "/my/cwd",
+          exposure: "direct",
+          toolExposure: {},
+          description: "foreign app",
+        },
+      },
+    });
+    await writeFile(configPath, original, "utf8");
+
+    const result = await writePiMcpServerEntry({
+      env: {},
+      projectDir,
+      scope: "project",
+      serverName: mcpServerNameForScope("project"),
+      serverCommand: {
+        command: NODE_BINARY,
+        args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      },
+      cliEntryPath: CLI_ENTRY,
+    });
+
+    expect(result.status).toBe("existing");
+    expect(result.reason).toContain("differently-configured");
+    expect(await readFile(configPath, "utf8")).toBe(original);
+  });
+
+  it("refuses a foreign trailstep shim pointing TRAILSTEP_CLI_ENTRY at /other/cli/dist/index.js", async () => {
+    const configPath = join(projectDir, ".pi", "mcp.json");
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    const original = JSON.stringify({
+      mcpServers: {
+        trailstep: {
+          command: "trailstep",
+          args: ["mcp"],
+          env: { TRAILSTEP_CLI_ENTRY: "/other/cli/dist/index.js" },
+          exposure: "codemode",
+          toolExposure: {},
+          description: PI_MCP_SERVER_DESCRIPTION,
+        },
+      },
+    });
+    await writeFile(configPath, original, "utf8");
+
+    const result = await writePiMcpServerEntry({
+      env: {},
+      projectDir,
+      scope: "project",
+      serverName: mcpServerNameForScope("project"),
+      serverCommand: {
+        command: NODE_BINARY,
+        args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      },
+      cliEntryPath: CLI_ENTRY,
+    });
+
+    expect(result.status).toBe("existing");
+    expect(result.reason).toContain("differently-configured");
+    expect(await readFile(configPath, "utf8")).toBe(original);
+  });
+
+  it("reconciles a stale entry from a workspace engine/cli/dist/index.js layout", async () => {
+    const configPath = join(projectDir, ".pi", "mcp.json");
+    const workspaceEntry = "/repo/engine/cli/dist/index.js";
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          trailstep: {
+            command: "/old/bin/node",
+            args: [workspaceEntry, "mcp"],
+            env: { TRAILSTEP_CLI_ENTRY: workspaceEntry, EXTRA_VAR: "keep" },
+            exposure: "direct",
+            toolExposure: {},
+            description: "legacy description",
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const result = await writePiMcpServerEntry({
+      env: {},
+      projectDir,
+      scope: "project",
+      serverName: mcpServerNameForScope("project"),
+      serverCommand: {
+        command: NODE_BINARY,
+        args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      },
+      cliEntryPath: CLI_ENTRY,
+    });
+
+    expect(result.status).toBe("updated");
+    const parsed = JSON.parse(await readFile(configPath, "utf8")) as {
+      mcpServers: Record<string, Record<string, unknown>>;
+    };
+    expect(parsed.mcpServers.trailstep).toMatchObject({
+      command: NODE_BINARY,
+      args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      env: { TRAILSTEP_CLI_ENTRY: CLI_ENTRY, EXTRA_VAR: "keep" },
+      exposure: "codemode",
+      description: PI_MCP_SERVER_DESCRIPTION,
+    });
+  });
+
+  it("returns updated when only the interpreter command changes", async () => {
+    const configPath = join(projectDir, ".pi", "mcp.json");
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          trailstep: {
+            command: "/old/bin/node",
+            args: [CLI_ENTRY, "mcp", "--project", projectDir],
+            env: { TRAILSTEP_CLI_ENTRY: CLI_ENTRY, EXTRA_VAR: "keep" },
+            exposure: "codemode",
+            toolExposure: Object.fromEntries(
+              GENERIC_MCP_TOOL_NAMES.map((name) => [name, "direct"]),
+            ),
+            description: PI_MCP_SERVER_DESCRIPTION,
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const result = await writePiMcpServerEntry({
+      env: {},
+      projectDir,
+      scope: "project",
+      serverName: mcpServerNameForScope("project"),
+      serverCommand: {
+        command: NODE_BINARY,
+        args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      },
+      cliEntryPath: CLI_ENTRY,
+    });
+
+    expect(result.status).toBe("updated");
+    const parsed = JSON.parse(await readFile(configPath, "utf8")) as {
+      mcpServers: Record<string, Record<string, unknown>>;
+    };
+    expect(parsed.mcpServers.trailstep).toMatchObject({
+      command: NODE_BINARY,
+      env: { TRAILSTEP_CLI_ENTRY: CLI_ENTRY, EXTRA_VAR: "keep" },
+    });
+  });
+
+  it("returns updated when only the env changes and preserves unrelated env", async () => {
+    const configPath = join(projectDir, ".pi", "mcp.json");
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          trailstep: {
+            command: NODE_BINARY,
+            args: [CLI_ENTRY, "mcp", "--project", projectDir],
+            env: { TRAILSTEP_CLI_ENTRY: "/wrong/wrong-entry.js", EXTRA_VAR: "keep" },
+            exposure: "codemode",
+            toolExposure: Object.fromEntries(
+              GENERIC_MCP_TOOL_NAMES.map((name) => [name, "direct"]),
+            ),
+            description: PI_MCP_SERVER_DESCRIPTION,
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const result = await writePiMcpServerEntry({
+      env: {},
+      projectDir,
+      scope: "project",
+      serverName: mcpServerNameForScope("project"),
+      serverCommand: {
+        command: NODE_BINARY,
+        args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      },
+      cliEntryPath: CLI_ENTRY,
+    });
+
+    expect(result.status).toBe("updated");
+    const parsed = JSON.parse(await readFile(configPath, "utf8")) as {
+      mcpServers: Record<string, Record<string, unknown>>;
+    };
+    expect(parsed.mcpServers.trailstep).toMatchObject({
+      command: NODE_BINARY,
+      env: { TRAILSTEP_CLI_ENTRY: CLI_ENTRY, EXTRA_VAR: "keep" },
+    });
+  });
+
+  it("does not rewrite a semantically equal entry with different formatting and key order", async () => {
+    const configPath = join(projectDir, ".pi", "mcp.json");
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    const reversedTools = Object.fromEntries(
+      [...GENERIC_MCP_TOOL_NAMES].reverse().map((name) => [name, "direct"]),
+    );
+    const original = `{"mcpServers":{"trailstep":{"description":${JSON.stringify(PI_MCP_SERVER_DESCRIPTION)},"toolExposure":${JSON.stringify(reversedTools)},"exposure":"codemode","env":{"TRAILSTEP_CLI_ENTRY":${JSON.stringify(CLI_ENTRY)}},"args":${JSON.stringify([CLI_ENTRY, "mcp", "--project", projectDir])},"command":${JSON.stringify(NODE_BINARY)}}}}`;
+    await writeFile(configPath, original, "utf8");
+    const oldTime = new Date("2020-01-01T00:00:00.000Z");
+    await utimes(configPath, oldTime, oldTime);
+    const beforeStat = await stat(configPath);
+
+    const result = await writePiMcpServerEntry({
+      env: {},
+      projectDir,
+      scope: "project",
+      serverName: mcpServerNameForScope("project"),
+      serverCommand: {
+        command: NODE_BINARY,
+        args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      },
+      cliEntryPath: CLI_ENTRY,
+    });
+
+    expect(result.status).toBe("registered");
+    expect(await readFile(configPath, "utf8")).toBe(original);
+    expect((await stat(configPath)).mtimeMs).toBe(beforeStat.mtimeMs);
+  });
+
+  it("refuses a managed entry with malformed array env without changing the file", async () => {
+    const configPath = join(projectDir, ".pi", "mcp.json");
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    const original = JSON.stringify({
+      mcpServers: {
+        trailstep: {
+          command: NODE_BINARY,
+          args: [CLI_ENTRY, "mcp", "--project", projectDir],
+          env: ["EXTRA=1"],
+          exposure: "codemode",
+          toolExposure: Object.fromEntries(GENERIC_MCP_TOOL_NAMES.map((name) => [name, "direct"])),
+          description: PI_MCP_SERVER_DESCRIPTION,
+        },
+      },
+    });
+    await writeFile(configPath, original, "utf8");
+
+    const result = await writePiMcpServerEntry({
+      env: {},
+      projectDir,
+      scope: "project",
+      serverName: mcpServerNameForScope("project"),
+      serverCommand: {
+        command: NODE_BINARY,
+        args: [CLI_ENTRY, "mcp", "--project", projectDir],
+      },
+      cliEntryPath: CLI_ENTRY,
+    });
+
+    expect(result.status).toBe("existing");
+    expect(result.reason).toContain("malformed");
+    expect(result.reason).toContain("env");
+    expect(await readFile(configPath, "utf8")).toBe(original);
   });
 
   it("reports malformed JSON instead of throwing", async () => {

@@ -80,6 +80,44 @@ describe("shared watch observation helpers", () => {
     expect(describeWatchCrash(unknown).reason).toContain("Cancellation was requested");
   });
 
+  it("includes lock owner pid and liveness in crash diagnostics when a run.lock exists", async () => {
+    const runDir = await mkdtemp(join(tmpdir(), "trailstep-watch-observation-lock-"));
+    const deadLock = {
+      schemaVersion: 1 as const,
+      runId: "run-1",
+      pid: 2_147_483_646,
+      startedAt: "2026-01-01T00:00:00.000Z",
+      lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+      nonce: "dead-owner",
+    };
+    const dead = await classifyRunState({
+      runDir,
+      events: [event("workflow.started")],
+      lock: deadLock,
+      pidIsAlive: () => false,
+    });
+    expect(describeWatchCrash(dead)).toEqual({
+      code: "no-live-process",
+      reason: "No live process holds the run lock and no terminal event was recorded.",
+      ownerPid: 2_147_483_646,
+      ownerAlive: false,
+    });
+
+    const live = await classifyRunState({
+      runDir,
+      events: [event("workflow.started")],
+      lock: { ...deadLock, pid: process.pid },
+      pidIsAlive: () => true,
+      eventsComplete: false,
+    });
+    expect(live.state).toBe("unknown");
+    expect(describeWatchCrash(live)).toMatchObject({
+      code: "unknown-run-state",
+      ownerPid: process.pid,
+      ownerAlive: true,
+    });
+  });
+
   it("decides stop/watch semantics for attention and terminal waits", async () => {
     const runDir = await mkdtemp(join(tmpdir(), "trailstep-watch-observation-stop-"));
     const waiting = await classifyRunState({

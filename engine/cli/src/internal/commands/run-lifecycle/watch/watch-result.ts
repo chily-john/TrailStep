@@ -27,7 +27,7 @@ export const watchDefaultMaxWaitMs = 240 * 60 * 1000;
 const watchDigestLimit = 50;
 const watchLineLimit = 200;
 /** Per-entry normal-digest message cap; the truncation marker is inside the cap. */
-const watchDigestMessageLimit = 500;
+const watchDigestMessageLimit = 200;
 const watchDigestMessageMarker = "...";
 
 interface WatchWait {
@@ -107,7 +107,7 @@ export async function buildWatchResult(input: BuildWatchResultInput): Promise<Wa
 
   if (input.verbosity === "normal") {
     base.truncated = truncated === true;
-    base.digest = emittedEntries.map(toDigestEntry);
+    base.digest = buildNormalDigest(emittedEntries, input.classification, state);
   } else if (input.verbosity === "full") {
     base.truncated = truncated === true;
     base.lines = emittedEntries.map((entry) => entry.line);
@@ -198,15 +198,65 @@ async function readWaitSchema(runDir: string, event: Event): Promise<unknown> {
   return read.status === "found" ? read.request.outputSchema : undefined;
 }
 
-function toDigestEntry(entry: RunEventLineEntry): WatchDigestEntry {
-  const message = entry.event.payload.message;
+function buildNormalDigest(
+  entries: readonly RunEventLineEntry[],
+  classification: RunStateClassification,
+  state: PublicWatchRunState,
+): WatchDigestEntry[] {
+  const terminalCompleted = terminalCompletedOutput(classification, state);
+  const seenMessages = new Set<string>();
+  if (terminalCompleted !== undefined) {
+    const terminalMessage = digestMessage(terminalCompleted.payload.message);
+    if (terminalMessage !== undefined) {
+      seenMessages.add(terminalMessage);
+    }
+  }
+  return entries.map((entry) =>
+    toDigestEntry(entry, {
+      suppressedEvent: terminalCompleted,
+      seenMessages,
+    }),
+  );
+}
+
+/** Terminal completion with output already carries the result summary in `output`. */
+function terminalCompletedOutput(
+  classification: RunStateClassification,
+  state: PublicWatchRunState,
+): Event | undefined {
+  if (state !== "terminal") {
+    return undefined;
+  }
+  const terminal = classification.terminalEvent;
+  if (terminal?.type !== "workflow.completed" || terminal.payload.output === undefined) {
+    return undefined;
+  }
+  return terminal;
+}
+
+function toDigestEntry(
+  entry: RunEventLineEntry,
+  dedupe: {
+    readonly suppressedEvent?: Event;
+    readonly seenMessages: Set<string>;
+  },
+): WatchDigestEntry {
+  const rawMessage =
+    dedupe.suppressedEvent === entry.event ? undefined : digestMessage(entry.event.payload.message);
+  const duplicate = rawMessage !== undefined && dedupe.seenMessages.has(rawMessage);
+  if (rawMessage !== undefined && !duplicate) {
+    dedupe.seenMessages.add(rawMessage);
+  }
+  const capped = rawMessage === undefined || duplicate ? undefined : capDigestMessage(rawMessage);
   return {
     type: entry.event.type,
     ...(entry.event.stepId === undefined ? {} : { stepId: entry.event.stepId }),
-    ...(typeof message === "string" && message.trim() !== ""
-      ? { message: capDigestMessage(message) }
-      : {}),
+    ...(capped === undefined ? {} : { message: capped }),
   };
+}
+
+function digestMessage(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
 
 function capDigestMessage(message: string): string {

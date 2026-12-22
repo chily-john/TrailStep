@@ -84,6 +84,13 @@ export type TrstWatchCrashCode = "no-live-process" | "unknown-run-state";
 export interface TrstWatchCrash {
   readonly reason: string;
   readonly code: TrstWatchCrashCode;
+  /** Lock owner pid when a readable run.lock exists. */
+  readonly ownerPid?: number;
+  /**
+   * Whether the lock owner pid was alive at classification time. This is a
+   * point-in-time probe, so pid reuse can misreport a stale owner as alive.
+   */
+  readonly ownerAlive?: boolean;
 }
 
 export interface TrstWatchDigestEntry {

@@ -354,6 +354,8 @@ describe("MCP server contract", () => {
     expect(descriptions.trst_watch).toContain("verbosity");
     expect(descriptions.trst_watch).toContain("brief default");
     expect(descriptions.trst_watch).toContain("bounded transition digest");
+    expect(descriptions.trst_watch).toContain("ownerPid");
+    expect(descriptions.trst_watch).toContain("ownerAlive");
     expect(descriptions.trst_watch).toContain("bounded raw JSONL lines");
     expect(descriptions.trst_watch).toContain("persisted per-run cursor");
     expect(descriptions.trst_watch).toContain("trst_answer");
@@ -417,6 +419,8 @@ describe("MCP server contract", () => {
     expect(properties.verbosity?.description).toContain("brief (default");
     expect(properties.verbosity?.description).toContain("digest");
     expect(properties.verbosity?.description).toContain("200");
+    expect(properties.verbosity?.description).toContain("deduplicated");
+    expect(properties.verbosity?.description).toContain("200 characters");
     expect(properties.cursor?.description).toContain(".trailstep/mcp/.cursor");
   });
 
@@ -652,11 +656,24 @@ describe("MCP server contract", () => {
     writeRunTrail(projectDir, "run-fresh", [], { live: true });
 
     const deadTrackRunDir = path.join(projectDir, ".trailstep", "runs", "run-dead-track");
+    const deadPid = 2_147_483_646;
     fs.mkdirSync(deadTrackRunDir, { recursive: true });
     fs.writeFileSync(path.join(deadTrackRunDir, "events.jsonl"), "", "utf8");
     fs.writeFileSync(
       path.join(deadTrackRunDir, "track.json"),
-      JSON.stringify({ runId: "run-dead-track", status: "running", ownerPid: 2_147_483_646 }),
+      JSON.stringify({ runId: "run-dead-track", status: "running", ownerPid: deadPid }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(deadTrackRunDir, "run.lock"),
+      JSON.stringify({
+        schemaVersion: 1,
+        runId: "run-dead-track",
+        pid: deadPid,
+        startedAt: new Date(0).toISOString(),
+        lastHeartbeatAt: new Date(0).toISOString(),
+        nonce: "mcp-contract-dead-lock",
+      }),
       "utf8",
     );
 
@@ -689,6 +706,8 @@ describe("MCP server contract", () => {
       expect(deadTrackPayload.crash).toEqual({
         reason: "No live process holds the run lock and no terminal event was recorded.",
         code: "no-live-process",
+        ownerPid: deadPid,
+        ownerAlive: false,
       });
       expect(deadTrack.structuredContent).toEqual(deadTrackPayload);
 

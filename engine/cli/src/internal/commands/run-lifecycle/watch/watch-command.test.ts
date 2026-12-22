@@ -539,6 +539,21 @@ describe("watch budgets and stop semantics", () => {
       crash: { code: "no-live-process" },
     });
 
+    const deadPid = 2_147_483_646;
+    await writeRunEvents(cwd, "stale-dead-lock", [event("workflow.started")]);
+    await writeLock(cwd, "stale-dead-lock", deadPid);
+    const deadLock = await runWatch(cwd, ["stale-dead-lock", "--json", "--no-follow"]);
+    expect(deadLock.code).toBe(2);
+    expect(singleJson(deadLock.lines).crash).toEqual({
+      code: "no-live-process",
+      reason: "No live process holds the run lock and no terminal event was recorded.",
+      ownerPid: deadPid,
+      ownerAlive: false,
+    });
+    const deadLockHuman = await runWatch(cwd, ["stale-dead-lock", "--no-follow"]);
+    expect(deadLockHuman.code).toBe(2);
+    expect(deadLockHuman.errors.join("\n")).toContain(`run.lock owner pid ${deadPid} is not alive`);
+
     const unknown = await runWatch(cwd, ["unknown", "--json"]);
     expect(unknown.code).toBe(3);
     expect(unknown.errors).toEqual([]);
@@ -758,9 +773,191 @@ describe("watch verbosity, digests, and raw lines", () => {
     expect(digest[0]).toEqual({ type: "workflow.started" });
     expect(digest[1]?.type).toBe("step.display");
     expect(digest[1]?.stepId).toBe("step-1");
-    expect((digest[1]?.message ?? "").length).toBeLessThanOrEqual(500);
-    expect(digest[1]?.message).toBe(`${longMessage.slice(0, 497)}...`);
+    expect((digest[1]?.message ?? "").length).toBeLessThanOrEqual(200);
+    expect(digest[1]?.message).toBe(`${longMessage.slice(0, 197)}...`);
     expect(byteLength(JSON.stringify(result))).toBeLessThan(1000);
+  });
+
+  it("normal deduplicates repeated display/transition messages and does not repeat terminal output summaries", async () => {
+    const cwd = await tempCwd();
+    const taskText = `Delegating: ${`analyze the long task description `.repeat(20)}`;
+    const completionText =
+      "Delegate completed: Replied with exactly: OK\nTurns: 1; questions asked: 0\nOK";
+    await writeRunEvents(cwd, "normal-dedupe", [
+      event("workflow.started"),
+      event("branch.statusChanged"),
+      event("step.started", { stepId: "initialize-delegate" }),
+      event("step.display", { stepId: "initialize-delegate", payload: { message: taskText } }),
+      event("step.progress", {
+        stepId: "initialize-delegate",
+        payload: { message: "Initialized delegate memory" },
+      }),
+      event("step.completed", { stepId: "initialize-delegate" }),
+      event("step.started", { stepId: "delegate-turn" }),
+      event("step.display", { stepId: "delegate-turn", payload: { message: taskText } }),
+      event("step.progress", {
+        stepId: "delegate-turn",
+        payload: { message: "agent delegateAgent via pi" },
+      }),
+      event("agent.promptSent", { stepId: "delegate-turn" }),
+      event("step.completed", { stepId: "delegate-turn" }),
+      event("step.display", {
+        stepId: "delegate-turn",
+        payload: { message: "Replied with exactly: OK" },
+      }),
+      event("step.progress", {
+        stepId: "delegate-turn",
+        payload: { message: "Updated delegate memory" },
+      }),
+      event("branch.statusChanged", { payload: { message: completionText } }),
+      event("workflow.completed", {
+        payload: {
+          message: completionText,
+          output: { status: "completed", result: "OK", turns: 1 },
+        },
+      }),
+    ]);
+    await writeLock(cwd, "normal-dedupe");
+    const result = singleJson(
+      (
+        await runWatch(cwd, [
+          "normal-dedupe",
+          "--json",
+          "--verbosity",
+          "normal",
+          "--max-wait-ms",
+          "0",
+        ])
+      ).lines,
+    );
+    expect(result.state).toBe("terminal");
+    expect(result.lastEventType).toBe("workflow.completed");
+    expect(result.step).toBe("delegate-turn");
+    expect(result.output).toEqual({ status: "completed", result: "OK", turns: 1 });
+
+    const digest = result.digest as {
+      readonly type?: string;
+      readonly stepId?: string;
+      readonly message?: string;
+    }[];
+    expect(digest.map((entry) => entry.type)).toEqual([
+      "workflow.started",
+      "branch.statusChanged",
+      "step.started",
+      "step.display",
+      "step.progress",
+      "step.completed",
+      "step.started",
+      "step.display",
+      "step.progress",
+      "agent.promptSent",
+      "step.completed",
+      "step.display",
+      "step.progress",
+      "branch.statusChanged",
+      "workflow.completed",
+    ]);
+    expect(
+      digest.find(
+        (entry) => entry.type === "step.display" && entry.stepId === "initialize-delegate",
+      ),
+    ).toEqual({
+      type: "step.display",
+      stepId: "initialize-delegate",
+      message: `${taskText.slice(0, 197)}...`,
+    });
+    expect(
+      digest.find((entry) => entry.type === "step.display" && entry.stepId === "delegate-turn"),
+    ).toEqual({ type: "step.display", stepId: "delegate-turn" });
+    expect(digest.filter((entry) => entry.type === "branch.statusChanged")).toEqual([
+      { type: "branch.statusChanged" },
+      { type: "branch.statusChanged" },
+    ]);
+    expect(digest.find((entry) => entry.message === "Replied with exactly: OK")).toEqual({
+      type: "step.display",
+      stepId: "delegate-turn",
+      message: "Replied with exactly: OK",
+    });
+    expect(digest.at(-1)).toEqual({ type: "workflow.completed" });
+
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain(taskText.slice(0, 201));
+    expect(serialized).not.toContain(JSON.stringify(completionText).slice(1, -1));
+    expect(byteLength(serialized)).toBeLessThan(4000);
+  });
+
+  it("normal dedupes raw messages rather than capped prefixes", async () => {
+    const cwd = await tempCwd();
+    const sharedPrefix = "x".repeat(197);
+    const firstMessage = `${sharedPrefix}-first`;
+    const secondMessage = `${sharedPrefix}-second`;
+    await writeRunEvents(cwd, "normal-raw-dedupe", [
+      event("step.progress", { stepId: "step-1", payload: { message: firstMessage } }),
+      event("step.progress", { stepId: "step-1", payload: { message: secondMessage } }),
+    ]);
+    await writeLock(cwd, "normal-raw-dedupe");
+    const result = singleJson(
+      (
+        await runWatch(cwd, [
+          "normal-raw-dedupe",
+          "--json",
+          "--verbosity",
+          "normal",
+          "--max-wait-ms",
+          "0",
+        ])
+      ).lines,
+    );
+    const digest = result.digest as {
+      readonly type?: string;
+      readonly message?: string;
+    }[];
+    expect(digest).toHaveLength(2);
+    expect(digest.map((entry) => entry.message)).toEqual([
+      `${sharedPrefix.slice(0, 197)}...`,
+      `${sharedPrefix.slice(0, 197)}...`,
+    ]);
+  });
+
+  it("normal suppresses only the current terminal completion message", async () => {
+    const cwd = await tempCwd();
+    const earlierMessage = "earlier cycle completion";
+    const currentMessage = "current cycle completion";
+    await writeRunEvents(cwd, "normal-reopened", [
+      event("workflow.started"),
+      event("workflow.completed", {
+        payload: { message: earlierMessage, output: { cycle: 1 } },
+      }),
+      event("workflow.resumed"),
+      event("workflow.completed", {
+        payload: { message: currentMessage, output: { cycle: 2 } },
+      }),
+    ]);
+    await writeLock(cwd, "normal-reopened");
+    const result = singleJson(
+      (
+        await runWatch(cwd, [
+          "normal-reopened",
+          "--json",
+          "--verbosity",
+          "normal",
+          "--max-wait-ms",
+          "0",
+        ])
+      ).lines,
+    );
+    expect(result.state).toBe("terminal");
+    expect(result.output).toEqual({ cycle: 2 });
+    const digest = result.digest as {
+      readonly type?: string;
+      readonly message?: string;
+    }[];
+    expect(digest).toEqual([
+      { type: "workflow.started" },
+      { type: "workflow.completed", message: earlierMessage },
+      { type: "workflow.resumed" },
+      { type: "workflow.completed" },
+    ]);
   });
 
   it("full returns raw JSONL lines with the 200-line cap and cursor-through-emitted-lines replay", async () => {

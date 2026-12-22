@@ -21,6 +21,13 @@ export type WatchCrashCode = "no-live-process" | "unknown-run-state";
 export interface WatchCrash {
   readonly reason: string;
   readonly code: WatchCrashCode;
+  /** Lock owner pid when a readable `run.lock` exists. */
+  readonly ownerPid?: number;
+  /**
+   * Whether the lock owner pid was alive at classification time. This is a
+   * point-in-time probe, so pid reuse can misreport a stale owner as alive.
+   */
+  readonly ownerAlive?: boolean;
 }
 
 export type WatchStopWaitFor = "attention" | "terminal";
@@ -74,9 +81,14 @@ export function resolveWatchStop(
 /** Keep canonical unknown/stale distinguishable in the crash payload. */
 export function describeWatchCrash(classification: RunStateClassification): WatchCrash {
   const reason = joinedWatchDiagnosticReason(classification);
+  const reasonOrFallback =
+    reason ?? (classification.state === "unknown" ? unknownRunStateReason : crashReason);
   return {
-    reason: reason ?? (classification.state === "unknown" ? unknownRunStateReason : crashReason),
+    reason: reasonOrFallback,
     code: classification.state === "unknown" ? "unknown-run-state" : "no-live-process",
+    ...(classification.ownerPid === undefined
+      ? {}
+      : { ownerPid: classification.ownerPid, ownerAlive: classification.ownerAlive }),
   };
 }
 

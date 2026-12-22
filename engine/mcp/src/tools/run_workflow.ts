@@ -14,8 +14,9 @@
  * failure, and a spawn/timeout failure never reports a false "started".
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { closeSync, existsSync, openSync } from "node:fs";
+import { mkdtemp, open, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -144,6 +145,23 @@ export async function runWorkflowTool(
     };
   }
 
+  const stderrStaging = await stageStderrCapture().then(
+    (capture) => ({ ok: true as const, capture }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
+  if (!stderrStaging.ok) {
+    await stagedInput.cleanup();
+    return {
+      status: "failed",
+      error: {
+        code: "stderr_capture_failed",
+        message: `run_workflow: unable to stage the background run stderr sink: ${errorMessage(stderrStaging.error)}`,
+        details: {},
+      },
+    };
+  }
+  const stderrCapture = stderrStaging.capture;
+
   const runArgs = [workflowRef, runName, "--input-file", stagedInput.path, "--json"];
   const usePathFallback = cliEntry === undefined;
   const command = usePathFallback ? "trailstep" : process.execPath;
@@ -151,24 +169,25 @@ export async function runWorkflowTool(
 
   try {
     let child: ChildProcess;
-    let stderr = "";
     try {
+      // Redirect the detached CLI's stderr to a private file rather than a
+      // pipe to this process: the MCP tool returns long before the run ends,
+      // and a later child stderr write (mirrored provider warnings/errors)
+      // must never hit EPIPE from a closed read end (nor fail when the MCP
+      // server exits). The file keeps early-exit machine error envelopes
+      // readable while start materialization is verified.
       child = spawn(command, args, {
         cwd,
         env,
         detached: true,
-        stdio: ["ignore", "ignore", "pipe"],
+        stdio: ["ignore", "ignore", stderrCapture.fd],
         windowsHide: true,
         shell: false,
       });
-      child.stderr?.setEncoding("utf8");
-      child.stderr?.on("data", (chunk: string) => {
-        if (stderr.length < 1_000_000) {
-          stderr += chunk;
-        }
-      });
     } catch (error) {
       return spawnFailureResult(error);
+    } finally {
+      closeStderrCaptureFd(stderrCapture);
     }
     child.unref();
 
@@ -178,14 +197,16 @@ export async function runWorkflowTool(
       runName,
       predictedRunDir: runDir,
       budgetMs: options.verifyStartTimeoutMs ?? defaultVerifyStartTimeoutMs,
-      readStderr: () => stderr,
+      readStderr: () => readCapturedStderr(stderrCapture.path),
+    });
+    // Best-effort retry after the detached run exits: on platforms that
+    // cannot unlink an open file this is the next safe moment to remove it.
+    child.once("close", () => {
+      void stderrCapture.cleanup();
     });
     if (!verification.ok) {
       return { runId: runName, runDir, status: "failed", error: verification.error };
     }
-    // The run has materialized: the wrapper no longer needs the child's
-    // stderr stream, and the CLI stays detached.
-    child.stderr?.destroy();
     return {
       runId: basename(verification.runDir),
       runDir: verification.runDir,
@@ -193,6 +214,60 @@ export async function runWorkflowTool(
     };
   } finally {
     await stagedInput.cleanup();
+    await stderrCapture.cleanup();
+  }
+}
+
+interface StderrCapture {
+  readonly path: string;
+  readonly fd: number;
+  cleanup(): Promise<void>;
+}
+
+async function stageStderrCapture(): Promise<StderrCapture> {
+  const directory = await mkdtemp(join(tmpdir(), "trailstep-mcp-stderr-"));
+  const path = join(directory, "stderr.log");
+  try {
+    const fd = openSync(path, "w", 0o600);
+    return {
+      path,
+      fd,
+      cleanup: () => rm(directory, { recursive: true, force: true }).catch(() => undefined),
+    };
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+function closeStderrCaptureFd(capture: StderrCapture): void {
+  try {
+    closeSync(capture.fd);
+  } catch {
+    // Already closed; child keeps its inherited descriptor.
+  }
+}
+
+const MAX_CAPTURED_STDERR_BYTES = 1_000_000;
+
+async function readCapturedStderr(path: string): Promise<string> {
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(path, "r");
+    const buffer = Buffer.allocUnsafe(MAX_CAPTURED_STDERR_BYTES);
+    let total = 0;
+    while (total < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, total, buffer.length - total, total);
+      if (bytesRead === 0) {
+        break;
+      }
+      total += bytesRead;
+    }
+    return buffer.toString("utf8", 0, total);
+  } catch {
+    return "";
+  } finally {
+    await handle?.close().catch(() => undefined);
   }
 }
 
@@ -225,7 +300,7 @@ async function verifyRunMaterialization(options: {
   readonly runName: string;
   readonly predictedRunDir: string;
   readonly budgetMs: number;
-  readonly readStderr: () => string;
+  readonly readStderr: () => Promise<string>;
 }): Promise<StartVerification> {
   const { child, runsRoot, runName, predictedRunDir, budgetMs } = options;
   let spawnError: NodeJS.ErrnoException | undefined;
@@ -256,7 +331,8 @@ async function verifyRunMaterialization(options: {
       if (materializedAfterExit !== undefined) {
         return { ok: true, runDir: materializedAfterExit };
       }
-      return { ok: false, error: failureFromEarlyExit(exitInfo, options.readStderr()) };
+      const stderr = await options.readStderr();
+      return { ok: false, error: failureFromEarlyExit(exitInfo, stderr) };
     }
     return undefined;
   };

@@ -13,6 +13,7 @@ import {
   readRunLock,
   readWatchRunEventsSince,
   resolveWatchStop,
+  type WatchCrash,
   type WatchStopDecision,
 } from "@trailstep/core";
 import {
@@ -404,16 +405,25 @@ function exitCodeForStop(
     };
   }
   const reason = decision.crash?.reason;
+  const lockDetail = formatCrashLockDetail(decision.crash);
   if (decision.canonicalState === "stale") {
     return {
       exitCode: watchCrashedExitCode,
-      message: `Watch stopped: run crashed. ${reason ?? "The run owner is no longer alive."}`,
+      message: `Watch stopped: run crashed. ${reason ?? "The run owner is no longer alive."}${lockDetail}`,
     };
   }
   return {
     exitCode: watchUnknownExitCode,
-    message: `Watch stopped: run state is unknown. ${reason ?? "No live lock or usable track evidence exists."}`,
+    message: `Watch stopped: run state is unknown. ${reason ?? "No live lock or usable track evidence exists."}${lockDetail}`,
   };
+}
+
+function formatCrashLockDetail(crash: WatchCrash | undefined): string {
+  if (crash?.ownerPid === undefined) {
+    return "";
+  }
+  const liveness = crash.ownerAlive === true ? "alive" : "not alive";
+  return ` (run.lock owner pid ${crash.ownerPid} is ${liveness})`;
 }
 
 function classificationKey(offset: number, eventCount: number, lock: RunLock | undefined): string {

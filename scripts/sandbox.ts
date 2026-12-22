@@ -50,7 +50,14 @@ const FIXTURE_REF = `${FIXTURE_PACKAGE}:review`;
 const RUN_NAME = "sandbox-run";
 const RUN_INPUT = '{"ok":true}';
 const PROVIDER_PACKAGE_DIR = ["node_modules", "@trailstep", "provider-claude"];
-const EXPECTED_MCP_TOOLS = ["trst_answer", "trst_resume", "trst_run_workflow", "trst_watch"];
+const EXPECTED_MCP_TOOLS = [
+  "trst_answer",
+  "trst_describe_workflow",
+  "trst_list_workflows",
+  "trst_resume",
+  "trst_run_workflow",
+  "trst_watch",
+];
 
 const INIT_TIMEOUT_MS = 7 * 60 * 1000;
 const COMMAND_TIMEOUT_MS = 3 * 60 * 1000;

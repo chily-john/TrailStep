@@ -52,7 +52,7 @@ flowchart TD
 | Free-text notes between stages | Typed, validated JSON handoffs between steps |
 | Restart from scratch on failure | Failed or interrupted runs resume with `trailstep retry` / `trailstep continue` |
 | Loops and parallel work improvised per chat | Loops and parallel delegates are part of the workflow |
-| Agents driven from outside the system | Registered workflows expose MCP tools so agents know when and how to call them |
+| Agents driven from outside the system | Registered workflows are discoverable and runnable through the MCP server's six static tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_watch`, `trst_answer`, `trst_resume`), so agents know when and how to call them |
 
 > Example in this repo: `grill-it-away` interviews you until the request is clear, then `take-it-away` plans, slices stories, implements and reviews story-by-story (in loops, with parallel delegates where useful), and opens a PR — all resumable. See [From tiny workflows to workflow systems](#from-tiny-workflows-to-workflow-systems).
 

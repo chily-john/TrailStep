@@ -37,7 +37,7 @@ Current phase status and open ordering amendments live in that doc, not here.
 │   ├── core/             # Framework-neutral runtime, shapes, continuation engine, events, agent targeting, provider CLI registry
 │   ├── authoring/        # TypeScript authoring helpers layered over core primitives
 │   ├── cli/              # `trailstep` workflow discovery, skill checks, config loading, and local execution command
-│   ├── mcp/              # TrailStep MCP server (`trst_*` tools over real CLI seams; generated `.trailstep/mcp` tool JSONs)
+│   ├── mcp/              # TrailStep MCP server (six static `trst_*` tools over the real CLI machine contract; legacy generated per-workflow tool JSON retired, startup cleanup only)
 │   ├── trailtest/        # Workflow testing utilities package surface (`@trailstep/trailtest`)
 │   ├── dashboard/        # Svelte/Vite local workflow run observability UI
 │   ├── provider-claude/  # Claude Code provider adapter package (`@trailstep/provider-claude`)

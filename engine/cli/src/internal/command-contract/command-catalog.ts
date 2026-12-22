@@ -61,8 +61,8 @@ export const COMMAND_FLAG_SPECS = {
     valueFlags: ["--field"],
   },
   watch: {
-    booleanFlags: ["--json", "--jsonl", "--follow", "--no-follow"],
-    valueFlags: ["--since"],
+    booleanFlags: ["--json", "--jsonl", "--follow", "--no-follow", "--progress-jsonl"],
+    valueFlags: ["--since", "--verbosity", "--wait-for", "--max-wait-ms", "--cursor"],
   },
   continue: {
     booleanFlags: ["--background", "--machine-json"],
@@ -251,7 +251,7 @@ export const COMMAND_CATALOG = [
     dispatch: "literal",
     flags: COMMAND_FLAG_SPECS.watch,
     usage: [
-      "trailstep watch <runNameOrRunDir> [--json | --jsonl] [--since beginning] [--follow | --no-follow]",
+      "trailstep watch <runNameOrRunDir> [--json | --jsonl] [--verbosity brief|normal|full] [--wait-for attention|terminal] [--max-wait-ms <n>] [--cursor <n>] [--since beginning] [--follow | --no-follow] [--progress-jsonl]",
     ],
   },
   {

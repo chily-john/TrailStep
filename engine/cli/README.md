@@ -143,7 +143,7 @@ trailstep workflows list [--query <q>] [--tag <tag>] [--limit <n>] [--cursor <c>
 trailstep workflows describe <ref> [--json]
 trailstep input-template <workflow-ref>
 trailstep output <runNameOrRunDir> [--json] [--field <path>] [--message]
-trailstep watch <runNameOrRunDir> [--json | --jsonl] [--since beginning] [--follow | --no-follow]
+trailstep watch <runNameOrRunDir> [--json | --jsonl] [--verbosity brief|normal|full] [--wait-for attention|terminal] [--max-wait-ms <n>] [--cursor <n>] [--since beginning] [--follow | --no-follow] [--progress-jsonl]
 trailstep continue
 trailstep continue <runNameOrRunDir> [--background] [--machine-json]
 trailstep continue --interactive-file <path> [--human-turns <n>]

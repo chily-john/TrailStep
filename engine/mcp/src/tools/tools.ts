@@ -1,11 +1,11 @@
 /**
  * Front door for the fixed six-tool MCP surface and its dispatch contract.
  *
- * `@trailstep/mcp` is a thin wrapper: `trst_list_workflows` and
- * `trst_describe_workflow` spawn `trailstep workflows list/describe --json`;
- * `trst_run_workflow`, `trst_answer`, and `trst_resume` spawn the CLI machine
- * contract; `trst_watch` keeps the current shared-core observation scaffold
- * (Slice D will move it onto the CLI watch contract).
+ * `@trailstep/mcp` is a thin wrapper: every tool spawns the CLI machine
+ * contract — `trailstep workflows list/describe --json`,
+ * `trailstep watch <runId> --json ...`, `trailstep answer --machine-json`, and
+ * `trailstep continue --background --machine-json`. No tool owns state
+ * classification, resolution, cursor persistence, or watch semantics.
  */
 import path from "node:path";
 
@@ -14,7 +14,7 @@ import { trstAnswer, trstResume } from "./run_control.js";
 import { runWorkflowTool } from "./run_workflow.js";
 import { MCP_TOOL_NAMES } from "./tool_definitions.js";
 import { errorEnvelope, ToolReportError } from "./tool_result.js";
-import { type TrstWatchProgressEvent, trst_watch } from "./trst_watch.js";
+import { type TrstWatchProgress, trst_watch } from "./trst_watch.js";
 
 export {
   GENERIC_MCP_TOOL_DEFINITIONS,
@@ -45,8 +45,8 @@ export interface CallToolExtra {
 function createProgressEmitter(
   extra: CallToolExtra,
   progressToken: string | number,
-): (progress: TrstWatchProgressEvent) => void {
-  const startedAt = Date.now();
+  totalWaitMs: number | undefined,
+): (progress: TrstWatchProgress) => void {
   let lastProgressSeconds = 0;
   let disabled = false;
 
@@ -54,9 +54,10 @@ function createProgressEmitter(
     if (disabled || extra.signal.aborted) {
       return;
     }
-    const elapsedSeconds = Math.max(lastProgressSeconds, (Date.now() - startedAt) / 1000);
+    const elapsedSeconds = Math.max(lastProgressSeconds, progress.elapsedMs / 1000);
     lastProgressSeconds = elapsedSeconds;
-    const total = Math.max(0, Math.round(progress.effectiveWaitMs / 1000));
+    const total =
+      totalWaitMs === undefined ? undefined : Math.max(0, Math.round(totalWaitMs / 1000));
     try {
       void extra
         .sendNotification({
@@ -64,7 +65,7 @@ function createProgressEmitter(
           params: {
             progressToken,
             progress: elapsedSeconds,
-            total,
+            ...(total === undefined ? {} : { total }),
             message: progressMessage(progress),
           },
         })
@@ -77,7 +78,7 @@ function createProgressEmitter(
   };
 }
 
-function progressMessage(progress: TrstWatchProgressEvent): string {
+function progressMessage(progress: TrstWatchProgress): string {
   const step = progress.step === undefined ? undefined : collapseToOneLine(progress.step);
   return step === undefined ? `state=${progress.state}` : `state=${progress.state} step=${step}`;
 }
@@ -250,9 +251,37 @@ async function dispatchWatch(
       errorEnvelope("usage_error", "trst_watch: `runId` must be a non-empty string."),
     );
   }
+  if (args.cursor !== undefined && !isNonNegativeInteger(args.cursor)) {
+    throw new ToolReportError(
+      errorEnvelope("usage_error", "trst_watch: `cursor` must be a non-negative integer."),
+    );
+  }
+  if (args.maxWaitMs !== undefined && !isNonNegativeInteger(args.maxWaitMs)) {
+    throw new ToolReportError(
+      errorEnvelope("usage_error", "trst_watch: `maxWaitMs` must be a non-negative integer."),
+    );
+  }
+  if (
+    args.verbosity !== undefined &&
+    args.verbosity !== "brief" &&
+    args.verbosity !== "normal" &&
+    args.verbosity !== "full"
+  ) {
+    throw new ToolReportError(
+      errorEnvelope("usage_error", 'trst_watch: `verbosity` must be "brief", "normal", or "full".'),
+    );
+  }
+  if (args.waitFor !== undefined && args.waitFor !== "attention" && args.waitFor !== "terminal") {
+    throw new ToolReportError(
+      errorEnvelope("usage_error", 'trst_watch: `waitFor` must be "attention" or "terminal".'),
+    );
+  }
   const progressToken = readProgressToken(context.extra._meta);
+  const maxWaitMs = typeof args.maxWaitMs === "number" ? args.maxWaitMs : undefined;
   const onProgress =
-    progressToken === undefined ? undefined : createProgressEmitter(context.extra, progressToken);
+    progressToken === undefined
+      ? undefined
+      : createProgressEmitter(context.extra, progressToken, maxWaitMs);
   try {
     return (await trst_watch(
       {
@@ -261,7 +290,7 @@ async function dispatchWatch(
         ...(args.verbosity === "brief" || args.verbosity === "normal" || args.verbosity === "full"
           ? { verbosity: args.verbosity }
           : {}),
-        ...(typeof args.maxWaitMs === "number" ? { maxWaitMs: args.maxWaitMs } : {}),
+        ...(maxWaitMs === undefined ? {} : { maxWaitMs }),
         ...(args.waitFor === "attention" || args.waitFor === "terminal"
           ? { waitFor: args.waitFor }
           : {}),
@@ -269,21 +298,23 @@ async function dispatchWatch(
       {
         cwd: context.cwd,
         signal: context.extra.signal,
-        ...(onProgress === undefined ? {} : { progressCapable: true, onProgress }),
+        ...(progressToken === undefined ? {} : { progress: true, onProgress }),
         ...(context.watchProgressIntervalMs === undefined
           ? {}
           : { progressIntervalMs: context.watchProgressIntervalMs }),
       },
     )) as unknown as Record<string, unknown>;
   } catch (error) {
+    if (error instanceof ToolReportError) {
+      throw error;
+    }
     const message = error instanceof Error ? error.message : String(error);
-    throw new ToolReportError(
-      errorEnvelope(
-        message.toLowerCase().includes("not found") ? "run_not_found" : "watch_failed",
-        message,
-      ),
-    );
+    throw new ToolReportError(errorEnvelope("watch_failed", message));
   }
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 async function dispatchAnswer(
@@ -343,6 +374,7 @@ export { type ErrorEnvelope, errorEnvelope, ToolReportError } from "./tool_resul
 export {
   type TrstWatchCrash,
   type TrstWatchCrashCode,
+  type TrstWatchDigestEntry,
   type TrstWatchFailure,
   type TrstWatchOptions,
   type TrstWatchParams,

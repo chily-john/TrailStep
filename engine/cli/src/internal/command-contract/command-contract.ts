@@ -71,12 +71,14 @@ export const usageText = [
   "  GitHub-sourced workflow package updates are not supported yet and are skipped with a message.",
   "",
   "Watch stop conditions:",
-  "  trailstep watch reclassifies the event trail and run.lock; it exits 0 after a terminal event, a pending wait, or a branch-state fold from the event trail that reports waiting with no pending wait.",
-  "  It exits 2 when the run crashed (the event trail has no terminal event or pending wait and no live run.lock owner) and 3 when the run state is unknown (no live run.lock and an empty event trail, or a cancellation request that no live owner can act on).",
-  "  A cancellation request with no terminal event is reported as crashed/unknown, not exit 0, when no live owner can act on it.",
-  "  These codes apply with and without --follow; --no-follow only stops the polling after the events already on disk are printed.",
-  "  --jsonl streams each event as one JSON line (NDJSON); --json prints one JSON snapshot document with runId, runDir, state, and events when watch stops.",
-  "  Stop reasons are written to stderr in human and --jsonl modes; --json keeps stderr quiet.",
+  "  trailstep watch is a blocking wait-for-attention call: it returns only for waiting (when --wait-for attention, the default), terminal, crashed, timeout budget expiry, or caller abort, and never merely because more events are appended.",
+  "  --wait-for terminal ignores pending waits and keeps blocking through waiting and newly appended events until terminal, crashed, timeout, or abort; a timeout snapshot exits 0 with timedOut: true.",
+  "  It exits 0 for terminal, waiting (attention), timeout snapshot, or abort; 2 when the run crashed (no live run.lock owner or stale owner, including an empty event trail with no live owner); 3 when the run state is unknown (a cancellation request with no live owner can act on it, or an incomplete trail scan).",
+  "  --max-wait-ms defaults to 240 minutes (14400000 ms) with no hidden ceiling; 0 or --no-follow takes a single-shot snapshot. Requested and effective budgets are reported and match.",
+  "  --jsonl streams each event as one JSON line (NDJSON) unchanged; --json prints one JSON snapshot document with state, runId, sinceCursor, cursor, timedOut, lastEventType, step, requestedWaitMs, effectiveWaitMs, and the state payload.",
+  "  --verbosity brief|normal|full selects the minimal snapshot (machine default), a bounded transition digest, or bounded raw JSONL lines; human watch defaults to compact transition logging and full restores verbose event logging.",
+  "  --progress-jsonl emits advisory progress NDJSON objects on stderr while stdout carries the single final --json result; per-run cursors persist under .trailstep/mcp/.cursor (override with --cursor or replay with --since beginning).",
+  "  Stop reasons are written to stderr in human and --jsonl modes; --json keeps stderr quiet except for errors and --progress-jsonl lines.",
   "",
   "Agent explain:",
   "  trailstep agents explain <name> reports the merged effective config across global, project and local for one agent entry, its resolved targets, and its referrers.",
@@ -165,6 +167,8 @@ export interface CliCommandContext {
   cwd: string;
   homeDir?: string;
   io: TrailStepCliIo;
+  /** Caller abort signal (used by long-running watch to return a snapshot). */
+  signal?: AbortSignal;
   prompts?: TrailStepCliPrompts;
   eventSink?: (event: Event) => void | Promise<void>;
   env?: Record<string, string | undefined>;

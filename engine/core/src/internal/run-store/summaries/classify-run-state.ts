@@ -34,10 +34,9 @@ import { deriveRunStateFold } from "../run-state/run-state.js";
  *   wait;
  * - a live run lock is `active`, because the lock is direct evidence that a
  *   process is driving the run;
- * - without a live lock, a non-empty trail with no terminal event and no
- *   pending wait is `stale` + `stale-owner` (nothing is driving it);
- * - an empty trail with no live lock is `unknown` + `missing-source`, never
- *   `active`;
+ * - without a live lock, any trail (including an empty one) with no terminal
+ *   event and no pending wait is `stale` + `stale-owner` (nothing is driving
+ *   it); an empty trail with a live lock remains `active`/`started`;
  * - an incomplete bounded scan is `unknown` unless a current-cycle terminal
  *   event was seen.
  */
@@ -189,34 +188,17 @@ export async function classifyRunState(
   }
 
   // No live lock, no terminal event and no pending wait: nothing is driving
-  // the run. A non-empty trail proves the run started and has no living owner,
-  // so it is stale; an empty trail has no start evidence at all, so its state
-  // cannot be established.
-  if (options.events.length > 0) {
-    return {
-      ...base,
-      state: "stale",
-      diagnostics: appendCancellationPending(
-        [
-          {
-            code: "stale-owner",
-            message: "No live process holds the run lock and no terminal event was recorded.",
-          },
-        ],
-        cancelRequested,
-      ),
-    };
-  }
-
+  // the run. This holds for an empty trail too: a freshly published run has a
+  // live lock, so an ownerless trail (empty or not) can never become an
+  // indefinite `started` watch.
   return {
     ...base,
-    state: "unknown",
+    state: "stale",
     diagnostics: appendCancellationPending(
       [
         {
-          code: "missing-source",
-          message:
-            "The event trail is empty and no live lock holds the run, so the run state is unknown.",
+          code: "stale-owner",
+          message: "No live process holds the run lock and no terminal event was recorded.",
         },
       ],
       cancelRequested,

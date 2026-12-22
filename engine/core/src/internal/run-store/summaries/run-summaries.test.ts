@@ -312,7 +312,8 @@ describe("listRunSummaries", () => {
     expect(summaries).toEqual([
       expect.objectContaining({
         runId: "eventless-terminal-run",
-        status: "unknown",
+        status: "stale",
+        stale: true,
       }),
     ]);
     expect(summaries[0]?.lastTimestamp).toBeUndefined();
@@ -347,7 +348,7 @@ describe("listRunSummaries", () => {
     ]);
   });
 
-  it("ignores an event-less dead-owner track snapshot and stays unknown", async ({ task }) => {
+  it("ignores an event-less dead-owner track snapshot and reports stale", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
     const runDir = join(cwd, ".trailstep", "runs", "dead-owner-run");
     await mkdir(runDir, { recursive: true });
@@ -366,28 +367,27 @@ describe("listRunSummaries", () => {
     const summaries = await listRunSummaries({ cwd });
     expect(summaries).toHaveLength(1);
     expect(summaries[0]).toEqual(
-      expect.objectContaining({ runId: "dead-owner-run", status: "unknown" }),
+      expect.objectContaining({ runId: "dead-owner-run", status: "stale", stale: true }),
     );
-    expect(summaries[0]?.stale).toBeUndefined();
   });
 
-  it("reports an event-less legacy run without a track as unknown", async ({ task }) => {
+  it("reports an event-less legacy run without a track as stale", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
     await mkdir(join(cwd, ".trailstep", "runs", "legacy-eventless-run"), { recursive: true });
 
     await expect(listRunSummaries({ cwd })).resolves.toEqual([
-      expect.objectContaining({ runId: "legacy-eventless-run", status: "unknown" }),
+      expect.objectContaining({ runId: "legacy-eventless-run", status: "stale", stale: true }),
     ]);
   });
 
-  it("reports an event-less run with an unreadable track as unknown", async ({ task }) => {
+  it("reports an event-less run with an unreadable track as stale", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
     const runDir = join(cwd, ".trailstep", "runs", "unreadable-track-run");
     await mkdir(runDir, { recursive: true });
     await writeFile(join(runDir, "track.json"), "[]\n", "utf8");
 
     await expect(listRunSummaries({ cwd })).resolves.toEqual([
-      expect.objectContaining({ runId: "unreadable-track-run", status: "unknown" }),
+      expect.objectContaining({ runId: "unreadable-track-run", status: "stale", stale: true }),
     ]);
   });
 
@@ -430,7 +430,7 @@ describe("listRunSummaries", () => {
     expect(summaries).toHaveLength(1);
     expect(summaries[0]).toMatchObject({
       runId: "contested-track-run",
-      status: "unknown",
+      status: "stale",
       track: { runId: "contested-track-run" },
     });
   });

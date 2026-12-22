@@ -48,7 +48,7 @@ export interface CreateServerOptions {
   readonly projectDir?: string;
   /** Home directory override passed to spawned CLI discovery (HOME/USERPROFILE). */
   readonly homeDir?: string;
-  /** Test seam: cadence for per-poll `notifications/progress` messages. */
+  /** Test seam: forwarded CLI progress-stream cadence (`TRAILSTEP_WATCH_PROGRESS_INTERVAL_MS`). */
   readonly progressIntervalMs?: number;
 }
 

@@ -41,6 +41,7 @@ export interface TrailStepMainOptions {
   io?: Partial<TrailStepCliIo>;
   eventSink?: (event: Event) => void | Promise<void>;
   env?: Record<string, string | undefined>;
+  signal?: AbortSignal;
   processRunner?: InteractiveProcessRunner;
   agentSessionTerminalRunner?: InteractiveProcessRunner;
   workingAgentProcessRunner?: WorkingAgentProcessRunner;

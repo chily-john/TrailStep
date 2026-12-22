@@ -43,13 +43,21 @@ describe("MCP thin-wrapper architecture guard", () => {
     }
   });
 
-  it("keeps answer/resume/list/describe wrappers free of resolver or state-classification logic", async () => {
-    for (const relative of ["src/tools/discovery.ts", "src/tools/run_control.ts"]) {
+  it("keeps answer/resume/list/describe/watch wrappers free of resolver or state-classification logic", async () => {
+    for (const relative of [
+      "src/tools/discovery.ts",
+      "src/tools/run_control.ts",
+      "src/tools/trst_watch.ts",
+    ]) {
       const source = await readFile(join(mcpRoot, relative), "utf8");
       expect(source, relative).not.toMatch(
-        /resolveRunDirectory|classifyRunState|resolveWatchStop|statusFromEvents|readWatchRunTrail|resolveWaitAnswerTarget/u,
+        /resolveRunDirectory|classifyRunState|resolveWatchStop|toPublicWatchRunState|describeWatchCrash|statusFromEvents|readWatchRunTrail|readWatchRunEventsSince|extractWatchTerminalFailure|resolveWaitAnswerTarget|persistWaitAnswer|acquireResumeClaim/u,
       );
     }
+    const watchSource = await readFile(join(mcpRoot, "src/tools/trst_watch.ts"), "utf8");
+    expect(watchSource).toContain("runCliJson");
+    expect(watchSource).toContain("--progress-jsonl");
+    expect(watchSource).not.toMatch(/cursorDir|persistCursor|readPersistedCursor/u);
     const runControlSource = await readFile(join(mcpRoot, "src/tools/run_control.ts"), "utf8");
     expect(runControlSource).not.toContain("persistWaitAnswer");
     expect(runControlSource).not.toContain("acquireResumeClaim");

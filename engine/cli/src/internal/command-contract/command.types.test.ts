@@ -50,11 +50,11 @@ describe("usageText", () => {
   });
 
   it("documents watch stop conditions from the event trail and run.lock (HS5-1)", () => {
-    expect(usageText).toContain("reclassifies the event trail and run.lock");
-    expect(usageText).toContain(
-      "the event trail has no terminal event or pending wait and no live run.lock owner",
-    );
-    expect(usageText).toContain("no live run.lock and an empty event trail");
+    expect(usageText).toContain("blocking wait-for-attention call");
+    expect(usageText).toContain("never merely because more events are appended");
+    expect(usageText).toContain("no live run.lock owner or stale owner");
+    expect(usageText).toContain("empty event trail with no live owner");
+    expect(usageText).toContain("no hidden ceiling");
     expect(usageText).not.toMatch(/track (?:that )?reports|track-driven/iu);
   });
   it("documents managed agent session command forms", () => {
@@ -139,8 +139,15 @@ describe("usageText", () => {
     expect(watchLine).toContain("--json | --jsonl");
     expect(watchLine).toContain("--since beginning");
     expect(watchLine).toContain("--follow | --no-follow");
+    expect(watchLine).toContain("--verbosity brief|normal|full");
+    expect(watchLine).toContain("--wait-for attention|terminal");
+    expect(watchLine).toContain("--max-wait-ms <n>");
+    expect(watchLine).toContain("--cursor <n>");
+    expect(watchLine).toContain("--progress-jsonl");
     expect(usageText).toContain("--jsonl streams each event");
     expect(usageText).toContain("--json prints one JSON snapshot document");
+    expect(usageText).toContain("sinceCursor");
+    expect(usageText).toContain("progress-jsonl");
   });
 
   it("documents direct source workflow refs and bulk add selection syntax", () => {

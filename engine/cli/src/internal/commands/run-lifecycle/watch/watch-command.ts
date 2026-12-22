@@ -1,17 +1,18 @@
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
   type authoring,
   classifyRunState,
   isPidAlive,
+  type RunEventLineEntry,
+  type RunLock,
   type RunStateClassification,
   readRunLock,
   readWatchRunEventsSince,
   resolveWatchStop,
-  toPublicWatchRunState,
   type WatchStopDecision,
 } from "@trailstep/core";
 import {
@@ -26,30 +27,52 @@ import {
 } from "../../../command-contract/command-contract.js";
 import { isNodeError } from "../../../project/config/config.js";
 import { projectScope, runDirectoryFor } from "../../../project/scope/scope.js";
-import { CliInputError } from "../../input/input.js";
 import { createTerminalEventLogger } from "../../observe/observe.js";
+import {
+  persistWatchCursor,
+  readPersistedWatchCursor,
+  watchCursorFileName,
+} from "./watch-cursor.js";
+import {
+  createCompactWatchHumanTracker,
+  formatWatchProgressLine,
+  summarizeTrailTransition,
+} from "./watch-log.js";
+import {
+  buildWatchResult,
+  type WatchVerbosity,
+  type WatchWaitFor,
+  watchDefaultMaxWaitMs,
+} from "./watch-result.js";
 
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
 
-interface WatchCommandArgs {
+export interface WatchCommandArgs {
   readonly runNameOrRunDir: string;
   readonly outputMode: "human" | "json" | "jsonl";
+  readonly verbosity: WatchVerbosity;
+  readonly waitFor: WatchWaitFor;
+  readonly maxWaitMs: number;
   readonly follow: boolean;
-  readonly since: "beginning";
+  readonly sinceBeginning: boolean;
+  readonly cursor?: number;
+  readonly progressJsonl: boolean;
 }
 
 const watchPollIntervalMs = 50;
+const watchProgressIntervalMs = 10_000;
+const watchStillIntervalMs = 300_000;
 const watchCrashedExitCode = 2;
 const watchUnknownExitCode = 3;
+const watchUsage =
+  "Usage: trailstep watch <runNameOrRunDir> [--json | --jsonl] [--verbosity brief|normal|full] [--wait-for attention|terminal] [--max-wait-ms <n>] [--cursor <n>] [--since beginning] [--follow | --no-follow] [--progress-jsonl]";
 
 export const watchCommand: CliCommand<WatchCommandArgs> = {
   name: "watch",
   parseArgs(argv) {
     if (argv[0] !== "watch") {
-      throw new CliUsageError(
-        "Usage: trailstep watch <runNameOrRunDir> [--json | --jsonl] [--since beginning] [--follow | --no-follow]",
-      );
+      throw new CliUsageError(watchUsage);
     }
 
     const positionals: string[] = [];
@@ -62,43 +85,47 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
       occurrences,
     });
     if (positionals.length !== 1) {
-      throw new CliUsageError(
-        "Usage: trailstep watch <runNameOrRunDir> [--json | --jsonl] [--since beginning] [--follow | --no-follow]",
-      );
+      throw new CliUsageError(watchUsage);
     }
-
     if (flags.json === "true" && flags.jsonl === "true") {
       throw new CliUsageError("Use only one of --json or --jsonl.");
     }
+
     const outputMode: WatchCommandArgs["outputMode"] =
       flags.json === "true" ? "json" : flags.jsonl === "true" ? "jsonl" : "human";
-    const since = flags.since;
-    if (since !== undefined && since !== "beginning") {
+    const verbosity = parseVerbosity(flags.verbosity, outputMode === "human" ? "normal" : "brief");
+    const waitFor = parseWaitFor(flags["wait-for"]);
+    const sinceBeginning = flags.since !== undefined;
+    if (flags.since !== undefined && flags.since !== "beginning") {
       throw new CliUsageError("Unsupported --since value. Supported values: beginning.");
     }
     const lastFollow = occurrences
       .filter((occurrence) => occurrence.flag === "follow" || occurrence.flag === "no-follow")
       .at(-1);
     const follow = lastFollow?.flag !== "no-follow";
+    const explicitMaxWait = parseNonNegativeInteger(flags["max-wait-ms"], "--max-wait-ms");
+    const maxWaitMs = follow ? (explicitMaxWait ?? watchDefaultMaxWaitMs) : 0;
+    const cursor = parseNonNegativeInteger(flags.cursor, "--cursor");
 
     return {
       runNameOrRunDir: positionals[0] as string,
       outputMode,
+      verbosity,
+      waitFor,
+      maxWaitMs,
       follow,
-      since: "beginning",
+      sinceBeginning,
+      ...(cursor === undefined ? {} : { cursor }),
+      progressJsonl: flags["progress-jsonl"] === "true",
     };
   },
   async run(args, context) {
-    // Resolve the scope once so watch uses the same project/runs root as every other command.
-    await projectScope(context);
+    const scope = await projectScope(context);
     const resolved = await runDirectoryFor(args.runNameOrRunDir, context, {
       access: "inspect",
     });
     const eventsFile = join(resolved.runDir, "events.jsonl");
-
     try {
-      // A published run has a track before it has an events file; only a
-      // missing run directory is a lookup failure.
       await access(resolved.runDir, constants.F_OK);
     } catch (error) {
       if (isNodeError(error) && error.code === "ENOENT") {
@@ -110,127 +137,263 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
       throw error;
     }
 
-    const machineJson = args.outputMode === "json";
-    const writeEvent = createWatchEventWriter(args.outputMode, context);
-    // The shared classifier folds state from the trail plus the run lock, so
-    // liveness changes stay observable every poll. Everything else reads the
-    // trail incrementally from the last byte cursor; classification is reused
-    // while neither the trail nor the run lock nor its owner's liveness changed,
-    // so idle polls stay O(1) instead of rescanning the accumulated trail every
-    // 50 ms.
-    const observedEvents: Event[] = [];
-    const writeJsonSnapshot = (classification: RunStateClassification): void => {
-      if (args.outputMode !== "json") {
-        return;
-      }
-      emitMachineSuccess(context.io, {
-        runId: args.runNameOrRunDir,
-        runDir: resolved.runDir,
-        state: toPublicWatchRunState(classification),
-        events: observedEvents,
-      });
-    };
-    let offset = 0;
-    let lastClassification: RunStateClassification | undefined;
-    let lastClassificationKey: string | undefined;
+    const signal = context.signal;
+    const startedAt = Date.now();
+    const cursorKey = basename(resolved.runDir);
+    const cursorFile = join(
+      scope.projectRoot,
+      ".trailstep",
+      "mcp",
+      ".cursor",
+      watchCursorFileName(cursorKey),
+    );
+    const persistedCursor =
+      args.cursor === undefined && !args.sinceBeginning
+        ? await readPersistedWatchCursor(cursorFile, cursorKey)
+        : undefined;
+    const sinceCursor = args.cursor ?? (args.sinceBeginning ? 0 : (persistedCursor ?? 0));
+    const deadline = startedAt + args.maxWaitMs;
+    const singleShot = args.maxWaitMs === 0;
+    const pollIntervalMs = envPositiveInteger(
+      context.env,
+      "TRAILSTEP_WATCH_POLL_INTERVAL_MS",
+      watchPollIntervalMs,
+    );
+    const progressIntervalMs = envPositiveInteger(
+      context.env,
+      "TRAILSTEP_WATCH_PROGRESS_INTERVAL_MS",
+      watchProgressIntervalMs,
+    );
+    const stillIntervalMs = envPositiveInteger(
+      context.env,
+      "TRAILSTEP_WATCH_STILL_INTERVAL_MS",
+      watchStillIntervalMs,
+    );
+    const report =
+      args.outputMode === "json"
+        ? () => undefined
+        : (message: string) => context.io.writeError(message);
+    const missingRunError = (): Error =>
+      new CliCommandError(
+        "run_not_found",
+        `Run not found or unreadable: ${args.runNameOrRunDir} (${eventsFile})`,
+      );
 
-    while (true) {
-      const readState = await readWatchRunEventsSince({
-        runDir: resolved.runDir,
-        eventsFile,
-        cursor: offset,
-        report: machineJson ? () => undefined : (message) => context.io.writeError(message),
-        missingRunError: () =>
-          new CliInputError(`Run not found or unreadable: ${args.runNameOrRunDir} (${eventsFile})`),
-      });
-      offset = readState.offset;
-      const events = readState.entries.map((entry) => entry.event);
-      observedEvents.push(...events);
+    const initialRead = await readWatchRunEventsSince({
+      runDir: resolved.runDir,
+      eventsFile,
+      cursor: 0,
+      report,
+      missingRunError,
+    });
+    let trailOffset = initialRead.offset;
+    const observedEvents: Event[] = initialRead.entries.map((entry) => entry.event);
+    const consumedEntries: RunEventLineEntry[] = initialRead.entries.filter(
+      (entry) => entry.endOffset > sinceCursor,
+    );
+    let lock = await readRunLock(resolved.runDir);
+    let classification = await classifyRunState({
+      runDir: resolved.runDir,
+      events: observedEvents,
+      lock: lock ?? null,
+    });
+    let lastKey = classificationKey(trailOffset, observedEvents.length, lock);
 
-      if (args.outputMode !== "json") {
-        for (const event of events) {
-          writeEvent(event);
+    const verboseHumanLogger =
+      args.outputMode === "human" && args.verbosity === "full"
+        ? createTerminalEventLogger(context.io)
+        : undefined;
+    const compactHumanTracker =
+      args.outputMode === "human" && args.verbosity === "normal"
+        ? createCompactWatchHumanTracker(context.io)
+        : undefined;
+    const outputConsumed = (entries: readonly RunEventLineEntry[]): void => {
+      for (const entry of entries) {
+        if (args.outputMode === "jsonl") {
+          context.io.writeLine(JSON.stringify(entry.event));
+        } else if (verboseHumanLogger !== undefined) {
+          verboseHumanLogger(entry.event);
         }
       }
+    };
+    outputConsumed(consumedEntries);
 
-      const lock = await readRunLock(resolved.runDir);
-      // A stale lock file keeps the same pid/startedAt/nonce after its owner
-      // dies, so pid liveness must be part of the cache key or live->dead never
-      // reclassifies and watch hangs instead of settling as crashed.
-      const lockSignature =
-        lock === undefined
-          ? "none"
-          : `${lock.pid}:${lock.startedAt}:${lock.nonce}:${isPidAlive(lock.pid) ? "live" : "dead"}`;
-      const classificationKey = `${offset}:${observedEvents.length}:${lockSignature}`;
-      let classification = lastClassification;
-      if (classification === undefined || lastClassificationKey !== classificationKey) {
+    let lastProgressSignature: string | undefined;
+    let lastProgressAt = startedAt;
+    const emitProgress = (decision: WatchStopDecision): void => {
+      if (!args.progressJsonl) {
+        return;
+      }
+      const transition = summarizeTrailTransition(observedEvents);
+      const signature = `${decision.state}|${transition.lastEventType ?? ""}|${transition.step ?? ""}`;
+      const now = Date.now();
+      if (
+        lastProgressSignature !== undefined &&
+        signature === lastProgressSignature &&
+        now - lastProgressAt < progressIntervalMs
+      ) {
+        return;
+      }
+      context.io.writeError(
+        formatWatchProgressLine({
+          state: decision.state,
+          ...(transition.lastEventType === undefined
+            ? {}
+            : { lastEventType: transition.lastEventType }),
+          ...(transition.step === undefined ? {} : { step: transition.step }),
+          elapsedMs: now - startedAt,
+        }),
+      );
+      lastProgressSignature = signature;
+      lastProgressAt = now;
+    };
+    const observeHumans = (decision: WatchStopDecision): void => {
+      const now = Date.now();
+      const transition = summarizeTrailTransition(observedEvents);
+      compactHumanTracker?.observe({
+        state: decision.state,
+        ...(transition.lastEventType === undefined
+          ? {}
+          : { lastEventType: transition.lastEventType }),
+        ...(transition.step === undefined ? {} : { step: transition.step }),
+        now,
+        startedAt,
+        stillIntervalMs,
+      });
+      emitProgress(decision);
+    };
+
+    let decision = resolveWatchStop(classification, { waitFor: args.waitFor });
+    observeHumans(decision);
+
+    const finish = async (
+      timedOut: boolean,
+      outcome: WatchStopDecision,
+      finalClassification: RunStateClassification,
+      exitCode: number,
+      stopMessage: string | undefined,
+    ): Promise<number> => {
+      if (args.outputMode === "json") {
+        const result = await buildWatchResult({
+          runNameOrRunDir: args.runNameOrRunDir,
+          runDir: resolved.runDir,
+          verbosity: args.verbosity,
+          classification: finalClassification,
+          decision: outcome,
+          trailEvents: observedEvents,
+          consumedEntries,
+          sinceCursor,
+          readOffset: trailOffset,
+          requestedWaitMs: args.maxWaitMs,
+          timedOut,
+        });
+        await persistWatchCursor(cursorFile, cursorKey, result.cursor);
+        emitMachineSuccess(context.io, result);
+        return exitCode;
+      }
+      const cursor = trailOffset >= sinceCursor ? trailOffset : sinceCursor;
+      await persistWatchCursor(cursorFile, cursorKey, cursor);
+      if (args.outputMode === "human" && args.verbosity !== "full") {
+        writeHumanFinal(context, finalClassification, outcome);
+      }
+      if (stopMessage !== undefined && !args.progressJsonl) {
+        context.io.writeError(stopMessage);
+      }
+      return exitCode;
+    };
+
+    while (true) {
+      if (decision.shouldStop) {
+        const outcome = exitCodeForStop(decision, classification);
+        return await finish(false, decision, classification, outcome.exitCode, outcome.message);
+      }
+      if (singleShot) {
+        return await finish(false, decision, classification, 0, undefined);
+      }
+      if (signal?.aborted === true) {
+        return await finish(false, decision, classification, 0, undefined);
+      }
+      const now = Date.now();
+      if (now >= deadline) {
+        return await finish(true, decision, classification, 0, undefined);
+      }
+      try {
+        const waitMs = Math.min(pollIntervalMs, Math.max(1, deadline - now));
+        if (signal === undefined) {
+          await sleep(waitMs);
+        } else {
+          await sleep(waitMs, undefined, { signal });
+        }
+      } catch (error) {
+        if (isSignalAborted(signal) || isAbortError(error)) {
+          return await finish(false, decision, classification, 0, undefined);
+        }
+        throw error;
+      }
+
+      const pollRead = await readWatchRunEventsSince({
+        runDir: resolved.runDir,
+        eventsFile,
+        cursor: trailOffset,
+        report,
+        missingRunError,
+      });
+      trailOffset = pollRead.offset;
+      if (pollRead.entries.length > 0) {
+        for (const entry of pollRead.entries) {
+          observedEvents.push(entry.event);
+          if (entry.endOffset > sinceCursor) {
+            consumedEntries.push(entry);
+          }
+        }
+        outputConsumed(pollRead.entries.filter((entry) => entry.endOffset > sinceCursor));
+      }
+      lock = await readRunLock(resolved.runDir);
+      const key = classificationKey(trailOffset, observedEvents.length, lock);
+      if (key !== lastKey) {
         classification = await classifyRunState({
           runDir: resolved.runDir,
           events: observedEvents,
           lock: lock ?? null,
         });
-        lastClassification = classification;
-        lastClassificationKey = classificationKey;
+        lastKey = key;
       }
-
-      const decision = resolveWatchStop(classification);
-      const stop = describeWatchStop(decision, classification);
-      if (stop !== undefined) {
-        writeJsonSnapshot(classification);
-        if (stop.message !== undefined && !machineJson) {
-          // Human and --jsonl modes keep stop reasons on stderr; --json is
-          // machine mode and keeps stderr quiet.
-          context.io.writeError(stop.message);
-        }
-        return stop.exitCode;
-      }
-
-      if (!args.follow) {
-        writeJsonSnapshot(classification);
-        return 0;
-      }
-
-      await sleep(watchPollIntervalMs);
+      decision = resolveWatchStop(classification, { waitFor: args.waitFor });
+      observeHumans(decision);
     }
   },
 };
 
-function createWatchEventWriter(
-  outputMode: WatchCommandArgs["outputMode"],
+function writeHumanFinal(
   context: CliCommandContext,
-): (event: Event) => void {
-  if (outputMode === "jsonl") {
-    return (event) => context.io.writeLine(JSON.stringify(event));
+  classification: RunStateClassification,
+  decision: WatchStopDecision,
+): void {
+  const logger = createTerminalEventLogger(context.io);
+  if (decision.state === "terminal") {
+    if (classification.terminalEvent !== undefined) {
+      logger(classification.terminalEvent);
+    }
+    return;
   }
-
-  return createTerminalEventLogger(context.io);
+  if (decision.state === "waiting") {
+    if (classification.pendingWaits.length > 0) {
+      for (const waitEvent of classification.pendingWaits) {
+        logger(waitEvent);
+      }
+    } else {
+      context.io.writeLine("? Waiting");
+    }
+  }
 }
 
-/**
- * Stop where MCP watch stops, and tell the operator why.
- *
- * A plain terminal event and a pending wait are normal stops and stay silent:
- * the event stream and the existing waiting line already said what happened.
- * A waiting track with no pending wait is not a crash, but it is not
- * self-explanatory either, so it gets a line and exit 0. Canonical `stale` and
- * `unknown` are the abnormal cases: they stop with distinct non-zero codes so
- * an operator can tell a crashed run from a finished one. A cancellation
- * request without a terminal event is not terminal; with no live owner it
- * classifies as unknown, so it exits 3 with the joined reason that names both
- * the unknown state and the pending cancellation.
- */
-function describeWatchStop(
+function exitCodeForStop(
   decision: WatchStopDecision,
   classification: RunStateClassification,
-): { readonly exitCode: number; readonly message?: string } | undefined {
-  if (!decision.shouldStop) {
-    return undefined;
-  }
-
+): { readonly exitCode: number; readonly message?: string } {
   if (decision.state === "terminal") {
     return { exitCode: 0 };
   }
-
   if (decision.state === "waiting") {
     if (classification.pendingWaits.length > 0) {
       return { exitCode: 0 };
@@ -240,7 +403,6 @@ function describeWatchStop(
       message: "Watch stopped: the track reports waiting, but no pending wait exists.",
     };
   }
-
   const reason = decision.crash?.reason;
   if (decision.canonicalState === "stale") {
     return {
@@ -252,4 +414,72 @@ function describeWatchStop(
     exitCode: watchUnknownExitCode,
     message: `Watch stopped: run state is unknown. ${reason ?? "No live lock or usable track evidence exists."}`,
   };
+}
+
+function classificationKey(offset: number, eventCount: number, lock: RunLock | undefined): string {
+  const lockSignature =
+    lock === undefined
+      ? "none"
+      : `${lock.pid}:${lock.startedAt}:${lock.nonce}:${isPidAlive(lock.pid) ? "live" : "dead"}`;
+  return `${offset}:${eventCount}:${lockSignature}`;
+}
+
+function parseVerbosity(value: string | undefined, fallback: WatchVerbosity): WatchVerbosity {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (value === "brief" || value === "normal" || value === "full") {
+    return value;
+  }
+  throw new CliUsageError("Unsupported --verbosity value. Supported values: brief, normal, full.");
+}
+
+function parseWaitFor(value: string | undefined): WatchWaitFor {
+  if (value === undefined || value === "attention") {
+    return "attention";
+  }
+  if (value === "terminal") {
+    return "terminal";
+  }
+  throw new CliUsageError("Unsupported --wait-for value. Supported values: attention, terminal.");
+}
+
+function parseNonNegativeInteger(value: string | undefined, flag: string): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!/^\d+$/u.test(value)) {
+    throw new CliUsageError(`${flag} must be a non-negative integer.`);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new CliUsageError(`${flag} must be a safe non-negative integer.`);
+  }
+  return parsed;
+}
+
+function envPositiveInteger(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+  name: string,
+  fallback: number,
+): number {
+  const raw = env?.[name];
+  if (raw === undefined || !/^\d+$/u.test(raw.trim())) {
+    return fallback;
+  }
+  const parsed = Number(raw.trim());
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function isSignalAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error as { readonly name?: unknown }).name === "AbortError"
+  );
 }

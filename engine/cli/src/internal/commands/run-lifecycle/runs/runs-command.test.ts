@@ -168,7 +168,7 @@ describe("runs command", () => {
 
     expect(activeSection).toContain("fresh-track-run [active]");
     expect(allRunsSection).toContain("dead-owner-run [stale]");
-    expect(allRunsSection).toContain("legacy-eventless-run [unknown]");
+    expect(allRunsSection).toContain("legacy-eventless-run [stale]");
     expect(output).toContain("orphaned");
     expect(output).not.toContain("phantom-run");
   });

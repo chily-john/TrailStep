@@ -15,6 +15,7 @@ export {
   MCP_SERVER_DESCRIPTION,
   type TrstWatchCrash,
   type TrstWatchCrashCode,
+  type TrstWatchDigestEntry,
   type TrstWatchFailure,
   type TrstWatchOptions,
   type TrstWatchParams,

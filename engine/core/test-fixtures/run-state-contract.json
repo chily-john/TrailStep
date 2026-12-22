@@ -560,7 +560,7 @@
         }
       },
       "crashMessageIncludes": ["cancellation"],
-      "note": "S12 re-baseline: a bare cancel with no live lock is stale with cancellation-pending; missing-source unknown only applies to an empty trail."
+      "note": "S12 re-baseline: a bare cancel with no live lock is stale with cancellation-pending."
     },
     {
       "id": "bare-cancel-live-lock",
@@ -1009,18 +1009,18 @@
       "lock": "none",
       "scanComplete": true,
       "expect": {
-        "classifier": "unknown",
+        "classifier": "stale",
         "watch": "crashed",
-        "crashCode": "unknown-run-state",
-        "summary": "unknown",
-        "evidence": "unknown",
+        "crashCode": "no-live-process",
+        "summary": "stale",
+        "evidence": "stale",
         "resume": "unknown",
         "cli": {
-          "exitCode": 3,
-          "stderrIncludes": ["unknown"]
+          "exitCode": 2,
+          "stderrIncludes": ["crash"]
         }
       },
-      "note": "S12 re-baseline: an event-less track is no longer a completion record; the empty trail classifies and summarizes unknown."
+      "note": "Slice D re-baseline: an event-less track is not a completion record; an empty trail with no live lock is an ownerless stale run (crashed/no-live-process) and never an indefinite started state."
     },
     {
       "id": "bare-cancel-malformed-track",

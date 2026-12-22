@@ -2,10 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { JSONRPCMessage, ProgressNotification } from "@modelcontextprotocol/sdk/types.js";
 import { tmpProject } from "@trailstep/trailtest";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import {
   createServer,
@@ -21,100 +20,89 @@ import {
 // Every sandbox comes from tmpProject(), which cleans itself up on exit.
 
 const clients: Client[] = [];
-const realSetTimeout = globalThis.setTimeout;
 
-// Node's timers/promises module is not intercepted by vitest fake timers, so
-// route the watch's poll sleep through the global setTimeout that fake timers
-// do control (preserving Node's AbortSignal contract).
-vi.mock("node:timers/promises", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:timers/promises")>();
-  const abortError = (): Error => {
-    const error = new Error("The operation was aborted");
-    error.name = "AbortError";
-    return error;
-  };
-  return {
-    ...actual,
-    setTimeout: (
-      ms: number,
-      _value?: unknown,
-      options?: { readonly signal?: AbortSignal },
-    ): Promise<void> =>
-      new Promise<void>((resolve, reject) => {
-        if (options?.signal?.aborted === true) {
-          reject(abortError());
-          return;
-        }
-        const timer = setTimeout(resolve, ms);
-        options?.signal?.addEventListener(
-          "abort",
-          () => {
-            clearTimeout(timer);
-            reject(abortError());
-          },
-          { once: true },
-        );
-      }),
-  };
-});
-
-function useFakeClock(now = 0): void {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-  vi.setSystemTime(now);
+async function withCliEntry<T>(entry: string | undefined, run: () => Promise<T>): Promise<T> {
+  const saved = process.env.TRAILSTEP_CLI_ENTRY;
+  if (entry === undefined) {
+    delete process.env.TRAILSTEP_CLI_ENTRY;
+  } else {
+    process.env.TRAILSTEP_CLI_ENTRY = entry;
+  }
+  try {
+    return await run();
+  } finally {
+    if (saved === undefined) {
+      delete process.env.TRAILSTEP_CLI_ENTRY;
+    } else {
+      process.env.TRAILSTEP_CLI_ENTRY = saved;
+    }
+  }
 }
 
-afterEach(() => {
-  vi.useRealTimers();
-});
-
-async function driveFakeTimersUntilCondition(
-  predicate: () => boolean,
-  stepMs = 20,
-  maxSteps = 1_000,
-): Promise<void> {
-  for (let step = 0; step < maxSteps; step += 1) {
-    if (predicate()) {
-      return;
-    }
-    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
-    if (predicate()) {
-      return;
-    }
-    if (vi.getTimerCount() > 0) {
-      await vi.advanceTimersByTimeAsync(stepMs);
-    }
-  }
-  throw new Error("condition was not reached while driving fake timers");
+interface WatchStubConfig {
+  readonly progressLines?: readonly Record<string, unknown>[];
+  readonly payload?: Record<string, unknown>;
+  readonly exitCode?: number;
+  readonly errorEnvelope?: Record<string, unknown>;
+  readonly abortMarker?: string;
+  readonly hang?: boolean;
 }
 
-async function driveFakeTimersUntil<T>(promise: Promise<T>, stepMs = 20): Promise<T> {
-  let settled = false;
-  let value: T | undefined;
-  let failure: unknown;
-  void promise.then(
-    (result) => {
-      settled = true;
-      value = result;
-    },
-    (error: unknown) => {
-      settled = true;
-      failure = error;
-    },
-  );
-  for (let step = 0; step < 1_000 && !settled; step += 1) {
-    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
-    if (settled) break;
-    if (vi.getTimerCount() > 0) {
-      await vi.advanceTimersByTimeAsync(stepMs);
-    }
+function writeWatchStubCli(projectDir: string, config: WatchStubConfig): string {
+  const stubPath = path.join(projectDir, "watch-stub-cli.mjs");
+  const script = `import { writeFileSync } from "node:fs";
+const config = ${JSON.stringify(config)};
+const argv = process.argv.slice(2);
+const runId = argv[1];
+if (process.env.STUB_ARGV_LOG) {
+  writeFileSync(process.env.STUB_ARGV_LOG, JSON.stringify(argv), "utf8");
+}
+process.on("SIGTERM", () => {
+  if (config.abortMarker && process.env.STUB_TERM_MARKER) {
+    writeFileSync(process.env.STUB_TERM_MARKER, "terminated", "utf8");
   }
-  if (!settled) {
-    throw new Error("fake timers did not settle the request within the step budget");
+  process.exit(0);
+});
+if (argv.includes("--progress-jsonl") && config.progressLines) {
+  for (const line of config.progressLines) {
+    process.stderr.write(JSON.stringify(line) + "\\n");
   }
-  if (failure !== undefined) {
-    throw failure;
-  }
-  return value as T;
+}
+if (config.errorEnvelope) {
+  process.stderr.write(JSON.stringify(config.errorEnvelope) + "\\n");
+  process.exit(config.exitCode ?? 1);
+}
+if (config.hang) {
+  setInterval(() => {}, 1000);
+} else {
+  const payload = config.payload ?? { state: "terminal", runId, sinceCursor: 0, cursor: 0, timedOut: false, requestedWaitMs: 14400000, effectiveWaitMs: 14400000 };
+  process.stdout.write(JSON.stringify(payload) + "\\n");
+  process.exit(config.exitCode ?? 0);
+}`;
+  fs.writeFileSync(stubPath, script, "utf8");
+  return stubPath;
+}
+
+function existsSoon(pathToCheck: string, timeoutMs = 2_000): Promise<void> {
+  return waitUntil(() => fs.existsSync(pathToCheck), timeoutMs);
+}
+
+function waitUntil(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  return new Promise((resolve, reject) => {
+    const check = (): void => {
+      if (predicate()) {
+        resolve();
+        return;
+      }
+      if (Date.now() >= deadline) {
+        reject(new Error("timed out waiting for condition"));
+        return;
+      }
+      setTimeout(check, 20);
+    };
+    check();
+  });
 }
 
 interface ServerTestOptions {
@@ -346,31 +334,40 @@ describe("MCP server contract", () => {
     expect(descriptions.trst_watch).toContain("Blocking wait-for-attention");
     expect(descriptions.trst_watch).not.toContain("blocks until the run finishes or needs you");
     expect(descriptions.trst_watch).not.toContain("covers the whole budget");
-    expect(descriptions.trst_watch).toContain("the run settles (terminal or crashed)");
-    expect(descriptions.trst_watch).toContain("it needs an answer (waiting)");
-    expect(descriptions.trst_watch).toContain("new events arrive");
-    expect(descriptions.trst_watch).toContain("the budget expires");
+    expect(descriptions.trst_watch).toContain("returns only for waiting");
+    expect(descriptions.trst_watch).toContain("timeout budget expiry");
+    expect(descriptions.trst_watch).toContain("never merely because more events are appended");
+    expect(descriptions.trst_watch).toContain("verbosity");
+    expect(descriptions.trst_watch).toContain("brief default");
+    expect(descriptions.trst_watch).toContain("bounded transition digest");
+    expect(descriptions.trst_watch).toContain("bounded raw JSONL lines");
     expect(descriptions.trst_watch).toContain("persisted per-run cursor");
     expect(descriptions.trst_watch).toContain("trst_answer");
     expect(descriptions.trst_watch).toContain("trst_resume");
     expect(descriptions.trst_watch).toContain("Required: runId");
     expect(descriptions.trst_watch).toContain("maxWaitMs");
+    expect(descriptions.trst_watch).toContain("14400000");
+    expect(descriptions.trst_watch).toContain("240 minutes");
+    expect(descriptions.trst_watch).toContain("no server-side ceiling");
     expect(descriptions.trst_watch).toContain("waitFor");
+    expect(descriptions.trst_watch).toContain("terminal ignores pending waits");
+    expect(descriptions.trst_watch).toContain("timedOut");
+    expect(descriptions.trst_watch).toContain("sinceCursor");
     for (const state of ["started", "in-progress", "waiting", "terminal", "crashed"]) {
       expect(descriptions.trst_watch).toContain(state);
     }
     expect(descriptions.trst_watch).toContain("branchId");
     expect(descriptions.trst_watch).toContain("do not poll in a loop");
-    expect(descriptions.trst_watch).toContain("25 s");
     expect(descriptions.trst_watch).toContain("effectiveWaitMs");
-    expect(descriptions.trst_watch).toContain(
-      "client may treat progress notifications as a keep-alive",
-    );
+    expect(descriptions.trst_watch).toContain("progress token");
+    expect(descriptions.trst_watch).toContain("client request stays alive");
     expect(descriptions.trst_watch).not.toContain("server keeps the request alive");
     expect(descriptions.trst_watch).not.toContain("notifications reset");
     expect(descriptions.trst_watch).toContain("unknown-run-state");
     expect(descriptions.trst_watch).toContain("no-live-process");
     expect(descriptions.trst_watch).not.toContain("per-workflow");
+    expect(descriptions.trst_watch).not.toContain("25 s");
+    expect(descriptions.trst_watch).not.toContain("new events arrive");
     expect(descriptions.trst_answer).toContain("Required: runId");
     expect(descriptions.trst_answer).toContain("Required: runId and waitId");
     expect(descriptions.trst_answer).toContain("plain JSON object");
@@ -391,17 +388,22 @@ describe("MCP server contract", () => {
       string,
       { description?: string }
     >;
-    expect(properties.maxWaitMs?.description).toContain("300000");
-    expect(properties.maxWaitMs?.description).toContain("5 minutes");
+    expect(properties.maxWaitMs?.description).toContain("14400000");
+    expect(properties.maxWaitMs?.description).toContain("240 minutes");
     expect(properties.maxWaitMs?.description).toContain("single-shot");
-    expect(properties.maxWaitMs?.description).toContain("25 s");
+    expect(properties.maxWaitMs?.description).toContain("no hidden server-side clamp");
     expect(properties.maxWaitMs?.description).toContain("state depends on the run");
-    expect(properties.maxWaitMs?.description).not.toContain("in-progress snapshot");
-    expect(properties.waitFor?.description).toContain("at call start");
-    expect(properties.waitFor?.description).toContain("subsequent new event");
-    expect(properties.waitFor?.description).toContain("deadline");
+    expect(properties.maxWaitMs?.description).toContain("timedOut:true");
+    expect(properties.maxWaitMs?.description).not.toContain("25 s");
+    expect(properties.waitFor?.description).toContain("ignores pending waits");
+    expect(properties.waitFor?.description).toContain("waiting and newly appended events");
+    expect(properties.waitFor?.description).toContain("timeout");
     expect(properties.waitFor?.description).toContain("waits[]");
-    expect(properties.waitFor?.description).not.toContain("ignores pending waits");
+    expect(properties.waitFor?.description).toContain("timedOut:true");
+    expect(properties.verbosity?.description).toContain("brief (default");
+    expect(properties.verbosity?.description).toContain("digest");
+    expect(properties.verbosity?.description).toContain("200");
+    expect(properties.cursor?.description).toContain(".trailstep/mcp/.cursor");
   });
 
   it("sends server instructions teaching the six-tool call budget and loop", async () => {
@@ -428,10 +430,16 @@ describe("MCP server contract", () => {
     expect(instructions).toContain("waiting");
     expect(instructions).toContain("in-progress");
     expect(instructions).toMatch(/do not poll in a loop/iu);
+    expect(instructions).toContain("never merely because more events are appended");
+    expect(instructions).toContain("240 minutes");
+    expect(instructions).toContain("timedOut");
+    expect(instructions).toContain("progress token");
     expect(instructions).not.toContain("keeps the request alive");
     expect(instructions).not.toContain("notifications reset client request timeouts");
     expect(instructions).not.toContain("per-workflow");
     expect(instructions).not.toContain("trst_list ");
+    expect(instructions).not.toContain("new events arrive");
+    expect(instructions).not.toContain("25 s");
   });
 
   it("trst_run_workflow rejects a missing workflow without spawning", async () => {
@@ -591,20 +599,22 @@ describe("MCP server contract", () => {
 
   it("trst_watch surfaces a missing run as an isError tool result", async () => {
     const client = await connectedClient(tmpProject("mcp-contract-"));
-    const call = await client.callTool({
-      name: "trst_watch",
-      arguments: { runId: "no-such-run", verbosity: "brief" },
+    await withCliEntry(undefined, async () => {
+      const call = await client.callTool({
+        name: "trst_watch",
+        arguments: { runId: "no-such-run", verbosity: "brief" },
+      });
+      expect(call.isError).toBe(true);
+      expect(call.structuredContent).toBeUndefined();
+      const payload = JSON.parse(firstText(call)) as {
+        error?: { code?: unknown; message?: unknown };
+      };
+      expect(payload.error?.code).toBe("run_not_found");
+      expect(payload.error?.message).toContain("Run not found or unreadable: no-such-run");
     });
-    expect(call.isError).toBe(true);
-    expect(call.structuredContent).toBeUndefined();
-    const payload = JSON.parse(firstText(call)) as {
-      error?: { code?: unknown; message?: unknown };
-    };
-    expect(payload.error?.code).toBe("run_not_found");
-    expect(payload.error?.message).toContain("trst_watch");
   });
 
-  it("classifies event-less runs from the trail and lock: live lock is started, lockless is unknown", async () => {
+  it("classifies event-less runs from the trail and lock: live lock is started, lockless is crashed no-live-process", async () => {
     const projectDir = tmpProject("mcp-contract-");
     writeRunTrail(projectDir, "run-fresh", [], { live: true });
 
@@ -622,40 +632,46 @@ describe("MCP server contract", () => {
     fs.writeFileSync(path.join(unknownRunDir, "events.jsonl"), "", "utf8");
 
     const client = await connectedClient(projectDir);
-    const fresh = await client.callTool({
-      name: "trst_watch",
-      arguments: { runId: "run-fresh", maxWaitMs: 0 },
-    });
-    expect(fresh.isError).toBeFalsy();
-    expect((JSON.parse(firstText(fresh)) as { state?: string }).state).toBe("started");
+    await withCliEntry(undefined, async () => {
+      const fresh = await client.callTool({
+        name: "trst_watch",
+        arguments: { runId: "run-fresh", maxWaitMs: 0 },
+      });
+      expect(fresh.isError).toBeFalsy();
+      const freshPayload = JSON.parse(firstText(fresh)) as { state?: string };
+      expect(freshPayload.state).toBe("started");
+      expect(fresh.structuredContent).toEqual(freshPayload);
+      expect(JSON.parse(firstText(fresh))).toEqual(fresh.structuredContent);
 
-    const deadTrack = await client.callTool({
-      name: "trst_watch",
-      arguments: { runId: "run-dead-track", maxWaitMs: 0 },
-    });
-    expect(deadTrack.isError).toBeFalsy();
-    const deadTrackPayload = JSON.parse(firstText(deadTrack)) as {
-      state?: string;
-      crash?: { reason?: string; code?: string };
-    };
-    expect(deadTrackPayload.state).toBe("crashed");
-    expect(deadTrackPayload.crash).toEqual({
-      reason:
-        "The event trail is empty and no live lock holds the run, so the run state is unknown.",
-      code: "unknown-run-state",
-    });
+      const deadTrack = await client.callTool({
+        name: "trst_watch",
+        arguments: { runId: "run-dead-track", maxWaitMs: 0 },
+      });
+      expect(deadTrack.isError).toBeFalsy();
+      const deadTrackPayload = JSON.parse(firstText(deadTrack)) as {
+        state?: string;
+        crash?: { reason?: string; code?: string };
+      };
+      expect(deadTrackPayload.state).toBe("crashed");
+      expect(deadTrackPayload.crash).toEqual({
+        reason: "No live process holds the run lock and no terminal event was recorded.",
+        code: "no-live-process",
+      });
+      expect(deadTrack.structuredContent).toEqual(deadTrackPayload);
 
-    const unknown = await client.callTool({
-      name: "trst_watch",
-      arguments: { runId: "run-unknown", maxWaitMs: 0 },
+      const unknown = await client.callTool({
+        name: "trst_watch",
+        arguments: { runId: "run-unknown", maxWaitMs: 0 },
+      });
+      expect(unknown.isError).toBeFalsy();
+      const unknownPayload = JSON.parse(firstText(unknown)) as {
+        state?: string;
+        crash?: { code?: string };
+      };
+      expect(unknownPayload.state).toBe("crashed");
+      expect(unknownPayload.crash?.code).toBe("no-live-process");
+      expect(unknown.structuredContent).toEqual(unknownPayload);
     });
-    expect(unknown.isError).toBeFalsy();
-    const unknownPayload = JSON.parse(firstText(unknown)) as {
-      state?: string;
-      crash?: { code?: string };
-    };
-    expect(unknownPayload.state).toBe("crashed");
-    expect(unknownPayload.crash?.code).toBe("unknown-run-state");
   });
 
   it("rejects unknown tools as isError results, not silent hangs", async () => {
@@ -666,48 +682,66 @@ describe("MCP server contract", () => {
     expect(firstText(call)).toContain("Unknown tool");
   });
 
-  it("emits notifications/progress with the request token for a progress-capable watch", async () => {
+  it("forwards CLI progress lines as notifications/progress and keeps structuredContent equal to text", async () => {
     const projectDir = tmpProject("mcp-progress-");
-    writeRunTrail(projectDir, "run-progress", [
-      runEvent("workflow.started"),
-      runEvent("step.started", {}, "delegate-turn"),
-    ]);
-    const traced = await connectedTracedClient(projectDir, { progressIntervalMs: 80 });
-    // Advance the cursor so the token-bearing call below actually long-polls
-    // instead of returning immediately because it consumed new events.
-    await traced.client.callTool({
-      name: "trst_watch",
-      arguments: { runId: "run-progress", maxWaitMs: 0 },
+    const stub = writeWatchStubCli(projectDir, {
+      progressLines: [
+        {
+          type: "progress",
+          state: "in-progress",
+          lastEventType: "step.started",
+          step: "delegate-turn",
+          elapsedMs: 0,
+        },
+        {
+          type: "progress",
+          state: "in-progress",
+          lastEventType: "step.progress",
+          step: "delegate-turn",
+          elapsedMs: 1200,
+        },
+      ],
+      payload: {
+        state: "in-progress",
+        runId: "run-progress",
+        sinceCursor: 0,
+        cursor: 0,
+        timedOut: true,
+        lastEventType: "step.started",
+        step: "delegate-turn",
+        requestedWaitMs: 600,
+        effectiveWaitMs: 600,
+      },
     });
-    let callbacks = 0;
-    useFakeClock();
-    try {
-      const call = await driveFakeTimersUntil(
-        traced.client.callTool(
-          { name: "trst_watch", arguments: { runId: "run-progress", maxWaitMs: 600 } },
-          undefined,
-          {
-            onprogress: () => {
-              callbacks += 1;
-            },
+    const traced = await connectedTracedClient(projectDir, { progressIntervalMs: 80 });
+    await withCliEntry(stub, async () => {
+      let callbacks = 0;
+      const call = await traced.client.callTool(
+        { name: "trst_watch", arguments: { runId: "run-progress", maxWaitMs: 600 } },
+        undefined,
+        {
+          onprogress: () => {
+            callbacks += 1;
           },
-        ),
+        },
       );
-
       expect(call.isError).toBeFalsy();
       const payload = JSON.parse(firstText(call)) as {
         state?: string;
+        timedOut?: boolean;
         effectiveWaitMs?: number;
       };
-      expect(payload.state).toBe("in-progress");
-      expect(payload.effectiveWaitMs).toBe(600);
-      // The SDK only invokes onprogress for a notification whose token matches
-      // the request's registered token, so callbacks prove token matching too.
+      expect(payload).toMatchObject({
+        state: "in-progress",
+        timedOut: true,
+        effectiveWaitMs: 600,
+      });
+      expect(call.structuredContent).toBeDefined();
+      expect(call.structuredContent).toEqual(payload);
+      expect(JSON.parse(firstText(call))).toEqual(call.structuredContent);
       expect(callbacks).toBeGreaterThanOrEqual(2);
       expect(traced.progressNotifications.length).toBeGreaterThanOrEqual(2);
-    } finally {
-      vi.useRealTimers();
-    }
+    });
 
     const tokens = new Set(
       traced.progressNotifications.map((notification) => notification.params.progressToken),
@@ -718,31 +752,42 @@ describe("MCP server contract", () => {
       expect(notification.params.message).toBe("state=in-progress step=delegate-turn");
     }
     const values = traced.progressNotifications.map((notification) => notification.params.progress);
+    expect(values).toEqual([0, 1.2]);
     for (let index = 1; index < values.length; index += 1) {
       expect(values[index] ?? 0).toBeGreaterThanOrEqual(values[index - 1] ?? 0);
     }
   });
 
-  it("sanitizes control characters and NEL out of progress messages", async () => {
+  it("sanitizes control characters and NEL out of forwarded progress messages", async () => {
     const projectDir = tmpProject("mcp-progress-");
-    const stepId = "delegate\u0000turn\u001b[31m\u0085next";
-    writeRunTrail(projectDir, "run-controls", [
-      runEvent("workflow.started"),
-      runEvent("step.started", {}, stepId),
-    ]);
-    const traced = await connectedTracedClient(projectDir, { progressIntervalMs: 40 });
-    await traced.client.callTool({
-      name: "trst_watch",
-      arguments: { runId: "run-controls", maxWaitMs: 0 },
+    const stub = writeWatchStubCli(projectDir, {
+      progressLines: [
+        {
+          type: "progress",
+          state: "in-progress",
+          step: "delegate\u0000turn\u001b[31m\u0085next",
+          elapsedMs: 0,
+        },
+      ],
+      payload: {
+        state: "in-progress",
+        runId: "run-controls",
+        sinceCursor: 0,
+        cursor: 0,
+        timedOut: false,
+        requestedWaitMs: 0,
+        effectiveWaitMs: 0,
+      },
     });
-    useFakeClock();
-    await driveFakeTimersUntil(
-      traced.client.callTool(
-        { name: "trst_watch", arguments: { runId: "run-controls", maxWaitMs: 600 } },
+    const traced = await connectedTracedClient(projectDir, { progressIntervalMs: 40 });
+    await withCliEntry(stub, async () => {
+      const call = await traced.client.callTool(
+        { name: "trst_watch", arguments: { runId: "run-controls", maxWaitMs: 0 } },
         undefined,
         { onprogress: () => undefined },
-      ),
-    );
+      );
+      expect(call.isError).toBeFalsy();
+    });
 
     expect(traced.progressNotifications.length).toBeGreaterThanOrEqual(1);
     for (const notification of traced.progressNotifications) {
@@ -754,23 +799,29 @@ describe("MCP server contract", () => {
 
   it("omits the step field when a step id is only whitespace or control characters", async () => {
     const projectDir = tmpProject("mcp-progress-");
-    writeRunTrail(projectDir, "run-blank", [
-      runEvent("workflow.started"),
-      runEvent("step.started", {}, " \u0000 \u001b "),
-    ]);
-    const traced = await connectedTracedClient(projectDir, { progressIntervalMs: 40 });
-    await traced.client.callTool({
-      name: "trst_watch",
-      arguments: { runId: "run-blank", maxWaitMs: 0 },
+    const stub = writeWatchStubCli(projectDir, {
+      progressLines: [
+        { type: "progress", state: "in-progress", step: " \u0000 \u001b ", elapsedMs: 0 },
+      ],
+      payload: {
+        state: "in-progress",
+        runId: "run-blank",
+        sinceCursor: 0,
+        cursor: 0,
+        timedOut: false,
+        requestedWaitMs: 0,
+        effectiveWaitMs: 0,
+      },
     });
-    useFakeClock();
-    await driveFakeTimersUntil(
-      traced.client.callTool(
-        { name: "trst_watch", arguments: { runId: "run-blank", maxWaitMs: 600 } },
+    const traced = await connectedTracedClient(projectDir, { progressIntervalMs: 40 });
+    await withCliEntry(stub, async () => {
+      const call = await traced.client.callTool(
+        { name: "trst_watch", arguments: { runId: "run-blank", maxWaitMs: 0 } },
         undefined,
         { onprogress: () => undefined },
-      ),
-    );
+      );
+      expect(call.isError).toBeFalsy();
+    });
 
     expect(traced.progressNotifications.length).toBeGreaterThanOrEqual(1);
     for (const notification of traced.progressNotifications) {
@@ -778,7 +829,7 @@ describe("MCP server contract", () => {
     }
   });
 
-  it("emits nothing and clamps a token-less watch to the 25 s ceiling", async () => {
+  it("emits nothing without a progress token and uses the 240 minute default budget with no clamp", async () => {
     const projectDir = tmpProject("mcp-progress-");
     writeRunTrail(
       projectDir,
@@ -787,54 +838,68 @@ describe("MCP server contract", () => {
       { live: false },
     );
     const traced = await connectedTracedClient(projectDir, { progressIntervalMs: 40 });
-    const call = await traced.client.callTool({
-      name: "trst_watch",
-      arguments: { runId: "run-completed" },
-    });
+    await withCliEntry(undefined, async () => {
+      const call = await traced.client.callTool({
+        name: "trst_watch",
+        arguments: { runId: "run-completed" },
+      });
 
-    expect(call.isError).toBeFalsy();
-    const payload = JSON.parse(firstText(call)) as {
-      state?: string;
-      effectiveWaitMs?: number;
-      output?: unknown;
-    };
-    expect(payload.state).toBe("terminal");
-    expect(payload.effectiveWaitMs).toBe(25_000);
-    expect(payload.output).toEqual({ ok: true });
-    expect(traced.progressNotifications).toEqual([]);
+      expect(call.isError).toBeFalsy();
+      const payload = JSON.parse(firstText(call)) as {
+        state?: string;
+        requestedWaitMs?: number;
+        effectiveWaitMs?: number;
+        output?: unknown;
+        runId?: string;
+      };
+      expect(payload.state).toBe("terminal");
+      expect(payload.runId).toBe("run-completed");
+      expect(payload.requestedWaitMs).toBe(14_400_000);
+      expect(payload.effectiveWaitMs).toBe(14_400_000);
+      expect(payload.output).toEqual({ ok: true });
+      expect(call.structuredContent).toEqual(payload);
+      expect(traced.progressNotifications).toEqual([]);
+    });
   });
 
   it("does not emit progress for tools other than trst_watch", async () => {
     const projectDir = tmpProject("mcp-progress-");
     const traced = await connectedTracedClient(projectDir);
-    const call = await traced.client.callTool(
-      { name: "trst_resume", arguments: { runId: "no-such-run" } },
-      undefined,
-      { onprogress: () => undefined },
-    );
-
-    expect(call.isError).toBe(true);
-    expect(call.structuredContent).toBeUndefined();
-    expect(traced.progressNotifications).toEqual([]);
+    await withCliEntry(undefined, async () => {
+      const call = await traced.client.callTool(
+        { name: "trst_resume", arguments: { runId: "no-such-run" } },
+        undefined,
+        { onprogress: () => undefined },
+      );
+      expect(call.isError).toBe(true);
+      expect(call.structuredContent).toBeUndefined();
+      expect(traced.progressNotifications).toEqual([]);
+    });
   });
 
-  it("uses the 300 s ceiling and reports it in the total when a token is present", async () => {
+  it("reports the requested budget as the progress total when a token is present", async () => {
     const projectDir = tmpProject("mcp-progress-");
-    writeRunTrail(
-      projectDir,
-      "run-completed",
-      [runEvent("workflow.started"), runEvent("workflow.completed", { output: { ok: true } })],
-      { live: false },
-    );
+    const stub = writeWatchStubCli(projectDir, {
+      progressLines: [{ type: "progress", state: "in-progress", elapsedMs: 0 }],
+      payload: {
+        state: "in-progress",
+        runId: "run-budget",
+        sinceCursor: 0,
+        cursor: 0,
+        timedOut: true,
+        requestedWaitMs: 300000,
+        effectiveWaitMs: 300000,
+      },
+    });
     const traced = await connectedTracedClient(projectDir);
-    const call = await traced.client.callTool(
-      { name: "trst_watch", arguments: { runId: "run-completed" } },
-      undefined,
-      { onprogress: () => undefined },
-    );
-
-    const payload = JSON.parse(firstText(call)) as { effectiveWaitMs?: number };
-    expect(payload.effectiveWaitMs).toBe(300_000);
+    await withCliEntry(stub, async () => {
+      const call = await traced.client.callTool(
+        { name: "trst_watch", arguments: { runId: "run-budget", maxWaitMs: 300000 } },
+        undefined,
+        { onprogress: () => undefined },
+      );
+      expect(call.isError).toBeFalsy();
+    });
     expect(traced.progressNotifications.length).toBeGreaterThanOrEqual(1);
     for (const notification of traced.progressNotifications) {
       expect(notification.params.total).toBe(300);
@@ -843,43 +908,49 @@ describe("MCP server contract", () => {
 
   it("swallows a rejected progress notification and still returns the watch result", async () => {
     const projectDir = tmpProject("mcp-progress-");
-    writeRunTrail(
-      projectDir,
-      "run-completed",
-      [runEvent("workflow.started"), runEvent("workflow.completed", { output: { ok: true } })],
-      { live: false },
-    );
+    const stub = writeWatchStubCli(projectDir, {
+      progressLines: [{ type: "progress", state: "terminal", elapsedMs: 0 }],
+      payload: {
+        state: "terminal",
+        runId: "run-completed",
+        sinceCursor: 0,
+        cursor: 0,
+        timedOut: false,
+        requestedWaitMs: 0,
+        effectiveWaitMs: 0,
+        output: { ok: true },
+      },
+    });
     const traced = await connectedTracedClient(projectDir);
     traced.setProgressFailure(true);
     let callbacks = 0;
-    const call = await traced.client.callTool(
-      { name: "trst_watch", arguments: { runId: "run-completed", maxWaitMs: 0 } },
-      undefined,
-      {
-        onprogress: () => {
-          callbacks += 1;
+    await withCliEntry(stub, async () => {
+      const call = await traced.client.callTool(
+        { name: "trst_watch", arguments: { runId: "run-completed", maxWaitMs: 0 } },
+        undefined,
+        {
+          onprogress: () => {
+            callbacks += 1;
+          },
         },
-      },
-    );
-
-    expect(call.isError).toBeFalsy();
-    expect((JSON.parse(firstText(call)) as { state?: string }).state).toBe("terminal");
+      );
+      expect(call.isError).toBeFalsy();
+      expect((JSON.parse(firstText(call)) as { state?: string }).state).toBe("terminal");
+      expect(call.structuredContent).toEqual(JSON.parse(firstText(call)));
+    });
     expect(traced.progressNotifications).toHaveLength(1);
     expect(callbacks).toBe(0);
   });
 
-  it("forwards cancellation: stops notifications and returns through the persist path", async () => {
+  it("forwards cancellation: stops notifications and aborts the spawned CLI", async () => {
     const projectDir = tmpProject("mcp-progress-");
-    // Empty trail + a live run lock + no cursor: the watch has nothing new to
-    // consume and reports `started`, so it long-polls until the request is
-    // cancelled.
-    writeRunTrail(projectDir, "run-abort", [], { live: true });
-    fs.writeFileSync(
-      path.join(projectDir, ".trailstep", "runs", "run-abort", "events.jsonl"),
-      "",
-      "utf8",
-    );
-    const server: Server = createServer({
+    const marker = path.join(projectDir, "terminated.txt");
+    const stub = writeWatchStubCli(projectDir, {
+      progressLines: [{ type: "progress", state: "started", elapsedMs: 0 }],
+      abortMarker: "terminated",
+      hang: true,
+    });
+    const server = createServer({
       projectDir,
       homeDir: tmpProject("mcp-contract-"),
       progressIntervalMs: 40,
@@ -889,56 +960,48 @@ describe("MCP server contract", () => {
     clientTransport.onmessage = (message) => {
       received.push(message);
     };
-
+    const savedMarker = process.env.STUB_TERM_MARKER;
+    process.env.STUB_TERM_MARKER = marker;
     try {
-      await server.connect(serverTransport);
-      const progressMessages = (): ProgressNotification[] =>
-        received.filter(isProgressNotification);
+      await withCliEntry(stub, async () => {
+        await server.connect(serverTransport);
+        const progressMessages = (): ProgressNotification[] =>
+          received.filter(isProgressNotification);
+        await clientTransport.send({
+          jsonrpc: "2.0",
+          id: 77,
+          method: "tools/call",
+          params: {
+            name: "trst_watch",
+            arguments: { runId: "run-abort", maxWaitMs: 5000 },
+            _meta: { progressToken: "abort-token" },
+          },
+        });
+        await waitUntil(() => progressMessages().length >= 1);
+        expect(
+          progressMessages().every(
+            (notification) => notification.params.progressToken === "abort-token",
+          ),
+        ).toBe(true);
 
-      useFakeClock();
-      await clientTransport.send({
-        jsonrpc: "2.0",
-        id: 77,
-        method: "tools/call",
-        params: {
-          name: "trst_watch",
-          arguments: { runId: "run-abort", maxWaitMs: 5000 },
-          _meta: { progressToken: "abort-token" },
-        },
+        await clientTransport.send({
+          jsonrpc: "2.0",
+          method: "notifications/cancelled",
+          params: { requestId: 77, reason: "test abort" },
+        });
+        const countAtAbort = progressMessages().length;
+        await existsSoon(marker);
+        await new Promise<void>((resolve) => setTimeout(resolve, 100));
+
+        expect(progressMessages().length).toBe(countAtAbort);
+        expect(received.some((message) => "id" in message && message.id === 77)).toBe(false);
       });
-
-      await driveFakeTimersUntilCondition(() => progressMessages().length >= 2, 10);
-      expect(
-        progressMessages().every(
-          (notification) => notification.params.progressToken === "abort-token",
-        ),
-      ).toBe(true);
-
-      await clientTransport.send({
-        jsonrpc: "2.0",
-        method: "notifications/cancelled",
-        params: { requestId: 77, reason: "test abort" },
-      });
-      const countAtAbort = progressMessages().length;
-
-      // The SDK suppresses the JSON-RPC response for an aborted request, so the
-      // observable proof that the handler returned normally (rather than
-      // hanging) is its cursor write. The normal snapshot shape itself is
-      // covered by trst-watch.test.ts.
-      const cursorFile = path.join(projectDir, ".trailstep", "mcp", ".cursor", "run-abort.json");
-      await driveFakeTimersUntilCondition(() => fs.existsSync(cursorFile), 10);
-      // Deterministic drain: the handler has returned once the cursor exists;
-      // advancing fake time proves no further notification arrives after abort.
-      await vi.advanceTimersByTimeAsync(1_000);
-      await new Promise<void>((resolve) => setImmediate(resolve));
-
-      expect(progressMessages().length).toBe(countAtAbort);
-      expect(JSON.parse(fs.readFileSync(cursorFile, "utf8"))).toEqual({
-        runId: "run-abort",
-        cursor: 0,
-      });
-      expect(received.some((message) => "id" in message && message.id === 77)).toBe(false);
     } finally {
+      if (savedMarker === undefined) {
+        delete process.env.STUB_TERM_MARKER;
+      } else {
+        process.env.STUB_TERM_MARKER = savedMarker;
+      }
       await clientTransport.close().catch(() => undefined);
       await server.close().catch(() => undefined);
     }
@@ -1004,20 +1067,32 @@ describe("MCP server contract", () => {
     expect(INSTRUCTIONS_FALLBACK).not.toContain("`trst_list`");
     expect(INSTRUCTIONS_FALLBACK).toContain("never force list before run");
     expect(INSTRUCTIONS_FALLBACK).toContain("continueAfterAnswer:true");
-    expect(INSTRUCTIONS_FALLBACK).toContain("the run settles, needs an answer, new events arrive");
+    expect(INSTRUCTIONS_FALLBACK).toContain("never merely because more events are appended");
+    expect(INSTRUCTIONS_FALLBACK).toContain("240 minutes");
+    expect(INSTRUCTIONS_FALLBACK).toContain("timedOut:true");
+    expect(INSTRUCTIONS_FALLBACK).toContain("progress token");
     expect(INSTRUCTIONS_FALLBACK).not.toContain("keep the request alive");
     expect(INSTRUCTIONS_FALLBACK).not.toContain("blocks until the run finishes or needs an answer");
     expect(INSTRUCTIONS_FALLBACK).not.toContain("in-progress snapshot");
+    expect(INSTRUCTIONS_FALLBACK).not.toContain("new events arrive");
+    expect(INSTRUCTIONS_FALLBACK).not.toContain("25 s");
 
     const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8");
     expect(readme).toContain("trst_list_workflows");
     expect(readme).toContain("trst_describe_workflow");
     expect(readme).toContain("continueAfterAnswer");
     expect(readme).toContain(
-      "one call blocks until the run settles, needs an answer, new events arrive, or the budget expires",
+      "returns only for waiting (attention default), terminal, crashed, timeout budget expiry, or caller abort",
     );
+    expect(readme).toContain("never merely because more events are appended");
+    expect(readme).toContain("240 minutes");
+    expect(readme).toContain("timedOut");
+    expect(readme).toContain("sinceCursor");
+    expect(readme).toContain("progress-jsonl");
     expect(readme).toContain("cancelled run may carry none");
     expect(readme).toContain("the watch will not observe further progress");
+    expect(readme).not.toContain("new events arrive");
+    expect(readme).not.toContain("25 s");
     expect(readme).not.toContain("one call covers the whole budget");
     expect(readme).not.toContain("exactly one of `output`");
     expect(readme).not.toContain("because the notifications reset client request timeouts");

@@ -89,7 +89,7 @@ describe("dashboard run listing", () => {
     );
 
     expect(dashboardStatuses).toEqual(coreStatuses);
-    expect([...coreStatuses].sort()).toEqual(["dead-track-run:unknown", "live-track-run:active"]);
+    expect([...coreStatuses].sort()).toEqual(["dead-track-run:stale", "live-track-run:active"]);
   });
 
   it("honors TRAILSTEP_RUNS_ROOT instead of hardcoding .trailstep/runs (AS11-4)", async ({

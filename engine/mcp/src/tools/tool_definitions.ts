@@ -163,7 +163,7 @@ export const GENERIC_MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: MCP_TOOL_NAMES.watch,
     description:
-      "Blocking wait-for-attention call on a TrailStep run: instead of tailing events, one call blocks until the run settles (terminal or crashed), it needs an answer (waiting), new events arrive, or the budget expires. Use it after trst_run_workflow and after trst_resume. Required: runId. Optional: cursor (byte offset, overrides the persisted per-run cursor), maxWaitMs (default 300000 = 5 min, 0 = single-shot), waitFor (attention default | terminal), verbosity (brief / normal default / full raw-event escape hatch). Read state and act: started (a live, event-less run) — call again; in-progress — call again with the same params; waiting (the run is parked on durable waits) — answer every waits[] entry with trst_answer (branchId disambiguates parallel branches), continue with trst_resume (or pass continueAfterAnswer:true on the last answer), then call again; terminal — read output or failure and stop; crashed — stop. State comes from the shared core classifier; crash.code is no-live-process for a stale run or unknown-run-state when state could not be established. One call blocks for at most maxWaitMs: do not poll in a loop and do not sleep between calls. Capability degradation: with a progress token the call may use the full budget and the client may treat progress notifications as a keep-alive; without a token it caps at 25 s and returns a snapshot to call again — effectiveWaitMs reports which budget was used.",
+      "Blocking wait-for-attention call on a TrailStep run (thin wrapper over `trailstep watch --json`): one call returns only for waiting (attention default), terminal, crashed, timeout budget expiry, or caller abort — never merely because more events are appended. Use it after trst_run_workflow and after trst_resume. Required: runId. Optional: cursor (byte offset, overrides the persisted per-run cursor), verbosity (brief default minimal snapshot | normal bounded transition digest | full bounded raw JSONL lines), maxWaitMs (default 14400000 = 240 minutes, honored as requested with no server-side ceiling; 0 = single-shot snapshot), waitFor (attention default | terminal ignores pending waits and blocks through waiting and newly appended events until terminal/crashed/timeout), project. Read state and act: started (a live, event-less run) — call again; in-progress — call again with the same params; waiting (the run is parked on durable waits) — answer every waits[] entry with trst_answer (branchId disambiguates parallel branches), continue with trst_resume (or pass continueAfterAnswer:true on the last answer), then call again; terminal — read output or failure and stop; crashed — stop (crash.code no-live-process for stale/ownerless runs including empty trails, or unknown-run-state for cancellation-pending/unknown state). Results carry state, runId, sinceCursor, cursor, timedOut, lastEventType, step, requestedWaitMs, effectiveWaitMs, optional truncated, and the state payload; cursor advances only through consumed/reported data and explicit cursor/sinceCursor allow replay. One call blocks for up to maxWaitMs: do not poll in a loop and do not sleep between calls. With a progress token the wrapper forwards advisory notifications/progress from the CLI progress stream; without a token it blocks for the full budget (notifications are optional and never a promise that the client request stays alive).",
     inputSchema: {
       type: "object",
       properties: {
@@ -174,24 +174,24 @@ export const GENERIC_MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
         cursor: {
           type: "number",
           description:
-            "Byte offset into events.jsonl to resume from; overrides the persisted cursor.",
+            "Byte offset into events.jsonl to resume from; overrides the persisted per-run cursor under .trailstep/mcp/.cursor.",
         },
         verbosity: {
           type: "string",
           enum: ["brief", "normal", "full"],
           description:
-            "Output detail: brief 50 / normal 100 / full 200 line cap. Raw lines are only populated for full (the raw-event escape hatch); brief and normal return the compact result.",
+            "Output detail: brief (default for machine output) returns the minimal actionable result with no event list/raw lines/digest details; normal adds a bounded transition/message digest (capped at 50 entries); full adds bounded raw JSONL event lines (capped at 200) with cursor only through emitted lines.",
         },
         maxWaitMs: {
           type: "number",
           description:
-            "Requested blocking budget in ms. Defaults to 300000 (5 minutes; the ceiling). 0 returns an immediate single-shot snapshot. Without a client progress token the effective budget is capped at 25 s; when the budget expires the call returns a snapshot whose state depends on the run (for example started, in-progress, or waiting with waits[]) to call again. effectiveWaitMs reports the budget actually used.",
+            "Requested blocking budget in ms. Defaults to 14400000 (240 minutes) and is honored as requested with no hidden server-side clamp; 0 returns an immediate single-shot snapshot. When the budget expires the call returns a snapshot whose state depends on the run (for example started, in-progress, or waiting with waits[]) with timedOut:true. requestedWaitMs and effectiveWaitMs report the budget and match.",
         },
         waitFor: {
           type: "string",
           enum: ["attention", "terminal"],
           description:
-            '"attention" (default) returns as soon as the run is waiting, terminal or crashed. "terminal" only controls whether a pending wait returns immediately at call start: it polls through a wait that is already pending, but a subsequent new event or the deadline can still return a waiting snapshot carrying waits[]. Use it only when you care about finishing, not about answering.',
+            '"attention" (default) returns as soon as the run is waiting, terminal, or crashed. "terminal" ignores pending waits and keeps blocking through waiting and newly appended events until terminal, crashed, timeout, or abort; a timeout snapshot returns state waiting with waits[] and timedOut:true.',
         },
         project: projectDirProperty,
       },
@@ -199,24 +199,27 @@ export const GENERIC_MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
     },
     outputSchema: objectOutputSchema(
       {
-        header: { type: "string" },
-        runId: { type: "string" },
         state: {
           type: "string",
           enum: ["started", "in-progress", "waiting", "terminal", "crashed"],
         },
+        runId: { type: "string" },
+        sinceCursor: { type: "number" },
         cursor: { type: "number" },
+        timedOut: { type: "boolean" },
+        lastEventType: { type: "string" },
+        step: { type: "string" },
         requestedWaitMs: { type: "number" },
         effectiveWaitMs: { type: "number" },
         truncated: { type: "boolean" },
-        lines: { type: "array", items: { type: "string" } },
         output: {},
         failure: { type: "object" },
         waits: { type: "array", items: { type: "object" } },
         crash: { type: "object" },
-        progress: { type: "object" },
+        digest: { type: "array", items: { type: "object" } },
+        lines: { type: "array", items: { type: "string" } },
       },
-      ["runId", "state", "cursor", "requestedWaitMs", "effectiveWaitMs", "truncated", "lines"],
+      ["state", "runId", "sinceCursor", "cursor", "timedOut", "requestedWaitMs", "effectiveWaitMs"],
     ),
   },
   {
@@ -311,7 +314,7 @@ export const GENERIC_MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
  * and the list -> describe -> run -> watch -> answer/resume loop.
  */
 export const SERVER_INSTRUCTIONS =
-  'TrailStep exposes exactly six tools: trst_list_workflows, trst_describe_workflow, trst_run_workflow, trst_watch, trst_answer, trst_resume. The CLI owns the contract; these tools spawn it and forward machine JSON results. Call-budget shortcuts: a known workflow ref with hasInputs:false -> trst_run_workflow directly (1 setup call; never require list/describe); a known ref with inputs -> trst_describe_workflow -> trst_run_workflow (describe returns inputSchema and exampleInput; no separate input-template call); an unknown workflow -> trst_list_workflows(query) brief -> run directly if hasInputs:false, else describe -> run, or list(query, detail:"full") -> run to collapse calls for a narrow query. Never force list before run. trst_list_workflows default returns normal catalogs in one page with nextCursor:null; paginate only when needed. A run validation error returns diagnostics, inputSchema and exampleInput so the failed attempt needs no recovery describe. After a run, trst_watch is the blocking wait-for-attention call (required runId; do not poll in a loop or sleep between calls): it returns started/in-progress, waiting (answer every waits[] entry with trst_answer, branchId disambiguates parallel branches), terminal (read output or failure and stop), or crashed (stop). trst_answer(..., continueAfterAnswer:true) persists the answer and starts the same background continue as trst_resume in one call, avoiding a separate resume around waits; otherwise call trst_resume after answering and then trst_watch again. The trailstep://instructions resource describes this loop in detail.';
+  'TrailStep exposes exactly six tools: trst_list_workflows, trst_describe_workflow, trst_run_workflow, trst_watch, trst_answer, trst_resume. The CLI owns the contract; every tool spawns it and forwards machine JSON results. Call-budget shortcuts: a known workflow ref with hasInputs:false -> trst_run_workflow directly (1 setup call; never require list/describe); a known ref with inputs -> trst_describe_workflow -> trst_run_workflow (describe returns inputSchema and exampleInput; no separate input-template call); an unknown workflow -> trst_list_workflows(query) brief -> run directly if hasInputs:false, else describe -> run, or list(query, detail:"full") -> run to collapse calls for a narrow query. Never force list before run. trst_list_workflows default returns normal catalogs in one page with nextCursor:null; paginate only when needed. A run validation error returns diagnostics, inputSchema and exampleInput so the failed attempt needs no recovery describe. After a run, trst_watch is the blocking wait-for-attention call (required runId; do not poll in a loop or sleep between calls): it returns only for waiting (attention default), terminal, crashed, timeout budget expiry, or abort — never merely because more events are appended. Defaults: verbosity brief (normal adds a bounded digest, full adds bounded raw JSONL lines), maxWaitMs 240 minutes (0 = single-shot; no server-side cap), waitFor attention default or terminal to block through pending waits and newly appended events; timeout snapshots report timedOut:true; cursor/sinceCursor continue from the persisted per-run cursor. Returns started/in-progress, waiting (answer every waits[] entry with trst_answer, branchId disambiguates parallel branches), terminal (read output or failure and stop), or crashed (stop; crash.code no-live-process or unknown-run-state). Crashed/unknown are normal structured watch results. trst_answer(..., continueAfterAnswer:true) persists the answer and starts the same background continue as trst_resume in one call, avoiding a separate resume around waits; otherwise call trst_resume after answering and then trst_watch again. Progress notifications are optional when a progress token is supplied; they do not keep the client request alive. The trailstep://instructions resource describes this loop in detail.';
 
 export const PROJECT_RESOURCE_URI = "trailstep://project";
 export const INSTRUCTIONS_RESOURCE_URI = "trailstep://instructions";
@@ -327,10 +330,11 @@ Actionable guidance for the six static TrailStep MCP tools (\`trst_list_workflow
 
 - Discovery is progressive and call-budget aware. A known ref with \`hasInputs:false\` runs directly with \`trst_run_workflow\` (1 setup call; never require list/describe). A known ref with inputs uses \`trst_describe_workflow\` -> \`trst_run_workflow\` (no separate input-template call). An unknown workflow uses \`trst_list_workflows(query)\` (brief) -> run directly if \`hasInputs:false\`, else describe -> run; \`trst_list_workflows(query, detail:"full")\` -> run collapses a narrow query. \`trst_list_workflows\` defaults to brief detail and returns normal catalogs in one page with \`nextCursor:null\`; never force list before run.
 - \`trst_run_workflow\` stages its input with \`--input-file\` (no argv size ceiling) and returns \`{runId, runDir, status:"started", workflow}\` only once the run actually materialized. A validation error returns the CLI error JSON with \`details.diagnostics\`, \`details.inputSchema\` and \`details.exampleInput\`, so no recovery describe is needed.
-- Follow a run with \`trst_watch\`, a blocking wait-for-attention call rather than a poll loop. Required \`runId\`; optional \`cursor\`, \`maxWaitMs\` (default 300000 = 5 min; 0 = single-shot), \`waitFor\` (\`attention\` default | \`terminal\`), and \`verbosity\` (\`brief\` / \`normal\` default / \`full\` raw-event escape hatch). One call blocks until the run settles, needs an answer, new events arrive, or the budget expires: call it again only after it returns, never in a loop or with a sleep.
+- Follow a run with \`trst_watch\`, a blocking wait-for-attention call rather than a poll loop. Required \`runId\`; optional \`cursor\` (byte offset overriding the persisted \`.trailstep/mcp/.cursor\` cursor), \`verbosity\` (\`brief\` default | \`normal\` bounded digest | \`full\` bounded raw JSONL lines), \`maxWaitMs\` (default 14400000 = 240 minutes; 0 = single-shot; honored as requested with no hidden server-side cap), and \`waitFor\` (\`attention\` default | \`terminal\` blocks through waiting and newly appended events until terminal/crashed/timeout/abort). One call returns only for waiting (attention), terminal, crashed, timeout budget expiry (\`timedOut:true\`), or abort — never merely because more events are appended: call it again only after it returns, never in a loop or with a sleep. Results report \`state\`, \`runId\`, \`sinceCursor\`, \`cursor\`, \`timedOut\`, \`lastEventType\`, \`step\`, \`requestedWaitMs\`, \`effectiveWaitMs\`, and the state payload (\`output\`/\`failure\`/\`waits[]\`/\`crash\`).
   - \`waiting\`: answer every \`waits[]\` entry with \`trst_answer\` (\`branchId\` disambiguates parallel branches); pass \`continueAfterAnswer:true\` to persist and start the continue in one call, or call \`trst_resume\` after answering, then \`trst_watch\` again.
   - \`terminal\`: read \`output\`, or \`failure\`, and stop.
-  - \`crashed\`: stop; \`crash.code\` is \`no-live-process\` for a stale run or \`unknown-run-state\` when state could not be established.
+  - \`crashed\`: stop; \`crash.code\` is \`no-live-process\` for a stale/ownerless run (including an empty trail with no live lock) or \`unknown-run-state\` when state could not be established (for example a cancellation request with no live owner). Crashed/unknown watch states are normal structured watch results (not protocol failures).
+  - Progress notifications are forwarded from the CLI progress stream only when the client supplies a progress token; they are advisory and do not keep the client request alive. Without a token the call simply blocks for the full budget.
 - \`trst_answer\` requires \`runId\`, \`waitId\`, and a plain JSON object \`answer\`; optional \`branchId\` and \`continueAfterAnswer\`. Persisted-answer failures and continue-not-started are \`isError\` error envelopes.
 - \`trst_resume\` starts the continue in the background and returns the status derived from the run trail; follow it with \`trst_watch\`.
 

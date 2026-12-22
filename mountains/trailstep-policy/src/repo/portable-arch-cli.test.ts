@@ -88,8 +88,11 @@ describe("portable architecture CLI entry", () => {
       strictViolations: number;
     };
     expect(written.trees).toHaveLength(16);
-    expect(written.files.total).toBe(1141);
-    expect(written.edges.total).toBe(3446);
+    // Slice D measured evidence: +1 production file and +2 edges over the
+    // Slice C baseline 1141/3446 (watch cursor/log/result modules and their
+    // imports in the CLI tree).
+    expect(written.files.total).toBe(1142);
+    expect(written.edges.total).toBe(3448);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

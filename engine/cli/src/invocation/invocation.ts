@@ -45,6 +45,7 @@ export async function main(options: TrailStepMainOptions = {}): Promise<number> 
     prompts: "prompts" in options ? options.prompts : createTerminalPrompts(),
     eventSink: options.eventSink,
     env: options.env ?? ambientEnv(),
+    signal: options.signal,
     processRunner: options.processRunner,
     agentSessionTerminalRunner: options.agentSessionTerminalRunner,
     workingAgentProcessRunner: options.workingAgentProcessRunner,

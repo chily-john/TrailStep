@@ -224,19 +224,19 @@ describe("run-state contract exhaustive agreement", () => {
     expect(index).toBe(256);
   });
 
-  it("does not carve out event-less tracks: an empty trail is unknown without a live lock", async () => {
+  it("does not carve out event-less tracks: an empty trail is stale without a live lock", async () => {
     const cases = [
       {
         name: "eventless live running track",
         track: JSON.stringify({ status: "running", ownerPid: process.pid, branches: [] }),
-        classifier: "unknown",
-        summary: "unknown",
+        classifier: "stale",
+        summary: "stale",
       },
       {
         name: "eventless completed track",
         track: JSON.stringify({ status: "completed", branches: [] }),
-        classifier: "unknown",
-        summary: "unknown",
+        classifier: "stale",
+        summary: "stale",
       },
     ] as const;
 

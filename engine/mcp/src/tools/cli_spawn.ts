@@ -5,7 +5,9 @@
  * The wrapper resolves the CLI entry, stages large payloads to private temp
  * files where needed, spawns the CLI without a shell, captures stdout/stderr/
  * exit, and maps the shared CLI envelope (`bare JSON` on exit 0, single
- * `{error:{code,message,details}}` on stderr on failure).
+ * `{error:{code,message,details}}` on stderr on failure). Watch wrappers may
+ * opt into extra accepted exit codes (2/3 carry structured watch snapshots)
+ * and a streaming stderr line callback for advisory progress NDJSON.
  */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -22,6 +24,12 @@ export interface SpawnCliRequest {
   readonly cliEntry?: string;
   /** Home directory override for the spawned CLI's global discovery. */
   readonly homeDir?: string;
+  /** Non-zero exit codes whose stdout JSON payload is a normal structured result. */
+  readonly acceptedExitCodes?: readonly number[];
+  /** Called for each complete stderr line as it arrives (advisory progress NDJSON). */
+  readonly onStderrLine?: (line: string) => void;
+  /** Aborts the child promptly and returns a structured `aborted` failure. */
+  readonly signal?: AbortSignal;
 }
 
 /**
@@ -48,8 +56,24 @@ type SpawnCliOutcome =
   | { readonly ok: true; readonly payload: Record<string, unknown> }
   | { readonly ok: false; readonly failure: ErrorEnvelope };
 
+type SpawnClosed =
+  | {
+      readonly kind: "closed";
+      readonly code: number | null;
+      readonly stdout: string;
+      readonly stderrLines: readonly string[];
+    }
+  | { readonly kind: "error"; readonly error: unknown }
+  | { readonly kind: "aborted" };
+
 /** Spawn the CLI and parse the shared machine JSON contract. */
 async function spawnCliJson(request: SpawnCliRequest): Promise<SpawnCliOutcome> {
+  if (request.signal?.aborted === true) {
+    return {
+      ok: false,
+      failure: errorEnvelope("aborted", "The TrailStep CLI invocation was aborted."),
+    };
+  }
   const env = buildSpawnEnv(request.env, request.homeDir);
   const cliEntry = resolveCliEntry(env, {
     ...(request.cliEntry === undefined ? {} : { cliEntry: request.cliEntry }),
@@ -75,35 +99,44 @@ async function spawnCliJson(request: SpawnCliRequest): Promise<SpawnCliOutcome> 
     };
   }
 
-  const outcome = await new Promise<
-    | {
-        readonly kind: "closed";
-        readonly code: number | null;
-        readonly stdout: string;
-        readonly stderr: string;
-      }
-    | { readonly kind: "error"; readonly error: unknown }
-  >((resolvePromise) => {
+  const outcome = await new Promise<SpawnClosed>((resolvePromise) => {
     let stdout = "";
-    let stderr = "";
+    let stderrLineBuffer = "";
+    const stderrLines: string[] = [];
     let settled = false;
-    const finish = (
-      value:
-        | {
-            readonly kind: "closed";
-            readonly code: number | null;
-            readonly stdout: string;
-            readonly stderr: string;
-          }
-        | { readonly kind: "error"; readonly error: unknown },
-    ): void => {
+    let aborted = false;
+    let child: ReturnType<typeof spawn>;
+    const emitLine = (line: string): void => {
+      const trimmed = line.endsWith("\r") ? line.slice(0, -1) : line;
+      if (trimmed.length === 0) {
+        return;
+      }
+      stderrLines.push(trimmed);
+      try {
+        request.onStderrLine?.(trimmed);
+      } catch {
+        // Advisory progress callbacks must never fail the CLI invocation.
+      }
+    };
+    const onAbort = (): void => {
+      aborted = true;
+      try {
+        child?.kill();
+      } catch {
+        // The child may already have exited.
+      }
+    };
+    const cleanup = (): void => {
+      request.signal?.removeEventListener("abort", onAbort);
+    };
+    const finish = (value: SpawnClosed): void => {
       if (settled) {
         return;
       }
       settled = true;
+      cleanup();
       resolvePromise(value);
     };
-    let child: ReturnType<typeof spawn>;
     try {
       child = spawn(process.execPath, [resolvedEntry, ...request.args], {
         cwd: request.cwd,
@@ -116,17 +149,51 @@ async function spawnCliJson(request: SpawnCliRequest): Promise<SpawnCliOutcome> 
       finish({ kind: "error", error });
       return;
     }
+    if (request.signal?.aborted === true) {
+      onAbort();
+    } else {
+      request.signal?.addEventListener("abort", onAbort, { once: true });
+    }
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
       stdout += chunk;
     });
     child.stderr?.on("data", (chunk: string) => {
-      stderr += chunk;
+      stderrLineBuffer += chunk;
+      let newlineIndex = stderrLineBuffer.indexOf("\n");
+      while (newlineIndex !== -1) {
+        emitLine(stderrLineBuffer.slice(0, newlineIndex));
+        stderrLineBuffer = stderrLineBuffer.slice(newlineIndex + 1);
+        newlineIndex = stderrLineBuffer.indexOf("\n");
+      }
     });
-    child.on("error", (error) => finish({ kind: "error", error }));
-    child.on("close", (code) => finish({ kind: "closed", code, stdout, stderr }));
+    child.on("error", (error) => {
+      if (aborted) {
+        finish({ kind: "aborted" });
+        return;
+      }
+      finish({ kind: "error", error });
+    });
+    child.on("close", (code) => {
+      if (aborted) {
+        finish({ kind: "aborted" });
+        return;
+      }
+      if (stderrLineBuffer.length > 0) {
+        emitLine(stderrLineBuffer);
+        stderrLineBuffer = "";
+      }
+      finish({ kind: "closed", code, stdout, stderrLines });
+    });
   });
+
+  if (outcome.kind === "aborted") {
+    return {
+      ok: false,
+      failure: errorEnvelope("aborted", "The TrailStep CLI invocation was aborted."),
+    };
+  }
 
   if (outcome.kind === "error") {
     const errno = nodeErrorCode(outcome.error);
@@ -140,14 +207,15 @@ async function spawnCliJson(request: SpawnCliRequest): Promise<SpawnCliOutcome> 
     };
   }
 
-  if (outcome.code === 0) {
+  const accepted = new Set<number>([0, ...(request.acceptedExitCodes ?? [])]);
+  if (outcome.code !== null && accepted.has(outcome.code)) {
     const raw = outcome.stdout.trim();
     if (raw.length === 0) {
       return {
         ok: false,
         failure: errorEnvelope(
           "invalid_cli_output",
-          "The TrailStep CLI exited 0 without a JSON payload.",
+          `The TrailStep CLI exited ${outcome.code} without a JSON payload.`,
         ),
       };
     }
@@ -158,7 +226,7 @@ async function spawnCliJson(request: SpawnCliRequest): Promise<SpawnCliOutcome> 
           ok: false,
           failure: errorEnvelope(
             "invalid_cli_output",
-            "The TrailStep CLI success payload was not a JSON object.",
+            `The TrailStep CLI exit ${outcome.code} success payload was not a JSON object.`,
           ),
         };
       }
@@ -168,19 +236,25 @@ async function spawnCliJson(request: SpawnCliRequest): Promise<SpawnCliOutcome> 
         ok: false,
         failure: errorEnvelope(
           "invalid_cli_output",
-          `The TrailStep CLI success payload was not valid JSON: ${errorMessage(error)}`,
+          `The TrailStep CLI exit ${outcome.code} success payload was not valid JSON: ${errorMessage(error)}`,
         ),
       };
     }
   }
 
-  const parsedFailure = parseCliErrorEnvelope(outcome.stderr, outcome.code);
+  const parsedFailure = parseCliErrorEnvelope(outcome.stderrLines, outcome.code);
   return { ok: false, failure: parsedFailure };
 }
 
-function parseCliErrorEnvelope(stderr: string, exitCode: number | null): ErrorEnvelope {
-  const raw = stderr.trim();
-  if (raw.length > 0) {
+function parseCliErrorEnvelope(
+  stderrLines: readonly string[],
+  exitCode: number | null,
+): ErrorEnvelope {
+  for (let index = stderrLines.length - 1; index >= 0; index -= 1) {
+    const raw = (stderrLines[index] ?? "").trim();
+    if (raw.length === 0 || isProgressLine(raw)) {
+      continue;
+    }
     try {
       const parsed: unknown = JSON.parse(raw);
       if (
@@ -207,14 +281,32 @@ function parseCliErrorEnvelope(stderr: string, exitCode: number | null): ErrorEn
         }
       }
     } catch {
-      // Not a machine envelope; wrap the raw stderr below.
+      // Not a machine envelope; keep looking for one.
     }
   }
+  const firstMessageLine = stderrLines.find(
+    (line) => line.trim().length > 0 && !isProgressLine(line.trim()),
+  );
+  const raw = firstMessageLine ?? stderrLines[0] ?? "";
   const message =
-    raw.length > 0
-      ? (raw.split("\n")[0] ?? raw)
+    raw.trim().length > 0
+      ? (raw.trim().split("\n")[0] ?? raw.trim())
       : `TrailStep CLI exited with code ${exitCode ?? "unknown"}.`;
   return errorEnvelope("cli_failed", message, { exitCode: exitCode ?? null });
+}
+
+function isProgressLine(line: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(line);
+    return (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed) &&
+      (parsed as { readonly type?: unknown }).type === "progress"
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Spawn the CLI and throw the structured error envelope on failure. */
@@ -264,20 +356,12 @@ export function errorMessage(error: unknown): string {
 /**
  * Single @trailstep/cli entry resolution for the MCP tools.
  *
- * The MCP package previously had two divergent `resolveCliEntry`
- * implementations: `run_workflow.ts` detected the CLI through `process.argv`
- * and `trst_resume.ts` walked up `node_modules`. They now share ONE module
- * with ONE `TRAILSTEP_CLI_ENTRY` handling and ONE resolution strategy:
- *
+ * Resolves, in order:
  * 1. an explicit CLI entry option,
  * 2. the `TRAILSTEP_CLI_ENTRY` environment override (used verbatim),
  * 3. the running process, when this process IS the trailstep CLI
  *    (`trailstep mcp` foreground server),
  * 4. a node_modules / workspace walk-up for the installed or workspace CLI.
- *
- * Callers that must not fall back to an implicit lookup (the `run_workflow`
- * tool, whose win32 PATH-fallback refusal depends on knowing whether the
- * entry was explicitly configured) pass `allowWorkspaceLookup: false`.
  */
 /** Environment variable that points at the built @trailstep/cli entry. */
 export const TRAILSTEP_CLI_ENTRY_ENV = "TRAILSTEP_CLI_ENTRY";
@@ -292,12 +376,7 @@ export interface ResolveCliEntryOptions {
   readonly allowWorkspaceLookup?: boolean;
 }
 
-/**
- * Resolve the @trailstep/cli entry, or undefined when none can be resolved.
- *
- * @param env Environment used for the `TRAILSTEP_CLI_ENTRY` override.
- * @param options Explicit entry and lookup policy.
- */
+/** Resolve the @trailstep/cli entry, or undefined when none can be resolved. */
 export function resolveCliEntry(
   env?: Readonly<Record<string, string | undefined>>,
   options: ResolveCliEntryOptions = {},
@@ -309,7 +388,7 @@ export function resolveCliEntry(
 
   const fromEnv = env?.[TRAILSTEP_CLI_ENTRY_ENV]?.trim();
   if (fromEnv) {
-    return fromEnv;
+    return resolve(fromEnv);
   }
 
   const fromProcess = detectCliEntryFromProcess();

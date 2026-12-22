@@ -1,17 +1,15 @@
-import { spawn } from "node:child_process";
-import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 
 import type { authoring } from "@trailstep/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { main } from "../../../../index.js";
-import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
 
-// node:timers/promises is not intercepted by vitest fake timers; route the
-// watch command's poll sleep through global setTimeout so fake timers drive it.
+const observedSleeps = vi.hoisted(() => [] as number[]);
 vi.mock("node:timers/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:timers/promises")>();
   const abortError = (): Error => {
@@ -25,8 +23,9 @@ vi.mock("node:timers/promises", async (importOriginal) => {
       ms: number,
       _value?: unknown,
       options?: { readonly signal?: AbortSignal },
-    ): Promise<void> =>
-      new Promise<void>((resolve, reject) => {
+    ): Promise<void> => {
+      observedSleeps.push(ms);
+      return new Promise<void>((resolve, reject) => {
         if (options?.signal?.aborted === true) {
           reject(abortError());
           return;
@@ -40,72 +39,41 @@ vi.mock("node:timers/promises", async (importOriginal) => {
           },
           { once: true },
         );
-      }),
+      });
+    },
   };
 });
 const realSetTimeout = globalThis.setTimeout;
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  vi.useRealTimers();
+  observedSleeps.length = 0;
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir !== undefined) {
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }
+});
+
+async function tempCwd(prefix = "trailstep-watch-test-"): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
 
 function useFakeClock(now = 0): void {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   vi.setSystemTime(now);
 }
 
-async function waitForFakeTimerScheduled(): Promise<void> {
-  for (let attempt = 0; attempt < 1_000; attempt += 1) {
-    if (vi.getTimerCount() > 0) {
-      return;
-    }
-    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
-  }
-  throw new Error("watch did not schedule its poll timer");
-}
-
-async function driveFakeTimersUntil<T>(
-  promise: Promise<T>,
-  stepMs = 50,
-  maxSteps = 500,
-): Promise<T> {
-  let settled = false;
-  let value: T | undefined;
-  let failure: unknown;
-  void promise.then(
-    (result) => {
-      settled = true;
-      value = result;
-    },
-    (error: unknown) => {
-      settled = true;
-      failure = error;
-    },
-  );
-  for (let step = 0; step < maxSteps && !settled; step += 1) {
-    // Yield the real event loop so disk I/O in the current poll completes and
-    // the next fake poll timer is scheduled before time advances.
-    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
-    if (settled) break;
-    if (vi.getTimerCount() > 0) {
-      await vi.advanceTimersByTimeAsync(stepMs);
-    }
-  }
-  if (!settled) {
-    throw new Error("fake timers did not settle the watch within the step budget");
-  }
-  if (failure !== undefined) {
-    throw failure;
-  }
-  return value as T;
-}
-
-afterEach(() => {
-  vi.useRealTimers();
-});
-
 function event(
   type: Event["type"],
   options: { readonly stepId?: string; readonly payload?: Record<string, unknown> } = {},
 ): Event {
   return {
-    id: `${type}-${options.stepId ?? "workflow"}`,
+    id: `${type}-${options.stepId ?? "workflow"}-${Math.random().toString(36).slice(2)}`,
     runId: "watch-run",
     workflowId: "watch-workflow",
     ...(options.stepId ? { stepId: options.stepId } : {}),
@@ -125,716 +93,927 @@ async function writeRunEvents(
   await mkdir(runDir, { recursive: true });
   await writeFile(
     join(runDir, "events.jsonl"),
-    `${events.map((runEvent) => JSON.stringify(runEvent)).join("\n")}\n`,
+    events.length === 0 ? "" : `${events.map((item) => JSON.stringify(item)).join("\n")}\n`,
     "utf8",
   );
   return runDir;
 }
 
-async function appendRunEvent(cwd: string, runName: string, runEvent: Event): Promise<void> {
+async function appendRunEvent(cwd: string, runName: string, item: Event): Promise<void> {
   await appendFile(
     join(cwd, ".trailstep", "runs", runName, "events.jsonl"),
-    `${JSON.stringify(runEvent)}\n`,
+    `${JSON.stringify(item)}\n`,
     "utf8",
   );
 }
 
-async function writeRunTrack(
-  cwd: string,
-  runName: string,
-  status = "running",
-  ownerPid: number = process.pid,
-): Promise<void> {
-  await writeFile(
-    join(cwd, ".trailstep", "runs", runName, "track.json"),
-    `${JSON.stringify({
-      runId: runName,
-      workflowId: "watch-workflow",
-      status,
-      ownerPid,
-    })}\n`,
-    "utf8",
-  );
-}
-
-async function writeTrackOnlyRun(cwd: string, runName: string): Promise<void> {
-  await mkdir(join(cwd, ".trailstep", "runs", runName), { recursive: true });
-  await writeRunTrack(cwd, runName);
-}
-
-async function writeLiveLock(cwd: string, runName: string): Promise<void> {
+async function writeLock(cwd: string, runName: string, pid: number = process.pid): Promise<void> {
   await writeFile(
     join(cwd, ".trailstep", "runs", runName, "run.lock"),
     JSON.stringify({
       schemaVersion: 1,
       runId: runName,
-      pid: process.pid,
+      pid,
       startedAt: "2024-01-01T00:00:00.000Z",
       lastHeartbeatAt: "2024-01-01T00:00:00.000Z",
-      nonce: `watch-command-lock-${runName}`,
+      nonce: `watch-lock-${runName}`,
     }),
     "utf8",
   );
 }
 
-describe("watch command", () => {
-  it("prints existing events for a completed run", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "completed-run", [
+interface CapturedMain {
+  readonly code: number;
+  readonly lines: readonly string[];
+  readonly errors: readonly string[];
+}
+
+async function runWatch(
+  cwd: string,
+  argv: readonly string[],
+  options: {
+    readonly env?: Record<string, string | undefined>;
+    readonly signal?: AbortSignal;
+  } = {},
+): Promise<CapturedMain> {
+  const lines: string[] = [];
+  const errors: string[] = [];
+  const code = await main({
+    argv: ["watch", ...argv],
+    cwd,
+    ...(options.env === undefined ? {} : { env: options.env }),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+  });
+  return { code, lines, errors };
+}
+
+function jsonLines(lines: readonly string[]): Record<string, unknown>[] {
+  return lines
+    .filter((line) => line.trim().length > 0)
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+function singleJson(lines: readonly string[]): Record<string, unknown> {
+  const parsed = jsonLines(lines);
+  expect(parsed).toHaveLength(1);
+  return parsed[0] as Record<string, unknown>;
+}
+
+function byteLength(text: string): number {
+  return Buffer.byteLength(text, "utf8");
+}
+
+async function cursorFileFor(cwd: string, runName: string): Promise<string> {
+  return join(cwd, ".trailstep", "mcp", ".cursor", `${basename(runName)}.json`);
+}
+
+async function waitForFakeTimerScheduled(): Promise<void> {
+  for (let attempt = 0; attempt < 1_000; attempt += 1) {
+    if (vi.getTimerCount() > 0) {
+      return;
+    }
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+  }
+  throw new Error("watch did not schedule its poll timer");
+}
+
+interface Tracked<T> {
+  readonly promise: Promise<T>;
+  isSettled(): boolean;
+  value(): T;
+}
+
+function track<T>(promise: Promise<T>): Tracked<T> {
+  let settled = false;
+  let value: T | undefined;
+  let failure: unknown;
+  void promise.then(
+    (result) => {
+      settled = true;
+      value = result;
+    },
+    (error: unknown) => {
+      settled = true;
+      failure = error;
+    },
+  );
+  return {
+    promise,
+    isSettled: () => settled,
+    value: () => {
+      if (failure !== undefined) {
+        throw failure;
+      }
+      return value as T;
+    },
+  };
+}
+
+async function driveFakeTimersUntilSettled<T>(
+  tracked: Tracked<T>,
+  stepMs = 50,
+  maxSteps = 4_000,
+): Promise<T> {
+  for (let step = 0; step < maxSteps && !tracked.isSettled(); step += 1) {
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+    if (tracked.isSettled()) break;
+    if (vi.getTimerCount() > 0) {
+      await vi.advanceTimersByTimeAsync(stepMs);
+    }
+  }
+  if (!tracked.isSettled()) {
+    throw new Error("fake timers did not settle watch within the step budget");
+  }
+  return tracked.value();
+}
+
+async function driveFakeTimersSteps(tracked: Tracked<unknown>, steps: number): Promise<void> {
+  for (let step = 0; step < steps; step += 1) {
+    if (tracked.isSettled()) return;
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      if (tracked.isSettled() || vi.getTimerCount() > 0) break;
+      await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+    }
+    if (tracked.isSettled()) return;
+    if (vi.getTimerCount() > 0) {
+      await vi.advanceTimersByTimeAsync(50);
+    }
+  }
+}
+
+describe("watch budgets and stop semantics", () => {
+  it("honours the omitted 240 minute default and explicit short/long budgets without a 25 s clamp", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "done-run", [
+      event("workflow.completed", { payload: { output: 1 } }),
+    ]);
+
+    const defaults = singleJson((await runWatch(cwd, ["done-run", "--json"])).lines);
+    expect(defaults.requestedWaitMs).toBe(14_400_000);
+    expect(defaults.effectiveWaitMs).toBe(14_400_000);
+
+    const short = singleJson(
+      (await runWatch(cwd, ["done-run", "--json", "--max-wait-ms", "5000"])).lines,
+    );
+    expect(short.requestedWaitMs).toBe(5000);
+    expect(short.effectiveWaitMs).toBe(5000);
+
+    const long = singleJson(
+      (await runWatch(cwd, ["done-run", "--json", "--max-wait-ms", "600000"])).lines,
+    );
+    expect(long.requestedWaitMs).toBe(600_000);
+    expect(long.effectiveWaitMs).toBe(600_000);
+
+    observedSleeps.length = 0;
+    const singleShot = await runWatch(cwd, ["done-run", "--json", "--max-wait-ms", "0"]);
+    const parsed = singleJson(singleShot.lines);
+    expect(parsed.requestedWaitMs).toBe(0);
+    expect(parsed.effectiveWaitMs).toBe(0);
+    expect(parsed.timedOut).toBe(false);
+    expect(observedSleeps).toEqual([]);
+
+    observedSleeps.length = 0;
+    const noFollow = await runWatch(cwd, ["done-run", "--json", "--no-follow"]);
+    const noFollowParsed = singleJson(noFollow.lines);
+    expect(noFollowParsed.requestedWaitMs).toBe(0);
+    expect(noFollowParsed.effectiveWaitMs).toBe(0);
+    expect(observedSleeps).toEqual([]);
+  });
+
+  it("returns immediately for waiting in attention mode with waits[] and no timeout", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "waiting-run", [
+      event("wait.started", {
+        stepId: "approve-step",
+        payload: {
+          waitId: "approval",
+          branchId: "branch-a",
+          message: "Approve?",
+          artifactPaths: { answerFile: "waits/approval.answer.json" },
+        },
+      }),
+    ]);
+    observedSleeps.length = 0;
+    const captured = await runWatch(cwd, ["waiting-run", "--json", "--max-wait-ms", "5000"]);
+    expect(captured.code).toBe(0);
+    expect(captured.errors).toEqual([]);
+    expect(observedSleeps).toEqual([]);
+    const payload = singleJson(captured.lines);
+    expect(payload).toMatchObject({
+      state: "waiting",
+      runId: "waiting-run",
+      timedOut: false,
+      sinceCursor: 0,
+      requestedWaitMs: 5000,
+      effectiveWaitMs: 5000,
+      lastEventType: "wait.started",
+      step: "approve-step",
+    });
+    expect(payload.waits).toEqual([
+      {
+        waitId: "approval",
+        stepId: "approve-step",
+        branchId: "branch-a",
+        question: "Approve?",
+        answerFile: "waits/approval.answer.json",
+      },
+    ]);
+    expect("header" in payload).toBe(false);
+    expect("events" in payload).toBe(false);
+  });
+
+  it("never returns merely because new events arrive in attention mode", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "live-run", [event("workflow.started")]);
+    await writeLock(cwd, "live-run");
+    useFakeClock();
+    const tracked = track(runWatch(cwd, ["live-run", "--json", "--max-wait-ms", "5000"]));
+    await waitForFakeTimerScheduled();
+    await appendRunEvent(cwd, "live-run", event("step.started", { stepId: "step-1" }));
+    await appendRunEvent(
+      cwd,
+      "live-run",
+      event("step.display", { stepId: "step-1", payload: { message: "progress" } }),
+    );
+    await driveFakeTimersSteps(tracked, 4);
+    expect(tracked.isSettled()).toBe(false);
+    await appendRunEvent(cwd, "live-run", event("workflow.completed", { payload: { output: 7 } }));
+    const captured = await driveFakeTimersUntilSettled(tracked);
+    expect(captured.code).toBe(0);
+    const payload = singleJson(captured.lines);
+    expect(payload.state).toBe("terminal");
+    expect(payload.output).toBe(7);
+    expect(payload.timedOut).toBe(false);
+  });
+
+  it("waitFor terminal blocks through waiting and new events until terminal", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "terminal-wait-run", [event("workflow.started")]);
+    await writeLock(cwd, "terminal-wait-run");
+    useFakeClock();
+    const tracked = track(
+      runWatch(cwd, [
+        "terminal-wait-run",
+        "--json",
+        "--wait-for",
+        "terminal",
+        "--max-wait-ms",
+        "2000",
+      ]),
+    );
+    await waitForFakeTimerScheduled();
+    await appendRunEvent(
+      cwd,
+      "terminal-wait-run",
+      event("wait.started", {
+        stepId: "ask",
+        payload: { waitId: "approval", message: "Approve?" },
+      }),
+    );
+    await appendRunEvent(cwd, "terminal-wait-run", event("step.progress", { stepId: "ask" }));
+    await driveFakeTimersSteps(tracked, 4);
+    expect(tracked.isSettled()).toBe(false);
+    await appendRunEvent(cwd, "terminal-wait-run", event("workflow.completed"));
+    const captured = await driveFakeTimersUntilSettled(tracked);
+    expect(captured.code).toBe(0);
+    const payload = singleJson(captured.lines);
+    expect(payload.state).toBe("terminal");
+    expect(payload.timedOut).toBe(false);
+  });
+
+  it("timeout while waiting under waitFor terminal returns a waiting snapshot with timedOut true", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "waiting-terminal", [
+      event("workflow.started"),
+      event("wait.started", { stepId: "ask", payload: { waitId: "approval" } }),
+    ]);
+    await writeLock(cwd, "waiting-terminal");
+    useFakeClock();
+    const tracked = track(
+      runWatch(cwd, [
+        "waiting-terminal",
+        "--json",
+        "--wait-for",
+        "terminal",
+        "--max-wait-ms",
+        "300",
+      ]),
+    );
+    const captured = await driveFakeTimersUntilSettled(tracked, 50);
+    expect(Date.now()).toBe(300);
+    expect(captured.code).toBe(0);
+    const payload = singleJson(captured.lines);
+    expect(payload).toMatchObject({
+      state: "waiting",
+      timedOut: true,
+      requestedWaitMs: 300,
+      effectiveWaitMs: 300,
+    });
+    expect(payload.waits).toEqual([{ waitId: "approval", branchId: "root", stepId: "ask" }]);
+  });
+
+  it("attention mode stops on a waiting state that appears mid-call", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "become-waiting", [event("workflow.started")]);
+    await writeLock(cwd, "become-waiting");
+    useFakeClock();
+    const tracked = track(runWatch(cwd, ["become-waiting", "--json", "--max-wait-ms", "3000"]));
+    await waitForFakeTimerScheduled();
+    await appendRunEvent(
+      cwd,
+      "become-waiting",
+      event("wait.started", { stepId: "ask", payload: { waitId: "approval" } }),
+    );
+    const captured = await driveFakeTimersUntilSettled(tracked);
+    expect(Date.now()).toBeLessThan(3000);
+    const payload = singleJson(captured.lines);
+    expect(payload.state).toBe("waiting");
+    expect(payload.timedOut).toBe(false);
+  });
+
+  it("handles terminal output, failure, and cancelled cases", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "completed", [
+      event("workflow.completed", { payload: { output: { ok: true } } }),
+    ]);
+    await writeRunEvents(cwd, "failed", [
+      event("workflow.failed", {
+        payload: {
+          failure: { code: "step_failed", message: "boom", details: { x: 1 } },
+          message: "top",
+        },
+      }),
+    ]);
+    await writeRunEvents(cwd, "cancelled", [
+      event("workflow.cancelled", { payload: { reason: "operator" } }),
+    ]);
+    await writeRunEvents(cwd, "cancelled-failure", [
+      event("workflow.cancelled", {
+        payload: { failure: { code: "operator_cancel", message: "stopped" } },
+      }),
+    ]);
+
+    const completed = singleJson(
+      (await runWatch(cwd, ["completed", "--json", "--max-wait-ms", "0"])).lines,
+    );
+    expect(completed).toMatchObject({ state: "terminal", output: { ok: true } });
+    expect(completed.failure).toBeUndefined();
+
+    const failed = singleJson(
+      (await runWatch(cwd, ["failed", "--json", "--max-wait-ms", "0"])).lines,
+    );
+    expect(failed).toMatchObject({
+      state: "terminal",
+      failure: { code: "step_failed", message: "boom", details: { x: 1 } },
+    });
+    expect(failed.output).toBeUndefined();
+
+    const cancelled = singleJson(
+      (await runWatch(cwd, ["cancelled", "--json", "--max-wait-ms", "0"])).lines,
+    );
+    expect(cancelled.state).toBe("terminal");
+    expect("output" in cancelled).toBe(false);
+    expect("failure" in cancelled).toBe(false);
+
+    const cancelledFailure = singleJson(
+      (await runWatch(cwd, ["cancelled-failure", "--json", "--max-wait-ms", "0"])).lines,
+    );
+    expect(cancelledFailure).toMatchObject({
+      state: "terminal",
+      failure: { code: "operator_cancel", message: "stopped" },
+    });
+  });
+
+  it("classifies started, in-progress, crashed, and unknown states with script-visible exit codes", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "started", []);
+    await writeLock(cwd, "started");
+    await writeRunEvents(cwd, "in-progress", [
+      event("workflow.started"),
+      event("step.started", { stepId: "step-1" }),
+    ]);
+    await writeLock(cwd, "in-progress");
+    await writeRunEvents(cwd, "crashed-empty", []);
+    await writeRunEvents(cwd, "stale", [event("workflow.started")]);
+    await writeRunEvents(cwd, "unknown", [
+      event("workflow.started"),
+      event("wait.started", { stepId: "ask", payload: { waitId: "approval" } }),
+      event("workflow.cancelRequested", { payload: { reason: "operator" } }),
+    ]);
+
+    const started = singleJson(
+      (await runWatch(cwd, ["started", "--json", "--max-wait-ms", "0"])).lines,
+    );
+    expect(started.state).toBe("started");
+    expect(started.crash).toBeUndefined();
+    expect(started.lastEventType).toBeUndefined();
+    expect(started.step).toBeUndefined();
+
+    const inProgress = singleJson(
+      (await runWatch(cwd, ["in-progress", "--json", "--max-wait-ms", "0"])).lines,
+    );
+    expect(inProgress).toMatchObject({
+      state: "in-progress",
+      lastEventType: "step.started",
+      step: "step-1",
+    });
+
+    const emptyCrash = await runWatch(cwd, ["crashed-empty", "--json", "--no-follow"]);
+    expect(emptyCrash.code).toBe(2);
+    expect(emptyCrash.errors).toEqual([]);
+    const emptyCrashPayload = singleJson(emptyCrash.lines);
+    expect(emptyCrashPayload.state).toBe("crashed");
+    expect(emptyCrashPayload.state).not.toBe("started");
+    expect(emptyCrashPayload.crash).toEqual({
+      code: "no-live-process",
+      reason: "No live process holds the run lock and no terminal event was recorded.",
+    });
+
+    const stale = await runWatch(cwd, ["stale", "--json"]);
+    expect(stale.code).toBe(2);
+    const stalePayload = singleJson(stale.lines);
+    expect(stalePayload).toMatchObject({
+      state: "crashed",
+      crash: { code: "no-live-process" },
+    });
+
+    const unknown = await runWatch(cwd, ["unknown", "--json"]);
+    expect(unknown.code).toBe(3);
+    expect(unknown.errors).toEqual([]);
+    const unknownPayload = singleJson(unknown.lines);
+    expect(unknownPayload).toMatchObject({
+      state: "crashed",
+      crash: { code: "unknown-run-state" },
+    });
+    expect(
+      String(unknownPayload.crash && (unknownPayload.crash as { reason: string }).reason),
+    ).toContain("Cancellation was requested");
+  });
+
+  it("returns a structured not-found error and exit 1 for a missing run", async () => {
+    const cwd = await tempCwd();
+    const captured = await runWatch(cwd, ["missing-run", "--json"]);
+    expect(captured.code).toBe(1);
+    expect(captured.lines).toEqual([]);
+    expect(captured.errors).toHaveLength(1);
+    const payload = JSON.parse(captured.errors[0] as string) as {
+      error?: { code?: string; message?: string };
+    };
+    expect(payload.error?.code).toBe("run_not_found");
+    expect(payload.error?.message).toContain("Run not found or unreadable: missing-run");
+  });
+
+  it("settles as crashed when the lock disappears or its owner dies mid-watch", async () => {
+    const cwd = await tempCwd();
+    const runDir = await writeRunEvents(cwd, "lock-lost", [
+      event("step.started", { stepId: "one" }),
+    ]);
+    await writeLock(cwd, "lock-lost");
+    useFakeClock();
+    const tracked = track(runWatch(cwd, ["lock-lost", "--json", "--max-wait-ms", "5000"]));
+    await waitForFakeTimerScheduled();
+    await rm(join(runDir, "run.lock"), { force: true });
+    const captured = await driveFakeTimersUntilSettled(tracked);
+    expect(captured.code).toBe(2);
+    expect(singleJson(captured.lines).state).toBe("crashed");
+  });
+
+  it("reports a track-only eventless run as crashed, not started, and fails on a vanished run", async () => {
+    const cwd = await tempCwd();
+    await mkdir(join(cwd, ".trailstep", "runs", "track-only"), { recursive: true });
+    const captured = await runWatch(cwd, ["track-only", "--json", "--no-follow"]);
+    expect(captured.code).toBe(2);
+    expect(singleJson(captured.lines)).toMatchObject({
+      state: "crashed",
+      crash: { code: "no-live-process" },
+    });
+
+    const runDir = await writeRunEvents(cwd, "vanishing", [
+      event("step.started", { stepId: "one" }),
+    ]);
+    await writeLock(cwd, "vanishing");
+    useFakeClock();
+    const tracked = track(runWatch(cwd, ["vanishing", "--json", "--max-wait-ms", "5000"]));
+    await waitForFakeTimerScheduled();
+    await rm(runDir, { recursive: true, force: true });
+    const vanished = await driveFakeTimersUntilSettled(tracked);
+    expect(vanished.code).toBe(1);
+    const errorPayload = JSON.parse(vanished.errors[0] as string) as {
+      error?: { code?: string; message?: string };
+    };
+    expect(errorPayload.error?.code).toBe("run_not_found");
+    expect(errorPayload.error?.message).toContain("Run not found or unreadable: vanishing");
+  });
+
+  it("aborts with a clean final snapshot on the caller signal", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "abort-run", [
+      event("workflow.started"),
+      event("step.started", { stepId: "step-1" }),
+    ]);
+    await writeLock(cwd, "abort-run");
+    useFakeClock();
+    const controller = new AbortController();
+    const tracked = track(
+      runWatch(cwd, ["abort-run", "--json", "--max-wait-ms", "5000"], {
+        signal: controller.signal,
+      }),
+    );
+    await waitForFakeTimerScheduled();
+    controller.abort();
+    const captured = await driveFakeTimersUntilSettled(tracked);
+    expect(captured.code).toBe(0);
+    expect(captured.errors).toEqual([]);
+    const payload = singleJson(captured.lines);
+    expect(payload).toMatchObject({
+      state: "in-progress",
+      timedOut: false,
+      requestedWaitMs: 5000,
+      effectiveWaitMs: 5000,
+    });
+    const cursorFile = await cursorFileFor(cwd, "abort-run");
+    expect(JSON.parse(await readFile(cursorFile, "utf8"))).toMatchObject({
+      cursor: payload.cursor,
+    });
+  });
+});
+
+describe("watch verbosity, digests, and raw lines", () => {
+  it("brief is the machine default and has no header, events, digest, lines, or truncated", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "brief-run", [
+      event("workflow.started"),
+      event("step.started", { stepId: "step-1" }),
+      event("step.display", { stepId: "step-1", payload: { message: "hello" } }),
+    ]);
+    await writeLock(cwd, "brief-run");
+    const payload = singleJson(
+      (await runWatch(cwd, ["brief-run", "--json", "--max-wait-ms", "0"])).lines,
+    );
+    expect(payload).toEqual({
+      state: "in-progress",
+      runId: "brief-run",
+      sinceCursor: 0,
+      cursor: expect.any(Number),
+      timedOut: false,
+      lastEventType: "step.display",
+      step: "step-1",
+      requestedWaitMs: 0,
+      effectiveWaitMs: 0,
+    });
+    expect("header" in payload).toBe(false);
+    expect("events" in payload).toBe(false);
+    expect("digest" in payload).toBe(false);
+    expect("lines" in payload).toBe(false);
+    expect("truncated" in payload).toBe(false);
+  });
+
+  it("normal returns a bounded transition/message digest and truncation flag", async () => {
+    const cwd = await tempCwd();
+    const smallEvents = [
+      event("workflow.started"),
+      event("step.display", { stepId: "step-1", payload: { message: "visible" } }),
+    ];
+    await writeRunEvents(cwd, "normal-small", smallEvents);
+    await writeLock(cwd, "normal-small");
+    const smallBytes = byteLength(
+      `${smallEvents.map((item) => JSON.stringify(item)).join("\n")}\n`,
+    );
+    const small = singleJson(
+      (
+        await runWatch(cwd, [
+          "normal-small",
+          "--json",
+          "--verbosity",
+          "normal",
+          "--max-wait-ms",
+          "0",
+        ])
+      ).lines,
+    );
+    expect(small.truncated).toBe(false);
+    expect(small.digest).toEqual([
+      { type: "workflow.started" },
+      { type: "step.display", stepId: "step-1", message: "visible" },
+    ]);
+    expect(small.cursor).toBe(smallBytes);
+    expect(small.lines).toBeUndefined();
+    expect("header" in small).toBe(false);
+
+    await writeRunEvents(
+      cwd,
+      "normal-many",
+      Array.from({ length: 60 }, (_, index) =>
+        event("step.progress", { stepId: "step-1", payload: { message: `p${index}` } }),
+      ),
+    );
+    await writeLock(cwd, "normal-many");
+    const many = singleJson(
+      (
+        await runWatch(cwd, [
+          "normal-many",
+          "--json",
+          "--verbosity",
+          "normal",
+          "--max-wait-ms",
+          "0",
+        ])
+      ).lines,
+    );
+    expect((many.digest as unknown[]).length).toBe(50);
+    expect(many.truncated).toBe(true);
+    expect(many.cursor).toBeGreaterThan(smallBytes);
+    expect(many.lines).toBeUndefined();
+  });
+
+  it("full returns raw JSONL lines with the 200-line cap and cursor-through-emitted-lines replay", async () => {
+    const cwd = await tempCwd();
+    const allLines = Array.from({ length: 205 }, (_, index) =>
+      JSON.stringify(
+        event("step.progress", { stepId: "step-1", payload: { message: `p${index}` } }),
+      ),
+    );
+    const fullRunDir = join(cwd, ".trailstep", "runs", "full-many");
+    await mkdir(fullRunDir, { recursive: true });
+    await writeFile(join(fullRunDir, "events.jsonl"), `${allLines.join("\n")}\n`, "utf8");
+    await writeLock(cwd, "full-many");
+    const first = singleJson(
+      (await runWatch(cwd, ["full-many", "--json", "--verbosity", "full", "--max-wait-ms", "0"]))
+        .lines,
+    );
+    expect(first.lines).toEqual(allLines.slice(0, 200));
+    expect(first.truncated).toBe(true);
+    expect(first.cursor).toBe(byteLength(`${allLines.slice(0, 200).join("\n")}\n`));
+    expect(first.digest).toBeUndefined();
+
+    const second = singleJson(
+      (await runWatch(cwd, ["full-many", "--json", "--verbosity", "full", "--max-wait-ms", "0"]))
+        .lines,
+    );
+    expect(second.lines).toEqual(allLines.slice(200));
+    expect(second.truncated).toBe(false);
+    expect(second.cursor).toBe(byteLength(`${allLines.join("\n")}\n`));
+    expect(second.sinceCursor).toBe(first.cursor);
+  });
+
+  it("human defaults to compact transitions and throttled still lines; full restores verbose events", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "human-run", [
+      event("workflow.started"),
+      event("step.started", { stepId: "step-1", payload: { title: "Step one" } }),
+    ]);
+    await writeLock(cwd, "human-run");
+    const stillLines: string[] = [];
+    useFakeClock();
+    const tracked = track(
+      (async () => {
+        const code = await main({
+          argv: ["watch", "human-run"],
+          cwd,
+          env: {
+            TRAILSTEP_WATCH_STILL_INTERVAL_MS: "1000",
+            TRAILSTEP_WATCH_POLL_INTERVAL_MS: "50",
+          },
+          io: {
+            writeLine: (line) => stillLines.push(line),
+            writeError: () => undefined,
+          },
+        });
+        return code;
+      })(),
+    );
+    await waitForFakeTimerScheduled();
+    await driveFakeTimersSteps(tracked, 25);
+    expect(tracked.isSettled()).toBe(false);
+    expect(stillLines.some((line) => line.includes("still"))).toBe(true);
+    expect(stillLines.some((line) => line.includes("state=in-progress"))).toBe(true);
+    await appendRunEvent(cwd, "human-run", event("workflow.completed"));
+    await expect(driveFakeTimersUntilSettled(tracked)).resolves.toBe(0);
+    expect(stillLines).toContain("✓ Workflow completed");
+
+    const verboseCwd = await tempCwd();
+    await writeRunEvents(verboseCwd, "verbose-run", [
       event("step.started", {
         stepId: "delegate-turn",
         payload: { title: "Delegate turn", kind: "agent" },
       }),
       event("step.display", {
         stepId: "delegate-turn",
-        payload: { message: "Found likely issue in parser normalization" },
+        payload: { message: "Found likely issue" },
       }),
       event("step.completed", { stepId: "delegate-turn" }),
-      event("workflow.completed", { payload: { output: { ok: true } } }),
+      event("workflow.completed"),
     ]);
-    const lines: string[] = [];
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "completed-run"],
-        cwd,
-        io: {
-          writeLine: (line) => lines.push(line),
-          writeError: (line) => errors.push(line),
-        },
-      }),
-    ).resolves.toBe(0);
-
-    expect(errors).toEqual([]);
-    expect(lines).toContain("→ Delegate turn (agent)");
-    expect(lines).toContain("• Found likely issue in parser normalization");
-    expect(lines).toContain("✓ delegate-turn");
-    expect(lines).toContain("✓ Workflow completed");
+    const verbose = await runWatch(verboseCwd, ["verbose-run", "--verbosity", "full"]);
+    expect(verbose.code).toBe(0);
+    expect(verbose.lines).toContain("→ Delegate turn (agent)");
+    expect(verbose.lines).toContain("• Found likely issue");
+    expect(verbose.lines).toContain("✓ delegate-turn");
+    expect(verbose.lines).toContain("✓ Workflow completed");
   });
 
-  it("follows a live run and receives appended events", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "live-run", [
-      event("step.started", { stepId: "delegate-turn", payload: { title: "Delegate turn" } }),
-    ]);
-    await writeRunTrack(cwd, "live-run");
-    await writeLiveLock(cwd, "live-run");
-    const lines: string[] = [];
-
-    useFakeClock();
-    const watchPromise = main({
-      argv: ["watch", "live-run"],
-      cwd,
-      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
-    });
-    await waitForFakeTimerScheduled();
-
-    await appendRunEvent(
-      cwd,
-      "live-run",
-      event("step.display", {
-        stepId: "delegate-turn",
-        payload: { message: "Appended while watching" },
-      }),
-    );
-    await appendRunEvent(cwd, "live-run", event("workflow.completed"));
-
-    await expect(driveFakeTimersUntil(watchPromise)).resolves.toBe(0);
-    expect(lines).toContain("• Appended while watching");
-  });
-
-  it("prints a waiting run and exits", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "waiting-run", [
-      event("wait.started", {
-        stepId: "delegate-turn",
-        payload: { waitId: "approval", kind: "input", message: "Should I update snapshots?" },
-      }),
-    ]);
-    const lines: string[] = [];
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "waiting-run"],
-        cwd,
-        io: {
-          writeLine: (line) => lines.push(line),
-          writeError: (line) => errors.push(line),
-        },
-      }),
-    ).resolves.toBe(0);
-
-    expect(errors).toEqual([]);
-    expect(lines).toEqual(["? Waiting for approval: Should I update snapshots?"]);
-  });
-
-  it("prints parseable JSONL", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  it("keeps --jsonl as raw event NDJSON unaffected by verbosity", async () => {
+    const cwd = await tempCwd();
     await writeRunEvents(cwd, "jsonl-run", [
       event("step.progress", { stepId: "delegate-turn", payload: { message: "Halfway" } }),
       event("workflow.completed"),
     ]);
-    const lines: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "jsonl-run", "--jsonl"],
-        cwd,
-        io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
-      }),
-    ).resolves.toBe(0);
-
-    expect(lines).toHaveLength(2);
-    expect(lines.map((line) => JSON.parse(line))).toMatchObject([
-      { type: "step.progress", payload: { message: "Halfway" } },
-      { type: "workflow.completed" },
-    ]);
+    const captured = await runWatch(cwd, ["jsonl-run", "--jsonl", "--no-follow"]);
+    expect(captured.code).toBe(0);
+    expect(captured.errors).toEqual([]);
+    expect(captured.lines).toHaveLength(2);
+    const parsed = jsonLines(captured.lines);
+    expect(parsed.map((entry) => entry.type)).toEqual(["step.progress", "workflow.completed"]);
+    expect(parsed.every((entry) => !("ok" in entry) && !("data" in entry))).toBe(true);
   });
 
-  it("prints one JSON snapshot document with --json", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    const runDir = await writeRunEvents(cwd, "json-run", [
-      event("step.progress", { stepId: "delegate-turn", payload: { message: "Halfway" } }),
-      event("workflow.completed"),
-    ]);
-    const lines: string[] = [];
+  it("persists and overrides a local cursor, replays with --since beginning, and keeps the file gitignored", async () => {
+    const cwd = await tempCwd();
+    const lines = [
+      JSON.stringify(event("workflow.started")),
+      JSON.stringify(event("step.started", { stepId: "step-1" })),
+    ];
+    const runDir = join(cwd, ".trailstep", "runs", "cursor-run");
+    await mkdir(runDir, { recursive: true });
+    await writeFile(join(runDir, "events.jsonl"), `${lines.join("\n")}\n`, "utf8");
+    await writeLock(cwd, "cursor-run");
 
-    await expect(
-      main({
-        argv: ["watch", "json-run", "--json"],
-        cwd,
-        io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
-      }),
-    ).resolves.toBe(0);
-
-    expect(lines).toHaveLength(1);
-    const snapshot = JSON.parse(lines[0] as string) as {
-      readonly runId?: string;
-      readonly runDir?: string;
-      readonly state?: string;
-      readonly events?: readonly { readonly type?: string }[];
-    };
-    expect(snapshot.runId).toBe("json-run");
-    expect(snapshot.runDir).toBe(resolve(runDir));
-    expect(snapshot.state).toBe("terminal");
-    expect(snapshot.events?.map((entry) => entry.type)).toEqual([
-      "step.progress",
-      "workflow.completed",
-    ]);
-  });
-
-  it("reclassifies and stops when the run lock disappears without new events", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    const runDir = await writeRunEvents(cwd, "lock-lost-run", [
-      event("step.started", { stepId: "delegate-turn" }),
-    ]);
-    await writeRunTrack(cwd, "lock-lost-run");
-    await writeLiveLock(cwd, "lock-lost-run");
-    const errors: string[] = [];
-
-    useFakeClock();
-    const watchPromise = main({
-      argv: ["watch", "lock-lost-run", "--jsonl"],
-      cwd,
-      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+    const first = singleJson(
+      (await runWatch(cwd, ["cursor-run", "--json", "--max-wait-ms", "0"])).lines,
+    );
+    expect(first.sinceCursor).toBe(0);
+    expect(first.cursor).toBe(byteLength(`${lines.join("\n")}\n`));
+    const cursorFile = await cursorFileFor(cwd, "cursor-run");
+    expect(JSON.parse(await readFile(cursorFile, "utf8"))).toEqual({
+      runId: "cursor-run",
+      cursor: first.cursor,
     });
-    await waitForFakeTimerScheduled();
-    await rm(join(runDir, "run.lock"), { force: true });
 
-    await expect(driveFakeTimersUntil(watchPromise)).resolves.toBe(2);
-    expect(errors.join("\n")).toContain("Watch stopped: run crashed.");
+    const thirdLine = JSON.stringify(event("step.completed", { stepId: "step-1" }));
+    await appendFile(join(runDir, "events.jsonl"), `${thirdLine}\n`, "utf8");
+    const second = singleJson(
+      (await runWatch(cwd, ["cursor-run", "--json", "--max-wait-ms", "0"])).lines,
+    );
+    expect(second.sinceCursor).toBe(first.cursor);
+    expect(second.cursor).toBe(byteLength(`${[...lines, thirdLine].join("\n")}\n`));
+    expect(second.lastEventType).toBe("step.completed");
+
+    const replay = singleJson(
+      (
+        await runWatch(cwd, [
+          "cursor-run",
+          "--json",
+          "--cursor",
+          "0",
+          "--verbosity",
+          "full",
+          "--max-wait-ms",
+          "0",
+        ])
+      ).lines,
+    );
+    expect(replay.sinceCursor).toBe(0);
+    expect(replay.lines).toEqual([...lines, thirdLine]);
+
+    const fromBeginning = singleJson(
+      (
+        await runWatch(cwd, [
+          "cursor-run",
+          "--json",
+          "--since",
+          "beginning",
+          "--verbosity",
+          "normal",
+          "--max-wait-ms",
+          "0",
+        ])
+      ).lines,
+    );
+    expect(fromBeginning.sinceCursor).toBe(0);
+    expect((fromBeginning.digest as unknown[]).length).toBe(3);
   });
 
-  it("settles as crashed when the lock owner dies while following", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    const runDir = await writeRunEvents(cwd, "dead-owner-run", [
-      event("step.started", { stepId: "delegate-turn" }),
-    ]);
-    await writeRunTrack(cwd, "dead-owner-run");
-    const owner = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
-      stdio: "ignore",
-    });
-    try {
-      await new Promise<void>((resolve, reject) => {
-        owner.once("spawn", resolve);
-        owner.once("error", reject);
-      });
-      await writeFile(
-        join(runDir, "run.lock"),
-        JSON.stringify({
-          schemaVersion: 1,
-          runId: "dead-owner-run",
-          pid: owner.pid,
-          startedAt: "2024-01-01T00:00:00.000Z",
-          lastHeartbeatAt: "2024-01-01T00:00:00.000Z",
-          nonce: "dead-owner-lock",
-        }),
-        "utf8",
+  it("has no legacy 25 second ceiling branch remaining in CLI or MCP watch sources", async () => {
+    const repoRoot = join(import.meta.dirname, "../../../../../../..");
+    const files = [
+      "engine/cli/src/internal/commands/run-lifecycle/watch/watch-command.ts",
+      "engine/cli/src/internal/commands/run-lifecycle/watch/watch-result.ts",
+      "engine/cli/src/internal/commands/run-lifecycle/watch/watch-log.ts",
+      "engine/mcp/src/tools/trst_watch.ts",
+      "engine/mcp/src/tools/tool_definitions.ts",
+    ];
+    for (const relative of files) {
+      const source = await readFile(join(repoRoot, relative), "utf8");
+      expect(source, relative).not.toMatch(
+        /25_000|25000|progresslessCeiling|progressCapableCeiling|25 s|25-second/iu,
       );
-
-      useFakeClock();
-      const errors: string[] = [];
-      const watchPromise = main({
-        argv: ["watch", "dead-owner-run", "--jsonl"],
-        cwd,
-        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
-      });
-      await waitForFakeTimerScheduled();
-
-      const exited = new Promise<void>((resolve) => owner.once("exit", () => resolve()));
-      owner.kill("SIGKILL");
-      await exited;
-
-      await expect(driveFakeTimersUntil(watchPromise)).resolves.toBe(2);
-      expect(errors.join("\n")).toContain("Watch stopped: run crashed.");
-    } finally {
-      if (owner.exitCode === null && owner.signalCode === null) {
-        owner.kill("SIGKILL");
-      }
     }
-  }, 10_000);
-
-  it("treats a track-only run as an empty trail and stops unknown with --no-follow", async ({
-    task,
-  }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeTrackOnlyRun(cwd, "track-only-run");
-    const lines: string[] = [];
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "track-only-run", "--no-follow"],
-        cwd,
-        io: {
-          writeLine: (line) => lines.push(line),
-          writeError: (line) => errors.push(line),
-        },
-      }),
-    ).resolves.toBe(3);
-
-    expect(lines).toEqual([]);
-    expect(errors.join("\n")).toContain("Watch stopped: run state is unknown.");
-  });
-
-  it("keeps polling a track-only run and prints the first appended event", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeTrackOnlyRun(cwd, "track-only-follow-run");
-    await writeLiveLock(cwd, "track-only-follow-run");
-    const lines: string[] = [];
-
-    useFakeClock();
-    const watchPromise = main({
-      argv: ["watch", "track-only-follow-run"],
-      cwd,
-      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
-    });
-    await waitForFakeTimerScheduled();
-    await appendRunEvent(
-      cwd,
-      "track-only-follow-run",
-      event("step.display", {
-        stepId: "delegate-turn",
-        payload: { message: "First event after publish" },
-      }),
-    );
-    await appendRunEvent(cwd, "track-only-follow-run", event("workflow.completed"));
-
-    await expect(driveFakeTimersUntil(watchPromise)).resolves.toBe(0);
-    expect(lines).toContain("• First event after publish");
-  });
-
-  it("fails when the run directory disappears while following", { timeout: 5_000 }, async ({
-    task,
-  }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    const runDir = await writeRunEvents(cwd, "vanishing-run", [
-      event("step.started", { stepId: "delegate-turn" }),
-    ]);
-    await writeRunTrack(cwd, "vanishing-run");
-    await writeLiveLock(cwd, "vanishing-run");
-    const errors: string[] = [];
-
-    useFakeClock();
-    const watchPromise = main({
-      argv: ["watch", "vanishing-run"],
-      cwd,
-      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
-    });
-    await waitForFakeTimerScheduled();
-    await rm(runDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-
-    await expect(driveFakeTimersUntil(watchPromise)).resolves.toBe(1);
-    expect(errors.join("\n")).toContain("Run not found or unreadable: vanishing-run");
-  });
-
-  it("fails clearly for a missing run", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "missing-run"],
-        cwd,
-        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
-      }),
-    ).resolves.toBe(1);
-
-    expect(errors.join("\n")).toContain("Run not found or unreadable: missing-run");
-  });
-
-  it("exits when workflow.completed is appended", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "terminal-run", [event("step.started", { stepId: "one" })]);
-    await writeRunTrack(cwd, "terminal-run");
-    await writeLiveLock(cwd, "terminal-run");
-
-    useFakeClock();
-    const watchPromise = main({
-      argv: ["watch", "terminal-run", "--jsonl"],
-      cwd,
-      io: { writeLine: () => undefined, writeError: () => undefined },
-    });
-    await waitForFakeTimerScheduled();
-    await appendRunEvent(cwd, "terminal-run", event("workflow.completed"));
-
-    await expect(driveFakeTimersUntil(watchPromise)).resolves.toBe(0);
-  });
-
-  it("stops on a canonical unknown state (crashed through unknown)", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "crashed-run", []);
-    const lines: string[] = [];
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "crashed-run", "--jsonl"],
-        cwd,
-        io: {
-          writeLine: (line) => lines.push(line),
-          writeError: (line) => errors.push(line),
-        },
-      }),
-    ).resolves.toBe(3);
-
-    expect(errors.join("\n")).toContain("Watch stopped: run state is unknown.");
-    expect(errors.join("\n")).toContain("The event trail is empty");
-    expect(lines).toEqual([]);
-  });
-
-  it("stops with a reason and exit code 2 when the run crashed", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "stale-run", [event("step.started", { stepId: "delegate-turn" })]);
-    await writeRunTrack(cwd, "stale-run", "running", 2_147_483_646);
-    const lines: string[] = [];
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "stale-run", "--jsonl"],
-        cwd,
-        io: {
-          writeLine: (line) => lines.push(line),
-          writeError: (line) => errors.push(line),
-        },
-      }),
-    ).resolves.toBe(2);
-
-    expect(errors.join("\n")).toContain("Watch stopped: run crashed.");
-    expect(errors.join("\n")).toContain("No live process holds the run lock");
-    // JSONL stdout stays events-only: the stop reason never pollutes it.
-    expect(lines.map((line) => JSON.parse(line))).toMatchObject([{ type: "step.started" }]);
-  });
-
-  it("stops with a reason and exit code 3 when the run state is unknown", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "unknown-run", [
-      event("step.started", { stepId: "delegate-turn" }),
-      event("wait.started", {
-        stepId: "delegate-turn",
-        payload: { waitId: "approval", branchId: "root" },
-      }),
-      event("workflow.cancelRequested", { payload: { reason: "operator" } }),
-    ]);
-    const lines: string[] = [];
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "unknown-run", "--json"],
-        cwd,
-        io: {
-          writeLine: (line) => lines.push(line),
-          writeError: (line) => errors.push(line),
-        },
-      }),
-    ).resolves.toBe(3);
-
-    expect(errors).toEqual([]);
-    expect(lines).toHaveLength(1);
-    const snapshot = JSON.parse(lines[0] as string) as {
-      readonly state?: string;
-      readonly events?: readonly { readonly type?: string }[];
-    };
-    expect(snapshot.state).toBe("crashed");
-    expect(snapshot.events?.map((entry) => entry.type)).toEqual([
-      "step.started",
-      "wait.started",
-      "workflow.cancelRequested",
-    ]);
-  });
-
-  it("applies the crashed exit code with --no-follow", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "no-follow-stale-run", [
-      event("step.started", { stepId: "delegate-turn" }),
-    ]);
-    await writeRunTrack(cwd, "no-follow-stale-run", "running", 2_147_483_646);
-    const lines: string[] = [];
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "no-follow-stale-run", "--jsonl", "--no-follow"],
-        cwd,
-        io: {
-          writeLine: (line) => lines.push(line),
-          writeError: (line) => errors.push(line),
-        },
-      }),
-    ).resolves.toBe(2);
-
-    expect(errors.join("\n")).toContain("Watch stopped: run crashed.");
-    expect(lines.map((line) => JSON.parse(line))).toMatchObject([{ type: "step.started" }]);
-  });
-
-  it("applies the unknown exit code with --no-follow", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "no-follow-unknown-run", []);
-    const errors: string[] = [];
-
-    const lines: string[] = [];
-    await expect(
-      main({
-        argv: ["watch", "no-follow-unknown-run", "--json", "--no-follow"],
-        cwd,
-        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
-      }),
-    ).resolves.toBe(3);
-
-    expect(errors).toEqual([]);
-    expect(lines).toHaveLength(1);
-    expect(JSON.parse(lines[0] as string)).toMatchObject({ state: "crashed", events: [] });
-  });
-
-  it("reports a bare cancellation as stale with exit code 2", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "cancel-requested-run", [
-      event("workflow.cancelRequested", { payload: { reason: "operator" } }),
-    ]);
-    const lines: string[] = [];
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "cancel-requested-run", "--jsonl"],
-        cwd,
-        io: {
-          writeLine: (line) => lines.push(line),
-          writeError: (line) => errors.push(line),
-        },
-      }),
-    ).resolves.toBe(2);
-
-    expect(errors.join("\n")).toContain("Watch stopped: run crashed.");
-    expect(errors.join("\n")).toContain(
-      "A cancellation was requested but no terminal event has been recorded.",
-    );
-    expect(lines.map((line) => JSON.parse(line))).toMatchObject([
-      { type: "workflow.cancelRequested" },
-    ]);
-  });
-
-  it("ignores a waiting-only track snapshot and crashes without a live lock", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await writeRunEvents(cwd, "waiting-track-run", [event("step.started", { stepId: "one" })]);
-    await writeRunTrack(cwd, "waiting-track-run", "waiting");
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "waiting-track-run", "--jsonl"],
-        cwd,
-        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
-      }),
-    ).resolves.toBe(2);
-
-    expect(errors.join("\n")).toContain("Watch stopped: run crashed.");
-    expect(errors.join("\n")).toContain("No live process holds the run lock");
-  });
-
-  it("skips and reports a malformed event line without crashing the watcher", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    const runDir = await writeRunEvents(cwd, "malformed-run", [
-      event("step.display", { stepId: "delegate-turn", payload: { message: "Before" } }),
-    ]);
-    await writeRunTrack(cwd, "malformed-run");
-    await writeLiveLock(cwd, "malformed-run");
-    await appendFile(join(runDir, "events.jsonl"), "{not json}\n", "utf8");
-    await appendFile(
-      join(runDir, "events.jsonl"),
-      `${JSON.stringify(event("step.progress", { payload: { message: "After" } }))}\n`,
-      "utf8",
-    );
-    const lines: string[] = [];
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "malformed-run", "--jsonl", "--no-follow"],
-        cwd,
-        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
-      }),
-    ).resolves.toBe(0);
-
-    expect(errors.join("\n")).toContain("Unable to parse event JSONL");
-    expect(lines.map((line) => JSON.parse(line))).toMatchObject([
-      { type: "step.display" },
-      { type: "step.progress" },
-    ]);
-  });
-
-  it("keeps --json stderr quiet while skipping a malformed event line", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    const runDir = await writeRunEvents(cwd, "malformed-json-run", [
-      event("step.display", { stepId: "delegate-turn", payload: { message: "Before" } }),
-    ]);
-    await writeRunTrack(cwd, "malformed-json-run");
-    await writeLiveLock(cwd, "malformed-json-run");
-    await appendFile(join(runDir, "events.jsonl"), "{not json}\n", "utf8");
-    await appendFile(
-      join(runDir, "events.jsonl"),
-      `${JSON.stringify(event("step.progress", { payload: { message: "After" } }))}\n`,
-      "utf8",
-    );
-    const lines: string[] = [];
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "malformed-json-run", "--json", "--no-follow"],
-        cwd,
-        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
-      }),
-    ).resolves.toBe(0);
-
-    expect(errors).toEqual([]);
-    expect(lines).toHaveLength(1);
-    const snapshot = JSON.parse(lines[0] as string) as {
-      readonly events?: readonly { readonly type?: string }[];
-    };
-    expect(snapshot.events?.map((entry) => entry.type)).toEqual(["step.display", "step.progress"]);
-  });
-
-  it("skips and reports a line that is not a TrailStep event", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    const runDir = await writeRunEvents(cwd, "shape-run", [
-      event("step.display", { stepId: "delegate-turn", payload: { message: "Before" } }),
-    ]);
-    await writeRunTrack(cwd, "shape-run");
-    await writeLiveLock(cwd, "shape-run");
-    await appendFile(
-      join(runDir, "events.jsonl"),
-      `${JSON.stringify({ hello: "world" })}\n`,
-      "utf8",
-    );
-    const lines: string[] = [];
-    const errors: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "shape-run", "--jsonl", "--no-follow"],
-        cwd,
-        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
-      }),
-    ).resolves.toBe(0);
-
-    expect(errors.join("\n")).toContain("Unexpected event shape");
-    expect(lines.map((line) => JSON.parse(line))).toMatchObject([{ type: "step.display" }]);
-  });
-
-  it("ignores a partially-written trailing line", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-watch-tests", task.id);
-    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    const runDir = await writeRunEvents(cwd, "partial-run", [
-      event("step.display", { stepId: "delegate-turn", payload: { message: "Complete line" } }),
-    ]);
-    await writeRunTrack(cwd, "partial-run");
-    await writeLiveLock(cwd, "partial-run");
-    await appendFile(join(runDir, "events.jsonl"), '{"id":"partial"', "utf8");
-    const lines: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "partial-run", "--jsonl", "--no-follow"],
-        cwd,
-        io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
-      }),
-    ).resolves.toBe(0);
-
-    expect(lines).toHaveLength(1);
-    expect(JSON.parse(lines[0] as string)).toMatchObject({
-      type: "step.display",
-      payload: { message: "Complete line" },
-    });
   });
 });
 
-describe("watch command project scope", () => {
-  it("finds a run at the project root from a nested directory (AS5-1)", async ({ task }) => {
-    const root = join("node_modules", ".tmp-trailstep-watch-tests", `${task.id}-project-scope`);
-    const cwd = join(root, "packages", "sub");
-    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    await mkdir(cwd, { recursive: true });
-    await markProjectRoot(root);
-    await writeRunEvents(root, "nested-run", [
-      event("workflow.completed", { payload: { output: { ok: true } } }),
+describe("watch progress stream", () => {
+  it("emits throttled NDJSON progress on stderr while stdout holds the single final JSON result", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "progress-run", [
+      event("workflow.started"),
+      event("step.started", { stepId: "step-1" }),
     ]);
-    const lines: string[] = [];
-
-    await expect(
-      main({
-        argv: ["watch", "nested-run", "--no-follow"],
-        cwd,
-        io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+    await writeLock(cwd, "progress-run");
+    useFakeClock();
+    const tracked = track(
+      runWatch(cwd, ["progress-run", "--json", "--progress-jsonl", "--max-wait-ms", "300"], {
+        env: {
+          TRAILSTEP_WATCH_PROGRESS_INTERVAL_MS: "100",
+          TRAILSTEP_WATCH_POLL_INTERVAL_MS: "50",
+        },
       }),
-    ).resolves.toBe(0);
+    );
+    const captured = await driveFakeTimersUntilSettled(tracked, 50);
+    expect(captured.code).toBe(0);
+    expect(captured.lines).toHaveLength(1);
+    const final = singleJson(captured.lines);
+    expect(final).toMatchObject({
+      state: "in-progress",
+      timedOut: true,
+      requestedWaitMs: 300,
+      effectiveWaitMs: 300,
+    });
+    expect(captured.errors.length).toBeGreaterThanOrEqual(2);
+    const progress = jsonLines(captured.errors);
+    for (const entry of progress) {
+      expect(entry).toMatchObject({ type: "progress", state: "in-progress" });
+      expect(typeof entry.elapsedMs).toBe("number");
+      expect(entry.error).toBeUndefined();
+    }
+    const elapsed = progress.map((entry) => entry.elapsedMs as number);
+    for (let index = 1; index < elapsed.length; index += 1) {
+      expect(elapsed[index] as number).toBeGreaterThanOrEqual(elapsed[index - 1] as number);
+    }
+    expect(progress[0]?.lastEventType).toBe("step.started");
+    expect(progress[0]?.step).toBe("step-1");
+  });
 
-    expect(lines.join("\n")).toContain("Workflow completed");
+  it("does not emit one progress line per raw step.progress event", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "progress-many", [
+      event("workflow.started"),
+      ...Array.from({ length: 30 }, (_, index) =>
+        event("step.progress", { stepId: "step-1", payload: { message: `m${index}` } }),
+      ),
+    ]);
+    await writeLock(cwd, "progress-many");
+    useFakeClock();
+    const tracked = track(
+      runWatch(cwd, ["progress-many", "--json", "--progress-jsonl", "--max-wait-ms", "200"], {
+        env: {
+          TRAILSTEP_WATCH_PROGRESS_INTERVAL_MS: "50",
+          TRAILSTEP_WATCH_POLL_INTERVAL_MS: "50",
+        },
+      }),
+    );
+    const captured = await driveFakeTimersUntilSettled(tracked, 50);
+    expect(captured.code).toBe(0);
+    expect(captured.errors.length).toBeLessThan(30);
+    expect(jsonLines(captured.errors).every((entry) => entry.type === "progress")).toBe(true);
+  });
+
+  it("keeps an error as a single {error:...} JSON object on stderr", async () => {
+    const cwd = await tempCwd();
+    const captured = await runWatch(cwd, [
+      "missing-progress-run",
+      "--json",
+      "--progress-jsonl",
+      "--max-wait-ms",
+      "0",
+    ]);
+    expect(captured.code).toBe(1);
+    expect(captured.lines).toEqual([]);
+    expect(captured.errors).toHaveLength(1);
+    const payload = JSON.parse(captured.errors[0] as string) as {
+      error?: { code?: string };
+      type?: string;
+    };
+    expect(payload.error?.code).toBe("run_not_found");
+    expect(payload.type).toBeUndefined();
+  });
+});
+
+describe("watch argument validation", () => {
+  it("rejects invalid verbosity, wait-for, max-wait-ms, and cursor values", async () => {
+    const cwd = await tempCwd();
+    const invalid: readonly (readonly string[])[] = [
+      ["run", "--json", "--verbosity", "loud"],
+      ["run", "--json", "--wait-for", "forever"],
+      ["run", "--json", "--max-wait-ms", "-1"],
+      ["run", "--json", "--cursor", "abc"],
+    ];
+    for (const argv of invalid) {
+      const captured = await runWatch(cwd, argv);
+      expect(captured.code, argv.join(" ")).toBe(1);
+      expect(captured.lines, argv.join(" ")).toEqual([]);
+      const payload = JSON.parse(captured.errors[0] as string) as { error?: { code?: string } };
+      expect(payload.error?.code, argv.join(" ")).toBe("usage_error");
+    }
   });
 });

@@ -61,12 +61,23 @@ describe("shared watch observation helpers", () => {
       code: "no-live-process",
       reason: "No live process holds the run lock and no terminal event was recorded.",
     });
-    const unknown = await classifyRunState({ runDir, events: [], lock: null });
-    expect(describeWatchCrash(unknown)).toEqual({
-      code: "unknown-run-state",
-      reason:
-        "The event trail is empty and no live lock holds the run, so the run state is unknown.",
+    const empty = await classifyRunState({ runDir, events: [], lock: null });
+    expect(describeWatchCrash(empty)).toEqual({
+      code: "no-live-process",
+      reason: "No live process holds the run lock and no terminal event was recorded.",
     });
+    const unknown = await classifyRunState({
+      runDir,
+      events: [
+        event("workflow.started"),
+        event("wait.started", { waitId: "w1", branchId: "root" }),
+        event("workflow.cancelRequested"),
+      ],
+      lock: null,
+    });
+    expect(unknown.state).toBe("unknown");
+    expect(describeWatchCrash(unknown)).toMatchObject({ code: "unknown-run-state" });
+    expect(describeWatchCrash(unknown).reason).toContain("Cancellation was requested");
   });
 
   it("decides stop/watch semantics for attention and terminal waits", async () => {

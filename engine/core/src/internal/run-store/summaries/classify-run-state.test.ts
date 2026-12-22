@@ -132,19 +132,19 @@ describe("classifyRunState", () => {
     expect(toPublicWatchRunState(classification)).toBe("crashed");
   });
 
-  it("maps an empty trail + no live lock to unknown, never active", async () => {
+  it("maps an empty trail + no live lock to stale, never active", async () => {
     const classification = await classifyRunState({
       runDir: await runDir(),
       events: [],
       lock: null,
     });
 
-    expect(classification.state).toBe("unknown");
+    expect(classification.state).toBe("stale");
     expect(classification.state).not.toBe("active");
     expect(classification.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
-      "missing-source",
+      "stale-owner",
     );
-    expect(toWatchRunState(classification)).toBe("unknown");
+    expect(toWatchRunState(classification)).toBe("crashed");
     expect(toPublicWatchRunState(classification)).toBe("crashed");
   });
 
@@ -527,16 +527,16 @@ describe("classifyRunState", () => {
     }
   });
 
-  it("keeps an empty trail unknown when there is no live lock", async () => {
+  it("keeps an empty trail stale when there is no live lock", async () => {
     const classification = await classifyRunState({
       runDir: await runDir(),
       events: [],
       lock: null,
     });
 
-    expect(classification.state).toBe("unknown");
+    expect(classification.state).toBe("stale");
     expect(classification.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
-      "missing-source",
+      "stale-owner",
     );
   });
 

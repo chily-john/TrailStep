@@ -90,9 +90,10 @@ describe("portable architecture CLI entry", () => {
     expect(written.trees).toHaveLength(16);
     // Slice D measured evidence: +1 production file and +2 edges over the
     // Slice C baseline 1141/3446 (watch cursor/log/result modules and their
-    // imports in the CLI tree).
+    // imports in the CLI tree). Slice D fix round 1 adds +1 CLI test edge
+    // (markProjectRoot import in watch-command.test.ts) -> 1142/3449.
     expect(written.files.total).toBe(1142);
-    expect(written.edges.total).toBe(3448);
+    expect(written.edges.total).toBe(3449);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

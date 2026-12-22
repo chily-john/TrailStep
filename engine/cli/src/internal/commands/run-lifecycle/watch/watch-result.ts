@@ -26,6 +26,9 @@ export type WatchWaitFor = "attention" | "terminal";
 export const watchDefaultMaxWaitMs = 240 * 60 * 1000;
 const watchDigestLimit = 50;
 const watchLineLimit = 200;
+/** Per-entry normal-digest message cap; the truncation marker is inside the cap. */
+const watchDigestMessageLimit = 500;
+const watchDigestMessageMarker = "...";
 
 interface WatchWait {
   readonly waitId: string;
@@ -200,6 +203,16 @@ function toDigestEntry(entry: RunEventLineEntry): WatchDigestEntry {
   return {
     type: entry.event.type,
     ...(entry.event.stepId === undefined ? {} : { stepId: entry.event.stepId }),
-    ...(typeof message === "string" && message.trim() !== "" ? { message } : {}),
+    ...(typeof message === "string" && message.trim() !== ""
+      ? { message: capDigestMessage(message) }
+      : {}),
   };
+}
+
+function capDigestMessage(message: string): string {
+  if (message.length <= watchDigestMessageLimit) {
+    return message;
+  }
+  const retained = watchDigestMessageLimit - watchDigestMessageMarker.length;
+  return `${message.slice(0, retained)}${watchDigestMessageMarker}`;
 }

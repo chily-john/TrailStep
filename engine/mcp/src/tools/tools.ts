@@ -298,6 +298,7 @@ async function dispatchWatch(
       {
         cwd: context.cwd,
         signal: context.extra.signal,
+        ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
         ...(progressToken === undefined ? {} : { progress: true, onProgress }),
         ...(context.watchProgressIntervalMs === undefined
           ? {}

@@ -46,6 +46,7 @@ interface WatchStubConfig {
   readonly errorEnvelope?: Record<string, unknown>;
   readonly abortMarker?: string;
   readonly hang?: boolean;
+  readonly homeLog?: string;
 }
 
 function writeWatchStubCli(projectDir: string, config: WatchStubConfig): string {
@@ -56,6 +57,13 @@ const argv = process.argv.slice(2);
 const runId = argv[1];
 if (process.env.STUB_ARGV_LOG) {
   writeFileSync(process.env.STUB_ARGV_LOG, JSON.stringify(argv), "utf8");
+}
+if (config.homeLog) {
+  writeFileSync(
+    config.homeLog,
+    JSON.stringify({ home: process.env.HOME ?? "", userprofile: process.env.USERPROFILE ?? "" }),
+    "utf8",
+  );
 }
 process.on("SIGTERM", () => {
   if (config.abortMarker && process.env.STUB_TERM_MARKER) {
@@ -107,6 +115,7 @@ function waitUntil(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
 
 interface ServerTestOptions {
   readonly progressIntervalMs?: number;
+  readonly homeDir?: string;
 }
 
 async function connectedClient(
@@ -117,8 +126,10 @@ async function connectedClient(
   // the developer's real ~/.trailstep tree.
   const server = createServer({
     projectDir,
-    homeDir: tmpProject("mcp-contract-"),
-    ...options,
+    homeDir: options.homeDir ?? tmpProject("mcp-contract-"),
+    ...(options.progressIntervalMs === undefined
+      ? {}
+      : { progressIntervalMs: options.progressIntervalMs }),
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "mcp-contract-test", version: "0.0.0" });
@@ -145,8 +156,10 @@ async function connectedTracedClient(
 ): Promise<TracedClient> {
   const server = createServer({
     projectDir,
-    homeDir: tmpProject("mcp-contract-"),
-    ...options,
+    homeDir: options.homeDir ?? tmpProject("mcp-contract-"),
+    ...(options.progressIntervalMs === undefined
+      ? {}
+      : { progressIntervalMs: options.progressIntervalMs }),
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const progressNotifications: ProgressNotification[] = [];
@@ -611,6 +624,25 @@ describe("MCP server contract", () => {
       };
       expect(payload.error?.code).toBe("run_not_found");
       expect(payload.error?.message).toContain("Run not found or unreadable: no-such-run");
+    });
+  });
+
+  it("threads server homeDir into the spawned trst_watch CLI environment", async () => {
+    const projectDir = tmpProject("mcp-watch-home-");
+    const customHome = tmpProject("mcp-watch-home-dir-");
+    const homeLog = path.join(projectDir, "watch-home.json");
+    const stub = writeWatchStubCli(projectDir, { homeLog });
+    const client = await connectedClient(projectDir, { homeDir: customHome });
+    await withCliEntry(stub, async () => {
+      const call = await client.callTool({
+        name: "trst_watch",
+        arguments: { runId: "run-1", maxWaitMs: 0 },
+      });
+      expect(call.isError).not.toBe(true);
+      expect(fs.readFileSync(homeLog, "utf8")).toBe(
+        JSON.stringify({ home: customHome, userprofile: customHome }),
+      );
+      expect(call.structuredContent).toEqual(JSON.parse(firstText(call)));
     });
   });
 

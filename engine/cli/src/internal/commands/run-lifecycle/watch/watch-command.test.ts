@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import type { authoring } from "@trailstep/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { main } from "../../../../index.js";
+import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
@@ -727,6 +728,41 @@ describe("watch verbosity, digests, and raw lines", () => {
     expect(many.lines).toBeUndefined();
   });
 
+  it("caps per-entry normal digest messages with a truncation marker", async () => {
+    const cwd = await tempCwd();
+    const longMessage = "x".repeat(5000);
+    await writeRunEvents(cwd, "normal-long", [
+      event("workflow.started"),
+      event("step.display", { stepId: "step-1", payload: { message: longMessage } }),
+    ]);
+    await writeLock(cwd, "normal-long");
+    const result = singleJson(
+      (
+        await runWatch(cwd, [
+          "normal-long",
+          "--json",
+          "--verbosity",
+          "normal",
+          "--max-wait-ms",
+          "0",
+        ])
+      ).lines,
+    );
+    expect(result.state).toBe("in-progress");
+    const digest = result.digest as {
+      readonly type?: string;
+      readonly stepId?: string;
+      readonly message?: string;
+    }[];
+    expect(digest).toHaveLength(2);
+    expect(digest[0]).toEqual({ type: "workflow.started" });
+    expect(digest[1]?.type).toBe("step.display");
+    expect(digest[1]?.stepId).toBe("step-1");
+    expect((digest[1]?.message ?? "").length).toBeLessThanOrEqual(500);
+    expect(digest[1]?.message).toBe(`${longMessage.slice(0, 497)}...`);
+    expect(byteLength(JSON.stringify(result))).toBeLessThan(1000);
+  });
+
   it("full returns raw JSONL lines with the 200-line cap and cursor-through-emitted-lines replay", async () => {
     const cwd = await tempCwd();
     const allLines = Array.from({ length: 205 }, (_, index) =>
@@ -845,6 +881,10 @@ describe("watch verbosity, digests, and raw lines", () => {
     expect(first.sinceCursor).toBe(0);
     expect(first.cursor).toBe(byteLength(`${lines.join("\n")}\n`));
     const cursorFile = await cursorFileFor(cwd, "cursor-run");
+    expect(cursorFile).toBe(join(cwd, ".trailstep", "mcp", ".cursor", "cursor-run.json"));
+    const repoRoot = join(import.meta.dirname, "../../../../../../..");
+    const trailstepIgnore = await readFile(join(repoRoot, ".trailstep", ".gitignore"), "utf8");
+    expect(trailstepIgnore.split(/\r?\n/u)).toContain("*");
     expect(JSON.parse(await readFile(cursorFile, "utf8"))).toEqual({
       runId: "cursor-run",
       cursor: first.cursor,
@@ -912,6 +952,98 @@ describe("watch verbosity, digests, and raw lines", () => {
   });
 });
 
+describe("watch event-line tolerance and project scope", () => {
+  it("skips and reports a malformed event line in --jsonl while --json keeps stderr quiet", async () => {
+    const cwd = await tempCwd();
+    const runDir = await writeRunEvents(cwd, "malformed-run", [
+      event("step.display", { stepId: "delegate-turn", payload: { message: "Before" } }),
+    ]);
+    await writeLock(cwd, "malformed-run");
+    await appendFile(join(runDir, "events.jsonl"), "{not json}\n", "utf8");
+    await appendFile(
+      join(runDir, "events.jsonl"),
+      `${JSON.stringify(event("step.progress", { payload: { message: "After" } }))}\n`,
+      "utf8",
+    );
+
+    const jsonl = await runWatch(cwd, ["malformed-run", "--jsonl", "--no-follow"]);
+    expect(jsonl.code).toBe(0);
+    expect(jsonl.errors.join("\n")).toContain("Unable to parse event JSONL");
+    expect(jsonLines(jsonl.lines).map((entry) => entry.type)).toEqual([
+      "step.display",
+      "step.progress",
+    ]);
+
+    const json = await runWatch(cwd, [
+      "malformed-run",
+      "--json",
+      "--verbosity",
+      "normal",
+      "--since",
+      "beginning",
+      "--no-follow",
+    ]);
+    expect(json.code).toBe(0);
+    expect(json.errors).toEqual([]);
+    expect(json.lines).toHaveLength(1);
+    const snapshot = singleJson(json.lines);
+    expect(snapshot.lastEventType).toBe("step.progress");
+    expect((snapshot.digest as { readonly type?: string }[]).map((entry) => entry.type)).toEqual([
+      "step.display",
+      "step.progress",
+    ]);
+  });
+
+  it("skips and reports a line that is not a TrailStep event", async () => {
+    const cwd = await tempCwd();
+    const runDir = await writeRunEvents(cwd, "shape-run", [
+      event("step.display", { stepId: "delegate-turn", payload: { message: "Before" } }),
+    ]);
+    await writeLock(cwd, "shape-run");
+    await appendFile(
+      join(runDir, "events.jsonl"),
+      `${JSON.stringify({ hello: "world" })}\n`,
+      "utf8",
+    );
+    const captured = await runWatch(cwd, ["shape-run", "--jsonl", "--no-follow"]);
+    expect(captured.code).toBe(0);
+    expect(captured.errors.join("\n")).toContain("Unexpected event shape");
+    expect(jsonLines(captured.lines).map((entry) => entry.type)).toEqual(["step.display"]);
+  });
+
+  it("ignores a partially-written trailing line", async () => {
+    const cwd = await tempCwd();
+    const runDir = await writeRunEvents(cwd, "partial-run", [
+      event("step.display", { stepId: "delegate-turn", payload: { message: "Complete line" } }),
+    ]);
+    await writeLock(cwd, "partial-run");
+    await appendFile(join(runDir, "events.jsonl"), '{"id":"partial"', "utf8");
+    const captured = await runWatch(cwd, ["partial-run", "--jsonl", "--no-follow"]);
+    expect(captured.code).toBe(0);
+    expect(captured.lines).toHaveLength(1);
+    expect(JSON.parse(captured.lines[0] as string)).toMatchObject({
+      type: "step.display",
+      payload: { message: "Complete line" },
+    });
+  });
+
+  it("finds a run at the project root from a nested directory (AS5-1)", async () => {
+    const root = await tempCwd("trailstep-watch-scope-");
+    const cwd = join(root, "packages", "sub");
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    await writeRunEvents(root, "nested-run", [
+      event("workflow.completed", { payload: { output: { ok: true } } }),
+    ]);
+    const captured = await runWatch(cwd, ["nested-run", "--json", "--no-follow"]);
+    expect(captured.code).toBe(0);
+    const snapshot = singleJson(captured.lines);
+    expect(snapshot.state).toBe("terminal");
+    expect(snapshot.runId).toBe("nested-run");
+    expect(snapshot.output).toEqual({ ok: true });
+  });
+});
+
 describe("watch progress stream", () => {
   it("emits throttled NDJSON progress on stderr while stdout holds the single final JSON result", async () => {
     const cwd = await tempCwd();
@@ -954,7 +1086,7 @@ describe("watch progress stream", () => {
     expect(progress[0]?.step).toBe("step-1");
   });
 
-  it("does not emit one progress line per raw step.progress event", async () => {
+  it("throttles steady-state progress heartbeats below the poll rate", async () => {
     const cwd = await tempCwd();
     await writeRunEvents(cwd, "progress-many", [
       event("workflow.started"),
@@ -965,17 +1097,67 @@ describe("watch progress stream", () => {
     await writeLock(cwd, "progress-many");
     useFakeClock();
     const tracked = track(
-      runWatch(cwd, ["progress-many", "--json", "--progress-jsonl", "--max-wait-ms", "200"], {
+      runWatch(cwd, ["progress-many", "--json", "--progress-jsonl", "--max-wait-ms", "300"], {
         env: {
-          TRAILSTEP_WATCH_PROGRESS_INTERVAL_MS: "50",
+          TRAILSTEP_WATCH_PROGRESS_INTERVAL_MS: "500",
+          TRAILSTEP_WATCH_POLL_INTERVAL_MS: "10",
+        },
+      }),
+    );
+    const captured = await driveFakeTimersUntilSettled(tracked, 10);
+    expect(captured.code).toBe(0);
+    const progress = jsonLines(captured.errors);
+    // A 300ms budget at a 10ms poll is ~30 polls; without throttling every poll
+    // would emit a line. The 500ms heartbeat window allows only the initial emit.
+    expect(observedSleeps.length).toBeGreaterThanOrEqual(10);
+    expect(progress).toHaveLength(1);
+    expect(progress.length).toBeLessThan(observedSleeps.length);
+    expect(progress[0]).toMatchObject({
+      type: "progress",
+      state: "in-progress",
+      lastEventType: "step.progress",
+      step: "step-1",
+    });
+  });
+
+  it("emits a meaningful transition progress line immediately without waiting for the heartbeat", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "progress-transition", [
+      event("workflow.started"),
+      event("step.started", { stepId: "step-1" }),
+    ]);
+    await writeLock(cwd, "progress-transition");
+    useFakeClock();
+    const tracked = track(
+      runWatch(cwd, ["progress-transition", "--json", "--progress-jsonl", "--max-wait-ms", "400"], {
+        env: {
+          TRAILSTEP_WATCH_PROGRESS_INTERVAL_MS: "500",
           TRAILSTEP_WATCH_POLL_INTERVAL_MS: "50",
         },
       }),
     );
+    await waitForFakeTimerScheduled();
+    await driveFakeTimersSteps(tracked, 5);
+    expect(tracked.isSettled()).toBe(false);
+    await appendRunEvent(cwd, "progress-transition", event("step.completed", { stepId: "step-2" }));
     const captured = await driveFakeTimersUntilSettled(tracked, 50);
     expect(captured.code).toBe(0);
-    expect(captured.errors.length).toBeLessThan(30);
-    expect(jsonLines(captured.errors).every((entry) => entry.type === "progress")).toBe(true);
+    const progress = jsonLines(captured.errors);
+    expect(progress).toHaveLength(2);
+    expect(progress[0]).toMatchObject({
+      type: "progress",
+      state: "in-progress",
+      lastEventType: "step.started",
+      step: "step-1",
+    });
+    expect(progress[1]).toMatchObject({
+      type: "progress",
+      state: "in-progress",
+      lastEventType: "step.completed",
+      step: "step-2",
+    });
+    expect(progress[1]?.elapsedMs as number).toBeLessThan(500);
+    expect(progress[1]?.elapsedMs as number).toBeGreaterThan(progress[0]?.elapsedMs as number);
   });
 
   it("keeps an error as a single {error:...} JSON object on stderr", async () => {

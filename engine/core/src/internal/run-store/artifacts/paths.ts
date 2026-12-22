@@ -1,11 +1,12 @@
+import { stat } from "node:fs/promises";
 import { join, sep } from "node:path";
 
 import {
   RUNS_ARCHIVE_DIR_NAME,
   TRAILSTEP_DIR_NAME,
 } from "../../../contracts/trailstep/trailstep.js";
-import { errorMessage, isPlainObject } from "../../../json/json.js";
-import { RUN_ID_PATTERN } from "../run-identifier.js";
+import { errorMessage, isNodeError, isPlainObject } from "../../../json/json.js";
+import { RUN_ID_PATTERN, validateRunIdentifier } from "../run-identifier.js";
 
 export { RUNS_ARCHIVE_DIR_NAME, TRAILSTEP_DIR_NAME };
 
@@ -16,24 +17,30 @@ export { RUNS_ARCHIVE_DIR_NAME, TRAILSTEP_DIR_NAME };
  */
 export const STALE_RUN_STAGING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-/** Archive payload suffix; a payload stores the compressed ArchivePayload. */
-const ARCHIVE_PAYLOAD_SUFFIX = ".json.gz";
+/** Archive payload format recorded in the manifest and used for the payload path. */
+export const ARCHIVE_PAYLOAD_FORMAT = "tar.gz" as const;
+
+/** Archive payload suffix; a payload is a standard gzip-compressed tar archive. */
+const ARCHIVE_PAYLOAD_SUFFIX = `.${ARCHIVE_PAYLOAD_FORMAT}`;
 
 /** Archive manifest suffix; one manifest file per archived run. */
 const ARCHIVE_MANIFEST_SUFFIX = ".manifest.json";
 
 /** The one archive manifest schema version this reader accepts (D4). */
-export const ARCHIVE_MANIFEST_SCHEMA_VERSION = 1 as const;
+export const ARCHIVE_MANIFEST_SCHEMA_VERSION = 2 as const;
 
 /**
  * The durable archive manifest written by `archiveRun`.
  *
  * D4 tolerance policy (single parser for lifecycle, evidence and summaries):
- * - the JSON must decode to an object with exactly schemaVersion 1 and a
- *   pattern-valid non-empty `runId` that matches the manifest file name;
+ * - the JSON must decode to an object with exactly schemaVersion 2 and a
+ *   pattern-valid non-empty `runId` that matches the manifest file name, and
+ *   must record `payloadFormat: "tar.gz"`;
+ * - schemaVersion 1 manifests (the removed legacy JSON/base64 payload format)
+ *   are reported as `unsupported-schema-version` and are never restorable;
  * - `archivedAt`/`sourceRunDir` and the metadata fields are optional on read
- *   (read-only projections tolerate older minimal manifests) but when present
- *   they must have the declared primitive type;
+ *   (read-only projections tolerate minimal manifests) but when present they
+ *   must have the declared primitive type;
  * - unknown extra fields are ignored; malformed syntax/types, unsupported
  *   versions and a runId/file-name mismatch are reported as a problem, never
  *   guessed. Consumers keep their own diagnostic text and byte/time budgets.
@@ -41,6 +48,7 @@ export const ARCHIVE_MANIFEST_SCHEMA_VERSION = 1 as const;
 
 export interface ArchiveManifest {
   readonly schemaVersion: typeof ARCHIVE_MANIFEST_SCHEMA_VERSION;
+  readonly payloadFormat: typeof ARCHIVE_PAYLOAD_FORMAT;
   readonly runId: string;
   readonly archivedAt?: string;
   readonly sourceRunDir?: string;
@@ -55,6 +63,7 @@ export type ArchiveManifestProblemCode =
   | "unreadable"
   | "not-object"
   | "unsupported-schema-version"
+  | "invalid-payload-format"
   | "invalid-run-id"
   | "run-id-mismatch"
   | "invalid-archived-at"
@@ -106,6 +115,32 @@ export function storageArchiveDir(runsRoot: string): string {
 export function isStorageArchivePath(runsRoot: string, runDir: string): boolean {
   const archiveDir = storageArchiveDir(runsRoot);
   return runDir === archiveDir || runDir.startsWith(`${archiveDir}${sep}`);
+}
+
+export function storagePinPath(runDir: string): string {
+  return join(runDir, ".trailstep-pin.json");
+}
+
+export async function validateStorageRunId(runsRoot: string, runId: string): Promise<string> {
+  const validated = await validateRunIdentifier(runId, {
+    cwd: process.cwd(),
+    runsRoot,
+    access: "mutate",
+    form: "name",
+  });
+  return validated.runDir;
+}
+
+export async function pathExists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch (error) {
+    if (isNodeError(error) && error.code === "ENOENT") {
+      return false;
+    }
+    throw error;
+  }
 }
 
 export function archivePayloadPath(runsRoot: string, runId: string): string {
@@ -168,6 +203,15 @@ export function parseArchiveManifest(
         entry,
         code: "unsupported-schema-version",
         message: "archive manifest has an unsupported schemaVersion.",
+      },
+    };
+  }
+  if (parsed.payloadFormat !== ARCHIVE_PAYLOAD_FORMAT) {
+    return {
+      problem: {
+        entry,
+        code: "invalid-payload-format",
+        message: 'archive manifest payloadFormat must be "tar.gz".',
       },
     };
   }
@@ -245,6 +289,7 @@ export function parseArchiveManifest(
   }
   const manifest: ArchiveManifest = {
     schemaVersion: ARCHIVE_MANIFEST_SCHEMA_VERSION,
+    payloadFormat: ARCHIVE_PAYLOAD_FORMAT,
     runId: parsed.runId,
     ...(parsed.archivedAt === undefined ? {} : { archivedAt: parsed.archivedAt }),
     ...(parsed.sourceRunDir === undefined ? {} : { sourceRunDir: parsed.sourceRunDir }),

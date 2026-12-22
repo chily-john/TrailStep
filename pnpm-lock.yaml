@@ -120,6 +120,9 @@ importers:
       semver:
         specifier: ^7.8.5
         version: 7.8.5
+      tar:
+        specifier: ^7.5.22
+        version: 7.5.22
     devDependencies:
       '@biomejs/biome':
         specifier: ^2.5.8

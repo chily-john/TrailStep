@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { createReadStream, type Dirent } from "node:fs";
+import type { Dirent } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
-import { promisify } from "node:util";
-import { gunzip, gzip } from "node:zlib";
+import { join } from "node:path";
 
 import { errorMessage, isNodeError } from "../../../json/json.js";
 import {
   ARCHIVE_MANIFEST_SCHEMA_VERSION,
+  ARCHIVE_PAYLOAD_FORMAT,
   type ArchiveManifest,
   type ArchiveManifestProblem,
   type ArchiveManifestReadResult,
@@ -18,36 +17,26 @@ import {
   archivePayloadPath,
   isArchiveManifestEntry,
   parseArchiveManifest,
+  pathExists,
   storageArchiveDir,
+  validateStorageRunId,
 } from "../artifacts/artifacts.js";
 import { RUNS_ROOT_STAGING_DIR_NAME } from "../run-store.js";
+import { extractTarGzPayload, writeTarGzPayload } from "./archive/archive.js";
 import { assessStorageEligibility, type StorageEligibilityAssessment } from "./eligibility.js";
-import { pathExists, validateStorageRunId } from "./paths.js";
-
-const gzipAsync = promisify(gzip);
-const gunzipAsync = promisify(gunzip);
-
-interface ArchivePayload {
-  readonly manifest: ArchiveManifest;
-  readonly files: readonly { readonly path: string; readonly contentBase64: string }[];
-}
 
 export async function archiveRun(options: {
   readonly runsRoot: string;
   readonly runId: string;
   readonly now?: Date;
-  /** Test seam for failure injection; production uses `readDirectoryPayload`. */
-  readonly readPayload?: (
-    runDir: string,
-  ) => Promise<readonly { readonly path: string; readonly contentBase64: string }[]>;
+  /** Test seam for failure injection; production uses `writeTarGzPayload`. */
+  readonly writePayload?: (sourceDir: string, destinationPath: string) => Promise<void>;
 }): Promise<void> {
   const runDir = await validateStorageRunId(options.runsRoot, options.runId);
   const assessment = await assessStorageEligibility({ runDir });
   if (!assessment.eligible) {
     throw archiveIneligibilityError(options.runId, assessment, "not");
   }
-
-  const files = await (options.readPayload ?? readDirectoryPayload)(runDir);
 
   // Revalidate immediately before the protective write/removal transition.
   // This narrows the window but does NOT solve TOCTOU; D5 owns atomic
@@ -59,6 +48,7 @@ export async function archiveRun(options: {
 
   const manifest: ArchiveManifest = {
     schemaVersion: ARCHIVE_MANIFEST_SCHEMA_VERSION,
+    payloadFormat: ARCHIVE_PAYLOAD_FORMAT,
     runId: options.runId,
     archivedAt: (options.now ?? new Date()).toISOString(),
     sourceRunDir: runDir,
@@ -72,38 +62,50 @@ export async function archiveRun(options: {
       ? {}
       : { status: boundaryAssessment.terminalState }),
   };
-  const payload: ArchivePayload = { manifest, files };
   await mkdir(storageArchiveDir(options.runsRoot), { recursive: true });
-  await writeFileAtomic(
-    archivePayloadPath(options.runsRoot, options.runId),
-    await gzipAsync(JSON.stringify(payload)),
-  );
-  await writeFileAtomic(
-    archiveManifestPath(options.runsRoot, options.runId),
-    `${JSON.stringify(manifest, null, 2)}\n`,
-  );
+  await writeArchivePair({
+    runDir,
+    payloadPath: archivePayloadPath(options.runsRoot, options.runId),
+    manifestPath: archiveManifestPath(options.runsRoot, options.runId),
+    manifestText: `${JSON.stringify(manifest, null, 2)}\n`,
+    writePayload: options.writePayload ?? writeTarGzPayload,
+  });
   await rm(runDir, { recursive: true, force: true });
 }
 
-/**
- * Write one file via a same-directory temporary path and rename so a crash
- * mid-write leaves the previous complete file (or no file) rather than a torn
- * archive payload or manifest. The temporary path is removed on failure.
- */
-async function writeFileAtomic(path: string, data: string | Buffer): Promise<void> {
-  const tempPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
+async function writeArchivePair(options: {
+  readonly runDir: string;
+  readonly payloadPath: string;
+  readonly manifestPath: string;
+  readonly manifestText: string;
+  readonly writePayload: (sourceDir: string, destinationPath: string) => Promise<void>;
+}): Promise<void> {
+  const payloadTempPath = tempPathFor(options.payloadPath);
+  const manifestTempPath = tempPathFor(options.manifestPath);
   try {
-    await writeFile(tempPath, data);
-    await rename(tempPath, path);
+    await options.writePayload(options.runDir, payloadTempPath);
+    await writeFile(manifestTempPath, options.manifestText);
+    await rename(payloadTempPath, options.payloadPath);
+    try {
+      await rename(manifestTempPath, options.manifestPath);
+    } catch (error) {
+      await rm(options.payloadPath, { force: true }).catch(() => undefined);
+      throw error;
+    }
   } catch (error) {
-    await rm(tempPath, { force: true }).catch(() => undefined);
+    await rm(payloadTempPath, { force: true }).catch(() => undefined);
+    await rm(manifestTempPath, { force: true }).catch(() => undefined);
     throw error;
   }
 }
 
+function tempPathFor(path: string): string {
+  return `${path}.${process.pid}.${randomUUID()}.tmp`;
+}
+
 /**
  * Restores an archived run's historical files verbatim without creating any
- * new run artifact. A restored run is historical: a legacy archive must stay
+ * new run artifact. A restored run is historical: an archive must stay
  * classifiable from its own trail instead of being given synthetic state.
  */
 export async function restoreArchivedRun(options: {
@@ -120,30 +122,15 @@ export async function restoreArchivedRun(options: {
       `Run ${options.runId} already exists in hot storage; refusing to overwrite it.`,
     );
   }
-  const payload = JSON.parse(
-    String(await gunzipAsync(await readFile(payloadPath))),
-  ) as ArchivePayload;
-  const files = payload.files.map((file) => {
-    const target = join(runDir, file.path);
-    const relativePath = relative(runDir, target);
-    if (!relativePath || relativePath.startsWith("..")) {
-      throw new Error(`Archive for ${options.runId} contains an invalid path.`);
-    }
-    return { relativePath, content: Buffer.from(file.contentBase64, "base64") };
-  });
   const stagingRoot = join(options.runsRoot, RUNS_ROOT_STAGING_DIR_NAME);
   await mkdir(stagingRoot, { recursive: true });
   const stagingDir = await mkdtemp(join(stagingRoot, "restore-"));
   try {
-    for (const file of files) {
-      const target = join(stagingDir, file.relativePath);
-      await mkdir(dirname(target), { recursive: true });
-      if (options.writeRestoreFile === undefined) {
-        await writeFile(target, file.content);
-      } else {
-        await options.writeRestoreFile(target, file.content);
-      }
-    }
+    await extractTarGzPayload(payloadPath, stagingDir, {
+      ...(options.writeRestoreFile === undefined
+        ? {}
+        : { writeRestoreFile: options.writeRestoreFile }),
+    });
     await rename(stagingDir, runDir);
   } catch (error) {
     await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
@@ -226,37 +213,6 @@ export async function readArchiveManifests(runsRoot: string): Promise<ArchiveMan
     }
   }
   return { manifests, problems };
-}
-
-async function readDirectoryPayload(root: string): Promise<ArchivePayload["files"]> {
-  const files: { path: string; contentBase64: string }[] = [];
-  async function visit(dir: string): Promise<void> {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      const entryPath = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        await visit(entryPath);
-      } else if (entry.isFile()) {
-        files.push({
-          path: normalizeArchivePath(relative(root, entryPath)),
-          contentBase64: await streamFileBase64(entryPath),
-        });
-      }
-    }
-  }
-  await visit(root);
-  return files;
-}
-
-function normalizeArchivePath(path: string): string {
-  return path.replace(/\\/g, "/");
-}
-
-async function streamFileBase64(path: string): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of createReadStream(path)) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  return Buffer.concat(chunks).toString("base64");
 }
 
 function archiveIneligibilityError(

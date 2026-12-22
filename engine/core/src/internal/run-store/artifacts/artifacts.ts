@@ -32,6 +32,7 @@ export type {
 } from "./paths.js";
 export {
   ARCHIVE_MANIFEST_SCHEMA_VERSION,
+  ARCHIVE_PAYLOAD_FORMAT,
   archiveManifestEntryName,
   archiveManifestPath,
   archiveManifestRunIdFromEntry,
@@ -40,9 +41,12 @@ export {
   isArchiveManifestEntry,
   isStorageArchivePath,
   parseArchiveManifest,
+  pathExists,
   STALE_RUN_STAGING_MAX_AGE_MS,
   storageArchiveDir,
+  storagePinPath,
   TRAILSTEP_DIR_NAME,
+  validateStorageRunId,
 } from "./paths.js";
 export type {
   StepArtifactPaths,

@@ -20,12 +20,13 @@ import { resolveSourceLink } from "./source-link.js";
 describe("bounded evidence query", () => {
   it("keeps archive source links stable, manifest-only, and read-only", async () => {
     const runsRoot = await makeRunsRoot();
-    const gzipBytes = Buffer.from("synthetic-archive-payload");
-    const { gzPath, manifestPath } = await writeArchive(
+    const payloadBytes = Buffer.from("synthetic-archive-payload");
+    const { payloadPath, manifestPath } = await writeArchive(
       runsRoot,
       "archived-run",
       {
-        schemaVersion: 1,
+        schemaVersion: 2,
+        payloadFormat: "tar.gz",
         runId: "archived-run",
         archivedAt: "2026-01-02T00:00:00.000Z",
         sourceRunDir: "/tmp/source",
@@ -33,7 +34,7 @@ describe("bounded evidence query", () => {
         lastTimestamp: "2026-01-01T00:00:00.000Z",
         status: "failed",
       },
-      gzipBytes,
+      payloadBytes,
     );
     const before = await snapshot(runsRoot);
     const run: RunEvidenceRunRef = {
@@ -53,7 +54,7 @@ describe("bounded evidence query", () => {
     expect(resolved.coverage).toBe("unknown");
     expect(resolved.sourceRef.artifactPath).toBe("state.json");
     expect(resolved.sourceRef.run).toEqual(run);
-    expect(JSON.stringify(resolved)).not.toContain(".json.gz");
+    expect(JSON.stringify(resolved)).not.toContain(".tar.gz");
 
     const listed = await listRunEvidence({ runsRoot, project, limits: { deadlineMs: 10_000 } });
     expect(listed.entries).toHaveLength(1);
@@ -82,7 +83,7 @@ describe("bounded evidence query", () => {
       );
     }
 
-    expect((await readFile(gzPath)).equals(gzipBytes)).toBe(true);
+    expect((await readFile(payloadPath)).equals(payloadBytes)).toBe(true);
     expect(await readFile(manifestPath, "utf8")).toContain('"archived-run"');
     expect(await snapshot(runsRoot)).toEqual(before);
   });

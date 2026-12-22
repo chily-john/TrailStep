@@ -20,8 +20,8 @@ import {
 
 /**
  * Resolve a stable source link. The returned reference contains the scoped run
- * identity and exactly one selector; it never contains a path inside a `.gz`
- * archive, so the link survives archiving.
+ * identity and exactly one selector; it never contains a path inside a
+ * `.tar.gz` archive, so the link survives archiving.
  */
 export async function resolveSourceLink(
   options: ResolveSourceLinkOptions,

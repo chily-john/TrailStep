@@ -11,7 +11,6 @@ export type {
 } from "./eligibility.js";
 export { assessStorageEligibility } from "./eligibility.js";
 export { deleteArchivedRun, deleteRun } from "./mutations.js";
-export { storageArchiveDir, storagePinPath } from "./paths.js";
 export { pinRun, unpinRun } from "./pin.js";
 export type {
   StorageLifecycleAction,

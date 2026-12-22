@@ -1533,7 +1533,8 @@ describe("listRunSummaries archived manifests", () => {
     const { cwd, runsRoot } = await writeArchiveManifestFixture(
       "valid-run.manifest.json",
       `${JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
+        payloadFormat: "tar.gz",
         runId: "valid-run",
         workflowId: "workflow-a",
         lastTimestamp: "2026-01-01T00:00:00.000Z",
@@ -1544,7 +1545,7 @@ describe("listRunSummaries archived manifests", () => {
     expect(summaries).toEqual([
       expect.objectContaining({
         runId: "valid-run",
-        runDir: join(runsRoot, ".archive", "valid-run.json.gz"),
+        runDir: join(runsRoot, ".archive", "valid-run.tar.gz"),
         status: "archived",
         workflowId: "workflow-a",
         lastTimestamp: "2026-01-01T00:00:00.000Z",
@@ -1574,10 +1575,11 @@ describe("listRunSummaries archived manifests", () => {
 
   it("warns for an unsupported archived manifest version", async () => {
     const { cwd, runsRoot } = await writeArchiveManifestFixture(
-      "v2-archived.manifest.json",
+      "v3-archived.manifest.json",
       `${JSON.stringify({
-        schemaVersion: 2,
-        runId: "v2-archived",
+        schemaVersion: 3,
+        payloadFormat: "tar.gz",
+        runId: "v3-archived",
         status: "completed",
       })}\n`,
     );
@@ -1585,7 +1587,7 @@ describe("listRunSummaries archived manifests", () => {
     const summaries = await listRunSummaries({ cwd, runsRoot });
     expect(summaries).toEqual([
       expect.objectContaining({
-        runId: "v2-archived",
+        runId: "v3-archived",
         status: "unknown",
         warning: expect.stringContaining("unsupported schemaVersion"),
       }),
@@ -1596,7 +1598,8 @@ describe("listRunSummaries archived manifests", () => {
     const { cwd, runsRoot } = await writeArchiveManifestFixture(
       "expected-run.manifest.json",
       `${JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
+        payloadFormat: "tar.gz",
         runId: "other-run",
         status: "completed",
       })}\n`,

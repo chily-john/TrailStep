@@ -1,11 +1,13 @@
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { gzipSync } from "node:zlib";
 
+import { list as listTarEntries } from "tar";
 import { describe, expect, it } from "vitest";
 import {
-  gunzipAsync,
-  writeLegacyArchiveWithoutTrack,
   writeTerminalRun,
   writeTrackArtifacts,
 } from "../../../../test/fixtures/lifecycle.test-support.js";
@@ -13,6 +15,102 @@ import { readRunEvents } from "../artifacts/artifacts.js";
 import { classifyRunState } from "../summaries/summaries.js";
 import { readArchiveManifest, readArchiveManifests } from "./archive.js";
 import { applyStorageLifecycle, archiveRun, deleteRun, restoreArchivedRun } from "./lifecycle.js";
+
+const execFileAsync = promisify(execFile);
+
+async function listPayloadEntries(payloadPath: string): Promise<string[]> {
+  const entries: string[] = [];
+  await listTarEntries({
+    file: payloadPath,
+    onReadEntry: (entry) => entries.push(entry.path),
+  });
+  return entries.sort();
+}
+
+function tarHeader(options: {
+  readonly path: string;
+  readonly type: string;
+  readonly size?: number;
+  readonly linkpath?: string;
+}): Buffer {
+  const header = Buffer.alloc(512);
+  header.write(options.path, 0, 100, "utf8");
+  header.write("0000644\0", 100, 8, "ascii");
+  header.write("0000000\0", 108, 8, "ascii");
+  header.write("0000000\0", 116, 8, "ascii");
+  const size = options.size ?? 0;
+  header.write(`${size.toString(8).padStart(11, "0")}\0`, 124, 12, "ascii");
+  header.write(
+    `${Math.floor(Date.now() / 1000)
+      .toString(8)
+      .padStart(11, "0")}\0`,
+    136,
+    12,
+    "ascii",
+  );
+  header.write("        ", 148, 8, "ascii");
+  header.write(options.type, 156, 1, "ascii");
+  if (options.linkpath !== undefined) {
+    header.write(options.linkpath, 157, 100, "utf8");
+  }
+  header.write("ustar\0", 257, 6, "ascii");
+  header.write("00", 263, 2, "ascii");
+  let checksum = 0;
+  for (const byte of header) {
+    checksum += byte;
+  }
+  header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+  return header;
+}
+
+interface CraftedEntry {
+  readonly path: string;
+  readonly type: string;
+  readonly size?: number;
+  readonly linkpath?: string;
+  readonly content?: Buffer;
+}
+
+function craftedTar(entries: readonly CraftedEntry[]): Buffer {
+  const blocks: Buffer[] = [];
+  for (const entry of entries) {
+    const content = entry.content ?? Buffer.alloc(entry.size ?? 0);
+    blocks.push(tarHeader({ ...entry, size: content.length }));
+    if (content.length > 0) {
+      blocks.push(content);
+      const remainder = content.length % 512;
+      if (remainder !== 0) {
+        blocks.push(Buffer.alloc(512 - remainder));
+      }
+    }
+  }
+  blocks.push(Buffer.alloc(1024));
+  return Buffer.concat(blocks);
+}
+
+async function writeCraftedArchive(
+  runsRoot: string,
+  runId: string,
+  entries: readonly CraftedEntry[],
+): Promise<{ readonly payloadPath: string; readonly manifestPath: string }> {
+  const archiveDir = join(runsRoot, ".archive");
+  await mkdir(archiveDir, { recursive: true });
+  const payloadPath = join(archiveDir, `${runId}.tar.gz`);
+  const manifestPath = join(archiveDir, `${runId}.manifest.json`);
+  await writeFile(payloadPath, gzipSync(craftedTar(entries)));
+  await writeFile(
+    manifestPath,
+    `${JSON.stringify({
+      schemaVersion: 2,
+      payloadFormat: "tar.gz",
+      runId,
+      archivedAt: "2026-01-02T00:00:00.000Z",
+      sourceRunDir: join(runsRoot, runId),
+    })}\n`,
+    "utf8",
+  );
+  return { payloadPath, manifestPath };
+}
 
 describe("storage archive and restore", () => {
   it("restores archived run files explicitly and removes archive copies", async ({ task }) => {
@@ -33,7 +131,7 @@ describe("storage archive and restore", () => {
     await expect(readFile(join(runsRoot, "restore-me", "artifact.txt"), "utf8")).resolves.toBe(
       "hello",
     );
-    await expect(stat(join(runsRoot, ".archive", "restore-me.json.gz"))).rejects.toMatchObject({
+    await expect(stat(join(runsRoot, ".archive", "restore-me.tar.gz"))).rejects.toMatchObject({
       code: "ENOENT",
     });
     await expect(
@@ -41,22 +139,95 @@ describe("storage archive and restore", () => {
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("restores a legacy archive without a track as stale, never as a fresh run", async ({
+  it("writes a standard GNU-tar-readable tar.gz payload with metadata in the sidecar manifest", async ({
     task,
   }) => {
     const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
-    await writeLegacyArchiveWithoutTrack(runsRoot, "legacy-no-track", {
-      runId: "legacy-no-track",
+    await writeTerminalRun(runsRoot, "tar-format", "workflow-a", "2026-01-01T00:00:00.000Z");
+    await writeTrackArtifacts(runsRoot, "tar-format");
+    await mkdir(join(runsRoot, "tar-format", "empty-dir"), { recursive: true });
+    await writeFile(join(runsRoot, "tar-format", "artifact.txt"), "hello", "utf8");
+    await symlink("/etc/passwd", join(runsRoot, "tar-format", "unsafe-link"));
+
+    await archiveRun({
+      runsRoot,
+      runId: "tar-format",
+      now: new Date("2026-01-03T00:00:00.000Z"),
+    });
+
+    const payloadPath = join(runsRoot, ".archive", "tar-format.tar.gz");
+    const manifestPath = join(runsRoot, ".archive", "tar-format.manifest.json");
+    const payloadBytes = await readFile(payloadPath);
+    expect(payloadBytes.subarray(0, 2)).toEqual(Buffer.from([0x1f, 0x8b]));
+
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Record<string, unknown>;
+    expect(manifest).toMatchObject({
+      schemaVersion: 2,
+      payloadFormat: "tar.gz",
+      runId: "tar-format",
+      workflowId: "workflow-a",
+      lastTimestamp: "2026-01-01T00:00:00.000Z",
+      status: "completed",
+    });
+    const read = await readArchiveManifest(runsRoot, "tar-format");
+    expect(read.manifest).toMatchObject({ schemaVersion: 2, payloadFormat: "tar.gz" });
+
+    const entries = await listPayloadEntries(payloadPath);
+    expect(entries).toEqual([
+      "artifact.txt",
+      "branches/",
+      "branches/branch-1.json",
+      "branches/branch-1.state.json",
+      "empty-dir/",
+      "events.jsonl",
+      "global-state.json",
+      "steps/",
+      "steps/0001-branch-step/",
+      "steps/0001-branch-step/document-1.md",
+      "track.json",
+    ]);
+    expect(entries).not.toContain("unsafe-link");
+
+    try {
+      const { stdout } = await execFileAsync("tar", ["-tzf", payloadPath]);
+      const gnuEntries = stdout
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .sort();
+      expect(gnuEntries).toEqual(entries);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
+    }
+  });
+
+  it("restores a historical archive without injecting synthetic state", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    const event = {
+      id: "no-track-workflow.started",
+      runId: "no-track-run",
       workflowId: "workflow-a",
       type: "workflow.started",
       timestamp: "2026-01-01T00:00:00.000Z",
-    });
+      schemaVersion: "v0",
+      payload: {},
+    };
+    await writeCraftedArchive(runsRoot, "no-track-run", [
+      {
+        path: "events.jsonl",
+        type: "0",
+        content: Buffer.from(`${JSON.stringify(event)}\n`, "utf8"),
+      },
+    ]);
 
-    await restoreArchivedRun({ runsRoot, runId: "legacy-no-track" });
+    await restoreArchivedRun({ runsRoot, runId: "no-track-run" });
 
-    const runDir = join(runsRoot, "legacy-no-track");
+    const runDir = join(runsRoot, "no-track-run");
     const classification = await classifyRunState({
       runDir,
       events: await readRunEvents(runDir),
@@ -65,7 +236,7 @@ describe("storage archive and restore", () => {
     expect(classification.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
       "stale-owner",
     );
-    await expect(stat(join(runsRoot, "legacy-no-track", "track.json"))).rejects.toMatchObject({
+    await expect(stat(join(runsRoot, "no-track-run", "track.json"))).rejects.toMatchObject({
       code: "ENOENT",
     });
   });
@@ -105,14 +276,17 @@ describe("storage archive and restore", () => {
     });
 
     await expect(stat(join(runsRoot, "tracked-run"))).rejects.toMatchObject({ code: "ENOENT" });
-    const archivedPayload = JSON.parse(
-      String(await gunzipAsync(await readFile(join(runsRoot, ".archive", "tracked-run.json.gz")))),
-    ) as { readonly files: readonly { readonly path: string }[] };
-    expect(archivedPayload.files.map((file) => file.path).sort()).toEqual([
+    const archivedEntries = await listPayloadEntries(
+      join(runsRoot, ".archive", "tracked-run.tar.gz"),
+    );
+    expect(archivedEntries).toEqual([
+      "branches/",
       "branches/branch-1.json",
       "branches/branch-1.state.json",
       "events.jsonl",
       "global-state.json",
+      "steps/",
+      "steps/0001-branch-step/",
       "steps/0001-branch-step/document-1.md",
       "track.json",
     ]);
@@ -138,7 +312,7 @@ describe("storage archive and restore", () => {
     });
   });
 
-  it("does not remove the hot directory when reading an archive payload fails", async ({
+  it("does not remove the hot directory when writing an archive payload fails", async ({
     task,
   }) => {
     const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
@@ -150,16 +324,19 @@ describe("storage archive and restore", () => {
       archiveRun({
         runsRoot,
         runId: "payload-failure",
-        readPayload: async () => {
-          throw new Error("injected payload read failure");
+        writePayload: async () => {
+          throw new Error("injected payload write failure");
         },
       }),
-    ).rejects.toThrow("injected payload read failure");
+    ).rejects.toThrow("injected payload write failure");
 
     await expect(stat(join(runsRoot, "payload-failure"))).resolves.toBeDefined();
-    await expect(stat(join(runsRoot, ".archive", "payload-failure.json.gz"))).rejects.toMatchObject(
-      { code: "ENOENT" },
-    );
+    await expect(stat(join(runsRoot, ".archive", "payload-failure.tar.gz"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(
+      stat(join(runsRoot, ".archive", "payload-failure.manifest.json")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("writes archive payload and manifest atomically without leaving temporary files", async ({
@@ -178,10 +355,10 @@ describe("storage archive and restore", () => {
 
     const entries = await readdir(join(runsRoot, ".archive"));
     expect(entries.filter((entry) => entry.endsWith(".tmp"))).toEqual([]);
-    expect(entries.sort()).toEqual(["atomic-write.json.gz", "atomic-write.manifest.json"]);
+    expect(entries.sort()).toEqual(["atomic-write.manifest.json", "atomic-write.tar.gz"]);
   });
 
-  it("removes its temporary manifest file and preserves the hot run when the rename fails", async ({
+  it("removes its temporary files and payload and preserves the hot run when the manifest rename fails", async ({
     task,
   }) => {
     const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
@@ -196,13 +373,16 @@ describe("storage archive and restore", () => {
 
     const entries = await readdir(join(runsRoot, ".archive"));
     expect(entries.filter((entry) => entry.endsWith(".tmp"))).toEqual([]);
+    await expect(stat(join(runsRoot, ".archive", "rename-failure.tar.gz"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
     await expect(stat(join(runsRoot, "rename-failure"))).resolves.toBeDefined();
     const read = await readArchiveManifest(runsRoot, "rename-failure");
     expect(read.manifest).toBeUndefined();
     expect(read.problem?.message).toMatch(/could not be read/u);
   });
 
-  it("rejects an unsupported archive manifest version through the lifecycle reader", async ({
+  it("rejects unsupported and legacy archive manifest versions through the lifecycle reader", async ({
     task,
   }) => {
     const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
@@ -212,25 +392,81 @@ describe("storage archive and restore", () => {
     await writeFile(
       join(runsRoot, ".archive", "versioned-run.manifest.json"),
       `${JSON.stringify({
-        schemaVersion: 2,
+        schemaVersion: 3,
+        payloadFormat: "tar.gz",
         runId: "versioned-run",
         archivedAt: "2026-01-02T00:00:00.000Z",
         sourceRunDir: join(runsRoot, "versioned-run"),
       })}\n`,
       "utf8",
     );
+    await writeFile(
+      join(runsRoot, ".archive", "legacy-run.manifest.json"),
+      `${JSON.stringify({
+        schemaVersion: 1,
+        runId: "legacy-run",
+        archivedAt: "2026-01-02T00:00:00.000Z",
+        sourceRunDir: join(runsRoot, "legacy-run"),
+      })}\n`,
+      "utf8",
+    );
 
     const scan = await readArchiveManifests(runsRoot);
     expect(scan.manifests).toEqual([]);
-    expect(scan.problems[0]).toMatchObject({
-      entry: "versioned-run.manifest.json",
-      code: "unsupported-schema-version",
-    });
+    expect(scan.problems).toEqual([
+      expect.objectContaining({
+        entry: "legacy-run.manifest.json",
+        code: "unsupported-schema-version",
+      }),
+      expect.objectContaining({
+        entry: "versioned-run.manifest.json",
+        code: "unsupported-schema-version",
+      }),
+    ]);
 
     const single = await readArchiveManifest(runsRoot, "versioned-run");
     expect(single.manifest).toBeUndefined();
     expect(single.problem).toMatchObject({ code: "unsupported-schema-version" });
     expect(single.problem?.message).toMatch(/unsupported schemaVersion/u);
+
+    const legacy = await readArchiveManifest(runsRoot, "legacy-run");
+    expect(legacy.manifest).toBeUndefined();
+    expect(legacy.problem).toMatchObject({ code: "unsupported-schema-version" });
+    await expect(restoreArchivedRun({ runsRoot, runId: "legacy-run" })).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(stat(join(runsRoot, "legacy-run"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("rejects a manifest that omits or misstates the tar.gz payload format", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    await mkdir(join(runsRoot, ".archive"), { recursive: true });
+    await writeFile(
+      join(runsRoot, ".archive", "no-format.manifest.json"),
+      `${JSON.stringify({ schemaVersion: 2, runId: "no-format" })}\n`,
+      "utf8",
+    );
+    await writeFile(
+      join(runsRoot, ".archive", "json-format.manifest.json"),
+      `${JSON.stringify({
+        schemaVersion: 2,
+        payloadFormat: "json.gz",
+        runId: "json-format",
+      })}\n`,
+      "utf8",
+    );
+
+    const scan = await readArchiveManifests(runsRoot);
+    expect(scan.manifests).toEqual([]);
+    expect(scan.problems).toEqual([
+      expect.objectContaining({
+        entry: "json-format.manifest.json",
+        code: "invalid-payload-format",
+      }),
+      expect.objectContaining({ entry: "no-format.manifest.json", code: "invalid-payload-format" }),
+    ]);
   });
 
   it("flags an archive manifest whose runId disagrees with its file name", async ({ task }) => {
@@ -241,7 +477,8 @@ describe("storage archive and restore", () => {
     await writeFile(
       join(runsRoot, ".archive", "expected-run.manifest.json"),
       `${JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
+        payloadFormat: "tar.gz",
         runId: "other-run",
         archivedAt: "2026-01-02T00:00:00.000Z",
         sourceRunDir: join(runsRoot, "other-run"),
@@ -279,7 +516,7 @@ describe("storage archive and restore", () => {
       policy: { enabled: true, archiveAfterDays: 1 },
       now: new Date("2026-01-03T00:00:00.000Z"),
     });
-    const payloadPath = join(runsRoot, ".archive", "restore-retry.json.gz");
+    const payloadPath = join(runsRoot, ".archive", "restore-retry.tar.gz");
     const manifestPath = join(runsRoot, ".archive", "restore-retry.manifest.json");
     const payloadBefore = await readFile(payloadPath);
     const manifestBefore = await readFile(manifestPath);
@@ -303,6 +540,7 @@ describe("storage archive and restore", () => {
     expect(injected).toBe(true);
 
     await expect(stat(join(runsRoot, "restore-retry"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(runsRoot, ".staging"))).rejects.toMatchObject({ code: "ENOENT" });
     expect((await readFile(payloadPath)).equals(payloadBefore)).toBe(true);
     expect((await readFile(manifestPath)).equals(manifestBefore)).toBe(true);
 
@@ -314,11 +552,125 @@ describe("storage archive and restore", () => {
     await expect(stat(manifestPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("rejects path traversal, absolute paths, links, and device entries during restore", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    const unsafeArchives: readonly {
+      readonly runId: string;
+      readonly entries: readonly CraftedEntry[];
+    }[] = [
+      {
+        runId: "traversal-run",
+        entries: [{ path: "../escape.txt", type: "0", size: 1 }],
+      },
+      {
+        runId: "absolute-run",
+        entries: [{ path: "/tmp/escape.txt", type: "0", size: 1 }],
+      },
+      {
+        runId: "symlink-run",
+        entries: [{ path: "link", type: "2", linkpath: "/etc/passwd" }],
+      },
+      {
+        runId: "hardlink-run",
+        entries: [{ path: "hard", type: "1", linkpath: "/etc/passwd" }],
+      },
+      {
+        runId: "fifo-run",
+        entries: [{ path: "fifo", type: "6" }],
+      },
+      {
+        runId: "device-run",
+        entries: [{ path: "null", type: "3" }],
+      },
+    ];
+
+    for (const unsafe of unsafeArchives) {
+      const { payloadPath, manifestPath } = await writeCraftedArchive(
+        runsRoot,
+        unsafe.runId,
+        unsafe.entries,
+      );
+      await expect(restoreArchivedRun({ runsRoot, runId: unsafe.runId })).rejects.toThrow();
+      await expect(stat(join(runsRoot, unsafe.runId))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(stat(join(runsRoot, ".staging"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(stat(payloadPath)).resolves.toBeDefined();
+      await expect(stat(manifestPath)).resolves.toBeDefined();
+    }
+  });
+
+  it("rejects malformed gzip and malformed tar payloads without leaving staging or hot files", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    await mkdir(join(runsRoot, ".archive"), { recursive: true });
+
+    const malformed: readonly {
+      readonly runId: string;
+      readonly payload: Buffer;
+      readonly pattern: RegExp;
+    }[] = [
+      {
+        runId: "bad-gzip",
+        payload: Buffer.from("not gzip at all"),
+        pattern: /not a valid gzip archive/u,
+      },
+      {
+        runId: "bad-tar",
+        payload: gzipSync(Buffer.from("not a tar archive")),
+        pattern: /not a valid tar archive/u,
+      },
+    ];
+    for (const candidate of malformed) {
+      await writeFile(join(runsRoot, ".archive", `${candidate.runId}.tar.gz`), candidate.payload);
+      await expect(restoreArchivedRun({ runsRoot, runId: candidate.runId })).rejects.toThrow(
+        candidate.pattern,
+      );
+      await expect(stat(join(runsRoot, candidate.runId))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(stat(join(runsRoot, ".staging"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(
+        stat(join(runsRoot, ".archive", `${candidate.runId}.tar.gz`)),
+      ).resolves.toBeDefined();
+    }
+  });
+
+  it("reports a missing payload without creating a hot run and keeps archive metadata", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    await mkdir(join(runsRoot, ".archive"), { recursive: true });
+    const manifestPath = join(runsRoot, ".archive", "missing-payload.manifest.json");
+    await writeFile(
+      manifestPath,
+      `${JSON.stringify({
+        schemaVersion: 2,
+        payloadFormat: "tar.gz",
+        runId: "missing-payload",
+        status: "completed",
+      })}\n`,
+      "utf8",
+    );
+
+    await expect(restoreArchivedRun({ runsRoot, runId: "missing-payload" })).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(stat(join(runsRoot, "missing-payload"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(runsRoot, ".staging"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(manifestPath)).resolves.toBeDefined();
+  });
+
   it("keeps the archive manifest parser and path literals single-homed (PS-R6)", async () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const pathsSource = await readFile(join(here, "../artifacts/paths.ts"), "utf8");
-    const lifecyclePathsSource = await readFile(join(here, "paths.ts"), "utf8");
     const archiveSource = await readFile(join(here, "archive.ts"), "utf8");
+    const codecSource = await readFile(join(here, "archive/archive.ts"), "utf8");
     const evidenceArchiveSource = await readFile(
       join(here, "../../evidence/archive/archive.ts"),
       "utf8",
@@ -335,22 +687,25 @@ describe("storage archive and restore", () => {
     );
 
     expect(pathsSource).toContain("export function parseArchiveManifest");
-    expect(pathsSource).toContain("export const ARCHIVE_MANIFEST_SCHEMA_VERSION = 1");
+    expect(pathsSource).toContain("export const ARCHIVE_MANIFEST_SCHEMA_VERSION = 2");
+    expect(pathsSource).toContain('export const ARCHIVE_PAYLOAD_FORMAT = "tar.gz"');
     expect(pathsSource).toContain("export function archiveManifestPath");
     expect(pathsSource).toContain("export function archivePayloadPath");
     expect(pathsSource).toContain("export function storageArchiveDir");
+    expect(pathsSource).toContain("export function storagePinPath");
+    expect(pathsSource).toContain("export async function validateStorageRunId");
+    expect(pathsSource).toContain("export async function pathExists");
+    expect(pathsSource).not.toContain(".json.gz");
     expect(trailstepSource).toContain('RUNS_ARCHIVE_DIR_NAME = ".archive"');
 
-    for (const source of [
-      archiveSource,
-      lifecyclePathsSource,
-      evidenceArchiveSource,
-      summariesSource,
-    ]) {
+    for (const source of [archiveSource, codecSource, evidenceArchiveSource, summariesSource]) {
       expect(source).not.toMatch(/\.manifest\.json/u);
       expect(source).not.toMatch(/["']\.archive\/?["']/u);
       expect(source).not.toMatch(/function parseArchiveManifest\b/u);
+      expect(source).not.toContain(".json.gz");
     }
+    expect(archiveSource).not.toContain("contentBase64");
+    expect(codecSource).toContain('from "tar"');
     expect(evidenceArchiveSource).not.toContain("ARCHIVE_DIR");
     expect(evidenceArchiveSource).not.toMatch(/JSON\.parse/u);
     expect(summariesSource).not.toMatch(/JSON\.parse/u);

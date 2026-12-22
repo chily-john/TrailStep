@@ -1362,17 +1362,17 @@ const PINNED_TREES = [
         writers: ["engine/core/src/internal/run-store/lifecycle/pin.ts"],
         readers: [
           "engine/core/src/internal/run-store/lifecycle/pin.ts",
-          "engine/core/src/internal/run-store/lifecycle/paths.ts",
+          "engine/core/src/internal/run-store/artifacts/paths.ts",
         ],
       },
       {
         name: "archive manifest",
         artifact: "<runId>.manifest.json",
-        writers: ["engine/core/src/internal/run-store/lifecycle/archive.ts"],
+        writers: ["engine/core/src/internal/run-store/lifecycle/archive/archive.ts"],
         readers: [
           "engine/core/src/internal/evidence/archive/archive.ts",
           "engine/core/src/internal/run-store/summaries/run-summaries.ts",
-          "engine/core/src/internal/run-store/lifecycle/paths.ts",
+          "engine/core/src/internal/run-store/artifacts/paths.ts",
         ],
       },
       {

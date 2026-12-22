@@ -97,8 +97,10 @@ describe("portable architecture CLI entry", () => {
     // 1142/3452. The S1a storage lifecycle config/defaults slice adds the core
     // state/lock persistence module and its re-exports plus its test: 1142/3452
     // -> 1145/3461.
+    // S1b storage archive tar.gz swap removes six core production value edges
+    // (lifecycle path helpers fold into artifacts/paths): 3461 -> 3455.
     expect(written.files.total).toBe(1145);
-    expect(written.edges.total).toBe(3461);
+    expect(written.edges.total).toBe(3455);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

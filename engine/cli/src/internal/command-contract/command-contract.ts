@@ -102,7 +102,7 @@ export const usageText = [
   "Run artifact storage lifecycle:",
   '  Configure storage.lifecycle with duration strings such as archiveAfter: "7d" and deleteAfter: "30d"; built-in defaults apply when unset (archiveAfter 7d, deleteAfter 30d, tmp archiveAfter 1d/deleteAfter 2d, throttle 1h), and trailstep init writes the explicit defaults while preserving existing values; per-workflow overrides live under storage.lifecycle.workflows.',
   "  trailstep storage status reports hot, archived, and pinned runs; trailstep storage gc applies the configured lifecycle and skips pinned runs or runs without positive terminal-event and ownership proof.",
-  "  trailstep storage restore refuses to overwrite an existing hot run and removes the archive copy after success.",
+  "  trailstep storage restore extracts the standard .tar.gz archive payload through staging, refuses to overwrite an existing hot run, rejects unsafe entries, and removes the archive copy after success.",
   "  trailstep storage pin/unpin operate on hot runs; restore archived runs before pinning or unpinning them.",
   "  trailstep storage delete removes hot or archived runs but refuses pinned runs, live owners, and malformed or unreadable lock data.",
   "",

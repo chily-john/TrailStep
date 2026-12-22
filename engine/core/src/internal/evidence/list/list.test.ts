@@ -401,7 +401,8 @@ describe("bounded evidence query", () => {
         runsRoot,
         `archived-${index}`,
         {
-          schemaVersion: 1,
+          schemaVersion: 2,
+          payloadFormat: "tar.gz",
           runId: `archived-${index}`,
           status: "completed",
           lastTimestamp: "2026-01-01T00:00:00.000Z",
@@ -430,7 +431,7 @@ describe("bounded evidence query", () => {
     const { manifestPath } = await writeArchive(
       runsRoot,
       "broken-manifest",
-      { schemaVersion: 1, runId: "broken-manifest" },
+      { schemaVersion: 2, payloadFormat: "tar.gz", runId: "broken-manifest" },
       Buffer.from("payload"),
     );
     await writeFile(manifestPath, "{not json\n", "utf8");
@@ -448,10 +449,11 @@ describe("bounded evidence query", () => {
     const runsRoot = await makeRunsRoot();
     await writeArchive(
       runsRoot,
-      "v2-archived",
+      "v3-archived",
       {
-        schemaVersion: 2,
-        runId: "v2-archived",
+        schemaVersion: 3,
+        payloadFormat: "tar.gz",
+        runId: "v3-archived",
         status: "completed",
         lastTimestamp: "2026-01-01T00:00:00.000Z",
       },
@@ -459,7 +461,7 @@ describe("bounded evidence query", () => {
     );
 
     const listed = await listRunEvidence({ runsRoot, project, limits: { deadlineMs: 10_000 } });
-    const entry = listed.entries.find((candidate) => candidate.run.runId === "v2-archived");
+    const entry = listed.entries.find((candidate) => candidate.run.runId === "v3-archived");
     expect(entry?.execution.state).toBe("unknown");
     expect(entry?.execution.diagnostics).toContainEqual({
       code: "malformed-record",
@@ -472,7 +474,7 @@ describe("bounded evidence query", () => {
     await writeArchive(
       runsRoot,
       "expected-run",
-      { schemaVersion: 1, runId: "other-run", status: "completed" },
+      { schemaVersion: 2, payloadFormat: "tar.gz", runId: "other-run", status: "completed" },
       Buffer.from("payload"),
     );
 
@@ -492,7 +494,8 @@ describe("bounded evidence query", () => {
         runsRoot,
         `deadline-${index}`,
         {
-          schemaVersion: 1,
+          schemaVersion: 2,
+          payloadFormat: "tar.gz",
           runId: `deadline-${index}`,
           status: "completed",
           padding: "x".repeat(4096),

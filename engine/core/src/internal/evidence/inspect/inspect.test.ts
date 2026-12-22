@@ -250,7 +250,7 @@ describe("bounded evidence query", () => {
     await writeArchive(
       runsRoot,
       "archived-cancel-run",
-      { schemaVersion: 1, runId: "archived-cancel-run" },
+      { schemaVersion: 2, payloadFormat: "tar.gz", runId: "archived-cancel-run" },
       Buffer.from("payload"),
     );
     const archivedEvents = [
@@ -287,7 +287,7 @@ describe("bounded evidence query", () => {
     await writeArchive(
       runsRoot,
       "archived-partial-run",
-      { schemaVersion: 1, runId: "archived-partial-run" },
+      { schemaVersion: 2, payloadFormat: "tar.gz", runId: "archived-partial-run" },
       Buffer.from("payload"),
     );
 

@@ -54,9 +54,9 @@ describe("storage mutations", () => {
     );
     await deleteRun({ runsRoot, runId: "archived-delete" });
 
-    await expect(stat(join(runsRoot, ".archive", "archived-delete.json.gz"))).rejects.toMatchObject(
-      { code: "ENOENT" },
-    );
+    await expect(stat(join(runsRoot, ".archive", "archived-delete.tar.gz"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
     await expect(
       stat(join(runsRoot, ".archive", "archived-delete.manifest.json")),
     ).rejects.toMatchObject({ code: "ENOENT" });

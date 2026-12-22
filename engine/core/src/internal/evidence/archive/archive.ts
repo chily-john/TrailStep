@@ -263,6 +263,8 @@ function manifestProblemMessage(problem: ArchiveManifestProblem): string {
       return "The archive manifest is not an object.";
     case "invalid-run-id":
       return "The archive manifest run id is invalid.";
+    case "invalid-payload-format":
+      return "The archive manifest payload format is unsupported.";
     case "unsupported-schema-version":
       return "The archive manifest has an unsupported schemaVersion.";
     case "run-id-mismatch":

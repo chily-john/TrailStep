@@ -273,10 +273,13 @@ const GOLDEN = {
 // S1a storage lifecycle config/defaults adds the core state/lock persistence
 // module plus its front-door/public re-exports: 284/1276/744/532 ->
 // 285/1283/749/534.
+// S1b storage archive tar.gz swap adds the lifecycle/archive codec module and
+// folds lifecycle path helpers into artifacts/paths: 285/1283/749/534 ->
+// 285/1277/743/534 (six production value edges removed).
 const MEASURED = {
   files: 285,
-  edges: 1283,
-  valueEdges: 749,
+  edges: 1277,
+  valueEdges: 743,
   typeEdges: 534,
 } as const;
 

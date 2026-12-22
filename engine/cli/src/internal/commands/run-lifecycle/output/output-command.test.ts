@@ -324,7 +324,7 @@ describe("output command", () => {
     await mkdir(join(cwd, ".trailstep", "runs", ".archive"), { recursive: true });
     await writeFile(
       join(cwd, ".trailstep", "runs", ".archive", "archived-run.manifest.json"),
-      `${JSON.stringify({ schemaVersion: 1, runId: "archived-run" })}\n`,
+      `${JSON.stringify({ schemaVersion: 2, payloadFormat: "tar.gz", runId: "archived-run" })}\n`,
       "utf8",
     );
     const errors: string[] = [];

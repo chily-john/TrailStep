@@ -72,14 +72,14 @@ export async function writeArchive(
   runId: string,
   manifest: Record<string, unknown>,
   payload: Buffer,
-): Promise<{ readonly gzPath: string; readonly manifestPath: string }> {
+): Promise<{ readonly payloadPath: string; readonly manifestPath: string }> {
   const archiveDir = join(runsRoot, ".archive");
   await mkdir(archiveDir, { recursive: true });
-  const gzPath = join(archiveDir, `${runId}.json.gz`);
+  const payloadPath = join(archiveDir, `${runId}.tar.gz`);
   const manifestPath = join(archiveDir, `${runId}.manifest.json`);
-  await writeFile(gzPath, payload);
+  await writeFile(payloadPath, payload);
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
-  return { gzPath, manifestPath };
+  return { payloadPath, manifestPath };
 }
 
 export async function snapshot(root: string): Promise<Record<string, string>> {

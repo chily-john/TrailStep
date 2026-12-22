@@ -1,10 +1,5 @@
 import { mkdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
-import { gunzip, gzip } from "node:zlib";
-
-export const gzipAsync = promisify(gzip);
-export const gunzipAsync = promisify(gunzip);
 
 export async function writeTerminalRun(
   runsRoot: string,
@@ -175,47 +170,6 @@ export async function writeRunLockWithPid(
       lastHeartbeatAt: now,
       nonce: `test-lock-${runId}-${pid}`,
     })}\n`,
-    "utf8",
-  );
-}
-
-export async function writeLegacyArchiveWithoutTrack(
-  runsRoot: string,
-  runId: string,
-  event: {
-    readonly runId: string;
-    readonly workflowId: string;
-    readonly type: string;
-    readonly timestamp: string;
-  },
-): Promise<void> {
-  await mkdir(join(runsRoot, ".archive"), { recursive: true });
-  const manifest = {
-    schemaVersion: 1,
-    runId,
-    archivedAt: "2026-01-02T00:00:00.000Z",
-    sourceRunDir: join(runsRoot, runId),
-    workflowId: event.workflowId,
-    lastTimestamp: event.timestamp,
-    status: "cancelled",
-  };
-  const payload = {
-    manifest,
-    files: [
-      {
-        path: "events.jsonl",
-        contentBase64: Buffer.from(`${eventLine(event)}\n`, "utf8").toString("base64"),
-      },
-    ],
-  };
-  await writeFile(
-    join(runsRoot, ".archive", `${runId}.json.gz`),
-    await gzipAsync(JSON.stringify(payload)),
-    "utf8",
-  );
-  await writeFile(
-    join(runsRoot, ".archive", `${runId}.manifest.json`),
-    `${JSON.stringify(manifest, null, 2)}\n`,
     "utf8",
   );
 }

@@ -234,8 +234,12 @@ describe("golden scorecard over engine/core/src", () => {
     // S1a storage lifecycle config/defaults adds the core state/lock persistence
     // module plus its front-door/public re-exports: 284/1276/744/532 ->
     // 285/1283/749/534 (one production file, five value and two type edges).
+    // S1b storage archive tar.gz swap adds the lifecycle/archive codec module
+    // and moves lifecycle path helpers into artifacts/paths (removing
+    // lifecycle/paths.ts and its duplicate imports): files stay 285 and edges
+    // 1283/749/534 -> 1277/743/534 (six value edges removed).
     expect(first.files.production).toBe(285);
-    expect(first.edges.production).toEqual({ total: 1283, value: 749, type: 534 });
+    expect(first.edges.production).toEqual({ total: 1277, value: 743, type: 534 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -280,7 +284,9 @@ describe("golden scorecard over engine/core/src", () => {
     // owner test children 96 -> 97, bandRoot test children 15 -> 16.
     // S1a storage lifecycle config/defaults adds state.test.ts under the
     // run-store lifecycle owner folder: owner test children 97 -> 98.
-    expect(first.metrics.folderWidth.owner.folders).toBe(83);
+    // S1b adds the lifecycle/archive codec owner folder: 83 -> 84 folders
+    // (the moved archive.test.ts stays one test child in its new folder).
+    expect(first.metrics.folderWidth.owner.folders).toBe(84);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("engine/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);

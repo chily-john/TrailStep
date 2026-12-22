@@ -275,10 +275,10 @@ describe("real registry", () => {
         components: 0,
       },
       edges: {
-        total: 1668,
+        total: 1662,
         production: {
-          total: 1287,
-          value: 749,
+          total: 1281,
+          value: 743,
           type: 538,
         },
         test: 381,
@@ -760,8 +760,8 @@ describe("real registry", () => {
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3461,
-      production: { total: 2629, value: 1698, type: 931 },
+      total: 3455,
+      production: { total: 2623, value: 1692, type: 931 },
       test: 829,
       component: { total: 3, value: 2, type: 1 },
     });

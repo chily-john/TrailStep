@@ -175,6 +175,54 @@ See the repository [CLI reference](https://github.com/chily-john/trailstep/blob/
 
 `trailstep storage gc` archives or deletes terminal, unpinned runs according to `storage.lifecycle`. Two liveness limitations are intentionally accepted for now. First, the `run.lock` check and the archive/delete filesystem mutation are not atomic: a process can acquire the lock after the check but before the directory is renamed or removed, so a just-started run may still be archived or deleted. A future fix would hold an exclusive lifecycle lock across the mutation or make it a compare-and-swap rename. Second, lock liveness is pid-only: if a run process died and its pid was reused by an unrelated live process, the stale lock looks live and archive/delete is blocked indefinitely. There is no stale-lock escape in this version; a future fix would check process start time or a boot identifier, or require an explicit operator override.
 
+## Machine JSON contract
+
+`--json` (and `--machine-json` for `answer`/`continue`, whose `--json` is an input value) uses one shared contract:
+
+- **Success:** one bare JSON payload on stdout, exit `0`, no generic `{ok,data}` wrapper, and quiet stderr in machine mode.
+- **Failure:** non-zero exit, empty stdout, and exactly one JSON object on stderr:
+  `{"error":{"code":"<stable_snake_case>","message":"<one actionable sentence>","details":{...}}}`.
+  `details` carries diagnostics, schema/template, suggestions, or other structured recovery data when useful. Codes reuse core failure codes where they exist (`validation_failed`, ...), with CLI codes such as `workflow_not_found`, `usage_error`, `input_error`, `config_error`, and `run_not_found`.
+- **Exit codes:** `0` success (including watch normal stops and timeout snapshots), `1` generic command failure (usage, resolution, validation, runtime). Watch keeps command-specific `2` (crashed/stale) and `3` (unknown state). `error.code` is the canonical machine discriminator.
+- **Streaming:** `--jsonl` streams raw NDJSON lines (watch events, no per-line wrapper); `--json` stays one JSON document.
+
+`trailstep <workflow-ref> --json` validates the workflow input against its declared schema before creating a run and returns `{runId, runDir, status: "started", workflow}` only after the run starts. A validation failure returns `validation_failed` with `details.diagnostics` (`[{path,message}]`), `details.inputSchema`, and `details.exampleInput`, so the caller can fix and retry without an extra describe call. An unknown workflow ref returns `workflow_not_found` with `details.suggestions` (close catalog matches and a hint to list).
+
+## Workflow discovery and tags
+
+`trailstep workflows` with no arguments keeps the interactive editor. The machine modes are:
+
+```bash
+trailstep workflows list [--query <q>] [--tag <tag>] [--limit <n>] [--cursor <c>] [--detail brief|full] [--json]
+trailstep workflows describe <ref> [--json]
+trailstep input-template <workflow-ref>
+```
+
+- `workflows list` returns **saved/registered** workflows only (the layered local/project/global registry), deterministically ordered by canonical ref. Normal catalogs fit in one page by default (`nextCursor: null`); `limit`/`cursor` paginate when needed (`cursor` is the opaque `nextCursor` from the previous page). `--query` matches case-insensitive tokens across `ref`, `name`, `description`, and `tags`; `--tag` filters an exact normalized tag.
+- Entry fields: `ref` (the canonical string usable verbatim by describe/run), `name`, `description`, `tags?` (present only when non-empty), `hasInputs`, and `requiredInputs?` when `hasInputs: true`. `detail: "brief"` (default) returns these compact fields; `detail: "full"` additionally returns `inputSchema` and `exampleInput` for entries with `hasInputs: true`, so a narrow query can skip describe.
+- `workflows describe <ref>` and `run` accept **any CLI-resolvable ref** (registered, package/bundle, or direct file) through the same resolver; list is discovery, not an allowlist. `describe` returns the full entry: `ref`, `name`, `description`, `tags?`, `hasInputs`, and — when `hasInputs: true` — `requiredInputs`, `inputSchema`, and `exampleInput`. There is no `schemaKnown` field; a custom runtime schema may report `inputSchema: null`. `hasInputs: false` means call run with `{}` and skip describe.
+- `hasInputs` is true only when the workflow declares an input schema (`input` JSON Schema or normalized `inputShape`) with meaningful properties; an empty schema/no properties counts as false. Schema derivation and `exampleInput` reuse the shared `workflowInputSchema` and `inputTemplateForWorkflow` helpers, which `input-template` also uses.
+- Workflow definitions accept optional `tags?: readonly string[]`; TrailStep normalizes tags once (trim, lowercase, drop empties, dedupe, stable first-seen order) through the shared helper, and authoring, list, and describe return the normalized values. Descriptions without tags stay discoverable; tags are optional.
+
+## Watch
+
+`trailstep watch <run>` is a blocking **wait-for-attention** call. One call returns only when the run is `waiting` (attention default), `terminal`, `crashed`, when the wait budget expires (`timedOut: true`), or on caller abort. It never returns merely because new events arrive.
+
+```bash
+trailstep watch <runNameOrRunDir> [--json | --jsonl]
+  [--verbosity brief|normal|full] [--wait-for attention|terminal]
+  [--max-wait-ms <n>] [--cursor <n>] [--since beginning]
+  [--follow | --no-follow] [--progress-jsonl]
+```
+
+- **Return conditions:** `--wait-for attention` (default) stops on a pending wait, terminal, crashed, timeout, or abort; `--wait-for terminal` ignores pending waits and keeps blocking through waiting and newly appended events until terminal/crashed/timeout/abort, and a timeout while waiting returns a `waiting` snapshot with `waits[]` and `timedOut: true`.
+- **Budget:** `--max-wait-ms` defaults to 240 minutes (`14400000` ms) and is honored as requested with no hidden ceiling. `0` or `--no-follow` is a single-shot snapshot; `--follow` is the default.
+- **Payload (`--json`):** one snapshot with `state` (`started`, `in-progress`, `waiting`, `terminal`, `crashed`), `runId`, `sinceCursor`, `cursor`, `timedOut`, `lastEventType?`, `step?`, `requestedWaitMs`, `effectiveWaitMs` (matching the requested budget), `truncated` where applicable, and the state payload (`output`/`failure` for terminal, `waits[]` for waiting, `crash` for crashed, progress summary otherwise). A cancelled run may carry neither output nor failure. There is no redundant header or duplicate fields.
+- **Verbosity:** `brief` (machine default) is the minimal actionable result with no event list/raw lines/digest details; `normal` adds a bounded transition/message digest during the wait; `full` adds bounded raw JSONL event lines plus the base fields. Human `trailstep watch` defaults to compact transition logging with periodic still lines; `--verbosity full` restores verbose event logging.
+- **Cursor/digest:** per-run cursors persist under `.trailstep/mcp/.cursor`; `--cursor <n>` overrides the persisted cursor and `--since beginning` replays from the start. Cursor advances only through consumed/reported data; brief/normal results include a bounded digest of events/transitions rather than silently swallowing them, while full returns raw lines subject to bounded caps.
+- **Streams:** `--jsonl` remains the raw event NDJSON stream; `--json` is one final snapshot document with quiet stderr except errors and `--progress-jsonl` lines. `--progress-jsonl` emits advisory progress NDJSON objects (type `progress`, state, lastEventType, step, elapsedMs) on stderr while stdout carries the final result; progress lines never replace the final result, and errors remain one `{error:...}` object.
+- **Exit codes:** `0` for terminal, waiting (attention), timeout snapshot, or abort; `2` when the run crashed (no live `run.lock` owner or stale owner — including an empty event trail with no live owner, reported as `crash.code: "no-live-process"`); `3` when run state is unknown (for example a pending cancellation with no live owner, or an incomplete trail scan — `crash.code: "unknown-run-state"`). `1` is reserved for generic command failures such as a missing run. Stop reasons go to stderr.
+
 ## MCP server
 
 `trailstep mcp` runs the TrailStep MCP server in the foreground over stdio. The server exposes exactly six static tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_watch`, `trst_answer`, `trst_resume`) and is a thin wrapper that spawns this CLI machine contract. Per-workflow `.trailstep/mcp/trst_<id>.json` tool generation and refresh are retired; startup cleanup removes only legacy `trst_*.json` files owned by TrailStep (`generatedBy: "trailstep"`) and preserves foreign files. A legacy per-workflow tool-mode config key is tolerated and ignored. `trailstep init` and `trailstep add` also offer to register the server with your coding agent. pi is registered by writing pi's `mcp.json` entry directly (project/local scope: `<project>/.pi/mcp.json`; global scope: `$PI_CODING_AGENT_DIR` or `~/.pi/agent/mcp.json`) so pi's `exposure` / `toolExposure` profile can be applied, and every other coding agent is registered via `add-mcp`.
@@ -230,7 +278,7 @@ trailstep add @mountains/flows@latest --scope project --workflow "*" --yes
 trailstep add github:acme/trailstep-workflows --scope project --workflow review --yes
 ```
 
-TrailStep detects the target package manager from lockfiles or the `packageManager` field and defaults to `npm` only when neither is present.
+TrailStep detects the target package manager from lockfiles or the `packageManager` field and defaults to `npm` only when neither is present. `trailstep update --workflows --check` is retired and rejected as an unknown option; legacy TrailStep-owned MCP tool JSON cleanup happens on `trailstep mcp` startup.
 
 ## Scopes
 

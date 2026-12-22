@@ -20,6 +20,7 @@ const reviewOutput = shape<{ readonly result: string }>({ result: "string" });
 export const review = defineWorkflow({
   id: "review",
   description: "Review a topic and return concise findings.",
+  tags: ["review"],
   inputShape: reviewInput,
   outputShape: reviewOutput,
   agents: {
@@ -53,6 +54,7 @@ Local style may use direct `step(...)` helpers or the builder form. For new work
 ## Authoring guidance
 
 - Use `defineWorkflow({ start })` for workflow definitions.
+- Add optional `tags` to `defineWorkflow(...)` (for example `tags: ["review", "implementation"]`) for discovery; TrailStep normalizes them (trim, lowercase, drop empties, dedupe, stable first-seen order) through `normalizeWorkflowTags`, and CLI/MCP list/describe return the normalized values. Descriptions without tags remain discoverable.
 - Use `step({ id }).prompt(...).do(...)` for agent-backed steps with structured output.
 - Use `step(...)` or local code steps for focused deterministic work that may continue later.
 - Use `.display(...)` for user-visible progress, summaries, or context that should be recorded without dispatching agent work.
@@ -105,7 +107,7 @@ step({ id: "review", retry: { maxAttempts: 2, retryOn: "transient" }, timeout: 3
 - Keep reusable behavior in workflow source and package exports, not generated run directories.
 - If a published workflow imports markdown prompt fragments, bundle them into the workflow entrypoint or ship copied assets at the exact runtime paths used by the built bundle.
 - Use direct refs while developing, registered refs for stable local/team names, and bundle refs for installed packages.
-- TrailStep does not generate per-workflow skills; for agent workflow discovery, use the TrailStep MCP server (`trst_*` tools).
+- TrailStep does not generate per-workflow skills; for agent workflow discovery, use the TrailStep MCP server's six static tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_watch`, `trst_answer`, `trst_resume`) or the CLI `workflows list` / `workflows describe <ref>` discovery commands.
 
 Reference forms:
 

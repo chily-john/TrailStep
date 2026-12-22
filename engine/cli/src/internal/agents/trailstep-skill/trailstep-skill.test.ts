@@ -94,6 +94,17 @@ describe("packaged TrailStep skill content", () => {
       "JSON object",
       "Do not manually edit `.trailstep/runs`.",
       "retry instead of inventing a separate resume mechanism",
+      "Machine JSON contract",
+      "validation_failed",
+      "details.diagnostics",
+      "details.inputSchema",
+      "details.exampleInput",
+      "details.suggestions",
+      "Workflow discovery and tags",
+      "hasInputs: false",
+      "call-budget",
+      "structuredContent",
+      "outputSchema",
       "./workflows/review.ts#review",
       "project/review",
       "@acme/workflows#review",
@@ -142,6 +153,8 @@ describe("packaged TrailStep skill content", () => {
       "./workflows/review.ts#review",
       "project/review",
       "@acme/workflows#review",
+      "tags",
+      "normalizeWorkflowTags",
     ]) {
       expect(skill).toContain(requiredText);
     }

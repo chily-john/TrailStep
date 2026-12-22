@@ -12,7 +12,7 @@ Use TrailStep to install, discover, run, continue, retry, and observe durable ty
 - Create config and install the packaged TrailStep skills with `trailstep init`.
 - Update TrailStep and refresh tracked packaged skills with `trailstep update`; use `trailstep update --project` only when intentionally updating project authoring/runtime packages.
 - Configure agent targets with `trailstep agents` or `trailstep agents set <name> --provider <provider> --scope <project|global>`.
-- List registered workflows with `trailstep workflows`.
+- List registered workflows with `trailstep workflows`; use `trailstep workflows list --json` for the saved/registered catalog and `trailstep workflows describe <ref> --json` for any resolvable ref.
 - Add reusable workflow packages with `trailstep add <package-or-ref>`; installed workflows become discoverable by supported agents through the TrailStep MCP server (`trst_*` tools) rather than generated per-workflow skills.
 - Run a workflow with inline JSON: `trailstep <workflow-ref> --input '{"request":"..."}'`.
 - Pipe one-shot JSON on stdin: `printf '%s\n' '{"request":"..."}' | trailstep <workflow-ref> --input-file -`.
@@ -79,6 +79,22 @@ trailstep storage unpin <runId>
 trailstep storage delete <runId>
 ```
 
+## Machine JSON contract
+
+- Machine modes (`--json`, or `--machine-json` for `answer`/`continue`) print one bare JSON payload on stdout and exit 0 on success, with no `{ok,data}` wrapper. `--jsonl` streams raw NDJSON lines (watch) while `--json` stays one JSON document.
+- On failure the process exits non-zero, stdout stays empty, and stderr carries exactly one JSON object `{"error":{"code":"<stable_snake_case>","message":"<one actionable sentence>","details":{...}}}`. Reuse core codes where they exist (`validation_failed`, ...), with CLI codes such as `workflow_not_found`, `usage_error`, `input_error`, `config_error`, and `run_not_found`; `details` carries diagnostics, schema/template, suggestions, or other structured recovery data when useful.
+- Exit codes: `0` success (including watch normal stops and timeout snapshots); `1` generic command failure (usage, resolution, validation, runtime); watch additionally uses `2` for crashed/stale and `3` for unknown state. `error.code` is the canonical machine discriminator.
+- `trailstep <workflow-ref> --json` validates input against the declared schema before creating a run and returns `{runId, runDir, status: "started", workflow}`. Validation errors use `validation_failed` with `details.diagnostics`, `details.inputSchema`, and `details.exampleInput`; unknown refs use `workflow_not_found` with `details.suggestions` (close catalog matches and a list hint).
+- `trailstep update --workflows --check` is retired and rejected as an unknown option; legacy TrailStep-owned MCP tool JSON cleanup happens on `trailstep mcp` startup.
+
+## Workflow discovery and tags
+
+- Workflow definitions accept optional `tags?: readonly string[]`; TrailStep normalizes tags (trim, lowercase, drop empties, dedupe, stable first-seen order) through one shared helper, and authoring/list/describe return the normalized values.
+- `trailstep workflows list [--query <q>] [--tag <tag>] [--limit <n>] [--cursor <c>] [--detail brief|full] [--json]` reads the saved/registered catalog only, deterministically ordered by canonical ref; normal catalogs fit in one page (`nextCursor: null`). `query` matches case-insensitive tokens across `ref`/`name`/`description`/`tags`; `tag` filters an exact normalized tag.
+- List entries carry `ref`, `name`, `description`, `tags?` (only when non-empty), `hasInputs`, and `requiredInputs?` when `hasInputs: true`; `detail: "brief"` (default) is compact, `detail: "full"` adds `inputSchema` and `exampleInput` for entries with inputs.
+- `trailstep workflows describe <ref>` and `run` accept any CLI-resolvable ref (registered, package/bundle, or direct file) through the same resolver; list is discovery, not an allowlist. Describe returns the full entry, with `requiredInputs`/`inputSchema`/`exampleInput` only when `hasInputs: true`. There is no `schemaKnown` field; custom runtime schemas may report `inputSchema: null`. `hasInputs: false` means run directly with `{}` and skip describe; `input-template` shares the same example-input helper.
+- Call-budget shortcuts: a known ref with `hasInputs: false` runs directly (1 setup call — never require list/describe); a known ref with inputs uses describe -> run (no separate input-template call); an unknown workflow uses `list(query)` brief -> run if `hasInputs: false`, else describe -> run (or `list(query, detail: "full")` -> run for a narrow query). A failed validation response already carries schema/example. Never force list before run.
+
 ## Workflow refs
 
 TrailStep accepts these workflow reference forms:
@@ -94,6 +110,7 @@ Use direct refs for local files, registered refs for named project or user workf
 - Workflow inputs should be JSON object values, not raw prose or arrays.
 - Prefer `--input-file -` for one-shot agent-generated JSON; use a named `--input-file` for large context and reproducible runs.
 - TrailStep coerces stringified scalar inputs into the types declared by the workflow input shape before validating and persisting the run; nested objects and arrays must already be JSON objects.
+- Input is validated before a run is created; machine validation failures return diagnostics, input schema, and example input without creating a run.
 - Per-workflow agent discovery is provided by the TrailStep MCP server (`trst_*` tools) and packaged skills; there are no per-workflow generated skills.
 
 ## Run lifecycle
@@ -122,6 +139,8 @@ Use direct refs for local files, registered refs for named project or user workf
 
 - Run the TrailStep MCP server for a project with `trailstep mcp [--project <dir>]` — a foreground stdio server exposing registered workflows to MCP clients as `trst_*` tools.
 - The MCP server exposes exactly six static tools: `trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_watch`, `trst_answer`, and `trst_resume`. Discover saved workflows with `trailstep workflows list --json`, describe any resolvable ref with `trailstep workflows describe <ref> --json`, then run, watch, answer, and continue.
+- Each tool is a thin CLI spawn wrapper: exit 0 returns `structuredContent` equal to the bare CLI JSON payload plus serialized JSON text with an `outputSchema`; non-zero exits return `isError: true` with the `{error:{code,message,details}}` envelope text, and internal spawns add no extra tool calls. `trst_list_workflows` defaults to one-page `brief` detail with `nextCursor: null`, supports `query`/`tag`/`limit`/`cursor`/`detail`, and `trst_watch` defaults to `verbosity: "brief"`. Tool descriptions/server instructions teach the call-budget shortcuts (known ref with `hasInputs: false` runs directly; known ref with inputs describes then runs; unknown workflows list then describe/run; validation errors return schema/example).
+- `trst_describe_workflow` accepts any CLI-resolvable ref and mirrors `trailstep workflows describe` (custom runtime schemas may report `inputSchema: null`); unknown refs return `workflow_not_found` with `details.suggestions`.
 - Per-workflow `.trailstep/mcp/trst_<id>.json` tool generation and refresh are retired; `trailstep mcp` startup prunes legacy TrailStep-owned (`generatedBy: "trailstep"`) tool JSONs and leaves foreign files untouched. A legacy per-workflow tool-mode config key is tolerated and ignored. Never hand-edit `.trailstep/mcp` artifacts.
 - `trailstep init` and `trailstep add` offer to register the server with detected coding agents via `add-mcp` (project, local gitignored, or global scope); declining or running headless prints the exact manual `npx add-mcp ...` command. pi is registered by writing pi's own MCP server entry directly (project/local scope: `<project>/.pi/mcp.json`; global scope: `$PI_CODING_AGENT_DIR` or `~/.pi/agent/mcp.json`) so pi's `exposure` / `toolExposure` profile can be applied; every other coding agent is registered through `add-mcp`.
 - MCP tools honor the same environment contract as the CLI: `TRAILSTEP_RUNS_ROOT` overrides the runs root, and `TRAILSTEP_CLI_ENTRY` points at the CLI entry used for background runs and resumes (effectively required on Windows — the win32 PATH fallback is refused).

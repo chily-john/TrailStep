@@ -63,6 +63,7 @@ import { summarizeRequestStep } from "./steps/summarize-request.step.js";
 export const featureSummary = defineWorkflow<FeatureSummaryInput, FeatureSummaryOutput>({
   id: "feature-summary",
   description: "Summarize a feature request and suggest one next step.",
+  tags: ["summary"],
   inputShape: featureSummaryInput,
   outputShape: featureSummaryOutput,
   agents: {
@@ -109,7 +110,9 @@ export const summarizeRequestStep = step({ id: "summarize-request" })
   .do((output) => done(output));
 ```
 
-For agent workflow discovery, use the TrailStep MCP server (`trst_*` tools) and the packaged skills.
+Add optional `tags` to `defineWorkflow(...)` to improve discovery. TrailStep normalizes tags (trim, lowercase, drop empties, dedupe, stable first-seen order) through `normalizeWorkflowTags`; CLI `workflows list`/`workflows describe <ref>` and the MCP discovery tools return the normalized values, while descriptions without tags remain discoverable.
+
+For agent workflow discovery, use the TrailStep MCP server's six static tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_watch`, `trst_answer`, `trst_resume`), the CLI `workflows list`/`workflows describe <ref>` commands, and the packaged skills.
 
 Run direct refs while developing:
 

@@ -49,6 +49,21 @@ describe("usageText", () => {
     );
   });
 
+  it("documents the machine contract, discovery, and watch sections in the README", async () => {
+    const readme = await readFile(join(packageRoot, "README.md"), "utf8");
+    expect(readme).toContain("## Machine JSON contract");
+    expect(readme).toContain('{"error":{"code"');
+    expect(readme).toContain("validation_failed");
+    expect(readme).toContain("details.suggestions");
+    expect(readme).toContain("## Workflow discovery and tags");
+    expect(readme).toContain('detail: "full"');
+    expect(readme).toContain("hasInputs: false");
+    expect(readme).toContain("## Watch");
+    expect(readme).toContain("blocking **wait-for-attention** call");
+    expect(readme).toContain("no-live-process");
+    expect(readme).toContain("--progress-jsonl");
+  });
+
   it("documents watch stop conditions from the event trail and run.lock (HS5-1)", () => {
     expect(usageText).toContain("blocking wait-for-attention call");
     expect(usageText).toContain("never merely because more events are appended");
@@ -132,6 +147,26 @@ describe("usageText", () => {
     expect(usageText).toContain("{{thinking}}");
     expect(usageText).toContain("{{#model}}");
     expect(usageText).toContain("{{#thinking}}");
+  });
+
+  it("documents the machine JSON contract, validation errors, and workflow discovery", () => {
+    expect(usageText).toContain("Machine JSON contract:");
+    expect(usageText).toContain("--json (or --machine-json for answer/continue)");
+    expect(usageText).toContain("one bare JSON payload on stdout");
+    expect(usageText).toContain("stdout stays empty");
+    expect(usageText).toContain('error":{"code"');
+    expect(usageText).toContain("error.code is the canonical machine discriminator");
+    expect(usageText).toContain("validation_failed");
+    expect(usageText).toContain("details.diagnostics");
+    expect(usageText).toContain("details.inputSchema");
+    expect(usageText).toContain("details.exampleInput");
+    expect(usageText).toContain("details.suggestions");
+    expect(usageText).toContain("trailstep update --workflows --check is retired");
+    expect(usageText).toContain("Workflow discovery and tags:");
+    expect(usageText).toContain("saved/registered catalog only");
+    expect(usageText).toContain("--detail full");
+    expect(usageText).toContain("hasInputs: false means run directly with {}");
+    expect(usageText).toContain("trim, lowercase, drop empties, dedupe");
   });
 
   it("documents watch flags for both follow modes", () => {

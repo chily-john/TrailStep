@@ -30,6 +30,13 @@ Runtime events are appended to `.trailstep/runs/<runName>/events.jsonl` by defau
 
 Storage lifecycle (`storage.lifecycle` via the CLI) archives or deletes terminal, unpinned runs. Two lock limitations are known and documented at the implementation: the lock check and the archive/delete mutation are not atomic (a process can acquire the lock between them), and a stale `run.lock` whose pid was reused by another live process blocks archive/delete indefinitely. See the CLI reference's [Storage lifecycle limitations](../cli/README.md#storage-lifecycle-limitations) for the risk and the shape of a future fix.
 
+## Workflow metadata, validation, and shared run state
+
+- Workflow definitions accept optional `tags?: readonly string[]`. `normalizeWorkflowTags` is the single normalizer (trim, lowercase, drop empties, dedupe, stable first-seen order) shared by `defineWorkflow` and CLI/MCP discovery.
+- `coerceScalarStrings` provides the shared stringified-scalar coercion used for workflow input before schema validation; CLI machine validation returns `validation_failed` diagnostics with the input schema and example input.
+- The shared run-state classifier (`classifyRunState` and `toPublicWatchRunState`) derives state from the parsed event trail and `run.lock`; CLI watch and MCP consume the same classifier and watch helpers (`resolveWatchStop`, `describeWatchCrash`, `extractWatchTerminalFailure`, `readWatchRunEventsSince`, `readWatchRunTrail`). An empty trail with no live owner is stale/crashed (`no-live-process`) rather than `started`; a live `run.lock` stays active/started.
+- Config parsing tolerates and ignores the retired `mcp.perWorkflowTools` key so existing configs keep loading.
+
 ## Provider package export convention
 
 Provider packages expose their definition from the package root as an ESM export named `trailstepProvider`. The exported object must include a serializable `manifest`; optional hook functions belong beside the manifest, not inside it:

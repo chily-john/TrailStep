@@ -61,12 +61,14 @@ describe("parseRunInvocation", () => {
   });
 
   it("rejects legacy resume syntax and points users to retry", () => {
-    expect(() =>
-      parseRunInvocation(["@acme/trailstep-workflows:reviewFeature", "--resume"]),
-    ).toThrow(CliUsageError);
-    expect(() =>
-      parseRunInvocation(["@acme/trailstep-workflows:reviewFeature", "--resume"]),
-    ).toThrow(/trailstep retry/i);
+    for (const flag of ["--resume", "--resume=1"]) {
+      expect(() => parseRunInvocation(["@acme/trailstep-workflows:reviewFeature", flag])).toThrow(
+        CliUsageError,
+      );
+      expect(() => parseRunInvocation(["@acme/trailstep-workflows:reviewFeature", flag])).toThrow(
+        /trailstep retry/i,
+      );
+    }
   });
 
   it("parses generated input flags and --set assignments", () => {

@@ -628,7 +628,7 @@ describe("workflows describe --json", () => {
     ]);
   });
 
-  it("fails closed with invalid_workflow_schema for malformed custom schemas through describe, list, and input-template", async ({
+  it("fails closed for malformed custom schemas with invalid_workflow_schema through describe/list and a clear message through input-template", async ({
     task,
   }) => {
     const cwd = await createCwd(task.id);

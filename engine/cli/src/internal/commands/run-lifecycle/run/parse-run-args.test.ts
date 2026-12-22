@@ -4,8 +4,10 @@ import { CliUsageError } from "../../../command-contract/command-contract.js";
 import { parseRunArgs } from "./parse-run-args.js";
 
 describe("parseRunArgs", () => {
-  it("rejects legacy --resume and points users to retry", () => {
-    expect(() => parseRunArgs(["--resume"])).toThrow(CliUsageError);
-    expect(() => parseRunArgs(["--resume"])).toThrow(/trailstep retry/i);
+  it("rejects legacy --resume and --resume=value forms and points users to retry", () => {
+    for (const argv of [["--resume"], ["--resume=1"]]) {
+      expect(() => parseRunArgs(argv)).toThrow(CliUsageError);
+      expect(() => parseRunArgs(argv)).toThrow(/trailstep retry/i);
+    }
   });
 });

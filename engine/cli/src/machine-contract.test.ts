@@ -476,13 +476,15 @@ describe("shared CLI machine --json contract", () => {
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("treats legacy --resume as a rejected flag with no value in either --json order", async ({
+  it("treats legacy --resume and --resume=value as rejected flags with no value in either --json order", async ({
     task,
   }) => {
     const cwd = await createCwd(task.id);
     for (const argv of [
       ["./workflows/simple.mjs", "r1", "--resume", "--json"],
       ["./workflows/simple.mjs", "r1", "--json", "--resume"],
+      ["./workflows/simple.mjs", "r1", "--resume=1", "--json"],
+      ["./workflows/simple.mjs", "r1", "--json", "--resume=1"],
     ]) {
       const result = await runCli(cwd, argv);
       expect(result.code).toBe(1);

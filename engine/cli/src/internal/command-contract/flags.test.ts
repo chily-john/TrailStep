@@ -91,4 +91,17 @@ describe("parseCommandFlags", () => {
 
     expect(flags.scope).toBe("global");
   });
+
+  it("applies rejected flags in both --flag and --flag=value forms", () => {
+    for (const flag of ["--resume", "--resume=1"]) {
+      expect(() =>
+        parseCommandFlags([flag, "--json"], {
+          commandLabel: "trailstep run",
+          booleanFlags: ["--json"],
+          onUnknownFlag: "value",
+          rejectedFlags: { "--resume": "Legacy --resume is no longer supported." },
+        }),
+      ).toThrow(new CliUsageError("Legacy --resume is no longer supported."));
+    }
+  });
 });

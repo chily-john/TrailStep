@@ -80,7 +80,10 @@ export function parseCommandFlags(
       continue;
     }
 
-    const rejectedMessage = options.rejectedFlags?.[option];
+    const equalsIndex = option.startsWith("--") ? option.indexOf("=") : -1;
+    const rejectedMessage =
+      options.rejectedFlags?.[option] ??
+      (equalsIndex > 2 ? options.rejectedFlags?.[option.slice(0, equalsIndex)] : undefined);
     if (rejectedMessage !== undefined) {
       throw new CliUsageError(rejectedMessage);
     }
@@ -90,7 +93,6 @@ export function parseCommandFlags(
       continue;
     }
 
-    const equalsIndex = option.startsWith("--") ? option.indexOf("=") : -1;
     if (equalsIndex > 2) {
       const flagToken = option.slice(0, equalsIndex);
       if (valueFlags.has(flagToken) && equalsValueFlags.has(flagToken)) {

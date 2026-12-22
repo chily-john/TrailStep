@@ -61,7 +61,7 @@ The written entry carries `exposure: "codemode"` for the whole server plus a `to
 ## Environment
 
 - `TRAILSTEP_RUNS_ROOT` — overrides the runs root for run resolution and background run placement (resolved against the run cwd; default `<cwd>/.trailstep/runs`).
-- `TRAILSTEP_CLI_ENTRY` — absolute path of the `@trailstep/cli` entry used to spawn CLI commands; falls back to the running process when it is the CLI (detected from the built `<package>/dist/index.js` layout plus `<package>/package.json`), then a workspace/installed CLI lookup. The CLI background-continue adapter keeps its own resolution helper to avoid an MCP→CLI import cycle; both helpers follow this same explicit → env → running-process → workspace order. On win32 the `run` PATH fallback is refused, so Windows callers must set this variable or `trst_run_workflow` reports an error.
+- `TRAILSTEP_CLI_ENTRY` — path of the `@trailstep/cli` entry used to spawn CLI commands (trimmed and normalized with `resolve()`); falls back to the running process when it is the CLI (detected from the built `<package>/dist/index.js` layout plus `<package>/package.json`), then a workspace/installed CLI lookup. `@trailstep/mcp` exports this resolver (`resolveCliEntry`, `TRAILSTEP_CLI_ENTRY_ENV`) and the CLI background-continue adapter reuses it, so both sides follow one explicit → env → running-process → workspace order and normalization policy. On win32 the `run` PATH fallback is refused, so Windows callers must set this variable or `trst_run_workflow` reports an error.
 
 ## Tests
 

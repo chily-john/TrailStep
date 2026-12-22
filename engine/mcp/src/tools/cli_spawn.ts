@@ -356,9 +356,9 @@ export function errorMessage(error: unknown): string {
 /**
  * Single @trailstep/cli entry resolution for the MCP tools.
  *
- * Resolves, in order:
+ * Resolves, in order (explicit entries are trimmed and normalized with `resolve()`):
  * 1. an explicit CLI entry option,
- * 2. the `TRAILSTEP_CLI_ENTRY` environment override (used verbatim),
+ * 2. the `TRAILSTEP_CLI_ENTRY` environment override (trimmed and normalized),
  * 3. the running process, when this process IS the trailstep CLI
  *    (`trailstep mcp` foreground server),
  * 4. a node_modules / workspace walk-up for the installed or workspace CLI.

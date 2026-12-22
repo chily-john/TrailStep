@@ -117,9 +117,14 @@ export function argvRequestsMachineJson(argv: readonly string[]): boolean {
     if (argument === undefined) {
       continue;
     }
-    if (spec.rejectedFlags?.[argument] !== undefined) {
-      // Rejected flags fail the command but take no value; the remaining
-      // arguments (including --json) still select machine mode.
+    const equalsIndex = argument.startsWith("--") ? argument.indexOf("=") : -1;
+    const rejectedKey = equalsIndex > 2 ? argument.slice(0, equalsIndex) : argument;
+    if (
+      spec.rejectedFlags?.[argument] !== undefined ||
+      spec.rejectedFlags?.[rejectedKey] !== undefined
+    ) {
+      // Rejected flags (including --flag=value forms) fail the command but take
+      // no value; the remaining arguments (including --json) still select machine mode.
       continue;
     }
     if (spec.booleanFlags.includes(argument)) {

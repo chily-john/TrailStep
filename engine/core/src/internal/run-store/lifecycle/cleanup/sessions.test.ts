@@ -7,8 +7,8 @@ import {
   trailstepSessionDir,
   trailstepSessionRecordPath,
   trailstepSessionsDir,
-  writeAgentSessionRecordArtifact,
 } from "../../../../contracts/trailstep/trailstep.js";
+import { writeAgentSessionRecordArtifact } from "../../artifacts/artifacts.js";
 import { applyStorageLifecycle, planStorageLifecycle } from "../lifecycle.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;

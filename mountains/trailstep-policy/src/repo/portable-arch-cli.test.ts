@@ -111,8 +111,16 @@ describe("portable architecture CLI entry", () => {
     // CLI test edges (storage-command.test.ts imports the storage door and
     // the command-contract error type for the direct lock-error pin):
     // 1168/3543 -> 1168/3545.
-    expect(written.files.total).toBe(1168);
-    expect(written.edges.total).toBe(3545);
+    // Work order A (rank-0 contract purity refactor) adds one production core
+    // file (`internal/run-store/artifacts/project-state-store.ts`) and its two
+    // production value edges (artifacts front-door re-export and the
+    // contracts/trailstep import), plus six test edges: cleanup.test.ts and
+    // sessions.test.ts import the artifacts door, project-state-store.test.ts
+    // imports the owner module and the trailstep contract helpers, and
+    // index.test.ts adds two root type-reference edges. Re-anchored
+    // 1168/3545 -> 1170/3553.
+    expect(written.files.total).toBe(1170);
+    expect(written.edges.total).toBe(3553);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

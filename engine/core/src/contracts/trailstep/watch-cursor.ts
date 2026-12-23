@@ -1,18 +1,15 @@
-import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { join } from "node:path";
 
 import { isPlainObject } from "../../json/json.js";
 import { trailstepMcpCursorDir } from "./storage-layout.js";
 
 /**
- * Local, gitignored per-run watch cursor persistence.
+ * Local, gitignored per-run watch cursor record shape, parser and serializer.
  *
  * The one cursor record shape is `{runId, cursor}` stored under the project's
  * `.trailstep/mcp/.cursor/` directory. The path layout, parser and serializer
- * live here so the CLI writer, watch reader and lifecycle cleanup share one
- * definition.
+ * are rank-0 primitives; filesystem persistence lives in the run-store owner
+ * (`internal/run-store/artifacts/project-state-store.ts`).
  */
 export interface WatchCursorRecord {
   readonly runId?: string;
@@ -75,40 +72,4 @@ export function parseWatchCursorRecordText(
 
 export function serializeWatchCursorRecord(runKey: string, cursor: number): string {
   return `${JSON.stringify({ runId: runKey, cursor })}\n`;
-}
-
-export async function readPersistedWatchCursor(
-  cursorFile: string,
-  runKey: string,
-): Promise<number | undefined> {
-  let text: string;
-  try {
-    text = await readFile(cursorFile, "utf8");
-  } catch {
-    return undefined;
-  }
-  const parsed = parseWatchCursorRecordText(text, runKey);
-  return parsed.ok ? parsed.record.cursor : undefined;
-}
-
-export async function persistWatchCursor(
-  cursorFile: string,
-  runKey: string,
-  cursor: number,
-): Promise<void> {
-  await mkdir(dirname(cursorFile), { recursive: true });
-  const tmpFile = `${cursorFile}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  await writeFile(tmpFile, serializeWatchCursorRecord(runKey, cursor), "utf8");
-  const maxAttempts = 8;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      await rename(tmpFile, cursorFile);
-      return;
-    } catch (error) {
-      if (attempt === maxAttempts) {
-        throw error;
-      }
-      await sleep(15 * attempt);
-    }
-  }
 }

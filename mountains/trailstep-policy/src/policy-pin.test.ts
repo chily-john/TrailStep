@@ -1390,14 +1390,17 @@ const PINNED_TREES = [
       {
         name: "session record",
         artifact: "session.json",
-        writers: ["engine/core/src/contracts/trailstep/session-record.ts"],
+        writers: ["engine/core/src/internal/run-store/artifacts/project-state-store.ts"],
         readers: ["engine/core/src/internal/run-store/lifecycle/cleanup/sessions.ts"],
       },
       {
         name: "watch cursor record",
         artifact: "<runKey>.json",
-        writers: ["engine/core/src/contracts/trailstep/watch-cursor.ts"],
-        readers: ["engine/core/src/internal/run-store/lifecycle/cleanup/mcp.ts"],
+        writers: ["engine/core/src/internal/run-store/artifacts/project-state-store.ts"],
+        readers: [
+          "engine/core/src/internal/run-store/artifacts/project-state-store.ts",
+          "engine/core/src/internal/run-store/lifecycle/cleanup/mcp.ts",
+        ],
       },
     ],
     ruleHomes: [

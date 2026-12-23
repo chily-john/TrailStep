@@ -143,10 +143,15 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // windows keep their widths and follow the new measurement.
 // S3+S4 fix round 1 adds one core value edge as lifecycle/state.ts reuses the
 // single isPidAlive owner from run-lock: 1333/785 -> 1334/786.
+// Work order A (rank-0 contract purity refactor) adds one production file
+// (`internal/run-store/artifacts/project-state-store.ts`) and two production
+// value edges (the artifacts front-door re-export and the owner module's import
+// of contracts/trailstep/trailstep): 1334/786 -> 1336/788, files 298 -> 299,
+// type edges hold at 548.
 const GOLDEN = {
-  files: { expected: 298, delta: 5 },
-  edges: { expected: 1334, delta: 15 },
-  valueEdges: { expected: 786, delta: 10 },
+  files: { expected: 299, delta: 5 },
+  edges: { expected: 1336, delta: 15 },
+  valueEdges: { expected: 788, delta: 10 },
   typeEdges: { expected: 548, delta: 10 },
 } as const;
 
@@ -288,10 +293,15 @@ const GOLDEN = {
 // re-exports: 296/1316/769/547 -> 297/1323/775/548. S3+S4 add the manifest
 // child-env module: 297/1323/775/548 -> 298/1333/785/548. S3+S4 fix round 1
 // adds one value edge for the shared isPidAlive owner: 1333/785 -> 1334/786.
+// Work order A (rank-0 contract purity refactor) moves watch-cursor and
+// session-record fs persistence into
+// `internal/run-store/artifacts/project-state-store.ts` and re-exports it
+// through the artifacts front door: one production file and two value edges,
+// 1334/786 -> 1336/788; type edges hold at 548.
 const MEASURED = {
-  files: 298,
-  edges: 1334,
-  valueEdges: 786,
+  files: 299,
+  edges: 1336,
+  valueEdges: 788,
   typeEdges: 548,
 } as const;
 

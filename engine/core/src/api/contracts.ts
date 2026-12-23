@@ -193,9 +193,7 @@ export {
   parseStorageLifecycleDurationDays,
   parseWatchCursorRecord,
   parseWatchCursorRecordText,
-  persistWatchCursor,
   RUNS_ARCHIVE_DIR_NAME,
-  readPersistedWatchCursor,
   serializeAgentSessionRecord,
   serializeWatchCursorRecord,
   TRAILSTEP_CONFIG_FILE_NAME,
@@ -233,5 +231,4 @@ export {
   watchCursorPath,
   withTrailstepScratchInstruction,
   withTrailstepTmpDirEnv,
-  writeAgentSessionRecordArtifact,
 } from "../contracts/trailstep/trailstep.js";

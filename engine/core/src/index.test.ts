@@ -23,6 +23,17 @@ describe("@trailstep/core public API", () => {
     expect(core.TrailStepFailureError).toBeTypeOf("function");
   });
 
+  it("keeps project-state persistence helpers and record types on the package root", () => {
+    expect(core.persistWatchCursor).toBeTypeOf("function");
+    expect(core.readPersistedWatchCursor).toBeTypeOf("function");
+    expect(core.writeAgentSessionRecordArtifact).toBeTypeOf("function");
+
+    type PublicWatchCursorRecord = import("./index.js").WatchCursorRecord;
+    type PublicAgentSessionRecord = import("./index.js").AgentSessionRecord;
+    expectTypeOnly<PublicWatchCursorRecord>();
+    expectTypeOnly<PublicAgentSessionRecord>();
+  });
+
   it("does not export built-in provider registry symbols", async () => {
     expect("providerRegistry" in core).toBe(false);
 

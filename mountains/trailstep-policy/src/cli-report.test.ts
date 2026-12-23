@@ -269,19 +269,19 @@ describe("real registry", () => {
       layer: "runtime",
       gate: "block",
       files: {
-        total: 435,
-        production: 301,
-        tests: 134,
+        total: 437,
+        production: 302,
+        tests: 135,
         components: 0,
       },
       edges: {
-        total: 1741,
+        total: 1749,
         production: {
-          total: 1338,
-          value: 786,
+          total: 1340,
+          value: 788,
           type: 552,
         },
-        test: 403,
+        test: 409,
         component: {
           total: 0,
           value: 0,
@@ -754,15 +754,15 @@ describe("real registry", () => {
   it("pins the aggregate scorecard shape and a clean blocking verdict", () => {
     expect(report.scorecard.schemaVersion).toBe(3);
     expect(report.scorecard.files).toEqual({
-      total: 1168,
-      production: 806,
-      tests: 361,
+      total: 1170,
+      production: 807,
+      tests: 362,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3545,
-      production: { total: 2685, value: 1740, type: 945 },
-      test: 857,
+      total: 3553,
+      production: { total: 2687, value: 1742, type: 945 },
+      test: 863,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

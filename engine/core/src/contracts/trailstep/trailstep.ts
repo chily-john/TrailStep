@@ -13,7 +13,6 @@ export {
   parseAgentSessionRecord,
   parseAgentSessionRecordText,
   serializeAgentSessionRecord,
-  writeAgentSessionRecordArtifact,
 } from "./session-record.js";
 export {
   AGENT_SESSION_LAUNCH_PROMPT_FILE_NAME,
@@ -58,8 +57,6 @@ export type { WatchCursorParseResult, WatchCursorRecord } from "./watch-cursor.j
 export {
   parseWatchCursorRecord,
   parseWatchCursorRecordText,
-  persistWatchCursor,
-  readPersistedWatchCursor,
   serializeWatchCursorRecord,
   watchCursorFileName,
   watchCursorPath,

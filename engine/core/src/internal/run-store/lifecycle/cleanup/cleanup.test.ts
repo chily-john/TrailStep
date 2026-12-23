@@ -17,8 +17,8 @@ import {
   trailstepTmpArchiveDir,
   trailstepTmpDir,
   trailstepTmpReclaimedDir,
-  writeAgentSessionRecordArtifact,
 } from "../../../../contracts/trailstep/trailstep.js";
+import { writeAgentSessionRecordArtifact } from "../../artifacts/artifacts.js";
 import {
   applyStorageLifecycle,
   planStorageLifecycle,

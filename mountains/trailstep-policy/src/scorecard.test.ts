@@ -249,8 +249,13 @@ describe("golden scorecard over engine/core/src", () => {
     // S3+S4 add the manifest child-env module and two core test files:
     // 297/1323/775/548 -> 298/1333/785/548. S3+S4 fix round 1 adds one value
     // edge for the shared isPidAlive owner: 1333/785 -> 1334/786.
-    expect(first.files.production).toBe(298);
-    expect(first.edges.production).toEqual({ total: 1334, value: 786, type: 548 });
+    // Work order A (rank-0 contract purity refactor) adds one production file
+    // (`internal/run-store/artifacts/project-state-store.ts`) and its two
+    // production value edges (artifacts front-door re-export and the
+    // contracts/trailstep import): 298/1334/786/548 ->
+    // 299/1336/788/548.
+    expect(first.files.production).toBe(299);
+    expect(first.edges.production).toEqual({ total: 1336, value: 788, type: 548 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -302,12 +307,15 @@ describe("golden scorecard over engine/core/src", () => {
     // 84 -> 86 folders, and five new cleanup test files (tmp, reclaim, mcp,
     // sessions, cleanup) alongside the moved archive/eligibility/mutations
     // tests: owner test children 98 -> 103. S3+S4 add initialization.test.ts as
-    // one owner test child: 103 -> 104.
+    // one owner test child: 103 -> 104. Work order A adds the colocated
+    // project-state-store.test.ts under run-store/artifacts as one owner test
+    // child (not a width child, even though the owner folder is now 8/8):
+    // 104 -> 105.
     expect(first.metrics.folderWidth.owner.folders).toBe(86);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("engine/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(104);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(105);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);

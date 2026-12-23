@@ -1,5 +1,6 @@
 // Front door for the run artifacts family: the run directory, the event log,
-// durable JSON state, step artifact layout, and the wait request/answer seam.
+// durable JSON state, step artifact layout, the wait request/answer seam, and
+// project-scoped watch-cursor/session-record persistence.
 export type { Event } from "../../../contracts/events/events.types.js";
 export {
   isReservedRunsRootEntry,
@@ -49,6 +50,11 @@ export {
   TRAILSTEP_DIR_NAME,
   validateStorageRunId,
 } from "./paths.js";
+export {
+  persistWatchCursor,
+  readPersistedWatchCursor,
+  writeAgentSessionRecordArtifact,
+} from "./project-state-store.js";
 export type {
   StepArtifactPaths,
   WaitArtifactPaths,

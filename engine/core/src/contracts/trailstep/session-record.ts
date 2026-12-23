@@ -1,5 +1,3 @@
-import { writeFile } from "node:fs/promises";
-
 import { isPlainObject } from "../../json/json.js";
 import type { TrailStepAgentTarget } from "../agents/agents.types.js";
 import type { ManagedSessionPromptInjectionMode } from "../process/process.types.js";
@@ -177,11 +175,4 @@ export function parseAgentSessionRecordText(text: string): AgentSessionParseResu
 
 export function serializeAgentSessionRecord(record: AgentSessionRecord): string {
   return `${JSON.stringify(record, null, 2)}\n`;
-}
-
-export async function writeAgentSessionRecordArtifact(
-  filePath: string,
-  record: AgentSessionRecord,
-): Promise<void> {
-  await writeFile(filePath, serializeAgentSessionRecord(record), "utf8");
 }

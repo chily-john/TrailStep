@@ -1,4 +1,4 @@
-import { readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -15,7 +15,7 @@ import {
   readStorageLifecycleStatus,
   resolveStorageLifecyclePolicy,
 } from "./lifecycle.js";
-import { readArchiveManifests } from "./storage/storage.js";
+import { archiveRun, readArchiveManifest, readArchiveManifests } from "./storage/storage.js";
 
 describe("storage lifecycle planning", () => {
   it("does nothing when lifecycle is disabled", async ({ task }) => {
@@ -261,5 +261,114 @@ describe("storage lifecycle planning", () => {
       "archive:default-archive",
       "delete-hot:default-delete",
     ]);
+  });
+  it("reports corrupt archive manifest warnings when disabled and dedupes manifest owner warnings", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const trailstepRoot = join(cwd, ".trailstep");
+    const runsRoot = join(trailstepRoot, "runs");
+    await rm(cwd, { recursive: true, force: true });
+    await mkdir(join(runsRoot, ".archive"), { recursive: true });
+    await writeFile(join(runsRoot, ".archive", "broken.manifest.json"), "{not json\n", "utf8");
+    const tmpEntry = join(trailstepRoot, "tmp", "broken");
+    await mkdir(tmpEntry, { recursive: true });
+    const projectEntry = join(trailstepRoot, "tmp", "project");
+    await mkdir(projectEntry, { recursive: true });
+    const oldTime = new Date("2026-01-01T00:00:00.000Z");
+    await utimes(projectEntry, oldTime, oldTime);
+    await utimes(tmpEntry, oldTime, oldTime);
+    const now = new Date("2026-02-01T00:00:00.000Z");
+
+    const enabledStatus = await readStorageLifecycleStatus({ cwd, runsRoot, now });
+    expect(enabledStatus.pendingActions).toBeGreaterThan(0);
+    expect(enabledStatus.warnings).toHaveLength(1);
+    expect(enabledStatus.warnings?.[0]).toContain(
+      "Could not read archived manifest broken.manifest.json",
+    );
+
+    const disabledStatus = await readStorageLifecycleStatus({
+      cwd,
+      runsRoot,
+      now,
+      policy: { enabled: false },
+    });
+    expect(disabledStatus.enabled).toBe(false);
+    expect(disabledStatus.pendingActions).toBe(0);
+    expect(disabledStatus.warnings).toHaveLength(1);
+    expect(disabledStatus.warnings?.[0]).toContain(
+      "Could not read archived manifest broken.manifest.json",
+    );
+
+    const disabledApply = await applyStorageLifecycle({
+      cwd,
+      runsRoot,
+      now,
+      policy: { enabled: false },
+    });
+    expect(disabledApply.planned).toEqual([]);
+    expect(disabledApply.applied).toEqual([]);
+    expect(disabledApply.warnings).toEqual([
+      expect.stringContaining("Could not read archived manifest broken.manifest.json"),
+    ]);
+    await expect(stat(tmpEntry)).resolves.toBeDefined();
+    await expect(stat(projectEntry)).resolves.toBeDefined();
+  });
+
+  it("treats a symlinked runs/.archive container as unreadable and never reads or deletes its target", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    await rm(cwd, { recursive: true, force: true });
+    await mkdir(runsRoot, { recursive: true });
+    const outside = join(cwd, "outside-archive");
+    await mkdir(outside, { recursive: true });
+    const manifestText = `${JSON.stringify({
+      schemaVersion: 2,
+      payloadFormat: "tar.gz",
+      runId: "archived-old",
+      lastTimestamp: "2026-01-01T00:00:00.000Z",
+    })}\n`;
+    await writeFile(join(outside, "archived-old.manifest.json"), manifestText, "utf8");
+    await writeFile(join(outside, "archived-old.tar.gz"), "payload", "utf8");
+    await symlink(outside, join(runsRoot, ".archive"));
+
+    const scan = await readArchiveManifests(runsRoot);
+    expect(scan.manifests).toEqual([]);
+    expect(scan.problems).toHaveLength(1);
+    expect(scan.problems[0]).toMatchObject({
+      entry: join(runsRoot, ".archive"),
+      code: "unreadable",
+    });
+    expect(scan.problems[0]?.message).toContain("symbolic link");
+    const single = await readArchiveManifest(runsRoot, "archived-old");
+    expect(single.manifest).toBeUndefined();
+    expect(single.problem?.code).toBe("unreadable");
+
+    const policy = { enabled: true, archiveAfterDays: false as const, deleteAfterDays: 1 };
+    const now = new Date("2026-02-01T00:00:00.000Z");
+    const planned = await planStorageLifecycle({ cwd, runsRoot, policy, now });
+    expect(planned.filter((action) => action.action === "delete-archive")).toEqual([]);
+    const status = await readStorageLifecycleStatus({ cwd, runsRoot, policy, now });
+    expect(status.archivedRuns).toBe(0);
+    expect(
+      status.warnings?.some(
+        (warning) =>
+          warning.includes("archive directory is unsafe") && warning.includes("symbolic link"),
+      ),
+    ).toBe(true);
+    const result = await applyStorageLifecycle({ cwd, runsRoot, policy, now });
+    expect(result.failures).toEqual([]);
+    expect(result.applied.filter((action) => action.action === "delete-archive")).toEqual([]);
+    await expect(stat(join(outside, "archived-old.manifest.json"))).resolves.toBeDefined();
+    await expect(stat(join(outside, "archived-old.tar.gz"))).resolves.toBeDefined();
+
+    await writeTerminalRun(runsRoot, "new-archive-run", "workflow-a", "2026-01-01T00:00:00.000Z");
+    await expect(archiveRun({ runsRoot, runId: "new-archive-run" })).rejects.toThrow(
+      /symbolic link/u,
+    );
+    expect(await readdir(outside)).toEqual(["archived-old.manifest.json", "archived-old.tar.gz"]);
+    await expect(stat(join(runsRoot, "new-archive-run"))).resolves.toBeDefined();
   });
 });

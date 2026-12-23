@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, rename, rm, utimes } from "node:fs/promises";
+import { lstat, readdir, rename, rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -9,13 +9,24 @@ import {
 } from "../../../../contracts/trailstep/trailstep.js";
 import { errorMessage, isNodeError } from "../../../../json/json.js";
 import { writeTarGzPayload } from "../archive/archive.js";
-import { assessStorageEligibility, readArchiveManifest } from "../storage/storage.js";
+import {
+  archiveManifestProblemWarning,
+  assertSafeDirectoryChain,
+  assessStorageEligibility,
+  ensureRealDirectoryChain,
+  inspectDirectoryChain,
+  readArchiveManifest,
+  unsafeContainerWarning,
+} from "../storage/storage.js";
 import type { StorageLifecycleAction, StorageLifecyclePlanResult } from "./action.js";
 import { lstatIfExists } from "./entry-age.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ARCHIVE_SUFFIX = ".tar.gz";
 const MAX_ARCHIVE_NAME_LENGTH = 160;
+const TMP_SEGMENTS = [TRAILSTEP_TMP_DIR_NAME] as const;
+const ARCHIVE_SEGMENTS = [TRAILSTEP_TMP_DIR_NAME, TRAILSTEP_TMP_ARCHIVE_DIR_NAME] as const;
+const RECLAIMED_SEGMENTS = [TRAILSTEP_TMP_DIR_NAME, TRAILSTEP_TMP_RECLAIMED_DIR_NAME] as const;
 
 interface TmpHotEntry {
   readonly id: string;
@@ -45,11 +56,32 @@ interface TmpPlanOptions {
 }
 
 export async function planTmpActions(options: TmpPlanOptions): Promise<StorageLifecyclePlanResult> {
-  const tmpDir = join(options.trailstepRoot, TRAILSTEP_TMP_DIR_NAME);
-  const hot = await listHotTmpEntries(tmpDir);
-  const archived = await listTmpArchivedEntries(tmpDir);
+  const warnings: string[] = [];
+  const tmpInspection = await inspectDirectoryChain(options.trailstepRoot, TMP_SEGMENTS);
+  if (tmpInspection.state !== "ok") {
+    if (tmpInspection.state === "unsafe") {
+      warnings.push(unsafeContainerWarning("tmp cleanup", tmpInspection));
+    }
+    return { actions: [], warnings };
+  }
+  const archiveInspection = await inspectDirectoryChain(options.trailstepRoot, ARCHIVE_SEGMENTS);
+  const reclaimedInspection = await inspectDirectoryChain(
+    options.trailstepRoot,
+    RECLAIMED_SEGMENTS,
+  );
+  if (archiveInspection.state === "unsafe") {
+    warnings.push(unsafeContainerWarning("tmp archive cleanup", archiveInspection));
+  }
+  if (reclaimedInspection.state === "unsafe") {
+    warnings.push(unsafeContainerWarning("reclaimed tmp cleanup", reclaimedInspection));
+  }
+  const canUseArchive = archiveInspection.state !== "unsafe";
+  const hot = await listHotTmpEntries(options.trailstepRoot, reclaimedInspection.state === "ok");
+  const archived = canUseArchive
+    ? await listTmpArchivedEntries(options.trailstepRoot)
+    : { entries: [], warnings: [] };
   const actions: StorageLifecycleAction[] = [];
-  const warnings = [...hot.warnings, ...archived.warnings];
+  warnings.push(...hot.warnings, ...archived.warnings);
   const nowMs = options.now.getTime();
 
   for (const entry of hot.entries) {
@@ -80,7 +112,11 @@ export async function planTmpActions(options: TmpPlanOptions): Promise<StorageLi
         path: entry.path,
         reason: `${label} is ${Math.floor(ageDays)}d old (deleteAfterDays=${options.deleteAfterDays})`,
       });
-    } else if (options.archiveAfterDays !== false && ageDays >= options.archiveAfterDays) {
+    } else if (
+      canUseArchive &&
+      options.archiveAfterDays !== false &&
+      ageDays >= options.archiveAfterDays
+    ) {
       actions.push({
         action: "tmp-archive",
         target: entry.id,
@@ -110,9 +146,25 @@ export async function planTmpActions(options: TmpPlanOptions): Promise<StorageLi
 export async function countTmpInventory(options: {
   readonly trailstepRoot: string;
 }): Promise<TmpInventoryCounts> {
-  const tmpDir = join(options.trailstepRoot, TRAILSTEP_TMP_DIR_NAME);
-  const hot = await listHotTmpEntries(tmpDir);
-  const archived = await listTmpArchivedEntries(tmpDir);
+  const zeros: TmpInventoryCounts = {
+    tmpHotEntries: 0,
+    tmpArchivedEntries: 0,
+    reclaimedEntries: 0,
+  };
+  const tmpInspection = await inspectDirectoryChain(options.trailstepRoot, TMP_SEGMENTS);
+  if (tmpInspection.state !== "ok") {
+    return zeros;
+  }
+  const archiveInspection = await inspectDirectoryChain(options.trailstepRoot, ARCHIVE_SEGMENTS);
+  const reclaimedInspection = await inspectDirectoryChain(
+    options.trailstepRoot,
+    RECLAIMED_SEGMENTS,
+  );
+  const hot = await listHotTmpEntries(options.trailstepRoot, reclaimedInspection.state === "ok");
+  const archived =
+    archiveInspection.state === "ok"
+      ? await listTmpArchivedEntries(options.trailstepRoot)
+      : { entries: [], warnings: [] };
   return {
     tmpHotEntries: hot.entries.filter((entry) => !entry.reclaimed).length,
     tmpArchivedEntries: archived.entries.length,
@@ -134,22 +186,38 @@ export function tmpArchiveFileName(entryId: string): string {
 
 export async function applyTmpArchiveAction(
   action: StorageLifecycleAction,
-  options: { readonly trailstepRoot: string },
+  options: { readonly trailstepRoot: string; readonly runsRoot: string },
 ): Promise<void> {
-  const archiveDir = join(
+  const sourceGuard = await assertSafeDirectoryChain(
     options.trailstepRoot,
-    TRAILSTEP_TMP_DIR_NAME,
-    TRAILSTEP_TMP_ARCHIVE_DIR_NAME,
+    tmpSourceSegments(action.target),
   );
+  if (sourceGuard === "missing") {
+    throw new Error(`Tmp entry ${action.target} no longer exists.`);
+  }
+  await assertTmpEntryOwnerSafe(action.target, options.runsRoot);
   const sourceStats = await lstat(action.path);
   if (!sourceStats.isDirectory() || sourceStats.isSymbolicLink()) {
     throw new Error(`Tmp entry ${action.target} is not an archivable directory.`);
   }
-  await mkdir(archiveDir, { recursive: true });
+  await ensureRealDirectoryChain(options.trailstepRoot, ARCHIVE_SEGMENTS);
+  const archiveDir = join(options.trailstepRoot, ...ARCHIVE_SEGMENTS);
   const destination = await uniqueArchivePath(archiveDir, tmpArchiveFileName(action.target));
   const tempPath = `${destination}.${process.pid}.${randomUUID()}.tmp`;
   try {
+    const beforeWrite = await inspectDirectoryChain(options.trailstepRoot, ARCHIVE_SEGMENTS);
+    if (beforeWrite.state !== "ok") {
+      throw new Error(
+        `Refusing tmp archive write through unsafe container: ${beforeWrite.message ?? beforeWrite.path}`,
+      );
+    }
     await writeTarGzPayload(action.path, tempPath);
+    const beforeRename = await inspectDirectoryChain(options.trailstepRoot, ARCHIVE_SEGMENTS);
+    if (beforeRename.state !== "ok") {
+      throw new Error(
+        `Refusing tmp archive rename through unsafe container: ${beforeRename.message ?? beforeRename.path}`,
+      );
+    }
     await rename(tempPath, destination);
     const sourceTime = new Date(sourceStats.mtimeMs);
     await utimes(destination, sourceTime, sourceTime);
@@ -161,12 +229,49 @@ export async function applyTmpArchiveAction(
   }
 }
 
-export async function applyTmpDeleteHotAction(action: StorageLifecycleAction): Promise<void> {
+export async function applyTmpDeleteHotAction(
+  action: StorageLifecycleAction,
+  options: { readonly trailstepRoot: string; readonly runsRoot: string },
+): Promise<void> {
+  const sourceGuard = await assertSafeDirectoryChain(
+    options.trailstepRoot,
+    tmpSourceSegments(action.target),
+  );
+  if (sourceGuard === "missing") {
+    return;
+  }
+  await assertTmpEntryOwnerSafe(action.target, options.runsRoot);
   await rm(action.path, { recursive: true, force: true });
 }
 
-export async function applyTmpDeleteArchiveAction(action: StorageLifecycleAction): Promise<void> {
+export async function applyTmpDeleteArchiveAction(
+  action: StorageLifecycleAction,
+  options: { readonly trailstepRoot: string },
+): Promise<void> {
+  const archiveGuard = await assertSafeDirectoryChain(options.trailstepRoot, ARCHIVE_SEGMENTS);
+  if (archiveGuard === "missing") {
+    return;
+  }
   await rm(action.path, { force: true });
+}
+
+function tmpSourceSegments(target: string): readonly string[] {
+  if (target.startsWith(`${TRAILSTEP_TMP_RECLAIMED_DIR_NAME}/`)) {
+    return RECLAIMED_SEGMENTS;
+  }
+  return TMP_SEGMENTS;
+}
+
+async function assertTmpEntryOwnerSafe(target: string, runsRoot: string): Promise<void> {
+  if (target === "project" || target.startsWith(`${TRAILSTEP_TMP_RECLAIMED_DIR_NAME}/`)) {
+    return;
+  }
+  const owner = await assessRunOwnedTmpEntry(target, runsRoot);
+  if (owner.skip) {
+    throw new Error(
+      `Tmp entry ${target} is no longer safe to sweep: ${owner.reason ?? "run ownership is protected"}.`,
+    );
+  }
 }
 
 async function uniqueArchivePath(archiveDir: string, fileName: string): Promise<string> {
@@ -181,8 +286,10 @@ async function uniqueArchivePath(archiveDir: string, fileName: string): Promise<
 }
 
 async function listHotTmpEntries(
-  tmpDir: string,
+  trailstepRoot: string,
+  includeReclaimed: boolean,
 ): Promise<{ readonly entries: readonly TmpHotEntry[]; readonly warnings: readonly string[] }> {
+  const tmpDir = join(trailstepRoot, ...TMP_SEGMENTS);
   const entries: TmpHotEntry[] = [];
   const warnings: string[] = [];
   let names: string[];
@@ -202,6 +309,9 @@ async function listHotTmpEntries(
     }
     const entryPath = join(tmpDir, name);
     if (name === TRAILSTEP_TMP_RECLAIMED_DIR_NAME) {
+      if (!includeReclaimed) {
+        continue;
+      }
       let stats: Awaited<ReturnType<typeof lstat>>;
       try {
         stats = await lstat(entryPath);
@@ -213,24 +323,25 @@ async function listHotTmpEntries(
         }
         continue;
       }
-      if (stats.isDirectory() && !stats.isSymbolicLink()) {
-        let reclaimedNames: string[];
-        try {
-          reclaimedNames = await readdir(entryPath);
-        } catch (error) {
-          warnings.push(`Warning: could not read reclaimed tmp directory: ${errorMessage(error)}`);
-          continue;
-        }
-        for (const reclaimedName of reclaimedNames.sort()) {
-          entries.push({
-            id: `${TRAILSTEP_TMP_RECLAIMED_DIR_NAME}/${reclaimedName}`,
-            path: join(entryPath, reclaimedName),
-            reclaimed: true,
-            project: false,
-          });
-        }
+      if (!stats.isDirectory() || stats.isSymbolicLink()) {
         continue;
       }
+      let reclaimedNames: string[];
+      try {
+        reclaimedNames = await readdir(entryPath);
+      } catch (error) {
+        warnings.push(`Warning: could not read reclaimed tmp directory: ${errorMessage(error)}`);
+        continue;
+      }
+      for (const reclaimedName of reclaimedNames.sort()) {
+        entries.push({
+          id: `${TRAILSTEP_TMP_RECLAIMED_DIR_NAME}/${reclaimedName}`,
+          path: join(entryPath, reclaimedName),
+          reclaimed: true,
+          project: false,
+        });
+      }
+      continue;
     }
     entries.push({
       id: name,
@@ -242,13 +353,13 @@ async function listHotTmpEntries(
   return { entries, warnings };
 }
 
-async function listTmpArchivedEntries(tmpDir: string): Promise<{
+async function listTmpArchivedEntries(trailstepRoot: string): Promise<{
   readonly entries: readonly TmpArchivedEntry[];
   readonly warnings: readonly string[];
 }> {
   const entries: TmpArchivedEntry[] = [];
   const warnings: string[] = [];
-  const archiveDir = join(tmpDir, TRAILSTEP_TMP_ARCHIVE_DIR_NAME);
+  const archiveDir = join(trailstepRoot, ...ARCHIVE_SEGMENTS);
   let names: string[];
   try {
     names = await readdir(archiveDir);
@@ -284,15 +395,16 @@ async function listTmpArchivedEntries(tmpDir: string): Promise<{
 async function assessRunOwnedTmpEntry(
   runId: string,
   runsRoot: string,
-): Promise<{ readonly skip: boolean; readonly warning?: string }> {
+): Promise<{ readonly skip: boolean; readonly reason?: string; readonly warning?: string }> {
   const manifestRead = await readArchiveManifest(runsRoot, runId);
   if (manifestRead.manifest?.pinned === true) {
-    return { skip: true };
+    return { skip: true, reason: "run is pinned" };
   }
   if (manifestRead.problem !== undefined) {
     return {
       skip: true,
-      warning: `Warning: could not read archived manifest for ${runId}, preserving its tmp entry: ${manifestRead.problem.message}`,
+      reason: "archive manifest could not be read",
+      warning: archiveManifestProblemWarning(manifestRead.problem),
     };
   }
 
@@ -302,7 +414,7 @@ async function assessRunOwnedTmpEntry(
   }
   const assessment = await assessStorageEligibility({ runDir });
   if (!assessment.eligible) {
-    return { skip: true };
+    return { skip: true, reason: assessment.message };
   }
   return { skip: false };
 }

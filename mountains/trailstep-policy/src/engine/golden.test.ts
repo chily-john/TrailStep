@@ -138,13 +138,14 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // S2 storage lifecycle expansion adds the shared schema homes (storage-layout,
 // watch-cursor, session-record) and the lifecycle storage/cleanup families
 // while deleting the CLI watch-cursor module: 285/1277/743/534 ->
-// 296/1316/769/547. The tolerance windows keep their widths and follow the
-// new measurement.
+// 296/1316/769/547. S2 fix round 1 adds the shared directory-guard module and
+// its door re-exports: 296/1316/769/547 -> 297/1323/775/548. The tolerance
+// windows keep their widths and follow the new measurement.
 const GOLDEN = {
-  files: { expected: 296, delta: 5 },
-  edges: { expected: 1316, delta: 15 },
-  valueEdges: { expected: 769, delta: 10 },
-  typeEdges: { expected: 547, delta: 10 },
+  files: { expected: 297, delta: 5 },
+  edges: { expected: 1323, delta: 15 },
+  valueEdges: { expected: 775, delta: 10 },
+  typeEdges: { expected: 548, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -281,11 +282,13 @@ const GOLDEN = {
 // S1b storage archive tar.gz swap adds the lifecycle/archive codec module and
 // folds lifecycle path helpers into artifacts/paths: 285/1283/749/534 ->
 // 285/1277/743/534 (six production value edges removed).
+// S2 fix round 1 adds the shared directory-guard module and its door
+// re-exports: 296/1316/769/547 -> 297/1323/775/548.
 const MEASURED = {
-  files: 296,
-  edges: 1316,
-  valueEdges: 769,
-  typeEdges: 547,
+  files: 297,
+  edges: 1323,
+  valueEdges: 775,
+  typeEdges: 548,
 } as const;
 
 function expectWithin(

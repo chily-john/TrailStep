@@ -42,6 +42,7 @@ export {
   isStorageArchivePath,
   parseArchiveManifest,
   pathExists,
+  RUNS_ARCHIVE_DIR_NAME,
   STALE_RUN_STAGING_MAX_AGE_MS,
   storageArchiveDir,
   storagePinPath,

@@ -192,7 +192,7 @@ describe("stray TrailStep reclaim lifecycle actions", () => {
     expect(action).toBeDefined();
     if (action === undefined) return;
     await rm(source, { recursive: true, force: true });
-    await expect(applyReclaimAction(action)).rejects.toMatchObject({
+    await expect(applyReclaimAction(action, { trailstepRoot })).rejects.toMatchObject({
       message: expect.stringContaining("no longer exists"),
     });
     // A later planned move still applies through the same action list path.
@@ -210,5 +210,39 @@ describe("stray TrailStep reclaim lifecycle actions", () => {
         name.endsWith("-other"),
       ),
     ).toBe(true);
+  });
+  it("retries a unique destination suffix without overwriting when a collision appears after planning", async ({
+    task,
+  }) => {
+    const { cwd, trailstepRoot } = await setup(task.id);
+    await makeEntry(trailstepRoot, "legacy-dir", 2 * HOUR_MS);
+    const planned = await planReclaimActions({ trailstepRoot, now: NOW });
+    const action = planned.actions.find((entry) => entry.target === "legacy-dir");
+    expect(action?.destinationPath).toBeDefined();
+    if (action === undefined || action.destinationPath === undefined) return;
+    const racedDestination = action.destinationPath;
+    await mkdir(racedDestination, { recursive: true });
+    await writeFile(join(racedDestination, "raced.txt"), "keep-raced", "utf8");
+
+    await applyReclaimAction(action, { trailstepRoot });
+    expect(await readFile(join(racedDestination, "raced.txt"), "utf8")).toBe("keep-raced");
+    expect(await readFile(join(`${racedDestination}-2`, "content.txt"), "utf8")).toBe("legacy-dir");
+    await expect(lstat(join(trailstepRoot, "legacy-dir"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    const outside = join(cwd, "outside-reclaim-target");
+    await mkdir(outside, { recursive: true });
+
+    await makeEntry(trailstepRoot, "legacy-link", 2 * HOUR_MS);
+    const linkPlan = await planReclaimActions({ trailstepRoot, now: NOW });
+    const linkAction = linkPlan.actions.find((entry) => entry.target === "legacy-link");
+    expect(linkAction?.destinationPath).toBeDefined();
+    if (linkAction === undefined || linkAction.destinationPath === undefined) return;
+    await symlink(outside, linkAction.destinationPath);
+    await applyReclaimAction(linkAction, { trailstepRoot });
+    expect(await readdir(outside)).toEqual([]);
+    expect(await readFile(join(`${linkAction.destinationPath}-2`, "content.txt"), "utf8")).toBe(
+      "legacy-link",
+    );
   });
 });

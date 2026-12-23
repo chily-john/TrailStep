@@ -4,9 +4,11 @@ import {
   archiveManifestPath,
   archivePayloadPath,
   pathExists,
+  RUNS_ARCHIVE_DIR_NAME,
   validateStorageRunId,
 } from "../../artifacts/artifacts.js";
 import { readArchiveManifest } from "./archive.js";
+import { assertSafeDirectoryChain } from "./directory-guard.js";
 import { assertRunOwnershipProvedAbsent, assessStorageEligibility } from "./eligibility.js";
 import { readStoragePinState } from "./pin.js";
 
@@ -54,6 +56,12 @@ export async function deleteArchivedRun(options: {
   readonly runId: string;
 }): Promise<void> {
   await validateStorageRunId(options.runsRoot, options.runId);
+  const archiveContainer = await assertSafeDirectoryChain(options.runsRoot, [
+    RUNS_ARCHIVE_DIR_NAME,
+  ]);
+  if (archiveContainer === "missing") {
+    return;
+  }
   await rm(archivePayloadPath(options.runsRoot, options.runId), { force: true });
   await rm(archiveManifestPath(options.runsRoot, options.runId), { force: true });
 }

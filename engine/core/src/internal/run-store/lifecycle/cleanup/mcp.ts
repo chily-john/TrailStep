@@ -1,16 +1,21 @@
 import { lstat, readdir, readFile, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 import {
   parseWatchCursorRecordText,
   TRAILSTEP_MCP_CURSOR_DIR_NAME,
   TRAILSTEP_MCP_DIR_NAME,
-  trailstepMcpDir,
+  trailstepRootPath,
   watchCursorFileName,
 } from "../../../../contracts/trailstep/trailstep.js";
 import { errorMessage, isNodeError, isRecord } from "../../../../json/json.js";
 import { RUN_ID_PATTERN } from "../../run-store.js";
-import { readArchiveManifest } from "../storage/storage.js";
+import {
+  assertSafeDirectoryChain,
+  inspectDirectoryChain,
+  readArchiveManifest,
+  unsafeContainerWarning,
+} from "../storage/storage.js";
 import type { StorageLifecycleAction, StorageLifecyclePlanResult } from "./action.js";
 
 const MCP_TOOL_PREFIX = "trst_";
@@ -32,6 +37,8 @@ export interface PruneGeneratedMcpToolJsonResult {
   /** Absolute paths of TrailStep-owned stale files removed. */
   readonly pruned: readonly string[];
   readonly failures: readonly PruneGeneratedMcpToolJsonFailure[];
+  /** Non-fatal scan warnings; omitted when there are none. */
+  readonly warnings?: readonly string[];
 }
 
 /**
@@ -42,12 +49,16 @@ export interface PruneGeneratedMcpToolJsonResult {
 export async function pruneGeneratedMcpToolJsons(
   options: PruneGeneratedMcpToolJsonOptions = {},
 ): Promise<PruneGeneratedMcpToolJsonResult> {
-  const outputDir = resolveMcpDir(options);
-  const ownedFiles = await collectOwnedMcpToolJsons(outputDir);
+  const trailstepRoot = resolveTrailstepRoot(options);
+  const scan = await collectOwnedMcpToolJsons(trailstepRoot);
   const pruned: string[] = [];
   const failures: PruneGeneratedMcpToolJsonFailure[] = [];
-  for (const filePath of ownedFiles) {
+  for (const filePath of scan.files) {
     try {
+      const container = await assertSafeDirectoryChain(trailstepRoot, [TRAILSTEP_MCP_DIR_NAME]);
+      if (container !== "ok") {
+        throw new Error("MCP directory is not a real directory during prune.");
+      }
       if (await removeOwnedMcpToolJson(filePath)) {
         pruned.push(filePath);
       }
@@ -55,7 +66,11 @@ export async function pruneGeneratedMcpToolJsons(
       failures.push({ filePath, message: errorMessage(error) });
     }
   }
-  return { pruned, failures };
+  return {
+    pruned,
+    failures,
+    ...(scan.warnings.length === 0 ? {} : { warnings: scan.warnings }),
+  };
 }
 
 /**
@@ -69,6 +84,9 @@ export async function pruneGeneratedMcpToolJsonsOnStartup(options: {
   const write = options.writeStderr ?? ((message: string) => void process.stderr.write(message));
   try {
     const result = await pruneGeneratedMcpToolJsons({ cwd: options.cwd });
+    for (const warning of result.warnings ?? []) {
+      write(`${warning}\n`);
+    }
     for (const failure of result.failures) {
       write(
         `Warning: could not prune legacy MCP tool JSON ${failure.filePath}: ${failure.message}\n`,
@@ -87,17 +105,44 @@ export async function planMcpCleanupActions(options: {
   const actions: StorageLifecycleAction[] = [];
   const warnings: string[] = [];
 
-  const mcpDir = join(options.trailstepRoot, TRAILSTEP_MCP_DIR_NAME);
-  for (const filePath of await collectOwnedMcpToolJsons(mcpDir)) {
+  const mcpInspection = await inspectDirectoryChain(options.trailstepRoot, [
+    TRAILSTEP_MCP_DIR_NAME,
+  ]);
+  if (mcpInspection.state === "missing") {
+    return { actions, warnings };
+  }
+  if (mcpInspection.state === "unsafe") {
+    warnings.push(unsafeContainerWarning("MCP cleanup", mcpInspection));
+    return { actions, warnings };
+  }
+
+  const toolScan = await collectOwnedMcpToolJsons(options.trailstepRoot);
+  warnings.push(...toolScan.warnings);
+  for (const filePath of toolScan.files) {
     actions.push({
       action: "mcp-delete-tool-json",
-      target: filePath.slice(filePath.lastIndexOf("/") + 1),
+      target: basename(filePath),
       path: filePath,
       reason: "legacy TrailStep-owned generated MCP tool JSON is retired",
     });
   }
 
-  const cursorDir = join(mcpDir, TRAILSTEP_MCP_CURSOR_DIR_NAME);
+  const cursorInspection = await inspectDirectoryChain(options.trailstepRoot, [
+    TRAILSTEP_MCP_DIR_NAME,
+    TRAILSTEP_MCP_CURSOR_DIR_NAME,
+  ]);
+  if (cursorInspection.state === "missing") {
+    return { actions, warnings };
+  }
+  if (cursorInspection.state === "unsafe") {
+    warnings.push(unsafeContainerWarning("MCP cursor cleanup", cursorInspection));
+    return { actions, warnings };
+  }
+  const cursorDir = join(
+    options.trailstepRoot,
+    TRAILSTEP_MCP_DIR_NAME,
+    TRAILSTEP_MCP_CURSOR_DIR_NAME,
+  );
   let names: string[];
   try {
     names = await readdir(cursorDir);
@@ -124,40 +169,81 @@ export async function planMcpCleanupActions(options: {
     if (!stats.isFile() || stats.isSymbolicLink()) {
       continue;
     }
-    const stale = await assessMcpCursor(filePath, name, options.runsRoot);
-    if (stale.stale) {
+    const assessment = await assessMcpCursor(filePath, name, options.runsRoot);
+    if (assessment.warning !== undefined) {
+      warnings.push(assessment.warning);
+    }
+    if (assessment.action === "delete") {
       actions.push({
         action: "mcp-delete-cursor",
         target: name,
         path: filePath,
-        reason: stale.reason,
+        reason: assessment.reason ?? `referenced run for cursor ${name} no longer exists`,
       });
     }
   }
   return { actions, warnings };
 }
 
-export async function applyMcpToolJsonDelete(filePath: string): Promise<void> {
+export async function applyMcpToolJsonDelete(
+  filePath: string,
+  options: { readonly trailstepRoot: string },
+): Promise<void> {
+  const container = await assertSafeDirectoryChain(options.trailstepRoot, [TRAILSTEP_MCP_DIR_NAME]);
+  if (container === "missing") {
+    return;
+  }
   await removeOwnedMcpToolJson(filePath);
 }
 
-export async function applyMcpCursorDelete(filePath: string): Promise<void> {
+export async function applyMcpCursorDelete(
+  filePath: string,
+  options: { readonly trailstepRoot: string; readonly runsRoot: string },
+): Promise<void> {
+  const container = await assertSafeDirectoryChain(options.trailstepRoot, [
+    TRAILSTEP_MCP_DIR_NAME,
+    TRAILSTEP_MCP_CURSOR_DIR_NAME,
+  ]);
+  if (container === "missing") {
+    return;
+  }
+  const assessment = await assessMcpCursor(filePath, basename(filePath), options.runsRoot);
+  if (assessment.action !== "delete") {
+    return;
+  }
   await rm(filePath, { force: true });
 }
 
-function resolveMcpDir(options: PruneGeneratedMcpToolJsonOptions): string {
+function resolveTrailstepRoot(options: PruneGeneratedMcpToolJsonOptions): string {
   if (options.trailstepRoot !== undefined) {
-    return resolve(join(options.trailstepRoot, TRAILSTEP_MCP_DIR_NAME));
+    return resolve(options.trailstepRoot);
   }
-  return resolve(trailstepMcpDir(options.cwd ?? process.cwd()));
+  return resolve(trailstepRootPath(options.cwd ?? process.cwd()));
 }
 
-async function collectOwnedMcpToolJsons(outputDir: string): Promise<string[]> {
+async function collectOwnedMcpToolJsons(trailstepRoot: string): Promise<{
+  readonly files: readonly string[];
+  readonly warnings: readonly string[];
+}> {
+  const inspection = await inspectDirectoryChain(trailstepRoot, [TRAILSTEP_MCP_DIR_NAME]);
+  if (inspection.state === "missing") {
+    return { files: [], warnings: [] };
+  }
+  if (inspection.state === "unsafe") {
+    return { files: [], warnings: [unsafeContainerWarning("MCP tool JSON cleanup", inspection)] };
+  }
+  const outputDir = join(trailstepRoot, TRAILSTEP_MCP_DIR_NAME);
   let names: string[];
   try {
     names = await readdir(outputDir);
-  } catch {
-    return [];
+  } catch (error) {
+    if (isNodeError(error) && error.code === "ENOENT") {
+      return { files: [], warnings: [] };
+    }
+    return {
+      files: [],
+      warnings: [`Warning: could not read MCP directory ${outputDir}: ${errorMessage(error)}`],
+    };
   }
   const owned: string[] = [];
   for (const name of names.sort()) {
@@ -169,7 +255,7 @@ async function collectOwnedMcpToolJsons(outputDir: string): Promise<string[]> {
       owned.push(filePath);
     }
   }
-  return owned;
+  return { files: owned, warnings: [] };
 }
 
 async function removeOwnedMcpToolJson(filePath: string): Promise<boolean> {
@@ -199,36 +285,52 @@ async function assessMcpCursor(
   filePath: string,
   fileName: string,
   runsRoot: string,
-): Promise<{ readonly stale: boolean; readonly reason: string }> {
+): Promise<{
+  readonly action: "delete" | "keep";
+  readonly reason?: string;
+  readonly warning?: string;
+}> {
   let text: string;
   try {
     text = await readFile(filePath, "utf8");
   } catch (error) {
-    return { stale: true, reason: `cursor record is unreadable: ${errorMessage(error)}` };
+    return {
+      action: "keep",
+      warning: `Warning: could not read MCP cursor ${fileName}, keeping it: ${errorMessage(error)}`,
+    };
   }
   const parsed = parseWatchCursorRecordText(text);
   if (!parsed.ok) {
-    return { stale: true, reason: `malformed cursor record: ${parsed.reason}` };
+    return { action: "delete", reason: `malformed cursor record: ${parsed.reason}` };
   }
   const runId = parsed.record.runId;
   if (runId === undefined) {
-    return { stale: true, reason: "orphan cursor record has no runId" };
+    return { action: "delete", reason: "orphan cursor record has no runId" };
   }
   if (RUN_ID_PATTERN.test(runId) === false) {
-    return { stale: true, reason: `orphan cursor references invalid run id ${runId}` };
+    return { action: "delete", reason: `orphan cursor references invalid run id ${runId}` };
   }
   const expectedFileName = watchCursorFileName(runId);
   if (expectedFileName !== fileName) {
-    return { stale: true, reason: `orphan cursor file name does not match run ${runId}` };
+    return {
+      action: "delete",
+      reason: `orphan cursor file name does not match run ${runId}`,
+    };
   }
   if (await isHotRunDirectory(runsRoot, runId)) {
-    return { stale: false, reason: "" };
+    return { action: "keep" };
   }
   const manifestRead = await readArchiveManifest(runsRoot, runId);
-  if (manifestRead.manifest !== undefined) {
-    return { stale: false, reason: "" };
+  if (manifestRead.problem !== undefined) {
+    // The manifest exists but cannot be read or decoded, so the run is not
+    // proved absent: keep the cursor conservatively. The archive manifest scan
+    // already reports the problem warning.
+    return { action: "keep" };
   }
-  return { stale: true, reason: `referenced run ${runId} no longer exists` };
+  if (manifestRead.manifest !== undefined) {
+    return { action: "keep" };
+  }
+  return { action: "delete", reason: `referenced run ${runId} no longer exists` };
 }
 
 async function isHotRunDirectory(runsRoot: string, runId: string): Promise<boolean> {

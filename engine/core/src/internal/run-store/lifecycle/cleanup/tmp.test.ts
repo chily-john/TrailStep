@@ -1,4 +1,4 @@
-import { lstat, mkdir, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { list as listTarEntries } from "tar";
@@ -14,7 +14,7 @@ import {
   trailstepTmpDir,
 } from "../../../../contracts/trailstep/storage-layout.js";
 import { applyStorageLifecycle, pinRun, planStorageLifecycle } from "../lifecycle.js";
-import { tmpArchiveFileName } from "./tmp.js";
+import { applyTmpArchiveAction, applyTmpDeleteHotAction, tmpArchiveFileName } from "./tmp.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-02-01T00:00:00.000Z");
@@ -278,5 +278,148 @@ describe("tmp storage lifecycle actions", () => {
     });
     // The pinned archived run entry was preserved while the reclaimed entry was deleted.
     await expect(lstat(join(tmpDir, "pinned-archived"))).resolves.toBeDefined();
+  });
+  it("skips tmp cleanup when the tmp container is a symlink and never touches its target", async ({
+    task,
+  }) => {
+    const { cwd, runsRoot, trailstepRoot } = await setup(task.id);
+    const outside = join(cwd, "outside-tmp");
+    const victimDir = join(outside, "victim-entry");
+    await mkdir(victimDir, { recursive: true });
+    await writeFile(join(victimDir, "file.txt"), "victim", "utf8");
+    await setEntryMtime(victimDir, new Date(NOW.getTime() - 3 * DAY_MS));
+    const outsideArchive = join(outside, ".archive");
+    await mkdir(outsideArchive, { recursive: true });
+    const victimArchive = join(outsideArchive, "victim.tar.gz");
+    await writeFile(victimArchive, "victim-archive", "utf8");
+    const oldTime = new Date(NOW.getTime() - 3 * DAY_MS);
+    await utimes(victimArchive, oldTime, oldTime);
+    await symlink(outside, join(trailstepRoot, "tmp"));
+
+    const policy = {
+      ...RUN_POLICY_OFF,
+      tmpRetention: { archiveAfterDays: 1, deleteAfterDays: 2 },
+    };
+    const planned = await planStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    expect(planned.filter((action) => action.action.startsWith("tmp-"))).toEqual([]);
+    const result = await applyStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    expect(result.applied.filter((action) => action.action.startsWith("tmp-"))).toEqual([]);
+    expect(result.failures).toEqual([]);
+    expect(
+      result.warnings.some(
+        (warning) => warning.includes("tmp cleanup") && warning.includes("symbolic link"),
+      ),
+    ).toBe(true);
+    await expect(lstat(victimDir)).resolves.toBeDefined();
+    await expect(lstat(victimArchive)).resolves.toBeDefined();
+    expect(await readdir(outsideArchive)).toEqual(["victim.tar.gz"]);
+  });
+
+  it("skips tmp archive writes and archived deletes when tmp/.archive is a symlink", async ({
+    task,
+  }) => {
+    const { cwd, runsRoot, tmpDir } = await setup(task.id);
+    await mkdir(tmpDir, { recursive: true });
+    const hot = await writeTmpEntry(tmpDir, "old-entry", 1.5 * DAY_MS);
+    const outside = join(cwd, "outside-archive");
+    await mkdir(outside, { recursive: true });
+    const victimArchive = join(outside, "victim.tar.gz");
+    await writeFile(victimArchive, "victim-archive", "utf8");
+    const oldTime = new Date(NOW.getTime() - 3 * DAY_MS);
+    await utimes(victimArchive, oldTime, oldTime);
+    await symlink(outside, join(tmpDir, ".archive"));
+
+    const policy = {
+      ...RUN_POLICY_OFF,
+      tmpRetention: { archiveAfterDays: 1, deleteAfterDays: 2 },
+    };
+    const planned = await planStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    expect(planned.filter((action) => action.action.startsWith("tmp-"))).toEqual([]);
+    const result = await applyStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    expect(result.failures).toEqual([]);
+    expect(result.applied.filter((action) => action.action.startsWith("tmp-"))).toEqual([]);
+    expect(
+      result.warnings.some(
+        (warning) => warning.includes("tmp archive cleanup") && warning.includes("symbolic link"),
+      ),
+    ).toBe(true);
+    await expect(lstat(hot)).resolves.toBeDefined();
+    await expect(lstat(victimArchive)).resolves.toBeDefined();
+    expect(await readdir(outside)).toEqual(["victim.tar.gz"]);
+  });
+
+  it("skips reclaimed tmp and stray reclaim actions when tmp/reclaimed is a symlink", async ({
+    task,
+  }) => {
+    const { cwd, runsRoot, trailstepRoot, tmpDir } = await setup(task.id);
+    await mkdir(tmpDir, { recursive: true });
+    const outside = join(cwd, "outside-reclaimed");
+    const outsideVictim = join(outside, "victim-entry");
+    await mkdir(outsideVictim, { recursive: true });
+    await writeFile(join(outsideVictim, "file.txt"), "victim", "utf8");
+    await setEntryMtime(outsideVictim, new Date(NOW.getTime() - 3 * DAY_MS));
+    await symlink(outside, join(tmpDir, "reclaimed"));
+    const stray = join(trailstepRoot, "legacy-arch");
+    await mkdir(stray, { recursive: true });
+    await writeFile(join(stray, "old.txt"), "stray", "utf8");
+    await setEntryMtime(stray, new Date(NOW.getTime() - 2 * 60 * 60 * 1000));
+
+    const policy = {
+      ...RUN_POLICY_OFF,
+      tmpRetention: { archiveAfterDays: 1, deleteAfterDays: 2 },
+    };
+    const planned = await planStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    expect(planned.filter((action) => action.action.startsWith("tmp-"))).toEqual([]);
+    expect(planned.filter((action) => action.action === "reclaim")).toEqual([]);
+    const result = await applyStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    expect(result.failures).toEqual([]);
+    expect(result.applied).toEqual([]);
+    expect(
+      result.warnings.some(
+        (warning) => warning.includes("reclaimed tmp cleanup") && warning.includes("symbolic link"),
+      ),
+    ).toBe(true);
+    await expect(lstat(stray)).resolves.toBeDefined();
+    await expect(lstat(outsideVictim)).resolves.toBeDefined();
+    expect(await readdir(outside)).toEqual(["victim-entry"]);
+  });
+
+  it("revalidates tmp run-owner safety at apply time for archive and delete", async ({ task }) => {
+    const { cwd, runsRoot, trailstepRoot, tmpDir } = await setup(task.id);
+    const archiveEntry = await writeTmpEntry(tmpDir, "archive-run", 1.5 * DAY_MS);
+    const deleteEntry = await writeTmpEntry(tmpDir, "delete-run", 2.5 * DAY_MS);
+    await writeTerminalRun(runsRoot, "archive-run", "wf", "2026-01-01T00:00:00.000Z");
+    await writeTerminalRun(runsRoot, "delete-run", "wf", "2026-01-01T00:00:00.000Z");
+    const policy = {
+      ...RUN_POLICY_OFF,
+      tmpRetention: { archiveAfterDays: 1, deleteAfterDays: 2 },
+    };
+    const planned = await planStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    const archiveAction = planned.find(
+      (action) => action.action === "tmp-archive" && action.target === "archive-run",
+    );
+    const deleteAction = planned.find(
+      (action) => action.action === "tmp-delete-hot" && action.target === "delete-run",
+    );
+    expect(archiveAction).toBeDefined();
+    expect(deleteAction).toBeDefined();
+    if (archiveAction === undefined || deleteAction === undefined) return;
+
+    await writeLiveLock(join(runsRoot, "archive-run"), "archive-run");
+    await pinRun({ runsRoot, runId: "delete-run" });
+
+    await expect(applyTmpArchiveAction(archiveAction, { trailstepRoot, runsRoot })).rejects.toThrow(
+      /no longer safe/u,
+    );
+    await expect(
+      applyTmpDeleteHotAction(deleteAction, { trailstepRoot, runsRoot }),
+    ).rejects.toThrow(/no longer safe/u);
+    await expect(lstat(archiveEntry)).resolves.toBeDefined();
+    await expect(lstat(deleteEntry)).resolves.toBeDefined();
+    await expect(
+      stat(join(trailstepTmpArchiveDir(cwd), "archive-run.tar.gz")),
+    ).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
 });

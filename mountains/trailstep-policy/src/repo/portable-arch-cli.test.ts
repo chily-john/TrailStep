@@ -101,9 +101,11 @@ describe("portable architecture CLI entry", () => {
     // (lifecycle path helpers fold into artifacts/paths): 3461 -> 3455.
     // S2 storage lifecycle expansion adds the shared contract homes, storage
     // primitives and cleanup action/test modules while deleting the CLI
-    // watch-cursor module: 1145/3455 -> 1160/3508.
-    expect(written.files.total).toBe(1160);
-    expect(written.edges.total).toBe(3508);
+    // watch-cursor module: 1145/3455 -> 1160/3508. S2 fix round 1 adds the
+    // shared directory-guard module and its door re-exports (plus one core
+    // test import edge): 1160/3508 -> 1161/3516.
+    expect(written.files.total).toBe(1161);
+    expect(written.edges.total).toBe(3516);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

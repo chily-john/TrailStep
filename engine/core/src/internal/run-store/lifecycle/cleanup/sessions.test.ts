@@ -1,4 +1,4 @@
-import { lstat, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -90,6 +90,31 @@ describe("terminal session retention cleanup", () => {
     const fallbackFailed = await seedRecord(cwd, "session-fallback-failed", "failed", {
       createdAt: new Date(NOW.getTime() - 45 * DAY_MS).toISOString(),
     });
+    const fallbackInvalidCompleted = await seedRecord(
+      cwd,
+      "session-fallback-invalid",
+      "completed",
+      {
+        createdAt: new Date(NOW.getTime() - 45 * DAY_MS).toISOString(),
+        completedAt: "not-a-timestamp",
+      },
+    );
+    const keepByCompleted = await seedRecord(cwd, "session-keep-by-completed", "completed", {
+      createdAt: new Date(NOW.getTime() - 60 * DAY_MS).toISOString(),
+      completedAt: new Date(NOW.getTime() - 5 * DAY_MS).toISOString(),
+    });
+    const deleteByCompleted = await seedRecord(cwd, "session-delete-by-completed", "completed", {
+      createdAt: new Date(NOW.getTime() - 5 * DAY_MS).toISOString(),
+      completedAt: new Date(NOW.getTime() - 40 * DAY_MS).toISOString(),
+    });
+    const keepByFailed = await seedRecord(cwd, "session-keep-by-failed", "failed", {
+      createdAt: new Date(NOW.getTime() - 60 * DAY_MS).toISOString(),
+      failedAt: new Date(NOW.getTime() - 5 * DAY_MS).toISOString(),
+    });
+    const deleteByFailed = await seedRecord(cwd, "session-delete-by-failed", "failed", {
+      createdAt: new Date(NOW.getTime() - 5 * DAY_MS).toISOString(),
+      failedAt: new Date(NOW.getTime() - 40 * DAY_MS).toISOString(),
+    });
     const youngCompleted = await seedRecord(cwd, "session-young", "completed", {
       createdAt: new Date(NOW.getTime() - 20 * DAY_MS).toISOString(),
       completedAt: new Date(NOW.getTime() - 5 * DAY_MS).toISOString(),
@@ -117,7 +142,10 @@ describe("terminal session retention cleanup", () => {
     const policy = { ...RUN_POLICY_OFF };
     const planned = await planStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
     expect(planned.map((action) => `${action.action}:${action.target}`).sort()).toEqual([
+      "session-delete:session-delete-by-completed",
+      "session-delete:session-delete-by-failed",
       "session-delete:session-fallback-failed",
+      "session-delete:session-fallback-invalid",
       "session-delete:session-old-completed",
       "session-delete:session-old-failed",
     ]);
@@ -128,14 +156,26 @@ describe("terminal session retention cleanup", () => {
     const result = await applyStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
     expect(result.failures).toEqual([]);
     expect(result.applied.map((action) => action.target).sort()).toEqual([
+      "session-delete-by-completed",
+      "session-delete-by-failed",
       "session-fallback-failed",
+      "session-fallback-invalid",
       "session-old-completed",
       "session-old-failed",
     ]);
-    for (const removed of [oldCompleted, oldFailed, fallbackFailed]) {
+    for (const removed of [
+      oldCompleted,
+      oldFailed,
+      fallbackFailed,
+      fallbackInvalidCompleted,
+      deleteByCompleted,
+      deleteByFailed,
+    ]) {
       await expect(lstat(removed)).rejects.toMatchObject({ code: "ENOENT" });
     }
     for (const kept of [
+      keepByCompleted,
+      keepByFailed,
       youngCompleted,
       oldLaunching,
       malformedDir,
@@ -165,5 +205,64 @@ describe("terminal session retention cleanup", () => {
     expect(result.planned).toEqual([]);
     expect(result.applied).toEqual([]);
     await expect(lstat(oldCompleted)).resolves.toBeDefined();
+  });
+  it("skips session cleanup when the sessions container is a symlink and touches nothing outside", async ({
+    task,
+  }) => {
+    const { cwd, runsRoot } = await setup(task.id);
+    await rm(trailstepSessionsDir(cwd), { recursive: true, force: true });
+    const outside = join(cwd, "outside-sessions");
+    const outsideSession = join(outside, "session-old");
+    await mkdir(outsideSession, { recursive: true });
+    await writeAgentSessionRecordArtifact(
+      join(outsideSession, "session.json"),
+      recordFor(cwd, "session-old", "completed", {
+        createdAt: new Date(NOW.getTime() - 60 * DAY_MS).toISOString(),
+        completedAt: new Date(NOW.getTime() - 40 * DAY_MS).toISOString(),
+      }),
+    );
+    await symlink(outside, trailstepSessionsDir(cwd));
+
+    const policy = { ...RUN_POLICY_OFF };
+    const planned = await planStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    expect(planned.filter((action) => action.action.startsWith("session-"))).toEqual([]);
+    const result = await applyStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    expect(result.failures).toEqual([]);
+    expect(result.applied.filter((action) => action.action.startsWith("session-"))).toEqual([]);
+    expect(
+      result.warnings.some(
+        (warning) => warning.includes("session cleanup") && warning.includes("symbolic link"),
+      ),
+    ).toBe(true);
+    await expect(lstat(outsideSession)).resolves.toBeDefined();
+  });
+
+  it("reports a session delete failure and continues the sweep", async ({ task }) => {
+    const { cwd, runsRoot } = await setup(task.id);
+    const failing = await seedRecord(cwd, "session-fail", "completed", {
+      createdAt: new Date(NOW.getTime() - 60 * DAY_MS).toISOString(),
+      completedAt: new Date(NOW.getTime() - 40 * DAY_MS).toISOString(),
+    });
+    const ok = await seedRecord(cwd, "session-ok", "completed", {
+      createdAt: new Date(NOW.getTime() - 60 * DAY_MS).toISOString(),
+      completedAt: new Date(NOW.getTime() - 40 * DAY_MS).toISOString(),
+    });
+    const policy = { ...RUN_POLICY_OFF };
+    const planned = await planStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    expect(planned.map((action) => action.target).sort()).toEqual(["session-fail", "session-ok"]);
+    await chmod(failing, 0o555);
+    try {
+      const result = await applyStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+      expect(result.failures).toHaveLength(1);
+      expect(result.failures[0]).toMatchObject({
+        action: "session-delete",
+        target: "session-fail",
+      });
+      expect(result.applied.map((action) => action.target)).toEqual(["session-ok"]);
+      await expect(lstat(failing)).resolves.toBeDefined();
+      await expect(lstat(ok)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await chmod(failing, 0o755);
+    }
   });
 });

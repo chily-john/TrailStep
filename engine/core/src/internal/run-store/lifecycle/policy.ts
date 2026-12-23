@@ -30,6 +30,7 @@ import {
   type StorageLifecyclePlanResult,
 } from "./cleanup/cleanup.js";
 import {
+  archiveManifestProblemWarning,
   archiveRun,
   assessStorageEligibility,
   deleteArchivedRun,
@@ -239,9 +240,13 @@ export async function readStorageLifecycleStatus(
     (summary) =>
       summary.status !== "archived" && !isStorageArchivePath(context.runsRoot, summary.runDir),
   );
-  const warnings = [...plan.warnings];
-  // `planStorageLifecycleDetailed` carries archive-manifest problems and new
-  // cleanup scan warnings so status and gc share the same warning source.
+  const warnings = dedupeWarnings([
+    ...archiveScan.problems.map(archiveManifestProblemWarning),
+    ...plan.warnings,
+  ]);
+  // Archive-manifest problems are collected independently of `enabled` so
+  // status still reports corrupt manifests when lifecycle actions are off, and
+  // duplicate manifest warnings from the scan and tmp owner checks collapse.
   const pendingActionBreakdown: Partial<Record<StorageLifecycleActionKind, number>> = {};
   for (const action of plan.actions) {
     pendingActionBreakdown[action.action] = (pendingActionBreakdown[action.action] ?? 0) + 1;
@@ -271,17 +276,19 @@ async function planStorageLifecycleDetailed(
   options: StorageLifecycleOperationOptions,
 ): Promise<StorageLifecyclePlanResult> {
   const policy = effectivePolicy(options.policy);
-  if (!policy.enabled) {
-    return { actions: [], warnings: [] };
-  }
-
   const context = resolveStorageContext(options);
   const runsRoot = context.runsRoot;
   const trailstepRoot = context.trailstepRoot;
+  const archiveScan = await readArchiveManifests(runsRoot);
+  const archiveWarnings = archiveScan.problems.map(archiveManifestProblemWarning);
+  if (!policy.enabled) {
+    return { actions: [], warnings: dedupeWarnings(archiveWarnings) };
+  }
+
   const now = options.now ?? new Date();
   const summaries = await listRunSummaries({ cwd: options.cwd, runsRoot });
   const actions: StorageLifecycleAction[] = [];
-  const warnings: string[] = [];
+  const warnings: string[] = [...archiveWarnings];
 
   for (const summary of summaries) {
     // Archived entries have no hot run directory to assess. A corrupt archive
@@ -338,12 +345,6 @@ async function planStorageLifecycleDetailed(
     }
   }
 
-  const archiveScan = await readArchiveManifests(runsRoot);
-  warnings.push(
-    ...archiveScan.problems.map(
-      (problem) => `Warning: Could not read archived manifest ${problem.entry}: ${problem.message}`,
-    ),
-  );
   for (const manifest of archiveScan.manifests) {
     const workflowPolicy = manifest.workflowId
       ? policy.workflows?.[manifest.workflowId]
@@ -386,7 +387,7 @@ async function planStorageLifecycleDetailed(
   actions.push(...sessionPlan.actions);
   warnings.push(...sessionPlan.warnings);
 
-  return { actions, warnings };
+  return { actions, warnings: dedupeWarnings(warnings) };
 }
 
 export async function applyStorageLifecycle(
@@ -444,25 +445,34 @@ async function applyStorageLifecycleAction(
       });
       return;
     case "tmp-archive":
-      await applyTmpArchiveAction(action, { trailstepRoot: context.trailstepRoot });
+      await applyTmpArchiveAction(action, {
+        trailstepRoot: context.trailstepRoot,
+        runsRoot: context.runsRoot,
+      });
       return;
     case "tmp-delete-hot":
-      await applyTmpDeleteHotAction(action);
+      await applyTmpDeleteHotAction(action, {
+        trailstepRoot: context.trailstepRoot,
+        runsRoot: context.runsRoot,
+      });
       return;
     case "tmp-delete-archive":
-      await applyTmpDeleteArchiveAction(action);
+      await applyTmpDeleteArchiveAction(action, { trailstepRoot: context.trailstepRoot });
       return;
     case "reclaim":
-      await applyReclaimAction(action);
+      await applyReclaimAction(action, { trailstepRoot: context.trailstepRoot });
       return;
     case "mcp-delete-tool-json":
-      await applyMcpToolJsonDelete(action.path);
+      await applyMcpToolJsonDelete(action.path, { trailstepRoot: context.trailstepRoot });
       return;
     case "mcp-delete-cursor":
-      await applyMcpCursorDelete(action.path);
+      await applyMcpCursorDelete(action.path, {
+        trailstepRoot: context.trailstepRoot,
+        runsRoot: context.runsRoot,
+      });
       return;
     case "session-delete":
-      await applySessionDeleteAction(action);
+      await applySessionDeleteAction(action, { trailstepRoot: context.trailstepRoot });
       return;
     default: {
       const exhaustive: never = action.action;
@@ -490,4 +500,8 @@ function ageInDays(timestamp: string | undefined, now: Date): number | undefined
   }
   const time = Date.parse(timestamp);
   return Number.isFinite(time) ? (now.getTime() - time) / (24 * 60 * 60 * 1000) : undefined;
+}
+
+function dedupeWarnings(warnings: readonly string[]): string[] {
+  return [...new Set(warnings)];
 }

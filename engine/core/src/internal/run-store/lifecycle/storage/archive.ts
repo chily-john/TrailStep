@@ -18,11 +18,17 @@ import {
   isArchiveManifestEntry,
   parseArchiveManifest,
   pathExists,
+  RUNS_ARCHIVE_DIR_NAME,
   storageArchiveDir,
   validateStorageRunId,
 } from "../../artifacts/artifacts.js";
 import { RUNS_ROOT_STAGING_DIR_NAME } from "../../run-store.js";
 import { extractTarGzPayload, writeTarGzPayload } from "../archive/archive.js";
+import {
+  assertSafeDirectoryChain,
+  ensureRealDirectoryChain,
+  inspectDirectoryChain,
+} from "./directory-guard.js";
 import { assessStorageEligibility, type StorageEligibilityAssessment } from "./eligibility.js";
 
 export async function archiveRun(options: {
@@ -46,6 +52,7 @@ export async function archiveRun(options: {
     throw archiveIneligibilityError(options.runId, boundaryAssessment, "no longer");
   }
 
+  await ensureRealDirectoryChain(options.runsRoot, [RUNS_ARCHIVE_DIR_NAME]);
   const manifest: ArchiveManifest = {
     schemaVersion: ARCHIVE_MANIFEST_SCHEMA_VERSION,
     payloadFormat: ARCHIVE_PAYLOAD_FORMAT,
@@ -62,7 +69,6 @@ export async function archiveRun(options: {
       ? {}
       : { status: boundaryAssessment.terminalState }),
   };
-  await mkdir(storageArchiveDir(options.runsRoot), { recursive: true });
   await writeArchivePair({
     runDir,
     payloadPath: archivePayloadPath(options.runsRoot, options.runId),
@@ -133,6 +139,12 @@ export async function restoreArchivedRun(options: {
   if (manifestRead.manifest === undefined) {
     throw new Error(`Run ${options.runId} cannot be restored: archive manifest is missing.`);
   }
+  const archiveContainer = await assertSafeDirectoryChain(options.runsRoot, [
+    RUNS_ARCHIVE_DIR_NAME,
+  ]);
+  if (archiveContainer === "missing") {
+    throw new Error(`Run ${options.runId} cannot be restored: archive directory is missing.`);
+  }
   const payloadPath = archivePayloadPath(options.runsRoot, options.runId);
   const manifestPath = archiveManifestPath(options.runsRoot, options.runId);
   const stagingRoot = join(options.runsRoot, RUNS_ROOT_STAGING_DIR_NAME);
@@ -155,11 +167,28 @@ export async function restoreArchivedRun(options: {
   await rm(manifestPath, { force: true });
 }
 
+export function archiveManifestProblemWarning(problem: ArchiveManifestProblem): string {
+  return `Warning: Could not read archived manifest ${problem.entry}: ${problem.message}`;
+}
+
 export async function readArchiveManifest(
   runsRoot: string,
   runId: string,
 ): Promise<ArchiveManifestReadResult> {
   const entry = archiveManifestEntryName(runId);
+  const inspection = await inspectDirectoryChain(runsRoot, [RUNS_ARCHIVE_DIR_NAME]);
+  if (inspection.state === "missing") {
+    return {};
+  }
+  if (inspection.state === "unsafe") {
+    return {
+      problem: {
+        entry,
+        code: "unreadable",
+        message: `archive directory is unsafe: ${inspection.message ?? inspection.path}`,
+      },
+    };
+  }
   let text: string;
   try {
     text = await readFile(archiveManifestPath(runsRoot, runId), "utf8");
@@ -179,6 +208,22 @@ export async function readArchiveManifest(
 }
 
 export async function readArchiveManifests(runsRoot: string): Promise<ArchiveManifestScan> {
+  const inspection = await inspectDirectoryChain(runsRoot, [RUNS_ARCHIVE_DIR_NAME]);
+  if (inspection.state === "missing") {
+    return { manifests: [], problems: [] };
+  }
+  if (inspection.state === "unsafe") {
+    return {
+      manifests: [],
+      problems: [
+        {
+          entry: storageArchiveDir(runsRoot),
+          code: "unreadable",
+          message: `archive directory is unsafe: ${inspection.message ?? inspection.path}`,
+        },
+      ],
+    };
+  }
   let entries: Dirent[];
   try {
     entries = await readdir(storageArchiveDir(runsRoot), { withFileTypes: true });

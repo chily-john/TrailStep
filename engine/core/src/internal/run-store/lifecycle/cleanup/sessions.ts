@@ -7,11 +7,17 @@ import {
   TRAILSTEP_SESSIONS_DIR_NAME,
 } from "../../../../contracts/trailstep/trailstep.js";
 import { errorMessage, isNodeError } from "../../../../json/json.js";
+import {
+  assertSafeDirectoryChain,
+  inspectDirectoryChain,
+  unsafeContainerWarning,
+} from "../storage/storage.js";
 import type { StorageLifecycleAction, StorageLifecyclePlanResult } from "./action.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_RETENTION_DAYS = 30;
 const SESSION_RETENTION_MS = SESSION_RETENTION_DAYS * DAY_MS;
+const SESSION_SEGMENTS = [TRAILSTEP_SESSIONS_DIR_NAME] as const;
 
 export async function planSessionDeleteActions(options: {
   readonly trailstepRoot: string;
@@ -19,6 +25,14 @@ export async function planSessionDeleteActions(options: {
 }): Promise<StorageLifecyclePlanResult> {
   const actions: StorageLifecycleAction[] = [];
   const warnings: string[] = [];
+  const sessionInspection = await inspectDirectoryChain(options.trailstepRoot, SESSION_SEGMENTS);
+  if (sessionInspection.state === "missing") {
+    return { actions, warnings };
+  }
+  if (sessionInspection.state === "unsafe") {
+    warnings.push(unsafeContainerWarning("session cleanup", sessionInspection));
+    return { actions, warnings };
+  }
   const sessionsDir = join(options.trailstepRoot, TRAILSTEP_SESSIONS_DIR_NAME);
   let names: string[];
   try {
@@ -65,11 +79,11 @@ export async function planSessionDeleteActions(options: {
     if (record.status === "launching") {
       continue;
     }
-    const timestamp =
-      record.status === "completed"
-        ? (record.completedAt ?? record.createdAt)
-        : (record.failedAt ?? record.createdAt);
-    const timeMs = Date.parse(timestamp);
+    const terminalTimestamp = record.status === "completed" ? record.completedAt : record.failedAt;
+    let timeMs = terminalTimestamp === undefined ? Number.NaN : Date.parse(terminalTimestamp);
+    if (terminalTimestamp === undefined || !Number.isFinite(timeMs)) {
+      timeMs = Date.parse(record.createdAt);
+    }
     if (!Number.isFinite(timeMs)) {
       warnings.push(`Warning: skipping session ${name} with an invalid terminal timestamp.`);
       continue;
@@ -87,6 +101,25 @@ export async function planSessionDeleteActions(options: {
   return { actions, warnings };
 }
 
-export async function applySessionDeleteAction(action: StorageLifecycleAction): Promise<void> {
+export async function applySessionDeleteAction(
+  action: StorageLifecycleAction,
+  options: { readonly trailstepRoot: string },
+): Promise<void> {
+  const container = await assertSafeDirectoryChain(options.trailstepRoot, SESSION_SEGMENTS);
+  if (container === "missing") {
+    return;
+  }
+  let stats: Awaited<ReturnType<typeof lstat>>;
+  try {
+    stats = await lstat(action.path);
+  } catch (error) {
+    if (isNodeError(error) && error.code === "ENOENT") {
+      return;
+    }
+    throw error;
+  }
+  if (!stats.isDirectory() || stats.isSymbolicLink()) {
+    throw new Error(`Refusing to delete session ${action.target}: not a real directory.`);
+  }
   await rm(action.path, { recursive: true, force: true });
 }

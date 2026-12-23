@@ -243,9 +243,11 @@ describe("golden scorecard over engine/core/src", () => {
     // primitives family and the lifecycle/cleanup action modules while moving
     // mutations into storage: 285/1277/743/534 -> 296/1316/769/547 (eleven net
     // production files, twenty value and fifteen type edges; CLI watch-cursor
-    // deletion is outside the core tree).
-    expect(first.files.production).toBe(296);
-    expect(first.edges.production).toEqual({ total: 1316, value: 769, type: 547 });
+    // deletion is outside the core tree). S2 fix round 1 adds the shared
+    // directory-guard module and its door re-exports: 296/1316/769/547 ->
+    // 297/1323/775/548 (one production file, six value and one type edge).
+    expect(first.files.production).toBe(297);
+    expect(first.edges.production).toEqual({ total: 1323, value: 775, type: 548 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

@@ -20,7 +20,7 @@ import type { ArchInventoryApi } from "./arch-inventory.js";
 // Packed-tarball consumer proof for the three-root layout. It packs every
 // public workspace package, installs the tarballs into a disposable consumer
 // (never workspace links), verifies no packed manifest still carries a
-// workspace: protocol, proves the one-way engine/trailleap/mountains dependency
+// workspace: protocol, proves the one-way engine/trailleap/mountain dependency
 // direction on the packed manifests, and imports the published workflow/core
 // surfaces from the consumer. Run after `pnpm build`.
 
@@ -51,7 +51,7 @@ type PublicPackage = {
   readonly manifest: Manifest;
 };
 
-const ROOT_ORDER = ["engine", "trailleap", "mountains"] as const;
+const ROOT_ORDER = ["engine", "trailleap", "mountain"] as const;
 
 function readJson(path: string): Manifest {
   return JSON.parse(readFileSync(path, "utf8")) as Manifest;
@@ -145,7 +145,7 @@ function assertDirection(pkg: PublicPackage, manifest: Manifest): void {
   if (rootLayer === "engine") {
     for (const name of Object.keys(production)) {
       assert.ok(
-        !name.startsWith("@mountains/") && !name.startsWith("@trailleap/"),
+        !name.startsWith("@mountain/") && !name.startsWith("@trailleap/"),
         `engine package ${pkg.name} must not depend on ${name} (one-way direction)`,
       );
     }
@@ -153,7 +153,7 @@ function assertDirection(pkg: PublicPackage, manifest: Manifest): void {
   if (rootLayer === "trailleap") {
     for (const name of Object.keys(production)) {
       assert.ok(
-        !name.startsWith("@mountains/"),
+        !name.startsWith("@mountain/"),
         `trailleap package ${pkg.name} must not depend on ${name} (one-way direction)`,
       );
     }
@@ -190,11 +190,11 @@ function writeConsumerScript(consumer: string): string {
       'const core = await import("@trailstep/core");',
       'const authoring = await import("@trailstep/authoring");',
       'const trailtest = await import("@trailstep/trailtest");',
-      'const flows = await import("@mountains/flows");',
+      'const flows = await import("@mountain/flows");',
       'const alias = await import("@trailstep/create-flows");',
       'const subAgents = await import("@trailstep/sub-agents");',
-      'const arch = await import("@mountains/arch");',
-      'const policy = await import("@mountains/policy");',
+      'const arch = await import("@mountain/arch");',
+      'const policy = await import("@mountain/policy");',
       "",
       'assert.equal(typeof authoring.step, "function");',
       'assert.equal(typeof authoring.done, "function");',

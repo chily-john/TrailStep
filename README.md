@@ -82,14 +82,14 @@ trailstep open
 Add the public reusable workflow package through the same interactive TUI:
 
 ```bash
-trailstep add @mountains/flows@latest
+trailstep add @mountain/flows@latest
 ```
 
 Choose **project** scope, select the workflows you want (or **Select all**), and install the TrailStep usage skill. After that, supported agents can discover and run the workflows through the TrailStep MCP server tools (`trst_*`) or installed skills. In agents that expose MCP tools, this lets you invoke workflows from the agent UI instead of manually typing CLI commands.
 
 TrailStep can register workflows from:
 
-- npm packages, such as `@mountains/flows@latest`
+- npm packages, such as `@mountain/flows@latest`
 - GitHub package specs, such as `github:acme/trailstep-workflows`
 - local workflow files or bundles, such as `./workflows/review.ts#review`
 
@@ -109,7 +109,7 @@ Use this version for CI, bootstrap scripts, or terminals where prompts are unava
 
 ```bash
 trailstep init --scope project --install-skill
-trailstep add @mountains/flows@latest --scope project --workflow "*" --yes
+trailstep add @mountain/flows@latest --scope project --workflow "*" --yes
 trailstep workflows
 trailstep project/grill-it-away
 trailstep project/take-it-away --input-file feature-request.json
@@ -234,7 +234,7 @@ Fan out independent tasks — explore, implement, review — to focused delegate
 Save that as `delegate-parallel-input.json` and run it. Inside a checkout of this repository, use the workspace build of the CLI — note that `pnpm exec trailstep` resolves to the globally installed CLI, not the dev build:
 
 ```bash
-node engine/cli/dist/index.js ./mountains/sub-agents#delegateParallel --input-file delegate-parallel-input.json
+node engine/cli/dist/index.js ./mountain/sub-agents#delegateParallel --input-file delegate-parallel-input.json
 ```
 
 With `@trailstep/sub-agents` registered, the published equivalent is:
@@ -246,15 +246,15 @@ trailstep project/delegateParallel --input-file delegate-parallel-input.json
 - Each task runs in a managed git worktree at `.trailstep/worktrees/<runName>/<taskId>` (branch `trailstep/delegate/<runName>/<taskId>`), cleaned up automatically when it completes cleanly.
 - `delegateParallel` returns the raw parallel branch outputs; merging and final aggregation are intentionally left to the parent agent.
 
-See [`mountains/sub-agents/README.md`](mountains/sub-agents/README.md) for delegate modes and options.
+See [`mountain/sub-agents/README.md`](mountain/sub-agents/README.md) for delegate modes and options.
 
 ## From tiny workflows to workflow systems
 
-The same primitives power larger reusable workflow packages. `@trailstep/sub-agents` publishes delegate workflows for focused sub-agent work, and `@mountains/flows` currently publishes durable, retry-aware workflows built from the same primitives: the interactive `grill-it-away` clarify loop, the `take-it-away` implementation pipeline, and `architectureCharter` for evidence-linked architecture charters. Workflow state and sub-agent memory are recorded under `.trailstep/runs/<runName>/`, so interrupted work resumes with `trailstep retry` or `trailstep continue` instead of restarting planning; the clarify → plan → review → implement shape is the loop shown at the top of this README. See [`mountains/flows/README.md`](mountains/flows/README.md) for full behavior and usage details. These workflows are examples of what can be built on TrailStep; they are not the limit of the model.
+The same primitives power larger reusable workflow packages. `@trailstep/sub-agents` publishes delegate workflows for focused sub-agent work, and `@mountain/flows` currently publishes durable, retry-aware workflows built from the same primitives: the interactive `grill-it-away` clarify loop, the `take-it-away` implementation pipeline, and `architectureCharter` for evidence-linked architecture charters. Workflow state and sub-agent memory are recorded under `.trailstep/runs/<runName>/`, so interrupted work resumes with `trailstep retry` or `trailstep continue` instead of restarting planning; the clarify → plan → review → implement shape is the loop shown at the top of this README. See [`mountain/flows/README.md`](mountain/flows/README.md) for full behavior and usage details. These workflows are examples of what can be built on TrailStep; they are not the limit of the model.
 
 ## Documentation
 
-- Package READMEs (`engine/*/README.md`, `mountains/*/README.md`) ship with each package and are the in-repo usage reference for that package.
+- Package READMEs (`engine/*/README.md`, `mountain/*/README.md`) ship with each package and are the in-repo usage reference for that package.
 - [`.mountain/README.md`](.mountain/README.md) is the generated, accepted architecture charter and decision set for this repository; it is replaced wholesale by a later accepted `architecture-charter` run.
 - The canonical project documentation and design/architecture records live in the OpenViking doc store at `viking://resources/trailstep/docs/`, not in an in-repo `docs/` directory. [`OPENVIKING.md`](OPENVIKING.md) is the setup guide for that local index.
 - Contributor documentation conventions are in [`CONTRIBUTING.md`](CONTRIBUTING.md#documentation).

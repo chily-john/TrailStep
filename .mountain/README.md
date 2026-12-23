@@ -25,7 +25,7 @@ These files are the repository copy of that accepted run. The run directory rema
 
 ## Architecture manifest config
 
-`arch.manifest.json` in this directory is the consumer-loaded architecture manifest data for `@mountains/arch` (JSON, loaded by `@mountains/policy` from any project root). Edit it to change rules, scopes, demotions, trees, conventions or budgets; the policy pack and checker never compile TrailStep-specific values into the generic packages.
+`arch.manifest.json` in this directory is the consumer-loaded architecture manifest data for `@mountain/arch` (JSON, loaded by `@mountain/policy` from any project root). Edit it to change rules, scopes, demotions, trees, conventions or budgets; the policy pack and checker never compile TrailStep-specific values into the generic packages.
 
 ## Reading order
 

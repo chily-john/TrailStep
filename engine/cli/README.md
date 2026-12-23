@@ -27,7 +27,7 @@ Prerequisite: install a CLI coding agent. TrailStep has been tested most heavily
 trailstep init
 trailstep
 trailstep open claude
-trailstep add @mountains/flows@latest
+trailstep add @mountain/flows@latest
 trailstep workflows
 trailstep project/grill-it-away
 ```
@@ -39,7 +39,7 @@ Use the interactive prompts to choose project scope, configure your agent/provid
 
 ```bash
 trailstep init --scope project --install-skill
-trailstep add @mountains/flows@latest --scope project --workflow "*" --yes
+trailstep add @mountain/flows@latest --scope project --workflow "*" --yes
 trailstep workflows
 ```
 
@@ -279,8 +279,8 @@ Use direct refs while developing, registered refs for stable project/user workfl
 `trailstep add` can install and register workflows from npm packages or explicit GitHub specs:
 
 ```bash
-trailstep add @mountains/flows@latest --scope project --workflow "*" --dry-run
-trailstep add @mountains/flows@latest --scope project --workflow "*" --yes
+trailstep add @mountain/flows@latest --scope project --workflow "*" --dry-run
+trailstep add @mountain/flows@latest --scope project --workflow "*" --yes
 trailstep add github:acme/trailstep-workflows --scope project --workflow review --yes
 ```
 

@@ -65,7 +65,7 @@ const forbiddenPackedPathPatterns = [
 ];
 
 // Any `coverage` path segment is test/tool output, except the real
-// `@mountains/arch` source module that compiles to `dist/arch/coverage/coverage.*`.
+// `@mountain/arch` source module that compiles to `dist/arch/coverage/coverage.*`.
 // Keeping the exception to that exact path prevents arbitrary nested coverage
 // directories from leaking into a published tarball.
 const coveragePathSegment = /(?:^|\/)coverage(?:\/|$)/u;
@@ -99,12 +99,12 @@ assertCoverageGuardSamples();
 // The generic checker/policy packages are repository-agnostic. Their packed
 // dist must contain only modules compiled from current src and no repository
 // strings or TrailStep rule vocabulary from stale build output.
-const GENERIC_PACKAGE_NAMES = new Set(["@mountains/arch", "@mountains/policy"]);
+const GENERIC_PACKAGE_NAMES = new Set(["@mountain/arch", "@mountain/policy"]);
 const GENERIC_DIST_FORBIDDEN = [
   /trailstep/iu,
   /factory-arch/u,
   /\.trailstep/u,
-  /mountains\/(?:flows|sub-agents|arch|trailstep-policy)/u,
+  /(?<!\.)mountain\/(?:flows|sub-agents|arch|trailstep-policy)/u,
   /engine\/(?:core|cli|authoring|dashboard|trailtest|mcp|provider-[a-z]+)/u,
   /create-flows/iu,
   /report-trees/iu,
@@ -290,7 +290,7 @@ function assertPackedContents(
       );
     }
     if (coveragePathSegment.test(filePath)) {
-      const allowed = pkg.name === "@mountains/arch" && intendedCoverageModule.test(filePath);
+      const allowed = pkg.name === "@mountain/arch" && intendedCoverageModule.test(filePath);
       assert.ok(allowed, `${pkg.name} tarball must not include coverage output: ${filePath}`);
     }
   }

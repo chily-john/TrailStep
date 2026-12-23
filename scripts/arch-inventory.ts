@@ -5,7 +5,7 @@
  *
  * This script is repo-local on purpose: it reads the consumer manifest in
  * `.mountain/arch.manifest.json` and the generic checker layout reader;
- * the published `@mountains/flows` package must not depend on it. The
+ * the published `@mountain/flows` package must not depend on it. The
  * workflow runs this script when the target project
  * contains it and otherwise reads a cached copy written by:
  *
@@ -32,14 +32,14 @@ import type {
   DiscoveredProjectRoots,
   UnavailableRoot,
   WorkspacePackage,
-} from "../mountains/arch/src/workspace/root.js";
+} from "../mountain/arch/src/workspace/root.js";
 
 // The workspace reader lives in the architecture-tooling package because it is
 // consumed by both the gates and the pre-install scripts. The script loads it
 // through one computed URL (the documented pre-install boundary seam) instead
 // of a relative import, which the pre-install guard forbids.
 const workspaceModule = (await import(
-  new URL("../mountains/arch/src/workspace/root.ts", import.meta.url).href
+  new URL("../mountain/arch/src/workspace/root.ts", import.meta.url).href
 )) as {
   readonly discoverProjectRoots: (root: string) => DiscoveredProjectRoots;
   readonly workspacePackagePathForName: (root: string, packageName: string) => string | undefined;
@@ -49,7 +49,7 @@ export type {
   DiscoveredProjectRoots,
   UnavailableRoot,
   WorkspacePackage,
-} from "../mountains/arch/src/workspace/root.js";
+} from "../mountain/arch/src/workspace/root.js";
 
 interface ManifestGroup {
   readonly name: string;
@@ -251,7 +251,7 @@ const RULE_FAMILIES = [
  * The canonical doc's rule vocabulary, in one place.
  *
  * This is deliberately hard-coded while `codebase-architecture.md` is prose.
- * `mountains/trailstep-policy/src/repo/arch-inventory.test.ts` compares this constant with a
+ * `mountain/trailstep-policy/src/repo/arch-inventory.test.ts` compares this constant with a
  * committed fixture and with the expected per-family counts, so adding a doc
  * rule fails loudly instead of silently shrinking the coverage denominator.
  *
@@ -340,7 +340,7 @@ function computeAnalyzedRoots(manifest: ArchManifest): readonly string[] {
 /**
  * The package source root the analyzer's tsconfig covers, derived from a
  * manifest group root (`<root>/<package>/src/<capability>` ->
- * `<root>/<package>/src`, `mountains/arch/src` -> `mountains/arch/src`). This
+ * `<root>/<package>/src`, `mountain/arch/src` -> `mountain/arch/src`). This
  * is recomputed from the manifest, never read from the scorecard.
  */
 function analyzedRootForGroup(groupRoot: string): string | null {

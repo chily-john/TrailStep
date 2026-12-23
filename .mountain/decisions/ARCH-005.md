@@ -45,8 +45,8 @@ The delivered contract keeps one CLI-owned machine contract behind six static MC
 - engine/cli/src/internal/command-contract/command-catalog.ts — explicit command registry and flags
 - engine/mcp/src/server.ts and engine/mcp/src/tools/tool_definitions.ts — six static tools table over the CLI machine contract
 - engine/mcp/src/server.ts — thin spawn-and-forward wrapper, no per-workflow dispatch
-- mountains/flows/package.json and mountains/flows/src/index.ts — content workflow manifest and exports
-- mountains/sub-agents/package.json and mountains/sub-agents/src/index.ts — second content package
+- mountain/flows/package.json and mountain/flows/src/index.ts — content workflow manifest and exports
+- mountain/sub-agents/package.json and mountain/sub-agents/src/index.ts — second content package
 - engine/core/package.json — no workspace dependencies
 - viking://resources/trailstep/docs/architecture/codebase-architecture.md#§7.2 — open-set registries and extension recipes
 

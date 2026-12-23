@@ -124,14 +124,14 @@ function assertPublicPackageVersion(manifest: Manifest): void {
 
 /**
  * Package-name contract for a release workspace package. Engine packages keep
- * the @trailstep scope, mountains packages move to @mountains except the
+ * the @trailstep scope, mountain packages move to @mountain except the
  * explicitly transitional legacy names (deprecated create-flows alias,
  * sub-agents awaiting post-split pruning).
  */
 const LEGACY_RELEASE_PACKAGE_NAMES: Readonly<Record<string, string>> = {
-  "mountains/flows": "@mountains/flows",
-  "mountains/create-flows": "@trailstep/create-flows",
-  "mountains/sub-agents": "@trailstep/sub-agents",
+  "mountain/flows": "@mountain/flows",
+  "mountain/create-flows": "@trailstep/create-flows",
+  "mountain/sub-agents": "@trailstep/sub-agents",
 };
 
 function expectedReleasePackageName(directory: string): string {
@@ -143,8 +143,8 @@ function expectedReleasePackageName(directory: string): string {
   if (root === "engine") {
     return `@trailstep/${basename(directory)}`;
   }
-  if (root === "mountains") {
-    return `@mountains/${basename(directory)}`;
+  if (root === "mountain") {
+    return `@mountain/${basename(directory)}`;
   }
   return `@trailstep/${basename(directory)}`;
 }
@@ -239,19 +239,19 @@ function verifyPublicPackageMetadata(root: string): void {
     "@trailstep/cli must declare peer compatibility with the current @trailstep/core version",
   );
   assert.equal(
-    manifestByName.get("@mountains/flows")?.dependencies?.["@trailstep/authoring"],
+    manifestByName.get("@mountain/flows")?.dependencies?.["@trailstep/authoring"],
     "workspace:^",
-    "@mountains/flows must keep @trailstep/authoring as a cross-layer workspace dependency",
+    "@mountain/flows must keep @trailstep/authoring as a cross-layer workspace dependency",
   );
   assert.equal(
-    manifestByName.get("@mountains/flows")?.peerDependencies?.["@trailstep/authoring"],
+    manifestByName.get("@mountain/flows")?.peerDependencies?.["@trailstep/authoring"],
     expectedCaretPeerRange(manifestByName, "@trailstep/authoring"),
-    "@mountains/flows must declare peer compatibility with the current @trailstep/authoring version",
+    "@mountain/flows must declare peer compatibility with the current @trailstep/authoring version",
   );
   assert.equal(
-    manifestByName.get("@trailstep/create-flows")?.dependencies?.["@mountains/flows"],
+    manifestByName.get("@trailstep/create-flows")?.dependencies?.["@mountain/flows"],
     "workspace:^",
-    "@trailstep/create-flows deprecated alias must depend on @mountains/flows across layers",
+    "@trailstep/create-flows deprecated alias must depend on @mountain/flows across layers",
   );
   assert.equal(
     manifestByName.get("@trailstep/sub-agents")?.dependencies?.["@trailstep/authoring"],
@@ -279,7 +279,7 @@ function verifyPublicPackageMetadata(root: string): void {
           `root ${depField}[${depName}] must be workspace:* so version bumps never desync pnpm-lock.yaml from package.json (run pnpm install after any manifest change)`,
         );
       }
-      if (depName.startsWith("@mountains/")) {
+      if (depName.startsWith("@mountain/")) {
         assert.equal(
           depRange,
           "workspace:^",

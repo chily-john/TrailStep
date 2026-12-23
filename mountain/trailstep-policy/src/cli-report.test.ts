@@ -1,0 +1,790 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  type ArchReport,
+  buildFixtureGraph,
+  buildScorecard,
+  buildTreeScorecard,
+  createRuleRegistry,
+  type EngineLanguageAdapter,
+  FIXTURE_MANIFEST,
+  findRepoRoot,
+  measurePlacement,
+  renderReport,
+  runArchReport,
+  runRules,
+  summarizeGraph,
+  writeScorecard,
+} from "@mountain/arch";
+import { afterEach, describe, expect, it } from "vitest";
+import { TRAILSTEP_RULES } from "./rules/rules.js";
+import { CORE_TREE, manifest } from "./trailstep-manifest.js";
+
+const REPORT_MANIFEST = {
+  ...FIXTURE_MANIFEST,
+  placementCounters: manifest.placementCounters,
+};
+
+const CLEAN_TREE = {
+  "src/json/json.ts": "export const json = 1;\n",
+  "src/contracts/contracts.ts": "export const contracts = 1;\n",
+  "src/contracts/owner/owner.ts":
+    'import { writeFile } from "node:fs/promises";\nexport interface Owner {\n  readonly id: string;\n  readonly name: string;\n  readonly kind: string;\n}\n\nexport function createOwner(): Owner {\n  void writeFile("owner.json", "{}");\n  return { id: "1", name: "owner", kind: "fixture" };\n}\n',
+  "src/contracts/owner/private.ts": "export const privateValue = 1;\n",
+  "src/authoring/authoring.ts": "export const authoring = 1;\n",
+  "src/authoring/consumer.ts":
+    'import { createOwner } from "../contracts/owner/owner.js";\nexport const consumer = createOwner();\n',
+} as const;
+
+const REACH_IN_TREE = {
+  ...CLEAN_TREE,
+  "src/authoring/consumer.ts":
+    'import { privateValue } from "../contracts/owner/private.js";\nexport const consumer = privateValue;\n',
+} as const;
+
+const cleanup: (() => void)[] = [];
+
+afterEach(() => {
+  for (const dispose of cleanup.splice(0)) {
+    dispose();
+  }
+});
+
+function fixtureReport(
+  files: Readonly<Record<string, string>>,
+  id: string,
+  adapters?: readonly EngineLanguageAdapter[],
+): ArchReport["trees"][number] {
+  const fixture = buildFixtureGraph({ files, adapters }, FIXTURE_MANIFEST);
+  cleanup.push(fixture.cleanup);
+  const diagnostics = runRules(fixture.graph, FIXTURE_MANIFEST);
+  const info = { id, layer: "fixture", gate: "report" as const, root: "." };
+  return {
+    tree: { ...CORE_TREE, ...info },
+    graph: fixture.graph,
+    diagnostics,
+    scorecard: buildTreeScorecard(fixture.graph, FIXTURE_MANIFEST, diagnostics, info),
+    placement: measurePlacement(fixture.graph, FIXTURE_MANIFEST),
+  };
+}
+
+function reportFor(
+  files: Readonly<Record<string, string>>,
+  adapters?: readonly EngineLanguageAdapter[],
+): ArchReport {
+  const tree = fixtureReport(files, "clean", adapters);
+  return {
+    trees: [tree],
+    packages: { diagnostics: [] },
+    scorecard: buildScorecard(FIXTURE_MANIFEST, [tree.scorecard]),
+  };
+}
+
+describe("report mode", () => {
+  it("renders every rule and the measured per-tree and aggregate totals", () => {
+    const report = reportFor(CLEAN_TREE);
+    const text = renderReport(report, ".mountain/arch/architecture-scorecard.json", {
+      manifest: REPORT_MANIFEST,
+    });
+
+    expect(text).toContain("Architecture scorecard — 1 tree");
+    expect(text).toContain("Mode: report (never blocks; exit 0)");
+    expect(text).toContain("Aggregate");
+    expect(text).toContain("Tree clean (layer: fixture, gate: report) — .");
+    expect(text).toContain("Files: 6 (6 production, 0 test, 0 component)");
+    expect(text).toContain("Recorded non-TS imports: 0 (0 asset, 0 component)");
+    expect(text).toContain("Resolution errors: 0");
+    expect(text).toContain("Parse errors: 0");
+    expect(text).toContain("  G8   strict    0 violations /   0 files");
+    expect(text).toContain("Total strict violations: 0");
+    expect(text).toContain("Scorecard: .mountain/arch/architecture-scorecard.json");
+  });
+
+  it("aggregates independent trees: counts add, strict findings sum", () => {
+    const clean = fixtureReport(CLEAN_TREE, "clean");
+    const reachIn = fixtureReport(REACH_IN_TREE, "reach-in");
+    const report: ArchReport = {
+      trees: [clean, reachIn],
+      packages: { diagnostics: [] },
+      scorecard: buildScorecard(FIXTURE_MANIFEST, [clean.scorecard, reachIn.scorecard]),
+    };
+
+    const text = renderReport(report, "scorecard.json", { manifest: REPORT_MANIFEST });
+    expect(text).toContain("Architecture scorecard — 2 trees");
+    expect(text).toContain("Tree reach-in (layer: fixture, gate: report) — .");
+    expect(report.scorecard.files.total).toBe(12);
+    expect(report.scorecard.edges.total).toBe(
+      clean.scorecard.edges.total + reachIn.scorecard.edges.total,
+    );
+    expect(report.scorecard.strictViolations).toBe(1);
+    expect(report.scorecard.trees.map((tree) => tree.id)).toEqual(["clean", "reach-in"]);
+    expect(text).toContain("Total strict violations: 1");
+  });
+
+  it("renders byte-identical text across runs", () => {
+    const report = reportFor(REACH_IN_TREE);
+    const first = renderReport(report, "scorecard.json", { manifest: REPORT_MANIFEST });
+    expect(renderReport(report, "scorecard.json", { manifest: REPORT_MANIFEST })).toBe(first);
+    expect(
+      renderReport(report, "scorecard.json", { blocking: true, manifest: REPORT_MANIFEST }),
+    ).toBe(renderReport(report, "scorecard.json", { blocking: true, manifest: REPORT_MANIFEST }));
+  });
+
+  it("labels the blocking check mode without changing the measurements", () => {
+    const report = reportFor(CLEAN_TREE);
+    const text = renderReport(report, "scorecard.json", {
+      blocking: true,
+      manifest: REPORT_MANIFEST,
+    });
+
+    expect(text).toContain("Mode: check (blocking; exit 1 on a strict violation)");
+    expect(text).toContain("Total strict violations: 0");
+    expect(text).toContain("SCC: groups value");
+    expect(text).toContain("SCC: owner folders value");
+  });
+
+  it("prints the amendment §6 placement counters as a report block", () => {
+    const report = reportFor(CLEAN_TREE);
+    const text = renderReport(report, "scorecard.json", { manifest: REPORT_MANIFEST });
+
+    // The block is the sum over the analyzed trees: CLEAN_TREE has four doors
+    // (json, contracts, owner, authoring) and seven directly exported names.
+    expect(text).toContain("Placement counters (report-only):");
+    expect(text).toContain("Doors: 4 analyzed by V-6b; 7 exports; 57.1 doors per 100 exports");
+    expect(text).toContain(`Exports counted as: ${manifest.placementCounters.exportsDenominator}`);
+    expect(text).toContain("Single-file folders: 2");
+    expect(text).toContain("Concept roster: 1 concept(s) — 1 aligned, 0 needs-move, 0 unowned");
+    for (const omission of manifest.placementCounters.omitted) {
+      expect(text).toContain(`Not counted: ${omission.counter} — ${omission.reason}`);
+    }
+    // Report-only by construction: the block is present and the verdict is not.
+    expect(text).toContain("Total strict violations: 0");
+  });
+
+  it("produces byte-identical rule diagnostics with an unrelated asset declaration", () => {
+    const withoutAdapter = reportFor(CLEAN_TREE);
+    const withAdapter = reportFor(CLEAN_TREE, [
+      { id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" },
+    ]);
+
+    expect(withAdapter.trees[0]?.graph.recordedImports).toEqual([]);
+    expect(JSON.stringify(withAdapter.trees[0]?.diagnostics)).toBe(
+      JSON.stringify(withoutAdapter.trees[0]?.diagnostics),
+    );
+  });
+
+  it("produces byte-identical rule diagnostics and a golden summary with an unrelated component", () => {
+    const componentAdapters: readonly EngineLanguageAdapter[] = [
+      { id: "svelte", extension: ".svelte", role: "component", parser: "script-block" },
+    ];
+    const withComponent = reportFor(
+      {
+        ...CLEAN_TREE,
+        "src/authoring/consumer.ts":
+          'import { owner } from "../contracts/owner/owner.js";\nimport View from "./Consumer.svelte";\nexport const consumer = owner;\nvoid View;\n',
+        "src/authoring/Consumer.svelte":
+          '<script lang="ts">\nimport { owner } from "../contracts/owner/owner.js";\nvoid owner;\n</script>\n',
+      },
+      componentAdapters,
+    );
+    const withoutComponent = reportFor(CLEAN_TREE, componentAdapters);
+    const componentGraph = withComponent.trees[0]?.graph;
+    const plainGraph = withoutComponent.trees[0]?.graph;
+    expect(componentGraph).toBeDefined();
+    expect(plainGraph).toBeDefined();
+    if (componentGraph === undefined || plainGraph === undefined) {
+      return;
+    }
+
+    // The component and its two edges (in from consumer.ts, out to the owner
+    // module) exist and are visible in the graph...
+    expect(componentGraph.components.map((entry) => entry.path)).toEqual([
+      "src/authoring/Consumer.svelte",
+    ]);
+    expect(componentGraph.componentEdges.map((edge) => [edge.from, edge.to, edge.kind])).toEqual([
+      ["src/authoring/Consumer.svelte", "src/contracts/owner/owner.ts", "value"],
+      ["src/authoring/consumer.ts", "src/authoring/Consumer.svelte", "value"],
+    ]);
+    // ...but no rule sees them, so the diagnostics and the golden summary are
+    // byte-identical to the same tree without the component. This is the
+    // invariance guard against a future reader treating components as source.
+    expect(JSON.stringify(withComponent.trees[0]?.diagnostics)).toBe(
+      JSON.stringify(withoutComponent.trees[0]?.diagnostics),
+    );
+    expect(JSON.stringify(summarizeGraph(componentGraph))).toBe(
+      JSON.stringify(summarizeGraph(plainGraph)),
+    );
+    expect(withComponent.trees[0]?.scorecard.files).toEqual({
+      total: 7,
+      production: 6,
+      tests: 0,
+      components: 1,
+    });
+    expect(withComponent.trees[0]?.scorecard.edges.component).toEqual({
+      total: 2,
+      value: 2,
+      type: 0,
+    });
+    expect(withComponent.trees[0]?.scorecard.parseErrors).toBe(0);
+    expect(withComponent.trees[0]?.scorecard.resolutionErrors).toBe(0);
+    expect(withComponent.trees[0]?.scorecard.strictViolations).toBe(0);
+  });
+
+  it("writes the schema-v3 scorecard JSON to the requested path", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "arch-report-"));
+    cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
+    const report = reportFor(CLEAN_TREE);
+    const target = path.join(directory, "nested", "architecture-scorecard.json");
+
+    writeScorecard(report.scorecard, target);
+
+    const written = JSON.parse(readFileSync(target, "utf8")) as {
+      schemaVersion: number;
+      trees: { id: string; gate: string; diagnostics: unknown[] }[];
+      files: { total: number };
+    };
+    expect(written.schemaVersion).toBe(3);
+    expect(written.trees).toHaveLength(1);
+    expect(written.trees[0]).toMatchObject({ id: "clean", gate: "report" });
+    expect(written.trees[0]?.diagnostics).toEqual([]);
+    expect(written.files.total).toBe(6);
+    expect(written).toEqual(report.scorecard);
+  });
+});
+
+describe("real registry", () => {
+  const REPO_ROOT = findRepoRoot();
+  const ruleRegistry = createRuleRegistry(TRAILSTEP_RULES);
+  const report = runArchReport({
+    repoRoot: REPO_ROOT,
+    trees: manifest.trees,
+    registry: manifest,
+    ruleRegistry,
+  });
+
+  const PINNED_TREES = [
+    {
+      id: "core",
+      layer: "runtime",
+      gate: "block",
+      files: {
+        total: 437,
+        production: 302,
+        tests: 135,
+        components: 0,
+      },
+      edges: {
+        total: 1749,
+        production: {
+          total: 1340,
+          value: 788,
+          type: 552,
+        },
+        test: 409,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "arch",
+      layer: "checker",
+      gate: "block",
+      files: {
+        total: 108,
+        production: 84,
+        tests: 24,
+        components: 0,
+      },
+      edges: {
+        total: 283,
+        production: {
+          total: 230,
+          value: 159,
+          type: 71,
+        },
+        test: 53,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "authoring",
+      layer: "surfaces",
+      gate: "block",
+      files: {
+        total: 7,
+        production: 2,
+        tests: 5,
+        components: 0,
+      },
+      edges: {
+        total: 10,
+        production: {
+          total: 1,
+          value: 1,
+          type: 0,
+        },
+        test: 9,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "cli",
+      layer: "products",
+      gate: "block",
+      files: {
+        total: 300,
+        production: 212,
+        tests: 88,
+        components: 0,
+      },
+      edges: {
+        total: 844,
+        production: {
+          total: 672,
+          value: 481,
+          type: 191,
+        },
+        test: 172,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "flows",
+      layer: "mountain",
+      gate: "block",
+      files: {
+        total: 168,
+        production: 126,
+        tests: 42,
+        components: 0,
+      },
+      edges: {
+        total: 441,
+        production: {
+          total: 314,
+          value: 223,
+          type: 91,
+        },
+        test: 127,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [
+        "mountain/flows/src/feature-implementation/steps/story/story-router",
+        "mountain/flows/src/feature-implementation/steps/strategy/planning-checkpoint",
+      ],
+    },
+    {
+      id: "dashboard",
+      layer: "products",
+      gate: "block",
+      files: {
+        total: 20,
+        production: 11,
+        tests: 8,
+        components: 1,
+      },
+      edges: {
+        total: 22,
+        production: {
+          total: 9,
+          value: 6,
+          type: 3,
+        },
+        test: 10,
+        component: {
+          total: 3,
+          value: 2,
+          type: 1,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "mcp",
+      layer: "transport",
+      gate: "block",
+      files: {
+        total: 22,
+        production: 10,
+        tests: 12,
+        components: 0,
+      },
+      edges: {
+        total: 45,
+        production: {
+          total: 27,
+          value: 24,
+          type: 3,
+        },
+        test: 18,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "provider-claude",
+      layer: "surfaces",
+      gate: "block",
+      files: {
+        total: 2,
+        production: 1,
+        tests: 1,
+        components: 0,
+      },
+      edges: {
+        total: 1,
+        production: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+        test: 1,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "provider-codex",
+      layer: "surfaces",
+      gate: "block",
+      files: {
+        total: 2,
+        production: 1,
+        tests: 1,
+        components: 0,
+      },
+      edges: {
+        total: 1,
+        production: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+        test: 1,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "provider-gemini",
+      layer: "surfaces",
+      gate: "block",
+      files: {
+        total: 2,
+        production: 1,
+        tests: 1,
+        components: 0,
+      },
+      edges: {
+        total: 1,
+        production: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+        test: 1,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "provider-pi",
+      layer: "surfaces",
+      gate: "block",
+      files: {
+        total: 10,
+        production: 8,
+        tests: 2,
+        components: 0,
+      },
+      edges: {
+        total: 19,
+        production: {
+          total: 16,
+          value: 12,
+          type: 4,
+        },
+        test: 3,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "sub-agents",
+      layer: "mountain",
+      gate: "block",
+      files: {
+        total: 16,
+        production: 10,
+        tests: 6,
+        components: 0,
+      },
+      edges: {
+        total: 26,
+        production: {
+          total: 18,
+          value: 13,
+          type: 5,
+        },
+        test: 8,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "trailtest",
+      layer: "surfaces",
+      gate: "block",
+      files: {
+        total: 10,
+        production: 7,
+        tests: 3,
+        components: 0,
+      },
+      edges: {
+        total: 13,
+        production: {
+          total: 8,
+          value: 8,
+          type: 0,
+        },
+        test: 5,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "create-flows",
+      layer: "legacy",
+      gate: "block",
+      files: {
+        total: 2,
+        production: 1,
+        tests: 1,
+        components: 0,
+      },
+      edges: {
+        total: 1,
+        production: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+        test: 1,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "policy",
+      layer: "checker-policy",
+      gate: "block",
+      files: {
+        total: 17,
+        production: 13,
+        tests: 4,
+        components: 0,
+      },
+      edges: {
+        total: 39,
+        production: {
+          total: 36,
+          value: 15,
+          type: 21,
+        },
+        test: 3,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+    {
+      id: "trailstep-policy",
+      layer: "policy",
+      gate: "block",
+      files: {
+        total: 47,
+        production: 18,
+        tests: 29,
+        components: 0,
+      },
+      edges: {
+        total: 58,
+        production: {
+          total: 16,
+          value: 12,
+          type: 4,
+        },
+        test: 42,
+        component: {
+          total: 0,
+          value: 0,
+          type: 0,
+        },
+      },
+      strictViolations: 0,
+      resolutionErrors: 0,
+      parseErrors: 0,
+      dispatchers: [],
+    },
+  ];
+
+  it("analyzes every tree with pinned identity, layers, gates, counts and dispatchers", () => {
+    const measured = report.trees.map((tree) => ({
+      id: tree.tree.id,
+      layer: tree.tree.layer,
+      gate: tree.tree.gate,
+      files: tree.scorecard.files,
+      edges: tree.scorecard.edges,
+      strictViolations: tree.scorecard.strictViolations,
+      resolutionErrors: tree.scorecard.resolutionErrors,
+      parseErrors: tree.scorecard.parseErrors,
+      dispatchers: tree.scorecard.dispatchers,
+    }));
+    expect(measured).toEqual(PINNED_TREES);
+    expect(report.scorecard.trees.map((tree) => tree.layer)).toEqual(
+      report.trees.map((tree) => tree.tree.layer),
+    );
+  });
+
+  it("pins the aggregate scorecard shape and a clean blocking verdict", () => {
+    expect(report.scorecard.schemaVersion).toBe(3);
+    expect(report.scorecard.files).toEqual({
+      total: 1170,
+      production: 807,
+      tests: 362,
+      components: 1,
+    });
+    expect(report.scorecard.edges).toEqual({
+      total: 3553,
+      production: { total: 2687, value: 1742, type: 945 },
+      test: 863,
+      component: { total: 3, value: 2, type: 1 },
+    });
+    expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });
+    expect(report.scorecard.parseErrors).toBe(0);
+    expect(report.scorecard.resolutionErrors).toBe(0);
+    expect(report.scorecard.strictViolations).toBe(0);
+    expect(report.packages.diagnostics).toEqual([]);
+    expect(report.trees.every((tree) => tree.tree.gate === "block")).toBe(true);
+  });
+
+  it("runs the TrailStep policy-pack repo rules through the open rule registry", () => {
+    const customRuleIds = [
+      "R-package-exports",
+      "R-package-tsconfig",
+      "R-preinstall-scripts",
+      "R-turbo-cache-inputs",
+      "R-lint-entrypoint",
+    ];
+    for (const ruleId of customRuleIds) {
+      expect(manifest.ruleOrder, ruleId).toContain(ruleId);
+      expect(report.scorecard.rules[ruleId]?.violations, ruleId).toBe(0);
+      expect(ruleRegistry.get(ruleId)?.appliesTo, ruleId).toBe("repo-level");
+    }
+  });
+});

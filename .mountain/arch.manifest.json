@@ -7,7 +7,7 @@
     "transport",
     "products",
     "trailleap",
-    "mountains",
+    "mountain",
     "policy",
     "legacy"
   ],
@@ -257,10 +257,10 @@
         },
         {
           "concept": "workflow routing",
-          "ownerPath": "mountains/sub-agents/src/workflows.ts",
+          "ownerPath": "mountain/sub-agents/src/workflows.ts",
           "symbols": ["workflows"],
           "status": "aligned",
-          "note": "Routing is declared per package: the pilot owner is this manifest, and `mountains/flows/src/workflows.ts` mirrors it. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
+          "note": "Routing is declared per package: the pilot owner is this manifest, and `mountain/flows/src/workflows.ts` mirrors it. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
           "distinctFrom": [
             {
               "types": ["RunnableWorkflowInvocationNode", "WorkflowInvocationNode"],
@@ -658,15 +658,15 @@
     {
       "id": "arch",
       "layer": "checker",
-      "root": "mountains/arch",
-      "tsconfig": "mountains/arch/tsconfig.json",
+      "root": "mountain/arch",
+      "tsconfig": "mountain/arch/tsconfig.json",
       "include": ["src/**/*.ts"],
       "gate": "block",
       "ranks": [],
       "unrankedGroups": [
         {
           "name": "src",
-          "root": "mountains/arch/src",
+          "root": "mountain/arch/src",
           "targetGroup": "src",
           "allowedImportRanks": []
         }
@@ -676,7 +676,7 @@
       "concepts": [
         {
           "concept": "diagnostic position",
-          "ownerPath": "mountains/arch/src/arch/engine/graph/graph-types.ts",
+          "ownerPath": "mountain/arch/src/arch/engine/graph/graph-types.ts",
           "symbols": ["ParseError"],
           "status": "aligned",
           "note": "ParseError and DiagnosticOrigin both carry the position triple but different roles.",
@@ -940,9 +940,9 @@
     },
     {
       "id": "flows",
-      "layer": "mountains",
-      "root": "mountains/flows",
-      "tsconfig": "mountains/flows/tsconfig.json",
+      "layer": "mountain",
+      "root": "mountain/flows",
+      "tsconfig": "mountain/flows/tsconfig.json",
       "include": ["test/**/*.ts"],
       "gate": "block",
       "ranks": [
@@ -953,7 +953,7 @@
           "groups": [
             {
               "name": "shared",
-              "root": "mountains/flows/src/shared",
+              "root": "mountain/flows/src/shared",
               "targetGroup": "shared"
             }
           ]
@@ -965,12 +965,12 @@
           "groups": [
             {
               "name": "story",
-              "root": "mountains/flows/src/feature-implementation/steps/story",
+              "root": "mountain/flows/src/feature-implementation/steps/story",
               "targetGroup": "story-loop"
             },
             {
               "name": "review",
-              "root": "mountains/flows/src/feature-implementation/steps/review",
+              "root": "mountain/flows/src/feature-implementation/steps/review",
               "targetGroup": "story-loop"
             }
           ]
@@ -982,7 +982,7 @@
           "groups": [
             {
               "name": "strategy",
-              "root": "mountains/flows/src/feature-implementation/steps/strategy",
+              "root": "mountain/flows/src/feature-implementation/steps/strategy",
               "targetGroup": "strategy"
             }
           ]
@@ -994,7 +994,7 @@
           "groups": [
             {
               "name": "bootstrap",
-              "root": "mountains/flows/src/feature-implementation/steps/bootstrap",
+              "root": "mountain/flows/src/feature-implementation/steps/bootstrap",
               "targetGroup": "bootstrap"
             }
           ]
@@ -1006,17 +1006,17 @@
           "groups": [
             {
               "name": "architecture-charter",
-              "root": "mountains/flows/src/architecture-charter",
+              "root": "mountain/flows/src/architecture-charter",
               "targetGroup": "systems"
             },
             {
               "name": "grill-it-away",
-              "root": "mountains/flows/src/grill-it-away",
+              "root": "mountain/flows/src/grill-it-away",
               "targetGroup": "systems"
             },
             {
               "name": "take-it-away",
-              "root": "mountains/flows/src/take-it-away",
+              "root": "mountain/flows/src/take-it-away",
               "targetGroup": "systems"
             }
           ]
@@ -1031,8 +1031,8 @@
         }
       ],
       "dispatchers": [
-        "mountains/flows/src/feature-implementation/steps/story/story-router",
-        "mountains/flows/src/feature-implementation/steps/strategy/planning-checkpoint"
+        "mountain/flows/src/feature-implementation/steps/story/story-router",
+        "mountain/flows/src/feature-implementation/steps/strategy/planning-checkpoint"
       ],
       "unrankedGroups": [],
       "typeOnlyFamilies": [],
@@ -1040,7 +1040,7 @@
       "concepts": [
         {
           "concept": "architecture charter proposal artifacts",
-          "ownerPath": "mountains/flows/src/architecture-charter/shared/schemas.ts",
+          "ownerPath": "mountain/flows/src/architecture-charter/shared/schemas.ts",
           "symbols": [
             "ArchitectureProposal",
             "DraftOpenQuestion",
@@ -1070,7 +1070,7 @@
         },
         {
           "concept": "feature strategy step inputs",
-          "ownerPath": "mountains/flows/src/feature-implementation/shared/step-io.types.ts",
+          "ownerPath": "mountain/flows/src/feature-implementation/shared/step-io.types.ts",
           "symbols": ["ImplementGreenOutput", "WriteRedTestsOutput", "ExploreStoryOutput"],
           "status": "aligned",
           "note": "The planner, the reviewer, the failed-review router and the slicer each carry the feature doc and the architecture rulings; the declared pairs record the document that makes each input that step's own.",
@@ -1356,16 +1356,16 @@
     },
     {
       "id": "sub-agents",
-      "layer": "mountains",
-      "root": "mountains/sub-agents",
-      "tsconfig": "mountains/sub-agents/tsconfig.json",
+      "layer": "mountain",
+      "root": "mountain/sub-agents",
+      "tsconfig": "mountain/sub-agents/tsconfig.json",
       "gate": "block",
       "ranks": [],
       "dispatchers": [],
       "unrankedGroups": [
         {
           "name": "src",
-          "root": "mountains/sub-agents/src",
+          "root": "mountain/sub-agents/src",
           "targetGroup": "src",
           "allowedImportRanks": []
         }
@@ -1393,7 +1393,7 @@
       "concepts": [
         {
           "concept": "delegate input contract",
-          "ownerPath": "mountains/sub-agents/src/delegate/schema.ts",
+          "ownerPath": "mountain/sub-agents/src/delegate/schema.ts",
           "symbols": ["DelegateInput", "NormalizedDelegateInput", "DelegateWorkflowDefaults"],
           "status": "aligned",
           "note": "One delegate request, its normalized form, and the parallel batch that fans it out. Normalization resolves `mode`/`maxTurns`/`summarize`; the batch keeps `tasks` because each task may carry its own mode.",
@@ -1450,15 +1450,15 @@
     {
       "id": "create-flows",
       "layer": "legacy",
-      "root": "mountains/create-flows",
-      "tsconfig": "mountains/create-flows/tsconfig.json",
+      "root": "mountain/create-flows",
+      "tsconfig": "mountain/create-flows/tsconfig.json",
       "gate": "block",
       "ranks": [],
       "dispatchers": [],
       "unrankedGroups": [
         {
           "name": "src",
-          "root": "mountains/create-flows/src",
+          "root": "mountain/create-flows/src",
           "targetGroup": "src",
           "allowedImportRanks": []
         }
@@ -1487,8 +1487,8 @@
     {
       "id": "policy",
       "layer": "checker-policy",
-      "root": "mountains/policy",
-      "tsconfig": "mountains/policy/tsconfig.json",
+      "root": "mountain/policy",
+      "tsconfig": "mountain/policy/tsconfig.json",
       "include": ["src/**/*.ts"],
       "gate": "block",
       "ranks": [],
@@ -1496,7 +1496,7 @@
       "unrankedGroups": [
         {
           "name": "src",
-          "root": "mountains/policy/src",
+          "root": "mountain/policy/src",
           "targetGroup": "src",
           "allowedImportRanks": []
         }
@@ -1524,7 +1524,7 @@
       "concepts": [
         {
           "concept": "expiring declaration",
-          "ownerPath": "mountains/policy/src/schema/manifest-types.ts",
+          "ownerPath": "mountain/policy/src/schema/manifest-types.ts",
           "symbols": ["FolderNameDeclaration"],
           "status": "aligned",
           "note": "Folder and test-quality exceptions share the expiring exception vocabulary but license different things.",
@@ -1540,8 +1540,8 @@
     {
       "id": "trailstep-policy",
       "layer": "policy",
-      "root": "mountains/trailstep-policy",
-      "tsconfig": "mountains/trailstep-policy/tsconfig.json",
+      "root": "mountain/trailstep-policy",
+      "tsconfig": "mountain/trailstep-policy/tsconfig.json",
       "include": ["src/**/*.ts"],
       "gate": "block",
       "ranks": [],
@@ -1549,7 +1549,7 @@
       "unrankedGroups": [
         {
           "name": "src",
-          "root": "mountains/trailstep-policy/src",
+          "root": "mountain/trailstep-policy/src",
           "targetGroup": "src",
           "allowedImportRanks": []
         }
@@ -1815,10 +1815,10 @@
     },
     {
       "concept": "workflow routing",
-      "ownerPath": "mountains/sub-agents/src/workflows.ts",
+      "ownerPath": "mountain/sub-agents/src/workflows.ts",
       "symbols": ["workflows"],
       "status": "aligned",
-      "note": "Routing is declared per package: the pilot owner is this manifest, and `mountains/flows/src/workflows.ts` mirrors it. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
+      "note": "Routing is declared per package: the pilot owner is this manifest, and `mountain/flows/src/workflows.ts` mirrors it. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
       "distinctFrom": [
         {
           "types": ["RunnableWorkflowInvocationNode", "WorkflowInvocationNode"],
@@ -2426,7 +2426,7 @@
     "reviewedOn": "2026-12-14",
     "declarations": [
       {
-        "path": "mountains/arch/src/arch/engine/portability.test.ts",
+        "path": "mountain/arch/src/arch/engine/portability.test.ts",
         "check": "test-no-production-call",
         "reason": "scans engine source files for repository strings; the subject is repository content, not a production import",
         "finding": "OI-016",
@@ -2461,21 +2461,21 @@
         "expires": "2027-12-31"
       },
       {
-        "path": "mountains/flows/src/architecture-charter/steps/inventory/script.test.ts",
+        "path": "mountain/flows/src/architecture-charter/steps/inventory/script.test.ts",
         "check": "test-no-production-call",
         "reason": "executes scripts/arch-inventory.ts as a subprocess; the script is outside the analyzed tree",
         "finding": "OI-016",
         "expires": "2027-12-31"
       },
       {
-        "path": "mountains/flows/src/feature-implementation/shared/story/story-contract.test.ts",
+        "path": "mountain/flows/src/feature-implementation/shared/story/story-contract.test.ts",
         "check": "test-no-production-call",
         "reason": "asserts prompt markdown content; the subject is prompt text, not a production import",
         "finding": "OI-016",
         "expires": "2027-12-31"
       },
       {
-        "path": "mountains/flows/src/public-positioning.test.ts",
+        "path": "mountain/flows/src/public-positioning.test.ts",
         "check": "test-no-production-call",
         "reason": "asserts package.json, README and export source text; the subject is package metadata, not a production import",
         "finding": "OI-016",
@@ -2496,21 +2496,21 @@
         "expires": "2027-12-31"
       },
       {
-        "path": "mountains/sub-agents/src/public-positioning.test.ts",
+        "path": "mountain/sub-agents/src/public-positioning.test.ts",
         "check": "test-no-production-call",
         "reason": "asserts package.json, README and export source text; the subject is package metadata, not a production import",
         "finding": "OI-016",
         "expires": "2027-12-31"
       },
       {
-        "path": "mountains/arch/src/source-portability.test.ts",
+        "path": "mountain/arch/src/source-portability.test.ts",
         "check": "test-no-production-call",
         "reason": "scans generic checker package source for repository strings; the subject is repository content, not a production import",
         "finding": "OI-016",
         "expires": "2027-12-31"
       },
       {
-        "path": "mountains/policy/src/source-portability.test.ts",
+        "path": "mountain/policy/src/source-portability.test.ts",
         "check": "test-no-production-call",
         "reason": "scans generic policy package source for repository strings; the subject is repository content, not a production import",
         "finding": "OI-016",
@@ -2557,11 +2557,11 @@
       "reason": "Package test-runner config; toolchain, not analyzed source."
     },
     {
-      "path": "mountains/flows/vitest.config.ts",
+      "path": "mountain/flows/vitest.config.ts",
       "reason": "Package test-runner config; toolchain, not analyzed source."
     },
     {
-      "path": "mountains/create-flows/vitest.config.ts",
+      "path": "mountain/create-flows/vitest.config.ts",
       "reason": "Package test-runner config; toolchain, not analyzed source."
     },
     {
@@ -2589,7 +2589,7 @@
       "reason": "Package test-runner config; toolchain, not analyzed source."
     },
     {
-      "path": "mountains/sub-agents/vitest.config.ts",
+      "path": "mountain/sub-agents/vitest.config.ts",
       "reason": "Package test-runner config; toolchain, not analyzed source."
     },
     {
@@ -2597,31 +2597,31 @@
       "reason": "Package test-runner config; toolchain, not analyzed source."
     },
     {
-      "path": "mountains/arch/vitest.config.ts",
+      "path": "mountain/arch/vitest.config.ts",
       "reason": "Package test-runner config; toolchain, not analyzed source."
     },
     {
-      "path": "mountains/policy/vitest.config.ts",
+      "path": "mountain/policy/vitest.config.ts",
       "reason": "Package test-runner config; toolchain, not analyzed source."
     },
     {
-      "path": "mountains/trailstep-policy/vitest.config.ts",
+      "path": "mountain/trailstep-policy/vitest.config.ts",
       "reason": "Package test-runner config; toolchain, not analyzed source."
     },
     {
-      "path": "mountains/arch/launch.mjs",
+      "path": "mountain/arch/launch.mjs",
       "reason": "Node launcher shim for the committed TS loader; a `.mjs` script, outside the source extensions."
     },
     {
-      "path": "mountains/arch/typescript-loader.mjs",
+      "path": "mountain/arch/typescript-loader.mjs",
       "reason": "Node module-resolution hook; a `.mjs` script, outside the source extensions."
     },
     {
-      "path": "mountains/trailstep-policy/launch.mjs",
+      "path": "mountain/trailstep-policy/launch.mjs",
       "reason": "Node launcher shim for the TrailStep policy pack; a `.mjs` script, outside the source extensions."
     }
   ],
-  "ruleModules": ["mountains/trailstep-policy/src/rules/policy-rules.ts"],
+  "ruleModules": ["mountain/trailstep-policy/src/rules/policy-rules.ts"],
   "toolName": "trailstep-arch",
   "coverageDeferralSlices": ["S3"],
   "scorecardPath": ".mountain/arch/architecture-scorecard.json"

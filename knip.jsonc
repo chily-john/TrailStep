@@ -3,7 +3,7 @@
   // devDependency; `pnpm check:dead-code` runs the raw report, and the
   // V-10 lane (`pnpm check:dead-code:report` / strict `:gate`) runs knip itself
   // and joins the findings against `dead-code.allowlist.json` beside this file.
-  // The allowlist lives here, not inside mountains/arch: it is repo-wide policy
+  // The allowlist lives here, not inside mountain/arch: it is repo-wide policy
   // for this lane, and every entry carries an OI/BH finding id plus an ISO
   // expiry (<= 90 days) except permanent `test-only fixture` entries. Exit 1
   // means findings, not an operational failure.
@@ -34,19 +34,19 @@
       "entry": ["src/index.ts!", "src/**/*.test.ts", "test/**/*.test.ts"],
       "project": ["src/**/*.ts!", "!src/**/*.test.ts!", "!src/test/**!", "test/**/*.ts"]
     },
-    "mountains/flows": {
+    "mountain/flows": {
       // Public barrel is the only production entry; tests are dev entries so their imports
       // never mask an unbacked entry export in `--production`.
       "entry": ["src/index.ts!", "src/**/*.test.ts", "test/**/*.test.ts"],
       "project": ["src/**/*.ts!", "!src/**/*.test.ts!", "!src/test/**!", "test/**/*.ts"]
     },
-    "mountains/sub-agents": {
+    "mountain/sub-agents": {
       // Public barrel is the only production entry; tests are dev entries so their imports
       // never mask an unbacked entry export in `--production`.
       "entry": ["src/index.ts!", "src/**/*.test.ts", "test/**/*.test.ts"],
       "project": ["src/**/*.ts!", "!src/**/*.test.ts!", "!src/test/**!", "test/**/*.ts"]
     },
-    "mountains/create-flows": {
+    "mountain/create-flows": {
       "entry": ["src/index.ts!", "src/**/*.test.ts"],
       "project": ["src/**/*.ts!", "!src/**/*.test.ts!"]
     },
@@ -75,15 +75,15 @@
         "index.html!"
       ]
     },
-    "mountains/arch": {
+    "mountain/arch": {
       "entry": ["src/index.ts!", "src/cli/cli.ts!", "src/**/*.test.ts"],
       "project": ["src/**/*.ts!", "!src/**/*.test.ts!"]
     },
-    "mountains/policy": {
+    "mountain/policy": {
       "entry": ["src/index.ts!", "src/**/*.test.ts"],
       "project": ["src/**/*.ts!", "!src/**/*.test.ts!"]
     },
-    "mountains/trailstep-policy": {
+    "mountain/trailstep-policy": {
       "entry": ["launch.mjs!", "src/**/*.test.ts"],
       "project": ["src/**/*.ts!", "!src/**/*.test.ts!"]
     }

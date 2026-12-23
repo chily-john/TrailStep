@@ -421,22 +421,22 @@ describe("doctor command", () => {
     expect(await locateArchCli(absent)).toEqual({ status: "absent" });
 
     const unbuilt = tmpDir(task, "arch-unbuilt");
-    await writeJson(join(unbuilt, "mountains", "arch", "package.json"), { name: "x" });
+    await writeJson(join(unbuilt, "mountain", "arch", "package.json"), { name: "x" });
     expect(await locateArchCli(unbuilt)).toEqual({ status: "unbuilt" });
 
     const ready = tmpDir(task, "arch-ready");
-    await writeJson(join(ready, "mountains", "arch", "package.json"), { name: "x" });
-    await mkdir(join(ready, "mountains", "arch", "dist"), { recursive: true });
-    await mkdir(join(ready, "mountains", "arch", "dist", "cli"), { recursive: true });
-    await writeFile(join(ready, "mountains", "arch", "dist", "cli", "cli.js"), "", "utf8");
+    await writeJson(join(ready, "mountain", "arch", "package.json"), { name: "x" });
+    await mkdir(join(ready, "mountain", "arch", "dist"), { recursive: true });
+    await mkdir(join(ready, "mountain", "arch", "dist", "cli"), { recursive: true });
+    await writeFile(join(ready, "mountain", "arch", "dist", "cli", "cli.js"), "", "utf8");
     expect(await locateArchCli(ready)).toEqual({
       status: "ready",
-      cliPath: join(ready, "mountains", "arch", "dist", "cli", "cli.js"),
+      cliPath: join(ready, "mountain", "arch", "dist", "cli", "cli.js"),
     });
   });
 
   it("renders one arch verdict per state without ever gating", () => {
-    const ready = { status: "ready", cliPath: "/repo/mountains/arch/dist/cli/cli.js" } as const;
+    const ready = { status: "ready", cliPath: "/repo/mountain/arch/dist/cli/cli.js" } as const;
     const diagnostic = {
       rule: "G8",
       file: "engine/core/src/authoring/x.ts",
@@ -447,7 +447,7 @@ describe("doctor command", () => {
 
     expect(summarizeArchCheck({ status: "absent" }, null)).toEqual([]);
     expect(summarizeArchCheck({ status: "unbuilt" }, null).join("\n")).toContain(
-      "not available (mountains/arch is not built",
+      "not available (mountain/arch is not built",
     );
     expect(
       summarizeArchCheck(ready, { exitCode: 0, stdout: "[]\n", stderr: "" }).join("\n"),
@@ -512,11 +512,11 @@ describe("doctor command", () => {
     task,
   }) => {
     const cwd = resolve(tmpDir(task, "arch-reports"));
-    await writeJson(join(cwd, "mountains", "arch", "package.json"), { name: "x" });
-    await writeJson(join(cwd, "mountains", "arch", "dist", "cli", "cli.js"), { name: "x" });
-    await mkdir(join(cwd, "mountains", "arch", "dist", "cli"), { recursive: true });
+    await writeJson(join(cwd, "mountain", "arch", "package.json"), { name: "x" });
+    await writeJson(join(cwd, "mountain", "arch", "dist", "cli", "cli.js"), { name: "x" });
+    await mkdir(join(cwd, "mountain", "arch", "dist", "cli"), { recursive: true });
     await writeFile(
-      join(cwd, "mountains", "arch", "dist", "cli", "cli.js"),
+      join(cwd, "mountain", "arch", "dist", "cli", "cli.js"),
       `process.stdout.write(JSON.stringify([{ rule: "G8", file: "engine/core/src/a.ts", line: 3, message: "Reach-in.", fix: "Import the front door." }]));\nprocess.exitCode = 1;\n`,
       "utf8",
     );
@@ -541,7 +541,7 @@ describe("doctor command", () => {
     task,
   }) => {
     const unbuilt = tmpDir(task, "arch-unbuilt-doctor");
-    await writeJson(join(unbuilt, "mountains", "arch", "package.json"), { name: "x" });
+    await writeJson(join(unbuilt, "mountain", "arch", "package.json"), { name: "x" });
     const unbuiltLines: string[] = [];
     expect(
       await main({
@@ -550,7 +550,7 @@ describe("doctor command", () => {
         io: { writeLine: (line) => unbuiltLines.push(line), writeError: () => {} },
       }),
     ).toBe(0);
-    expect(unbuiltLines.join("\n")).toContain("not available (mountains/arch is not built");
+    expect(unbuiltLines.join("\n")).toContain("not available (mountain/arch is not built");
 
     const userProject = tmpDir(task, "arch-user-project");
     await mkdir(userProject, { recursive: true });

@@ -44,7 +44,7 @@ TrailStep's canonical documentation and design/architecture records live in the 
 In-repo documentation is limited to:
 
 - this contributor guide and the root [`README.md`](README.md);
-- package READMEs (`engine/*/README.md`, `mountains/*/README.md`), which ship to npm;
+- package READMEs (`engine/*/README.md`, `mountain/*/README.md`), which ship to npm;
 - the generated, accepted architecture charter copy under `.mountain/`, which is replaced by a later accepted `architecture-charter` run rather than hand-edited;
 - `OPENVIKING.md`, kept outside the store so its rebuild instructions survive.
 

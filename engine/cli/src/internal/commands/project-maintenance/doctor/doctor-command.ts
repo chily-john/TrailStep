@@ -168,11 +168,11 @@ async function findRecommendedConfigWarnings(
  * Availability is looked up at the invocation's own project root and never in
  * an ancestor: doctor reports on the project it was pointed at, and a parent
  * repository's gate must never be run against a nested project. A project with
- * no `mountains/arch` at all (every installed-user project) gets no line: there
+ * no `mountain/arch` at all (every installed-user project) gets no line: there
  * is nothing for that project to check, so silence is the correct report.
  */
-const ARCH_CLI_SEGMENTS = ["mountains", "arch", "dist", "cli", "cli.js"] as const;
-const ARCH_PACKAGE_SEGMENTS = ["mountains", "arch", "package.json"] as const;
+const ARCH_CLI_SEGMENTS = ["mountain", "arch", "dist", "cli", "cli.js"] as const;
+const ARCH_PACKAGE_SEGMENTS = ["mountain", "arch", "package.json"] as const;
 const ARCH_CHECK_TIMEOUT_MS = 30_000;
 
 interface ArchCheckOutcome {
@@ -270,7 +270,7 @@ export function summarizeArchCheck(
   }
   if (availability.status === "unbuilt") {
     return [
-      "arch:check --changed: not available (mountains/arch is not built; run `pnpm --filter @mountains/arch build`).",
+      "arch:check --changed: not available (mountain/arch is not built; run `pnpm --filter @mountain/arch build`).",
     ];
   }
   if (outcome === null) {

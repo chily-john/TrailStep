@@ -131,7 +131,7 @@ Prereqs: Python 3.10+, Node.js 22.19+, the `pi` agent.
    directory. OpenViking's sync-to-existing behaviour *deletes* entries that
    are absent from the source, so importing a partial or empty local directory
    into that URI would **wipe the canonical docs**. The refresh script syncs
-   code trees only (workspace roots such as `engine/*`, `trailleap/*`, and `mountains/*`, plus
+   code trees only (workspace roots such as `engine/*`, `trailleap/*`, and `mountain/*`, plus
    `scripts`, `.github`, `.changeset`, `AGENTS.md`), guards every write target
    against the canonical docs URI, and
    exits non-zero on any partial sync.

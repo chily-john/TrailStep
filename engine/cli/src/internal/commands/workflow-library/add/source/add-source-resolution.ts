@@ -67,7 +67,7 @@ export async function prepareAddSource(
   const projectRoot = (await projectScope(context)).projectRoot;
 
   if (packageRef.sourceType === "npm" && !packageRef.versionExplicit) {
-    // Bare names (e.g. `@mountains/flows`) are ambiguous: they may name
+    // Bare names (e.g. `@mountain/flows`) are ambiguous: they may name
     // an already-installed bundle or a package to install. Prefer the installed
     // bundle when it resolves at the scope's install root so re-adding stays
     // install-free; otherwise fall through and install `@latest`.

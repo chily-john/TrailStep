@@ -102,7 +102,7 @@ function parseScopedNpmPackageRef(source: string): ParsedNpmPackageRef | undefin
       versionExplicit: true,
     };
   }
-  // Bare scoped spec (e.g. `@mountains/flows`) defaults to `latest`
+  // Bare scoped spec (e.g. `@mountain/flows`) defaults to `latest`
   // so `trailstep add` enters the package-install path instead of falling
   // through to bundle lookup in the project directory.
   if (/^@[^/@\\\s]+\/[^/@\\\s]+$/u.test(source)) {

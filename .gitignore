@@ -19,7 +19,7 @@ coverage/
 .mountain/arch-scorecard.json
 engine/*/.trailstep/
 trailleap/*/.trailstep/
-mountains/*/.trailstep/
+mountain/*/.trailstep/
 .step[k]it/
 .claude/
 .pi/*

@@ -1,0 +1,52 @@
+{
+  "name": "@mountain/arch",
+  "version": "0.1.0",
+  "description": "Generic architecture checker: graph engine, open rule registry, scorecard, SARIF, changed scope and dead-code lane.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/chily-john/trailstep.git"
+  },
+  "bugs": {
+    "url": "https://github.com/chily-john/trailstep/issues"
+  },
+  "homepage": "https://github.com/chily-john/trailstep#readme",
+  "keywords": [
+    "architecture",
+    "checker"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "test": "vitest run --exclude \"dist/**\"",
+    "test:fast": "vitest run --exclude \"dist/**\""
+  },
+  "dependencies": {
+    "@mountain/policy": "workspace:^",
+    "typescript": "^5.8.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "vitest": "^5.1.0"
+  }
+}

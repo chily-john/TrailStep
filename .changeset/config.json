@@ -7,5 +7,5 @@
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["@trailstep/dashboard", "@mountains/trailstep-policy"]
+  "ignore": ["@trailstep/dashboard", "@mountain/trailstep-policy"]
 }

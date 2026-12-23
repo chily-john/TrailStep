@@ -54,7 +54,7 @@ jobs:
         run: pnpm exec turbo run test:fast
 
       - name: Build
-        # `turbo run build` also builds `mountains/arch` (the `arch:check` CLI).
+        # `turbo run build` also builds `mountain/arch` (the `arch:check` CLI).
         run: pnpm build
 
       # --- Dead-code sizing (W4, report-only) --------------------------------

@@ -4,6 +4,7 @@ import { join, sep } from "node:path";
 import {
   RUNS_ARCHIVE_DIR_NAME,
   TRAILSTEP_DIR_NAME,
+  trailstepRunsRootPath,
 } from "../../../contracts/trailstep/trailstep.js";
 import { errorMessage, isNodeError, isPlainObject } from "../../../json/json.js";
 import { RUN_ID_PATTERN, validateRunIdentifier } from "../run-identifier.js";
@@ -93,7 +94,7 @@ export interface ArchiveManifestScan {
 }
 
 export function defaultRunsRoot(cwd: string): string {
-  return join(cwd, TRAILSTEP_DIR_NAME, "runs");
+  return trailstepRunsRootPath(cwd);
 }
 
 export function runStatePath(runDir: string): string {

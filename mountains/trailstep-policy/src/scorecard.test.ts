@@ -238,8 +238,14 @@ describe("golden scorecard over engine/core/src", () => {
     // and moves lifecycle path helpers into artifacts/paths (removing
     // lifecycle/paths.ts and its duplicate imports): files stay 285 and edges
     // 1283/749/534 -> 1277/743/534 (six value edges removed).
-    expect(first.files.production).toBe(285);
-    expect(first.edges.production).toEqual({ total: 1277, value: 743, type: 534 });
+    // S2 storage lifecycle expansion adds the shared trailstep contract homes
+    // (storage-layout, watch-cursor, session-record), the lifecycle/storage
+    // primitives family and the lifecycle/cleanup action modules while moving
+    // mutations into storage: 285/1277/743/534 -> 296/1316/769/547 (eleven net
+    // production files, twenty value and fifteen type edges; CLI watch-cursor
+    // deletion is outside the core tree).
+    expect(first.files.production).toBe(296);
+    expect(first.edges.production).toEqual({ total: 1316, value: 769, type: 547 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -287,11 +293,15 @@ describe("golden scorecard over engine/core/src", () => {
     // S1b adds the lifecycle/archive codec owner folder: 83 -> 84 folders.
     // archive.test.ts stays in the lifecycle folder, so owner test children
     // hold at 98.
-    expect(first.metrics.folderWidth.owner.folders).toBe(84);
+    // S2 adds the lifecycle/storage and lifecycle/cleanup owner folders:
+    // 84 -> 86 folders, and five new cleanup test files (tmp, reclaim, mcp,
+    // sessions, cleanup) alongside the moved archive/eligibility/mutations
+    // tests: owner test children 98 -> 103.
+    expect(first.metrics.folderWidth.owner.folders).toBe(86);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("engine/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(98);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(103);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);

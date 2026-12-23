@@ -5,7 +5,7 @@ import {
   archivePayloadPath,
   pathExists,
   validateStorageRunId,
-} from "../artifacts/artifacts.js";
+} from "../../artifacts/artifacts.js";
 import { readArchiveManifest } from "./archive.js";
 import { assertRunOwnershipProvedAbsent, assessStorageEligibility } from "./eligibility.js";
 import { readStoragePinState } from "./pin.js";

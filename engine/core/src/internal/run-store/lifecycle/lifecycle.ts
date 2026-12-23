@@ -1,19 +1,22 @@
 // Front door for the storage lifecycle family: archive/restore, pin/unpin,
 // deletion, policy planning, and the strict eligibility gate.
 
-export { archiveRun, restoreArchivedRun } from "./archive.js";
 export type {
-  StorageEligibilityAssessment,
-  StorageEligibilityCode,
-  StorageEventReadStatus,
-  StorageLockObservation,
-  StorageTrackObservation,
-} from "./eligibility.js";
-export { assessStorageEligibility } from "./eligibility.js";
-export { deleteArchivedRun, deleteRun } from "./mutations.js";
-export { pinRun, unpinRun } from "./pin.js";
-export type {
+  PruneGeneratedMcpToolJsonFailure,
+  PruneGeneratedMcpToolJsonOptions,
+  PruneGeneratedMcpToolJsonResult,
   StorageLifecycleAction,
+  StorageLifecycleActionKind,
+  StorageLifecycleApplyResult,
+  StorageLifecycleFailure,
+  StorageLifecyclePlanResult,
+} from "./cleanup/cleanup.js";
+export {
+  pruneGeneratedMcpToolJsons,
+  pruneGeneratedMcpToolJsonsOnStartup,
+} from "./cleanup/cleanup.js";
+export type {
+  StorageLifecycleOperationOptions,
   StorageLifecyclePolicy,
   StorageLifecycleRetentionPolicy,
   StorageLifecycleRunOn,
@@ -40,3 +43,19 @@ export {
   writeStorageLifecycleLock,
   writeStorageLifecycleState,
 } from "./state.js";
+export type {
+  StorageEligibilityAssessment,
+  StorageEligibilityCode,
+  StorageEventReadStatus,
+  StorageLockObservation,
+  StorageTrackObservation,
+} from "./storage/storage.js";
+export {
+  archiveRun,
+  assessStorageEligibility,
+  deleteArchivedRun,
+  deleteRun,
+  pinRun,
+  restoreArchivedRun,
+  unpinRun,
+} from "./storage/storage.js";

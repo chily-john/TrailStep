@@ -1,4 +1,4 @@
-import { mkdir, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export async function writeTerminalRun(
@@ -204,4 +204,21 @@ export function eventLine(options: {
     schemaVersion: "v0",
     payload: {},
   });
+}
+
+/** Set one entry's mtime (no recursion; lstat-safe for symlinks via utimes). */
+export async function setEntryMtime(path: string, date: Date): Promise<void> {
+  await utimes(path, date, date);
+}
+
+/** Set mtime recursively without following symlinks. */
+export async function setTreeMtime(path: string, date: Date): Promise<void> {
+  const stats = await lstat(path);
+  if (stats.isDirectory() && !stats.isSymbolicLink()) {
+    const children = await readdir(path);
+    for (const child of children) {
+      await setTreeMtime(join(path, child), date);
+    }
+  }
+  await utimes(path, date, date);
 }

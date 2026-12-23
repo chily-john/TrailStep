@@ -7,7 +7,6 @@ import {
   writeTerminalRun,
 } from "../../../../test/fixtures/lifecycle.test-support.js";
 import { listRunSummaries } from "../summaries/summaries.js";
-import { readArchiveManifests } from "./archive.js";
 import {
   applyStorageLifecycle,
   DEFAULT_STORAGE_LIFECYCLE_CONFIG,
@@ -16,6 +15,7 @@ import {
   readStorageLifecycleStatus,
   resolveStorageLifecyclePolicy,
 } from "./lifecycle.js";
+import { readArchiveManifests } from "./storage/storage.js";
 
 describe("storage lifecycle planning", () => {
   it("does nothing when lifecycle is disabled", async ({ task }) => {
@@ -73,14 +73,14 @@ describe("storage lifecycle planning", () => {
     await writeTerminalRun(runsRoot, "old-pinned", "workflow-a", "2026-01-01T00:00:00.000Z");
     await pinRun({ runsRoot, runId: "old-pinned" });
 
-    const actions = await applyStorageLifecycle({
+    const result = await applyStorageLifecycle({
       cwd,
       runsRoot,
       policy: { enabled: true, archiveAfterDays: 7, deleteAfterDays: 30 },
       now: new Date("2026-01-10T00:00:00.000Z"),
     });
 
-    expect(actions.map((action) => `${action.action}:${action.runId}`)).toEqual([
+    expect(result.applied.map((action) => `${action.action}:${action.runId}`)).toEqual([
       "archive:old-terminal",
     ]);
     await expect(stat(join(runsRoot, "old-terminal"))).rejects.toMatchObject({ code: "ENOENT" });
@@ -257,7 +257,7 @@ describe("storage lifecycle planning", () => {
     ]);
 
     const applied = await applyStorageLifecycle({ cwd, runsRoot, now });
-    expect(applied.map((action) => `${action.action}:${action.runId}`).sort()).toEqual([
+    expect(applied.applied.map((action) => `${action.action}:${action.runId}`).sort()).toEqual([
       "archive:default-archive",
       "delete-hot:default-delete",
     ]);

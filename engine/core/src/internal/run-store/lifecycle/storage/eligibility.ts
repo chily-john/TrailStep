@@ -1,18 +1,18 @@
 import { join } from "node:path";
 
-import type { Event } from "../../../contracts/events/events.types.js";
+import type { Event } from "../../../../contracts/events/events.types.js";
 import {
   findLifecycleTerminalEvent,
   type LifecycleTerminalState,
   readBoundedTextFile,
   selectCurrentLifecycleCycle,
-} from "../events/events.js";
+} from "../../events/events.js";
 import {
   observeRunLock,
   type RunLockObservation,
   type RunLockOwnerState,
-} from "../run-lock/run-lock.js";
-import { parseEventLine } from "../run-store.js";
+} from "../../run-lock/run-lock.js";
+import { parseEventLine } from "../../run-store.js";
 import { readStoragePinState } from "./pin.js";
 
 /**

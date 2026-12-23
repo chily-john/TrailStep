@@ -1,0 +1,6 @@
+---
+"@trailstep/core": minor
+"@trailstep/cli": minor
+---
+
+The core storage lifecycle planner/applier now plans and applies every storage class through one shared action list and best-effort apply path: run archive/delete, tmp archive/delete (`.trailstep/tmp` run-scoped, `project/`, and `reclaimed/*` entries with `.tar.gz` archives under `tmp/.archive`, active-owner/pinned/non-terminal guards, and age-preserving archived retention), stray `.trailstep` reclaim after the 1h grace window into `tmp/reclaimed/<timestamp>-<name>`, TrailStep-owned legacy MCP tool JSON prune, stale `.trailstep/mcp/.cursor/*.json` deletion, and terminal session hard-delete after 30 days (skipping `launching`/malformed records and obeying `enabled: false`). Shared watch-cursor record parsing/layout and agent-session record shape/parser/layout now live in `@trailstep/core` contracts, the MCP legacy prune routine moved to core with the CLI delegating to it, `applyStorageLifecycle` returns planned/applied actions plus per-action failures and warnings without aborting on failure, and `readStorageLifecycleStatus`/`trailstep storage status` report tmp/reclaim counts and pending action breakdown while `storage gc` renders the new actions, planned/applied lists, and failures.

@@ -7,14 +7,17 @@ import {
   type authoring,
   classifyRunState,
   isPidAlive,
+  persistWatchCursor,
   type RunEventLineEntry,
   type RunLock,
   type RunStateClassification,
+  readPersistedWatchCursor,
   readRunLock,
   readWatchRunEventsSince,
   resolveWatchStop,
   type WatchCrash,
   type WatchStopDecision,
+  watchCursorPath,
 } from "@trailstep/core";
 import {
   type CliCommand,
@@ -29,11 +32,6 @@ import {
 import { isNodeError } from "../../../project/config/config.js";
 import { projectScope, runDirectoryFor } from "../../../project/scope/scope.js";
 import { createTerminalEventLogger } from "../../observe/observe.js";
-import {
-  persistWatchCursor,
-  readPersistedWatchCursor,
-  watchCursorFileName,
-} from "./watch-cursor.js";
 import {
   createCompactWatchHumanTracker,
   formatWatchProgressLine,
@@ -141,13 +139,7 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
     const signal = context.signal;
     const startedAt = Date.now();
     const cursorKey = basename(resolved.runDir);
-    const cursorFile = join(
-      scope.projectRoot,
-      ".trailstep",
-      "mcp",
-      ".cursor",
-      watchCursorFileName(cursorKey),
-    );
+    const cursorFile = watchCursorPath(scope.projectRoot, cursorKey);
     const persistedCursor =
       args.cursor === undefined && !args.sinceBeginning
         ? await readPersistedWatchCursor(cursorFile, cursorKey)

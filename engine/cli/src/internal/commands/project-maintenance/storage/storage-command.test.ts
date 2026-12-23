@@ -1,8 +1,20 @@
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { parseStorageLifecycleDurationDays } from "@trailstep/core";
+import {
+  type AgentSessionRecord,
+  parseStorageLifecycleDurationDays,
+  planStorageLifecycle,
+  resolveStorageLifecyclePolicy,
+  trailstepMcpDir,
+  trailstepSessionDir,
+  trailstepSessionRecordPath,
+  trailstepSessionsDir,
+  trailstepTmpDir,
+  trailstepTmpReclaimedDir,
+  writeAgentSessionRecordArtifact,
+} from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
@@ -378,6 +390,164 @@ describe("storage lifecycle defaults and precedence", () => {
     expect(archiveOnly.exitCode).toBe(0);
     expect(archiveOnly.lines.join("\n")).toContain("Would apply: archive old-run");
     expect(archiveOnly.lines.join("\n")).not.toContain("Would apply: delete-hot old-run");
+  });
+});
+
+describe("storage command S2 lifecycle rendering and shared plan", () => {
+  it("renders tmp/reclaim counts, pending breakdown, new gc actions, and matches core plan actions", async ({
+    task,
+  }) => {
+    const cwd = await setupStorageProject(task, "s2-rendering");
+    const runsRoot = join(cwd, "runs");
+    const now = Date.now();
+    const twoDaysAgo = new Date(now - 2 * DAY_MS);
+    const threeDaysAgo = new Date(now - 3 * DAY_MS);
+    await writeLifecycleConfig(cwd, {
+      enabled: true,
+      archiveAfter: false,
+      deleteAfter: false,
+      tmp: { archiveAfter: "1d", deleteAfter: false },
+    });
+    const tmpOld = join(trailstepTmpDir(cwd), "old-tmp");
+    await mkdir(tmpOld, { recursive: true });
+    await writeFile(join(tmpOld, "file.txt"), "tmp", "utf8");
+    await utimes(tmpOld, twoDaysAgo, twoDaysAgo);
+    const reclaimed = join(trailstepTmpReclaimedDir(cwd), "20260101T000000Z-arch");
+    await mkdir(reclaimed, { recursive: true });
+    await writeFile(join(reclaimed, "file.txt"), "reclaimed", "utf8");
+    await utimes(reclaimed, threeDaysAgo, threeDaysAgo);
+    const mcpDir = trailstepMcpDir(cwd);
+    await mkdir(mcpDir, { recursive: true });
+    await writeFile(
+      join(mcpDir, "trst_stale.json"),
+      JSON.stringify({ generatedBy: "trailstep" }),
+      "utf8",
+    );
+    const sessionId = "session-old";
+    const sessionDir = trailstepSessionDir(cwd, sessionId);
+    await mkdir(trailstepSessionsDir(cwd), { recursive: true });
+    await mkdir(sessionDir, { recursive: true });
+    const record: AgentSessionRecord = {
+      id: sessionId,
+      createdAt: new Date(now - 60 * DAY_MS).toISOString(),
+      requestedName: null,
+      resolvedTarget: { provider: "claude" },
+      provider: "claude",
+      launch: { backend: "built-in-provider", mode: "inherited-stdio" },
+      paths: {
+        sessionJson: trailstepSessionRecordPath(cwd, sessionId),
+        launchPrompt: join(sessionDir, "launch-prompt.md"),
+      },
+      status: "completed",
+      completedAt: new Date(now - 40 * DAY_MS).toISOString(),
+    };
+    await writeAgentSessionRecordArtifact(trailstepSessionRecordPath(cwd, sessionId), record);
+    const stray = join(cwd, ".trailstep", "legacy-arch");
+    await mkdir(stray, { recursive: true });
+    await writeFile(join(stray, "old.txt"), "stray", "utf8");
+    const strayTime = new Date(now - 2 * HOUR_MS);
+    await utimes(stray, strayTime, strayTime);
+    await utimes(join(stray, "old.txt"), strayTime, strayTime);
+
+    const status = await runStorage(cwd, ["storage", "status"]);
+    expect(status.exitCode).toBe(0);
+    expect(status.lines).toContain("Tmp hot entries: 1");
+    expect(status.lines).toContain("Tmp archived entries: 0");
+    expect(status.lines).toContain("Reclaimed entries: 1");
+    expect(status.lines.join("\n")).toMatch(/Pending actions: 5 \(/u);
+    expect(status.lines.join("\n")).toContain("tmp-archive: 2");
+    expect(status.lines.join("\n")).toContain("mcp-delete-tool-json: 1");
+    expect(status.lines.join("\n")).toContain("session-delete: 1");
+    expect(status.lines.join("\n")).toContain("reclaim: 1");
+
+    const dryRun = await runStorage(cwd, ["storage", "gc", "--dry-run"]);
+    expect(dryRun.exitCode).toBe(0);
+    const rendered = dryRun.lines
+      .filter((line) => line.startsWith("Would apply: "))
+      .map((line) => line.slice("Would apply: ".length).split(" (")[0] ?? "")
+      .sort();
+    const policy = resolveStorageLifecyclePolicy({
+      enabled: true,
+      archiveAfter: false,
+      deleteAfter: false,
+      tmp: { archiveAfter: "1d", deleteAfter: false },
+    });
+    const coreActions = await planStorageLifecycle({
+      cwd,
+      runsRoot,
+      policy,
+      now: new Date(),
+    });
+    const expected = coreActions
+      .map((action) => {
+        const target = action.runId ?? action.target;
+        const destination =
+          action.destinationPath === undefined ? "" : ` -> ${action.destinationPath}`;
+        return `${action.action} ${target}${destination}`;
+      })
+      .sort();
+    expect(rendered).toEqual(expected);
+    expect(rendered).toContain("tmp-archive old-tmp");
+    expect(rendered).toContain("tmp-archive reclaimed/20260101T000000Z-arch");
+    expect(rendered).toContain("mcp-delete-tool-json trst_stale.json");
+    expect(rendered).toContain("session-delete session-old");
+    expect(rendered.some((line) => line.startsWith("reclaim legacy-arch -> "))).toBe(true);
+    await expect(lstat(sessionDir)).resolves.toBeDefined();
+
+    const apply = await runStorage(cwd, ["storage", "gc"]);
+    expect(apply.exitCode).toBe(0);
+    const reclaimLine = apply.lines.find((line) =>
+      line.startsWith("Applied: reclaim legacy-arch -> "),
+    );
+    expect(reclaimLine).toContain(join(trailstepTmpReclaimedDir(cwd), ""));
+    expect(reclaimLine).toMatch(
+      /-legacy-arch \(unregistered TrailStep entry is 2h old \(grace 1h\)\)$/u,
+    );
+    await expect(lstat(join(trailstepMcpDir(cwd), "trst_stale.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(lstat(sessionDir)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(lstat(tmpOld)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(
+      stat(join(trailstepTmpDir(cwd), ".archive", "old-tmp.tar.gz")),
+    ).resolves.toBeDefined();
+    await expect(lstat(join(cwd, ".trailstep", "legacy-arch"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
+  it("renders per-action gc failures without failing the command and continues the sweep", async ({
+    task,
+  }) => {
+    const cwd = await setupStorageProject(task, "s2-failure-rendering");
+    await writeLifecycleConfig(cwd, {
+      enabled: true,
+      archiveAfter: false,
+      deleteAfter: false,
+      tmp: { archiveAfter: "1d", deleteAfter: false },
+    });
+    const badDir = join(trailstepTmpDir(cwd), "bad-link");
+    await mkdir(badDir, { recursive: true });
+    await writeFile(join(badDir, "file.txt"), "bad", "utf8");
+    // A symlink child makes the tar archive fail after planning.
+    await writeFile(join(badDir, "target.txt"), "target", "utf8");
+    await mkdir(join(badDir, "link-dir"), { recursive: true });
+    await writeFile(join(badDir, "link-dir", "nested.txt"), "nested", "utf8");
+    const { symlink } = await import("node:fs/promises");
+    await symlink("target.txt", join(badDir, "link.txt"));
+    const twoDaysAgo = new Date(Date.now() - 2 * DAY_MS);
+    await utimes(badDir, twoDaysAgo, twoDaysAgo);
+    const goodDir = join(trailstepTmpDir(cwd), "good-tmp");
+    await mkdir(goodDir, { recursive: true });
+    await writeFile(join(goodDir, "file.txt"), "good", "utf8");
+    await utimes(goodDir, twoDaysAgo, twoDaysAgo);
+
+    const result = await runStorage(cwd, ["storage", "gc"]);
+    expect(result.exitCode).toBe(0);
+    expect(result.lines.join("\n")).toContain("Applied: tmp-archive good-tmp");
+    expect(result.errors.join("\n")).toContain("Failed: tmp-archive bad-link");
+    await expect(lstat(badDir)).resolves.toBeDefined();
+    await expect(lstat(goodDir)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });
 

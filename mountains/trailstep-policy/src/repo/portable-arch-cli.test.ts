@@ -99,8 +99,11 @@ describe("portable architecture CLI entry", () => {
     // -> 1145/3461.
     // S1b storage archive tar.gz swap removes six core production value edges
     // (lifecycle path helpers fold into artifacts/paths): 3461 -> 3455.
-    expect(written.files.total).toBe(1145);
-    expect(written.edges.total).toBe(3455);
+    // S2 storage lifecycle expansion adds the shared contract homes, storage
+    // primitives and cleanup action/test modules while deleting the CLI
+    // watch-cursor module: 1145/3455 -> 1160/3508.
+    expect(written.files.total).toBe(1160);
+    expect(written.edges.total).toBe(3508);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

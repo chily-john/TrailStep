@@ -1359,16 +1359,16 @@ const PINNED_TREES = [
       {
         name: "storage pin",
         artifact: ".trailstep-pin.json",
-        writers: ["engine/core/src/internal/run-store/lifecycle/pin.ts"],
+        writers: ["engine/core/src/internal/run-store/lifecycle/storage/pin.ts"],
         readers: [
-          "engine/core/src/internal/run-store/lifecycle/pin.ts",
+          "engine/core/src/internal/run-store/lifecycle/storage/pin.ts",
           "engine/core/src/internal/run-store/artifacts/paths.ts",
         ],
       },
       {
         name: "archive manifest",
         artifact: "<runId>.manifest.json",
-        writers: ["engine/core/src/internal/run-store/lifecycle/archive.ts"],
+        writers: ["engine/core/src/internal/run-store/lifecycle/storage/archive.ts"],
         readers: [
           "engine/core/src/internal/evidence/archive/archive.ts",
           "engine/core/src/internal/run-store/summaries/run-summaries.ts",
@@ -1386,6 +1386,18 @@ const PINNED_TREES = [
         artifact: ".storage-lifecycle.lock",
         writers: ["engine/core/src/internal/run-store/lifecycle/state.ts"],
         readers: ["engine/core/src/internal/run-store/lifecycle/state.ts"],
+      },
+      {
+        name: "session record",
+        artifact: "session.json",
+        writers: ["engine/core/src/contracts/trailstep/session-record.ts"],
+        readers: ["engine/core/src/internal/run-store/lifecycle/cleanup/sessions.ts"],
+      },
+      {
+        name: "watch cursor record",
+        artifact: "<runKey>.json",
+        writers: ["engine/core/src/contracts/trailstep/watch-cursor.ts"],
+        readers: ["engine/core/src/internal/run-store/lifecycle/cleanup/mcp.ts"],
       },
     ],
     ruleHomes: [
@@ -1480,8 +1492,10 @@ const PINNED_TREES = [
             "evidence",
             "directory",
             "lifecycle",
+            "storage",
+            "cleanup",
           ],
-          note: "Band and store nouns: the run directory, its artifacts and lifecycle, the rank-2/3 bands, and the rank-0 contract surface.",
+          note: "Band and store nouns: the run directory, its artifacts and lifecycle, its storage primitives and cleanup, the rank-2/3 bands, and the rank-0 contract surface.",
         },
         {
           concept: null,

@@ -308,11 +308,14 @@ describe("run event log", () => {
       "internal/run-store/artifacts/event-log.ts",
       "internal/run-store/events/bounded-readers.ts",
       "internal/run-store/events/tail.ts",
-      "internal/run-store/lifecycle/eligibility.ts",
+      "internal/run-store/lifecycle/storage/eligibility.ts",
     ];
     for (const reader of readers) {
       const source = await readFile(join(coreSrc, reader), "utf8");
-      expect(source, reader).toContain('from "../run-store.js"');
+      const expectedImport = reader.includes("/lifecycle/storage/")
+        ? 'from "../../run-store.js"'
+        : 'from "../run-store.js"';
+      expect(source, reader).toContain(expectedImport);
       expect(source, reader).toContain("parseEventLine");
       expect(source, reader).not.toMatch(/\bfunction\s+isEventLike\s*\(/u);
     }

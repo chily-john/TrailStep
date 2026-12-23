@@ -3,7 +3,7 @@ import type { Dirent } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { errorMessage, isNodeError } from "../../../json/json.js";
+import { errorMessage, isNodeError } from "../../../../json/json.js";
 import {
   ARCHIVE_MANIFEST_SCHEMA_VERSION,
   ARCHIVE_PAYLOAD_FORMAT,
@@ -20,9 +20,9 @@ import {
   pathExists,
   storageArchiveDir,
   validateStorageRunId,
-} from "../artifacts/artifacts.js";
-import { RUNS_ROOT_STAGING_DIR_NAME } from "../run-store.js";
-import { extractTarGzPayload, writeTarGzPayload } from "./archive/archive.js";
+} from "../../artifacts/artifacts.js";
+import { RUNS_ROOT_STAGING_DIR_NAME } from "../../run-store.js";
+import { extractTarGzPayload, writeTarGzPayload } from "../archive/archive.js";
 import { assessStorageEligibility, type StorageEligibilityAssessment } from "./eligibility.js";
 
 export async function archiveRun(options: {

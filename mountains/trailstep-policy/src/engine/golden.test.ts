@@ -135,11 +135,16 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // shared branch-state scope helper in run-store/run-context replaces the inline
 // branch state wiring in branch-runner and is imported by the single-
 // continuation handoff (two production value edges).
+// S2 storage lifecycle expansion adds the shared schema homes (storage-layout,
+// watch-cursor, session-record) and the lifecycle storage/cleanup families
+// while deleting the CLI watch-cursor module: 285/1277/743/534 ->
+// 296/1316/769/547. The tolerance windows keep their widths and follow the
+// new measurement.
 const GOLDEN = {
-  files: { expected: 283, delta: 5 },
-  edges: { expected: 1272, delta: 15 },
-  valueEdges: { expected: 740, delta: 10 },
-  typeEdges: { expected: 532, delta: 10 },
+  files: { expected: 296, delta: 5 },
+  edges: { expected: 1316, delta: 15 },
+  valueEdges: { expected: 769, delta: 10 },
+  typeEdges: { expected: 547, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -277,10 +282,10 @@ const GOLDEN = {
 // folds lifecycle path helpers into artifacts/paths: 285/1283/749/534 ->
 // 285/1277/743/534 (six production value edges removed).
 const MEASURED = {
-  files: 285,
-  edges: 1277,
-  valueEdges: 743,
-  typeEdges: 534,
+  files: 296,
+  edges: 1316,
+  valueEdges: 769,
+  typeEdges: 547,
 } as const;
 
 function expectWithin(

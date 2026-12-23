@@ -1,0 +1,169 @@
+import { lstat, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+import {
+  type AgentSessionRecord,
+  trailstepSessionDir,
+  trailstepSessionRecordPath,
+  trailstepSessionsDir,
+  writeAgentSessionRecordArtifact,
+} from "../../../../contracts/trailstep/trailstep.js";
+import { applyStorageLifecycle, planStorageLifecycle } from "../lifecycle.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NOW = new Date("2026-02-01T00:00:00.000Z");
+const RUN_POLICY_OFF = {
+  enabled: true,
+  archiveAfterDays: false as const,
+  deleteAfterDays: false as const,
+};
+
+async function setup(taskId: string) {
+  const cwd = join("node_modules", ".tmp-trailstep-storage-s2-tests", taskId);
+  await rm(cwd, { recursive: true, force: true });
+  const trailstepRoot = join(cwd, ".trailstep");
+  const runsRoot = join(trailstepRoot, "runs");
+  await mkdir(trailstepSessionsDir(cwd), { recursive: true });
+  return { cwd, trailstepRoot, runsRoot };
+}
+
+function recordFor(
+  cwd: string,
+  id: string,
+  status: AgentSessionRecord["status"],
+  timestamps: {
+    readonly createdAt: string;
+    readonly completedAt?: string;
+    readonly failedAt?: string;
+  },
+): AgentSessionRecord {
+  return {
+    id,
+    createdAt: timestamps.createdAt,
+    requestedName: null,
+    resolvedTarget: { provider: "claude" },
+    provider: "claude",
+    launch: { backend: "built-in-provider", mode: "inherited-stdio" },
+    paths: {
+      sessionJson: trailstepSessionRecordPath(cwd, id),
+      launchPrompt: join(trailstepSessionDir(cwd, id), "launch-prompt.md"),
+    },
+    status,
+    ...(timestamps.completedAt === undefined ? {} : { completedAt: timestamps.completedAt }),
+    ...(timestamps.failedAt === undefined ? {} : { failedAt: timestamps.failedAt }),
+  };
+}
+
+async function seedRecord(
+  cwd: string,
+  id: string,
+  status: AgentSessionRecord["status"],
+  timestamps: {
+    readonly createdAt: string;
+    readonly completedAt?: string;
+    readonly failedAt?: string;
+  },
+): Promise<string> {
+  const dir = trailstepSessionDir(cwd, id);
+  await mkdir(dir, { recursive: true });
+  await writeAgentSessionRecordArtifact(
+    trailstepSessionRecordPath(cwd, id),
+    recordFor(cwd, id, status, timestamps),
+  );
+  return dir;
+}
+
+describe("terminal session retention cleanup", () => {
+  it("hard-deletes old completed/failed sessions, preserves launching/young/malformed/missing/symlink records, and never archives", async ({
+    task,
+  }) => {
+    const { cwd, trailstepRoot, runsRoot } = await setup(task.id);
+    const oldCompleted = await seedRecord(cwd, "session-old-completed", "completed", {
+      createdAt: new Date(NOW.getTime() - 50 * DAY_MS).toISOString(),
+      completedAt: new Date(NOW.getTime() - 40 * DAY_MS).toISOString(),
+    });
+    const oldFailed = await seedRecord(cwd, "session-old-failed", "failed", {
+      createdAt: new Date(NOW.getTime() - 60 * DAY_MS).toISOString(),
+      failedAt: new Date(NOW.getTime() - 31 * DAY_MS).toISOString(),
+    });
+    const fallbackFailed = await seedRecord(cwd, "session-fallback-failed", "failed", {
+      createdAt: new Date(NOW.getTime() - 45 * DAY_MS).toISOString(),
+    });
+    const youngCompleted = await seedRecord(cwd, "session-young", "completed", {
+      createdAt: new Date(NOW.getTime() - 20 * DAY_MS).toISOString(),
+      completedAt: new Date(NOW.getTime() - 5 * DAY_MS).toISOString(),
+    });
+    const oldLaunching = await seedRecord(cwd, "session-launching", "launching", {
+      createdAt: new Date(NOW.getTime() - 90 * DAY_MS).toISOString(),
+    });
+    const malformedDir = trailstepSessionDir(cwd, "session-malformed");
+    await mkdir(malformedDir, { recursive: true });
+    await writeFile(join(malformedDir, "session.json"), "{not json", "utf8");
+    const invalidShapeDir = trailstepSessionDir(cwd, "session-invalid");
+    await mkdir(invalidShapeDir, { recursive: true });
+    await writeFile(
+      join(invalidShapeDir, "session.json"),
+      JSON.stringify({ id: "session-invalid", status: "completed" }),
+      "utf8",
+    );
+    const missingDir = trailstepSessionDir(cwd, "session-missing");
+    await mkdir(missingDir, { recursive: true });
+    const symlinkDir = trailstepSessionDir(cwd, "session-symlink");
+    await mkdir(join(runsRoot, "target-dir"), { recursive: true });
+    await writeFile(join(runsRoot, "target-dir", "session.json"), "{not json", "utf8");
+    await symlink(join(runsRoot, "target-dir"), symlinkDir);
+
+    const policy = { ...RUN_POLICY_OFF };
+    const planned = await planStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    expect(planned.map((action) => `${action.action}:${action.target}`).sort()).toEqual([
+      "session-delete:session-fallback-failed",
+      "session-delete:session-old-completed",
+      "session-delete:session-old-failed",
+    ]);
+    expect(
+      planned.some((action) => action.action === "archive" || action.action === "delete-archive"),
+    ).toBe(false);
+
+    const result = await applyStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    expect(result.failures).toEqual([]);
+    expect(result.applied.map((action) => action.target).sort()).toEqual([
+      "session-fallback-failed",
+      "session-old-completed",
+      "session-old-failed",
+    ]);
+    for (const removed of [oldCompleted, oldFailed, fallbackFailed]) {
+      await expect(lstat(removed)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+    for (const kept of [
+      youngCompleted,
+      oldLaunching,
+      malformedDir,
+      invalidShapeDir,
+      missingDir,
+      symlinkDir,
+    ]) {
+      await expect(lstat(kept)).resolves.toBeDefined();
+    }
+    await expect(lstat(join(runsRoot, "target-dir", "session.json"))).resolves.toBeDefined();
+    await expect(lstat(join(trailstepRoot, "runs", ".archive"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    // Repeated planning is stable (nothing left to delete).
+    await expect(planStorageLifecycle({ cwd, runsRoot, policy, now: NOW })).resolves.toEqual([]);
+  });
+
+  it("obeys the global enabled:false opt-out for session deletion", async ({ task }) => {
+    const { cwd, runsRoot } = await setup(task.id);
+    const oldCompleted = await seedRecord(cwd, "session-old", "completed", {
+      createdAt: new Date(NOW.getTime() - 50 * DAY_MS).toISOString(),
+      completedAt: new Date(NOW.getTime() - 50 * DAY_MS).toISOString(),
+    });
+    const policy = { ...RUN_POLICY_OFF, enabled: false };
+    await expect(planStorageLifecycle({ cwd, runsRoot, policy, now: NOW })).resolves.toEqual([]);
+    const result = await applyStorageLifecycle({ cwd, runsRoot, policy, now: NOW });
+    expect(result.planned).toEqual([]);
+    expect(result.applied).toEqual([]);
+    await expect(lstat(oldCompleted)).resolves.toBeDefined();
+  });
+});

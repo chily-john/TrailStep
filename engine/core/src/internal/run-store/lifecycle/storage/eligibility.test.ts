@@ -11,14 +11,14 @@ import {
   writeReopenedRun,
   writeRunLockWithPid,
   writeTerminalRun,
-} from "../../../../test/fixtures/lifecycle.test-support.js";
+} from "../../../../../test/fixtures/lifecycle.test-support.js";
 import {
   applyStorageLifecycle,
   archiveRun,
   assessStorageEligibility,
   deleteRun,
   planStorageLifecycle,
-} from "./lifecycle.js";
+} from "../lifecycle.js";
 
 describe("storage eligibility", () => {
   it("preserves eventless runs with no event trail and refuses automatic/direct archive", async ({
@@ -94,7 +94,7 @@ describe("storage eligibility", () => {
         policy: archivePolicy,
         now: new Date("2026-01-10T00:00:00.000Z"),
       }),
-    ).resolves.toEqual([]);
+    ).resolves.toEqual({ planned: [], applied: [], failures: [], warnings: [] });
 
     for (const runId of eventlessIds) {
       await expect(stat(join(runsRoot, runId))).resolves.toBeDefined();
@@ -209,7 +209,7 @@ describe("storage eligibility", () => {
       "delete-hot:unreadable-track",
     ]);
     const applied = await applyStorageLifecycle({ cwd, runsRoot, policy, now });
-    expect(applied.map((action) => `${action.action}:${action.runId}`).sort()).toEqual([
+    expect(applied.applied.map((action) => `${action.action}:${action.runId}`).sort()).toEqual([
       "delete-hot:malformed-track",
       "delete-hot:missing-track",
       "delete-hot:unreadable-track",

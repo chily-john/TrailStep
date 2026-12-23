@@ -1,15 +1,42 @@
 import type { TrailStepStorageLifecycleConfig } from "../../../contracts/agents/agents.types.js";
-import { parseStorageLifecycleDurationDays } from "../../../contracts/trailstep/trailstep.js";
+import {
+  parseStorageLifecycleDurationDays,
+  trailstepRootPath,
+} from "../../../contracts/trailstep/trailstep.js";
+import { errorMessage } from "../../../json/json.js";
 import {
   archivePayloadPath,
   defaultRunsRoot,
   isStorageArchivePath,
 } from "../artifacts/artifacts.js";
 import { listRunSummaries } from "../summaries/summaries.js";
-import { archiveRun, readArchiveManifests } from "./archive.js";
-import { assessStorageEligibility } from "./eligibility.js";
-import { deleteArchivedRun, deleteEligibleHotRun } from "./mutations.js";
-import { listPinnedRunIds } from "./pin.js";
+import {
+  applyMcpCursorDelete,
+  applyMcpToolJsonDelete,
+  applyReclaimAction,
+  applySessionDeleteAction,
+  applyTmpArchiveAction,
+  applyTmpDeleteArchiveAction,
+  applyTmpDeleteHotAction,
+  countTmpInventory,
+  planMcpCleanupActions,
+  planReclaimActions,
+  planSessionDeleteActions,
+  planTmpActions,
+  type StorageLifecycleAction,
+  type StorageLifecycleActionKind,
+  type StorageLifecycleApplyResult,
+  type StorageLifecycleFailure,
+  type StorageLifecyclePlanResult,
+} from "./cleanup/cleanup.js";
+import {
+  archiveRun,
+  assessStorageEligibility,
+  deleteArchivedRun,
+  deleteEligibleHotRun,
+  listPinnedRunIds,
+  readArchiveManifests,
+} from "./storage/storage.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_ARCHIVE_AFTER = "7d";
@@ -46,6 +73,30 @@ export interface StorageLifecyclePolicy extends StorageLifecycleRetentionPolicy 
   /** Resolved auto-sweep throttle in milliseconds; false disables throttling. */
   readonly throttleMs?: number | false;
   readonly workflows?: Readonly<Record<string, StorageLifecycleRetentionPolicy>>;
+}
+
+export interface StorageLifecycleStatus {
+  readonly runsRoot: string;
+  readonly enabled: boolean;
+  readonly hotRuns: number;
+  readonly archivedRuns: number;
+  readonly pinnedRuns: readonly string[];
+  readonly tmpHotEntries: number;
+  readonly tmpArchivedEntries: number;
+  readonly reclaimedEntries: number;
+  readonly pendingActions: number;
+  readonly pendingActionBreakdown: Readonly<Partial<Record<StorageLifecycleActionKind, number>>>;
+  /** Warnings for archive manifest entries skipped because they could not be read. */
+  readonly warnings?: readonly string[];
+}
+
+export interface StorageLifecycleOperationOptions {
+  readonly cwd: string;
+  readonly projectRoot?: string;
+  readonly trailstepRoot?: string;
+  readonly runsRoot?: string;
+  readonly policy?: StorageLifecyclePolicy;
+  readonly now?: Date;
 }
 
 /**
@@ -158,66 +209,79 @@ function effectivePolicy(
   };
 }
 
-export interface StorageLifecycleAction {
-  readonly action: "archive" | "delete-hot" | "delete-archive";
-  readonly runId: string;
-  readonly reason: string;
-  readonly path: string;
-}
-
-export interface StorageLifecycleStatus {
-  readonly runsRoot: string;
-  readonly enabled: boolean;
-  readonly hotRuns: number;
-  readonly archivedRuns: number;
-  readonly pinnedRuns: readonly string[];
-  /** Warnings for archive manifest entries skipped because they could not be read. */
-  readonly warnings?: readonly string[];
-}
-
-export async function readStorageLifecycleStatus(options: {
+function resolveStorageContext(options: {
   readonly cwd: string;
+  readonly projectRoot?: string;
+  readonly trailstepRoot?: string;
   readonly runsRoot?: string;
-  readonly policy?: StorageLifecyclePolicy;
-}): Promise<StorageLifecycleStatus> {
-  const runsRoot = options.runsRoot ?? defaultRunsRoot(options.cwd);
-  const [runSummaries, archiveScan, pinnedRuns] = await Promise.all([
-    listRunSummaries({ cwd: options.cwd, runsRoot }),
-    readArchiveManifests(runsRoot),
-    listPinnedRunIds({ cwd: options.cwd, runsRoot }),
+}): { readonly projectRoot: string; readonly trailstepRoot: string; readonly runsRoot: string } {
+  const projectRoot = options.projectRoot ?? options.cwd;
+  return {
+    projectRoot,
+    trailstepRoot: options.trailstepRoot ?? trailstepRootPath(projectRoot),
+    runsRoot: options.runsRoot ?? defaultRunsRoot(projectRoot),
+  };
+}
+
+export async function readStorageLifecycleStatus(
+  options: StorageLifecycleOperationOptions,
+): Promise<StorageLifecycleStatus> {
+  const context = resolveStorageContext(options);
+  const policy = effectivePolicy(options.policy);
+  const [runSummaries, archiveScan, pinnedRuns, tmpCounts, plan] = await Promise.all([
+    listRunSummaries({ cwd: options.cwd, runsRoot: context.runsRoot }),
+    readArchiveManifests(context.runsRoot),
+    listPinnedRunIds({ cwd: options.cwd, runsRoot: context.runsRoot }),
+    countTmpInventory({ trailstepRoot: context.trailstepRoot }),
+    planStorageLifecycleDetailed(options),
   ]);
   const hotRuns = runSummaries.filter(
-    (summary) => summary.status !== "archived" && !isStorageArchivePath(runsRoot, summary.runDir),
+    (summary) =>
+      summary.status !== "archived" && !isStorageArchivePath(context.runsRoot, summary.runDir),
   );
-  const warnings = archiveScan.problems.map(
-    (problem) => `Warning: Could not read archived manifest ${problem.entry}: ${problem.message}`,
-  );
-  const policy = effectivePolicy(options.policy);
+  const warnings = [...plan.warnings];
+  // `planStorageLifecycleDetailed` carries archive-manifest problems and new
+  // cleanup scan warnings so status and gc share the same warning source.
+  const pendingActionBreakdown: Partial<Record<StorageLifecycleActionKind, number>> = {};
+  for (const action of plan.actions) {
+    pendingActionBreakdown[action.action] = (pendingActionBreakdown[action.action] ?? 0) + 1;
+  }
   return {
-    runsRoot,
+    runsRoot: context.runsRoot,
     enabled: policy.enabled,
     hotRuns: hotRuns.length,
     archivedRuns: archiveScan.manifests.length,
     pinnedRuns,
+    tmpHotEntries: tmpCounts.tmpHotEntries,
+    tmpArchivedEntries: tmpCounts.tmpArchivedEntries,
+    reclaimedEntries: tmpCounts.reclaimedEntries,
+    pendingActions: plan.actions.length,
+    pendingActionBreakdown,
     ...(warnings.length === 0 ? {} : { warnings }),
   };
 }
 
-export async function planStorageLifecycle(options: {
-  readonly cwd: string;
-  readonly runsRoot?: string;
-  readonly policy?: StorageLifecyclePolicy;
-  readonly now?: Date;
-}): Promise<StorageLifecycleAction[]> {
+export async function planStorageLifecycle(
+  options: StorageLifecycleOperationOptions,
+): Promise<StorageLifecycleAction[]> {
+  return [...(await planStorageLifecycleDetailed(options)).actions];
+}
+
+async function planStorageLifecycleDetailed(
+  options: StorageLifecycleOperationOptions,
+): Promise<StorageLifecyclePlanResult> {
   const policy = effectivePolicy(options.policy);
   if (!policy.enabled) {
-    return [];
+    return { actions: [], warnings: [] };
   }
 
-  const runsRoot = options.runsRoot ?? defaultRunsRoot(options.cwd);
+  const context = resolveStorageContext(options);
+  const runsRoot = context.runsRoot;
+  const trailstepRoot = context.trailstepRoot;
   const now = options.now ?? new Date();
   const summaries = await listRunSummaries({ cwd: options.cwd, runsRoot });
   const actions: StorageLifecycleAction[] = [];
+  const warnings: string[] = [];
 
   for (const summary of summaries) {
     // Archived entries have no hot run directory to assess. A corrupt archive
@@ -259,6 +323,7 @@ export async function planStorageLifecycle(options: {
       actions.push({
         action: "delete-hot",
         runId: summary.runId,
+        target: summary.runId,
         path: summary.runDir,
         reason: `${assessment.terminalState ?? "terminal"} run is ${Math.floor(ageDays)}d old (deleteAfterDays=${deleteAfterDays})`,
       });
@@ -266,13 +331,20 @@ export async function planStorageLifecycle(options: {
       actions.push({
         action: "archive",
         runId: summary.runId,
+        target: summary.runId,
         path: summary.runDir,
         reason: `${assessment.terminalState ?? "terminal"} run is ${Math.floor(ageDays)}d old (archiveAfterDays=${archiveAfterDays})`,
       });
     }
   }
 
-  for (const manifest of (await readArchiveManifests(runsRoot)).manifests) {
+  const archiveScan = await readArchiveManifests(runsRoot);
+  warnings.push(
+    ...archiveScan.problems.map(
+      (problem) => `Warning: Could not read archived manifest ${problem.entry}: ${problem.message}`,
+    ),
+  );
+  for (const manifest of archiveScan.manifests) {
     const workflowPolicy = manifest.workflowId
       ? policy.workflows?.[manifest.workflowId]
       : undefined;
@@ -285,37 +357,118 @@ export async function planStorageLifecycle(options: {
       actions.push({
         action: "delete-archive",
         runId: manifest.runId,
+        target: manifest.runId,
         path: archivePayloadPath(runsRoot, manifest.runId),
         reason: `archived run is ${Math.floor(ageDays)}d old (deleteAfterDays=${deleteAfterDays})`,
       });
     }
   }
 
-  return actions;
+  const tmpPlan = await planTmpActions({
+    trailstepRoot,
+    runsRoot,
+    archiveAfterDays: policy.tmpRetention.archiveAfterDays,
+    deleteAfterDays: policy.tmpRetention.deleteAfterDays,
+    now,
+  });
+  actions.push(...tmpPlan.actions);
+  warnings.push(...tmpPlan.warnings);
+
+  const reclaimPlan = await planReclaimActions({ trailstepRoot, now });
+  actions.push(...reclaimPlan.actions);
+  warnings.push(...reclaimPlan.warnings);
+
+  const mcpPlan = await planMcpCleanupActions({ trailstepRoot, runsRoot });
+  actions.push(...mcpPlan.actions);
+  warnings.push(...mcpPlan.warnings);
+
+  const sessionPlan = await planSessionDeleteActions({ trailstepRoot, now });
+  actions.push(...sessionPlan.actions);
+  warnings.push(...sessionPlan.warnings);
+
+  return { actions, warnings };
 }
 
-export async function applyStorageLifecycle(options: {
-  readonly cwd: string;
-  readonly runsRoot?: string;
-  readonly policy?: StorageLifecyclePolicy;
-  readonly now?: Date;
-  readonly dryRun?: boolean;
-}): Promise<StorageLifecycleAction[]> {
-  const actions = await planStorageLifecycle(options);
+export async function applyStorageLifecycle(
+  options: StorageLifecycleOperationOptions & { readonly dryRun?: boolean },
+): Promise<StorageLifecycleApplyResult> {
+  const plan = await planStorageLifecycleDetailed(options);
   if (options.dryRun === true) {
-    return actions;
+    return { planned: plan.actions, applied: [], failures: [], warnings: plan.warnings };
   }
-  const runsRoot = options.runsRoot ?? defaultRunsRoot(options.cwd);
-  for (const action of actions) {
-    if (action.action === "archive") {
-      await archiveRun({ runsRoot, runId: action.runId, now: options.now });
-    } else if (action.action === "delete-hot") {
-      await deleteEligibleHotRun({ runsRoot, runId: action.runId });
-    } else {
-      await deleteArchivedRun({ runsRoot, runId: action.runId });
+  const context = resolveStorageContext(options);
+  const applied: StorageLifecycleAction[] = [];
+  const failures: StorageLifecycleFailure[] = [];
+  for (const action of plan.actions) {
+    try {
+      await applyStorageLifecycleAction(action, {
+        runsRoot: context.runsRoot,
+        trailstepRoot: context.trailstepRoot,
+        ...(options.now === undefined ? {} : { now: options.now }),
+      });
+      applied.push(action);
+    } catch (error) {
+      failures.push({
+        action: action.action,
+        target: action.target,
+        path: action.path,
+        message: errorMessage(error),
+      });
     }
   }
-  return actions;
+  return { planned: plan.actions, applied, failures, warnings: plan.warnings };
+}
+
+async function applyStorageLifecycleAction(
+  action: StorageLifecycleAction,
+  context: { readonly runsRoot: string; readonly trailstepRoot: string; readonly now?: Date },
+): Promise<void> {
+  switch (action.action) {
+    case "archive":
+      await archiveRun({
+        runsRoot: context.runsRoot,
+        runId: action.runId ?? action.target,
+        ...(context.now === undefined ? {} : { now: context.now }),
+      });
+      return;
+    case "delete-hot":
+      await deleteEligibleHotRun({
+        runsRoot: context.runsRoot,
+        runId: action.runId ?? action.target,
+      });
+      return;
+    case "delete-archive":
+      await deleteArchivedRun({
+        runsRoot: context.runsRoot,
+        runId: action.runId ?? action.target,
+      });
+      return;
+    case "tmp-archive":
+      await applyTmpArchiveAction(action, { trailstepRoot: context.trailstepRoot });
+      return;
+    case "tmp-delete-hot":
+      await applyTmpDeleteHotAction(action);
+      return;
+    case "tmp-delete-archive":
+      await applyTmpDeleteArchiveAction(action);
+      return;
+    case "reclaim":
+      await applyReclaimAction(action);
+      return;
+    case "mcp-delete-tool-json":
+      await applyMcpToolJsonDelete(action.path);
+      return;
+    case "mcp-delete-cursor":
+      await applyMcpCursorDelete(action.path);
+      return;
+    case "session-delete":
+      await applySessionDeleteAction(action);
+      return;
+    default: {
+      const exhaustive: never = action.action;
+      throw new Error(`Unsupported storage lifecycle action: ${String(exhaustive)}`);
+    }
+  }
 }
 
 function resolvePolicyDays(

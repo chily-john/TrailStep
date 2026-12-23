@@ -10,11 +10,11 @@ import { describe, expect, it } from "vitest";
 import {
   writeTerminalRun,
   writeTrackArtifacts,
-} from "../../../../test/fixtures/lifecycle.test-support.js";
-import { readRunEvents } from "../artifacts/artifacts.js";
-import { classifyRunState } from "../summaries/summaries.js";
-import { readArchiveManifest, readArchiveManifests } from "./archive.js";
-import { applyStorageLifecycle, archiveRun, deleteRun, restoreArchivedRun } from "./lifecycle.js";
+} from "../../../../../test/fixtures/lifecycle.test-support.js";
+import { readRunEvents } from "../../artifacts/artifacts.js";
+import { classifyRunState } from "../../summaries/summaries.js";
+import { applyStorageLifecycle, archiveRun, deleteRun, restoreArchivedRun } from "../lifecycle.js";
+import { readArchiveManifest, readArchiveManifests } from "./storage.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -868,21 +868,25 @@ describe("storage archive and restore", () => {
 
   it("keeps the archive manifest parser and path literals single-homed (PS-R6)", async () => {
     const here = dirname(fileURLToPath(import.meta.url));
-    const pathsSource = await readFile(join(here, "../artifacts/paths.ts"), "utf8");
+    const pathsSource = await readFile(join(here, "../../artifacts/paths.ts"), "utf8");
     const archiveSource = await readFile(join(here, "archive.ts"), "utf8");
-    const codecSource = await readFile(join(here, "archive/archive.ts"), "utf8");
+    const codecSource = await readFile(join(here, "../archive/archive.ts"), "utf8");
     const evidenceArchiveSource = await readFile(
-      join(here, "../../evidence/archive/archive.ts"),
+      join(here, "../../../evidence/archive/archive.ts"),
       "utf8",
     );
-    const summariesSource = await readFile(join(here, "../summaries/run-summaries.ts"), "utf8");
-    const reservedSource = await readFile(join(here, "../run-identifier.ts"), "utf8");
+    const summariesSource = await readFile(join(here, "../../summaries/run-summaries.ts"), "utf8");
+    const reservedSource = await readFile(join(here, "../../run-identifier.ts"), "utf8");
     const createDirectorySource = await readFile(
-      join(here, "../artifacts/create-run-directory.ts"),
+      join(here, "../../artifacts/create-run-directory.ts"),
       "utf8",
     );
     const trailstepSource = await readFile(
-      join(here, "../../../contracts/trailstep/trailstep.ts"),
+      join(here, "../../../../contracts/trailstep/trailstep.ts"),
+      "utf8",
+    );
+    const layoutSource = await readFile(
+      join(here, "../../../../contracts/trailstep/storage-layout.ts"),
       "utf8",
     );
 
@@ -896,7 +900,8 @@ describe("storage archive and restore", () => {
     expect(pathsSource).toContain("export async function validateStorageRunId");
     expect(pathsSource).toContain("export async function pathExists");
     expect(pathsSource).not.toContain(".json.gz");
-    expect(trailstepSource).toContain('RUNS_ARCHIVE_DIR_NAME = ".archive"');
+    expect(layoutSource).toContain('RUNS_ARCHIVE_DIR_NAME = ".archive"');
+    expect(trailstepSource).toContain("RUNS_ARCHIVE_DIR_NAME");
 
     for (const source of [archiveSource, codecSource, evidenceArchiveSource, summariesSource]) {
       expect(source).not.toMatch(/\.manifest\.json/u);

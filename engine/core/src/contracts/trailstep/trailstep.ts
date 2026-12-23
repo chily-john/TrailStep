@@ -1,13 +1,64 @@
-// Shared TrailStep project-layout constants and storage-lifecycle duration
-// parsing. These are rank-1 primitives: config parsing, the run store and the
-// runtime all need them, but none of those layers may import each other for
-// them.
+// Shared TrailStep project-layout constants, storage-lifecycle duration
+// parsing, watch-cursor record and agent-session record contracts.
+// These are rank-0 primitives: config parsing, the run store and the runtime
+// all need them, but none of those layers may import each other for them.
 
-/** Name of the per-project TrailStep state directory (e.g. `<cwd>/.trailstep`). */
-export const TRAILSTEP_DIR_NAME = ".trailstep";
-
-/** Reserved runs-root child that holds archived run payloads and manifests. */
-export const RUNS_ARCHIVE_DIR_NAME = ".archive";
+export type {
+  AgentSessionArtifacts,
+  AgentSessionParseResult,
+  AgentSessionRecord,
+  AgentSessionStatus,
+} from "./session-record.js";
+export {
+  parseAgentSessionRecord,
+  parseAgentSessionRecordText,
+  serializeAgentSessionRecord,
+  writeAgentSessionRecordArtifact,
+} from "./session-record.js";
+export {
+  AGENT_SESSION_LAUNCH_PROMPT_FILE_NAME,
+  AGENT_SESSION_RECORD_FILE_NAME,
+  isTrailstepRegisteredTopLevelEntry,
+  RUNS_ARCHIVE_DIR_NAME,
+  TRAILSTEP_CONFIG_FILE_NAME,
+  TRAILSTEP_DIR_NAME,
+  TRAILSTEP_GITIGNORE_FILE_NAME,
+  TRAILSTEP_LOCAL_CONFIG_FILE_NAME,
+  TRAILSTEP_MCP_CURSOR_DIR_NAME,
+  TRAILSTEP_MCP_DIR_NAME,
+  TRAILSTEP_REGISTERED_TOP_LEVEL_ENTRIES,
+  TRAILSTEP_RUNS_DIR_NAME,
+  TRAILSTEP_SESSIONS_DIR_NAME,
+  TRAILSTEP_STORAGE_LIFECYCLE_LOCK_FILE_NAME,
+  TRAILSTEP_STORAGE_LIFECYCLE_STATE_FILE_NAME,
+  TRAILSTEP_TMP_ARCHIVE_DIR_NAME,
+  TRAILSTEP_TMP_DIR_NAME,
+  TRAILSTEP_TMP_RECLAIMED_DIR_NAME,
+  TRAILSTEP_WORKTREES_DIR_NAME,
+  trailstepMcpCursorDir,
+  trailstepMcpDir,
+  trailstepRootPath,
+  trailstepRunsRootPath,
+  trailstepSessionDir,
+  trailstepSessionLaunchPromptPath,
+  trailstepSessionRecordPath,
+  trailstepSessionsDir,
+  trailstepStorageLifecycleLockPath,
+  trailstepStorageLifecycleStatePath,
+  trailstepTmpArchiveDir,
+  trailstepTmpDir,
+  trailstepTmpReclaimedDir,
+} from "./storage-layout.js";
+export type { WatchCursorParseResult, WatchCursorRecord } from "./watch-cursor.js";
+export {
+  parseWatchCursorRecord,
+  parseWatchCursorRecordText,
+  persistWatchCursor,
+  readPersistedWatchCursor,
+  serializeWatchCursorRecord,
+  watchCursorFileName,
+  watchCursorPath,
+} from "./watch-cursor.js";
 
 export function parseStorageLifecycleDurationDays(value: string): number | undefined {
   const match = /^(\d+(?:\.\d+)?)(ms|s|m|h|d|w)$/u.exec(value.trim());

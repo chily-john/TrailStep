@@ -1,4 +1,8 @@
-import type { StorageLifecycleAction } from "@trailstep/core";
+import type {
+  StorageLifecycleAction,
+  StorageLifecycleFailure,
+  StorageLifecycleStatus,
+} from "@trailstep/core";
 import {
   applyStorageLifecycle,
   deleteRun,
@@ -84,32 +88,26 @@ export const storageCommand: CliCommand<StorageArgs> = {
         runsRoot,
         policy,
       });
-      context.io.writeLine(`Runs root: ${status.runsRoot}`);
-      context.io.writeLine(`Lifecycle enabled: ${status.enabled ? "yes" : "no"}`);
-      context.io.writeLine(`Hot runs: ${status.hotRuns}`);
-      context.io.writeLine(`Archived runs: ${status.archivedRuns}`);
-      context.io.writeLine(
-        `Pinned runs: ${status.pinnedRuns.length ? status.pinnedRuns.join(", ") : "(none)"}`,
-      );
+      writeStatus(context, status);
       writeStorageWarnings(context, status.warnings ?? []);
       return 0;
     }
 
     if (selected === "gc") {
       const dryRun = args.dryRun ?? true;
-      const status = await readStorageLifecycleStatus({
-        cwd: scope.projectRoot,
-        runsRoot,
-        policy,
-      });
-      writeStorageWarnings(context, status.warnings ?? []);
-      const actions = await applyStorageLifecycle({
+      const result = await applyStorageLifecycle({
         cwd: scope.projectRoot,
         runsRoot,
         policy,
         dryRun,
       });
-      writeActions(context, actions, dryRun ? "Would apply" : "Applied");
+      writeStorageWarnings(context, result.warnings);
+      writeActions(
+        context,
+        dryRun ? result.planned : result.applied,
+        dryRun ? "Would apply" : "Applied",
+      );
+      writeFailures(context, result.failures);
       if (policy.enabled !== true) {
         context.io.writeLine(
           "Lifecycle is disabled. Configure storage.lifecycle.enabled=true to allow gc.",
@@ -169,6 +167,26 @@ function classifyStorageRefusal(error: unknown): CliUsageError | undefined {
   return new CliUsageError(error.message);
 }
 
+function writeStatus(context: CliCommandContext, status: StorageLifecycleStatus): void {
+  context.io.writeLine(`Runs root: ${status.runsRoot}`);
+  context.io.writeLine(`Lifecycle enabled: ${status.enabled ? "yes" : "no"}`);
+  context.io.writeLine(`Hot runs: ${status.hotRuns}`);
+  context.io.writeLine(`Archived runs: ${status.archivedRuns}`);
+  context.io.writeLine(
+    `Pinned runs: ${status.pinnedRuns.length ? status.pinnedRuns.join(", ") : "(none)"}`,
+  );
+  context.io.writeLine(`Tmp hot entries: ${status.tmpHotEntries}`);
+  context.io.writeLine(`Tmp archived entries: ${status.tmpArchivedEntries}`);
+  context.io.writeLine(`Reclaimed entries: ${status.reclaimedEntries}`);
+  const breakdown = Object.entries(status.pendingActionBreakdown)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([kind, count]) => `${kind}: ${count}`)
+    .join(", ");
+  context.io.writeLine(
+    `Pending actions: ${status.pendingActions}${breakdown.length ? ` (${breakdown})` : ""}`,
+  );
+}
+
 function writeActions(
   context: CliCommandContext,
   actions: readonly StorageLifecycleAction[],
@@ -179,7 +197,18 @@ function writeActions(
     return;
   }
   for (const action of actions) {
-    context.io.writeLine(`${verb}: ${action.action} ${action.runId} (${action.reason})`);
+    const target = action.runId ?? action.target;
+    const destination = action.destinationPath === undefined ? "" : ` -> ${action.destinationPath}`;
+    context.io.writeLine(`${verb}: ${action.action} ${target}${destination} (${action.reason})`);
+  }
+}
+
+function writeFailures(
+  context: CliCommandContext,
+  failures: readonly StorageLifecycleFailure[],
+): void {
+  for (const failure of failures) {
+    context.io.writeError(`Failed: ${failure.action} ${failure.target}: ${failure.message}`);
   }
 }
 

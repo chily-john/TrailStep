@@ -1,42 +1,19 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 
-import type { ManagedSessionPromptInjectionMode, TrailStepAgentTarget } from "@trailstep/core";
+import {
+  type AgentSessionArtifacts,
+  type AgentSessionRecord,
+  trailstepSessionDir,
+  trailstepSessionLaunchPromptPath,
+  trailstepSessionRecordPath,
+  trailstepSessionsDir,
+  writeAgentSessionRecordArtifact,
+} from "@trailstep/core";
 
 import { isNodeError } from "../../project/config/config.js";
 
-export interface AgentSessionArtifacts {
-  readonly id: string;
-  readonly dir: string;
-  readonly sessionJsonPath: string;
-  readonly launchPromptPath: string;
-}
-
-export interface AgentSessionRecord {
-  readonly id: string;
-  readonly createdAt: string;
-  readonly requestedName: string | null;
-  readonly resolvedTarget: TrailStepAgentTarget;
-  readonly provider: string;
-  readonly launch: {
-    readonly backend: "built-in-provider" | "custom-provider";
-    readonly mode: "inherited-stdio";
-    readonly promptInjectionMode?: ManagedSessionPromptInjectionMode;
-  };
-  readonly paths: {
-    readonly sessionJson: string;
-    readonly launchPrompt: string;
-  };
-  readonly status: "launching" | "completed" | "failed";
-  readonly exitCode?: number;
-  readonly completedAt?: string;
-  readonly failedAt?: string;
-  readonly failure?: {
-    readonly message: string;
-    readonly code?: string;
-  };
-}
+export type { AgentSessionArtifacts, AgentSessionRecord } from "@trailstep/core";
 
 export async function createAgentSessionArtifacts(options: {
   readonly cwd: string;
@@ -45,21 +22,21 @@ export async function createAgentSessionArtifacts(options: {
 }): Promise<AgentSessionArtifacts> {
   const createdAt = options.now?.() ?? new Date();
   const timestamp = formatSessionTimestamp(createdAt);
-  const sessionsRoot = join(options.cwd, ".trailstep", "sessions");
+  const sessionsRoot = trailstepSessionsDir(options.cwd);
   await mkdir(sessionsRoot, { recursive: true });
 
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const suffix = options.randomSuffix?.() ?? randomBytes(3).toString("hex");
     const id = `session-${timestamp}-${suffix}`;
-    const dir = join(sessionsRoot, id);
+    const dir = trailstepSessionDir(options.cwd, id);
 
     try {
       await mkdir(dir, { recursive: false });
       return {
         id,
         dir,
-        sessionJsonPath: join(dir, "session.json"),
-        launchPromptPath: join(dir, "launch-prompt.md"),
+        sessionJsonPath: trailstepSessionRecordPath(options.cwd, id),
+        launchPromptPath: trailstepSessionLaunchPromptPath(options.cwd, id),
       };
     } catch (error) {
       if (isNodeError(error) && error.code === "EEXIST") {
@@ -75,7 +52,7 @@ export async function createAgentSessionArtifacts(options: {
 }
 
 export async function writeAgentSessionRecord(record: AgentSessionRecord): Promise<void> {
-  await writeFile(record.paths.sessionJson, `${JSON.stringify(record, null, 2)}\n`, "utf8");
+  await writeAgentSessionRecordArtifact(record.paths.sessionJson, record);
 }
 
 export async function writeAgentSessionLaunchPrompt(options: {

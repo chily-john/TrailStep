@@ -1,12 +1,12 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 
-import { TRAILSTEP_DIR_NAME } from "../../../contracts/trailstep/trailstep.js";
+import {
+  trailstepStorageLifecycleLockPath,
+  trailstepStorageLifecycleStatePath,
+} from "../../../contracts/trailstep/trailstep.js";
 import { isNodeError, isRecord } from "../../../json/json.js";
 import { atomicWriteJson } from "../artifacts/artifacts.js";
-
-const STORAGE_LIFECYCLE_STATE_FILE = ".storage-lifecycle.json";
-const STORAGE_LIFECYCLE_LOCK_FILE = ".storage-lifecycle.lock";
 
 export type StorageLifecycleEntry = "run" | "open" | "runs";
 
@@ -26,13 +26,8 @@ export interface StorageLifecycleLockOwner {
   readonly nonce: string;
 }
 
-export function storageLifecycleStatePath(projectRoot: string): string {
-  return join(projectRoot, TRAILSTEP_DIR_NAME, STORAGE_LIFECYCLE_STATE_FILE);
-}
-
-export function storageLifecycleLockPath(projectRoot: string): string {
-  return join(projectRoot, TRAILSTEP_DIR_NAME, STORAGE_LIFECYCLE_LOCK_FILE);
-}
+export const storageLifecycleStatePath = trailstepStorageLifecycleStatePath;
+export const storageLifecycleLockPath = trailstepStorageLifecycleLockPath;
 
 export async function readStorageLifecycleState(
   projectRoot: string,

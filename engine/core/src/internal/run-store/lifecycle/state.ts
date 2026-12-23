@@ -228,7 +228,7 @@ export async function acquireStorageLifecycleLock(
           return undefined;
         }
         const token = observed.owner.nonce;
-        if (!(await tryCreateStorageLifecycleLockClaim(projectRoot, token, nowMs))) {
+        if (!(await tryCreateStorageLifecycleLockClaim(projectRoot, token, nowMs, pidIsAlive))) {
           await delay(STORAGE_LIFECYCLE_LOCK_RETRY_DELAY_MS);
           continue;
         }
@@ -263,7 +263,7 @@ export async function acquireStorageLifecycleLock(
           return undefined;
         }
         const token = "malformed";
-        if (!(await tryCreateStorageLifecycleLockClaim(projectRoot, token, nowMs))) {
+        if (!(await tryCreateStorageLifecycleLockClaim(projectRoot, token, nowMs, pidIsAlive))) {
           await delay(STORAGE_LIFECYCLE_LOCK_RETRY_DELAY_MS);
           continue;
         }
@@ -423,6 +423,7 @@ async function tryCreateStorageLifecycleLockClaim(
   projectRoot: string,
   token: string,
   nowMs: number,
+  pidIsAlive: (pid: number) => boolean = isPidAlive,
 ): Promise<boolean> {
   const claimPath = storageLifecycleLockClaimPath(projectRoot, token);
   await mkdir(trailstepTmpDir(projectRoot), { recursive: true });
@@ -434,7 +435,7 @@ async function tryCreateStorageLifecycleLockClaim(
     if (!isNodeError(error) || error.code !== "EEXIST") {
       throw error;
     }
-    if (!(await reclaimDeadStorageLifecycleLockClaim(claimPath, nowMs))) {
+    if (!(await reclaimDeadStorageLifecycleLockClaim(claimPath, nowMs, pidIsAlive))) {
       return false;
     }
     try {
@@ -452,6 +453,7 @@ async function tryCreateStorageLifecycleLockClaim(
 async function reclaimDeadStorageLifecycleLockClaim(
   claimPath: string,
   nowMs: number,
+  pidIsAlive: (pid: number) => boolean,
 ): Promise<boolean> {
   let pid: number | undefined;
   try {
@@ -475,7 +477,7 @@ async function reclaimDeadStorageLifecycleLockClaim(
       return false;
     }
   }
-  if (pid !== undefined && isPidAlive(pid)) {
+  if (pid !== undefined && pidIsAlive(pid)) {
     return false;
   }
   const tombstone = `${claimPath}.${randomUUID()}.stale`;
@@ -493,7 +495,7 @@ async function reclaimDeadStorageLifecycleLockClaim(
   } catch {
     movedPid = undefined;
   }
-  if (movedPid !== undefined && isPidAlive(movedPid)) {
+  if (movedPid !== undefined && pidIsAlive(movedPid)) {
     await link(tombstone, claimPath).catch(() => undefined);
     await unlink(tombstone).catch(() => undefined);
     return false;

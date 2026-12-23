@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { mkdir, rm, stat, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import {
@@ -177,4 +178,73 @@ describe("storage lifecycle machine-local state and lock", () => {
     await expect(releaseStorageLifecycleLock(projectRoot, winner.nonce)).resolves.toBe(true);
     await expect(readStorageLifecycleLock(projectRoot)).resolves.toBeUndefined();
   });
+
+  it("reclaims a stale lock through a dead-claim check that uses the injected pidIsAlive", async ({
+    task,
+  }) => {
+    const projectRoot = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    await rm(projectRoot, { recursive: true, force: true });
+    const now = new Date("2026-02-01T00:00:00.000Z");
+    const token = "dead-claim-owner";
+    await writeStorageLifecycleLock(projectRoot, {
+      pid: 2_147_483_647,
+      startedAt: now.toISOString(),
+      nonce: token,
+    });
+    await writeLifecycleClaim(projectRoot, token, process.pid, now);
+
+    const acquired = await acquireStorageLifecycleLock(projectRoot, {
+      now,
+      pid: 999,
+      nonce: () => "dead-claim-reclaimer",
+      pidIsAlive: () => false,
+    });
+
+    expect(acquired).toEqual({ projectRoot, nonce: "dead-claim-reclaimer" });
+    await expect(releaseStorageLifecycleLock(projectRoot, "dead-claim-reclaimer")).resolves.toBe(
+      true,
+    );
+  });
+
+  it("keeps a lifecycle lock claim when the injected pidIsAlive reports its pid alive", async ({
+    task,
+  }) => {
+    const projectRoot = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    await rm(projectRoot, { recursive: true, force: true });
+    const now = new Date("2026-02-01T00:00:00.000Z");
+    const token = "live-claim-owner";
+    await writeStorageLifecycleLock(projectRoot, {
+      pid: 2_147_483_647,
+      startedAt: new Date(now.getTime() - STORAGE_LIFECYCLE_LOCK_MAX_AGE_MS - 1000).toISOString(),
+      nonce: token,
+    });
+    await writeLifecycleClaim(projectRoot, token, 999_999_999, now);
+
+    const acquired = await acquireStorageLifecycleLock(projectRoot, {
+      now,
+      pid: 999,
+      nonce: () => "live-claim-contender",
+      pidIsAlive: () => true,
+    });
+
+    expect(acquired).toBeUndefined();
+    await expect(readStorageLifecycleLock(projectRoot)).resolves.toMatchObject({ nonce: token });
+  });
 });
+
+async function writeLifecycleClaim(
+  projectRoot: string,
+  token: string,
+  pid: number,
+  now: Date,
+): Promise<void> {
+  const lockName = basename(storageLifecycleLockPath(projectRoot));
+  const digest = createHash("sha256").update(token).digest("hex");
+  const tmpDir = join(projectRoot, ".trailstep", "tmp");
+  await mkdir(tmpDir, { recursive: true });
+  await writeFile(
+    join(tmpDir, `.${lockName}.claim-${digest}`),
+    `${JSON.stringify({ pid, claimedAt: now.toISOString() })}\n`,
+    "utf8",
+  );
+}

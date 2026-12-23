@@ -22,6 +22,11 @@ import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
+import {
+  type CliCommandContext,
+  CliCommandError,
+} from "../../../command-contract/command-contract.js";
+import { storageCommand } from "./storage.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -640,6 +645,29 @@ describe("explicit storage gc lock contention", () => {
     expect(result.errors.join("\n")).not.toContain("lifecycle sweep skipped");
     await expect(stat(join(runsRoot, "error-old-run"))).resolves.toBeDefined();
     await expect(readStorageLifecycleState(cwd)).resolves.toBeUndefined();
+
+    const directContext: CliCommandContext = {
+      cwd,
+      homeDir: join(cwd, "home"),
+      env: { TRAILSTEP_RUNS_ROOT: "runs" },
+      io: { writeLine: () => undefined, writeError: () => undefined },
+    };
+    const directError = await storageCommand
+      .run(storageCommand.parseArgs(["storage", "gc"]), directContext)
+      .then(
+        (exitCode) => {
+          throw new Error(`expected storage gc to reject, resolved with exit ${exitCode}`);
+        },
+        (error: unknown) => error,
+      );
+    expect(directError).toBeInstanceOf(CliCommandError);
+    expect(directError).toMatchObject({
+      code: "storage_lifecycle_lock_error",
+      exitCode: 1,
+    });
+    expect((directError as CliCommandError).message).toContain(
+      "Could not acquire the storage lifecycle lock",
+    );
   });
 });
 

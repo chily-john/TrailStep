@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   validate:
-    name: Validate workspace (fast lane)
+    name: Validate workspace
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

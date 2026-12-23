@@ -87,6 +87,7 @@ export {
   waitEventKey,
 } from "../internal/run-store/events/events.js";
 export type {
+  AcquireStorageLifecycleLockOptions,
   PruneGeneratedMcpToolJsonFailure,
   PruneGeneratedMcpToolJsonOptions,
   PruneGeneratedMcpToolJsonResult,
@@ -98,6 +99,7 @@ export type {
   StorageLifecycleApplyResult,
   StorageLifecycleEntry,
   StorageLifecycleFailure,
+  StorageLifecycleLockHandle,
   StorageLifecycleLockOwner,
   StorageLifecycleOperationOptions,
   StorageLifecyclePlanResult,
@@ -110,6 +112,7 @@ export type {
   StorageTrackObservation,
 } from "../internal/run-store/lifecycle/lifecycle.js";
 export {
+  acquireStorageLifecycleLock,
   applyStorageLifecycle,
   archiveRun,
   assessStorageEligibility,
@@ -126,6 +129,8 @@ export {
   releaseStorageLifecycleLock,
   resolveStorageLifecyclePolicy,
   restoreArchivedRun,
+  STORAGE_LIFECYCLE_LOCK_MALFORMED_GRACE_MS,
+  STORAGE_LIFECYCLE_LOCK_MAX_AGE_MS,
   storageLifecycleLockPath,
   storageLifecycleStatePath,
   unpinRun,

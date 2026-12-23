@@ -30,14 +30,19 @@ export {
   resolveStorageLifecyclePolicy,
 } from "./policy.js";
 export type {
+  AcquireStorageLifecycleLockOptions,
   StorageLifecycleEntry,
+  StorageLifecycleLockHandle,
   StorageLifecycleLockOwner,
   StorageLifecycleState,
 } from "./state.js";
 export {
+  acquireStorageLifecycleLock,
   readStorageLifecycleLock,
   readStorageLifecycleState,
   releaseStorageLifecycleLock,
+  STORAGE_LIFECYCLE_LOCK_MALFORMED_GRACE_MS,
+  STORAGE_LIFECYCLE_LOCK_MAX_AGE_MS,
   storageLifecycleLockPath,
   storageLifecycleStatePath,
   writeStorageLifecycleLock,

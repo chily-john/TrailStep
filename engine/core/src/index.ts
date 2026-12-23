@@ -371,6 +371,7 @@ export {
 export type {
   AcquireRunLockOptions,
   AcquireRunLockResult,
+  AcquireStorageLifecycleLockOptions,
   BoundedTextFileRead,
   ClassifyRunStateOptions,
   GenerateRunNameOptions,
@@ -413,6 +414,7 @@ export type {
   StorageLifecycleApplyResult,
   StorageLifecycleEntry,
   StorageLifecycleFailure,
+  StorageLifecycleLockHandle,
   StorageLifecycleLockOwner,
   StorageLifecycleOperationOptions,
   StorageLifecyclePlanResult,
@@ -439,6 +441,7 @@ export type {
 } from "./api/runs.js";
 export {
   acquireRunLock,
+  acquireStorageLifecycleLock,
   appendEvent,
   applyStorageLifecycle,
   archiveRun,
@@ -508,6 +511,8 @@ export {
   restoreArchivedRun,
   runLockPath,
   STALE_RUN_STAGING_MAX_AGE_MS,
+  STORAGE_LIFECYCLE_LOCK_MALFORMED_GRACE_MS,
+  STORAGE_LIFECYCLE_LOCK_MAX_AGE_MS,
   scanRunEventsBounded,
   selectCurrentLifecycleCycle,
   selectRecentFailedRunSummaries,

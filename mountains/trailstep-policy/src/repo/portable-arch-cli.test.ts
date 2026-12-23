@@ -105,8 +105,10 @@ describe("portable architecture CLI entry", () => {
     // shared directory-guard module and its door re-exports (plus one core
     // test import edge): 1160/3508 -> 1161/3516. S3+S4 add the CLI storage
     // lifecycle trigger module and four tests: 1161/3516 -> 1167/3541.
+    // S3+S4 fix round 1 adds one core value edge for the shared isPidAlive
+    // owner: 3541 -> 3542.
     expect(written.files.total).toBe(1167);
-    expect(written.edges.total).toBe(3541);
+    expect(written.edges.total).toBe(3542);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

@@ -1,27 +1,21 @@
-import { randomUUID } from "node:crypto";
-
 import {
+  acquireStorageLifecycleLock,
   applyStorageLifecycle,
-  isPidAlive,
-  readStorageLifecycleLock,
   readStorageLifecycleState,
   releaseStorageLifecycleLock,
   resolveStorageLifecyclePolicy,
   type StorageLifecycleApplyResult,
   type StorageLifecycleEntry,
+  type StorageLifecycleLockHandle,
   type StorageLifecycleState,
   trailstepRunsRootPath,
-  writeStorageLifecycleLock,
   writeStorageLifecycleState,
 } from "@trailstep/core";
 import { loadTrailStepConfig } from "../config/config.js";
 
 export type StorageLifecycleWarningWriter = (line: string) => void;
 
-export interface StorageLifecycleLockHandle {
-  readonly projectRoot: string;
-  readonly nonce: string;
-}
+export type { StorageLifecycleLockHandle };
 
 export interface StorageLifecycleLockOptions {
   readonly projectRoot: string;
@@ -40,40 +34,26 @@ export interface StorageLifecycleStateInput {
 
 /**
  * Non-blocking exclusive acquisition of the machine-local lifecycle lock.
- * A live pid keeps the lock; a dead pid, malformed lock, or unreadable lock
- * is stale and reclaimed with bounded retry. Contention returns undefined so
- * a concurrent trigger skips without blocking.
+ * The core owner implements atomic link publication, ownership-checked
+ * replacement/release, a 24h live-pid stale fallback and a short malformed
+ * grace; contention returns undefined so a concurrent trigger skips.
  */
 export async function tryAcquireStorageLifecycleLock(
   options: StorageLifecycleLockOptions,
 ): Promise<StorageLifecycleLockHandle | undefined> {
-  const now = options.now ?? new Date();
-  const pid = options.pid ?? process.pid;
-  const pidIsAlive = options.pidIsAlive ?? isPidAlive;
-  const nonce = options.nonce?.() ?? randomUUID();
-  const owner = { pid, startedAt: now.toISOString(), nonce };
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (await writeStorageLifecycleLock(options.projectRoot, owner)) {
-      return { projectRoot: options.projectRoot, nonce };
-    }
-    const existing = await readStorageLifecycleLock(options.projectRoot);
-    if (existing !== undefined && pidIsAlive(existing.pid)) {
-      return undefined;
-    }
-    // Stale (dead owner) or malformed/unreadable lock: remove and retry.
-    await releaseStorageLifecycleLock(options.projectRoot).catch(() => undefined);
-  }
-  return undefined;
+  return acquireStorageLifecycleLock(options.projectRoot, {
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.pid === undefined ? {} : { pid: options.pid }),
+    ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
+    ...(options.pidIsAlive === undefined ? {} : { pidIsAlive: options.pidIsAlive }),
+  });
 }
 
 export async function releaseStorageLifecycleLockHandle(
   handle: StorageLifecycleLockHandle,
 ): Promise<void> {
   try {
-    const current = await readStorageLifecycleLock(handle.projectRoot);
-    if (current?.nonce === handle.nonce) {
-      await releaseStorageLifecycleLock(handle.projectRoot);
-    }
+    await releaseStorageLifecycleLock(handle.projectRoot, handle.nonce);
   } catch {
     // Release is best-effort; the stale-lock path recovers an orphan later.
   }
@@ -146,12 +126,8 @@ export async function runStorageLifecycleIfDue(
   if (policy.runOnEntries !== undefined && !policy.runOnEntries.includes(options.entry)) {
     return { status: "skipped-entry" };
   }
-  const previous = await readStorageLifecycleState(options.projectRoot);
-  if (previous !== undefined && policy.throttleMs !== false && policy.throttleMs !== undefined) {
-    const lastRunMs = Date.parse(previous.lastRunAt);
-    if (Number.isFinite(lastRunMs) && now.getTime() - lastRunMs < policy.throttleMs) {
-      return { status: "throttled" };
-    }
+  if (await isStorageLifecycleThrottled(options.projectRoot, policy, now)) {
+    return { status: "throttled" };
   }
 
   let lock: StorageLifecycleLockHandle | undefined;
@@ -173,6 +149,12 @@ export async function runStorageLifecycleIfDue(
   }
 
   try {
+    // A concurrent winner can finish and record throttle state while this
+    // trigger was contending for the lock; re-check under the lock so a
+    // sequential re-acquisition does not sweep twice inside one throttle window.
+    if (await isStorageLifecycleThrottled(options.projectRoot, policy, now)) {
+      return { status: "throttled" };
+    }
     let applyResult: StorageLifecycleApplyResult;
     try {
       applyResult = await applyStorageLifecycle({
@@ -208,6 +190,19 @@ export async function runStorageLifecycleIfDue(
   } finally {
     await releaseStorageLifecycleLockHandle(lock);
   }
+}
+
+async function isStorageLifecycleThrottled(
+  projectRoot: string,
+  policy: ReturnType<typeof resolveStorageLifecyclePolicy>,
+  now: Date,
+): Promise<boolean> {
+  const previous = await readStorageLifecycleState(projectRoot);
+  if (previous === undefined || policy.throttleMs === false || policy.throttleMs === undefined) {
+    return false;
+  }
+  const lastRunMs = Date.parse(previous.lastRunAt);
+  return Number.isFinite(lastRunMs) && now.getTime() - lastRunMs < policy.throttleMs;
 }
 
 async function recordFailureState(

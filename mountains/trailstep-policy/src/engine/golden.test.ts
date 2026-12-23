@@ -141,10 +141,12 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // 296/1316/769/547. S2 fix round 1 adds the shared directory-guard module and
 // its door re-exports: 296/1316/769/547 -> 297/1323/775/548. The tolerance
 // windows keep their widths and follow the new measurement.
+// S3+S4 fix round 1 adds one core value edge as lifecycle/state.ts reuses the
+// single isPidAlive owner from run-lock: 1333/785 -> 1334/786.
 const GOLDEN = {
   files: { expected: 298, delta: 5 },
-  edges: { expected: 1333, delta: 15 },
-  valueEdges: { expected: 785, delta: 10 },
+  edges: { expected: 1334, delta: 15 },
+  valueEdges: { expected: 786, delta: 10 },
   typeEdges: { expected: 548, delta: 10 },
 } as const;
 
@@ -284,11 +286,12 @@ const GOLDEN = {
 // 285/1277/743/534 (six production value edges removed).
 // S2 fix round 1 adds the shared directory-guard module and its door
 // re-exports: 296/1316/769/547 -> 297/1323/775/548. S3+S4 add the manifest
-// child-env module: 297/1323/775/548 -> 298/1333/785/548.
+// child-env module: 297/1323/775/548 -> 298/1333/785/548. S3+S4 fix round 1
+// adds one value edge for the shared isPidAlive owner: 1333/785 -> 1334/786.
 const MEASURED = {
   files: 298,
-  edges: 1333,
-  valueEdges: 785,
+  edges: 1334,
+  valueEdges: 786,
   typeEdges: 548,
 } as const;
 

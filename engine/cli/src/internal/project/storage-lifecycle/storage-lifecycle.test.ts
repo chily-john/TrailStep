@@ -1,5 +1,7 @@
-import { mkdir, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { mkdir, readdir, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import {
   pinRun,
@@ -14,10 +16,51 @@ import {
 } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
-import { runStorageLifecycleIfDue } from "./storage-lifecycle.js";
+import {
+  releaseStorageLifecycleLockHandle,
+  runStorageLifecycleIfDue,
+  tryAcquireStorageLifecycleLock,
+} from "./storage-lifecycle.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-02-01T00:00:00.000Z");
+
+function startProbeProcess(
+  workerPath: string,
+  args: readonly string[],
+): { readonly completion: Promise<string>; readonly timer: ReturnType<typeof setTimeout> } {
+  const child = spawn(process.execPath, ["--import", "tsx", workerPath, ...args], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = "";
+  let stderr = "";
+  let timer!: ReturnType<typeof setTimeout>;
+  const completion = new Promise<string>((resolvePromise, rejectPromise) => {
+    timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      rejectPromise(new Error(`lock probe timed out: ${stderr}`));
+    }, 15_000);
+    child.stdout.on("data", (chunk) => {
+      stdout += String(chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      rejectPromise(error);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        rejectPromise(new Error(`lock probe exited ${code}: ${stderr}`));
+        return;
+      }
+      resolvePromise(stdout);
+    });
+  });
+  return { completion, timer };
+}
 
 async function setupProject(task: { readonly id: string }, variant: string): Promise<string> {
   const cwd = resolve(
@@ -318,11 +361,218 @@ describe("automatic storage lifecycle trigger", () => {
     const malformed = await setupProject(task, "lock-malformed");
     await writeTerminalRun(malformed, "malformed-locked-run", oldTimestamp);
     await writeFile(trailstepStorageLifecycleLockPath(malformed), "{bad lock\n", "utf8");
+    const freshMalformed = await runStorageLifecycleIfDue(runOptions(malformed, "run").options);
+    expect(freshMalformed.status).toBe("locked");
+    await expect(stat(trailstepStorageLifecycleLockPath(malformed))).resolves.toBeDefined();
+    const oldMalformedTime = new Date(NOW.getTime() - 10_000);
+    await utimes(trailstepStorageLifecycleLockPath(malformed), oldMalformedTime, oldMalformedTime);
     const malformedResult = await runStorageLifecycleIfDue(runOptions(malformed, "run").options);
     expect(malformedResult.status).toBe("ran");
     await expect(stat(trailstepStorageLifecycleLockPath(malformed))).rejects.toMatchObject({
       code: "ENOENT",
     });
+    await expect(
+      stat(join(malformed, ".trailstep", "runs", "malformed-locked-run")),
+    ).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
+  it("reclaims a live-pid lock older than 24h but skips a fresh live-pid lock", async ({
+    task,
+  }) => {
+    const fresh = await setupProject(task, "lock-live-age-fresh");
+    const oldTimestamp = new Date(NOW.getTime() - 10 * DAY_MS).toISOString();
+    await writeTerminalRun(fresh, "fresh-live-run", oldTimestamp);
+    await expect(
+      writeStorageLifecycleLock(fresh, {
+        pid: process.pid,
+        startedAt: NOW.toISOString(),
+        nonce: "fresh-live-owner",
+      }),
+    ).resolves.toBe(true);
+    const skipped = await runStorageLifecycleIfDue(runOptions(fresh, "run").options);
+    expect(skipped.status).toBe("locked");
+    await expect(stat(join(fresh, ".trailstep", "runs", "fresh-live-run"))).resolves.toBeDefined();
+    await expect(readStorageLifecycleLock(fresh)).resolves.toMatchObject({
+      nonce: "fresh-live-owner",
+    });
+
+    const stale = await setupProject(task, "lock-live-age-stale");
+    await writeTerminalRun(stale, "stale-live-run", oldTimestamp);
+    const startedAt = new Date(NOW.getTime() - 25 * 60 * 60 * 1000).toISOString();
+    await expect(
+      writeStorageLifecycleLock(stale, {
+        pid: process.pid,
+        startedAt,
+        nonce: "stale-live-owner",
+      }),
+    ).resolves.toBe(true);
+    const recovered = await runStorageLifecycleIfDue(runOptions(stale, "run").options);
+    expect(recovered.status).toBe("ran");
+    await expect(stat(join(stale, ".trailstep", "runs", "stale-live-run"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(stat(trailstepStorageLifecycleLockPath(stale))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
+  it("never returns more than one handle or runs two sweeps under stale-lock contention", async ({
+    task,
+  }) => {
+    const direct = await setupProject(task, "lock-contention-direct");
+    await writeStorageLifecycleLock(direct, {
+      pid: 2_147_483_647,
+      startedAt: NOW.toISOString(),
+      nonce: "stale-owner",
+    });
+    const first = await tryAcquireStorageLifecycleLock({
+      projectRoot: direct,
+      now: NOW,
+      nonce: () => "held-winner",
+    });
+    expect(first?.nonce).toBe("held-winner");
+    const contenders = await Promise.all(
+      Array.from({ length: 6 }, (_, index) =>
+        tryAcquireStorageLifecycleLock({
+          projectRoot: direct,
+          now: NOW,
+          nonce: () => `contender-${index}`,
+        }),
+      ),
+    );
+    expect(contenders.filter((handle) => handle !== undefined)).toHaveLength(0);
+    await expect(readStorageLifecycleLock(direct)).resolves.toMatchObject({
+      nonce: "held-winner",
+    });
+    if (first === undefined) {
+      throw new Error("expected the held winner");
+    }
+    await releaseStorageLifecycleLockHandle(first);
+    await expect(readStorageLifecycleLock(direct)).resolves.toBeUndefined();
+
+    const malformed = await setupProject(task, "lock-contention-malformed");
+    await mkdir(join(malformed, ".trailstep"), { recursive: true });
+    await writeFile(trailstepStorageLifecycleLockPath(malformed), "{bad lock\n", "utf8");
+    const oldMalformed = new Date(NOW.getTime() - 10_000);
+    await utimes(trailstepStorageLifecycleLockPath(malformed), oldMalformed, oldMalformed);
+    const malformedHandles = await Promise.all(
+      Array.from({ length: 6 }, (_, index) =>
+        tryAcquireStorageLifecycleLock({
+          projectRoot: malformed,
+          now: NOW,
+          nonce: () => `malformed-contender-${index}`,
+        }),
+      ),
+    );
+    const malformedWinners = malformedHandles.filter((handle) => handle !== undefined);
+    expect(malformedWinners).toHaveLength(1);
+    const winner = malformedWinners[0];
+    if (winner === undefined) {
+      throw new Error("expected one malformed-lock winner");
+    }
+    await releaseStorageLifecycleLockHandle(winner);
+    await expect(readStorageLifecycleLock(malformed)).resolves.toBeUndefined();
+
+    const sweep = await setupProject(task, "lock-contention-sweep");
+    await writeTerminalRun(
+      sweep,
+      "contended-old-run",
+      new Date(NOW.getTime() - 10 * DAY_MS).toISOString(),
+    );
+    await writeStorageLifecycleLock(sweep, {
+      pid: 2_147_483_647,
+      startedAt: NOW.toISOString(),
+      nonce: "stale-sweep-owner",
+    });
+    const results = await Promise.all(
+      Array.from({ length: 5 }, (_, index) =>
+        runStorageLifecycleIfDue({
+          ...runOptions(sweep, "run").options,
+          nonce: () => `run-contender-${index}`,
+        }),
+      ),
+    );
+    expect(results.filter((result) => result.status === "ran")).toHaveLength(1);
+    expect(
+      results.filter((result) => result.status === "locked" || result.status === "throttled"),
+    ).toHaveLength(4);
+    await expect(
+      stat(join(sweep, ".trailstep", "runs", "contended-old-run")),
+    ).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(stat(trailstepStorageLifecycleLockPath(sweep))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    const topLevel = await readdir(join(sweep, ".trailstep"));
+    expect(topLevel.every((name) => !name.startsWith(".storage-lifecycle.lock.claim-"))).toBe(true);
+    const tmpEntries = await readdir(join(sweep, ".trailstep", "tmp")).catch(() => []);
+    expect(tmpEntries).toEqual([]);
+  });
+
+  it("grants at most one handle across child processes contending on one stale lock", async ({
+    task,
+  }) => {
+    const cwd = await setupProject(task, "lock-multiprocess");
+    await writeStorageLifecycleLock(cwd, {
+      pid: 2_147_483_647,
+      startedAt: NOW.toISOString(),
+      nonce: "stale-multiprocess-owner",
+    });
+    const moduleUrl = pathToFileURL(
+      resolve(import.meta.dirname, "../../../../../core/src/internal/run-store/lifecycle/state.ts"),
+    ).href;
+    const workerPath = resolve(
+      join("node_modules", ".tmp-trailstep-auto-storage-tests", `${task.id}-worker.mjs`),
+    );
+    await mkdir(resolve(join("node_modules", ".tmp-trailstep-auto-storage-tests")), {
+      recursive: true,
+    });
+    await writeFile(
+      workerPath,
+      `import { access, writeFile } from "node:fs/promises";\n` +
+        `import { acquireStorageLifecycleLock, releaseStorageLifecycleLock } from ${JSON.stringify(moduleUrl)};\n` +
+        `const root = process.argv[2];\n` +
+        `const nonce = process.argv[3];\n` +
+        `const readyPath = process.argv[4];\n` +
+        `const goPath = process.argv[5];\n` +
+        `await writeFile(readyPath, "ready", "utf8");\n` +
+        `while (true) { try { await access(goPath); break; } catch { await new Promise((resolve) => setTimeout(resolve, 5)); } }\n` +
+        `const handle = await acquireStorageLifecycleLock(root, { now: new Date("2026-02-01T00:00:00.000Z"), nonce: () => nonce });\n` +
+        `process.stdout.write((handle === undefined ? "null" : JSON.stringify({ nonce: handle.nonce })) + "\\n");\n` +
+        `await new Promise((resolve) => setTimeout(resolve, 500));\n` +
+        `if (handle !== undefined) await releaseStorageLifecycleLock(root, handle.nonce);\n`,
+      "utf8",
+    );
+    const readyPaths = Array.from({ length: 6 }, (_, index) =>
+      join(cwd, `.lock-probe-ready-${index}`),
+    );
+    const goPath = join(cwd, ".lock-probe-go");
+    const runs = readyPaths.map((readyPath, index) =>
+      startProbeProcess(workerPath, [cwd, `child-${index}`, readyPath, goPath]),
+    );
+    for (const readyPath of readyPaths) {
+      while (true) {
+        try {
+          await stat(readyPath);
+          break;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      }
+    }
+    await writeFile(goPath, "go", "utf8");
+    const outputs = await Promise.all(runs.map((run) => run.completion));
+    for (const run of runs) {
+      clearTimeout(run.timer);
+    }
+    const winners = outputs.filter((output) => output.trim() !== "null");
+    expect(winners).toHaveLength(1);
+    const parsed: unknown = JSON.parse(winners[0] ?? "null");
+    expect(parsed).toEqual({ nonce: expect.stringMatching(/^child-/) });
+    await expect(readStorageLifecycleLock(cwd)).resolves.toBeUndefined();
   });
 
   it("logs cleanup failures, records failure state, never throws, and throttles repeats", async ({

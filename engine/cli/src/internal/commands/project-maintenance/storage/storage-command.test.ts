@@ -615,8 +615,31 @@ describe("explicit storage gc lock contention", () => {
     const result = await runStorage(cwd, ["storage", "gc"]);
 
     expect(result.exitCode).toBe(0);
-    expect(result.errors.join("\n")).toContain("already in progress");
+    expect(result.errors.join("\n")).toContain("lifecycle sweep skipped");
+    expect(result.errors.join("\n")).toContain("another sweep holds the lock");
+    expect(result.errors.join("\n")).toContain("no storage lifecycle actions were applied");
     await expect(stat(join(runsRoot, "locked-old-run"))).resolves.toBeDefined();
+    await expect(readStorageLifecycleState(cwd)).resolves.toBeUndefined();
+  });
+
+  it("fails distinctly when the lifecycle lock cannot be acquired", async ({ task }) => {
+    const cwd = await setupStorageProject(task, "gc-lock-acquire-error");
+    const runsRoot = join(cwd, "runs");
+    await writeLifecycleConfig(cwd, { enabled: true, archiveAfter: "1d", deleteAfter: false });
+    await writeTerminalRun(
+      runsRoot,
+      "error-old-run",
+      new Date(Date.now() - 2 * DAY_MS).toISOString(),
+    );
+    await writeFile(join(cwd, ".trailstep", "tmp"), "not a directory", "utf8");
+
+    const result = await runStorage(cwd, ["storage", "gc"]);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.errors.join("\n")).toContain("Could not acquire the storage lifecycle lock");
+    expect(result.errors.join("\n")).not.toContain("lifecycle sweep skipped");
+    await expect(stat(join(runsRoot, "error-old-run"))).resolves.toBeDefined();
+    await expect(readStorageLifecycleState(cwd)).resolves.toBeUndefined();
   });
 });
 

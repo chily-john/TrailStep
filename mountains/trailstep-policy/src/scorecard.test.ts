@@ -247,9 +247,10 @@ describe("golden scorecard over engine/core/src", () => {
     // directory-guard module and its door re-exports: 296/1316/769/547 ->
     // 297/1323/775/548 (one production file, six value and one type edge).
     // S3+S4 add the manifest child-env module and two core test files:
-    // 297/1323/775/548 -> 298/1333/785/548.
+    // 297/1323/775/548 -> 298/1333/785/548. S3+S4 fix round 1 adds one value
+    // edge for the shared isPidAlive owner: 1333/785 -> 1334/786.
     expect(first.files.production).toBe(298);
-    expect(first.edges.production).toEqual({ total: 1333, value: 785, type: 548 });
+    expect(first.edges.production).toEqual({ total: 1334, value: 786, type: 548 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

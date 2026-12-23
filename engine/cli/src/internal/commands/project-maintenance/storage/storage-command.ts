@@ -15,6 +15,7 @@ import {
 import {
   type CliCommand,
   type CliCommandContext,
+  CliCommandError,
   CliUsageError,
   COMMAND_FLAG_SPECS,
 } from "../../../command-contract/command-contract.js";
@@ -115,11 +116,15 @@ export const storageCommand: CliCommand<StorageArgs> = {
         lock = await tryAcquireStorageLifecycleLock({ projectRoot: scope.projectRoot });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        context.io.writeError(`trailstep: could not acquire storage lifecycle lock: ${message}`);
-        return 0;
+        throw new CliCommandError(
+          "storage_lifecycle_lock_error",
+          `Could not acquire the storage lifecycle lock: ${message}`,
+        );
       }
       if (lock === undefined) {
-        context.io.writeError("trailstep: storage lifecycle sweep already in progress; skipping.");
+        context.io.writeError(
+          "trailstep: lifecycle sweep skipped: another sweep holds the lock; no storage lifecycle actions were applied.",
+        );
         return 0;
       }
       try {

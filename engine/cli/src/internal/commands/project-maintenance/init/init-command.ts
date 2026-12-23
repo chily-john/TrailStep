@@ -35,6 +35,7 @@ import {
 } from "../../../packages/providers/providers.js";
 import {
   configScopePath,
+  isRecord,
   loadConfigScope,
   mutateConfigScope,
   toMutableRecord,
@@ -182,10 +183,32 @@ function resolveSkillInstallMode(flags: Record<string, string | undefined>): Ski
   return "prompt";
 }
 
+function stripLegacyCompressAfter(record: Record<string, unknown>): Record<string, unknown> {
+  if (!Object.hasOwn(record, "compressAfter")) {
+    return record;
+  }
+  const next = { ...record };
+  delete next.compressAfter;
+  return next;
+}
+
+function stripLegacyWorkflowCompressAfter(value: unknown): unknown {
+  if (!isRecord(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([workflowId, entry]) => [
+      workflowId,
+      isRecord(entry) ? stripLegacyCompressAfter(entry) : entry,
+    ]),
+  );
+}
+
 function withStorageLifecycleDefaults(config: Record<string, unknown>): Record<string, unknown> {
   const storage = toMutableRecord(config.storage);
-  const lifecycle = toMutableRecord(storage.lifecycle);
-  const tmp = toMutableRecord(lifecycle.tmp);
+  const lifecycle = stripLegacyCompressAfter(toMutableRecord(storage.lifecycle));
+  const tmp = stripLegacyCompressAfter(toMutableRecord(lifecycle.tmp));
+  const workflows = stripLegacyWorkflowCompressAfter(lifecycle.workflows);
   const defaults = DEFAULT_STORAGE_LIFECYCLE_CONFIG;
   const defaultTmp = defaults.tmp ?? {};
   storage.lifecycle = {
@@ -198,6 +221,7 @@ function withStorageLifecycleDefaults(config: Record<string, unknown>): Record<s
       archiveAfter: tmp.archiveAfter ?? defaultTmp.archiveAfter,
       deleteAfter: tmp.deleteAfter ?? defaultTmp.deleteAfter,
     },
+    ...(workflows === undefined ? {} : { workflows }),
     runOn: lifecycle.runOn ?? defaults.runOn,
     throttle: lifecycle.throttle ?? defaults.throttle,
   };

@@ -108,6 +108,8 @@ export const usageText = [
   "  trailstep storage pin/unpin operate on hot runs; restore archived runs before pinning or unpinning them.",
   "  trailstep storage delete removes hot or archived runs but refuses pinned runs, live owners, and malformed or unreadable lock data.",
   "  Each workflow run creates .trailstep/tmp/<runId> (under the project root even with a custom runs root), exposes its absolute path as TRAILSTEP_TMP_DIR to every agent invocation after provider env merge, and instructs agents to write ephemeral/scratch files only there; provider env cannot override TRAILSTEP_TMP_DIR.",
+  "  Registered .trailstep top-level entries are .gitignore, config.json, config-local.json, runs/, tmp/, sessions/, worktrees/, mcp/, .storage-lifecycle.json, and .storage-lifecycle.lock; unregistered entries are a hygiene failure and the sweep reclaims them into .trailstep/tmp/reclaimed/<timestamp>-<name> after the 1h grace window.",
+  "  Generated architecture gate outputs live under .mountain/arch/ (.mountain/arch/ and .mountain/arch-scorecard.json are gitignored; accepted .mountain/*.md, .mountain/arch.manifest.json, and .mountain/decisions/ stay tracked), and scratch-shaped folders (tmp, temp, scratch, scratchpad, work-orders, inputs, case-insensitive) are forbidden inside discovered src/ trees; node scripts/check-local-artifact-ignore.ts enforces these guards.",
   "",
   "Managed agent sessions:",
   "  trailstep opens agents.default[0] as a standalone inherited-stdio session; run trailstep init or trailstep agents if no default is configured.",

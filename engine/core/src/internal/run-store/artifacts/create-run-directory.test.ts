@@ -475,9 +475,14 @@ describe("run directory creation", () => {
     const gitignorePath = join(cwd, ".trailstep", ".gitignore");
     const contents = await readFile(gitignorePath, "utf8");
     expect(contents).toBe(TRAILSTEP_GITIGNORE_BODY);
-    expect(contents).toContain("runs/");
+    const lines = contents.split("\n");
+    expect(lines).toContain("runs/");
+    expect(lines).toContain("tmp/");
+    expect(lines).toContain(".storage-lifecycle.json");
+    expect(lines).toContain(".storage-lifecycle.lock");
     expect(contents).toContain("config-local.json");
-    expect(contents.split("\n")).not.toContain("*");
+    expect(lines).not.toContain("*");
+    expect(lines).not.toContain("inputs/");
     expect(contents).not.toContain("!config.json");
   });
 

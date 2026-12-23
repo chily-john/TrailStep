@@ -201,6 +201,9 @@ async function createProject(): Promise<string> {
     `${JSON.stringify(FIXTURE_INVENTORY, null, 2)}\n`,
     "utf8",
   );
+  // Architecture gate cache is generated output: keep it out of the initial
+  // project snapshot so publication / git-status assertions see only accepted files.
+  await writeFile(join(cwd, ".gitignore"), ".mountain/arch/\n", "utf8");
 
   initGitRepoInto(cwd, { readme: false, commitMessage: "initial project" });
   return cwd;
@@ -276,7 +279,7 @@ function expectOnlyArchitecturePublished(
     .map((path) => relative(cwd, path))
     .sort();
   const publishedFiles = Object.keys(after.files)
-    .filter((path) => path.startsWith(".mountain/"))
+    .filter((path) => path.startsWith(".mountain/") && !path.startsWith(".mountain/arch/"))
     .sort();
 
   expect(publishedFiles).toEqual(expectedPublishedFiles);
@@ -863,7 +866,7 @@ describe("architecture-charter end-to-end", () => {
     expect(after.files).toEqual(before.files);
     expect(after.gitStatus).toBe(before.gitStatus);
     expect(after.head).toBe(before.head);
-    expect(await readdir(foreignDirectory)).toEqual(["README.md"]);
+    expect((await readdir(foreignDirectory)).sort()).toEqual(["README.md", "arch"]);
   });
 
   it("revises brownfield evidence once, then accepts the reviewed charter, publishing only .mountain/", async () => {

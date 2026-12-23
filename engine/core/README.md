@@ -34,6 +34,10 @@ Storage lifecycle (`storage.lifecycle` via the CLI) archives or deletes terminal
 
 Every workflow run creates `<projectRoot>/.trailstep/tmp/<runId>/` at initialization and ensures it exists on resume, retry, and continue (the path is anchored to the project root, not a custom runs root). The absolute path is exposed to every working, manifest single-phase, manifest two-phase work+format, custom-provider, interactive, and sub-prompt agent invocation as the reserved `TRAILSTEP_TMP_DIR` environment variable, enforced after provider environment merges so provider config cannot override it. Single-phase, two-phase work, interactive, and sub-prompt prompts carry one normative instruction to write ephemeral/scratch files only under that path (the two-phase format prompt does not); `.trailstep/tmp/project/` is an opt-in per-project scratch directory that the runtime never creates automatically.
 
+## Workspace artifact hygiene
+
+Generated architecture gate outputs live under `.mountain/arch/` (inventory, scorecard, and dead-code backlog); `.mountain/arch/` and `.mountain/arch-scorecard.json` are ignored generated outputs, while accepted `.mountain/*.md`, `.mountain/arch.manifest.json`, and `.mountain/decisions/` stay tracked. The repository hygiene guard (`node scripts/check-local-artifact-ignore.ts`, run by `pnpm verify`) enforces the registered top-level `.trailstep/` surface (`.gitignore`, `config.json`, `config-local.json`, `runs/`, `tmp/`, `sessions/`, `worktrees/`, `mcp/`, `.storage-lifecycle.json`, `.storage-lifecycle.lock`), rejects unregistered top-level `.trailstep/` entries (which the storage sweep reclaims after the 1h grace window), and rejects scratch-shaped folders (`tmp`, `temp`, `scratch`, `scratchpad`, `work-orders`, `inputs`, case-insensitive) inside discovered `src/` trees.
+
 ## Workflow metadata, validation, and shared run state
 
 - Workflow definitions accept optional `tags?: readonly string[]`. `normalizeWorkflowTags` is the single normalizer (trim, lowercase, drop empties, dedupe, stable first-seen order) shared by `defineWorkflow` and CLI/MCP discovery.

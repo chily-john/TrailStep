@@ -152,6 +152,28 @@ describe("usageText", () => {
     expect(usageText).toContain("terminal sessions older than 30d");
   });
 
+  it("documents the .trailstep registry, .mountain/arch outputs, and scratch-folder hygiene guard", async () => {
+    const readme = await readFile(join(packageRoot, "README.md"), "utf8");
+    for (const surface of [usageText, readme]) {
+      expect(surface).toContain(".mountain/arch/");
+      expect(surface).toContain(".mountain/arch.manifest.json");
+      expect(surface).toContain(".mountain/arch-scorecard.json");
+      expect(surface).toContain(".trailstep/tmp/reclaimed/<timestamp>-<name>");
+      expect(surface).toContain(".storage-lifecycle.lock");
+      expect(surface).toContain("scratch-shaped folders");
+      expect(surface).toContain("work-orders");
+      expect(surface).toContain("inputs");
+      expect(surface).toContain("case-insensitive");
+      expect(surface).toContain("check-local-artifact-ignore.ts");
+    }
+    expect(usageText).toContain(
+      ".trailstep top-level entries are .gitignore, config.json, config-local.json, runs/, tmp/, sessions/, worktrees/, mcp/, .storage-lifecycle.json, and .storage-lifecycle.lock",
+    );
+    expect(readme).toContain(
+      "`.gitignore`, `config.json`, `config-local.json`, `runs/`, `tmp/`, `sessions/`, `worktrees/`, `mcp/`, `.storage-lifecycle.json`, and `.storage-lifecycle.lock`",
+    );
+  });
+
   it("documents optional model and thinking override flags for agents set", () => {
     expect(usageText).toContain("trailstep agents set <name> --provider <provider>");
     expect(usageText).toContain("--model <model>");

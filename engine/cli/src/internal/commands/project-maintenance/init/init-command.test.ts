@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
-import { DEFAULT_STORAGE_LIFECYCLE_CONFIG } from "@trailstep/core";
+import { DEFAULT_STORAGE_LIFECYCLE_CONFIG, parseTrailStepConfig } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import {
@@ -1573,6 +1573,106 @@ describe("initCommand", () => {
         },
       },
       agents: { default: [{ provider: "claude" }] },
+    });
+  });
+
+  it("drops legacy compressAfter keys during init default fill so the rewritten config parses", async ({
+    task,
+  }) => {
+    const cwd = join(
+      "node_modules",
+      ".tmp-trailstep-init-command-tests",
+      `${task.id}-${randomUUID()}`,
+    );
+    const configPath = resolve(cwd, ".trailstep", "config.json");
+    const errors: string[] = [];
+    await seedTestProviderConfig(configPath);
+    await writeJson(configPath, {
+      storage: {
+        lifecycle: {
+          enabled: false,
+          compressAfter: "14d",
+          tmp: { compressAfter: "5d", deleteAfter: "5d" },
+          throttle: false,
+          workflows: {
+            review: { compressAfter: "2d", deleteAfter: false },
+            release: { archiveAfter: "4d", compressAfter: "9d" },
+          },
+        },
+      },
+    });
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
+    const command = resolveCommand(["init", "--scope", "project", "--no-install-skill"]);
+
+    const exitCode = await command.run(
+      command.parseArgs(["init", "--scope", "project", "--no-install-skill"]) as never,
+      {
+        cwd,
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+        prompts: {
+          async text(prompt) {
+            throw new Error(`Unexpected text prompt: ${prompt}`);
+          },
+          async select(prompt) {
+            if (prompt === "Provider") {
+              return "claude";
+            }
+            if (prompt === "Model override") {
+              return "Use provider default";
+            }
+            if (prompt === "Reasoning/thinking override") {
+              return "Use provider default";
+            }
+            if (prompt.startsWith("Register the TrailStep MCP server")) {
+              return "no";
+            }
+            throw new Error(`Unexpected select prompt: ${prompt}`);
+          },
+          async confirm(prompt) {
+            if (prompt === "Configure another agent?") {
+              return false;
+            }
+            if (prompt.startsWith("Register the TrailStep MCP server")) {
+              return false;
+            }
+            throw new Error(`Unexpected confirm prompt: ${prompt}`);
+          },
+        },
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(errors).toEqual([]);
+    const raw = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+    expect(JSON.stringify(raw)).not.toContain("compressAfter");
+    expect(await readJson(configPath)).toEqual({
+      storage: {
+        lifecycle: {
+          enabled: false,
+          archiveAfter: "7d",
+          deleteAfter: "30d",
+          tmp: { archiveAfter: "1d", deleteAfter: "5d" },
+          runOn: ["run", "open", "runs"],
+          throttle: false,
+          workflows: {
+            review: { deleteAfter: false },
+            release: { archiveAfter: "4d" },
+          },
+        },
+      },
+      agents: { default: [{ provider: "claude" }] },
+    });
+    const parsed = parseTrailStepConfig({ version: 1, ...raw });
+    expect(parsed.storage?.lifecycle).toMatchObject({
+      enabled: false,
+      archiveAfter: "7d",
+      deleteAfter: "30d",
+      tmp: { archiveAfter: "1d", deleteAfter: "5d" },
+      throttle: false,
+      workflows: {
+        review: { deleteAfter: false },
+        release: { archiveAfter: "4d" },
+      },
     });
   });
 

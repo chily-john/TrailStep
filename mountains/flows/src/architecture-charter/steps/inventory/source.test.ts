@@ -14,7 +14,7 @@ const repoRoot = fileURLToPath(new URL("../../../../../..", import.meta.url));
 async function projectWith(content: unknown): Promise<string> {
   const cwd = tmpProject("trailstep-inventory-source-");
   const path = join(cwd, INVENTORY_CACHE_PATH);
-  await mkdir(join(cwd, ".trailstep", "arch"), { recursive: true });
+  await mkdir(join(cwd, ".mountain", "arch"), { recursive: true });
   await writeFile(path, typeof content === "string" ? content : JSON.stringify(content), "utf8");
   return cwd;
 }
@@ -62,7 +62,7 @@ describe("inventory source", () => {
     }
     const diagnostics = loaded.diagnostics.join("\n");
     expect(diagnostics).toContain("scripts/arch-inventory.ts");
-    expect(diagnostics).toContain(".trailstep/arch/architecture-inventory.json");
+    expect(diagnostics).toContain(".mountain/arch/architecture-inventory.json");
     expect(diagnostics).toContain("fails closed");
   });
 

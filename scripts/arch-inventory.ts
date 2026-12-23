@@ -9,7 +9,7 @@
  * workflow runs this script when the target project
  * contains it and otherwise reads a cached copy written by:
  *
- *   node scripts/arch-inventory.ts > .trailstep/arch/architecture-inventory.json
+ *   node scripts/arch-inventory.ts > .mountain/arch/architecture-inventory.json
  *
  * Output rules:
  * - Everything is sorted; no timestamps, no host paths, no git state.
@@ -230,7 +230,7 @@ export interface ArchitectureInventory {
 }
 
 const EVENTS_CONTRACT_PATH = "engine/core/src/contracts/events/events.types.ts";
-const SCORECARD_PATH = ".trailstep/arch/architecture-scorecard.json";
+const SCORECARD_PATH = ".mountain/arch/architecture-scorecard.json";
 const KNIP_PATHS = ["knip.jsonc", "knip.json", "knip.ts", "knip.js"] as const;
 const CI_PATH = ".github/workflows/ci.yml";
 

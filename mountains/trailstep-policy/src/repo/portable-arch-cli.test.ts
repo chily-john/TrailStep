@@ -106,9 +106,10 @@ describe("portable architecture CLI entry", () => {
     // test import edge): 1160/3508 -> 1161/3516. S3+S4 add the CLI storage
     // lifecycle trigger module and four tests: 1161/3516 -> 1167/3541.
     // S3+S4 fix round 1 adds one core value edge for the shared isPidAlive
-    // owner: 3541 -> 3542.
-    expect(written.files.total).toBe(1167);
-    expect(written.edges.total).toBe(3542);
+    // owner: 3541 -> 3542. S6 adds the policy repo hygiene test file and its
+    // root facade import edge: 1167/3542 -> 1168/3543.
+    expect(written.files.total).toBe(1168);
+    expect(written.edges.total).toBe(3543);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

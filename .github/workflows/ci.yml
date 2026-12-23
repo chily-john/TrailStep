@@ -202,7 +202,7 @@ jobs:
           pnpm --silent arch:check --ratchet --base "$base"
 
       - name: Architecture scorecard (telemetry)
-        # Writes .trailstep/arch/architecture-scorecard.json for the artifact
+        # Writes .mountain/arch/architecture-scorecard.json for the artifact
         # below. Telemetry only: the blocking verdict is the step above.
         if: always()
         run: |
@@ -225,7 +225,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: architecture-scorecard
-          path: .trailstep/arch/architecture-scorecard.json
+          path: .mountain/arch/architecture-scorecard.json
           if-no-files-found: warn
 
   packed-tarball:

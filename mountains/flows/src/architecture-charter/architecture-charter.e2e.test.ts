@@ -136,7 +136,7 @@ const FIXTURE_INVENTORY: ArchitectureInventory = {
     },
   ],
   docRules: ["C-4"],
-  scorecard: { present: false, path: ".trailstep/arch/architecture-scorecard.json" },
+  scorecard: { present: false, path: ".mountain/arch/architecture-scorecard.json" },
   analyzedRoots: ["src"],
   analyzedPackages: ["@fx/core"],
   durableArtifacts: [{ name: "events.jsonl", source: "run-store artifact paths" }],
@@ -153,7 +153,7 @@ const FIXTURE_INVENTORY: ArchitectureInventory = {
 
 function fixtureCoverage(): readonly CoverageCell[] {
   const cells = buildInitialCoverage(FIXTURE_INVENTORY, {
-    inventoryRef: ".trailstep/arch/architecture-inventory.json",
+    inventoryRef: ".mountain/arch/architecture-inventory.json",
   });
   return cells.map((cell) =>
     cell.source === "package" && cell.subject === "@fx/core"
@@ -195,9 +195,9 @@ async function createProject(): Promise<string> {
     "utf8",
   );
 
-  await mkdir(join(cwd, ".trailstep", "arch"), { recursive: true });
+  await mkdir(join(cwd, ".mountain", "arch"), { recursive: true });
   await writeFile(
-    join(cwd, ".trailstep", "arch", "architecture-inventory.json"),
+    join(cwd, ".mountain", "arch", "architecture-inventory.json"),
     `${JSON.stringify(FIXTURE_INVENTORY, null, 2)}\n`,
     "utf8",
   );

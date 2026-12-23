@@ -264,7 +264,7 @@ describe("architecture review prompt", () => {
   it("renders the coverage ledger, manifest vocabulary, and required coverage checks", () => {
     const inventory = fixtureInventory();
     const coverage = buildInitialCoverage(inventory, {
-      inventoryRef: ".trailstep/arch/architecture-inventory.json",
+      inventoryRef: ".mountain/arch/architecture-inventory.json",
     });
     const prompt = reviewPrompt({
       input: reviewInput({ mode: "brownfield", inventory, coverage }),

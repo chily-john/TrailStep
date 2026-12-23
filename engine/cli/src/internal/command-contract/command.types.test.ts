@@ -144,6 +144,12 @@ describe("usageText", () => {
     expect(usageText).toContain("bypasses the automatic throttle");
     expect(usageText).toContain("TRAILSTEP_TMP_DIR");
     expect(usageText).toContain(".trailstep/tmp/<runId>");
+    expect(usageText).toContain("without prompting");
+    expect(usageText).toContain("schema-version-2 sidecar manifest");
+    expect(usageText).toContain(".trailstep/tmp/reclaimed/<timestamp>-<name>");
+    expect(usageText).toContain("tmp hot/archived, reclaimed, and pending action counts");
+    expect(usageText).toContain("stale .trailstep/mcp/.cursor records");
+    expect(usageText).toContain("terminal sessions older than 30d");
   });
 
   it("documents optional model and thinking override flags for agents set", () => {

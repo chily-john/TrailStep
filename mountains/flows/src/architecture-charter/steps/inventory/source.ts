@@ -12,7 +12,7 @@ const execFileAsync = promisify(execFile);
 const INVENTORY_SCRIPT_PATH = "scripts/arch-inventory.ts";
 
 /** Cached inventory written by `node scripts/arch-inventory.ts > ...`. */
-export const INVENTORY_CACHE_PATH = ".trailstep/arch/architecture-inventory.json";
+export const INVENTORY_CACHE_PATH = ".mountain/arch/architecture-inventory.json";
 
 interface LoadedInventory extends Record<string, unknown> {
   readonly inventory: ArchitectureInventory;

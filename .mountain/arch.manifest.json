@@ -2618,5 +2618,5 @@
   "ruleModules": ["mountains/trailstep-policy/src/rules/policy-rules.ts"],
   "toolName": "trailstep-arch",
   "coverageDeferralSlices": ["S3"],
-  "scorecardPath": ".trailstep/arch/architecture-scorecard.json"
+  "scorecardPath": ".mountain/arch/architecture-scorecard.json"
 }

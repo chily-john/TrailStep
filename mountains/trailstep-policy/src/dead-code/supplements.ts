@@ -17,6 +17,11 @@ export const TEST_CONSUMED_FILES = [
     reason:
       "mountains/arch/src/repo/arch-inventory.test.ts loads it through pathToFileURL(...).href dynamic import; the static import walk cannot resolve the computed URL",
   },
+  {
+    file: "scripts/check-local-artifact-ignore.ts",
+    reason:
+      "mountains/trailstep-policy/src/repo/hygiene.test.ts loads it through pathToFileURL(...).href dynamic import; the static import walk cannot resolve the computed URL",
+  },
 ] as const;
 
 /**

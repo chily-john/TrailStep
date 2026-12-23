@@ -38,7 +38,7 @@ const deps = {
       testConsumedFiles: TEST_CONSUMED_FILES,
       devToolingConfigs: DEV_TOOLING_CONFIGS,
     },
-    backlogPath: ".trailstep/arch/dead-code-backlog.json",
+    backlogPath: ".mountain/arch/dead-code-backlog.json",
   },
 };
 

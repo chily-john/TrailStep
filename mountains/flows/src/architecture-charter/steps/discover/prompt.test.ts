@@ -246,7 +246,7 @@ describe("architecture discovery prompt", () => {
   it("renders brownfield inventory summary, coverage cells, and doc anchors from inputs", () => {
     const inventory = fixtureInventory();
     const coverage = buildInitialCoverage(inventory, {
-      inventoryRef: ".trailstep/arch/architecture-inventory.json",
+      inventoryRef: ".mountain/arch/architecture-inventory.json",
     });
     const prompt = discoveryPrompt({
       input: input({ mode: "brownfield", inventory, coverage }),

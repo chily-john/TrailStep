@@ -8,7 +8,15 @@ coverage/
 .trailstep/*
 !.trailstep/.gitignore
 !.trailstep/config.json
+.trailstep/tmp/
+.trailstep/.storage-lifecycle.json
+.trailstep/.storage-lifecycle.lock
 .trailstep/skills/
+
+# Generated architecture gate outputs (accepted .mountain/*.md, manifest and
+# decisions stay tracked)
+.mountain/arch/
+.mountain/arch-scorecard.json
 engine/*/.trailstep/
 trailleap/*/.trailstep/
 mountains/*/.trailstep/

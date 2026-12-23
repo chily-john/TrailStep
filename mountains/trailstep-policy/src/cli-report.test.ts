@@ -84,7 +84,7 @@ function reportFor(
 describe("report mode", () => {
   it("renders every rule and the measured per-tree and aggregate totals", () => {
     const report = reportFor(CLEAN_TREE);
-    const text = renderReport(report, ".trailstep/arch/architecture-scorecard.json", {
+    const text = renderReport(report, ".mountain/arch/architecture-scorecard.json", {
       manifest: REPORT_MANIFEST,
     });
 
@@ -98,7 +98,7 @@ describe("report mode", () => {
     expect(text).toContain("Parse errors: 0");
     expect(text).toContain("  G8   strict    0 violations /   0 files");
     expect(text).toContain("Total strict violations: 0");
-    expect(text).toContain("Scorecard: .trailstep/arch/architecture-scorecard.json");
+    expect(text).toContain("Scorecard: .mountain/arch/architecture-scorecard.json");
   });
 
   it("aggregates independent trees: counts add, strict findings sum", () => {
@@ -707,19 +707,19 @@ describe("real registry", () => {
       layer: "policy",
       gate: "block",
       files: {
-        total: 46,
+        total: 47,
         production: 18,
-        tests: 28,
+        tests: 29,
         components: 0,
       },
       edges: {
-        total: 57,
+        total: 58,
         production: {
           total: 16,
           value: 12,
           type: 4,
         },
-        test: 41,
+        test: 42,
         component: {
           total: 0,
           value: 0,
@@ -754,15 +754,15 @@ describe("real registry", () => {
   it("pins the aggregate scorecard shape and a clean blocking verdict", () => {
     expect(report.scorecard.schemaVersion).toBe(3);
     expect(report.scorecard.files).toEqual({
-      total: 1167,
+      total: 1168,
       production: 806,
-      tests: 360,
+      tests: 361,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3542,
+      total: 3543,
       production: { total: 2685, value: 1740, type: 945 },
-      test: 854,
+      test: 855,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

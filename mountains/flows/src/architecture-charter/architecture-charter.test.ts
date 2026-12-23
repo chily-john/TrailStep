@@ -82,7 +82,7 @@ function proposalWithPurpose(purpose: string): ArchitectureProposal {
  */
 function fixtureCoverage(): CoverageCell[] {
   return buildInitialCoverage(fixtureInventory(), {
-    inventoryRef: ".trailstep/arch/architecture-inventory.json",
+    inventoryRef: ".mountain/arch/architecture-inventory.json",
   }).map((cell) =>
     cell.source === "package" && cell.subject === "@fx/core"
       ? { ...cell, status: "covered" as const, ref: "README.md", reason: undefined }
@@ -341,9 +341,9 @@ async function runHarness(options: {
     await writeFile(absolute, content, "utf8");
   }
   if (options.inventory !== undefined) {
-    await mkdir(join(cwd, ".trailstep", "arch"), { recursive: true });
+    await mkdir(join(cwd, ".mountain", "arch"), { recursive: true });
     await writeFile(
-      join(cwd, ".trailstep", "arch", "architecture-inventory.json"),
+      join(cwd, ".mountain", "arch", "architecture-inventory.json"),
       `${JSON.stringify(options.inventory, null, 2)}\n`,
       "utf8",
     );
@@ -2156,7 +2156,7 @@ describe("architecture-charter V1.5 coverage and authority", () => {
         inventoryPath = join(waiting.runDir, "steps", inventoryDir, "inventory.json");
         recordedInventoryContent = await readFile(inventoryPath, "utf8");
         await writeFile(
-          join(cwd, ".trailstep", "arch", "architecture-inventory.json"),
+          join(cwd, ".mountain", "arch", "architecture-inventory.json"),
           `${JSON.stringify(mutated, null, 2)}\n`,
           "utf8",
         );
@@ -2177,7 +2177,7 @@ describe("architecture-charter V1.5 coverage and authority", () => {
     expect(discoveryPrompts[0]).not.toContain("@fx/extra");
 
     const mutatedCoverage = buildInitialCoverage(mutated, {
-      inventoryRef: ".trailstep/arch/architecture-inventory.json",
+      inventoryRef: ".mountain/arch/architecture-inventory.json",
     }).map((cell) =>
       cell.source === "package" && cell.subject === "@fx/core"
         ? { ...cell, status: "covered" as const, ref: "README.md", reason: undefined }
@@ -2269,7 +2269,7 @@ describe("architecture-charter V1.5 coverage and authority", () => {
     expect(result.failure.code).toBe("architecture_charter_inventory_unavailable");
     expect(JSON.stringify(result.failure.details)).toContain("scripts/arch-inventory.ts");
     expect(JSON.stringify(result.failure.details)).toContain(
-      ".trailstep/arch/architecture-inventory.json",
+      ".mountain/arch/architecture-inventory.json",
     );
     expect(discoveryPrompts).toEqual([]);
   });

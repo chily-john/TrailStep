@@ -23,7 +23,7 @@ const NOW = new Date("2026-12-11T12:00:00.000Z");
 const REPO = "/repo";
 const ALLOWLIST = "/repo/dead-code.allowlist.json";
 const CONFIG = "/repo/knip.jsonc";
-const BACKLOG = "/repo/.trailstep/arch/dead-code-backlog.json";
+const BACKLOG = "/repo/.mountain/arch/dead-code-backlog.json";
 
 /**
  * A synthetic published-package tree covering the dead-code classes. `core`

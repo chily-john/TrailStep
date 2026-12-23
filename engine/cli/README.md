@@ -32,7 +32,7 @@ trailstep workflows
 trailstep project/grill-it-away
 ```
 
-Use the interactive prompts to choose project scope, configure your agent/provider, install the TrailStep usage skill, and select workflows. Registered workflows let supported coding agents discover and invoke workflows from the agent UI through the installed skills and MCP integrations. `trailstep init` always writes the explicit default `storage.lifecycle` block (`enabled: true`, `archiveAfter: "7d"`, `deleteAfter: "30d"`, `tmp: { archiveAfter: "1d", deleteAfter: "2d" }`, `runOn: ["run", "open", "runs"]`, `throttle: "1h"`) into the chosen scope, filling missing defaults without overwriting existing lifecycle values.
+Use the interactive prompts to choose project scope, configure your agent/provider, install the TrailStep usage skill, and select workflows. Registered workflows let supported coding agents discover and invoke workflows from the agent UI through the installed skills and MCP integrations. `trailstep init` always writes the explicit default `storage.lifecycle` block (`enabled: true`, `archiveAfter: "7d"`, `deleteAfter: "30d"`, `tmp: { archiveAfter: "1d", deleteAfter: "2d" }`, `runOn: ["run", "open", "runs"]`, `throttle: "1h"`) into the chosen scope without prompting for a storage opt-in question, filling missing defaults without overwriting existing lifecycle values.
 
 <details>
 <summary>Scriptable setup</summary>

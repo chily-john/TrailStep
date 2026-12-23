@@ -130,7 +130,7 @@ export function fixtureInventory(): ArchitectureInventory {
     // historical and must not be rewritten.
     scorecard: {
       present: true,
-      path: ".trailstep/arch/architecture-scorecard.json",
+      path: ".mountain/arch/architecture-scorecard.json",
       schemaVersion: 1,
       files: { total: 10, production: 8, tests: 2 },
       edges: { total: 12 },

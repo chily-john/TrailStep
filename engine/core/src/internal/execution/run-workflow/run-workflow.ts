@@ -51,6 +51,8 @@ export async function runWorkflow<TInput extends PlainObject, TOutput extends Pl
     runDir: session.runDir,
     runId: session.runId,
     createdRunDir: session.createdRunDir,
+    tmpDir: session.tmpDir,
+    createdTmpDir: session.createdTmpDir,
   });
   if (acquired.status === "held") {
     const failure = workflowFailure(
@@ -183,6 +185,7 @@ async function runWorkflowBody<TInput extends PlainObject, TOutput extends Plain
     workflowTimeout: options.workflow.timeout,
     workflowRetry: options.workflow.retry,
     runDir: session.runDir,
+    tmpDir: session.tmpDir,
     projectCwd: session.projectCwd,
     cwd: session.cwd,
     trailstepConfig: session.trailstepConfig,

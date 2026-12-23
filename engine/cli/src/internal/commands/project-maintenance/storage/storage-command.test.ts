@@ -6,6 +6,7 @@ import {
   type AgentSessionRecord,
   parseStorageLifecycleDurationDays,
   planStorageLifecycle,
+  readStorageLifecycleState,
   resolveStorageLifecyclePolicy,
   trailstepMcpDir,
   trailstepSessionDir,
@@ -14,6 +15,8 @@ import {
   trailstepTmpDir,
   trailstepTmpReclaimedDir,
   writeAgentSessionRecordArtifact,
+  writeStorageLifecycleLock,
+  writeStorageLifecycleState,
 } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
@@ -548,6 +551,72 @@ describe("storage command S2 lifecycle rendering and shared plan", () => {
     expect(result.errors.join("\n")).toContain("Failed: tmp-archive bad-link");
     await expect(lstat(badDir)).resolves.toBeDefined();
     await expect(lstat(goodDir)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
+describe("explicit storage gc throttle bypass", () => {
+  it("bypasses recent throttle state, applies actions, and records explicit-gc state", async ({
+    task,
+  }) => {
+    const cwd = await setupStorageProject(task, "gc-bypass-throttle");
+    const runsRoot = join(cwd, "runs");
+    await writeLifecycleConfig(cwd, {
+      enabled: true,
+      archiveAfter: "1d",
+      deleteAfter: false,
+      throttle: "1h",
+    });
+    await writeTerminalRun(
+      runsRoot,
+      "bypass-old-run",
+      new Date(Date.now() - 2 * DAY_MS).toISOString(),
+    );
+    await writeStorageLifecycleState(cwd, {
+      schemaVersion: 1,
+      lastRunAt: new Date().toISOString(),
+      lastEntry: "run",
+      lastOutcome: "applied",
+      failures: 0,
+    });
+
+    const result = await runStorage(cwd, ["storage", "gc"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.lines.join("\n")).toContain("Applied: archive bypass-old-run");
+    await expect(stat(join(runsRoot, "bypass-old-run"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(readStorageLifecycleState(cwd)).resolves.toMatchObject({
+      schemaVersion: 1,
+      lastOutcome: "explicit-gc",
+      failures: 0,
+    });
+  });
+});
+
+describe("explicit storage gc lock contention", () => {
+  it("skips without blocking when a live lifecycle lock is held", async ({ task }) => {
+    const cwd = await setupStorageProject(task, "gc-lock-contended");
+    const runsRoot = join(cwd, "runs");
+    await writeLifecycleConfig(cwd, { enabled: true, archiveAfter: "1d", deleteAfter: false });
+    await writeTerminalRun(
+      runsRoot,
+      "locked-old-run",
+      new Date(Date.now() - 2 * DAY_MS).toISOString(),
+    );
+    await expect(
+      writeStorageLifecycleLock(cwd, {
+        pid: process.pid,
+        startedAt: new Date().toISOString(),
+        nonce: "held-explicit-gc",
+      }),
+    ).resolves.toBe(true);
+
+    const result = await runStorage(cwd, ["storage", "gc"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.errors.join("\n")).toContain("already in progress");
+    await expect(stat(join(runsRoot, "locked-old-run"))).resolves.toBeDefined();
   });
 });
 

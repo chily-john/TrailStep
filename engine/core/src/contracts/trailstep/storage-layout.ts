@@ -27,6 +27,8 @@ export const TRAILSTEP_LOCAL_CONFIG_FILE_NAME = "config-local.json";
 export const TRAILSTEP_GITIGNORE_FILE_NAME = ".gitignore";
 export const TRAILSTEP_STORAGE_LIFECYCLE_STATE_FILE_NAME = ".storage-lifecycle.json";
 export const TRAILSTEP_STORAGE_LIFECYCLE_LOCK_FILE_NAME = ".storage-lifecycle.lock";
+/** Reserved environment variable exposing a run's scratch directory to agents. */
+export const TRAILSTEP_TMP_DIR_ENV = "TRAILSTEP_TMP_DIR";
 export const AGENT_SESSION_RECORD_FILE_NAME = "session.json";
 export const AGENT_SESSION_LAUNCH_PROMPT_FILE_NAME = "launch-prompt.md";
 
@@ -61,6 +63,10 @@ export function trailstepRunsRootPath(projectRoot: string): string {
 
 export function trailstepTmpDir(projectRoot: string): string {
   return join(trailstepRootPath(projectRoot), TRAILSTEP_TMP_DIR_NAME);
+}
+
+export function trailstepRunTmpDir(projectRoot: string, runId: string): string {
+  return join(trailstepTmpDir(projectRoot), runId);
 }
 
 export function trailstepTmpArchiveDir(projectRoot: string): string {
@@ -101,4 +107,46 @@ export function trailstepStorageLifecycleStatePath(projectRoot: string): string 
 
 export function trailstepStorageLifecycleLockPath(projectRoot: string): string {
   return join(trailstepRootPath(projectRoot), TRAILSTEP_STORAGE_LIFECYCLE_LOCK_FILE_NAME);
+}
+
+/**
+ * Enforces the reserved TRAILSTEP_TMP_DIR child environment value after any
+ * provider/inherited environment merge. Undefined entries are dropped; when
+ * no tmpDir is supplied the merged env is returned unchanged (or undefined
+ * when no env input was supplied).
+ */
+export function withTrailstepTmpDirEnv(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+  tmpDir: string | undefined,
+): Record<string, string> | undefined {
+  if (tmpDir === undefined && env === undefined) {
+    return undefined;
+  }
+  const defined: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env ?? {})) {
+    if (value !== undefined) {
+      defined[key] = value;
+    }
+  }
+  if (tmpDir === undefined) {
+    return defined;
+  }
+  return { ...defined, [TRAILSTEP_TMP_DIR_ENV]: tmpDir };
+}
+
+/** The one normative prompt line telling agents where ephemeral files belong. */
+export function trailstepScratchInstruction(tmpDir: string): string {
+  return `Write ephemeral/scratch files only under \`${tmpDir}\` (\`${TRAILSTEP_TMP_DIR_ENV}\`); do not write scratch files in the repository or other \`.trailstep\` directories.`;
+}
+
+/** Prepends the normative scratch instruction when a prompt does not already carry it. */
+export function withTrailstepScratchInstruction(
+  prompt: string,
+  tmpDir: string | undefined,
+): string {
+  if (tmpDir === undefined) {
+    return prompt;
+  }
+  const line = trailstepScratchInstruction(tmpDir);
+  return prompt.includes(line) ? prompt : `${line}\n\n${prompt}`;
 }

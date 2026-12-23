@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import type { AgentPrompt } from "../../../contracts/agents/agents.types.js";
 import type { DispatchProvenanceContext } from "../../../contracts/dispatch-provenance/dispatch-provenance.js";
 import { TrailStepFailureError } from "../../../contracts/failures/failures.js";
+import { withTrailstepScratchInstruction } from "../../../contracts/trailstep/trailstep.js";
 import type { PlainObject } from "../../../json/json.js";
 import { normalizeShape } from "../../authoring/shape/shape.js";
 import type { PromptTemplateSource, SubPromptOptions } from "../../authoring/step/step.js";
@@ -139,12 +140,13 @@ export async function runSubPrompt<
     throw failureError;
   }
 
-  const renderedPrompt = await resolvePromptSource(
+  const authoredPrompt = await resolvePromptSource(
     source,
     resolvedInput,
     context.projectCwd ?? context.cwd,
   );
-  const fingerprint = fingerprintSubPrompt({ input: resolvedInput, prompt: renderedPrompt });
+  const fingerprint = fingerprintSubPrompt({ input: resolvedInput, prompt: authoredPrompt });
+  const renderedPrompt = withTrailstepScratchInstruction(authoredPrompt, context.tmpDir);
   const invocationIdentity = subPromptInvocationIdentity(parentStep);
   const cachedEvent = findCompletedSubPromptEvent(context.events?.() ?? [], {
     parentStepId: parentStep.id,
@@ -220,6 +222,7 @@ export async function runSubPrompt<
             renderedPrompt,
             runDir: context.path,
             cwd: context.cwd,
+            ...(context.tmpDir === undefined ? {} : { tmpDir: context.tmpDir }),
             runner: context.workingAgentProcessRunner,
             providerWorkingRunner: context.providerWorkingRunner,
             env: context.env,

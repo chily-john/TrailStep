@@ -12,6 +12,7 @@ import type {
   InteractiveProcessRunner,
   ManagedSessionPromptInjectionMode,
 } from "../../../../../contracts/process/process.types.js";
+import { withTrailstepTmpDirEnv } from "../../../../../contracts/trailstep/trailstep.js";
 import { errorMessage, isNodeError } from "../../../../../json/json.js";
 import { resolveCliCommandForSpawn } from "../../../../providers/cli-runtime/process/process.js";
 import { writePromptRecord } from "../../../../run-store/artifacts/artifacts.js";
@@ -24,6 +25,7 @@ export interface LaunchInteractiveAgentTargetOptions {
   readonly prompt: string;
   readonly promptFile: string;
   readonly cwd: string;
+  readonly tmpDir?: string;
   readonly runner?: InteractiveProcessRunner;
   readonly signal?: AbortSignal;
   /**
@@ -87,10 +89,14 @@ export async function launchInteractiveAgentTarget(
             : resolve(options.cwd, manifestProvider.manifest.cwd),
         shell: false,
         stdio: "inherit",
-        env: {
-          ...definedEnv(options.env),
-          ...manifestEnvironmentValues(manifestProvider.manifest),
-        },
+        env:
+          withTrailstepTmpDirEnv(
+            {
+              ...definedEnv(options.env),
+              ...manifestEnvironmentValues(manifestProvider.manifest),
+            },
+            options.tmpDir,
+          ) ?? {},
         signal: options.signal,
       });
     } catch (error) {
@@ -146,7 +152,11 @@ export async function launchInteractiveAgentTarget(
     cwd: options.cwd,
     shell: false,
     stdio: "inherit",
-    env: { ...definedEnv(options.env), ...customProvider.env },
+    env:
+      withTrailstepTmpDirEnv(
+        { ...definedEnv(options.env), ...customProvider.env },
+        options.tmpDir,
+      ) ?? {},
     signal: options.signal,
   });
 

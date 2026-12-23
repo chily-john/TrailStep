@@ -27,6 +27,7 @@ export interface RunContinuationOptions extends RunRuntimeOptions {
    */
   readonly workflowRetry: RunRuntimeOptions["workflowRetry"];
   readonly runDir: RunRuntimeOptions["runDir"];
+  readonly tmpDir: RunRuntimeOptions["tmpDir"];
   readonly projectCwd: RunRuntimeOptions["projectCwd"];
   readonly cwd: RunRuntimeOptions["cwd"];
   readonly trailstepConfig: RunRuntimeOptions["trailstepConfig"];

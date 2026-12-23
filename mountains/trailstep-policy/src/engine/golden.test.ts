@@ -142,9 +142,9 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // its door re-exports: 296/1316/769/547 -> 297/1323/775/548. The tolerance
 // windows keep their widths and follow the new measurement.
 const GOLDEN = {
-  files: { expected: 297, delta: 5 },
-  edges: { expected: 1323, delta: 15 },
-  valueEdges: { expected: 775, delta: 10 },
+  files: { expected: 298, delta: 5 },
+  edges: { expected: 1333, delta: 15 },
+  valueEdges: { expected: 785, delta: 10 },
   typeEdges: { expected: 548, delta: 10 },
 } as const;
 
@@ -283,11 +283,12 @@ const GOLDEN = {
 // folds lifecycle path helpers into artifacts/paths: 285/1283/749/534 ->
 // 285/1277/743/534 (six production value edges removed).
 // S2 fix round 1 adds the shared directory-guard module and its door
-// re-exports: 296/1316/769/547 -> 297/1323/775/548.
+// re-exports: 296/1316/769/547 -> 297/1323/775/548. S3+S4 add the manifest
+// child-env module: 297/1323/775/548 -> 298/1333/785/548.
 const MEASURED = {
-  files: 297,
-  edges: 1323,
-  valueEdges: 775,
+  files: 298,
+  edges: 1333,
+  valueEdges: 785,
   typeEdges: 548,
 } as const;
 

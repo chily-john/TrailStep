@@ -23,6 +23,7 @@ export function createRunContext(options: {
   readonly runId: string;
   readonly runName: string;
   readonly runDir: string;
+  readonly tmpDir?: string;
   readonly initialState?: JsonStateDocument;
   readonly workflowId?: string;
   readonly workflowAgents?: Readonly<Record<string, WorkflowAgentRole>>;
@@ -50,6 +51,7 @@ export function createRunContext(options: {
     id: options.runId,
     name: options.runName,
     path: options.runDir,
+    tmpDir: options.tmpDir,
     workflowId: options.workflowId,
     workflowAgents: options.workflowAgents,
     projectCwd: options.projectCwd,

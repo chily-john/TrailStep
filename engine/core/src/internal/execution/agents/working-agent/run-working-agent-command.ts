@@ -54,6 +54,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
   readonly renderedPrompt: string;
   readonly runDir: string;
   readonly cwd: string;
+  readonly tmpDir?: string;
   readonly runner?: WorkingAgentProcessRunner;
   readonly providerWorkingRunner?: ProviderWorkingRunner;
   /** Environment consulted for Windows PATH resolution. */
@@ -95,6 +96,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
       outputFile: files.outputFile,
       outputSchema: options.step.output.jsonSchema,
       captureMode: options.step.output.captureMode,
+      ...(options.tmpDir === undefined ? {} : { tmpDir: options.tmpDir }),
     }),
   });
 

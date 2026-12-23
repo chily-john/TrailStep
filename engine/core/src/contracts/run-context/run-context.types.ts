@@ -70,6 +70,8 @@ export interface RunContext {
   readonly id: string;
   readonly name: string;
   readonly path: string;
+  /** Absolute run-scoped scratch directory exposed to agents as TRAILSTEP_TMP_DIR. */
+  readonly tmpDir?: string;
   readonly workflowId?: string;
   readonly workflowAgents?: Readonly<Record<string, WorkflowAgentRole>>;
   /** Root used for workflow/config-relative resolution and default artifact storage. */
@@ -136,6 +138,8 @@ export interface RunRuntimeOptions {
   /** Current workflow's retry tier (from `Workflow.retry` or the invoked workflow). */
   readonly workflowRetry: RetryPolicyInput | undefined;
   readonly runDir: string;
+  /** Absolute run-scoped scratch directory exposed to agents as TRAILSTEP_TMP_DIR. */
+  readonly tmpDir: string;
   /** Root used for workflow/config-relative resolution. */
   readonly projectCwd: string;
   /** Default execution cwd for steps and agent processes. */

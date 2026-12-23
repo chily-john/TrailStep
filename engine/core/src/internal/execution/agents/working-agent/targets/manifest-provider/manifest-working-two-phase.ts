@@ -38,6 +38,7 @@ import {
   workingAgentAbortError,
 } from "../../failures/failures.js";
 import { defaultManifestWorkingArgs } from "./manifest-working-args.js";
+import { resolveManifestWorkingChildEnv } from "./manifest-working-child-env.js";
 import { writeCapturedStdoutOutput } from "./manifest-working-output.js";
 import { writeFormatPhasePrompt, writeWorkPhasePrompt } from "./manifest-working-prompts.js";
 import {
@@ -71,6 +72,7 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
   readonly options: {
     readonly step: AgentStepRequestConfig<PlainObject, TOutput>;
     readonly cwd: string;
+    readonly tmpDir?: string;
     readonly runner?: WorkingAgentProcessRunner;
     /** Environment consulted for Windows PATH resolution. */
     readonly env?: Readonly<Record<string, string | undefined>>;
@@ -106,12 +108,12 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
   const { files, step, target } = options;
   const providerCwd = resolveManifestWorkingCwd(options.cwd, context.manifest);
   const providerEnv = resolveManifestWorkingEnv(options.env, context.manifest);
+  const childEnv = resolveManifestWorkingChildEnv(options.env, providerEnv, options.tmpDir);
   const spawnRetry = context.spawnRetry;
   const dispatchProvenance = context.dispatchProvenance;
   const parentScope = context.spawnFailureScope;
   const sessionId = randomUUID();
   const captureStdout = working.output?.style !== "provider-output-file";
-
   // One step timeout governs both phases. Track a deadline and hand each
   // spawn only its remaining share so retries can never overrun the step.
   // Phase 1 is additionally capped to leave a reserve for formatting, other-
@@ -143,8 +145,8 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
   await writeWorkPhasePrompt({
     promptFile: files.promptFile,
     renderedPrompt: options.renderedPrompt,
+    ...(options.tmpDir === undefined ? {} : { tmpDir: options.tmpDir }),
   });
-
   const phase1Template =
     working.args ??
     defaultManifestWorkingArgs({
@@ -173,7 +175,6 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
   ) {
     phase1Args.push(followUp.sessionIdFlag, sessionId);
   }
-
   const spawnedEvent = createEvent({
     runId: options.runId,
     workflowId: options.workflowId,
@@ -212,7 +213,6 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
       },
     }),
   );
-
   let phase1Result: Awaited<ReturnType<typeof spawnManifestPhase>>;
   let phase1Tail: string;
   // Owned work-dispatch child, created after the spawn/prompt emits so
@@ -232,8 +232,8 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
       outputFile: files.workFile,
       stdio: captureStdout ? "pipe" : "inherit",
       runner: options.runner,
-      env: providerEnv ?? options.env,
-      ...(providerEnv === undefined ? {} : { childEnv: providerEnv }),
+      env: childEnv ?? providerEnv ?? options.env,
+      ...(childEnv === undefined ? {} : { childEnv }),
       signal: options.signal,
       timeoutMs: phase1BudgetMs,
       ...(options.progress === undefined ? {} : { progress: options.progress }),
@@ -410,8 +410,8 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
         cwd: providerCwd,
         files,
         runner: options.runner,
-        env: providerEnv ?? options.env,
-        ...(providerEnv === undefined ? {} : { childEnv: providerEnv }),
+        env: childEnv ?? providerEnv ?? options.env,
+        ...(childEnv === undefined ? {} : { childEnv }),
         signal: options.signal,
         timeoutMs: attemptBudgetMs,
         attempt,

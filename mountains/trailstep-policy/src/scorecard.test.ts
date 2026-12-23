@@ -246,8 +246,10 @@ describe("golden scorecard over engine/core/src", () => {
     // deletion is outside the core tree). S2 fix round 1 adds the shared
     // directory-guard module and its door re-exports: 296/1316/769/547 ->
     // 297/1323/775/548 (one production file, six value and one type edge).
-    expect(first.files.production).toBe(297);
-    expect(first.edges.production).toEqual({ total: 1323, value: 775, type: 548 });
+    // S3+S4 add the manifest child-env module and two core test files:
+    // 297/1323/775/548 -> 298/1333/785/548.
+    expect(first.files.production).toBe(298);
+    expect(first.edges.production).toEqual({ total: 1333, value: 785, type: 548 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -298,12 +300,13 @@ describe("golden scorecard over engine/core/src", () => {
     // S2 adds the lifecycle/storage and lifecycle/cleanup owner folders:
     // 84 -> 86 folders, and five new cleanup test files (tmp, reclaim, mcp,
     // sessions, cleanup) alongside the moved archive/eligibility/mutations
-    // tests: owner test children 98 -> 103.
+    // tests: owner test children 98 -> 103. S3+S4 add initialization.test.ts as
+    // one owner test child: 103 -> 104.
     expect(first.metrics.folderWidth.owner.folders).toBe(86);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("engine/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(103);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(104);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);

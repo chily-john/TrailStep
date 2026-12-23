@@ -12,6 +12,7 @@ import {
   parseCommandFlags,
 } from "../../../command-contract/command-contract.js";
 import { projectScope } from "../../../project/scope/scope.js";
+import { runStorageLifecycleIfDue } from "../../../project/storage-lifecycle/storage-lifecycle.js";
 
 export const runsCommand: CliCommand<{ readonly json: boolean }> = {
   name: "runs",
@@ -24,6 +25,13 @@ export const runsCommand: CliCommand<{ readonly json: boolean }> = {
   },
   async run(args, context) {
     const scope = await projectScope(context);
+    await runStorageLifecycleIfDue({
+      projectRoot: scope.projectRoot,
+      entry: "runs",
+      runsRoot: scope.runsRoot,
+      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+      warn: (line) => context.io.writeError(line),
+    });
     const summaries = await listRunSummaries({
       cwd: scope.projectRoot,
       runsRoot: scope.runsRoot,

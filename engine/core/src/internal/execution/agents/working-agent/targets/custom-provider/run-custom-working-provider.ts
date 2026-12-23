@@ -13,6 +13,7 @@ import type {
   WorkingAgentProcessResult,
   WorkingAgentProcessRunner,
 } from "../../../../../../contracts/process/process.types.js";
+import { withTrailstepTmpDirEnv } from "../../../../../../contracts/trailstep/trailstep.js";
 import type { PlainObject } from "../../../../../../json/json.js";
 import { errorMessage } from "../../../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
@@ -37,6 +38,7 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
   readonly step: AgentStepRequestConfig<PlainObject, TOutput>;
   readonly role: WorkflowAgentRole;
   readonly cwd: string;
+  readonly tmpDir?: string;
   readonly runner?: WorkingAgentProcessRunner;
   /** Environment consulted for Windows PATH resolution. */
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -75,6 +77,10 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
     agentConfig.cwd === undefined ? options.cwd : resolve(options.cwd, agentConfig.cwd);
   const providerEnv =
     agentConfig.env === undefined ? undefined : { ...definedEnv(options.env), ...agentConfig.env };
+  const childEnv =
+    options.tmpDir === undefined
+      ? providerEnv
+      : withTrailstepTmpDirEnv(providerEnv ?? options.env, options.tmpDir);
   const args = buildWorkingAgentArgs({
     argv: options.target.args ?? agentConfig.args,
     promptFile: options.files.promptFile,
@@ -159,7 +165,7 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
       const executable = await resolveCliCommandForSpawn({
         command: agentConfig.binary,
         args,
-        env: providerEnv ?? options.env,
+        env: childEnv ?? providerEnv ?? options.env,
       });
       const spawnPromise = (options.runner ?? spawnWorkingAgentProcess)({
         command: executable.command,
@@ -171,7 +177,7 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
         outputFile: options.files.outputFile,
         ...(options.target.model === undefined ? {} : { model: options.target.model }),
         signal: controller.signal,
-        ...(providerEnv === undefined ? {} : { env: providerEnv }),
+        ...(childEnv === undefined ? {} : { env: childEnv }),
         ...(options.progress === undefined ? {} : { progress: options.progress }),
       });
       // Observes the spawn promise without changing what the caller awaits, so the timeout

@@ -231,6 +231,7 @@ export {
   TRAILSTEP_STORAGE_LIFECYCLE_LOCK_FILE_NAME,
   TRAILSTEP_STORAGE_LIFECYCLE_STATE_FILE_NAME,
   TRAILSTEP_TMP_ARCHIVE_DIR_NAME,
+  TRAILSTEP_TMP_DIR_ENV,
   TRAILSTEP_TMP_DIR_NAME,
   TRAILSTEP_TMP_RECLAIMED_DIR_NAME,
   TRAILSTEP_WORKTREES_DIR_NAME,
@@ -239,6 +240,8 @@ export {
   trailstepMcpDir,
   trailstepRootPath,
   trailstepRunsRootPath,
+  trailstepRunTmpDir,
+  trailstepScratchInstruction,
   trailstepSessionDir,
   trailstepSessionLaunchPromptPath,
   trailstepSessionRecordPath,
@@ -250,6 +253,8 @@ export {
   trailstepTmpReclaimedDir,
   watchCursorFileName,
   watchCursorPath,
+  withTrailstepScratchInstruction,
+  withTrailstepTmpDirEnv,
   writeAgentSessionRecordArtifact,
 } from "./api/contracts.js";
 export type {

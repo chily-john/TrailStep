@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Document, done, jsonSchema, step, type Workflow } from "../../../../api/authoring.js";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
+import { trailstepScratchInstruction } from "../../../../contracts/trailstep/trailstep.js";
 import {
   parseTrailStepConfig,
   parseTrailStepProviderManifest,
@@ -1102,6 +1103,27 @@ describe("raw-text capture mode", () => {
       expect(prompt).toContain("Write the changelog.");
       expect(prompt).not.toContain("JSON object");
       expect(prompt).not.toContain("```json");
+    });
+
+    it("includes the normative scratch instruction in raw-text and JSON prompts", () => {
+      const tmpDir = "/project/.trailstep/tmp/prompt-run";
+      const raw = buildWorkingAgentPrompt({
+        prompt: "Write the changelog.",
+        outputFile: "/run/steps/0001-doc/output.json",
+        outputSchema: { type: "string" },
+        captureMode: "raw-text",
+        tmpDir,
+      });
+      const json = buildWorkingAgentPrompt({
+        prompt: "Summarize the PR.",
+        outputFile: "/run/steps/0001-review/output.json",
+        outputSchema: { type: "object" },
+        tmpDir,
+      });
+
+      expect(raw).toContain(trailstepScratchInstruction(tmpDir));
+      expect(json).toContain(trailstepScratchInstruction(tmpDir));
+      expect(raw.split(trailstepScratchInstruction(tmpDir))).toHaveLength(2);
     });
 
     it("keeps the JSON-object instructions completely unchanged when captureMode is absent (regression)", () => {

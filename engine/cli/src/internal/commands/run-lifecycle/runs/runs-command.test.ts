@@ -83,37 +83,37 @@ describe("runs command", () => {
         eventLine({
           id: "event-1",
           type: "workflow.started",
-          timestamp: "2026-07-31T00:00:00.000Z",
+          timestamp: new Date(Date.now() - 60_000).toISOString(),
         }),
         eventLine({
           id: "failed-event",
           type: "step.failed",
           stepId: "review",
-          timestamp: "2026-07-31T00:00:01.000Z",
+          timestamp: new Date(Date.now() - 60_000).toISOString(),
           payload: { failure: { message: "review failed" } },
         }),
         eventLine({
           id: "event-3",
           type: "workflow.retryStarted",
-          timestamp: "2026-07-31T00:00:02.000Z",
+          timestamp: new Date(Date.now() - 60_000).toISOString(),
           payload: { sourceFailureEventId: "failed-event" },
         }),
         eventLine({
           id: "event-4",
           type: "step.started",
           stepId: "review",
-          timestamp: "2026-07-31T00:00:03.000Z",
+          timestamp: new Date(Date.now() - 60_000).toISOString(),
         }),
         eventLine({
           id: "event-5",
           type: "step.completed",
           stepId: "review",
-          timestamp: "2026-07-31T00:00:04.000Z",
+          timestamp: new Date(Date.now() - 60_000).toISOString(),
         }),
         eventLine({
           id: "event-6",
           type: "workflow.completed",
-          timestamp: "2026-07-31T00:00:05.000Z",
+          timestamp: new Date(Date.now() - 60_000).toISOString(),
         }),
       ].join("\n")}\n`,
       "utf8",
@@ -238,7 +238,7 @@ async function writeTrackRun(
         runId,
         workflowId: "cli-runs-test",
         type: "workflow.started",
-        timestamp: "2026-08-01T00:00:00.000Z",
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
       })}\n`,
       "utf8",
     );
@@ -255,8 +255,8 @@ async function writeTrackRun(
         schemaVersion: 1,
         runId,
         pid: process.pid,
-        startedAt: "2026-08-01T00:00:00.000Z",
-        lastHeartbeatAt: "2026-08-01T00:00:00.000Z",
+        startedAt: new Date(Date.now() - 60_000).toISOString(),
+        lastHeartbeatAt: new Date(Date.now() - 60_000).toISOString(),
         nonce: `runs-command-lock-${runId}`,
       }),
       "utf8",
@@ -292,14 +292,14 @@ async function writeParallelTrackFixture(cwd: string): Promise<void> {
         runId: "parallel-track-run",
         workflowId: "parent-workflow",
         type: "workflow.started",
-        timestamp: "2026-08-01T00:00:00.000Z",
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
       }),
       eventLine({
         id: "event-2",
         runId: "parallel-track-run",
         workflowId: "parent-workflow",
         type: "branch.created",
-        timestamp: "2026-08-01T00:00:01.000Z",
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
         payload: {
           branchId: "branch-1",
           branchKey: "0",
@@ -315,7 +315,7 @@ async function writeParallelTrackFixture(cwd: string): Promise<void> {
         runId: "parallel-track-run",
         workflowId: "parent-workflow",
         type: "branch.statusChanged",
-        timestamp: "2026-08-01T00:00:03.000Z",
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
         payload: {
           branchId: "branch-1",
           status: "done",
@@ -330,7 +330,7 @@ async function writeParallelTrackFixture(cwd: string): Promise<void> {
         runId: "parallel-track-run",
         workflowId: "parent-workflow",
         type: "branch.created",
-        timestamp: "2026-08-01T00:00:02.000Z",
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
         payload: {
           branchId: "branch-2",
           branchKey: "1",
@@ -346,7 +346,7 @@ async function writeParallelTrackFixture(cwd: string): Promise<void> {
         runId: "parallel-track-run",
         workflowId: "parent-workflow",
         type: "branch.statusChanged",
-        timestamp: "2026-08-01T00:00:04.000Z",
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
         payload: {
           branchId: "branch-2",
           status: "failed",
@@ -370,7 +370,7 @@ async function writeParallelTrackFixture(cwd: string): Promise<void> {
         runId: "parallel-track-run",
         workflowId: "parent-workflow",
         type: "workflow.failed",
-        timestamp: "2026-08-01T00:00:05.000Z",
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
         payload: { failure: { code: "branch_failed", message: "beta exploded" } },
       }),
     ].join("\n")}\n`,
@@ -414,7 +414,7 @@ describe("runs command project scope", () => {
     await mkdir(runDir, { recursive: true });
     await writeFile(
       join(runDir, "events.jsonl"),
-      `${eventLine({ id: "e1", type: "workflow.started", timestamp: "2026-01-01T00:00:00.000Z", runId: "nested-run" })}\n${eventLine({ id: "e2", type: "workflow.completed", timestamp: "2026-01-01T00:00:01.000Z", runId: "nested-run" })}\n`,
+      `${eventLine({ id: "e1", type: "workflow.started", timestamp: new Date(Date.now() - 60_000).toISOString(), runId: "nested-run" })}\n${eventLine({ id: "e2", type: "workflow.completed", timestamp: new Date(Date.now() - 60_000).toISOString(), runId: "nested-run" })}\n`,
       "utf8",
     );
     const lines: string[] = [];

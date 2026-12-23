@@ -32,6 +32,7 @@ import { readWorkingAgentOutput } from "../../../step-agent-output/step-agent-ou
 import { appendStderrArtifact } from "../../attempts/attempts.js";
 import { detectProviderRateLimit, providerRateLimitFailure } from "../../failures/failures.js";
 import { defaultManifestWorkingArgs, optionalNonEmptyString } from "./manifest-working-args.js";
+import { resolveManifestWorkingChildEnv } from "./manifest-working-child-env.js";
 import { writeCapturedStdoutOutput } from "./manifest-working-output.js";
 import {
   outputFileSize,
@@ -47,6 +48,7 @@ export async function runManifestWorkingProvider<TOutput extends PlainObject>(op
   readonly step: AgentStepRequestConfig<PlainObject, TOutput>;
   readonly role: WorkflowAgentRole;
   readonly cwd: string;
+  readonly tmpDir?: string;
   readonly runner?: WorkingAgentProcessRunner;
   /** Environment consulted for Windows PATH resolution. */
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -90,6 +92,7 @@ export async function runManifestWorkingProvider<TOutput extends PlainObject>(op
   const model = optionalNonEmptyString(options.target.model);
   const providerCwd = resolveManifestWorkingCwd(options.cwd, manifest);
   const providerEnv = resolveManifestWorkingEnv(options.env, manifest);
+  const childEnv = resolveManifestWorkingChildEnv(options.env, providerEnv, options.tmpDir);
   const spawnRetry =
     options.spawnRetry ??
     resolveSpawnRetryPolicy({
@@ -222,8 +225,8 @@ export async function runManifestWorkingProvider<TOutput extends PlainObject>(op
       outputFile: options.files.outputFile,
       stdio: captureStdout ? "pipe" : "inherit",
       runner: options.runner,
-      env: providerEnv ?? options.env,
-      ...(providerEnv === undefined ? {} : { childEnv: providerEnv }),
+      env: childEnv ?? providerEnv ?? options.env,
+      ...(childEnv === undefined ? {} : { childEnv }),
       signal: options.signal,
       timeoutMs: options.timeoutMs,
       ...(options.progress === undefined ? {} : { progress: options.progress }),

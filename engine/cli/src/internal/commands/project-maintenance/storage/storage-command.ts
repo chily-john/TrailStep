@@ -20,6 +20,11 @@ import {
 } from "../../../command-contract/command-contract.js";
 import { loadTrailStepConfig } from "../../../project/config/config.js";
 import { projectScope } from "../../../project/scope/scope.js";
+import {
+  recordStorageLifecycleOutcome,
+  releaseStorageLifecycleLockHandle,
+  tryAcquireStorageLifecycleLock,
+} from "../../../project/storage-lifecycle/storage-lifecycle.js";
 
 interface StorageArgs {
   readonly subcommand?: "status" | "gc" | "restore" | "pin" | "unpin" | "delete";
@@ -95,23 +100,48 @@ export const storageCommand: CliCommand<StorageArgs> = {
 
     if (selected === "gc") {
       const dryRun = args.dryRun ?? true;
-      const result = await applyStorageLifecycle({
-        cwd: scope.projectRoot,
-        runsRoot,
-        policy,
-        dryRun,
-      });
-      writeStorageWarnings(context, result.warnings);
-      writeActions(
-        context,
-        dryRun ? result.planned : result.applied,
-        dryRun ? "Would apply" : "Applied",
-      );
-      writeFailures(context, result.failures);
-      if (policy.enabled !== true) {
-        context.io.writeLine(
-          "Lifecycle is disabled. Configure storage.lifecycle.enabled=true to allow gc.",
-        );
+      if (dryRun) {
+        const result = await applyStorageLifecycle({
+          cwd: scope.projectRoot,
+          runsRoot,
+          policy,
+          dryRun: true,
+        });
+        renderLifecycleApply(context, result, true, policy.enabled);
+        return 0;
+      }
+      let lock: Awaited<ReturnType<typeof tryAcquireStorageLifecycleLock>>;
+      try {
+        lock = await tryAcquireStorageLifecycleLock({ projectRoot: scope.projectRoot });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        context.io.writeError(`trailstep: could not acquire storage lifecycle lock: ${message}`);
+        return 0;
+      }
+      if (lock === undefined) {
+        context.io.writeError("trailstep: storage lifecycle sweep already in progress; skipping.");
+        return 0;
+      }
+      try {
+        const now = new Date();
+        const result = await applyStorageLifecycle({
+          cwd: scope.projectRoot,
+          runsRoot,
+          policy,
+          dryRun: false,
+          now,
+        });
+        renderLifecycleApply(context, result, false, policy.enabled);
+        const recorded = await recordStorageLifecycleOutcome(scope.projectRoot, {
+          lastRunAt: now.toISOString(),
+          lastOutcome: result.failures.length > 0 ? "explicit-gc-with-failures" : "explicit-gc",
+          failures: result.failures.length,
+        });
+        if (!recorded) {
+          context.io.writeError("trailstep: could not record storage lifecycle state.");
+        }
+      } finally {
+        await releaseStorageLifecycleLockHandle(lock);
       }
       return 0;
     }
@@ -145,6 +175,26 @@ export const storageCommand: CliCommand<StorageArgs> = {
     return 0;
   },
 };
+
+function renderLifecycleApply(
+  context: CliCommandContext,
+  result: Awaited<ReturnType<typeof applyStorageLifecycle>>,
+  dryRun: boolean,
+  enabled: boolean | undefined,
+): void {
+  writeStorageWarnings(context, result.warnings);
+  writeActions(
+    context,
+    dryRun ? result.planned : result.applied,
+    dryRun ? "Would apply" : "Applied",
+  );
+  writeFailures(context, result.failures);
+  if (enabled !== true) {
+    context.io.writeLine(
+      "Lifecycle is disabled. Configure storage.lifecycle.enabled=true to allow gc.",
+    );
+  }
+}
 
 function writeStorageWarnings(context: CliCommandContext, warnings: readonly string[]): void {
   for (const warning of warnings) {

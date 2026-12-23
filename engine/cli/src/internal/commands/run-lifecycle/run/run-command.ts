@@ -13,6 +13,7 @@ import {
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
 import { projectScope } from "../../../project/scope/scope.js";
+import { runStorageLifecycleIfDue } from "../../../project/storage-lifecycle/storage-lifecycle.js";
 import {
   isWorkflowNotFoundError,
   type ResolveWorkflowReferenceOptions,
@@ -88,6 +89,13 @@ export const runCommand: CliCommand<RunCommandArgs> = {
 
     const input = applyInputOverrides(baseInput, args.inputOverrides, resolvedWorkflow.workflow);
     validateWorkflowInput(resolvedWorkflow.workflow, input);
+    await runStorageLifecycleIfDue({
+      projectRoot,
+      entry: "run",
+      runsRoot: scope.runsRoot,
+      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+      warn: (line) => io.writeError(line),
+    });
 
     const terminalEventLogger = machine ? undefined : createTerminalEventLogger(io);
     const eventSink = (event: Event): void | Promise<void> => {

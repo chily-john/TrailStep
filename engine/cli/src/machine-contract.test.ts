@@ -1,4 +1,4 @@
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "./index.js";
@@ -156,6 +156,15 @@ async function writeCompletedRun(cwd: string, runId: string): Promise<void> {
       { output: { summary: "ok" }, message: "Finished" },
       runId,
     )}\n`,
+    "utf8",
+  );
+  // Keep fixture runs recent so automatic storage lifecycle cleanup does not
+  // archive them before the command under test reads them.
+  const recent = new Date(Date.now() - 60_000).toISOString();
+  const contents = await readFile(join(runDir, "events.jsonl"), "utf8");
+  await writeFile(
+    join(runDir, "events.jsonl"),
+    contents.replaceAll("2026-01-01T00:00:00.000Z", recent),
     "utf8",
   );
 }

@@ -1,7 +1,6 @@
 import type { TrailStepConfig } from "@trailstep/core";
 import {
   AgentSessionTargetResolutionError,
-  openAgentSession,
   resolveAgentSessionTarget,
 } from "../../../agents/sessions/sessions.js";
 import {
@@ -12,6 +11,7 @@ import {
 import { loadTrailStepConfig } from "../../../project/config/config.js";
 import { projectScope } from "../../../project/scope/scope.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
+import { openCommand } from "../open/open.js";
 import type { RunCommandArgs } from "../run/run.js";
 import { runCommand } from "../run/run.js";
 
@@ -46,29 +46,7 @@ export const runOrOpenCommand: CliCommand<RunCommandArgs> = {
       }
 
       if (workflow === undefined && agentTarget !== "not-openable") {
-        const result = await openAgentSession({
-          cwd: context.cwd,
-          projectRoot: scope.projectRoot,
-          config,
-          requestedName: token,
-          runner: context.agentSessionTerminalRunner,
-          env: context.env,
-          now: context.runNameClock,
-          randomSuffix: context.runNameRandomSuffix,
-        });
-
-        if (!result.ok) {
-          context.io.writeError(result.message);
-          return result.exitCode;
-        }
-
-        if (result.exitCode === 0) {
-          context.io.writeLine(
-            `Opened TrailStep agent session ${result.sessionId} at ${result.sessionDir}`,
-          );
-        }
-
-        return result.exitCode;
+        return openCommand.run({ name: token }, context);
       }
     }
 

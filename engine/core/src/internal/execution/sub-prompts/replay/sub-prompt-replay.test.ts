@@ -12,7 +12,7 @@ import {
   type Workflow,
 } from "../../../../api/authoring.js";
 import type { RunContextEvent } from "../../../../contracts/run-context/run-context.types.js";
-import { type AgentAdapter, runWorkflow } from "../../../../index.js";
+import { type AgentAdapter, runWorkflow, trailstepScratchInstruction } from "../../../../index.js";
 import { findCompletedSubPromptEvent } from "./sub-prompt-replay.js";
 
 const subPromptShape = jsonSchema<{ answer: string }>({
@@ -352,7 +352,10 @@ describe("subPrompt resume replay", () => {
     }
 
     expect(adapterInvocations).toBe(4);
-    expect(resumed.output).toEqual({ final: "Choose alpha second:4" });
+    const scratch = trailstepScratchInstruction(
+      join(cwd, ".trailstep", "tmp", "sub-prompt-fingerprint-mismatch"),
+    );
+    expect(resumed.output).toEqual({ final: `${scratch}\n\nChoose alpha second:4` });
     expect(resumed.events.filter((event) => event.type === "subPrompt.started")).toHaveLength(2);
     expect(resumed.events.filter((event) => event.type === "subPrompt.completed")).toHaveLength(2);
   });

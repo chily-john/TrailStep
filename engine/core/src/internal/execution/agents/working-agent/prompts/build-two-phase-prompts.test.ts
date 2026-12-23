@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { trailstepScratchInstruction } from "../../../../../contracts/trailstep/trailstep.js";
 import { buildFormatPrompt, buildWorkPrompt } from "./build-two-phase-prompts.js";
 
 describe("buildWorkPrompt", () => {
@@ -19,6 +20,23 @@ describe("buildWorkPrompt", () => {
     expect(workPrompt).not.toMatch(/schema/i);
     expect(workPrompt).not.toMatch(/output/i);
     expect(workPrompt).not.toMatch(/\.json/i);
+  });
+
+  it("includes the normative scratch instruction with the run tmp path when tmpDir is supplied", () => {
+    const tmpDir = "/project/.trailstep/tmp/review-run";
+    const workPrompt = buildWorkPrompt({ prompt: "Do the task.", tmpDir });
+
+    expect(workPrompt).toContain(trailstepScratchInstruction(tmpDir));
+    expect(workPrompt).toContain(tmpDir);
+    expect(workPrompt).toContain("TRAILSTEP_TMP_DIR");
+  });
+
+  it("does not duplicate the scratch instruction when the prompt already carries it", () => {
+    const tmpDir = "/project/.trailstep/tmp/review-run";
+    const line = trailstepScratchInstruction(tmpDir);
+    const workPrompt = buildWorkPrompt({ prompt: `${line}\n\nDo the task.`, tmpDir });
+
+    expect(workPrompt.split(line)).toHaveLength(2);
   });
 });
 
@@ -61,6 +79,12 @@ describe("buildFormatPrompt", () => {
     const formatPrompt = buildFormatPrompt({ outputSchema });
 
     expect(formatPrompt).not.toContain("failed validation");
+  });
+
+  it("never carries the scratch instruction (work prompt only)", () => {
+    const formatPrompt = buildFormatPrompt({ outputSchema });
+
+    expect(formatPrompt).not.toContain("TRAILSTEP_TMP_DIR");
   });
 
   it("omits the validation error section when validation errors are empty", () => {

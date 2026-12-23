@@ -12,10 +12,14 @@ import { buildFormatPrompt, buildWorkPrompt } from "../../prompts/prompts.js";
 export async function writeWorkPhasePrompt(options: {
   readonly promptFile: string;
   readonly renderedPrompt: string;
+  readonly tmpDir?: string;
 }): Promise<void> {
   await writePromptRecord({
     promptFile: options.promptFile,
-    content: buildWorkPrompt({ prompt: options.renderedPrompt }),
+    content: buildWorkPrompt({
+      prompt: options.renderedPrompt,
+      ...(options.tmpDir === undefined ? {} : { tmpDir: options.tmpDir }),
+    }),
   });
 }
 

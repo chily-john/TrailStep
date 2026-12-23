@@ -1,3 +1,5 @@
+import { trailstepScratchInstruction } from "../../../../../contracts/trailstep/trailstep.js";
+
 /**
  * Two-phase working-agent prompts (Architecture B).
  *
@@ -11,10 +13,15 @@
  * contains the Phase 1 work, so the report text is not re-sent.
  */
 
-export function buildWorkPrompt(options: { readonly prompt: string }): string {
+export function buildWorkPrompt(options: {
+  readonly prompt: string;
+  readonly tmpDir?: string;
+}): string {
+  const scratchLine = scratchInstructionIfAbsent(options.prompt, options.tmpDir);
   return [
     "# TrailStep working-agent task",
     "",
+    ...(scratchLine === undefined ? [] : [scratchLine, ""]),
     "Do the task described below.",
     "",
     "When you are done, report what you did as your final answer in natural prose or markdown:",
@@ -56,4 +63,15 @@ export function buildFormatPrompt(options: {
   }
   lines.push("");
   return lines.join("\n");
+}
+
+function scratchInstructionIfAbsent(
+  prompt: string,
+  tmpDir: string | undefined,
+): string | undefined {
+  if (tmpDir === undefined) {
+    return undefined;
+  }
+  const line = trailstepScratchInstruction(tmpDir);
+  return prompt.includes(line) ? undefined : line;
 }

@@ -14,6 +14,10 @@ import type {
   InteractiveProcessRunner,
 } from "../../../../../contracts/process/process.types.js";
 import type { Schema } from "../../../../../contracts/shapes/shapes.types.js";
+import {
+  trailstepScratchInstruction,
+  withTrailstepTmpDirEnv,
+} from "../../../../../contracts/trailstep/trailstep.js";
 import type { PlainObject } from "../../../../../json/json.js";
 import { errorMessage } from "../../../../../json/json.js";
 import { resolveCliCommandForSpawn } from "../../../../providers/cli-runtime/process/process.js";
@@ -44,6 +48,7 @@ export async function runInteractiveAgentCommand(options: {
   readonly renderedPrompt: string;
   readonly runDir: string;
   readonly cwd?: string;
+  readonly tmpDir?: string;
   readonly outputSchema: Schema;
   readonly artifactPaths: StepArtifactPaths;
   readonly outputMode: "session-file" | "json";
@@ -88,6 +93,7 @@ async function runInteractiveAgentTarget(options: {
   readonly renderedPrompt: string;
   readonly runDir: string;
   readonly cwd?: string;
+  readonly tmpDir?: string;
   readonly outputSchema: Schema;
   readonly artifactPaths: StepArtifactPaths;
   readonly outputMode: "session-file" | "json";
@@ -125,6 +131,7 @@ async function runInteractiveAgentTarget(options: {
     outputSchema: options.outputSchema,
     outputMode: options.outputMode,
     requiresHumanTurn,
+    ...(options.tmpDir === undefined ? {} : { tmpDir: options.tmpDir }),
   });
   const env = { ...definedEnv(options.env), TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile };
   const executionCwd = options.cwd ?? files.stepDir;
@@ -192,11 +199,15 @@ async function runInteractiveAgentTarget(options: {
               : resolve(executionCwd, manifestProvider.manifest.cwd),
           shell: false,
           stdio: "inherit",
-          env: {
-            ...env,
-            ...manifestEnvironmentValues(manifestProvider.manifest),
-            TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile,
-          },
+          env:
+            withTrailstepTmpDirEnv(
+              {
+                ...env,
+                ...manifestEnvironmentValues(manifestProvider.manifest),
+                TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile,
+              },
+              options.tmpDir,
+            ) ?? {},
           signal: abortController.signal,
         }),
     });
@@ -259,11 +270,15 @@ async function runInteractiveAgentTarget(options: {
         cwd: agentConfig.cwd === undefined ? executionCwd : resolve(executionCwd, agentConfig.cwd),
         shell: false,
         stdio: "inherit",
-        env: {
-          ...env,
-          ...(agentConfig.env ?? {}),
-          TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile,
-        },
+        env:
+          withTrailstepTmpDirEnv(
+            {
+              ...env,
+              ...(agentConfig.env ?? {}),
+              TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile,
+            },
+            options.tmpDir,
+          ) ?? {},
         signal: abortController.signal,
       }),
   });
@@ -415,6 +430,7 @@ function buildInteractivePrompt(options: {
   readonly outputSchema: Schema;
   readonly outputMode: "session-file" | "json";
   readonly requiresHumanTurn: boolean;
+  readonly tmpDir?: string;
 }): string {
   const sessionContract = [
     "This is a live interactive session with a human. You are talking to that human now; this is not a background job and not a request to work alone.",
@@ -453,6 +469,9 @@ function buildInteractivePrompt(options: {
   return [
     "You are running inside a TrailStep interactive step.",
     "",
+    ...(options.tmpDir === undefined
+      ? []
+      : ["## Scratch space", trailstepScratchInstruction(options.tmpDir), ""]),
     "## Session contract",
     ...sessionContract.map((line) => `- ${line}`),
     "",

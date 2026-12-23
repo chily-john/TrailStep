@@ -59,6 +59,7 @@ export function forwardRuntimeOptions(runtime: RunRuntimeOptions): RunRuntimeOpt
     workflowTimeout: runtime.workflowTimeout,
     workflowRetry: runtime.workflowRetry,
     runDir: runtime.runDir,
+    tmpDir: runtime.tmpDir,
     projectCwd: runtime.projectCwd,
     cwd: runtime.cwd,
     trailstepConfig: runtime.trailstepConfig,

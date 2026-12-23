@@ -136,6 +136,14 @@ describe("usageText", () => {
     expect(usageText).not.toContain("compressAfter");
     expect(usageText).toContain("trailstep init writes the explicit defaults");
     expect(usageText).toContain("refuses pinned runs");
+    expect(usageText).toContain(
+      "trailstep run, trailstep open, and trailstep runs automatically run the same storage sweep",
+    );
+    expect(usageText).toContain(".storage-lifecycle.json");
+    expect(usageText).toContain(".storage-lifecycle.lock");
+    expect(usageText).toContain("bypasses the automatic throttle");
+    expect(usageText).toContain("TRAILSTEP_TMP_DIR");
+    expect(usageText).toContain(".trailstep/tmp/<runId>");
   });
 
   it("documents optional model and thinking override flags for agents set", () => {

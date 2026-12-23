@@ -4,7 +4,12 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import { done, jsonSchema, step, subPrompt, type Workflow } from "../../../api/authoring.js";
-import { type AgentAdapter, requestCancellation, runWorkflow } from "../../../index.js";
+import {
+  type AgentAdapter,
+  requestCancellation,
+  runWorkflow,
+  trailstepScratchInstruction,
+} from "../../../index.js";
 
 function withoutBranchStateEvents<T extends { readonly type: string }>(
   events: readonly T[],
@@ -30,6 +35,7 @@ describe("subPrompt", () => {
       additionalProperties: false,
     });
 
+    const expectedTmpDir = join(cwd, ".trailstep", "tmp", "sub-prompt-run");
     const adapter: AgentAdapter<{ topic: string }, { answer: string }> = async (request) => {
       expect(request.input).toEqual({ topic: "alpha" });
       expect(request.requirements).toEqual({ size: "small", name: "helper" });
@@ -40,7 +46,10 @@ describe("subPrompt", () => {
       // Round 1: work prompt (messages.length === 1)
       // Round 2: output prompt (messages.length === 2)
       if (request.messages.length === 1) {
-        expect(request.messages[0]).toEqual({ role: "user", content: "Choose alpha" });
+        expect(request.messages[0]).toEqual({
+          role: "user",
+          content: `${trailstepScratchInstruction(expectedTmpDir)}\n\nChoose alpha`,
+        });
         return;
       }
       await submitOutput?.call({ answer: "chosen-alpha" });
@@ -125,7 +134,10 @@ describe("subPrompt", () => {
     };
     const promptFile = join(result.runDir, artifactPaths.promptFile);
     const outputFile = join(result.runDir, artifactPaths.outputFile);
-    await expect(readFile(promptFile, "utf8")).resolves.toBe("Choose alpha");
+    await expect(readFile(promptFile, "utf8")).resolves.toContain("Choose alpha");
+    await expect(readFile(promptFile, "utf8")).resolves.toContain(
+      trailstepScratchInstruction(expectedTmpDir),
+    );
     await expect(JSON.parse(await readFile(outputFile, "utf8"))).toEqual({
       answer: "chosen-alpha",
     });

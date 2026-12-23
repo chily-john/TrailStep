@@ -1,4 +1,4 @@
-import { readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { TrailStepConfig } from "../../../../contracts/agents/agents.types.js";
 import type { Event } from "../../../../contracts/events/events.types.js";
@@ -9,6 +9,7 @@ import type {
   RunContextWorkingAgentProcessRunner,
 } from "../../../../contracts/run-context/run-context.types.js";
 import type { RunState } from "../../../../contracts/run-state/run-state.types.js";
+import { trailstepRunTmpDir } from "../../../../contracts/trailstep/trailstep.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { errorMessage, isNodeError, isPlainObject } from "../../../../json/json.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
@@ -52,6 +53,10 @@ export interface RunSession {
   readonly runName: string;
   readonly runDir: string;
   readonly createdRunDir: string | undefined;
+  /** Absolute run-scoped scratch directory under <projectRoot>/.trailstep/tmp/<runId>. */
+  readonly tmpDir: string;
+  /** True when this invocation created tmpDir (rollback cleanup target). */
+  readonly createdTmpDir: boolean;
   readonly events: Event[];
   readonly emit: (event: Event) => Promise<void>;
   readonly emitBestEffort: (event: Event) => Promise<void>;
@@ -146,17 +151,32 @@ export async function initializeRunSession<TInput extends PlainObject, TOutput e
   let trailstepConfig: TrailStepConfig | undefined;
   let projectCwd: string;
   let cwd: string;
+  let tmpDir = "";
+  let createdTmpDir = false;
   let runContext: RunContext;
   try {
     trailstepConfig =
       options.trailstepConfig === undefined
         ? undefined
         : parseTrailStepConfigInput(options.trailstepConfig);
-    ({ projectCwd, cwd } = await resolveAndValidateRunCwds(options));
+    ({ projectCwd, cwd } = await resolveAndValidateRunCwds(
+      resolveContinuationCwdOptions(options, previousEvents),
+    ));
+    tmpDir = trailstepRunTmpDir(projectCwd, runId);
+    try {
+      createdTmpDir = (await mkdir(tmpDir, { recursive: true })) !== undefined;
+    } catch (error) {
+      throw new TrailStepFailureError({
+        code: "run_tmp_dir_initialization_failed",
+        message: `Failed to create run scratch directory ${tmpDir}: ${errorMessage(error)}`,
+        details: { runId, runDir, tmpDir },
+      });
+    }
     runContext = createRunContext({
       runId,
       runName,
       runDir,
+      tmpDir,
       workflowId: options.workflow.id,
       workflowAgents: options.workflow.agents ?? {},
       projectCwd,
@@ -174,6 +194,9 @@ export async function initializeRunSession<TInput extends PlainObject, TOutput e
     if (createdRunDir !== undefined) {
       await removeFreshRunDirectoryIfOnlyStagedStart(createdRunDir);
     }
+    if (createdTmpDir) {
+      await removeFreshTmpDirectory(tmpDir);
+    }
     throw error;
   }
 
@@ -184,6 +207,8 @@ export async function initializeRunSession<TInput extends PlainObject, TOutput e
       runName,
       runDir,
       createdRunDir,
+      tmpDir,
+      createdTmpDir,
       events,
       emit,
       emitBestEffort,
@@ -222,12 +247,17 @@ export async function acquireRunLockForCreatedRun(options: {
   readonly runDir: string;
   readonly runId: string;
   readonly createdRunDir: string | undefined;
+  readonly tmpDir?: string;
+  readonly createdTmpDir?: boolean;
 }): Promise<Awaited<ReturnType<typeof acquireRunLock>>> {
   try {
     return await acquireRunLock({ runDir: options.runDir, runId: options.runId });
   } catch (error) {
     if (options.createdRunDir !== undefined) {
       await removeFreshRunDirectoryIfOnlyStagedStart(options.createdRunDir);
+    }
+    if (options.createdTmpDir === true && options.tmpDir !== undefined) {
+      await removeFreshTmpDirectory(options.tmpDir);
     }
     throw error;
   }
@@ -282,4 +312,60 @@ function reportRollbackRemovalFailure(runDir: string, error: unknown): void {
   } catch {
     // Observability must never mask the original setup failure.
   }
+}
+
+/**
+ * Continuation invocations that omit an explicit project/execution cwd reuse
+ * the original run's recorded provenance roots. This keeps the run-scoped tmp
+ * directory and project-relative resolution stable across resume/retry/continue.
+ */
+function resolveContinuationCwdOptions(
+  options: {
+    readonly projectCwd?: string;
+    readonly cwd?: string;
+    readonly resume?: { readonly runDir: string };
+    readonly retry?: { readonly runDir: string };
+    readonly continue?: { readonly runDir: string };
+  },
+  previousEvents: readonly Event[],
+): { readonly projectCwd?: string; readonly cwd?: string } {
+  if (
+    options.projectCwd !== undefined ||
+    options.cwd !== undefined ||
+    (options.resume === undefined && options.retry === undefined && options.continue === undefined)
+  ) {
+    return {
+      ...(options.projectCwd === undefined ? {} : { projectCwd: options.projectCwd }),
+      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+    };
+  }
+  const started = previousEvents.find((event) => event.type === "workflow.started");
+  const payload = started?.payload;
+  if (!isPlainObject(payload) || !isPlainObject(payload.provenance)) {
+    return {};
+  }
+  const provenance = payload.provenance;
+  const projectCwd = provenance.projectCwd;
+  const executionCwd = provenance.executionCwd;
+  if (typeof projectCwd !== "string" || projectCwd.trim().length === 0) {
+    return {};
+  }
+  return {
+    projectCwd,
+    ...(typeof executionCwd === "string" && executionCwd.trim().length > 0
+      ? { cwd: executionCwd }
+      : {}),
+  };
+}
+
+async function removeFreshTmpDirectory(tmpDir: string): Promise<void> {
+  await rm(tmpDir, { recursive: true, force: true }).catch((error: unknown) => {
+    try {
+      process.stderr.write(
+        `trailstep: could not remove freshly created run scratch directory ${tmpDir} during rollback: ${errorMessage(error)}\n`,
+      );
+    } catch {
+      // Observability must never mask the original setup failure.
+    }
+  });
 }

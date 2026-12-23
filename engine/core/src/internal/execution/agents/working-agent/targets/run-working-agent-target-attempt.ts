@@ -28,6 +28,7 @@ export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(
   readonly renderedPrompt: string;
   readonly runDir: string;
   readonly cwd: string;
+  readonly tmpDir?: string;
   readonly runner?: WorkingAgentProcessRunner;
   readonly providerWorkingRunner?: ProviderWorkingRunner;
   /** Environment consulted for Windows PATH resolution. */
@@ -72,6 +73,7 @@ export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(
       step: options.step,
       role: options.role,
       cwd: options.cwd,
+      ...(options.tmpDir === undefined ? {} : { tmpDir: options.tmpDir }),
       runner: options.runner,
       env: options.env,
       target: options.target,
@@ -100,6 +102,7 @@ export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(
     step: options.step,
     role: options.role,
     cwd: options.cwd,
+    ...(options.tmpDir === undefined ? {} : { tmpDir: options.tmpDir }),
     runner: options.runner,
     env: options.env,
     target: options.target,

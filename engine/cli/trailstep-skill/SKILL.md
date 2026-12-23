@@ -16,7 +16,7 @@ Use TrailStep to install, discover, run, continue, retry, and observe durable ty
 - Add reusable workflow packages with `trailstep add <package-or-ref>`; installed workflows become discoverable by supported agents through the TrailStep MCP server (`trst_*` tools) rather than generated per-workflow skills.
 - Run a workflow with inline JSON: `trailstep <workflow-ref> --input '{"request":"..."}'`.
 - Pipe one-shot JSON on stdin: `printf '%s\n' '{"request":"..."}' | trailstep <workflow-ref> --input-file -`.
-- Run a workflow with a reusable JSON input file: `trailstep <workflow-ref> --input-file .trailstep/inputs/input.json`.
+- Run a workflow with a reusable JSON input file: `trailstep <workflow-ref> --input-file .trailstep/tmp/project/input.json` (`.trailstep/tmp/project/` is an opt-in per-project scratch directory).
 - Continue waiting or interrupted runs with `trailstep continue`.
 - Answer human/parent waits with `trailstep answer <runName> <waitId> --json '{"answer":"..."}'`.
 - Retry failed work with `trailstep retry <workflow-ref> <runName>`; retry instead of inventing a separate resume mechanism.
@@ -152,8 +152,9 @@ Use direct refs for local files, registered refs for named project or user workf
 
 - Do not manually edit `.trailstep/runs`.
 - Local run artifacts are runtime outputs, not source of truth.
-- Configure filesystem run cleanup under `storage.lifecycle` with duration strings such as `archiveAfter: "7d"` and `deleteAfter: "30d"`; defaults are archiveAfter `7d`, deleteAfter `30d`, tmp archiveAfter `1d`/deleteAfter `2d`, runOn run/open/runs, and throttle `1h`; per-workflow overrides live under `storage.lifecycle.workflows`, and `trailstep init` writes the explicit defaults while preserving existing values.
-- `trailstep storage gc` applies the configured lifecycle and skips pinned runs. `restore` refuses to overwrite hot runs and removes the archive copy after success. `pin`/`unpin` operate on hot runs; restore archived runs first. `delete` removes hot or archived runs but refuses pinned runs.
+- Configure filesystem run cleanup under `storage.lifecycle` with duration strings such as `archiveAfter: "7d"` and `deleteAfter: "30d"`; defaults are enabled true, archiveAfter `7d`, deleteAfter `30d`, tmp archiveAfter `1d`/deleteAfter `2d`, runOn run/open/runs, and throttle `1h`; per-workflow overrides live under `storage.lifecycle.workflows`, and `trailstep init` writes the explicit defaults while preserving existing values. `run`, `open`, and `runs` automatically trigger the same core sweep per `runOn`, throttled through `.trailstep/.storage-lifecycle.json` and serialized by `.trailstep/.storage-lifecycle.lock`; failures warn on stderr and never fail the command.
+- Each workflow run creates `.trailstep/tmp/<runId>/` and exposes it as `TRAILSTEP_TMP_DIR` to every agent invocation (provider env cannot override it); write ephemeral/scratch files only there, not in the repository or other `.trailstep` directories. `.trailstep/tmp/project/` is opt-in per project.
+- `trailstep storage gc` applies the configured lifecycle, bypasses the automatic throttle, and skips pinned runs. `restore` refuses to overwrite hot runs and removes the archive copy after success. `pin`/`unpin` operate on hot runs; restore archived runs first. `delete` removes hot or archived runs but refuses pinned runs.
 - Use `trailstep continue` for normal continuation and `trailstep retry` for failed steps instead of adding a custom resume path.
 - Keep reusable workflow behavior in workflow source and package exports, not in generated run directories.
 - If TrailStep reports that the CLI or packaged skills are out of date, run `trailstep update`.

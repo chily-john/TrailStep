@@ -1,5 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { listRunSummaries } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import { main } from "../../../../index.js";
@@ -430,7 +430,10 @@ describe("continue command", () => {
     ).resolves.toBe(1);
 
     expect(lines.join("\n")).toContain("Cleared pending cancellation: wait-run");
-    expect(errors.join("\n")).toContain("Run is not waiting");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("Run is not waiting");
+    expect(errors[0]).toContain("trailstep retry <workflow-ref> <runName>");
+    expect(errors[0]).not.toContain("\n");
     await expect(readFile(join(runDir, "cancel.json"), "utf8")).rejects.toThrow();
     await expect(readFile(join(cwd, "wait-count.txt"), "utf8")).resolves.toBe("1");
     const events = await readFile(join(runDir, "events.jsonl"), "utf8");
@@ -438,6 +441,61 @@ describe("continue command", () => {
     expect(events).toContain("workflow.cancelled");
     expect(events).not.toContain("workflow.resumed");
     expect(events).not.toContain("workflow.completed");
+  });
+
+  it("includes the retry hint on one line when an interrupted run is not waiting", async ({
+    task,
+  }) => {
+    const cwd = join(nodeTmpContinueTestsDir(task.id), "wait-interrupted");
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await markProjectRoot(cwd);
+    const runName = "interrupted-run";
+    const runDir = join(cwd, ".trailstep", "runs", runName);
+    await mkdir(runDir, { recursive: true });
+    const events = [
+      {
+        id: "workflow-started",
+        runId: runName,
+        workflowId: "waiting",
+        timestamp: "2026-01-01T00:00:00.000Z",
+        schemaVersion: "v0",
+        type: "workflow.started",
+        payload: { workflowRef: "./workflows/waiting.mjs" },
+      },
+      {
+        id: "publish-started",
+        runId: runName,
+        workflowId: "waiting",
+        stepId: "publish",
+        timestamp: "2026-01-01T00:00:01.000Z",
+        schemaVersion: "v0",
+        type: "step.started",
+        payload: {},
+      },
+    ];
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${events.map((event) => JSON.stringify(event)).join("\n")}\n`,
+      "utf8",
+    );
+    const errors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["continue", runName],
+        cwd,
+        env: {},
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+      }),
+    ).resolves.toBe(1);
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(
+      `Run is not waiting: ${resolve(cwd, ".trailstep", "runs", runName)}`,
+    );
+    expect(errors[0]).toContain("If this run failed, was cancelled, or was interrupted mid-step");
+    expect(errors[0]).toContain("trailstep retry <workflow-ref> <runName>");
+    expect(errors[0]).not.toContain("\n");
   });
 
   it("recovers a cancelled waiting workflow through retry and a fresh wait", async ({ task }) => {

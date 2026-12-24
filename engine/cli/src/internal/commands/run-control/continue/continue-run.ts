@@ -154,7 +154,9 @@ export async function continueWaitingRun(
   if (answeredBranches.length === 0) {
     const pendingWait = findLatestPendingWait(events);
     if (!pendingWait) {
-      context.io.writeError(`Run is not waiting: ${resolvedRun.runDir}`);
+      context.io.writeError(
+        `Run is not waiting: ${resolvedRun.runDir}. If this run failed, was cancelled, or was interrupted mid-step, recover with: trailstep retry <workflow-ref> <runName>`,
+      );
       return 1;
     }
 

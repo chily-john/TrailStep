@@ -7,8 +7,5 @@ export {
   UpdateTargetResolutionError,
 } from "./update-targets.js";
 export type { UpdateCommandArgs, UpdateScope } from "./update-targets.types.js";
-export type {
-  WorkflowPackageUpdatePlan,
-  WorkflowPackageUpdateTarget,
-} from "./workflow-update-targets.js";
+export type { WorkflowPackageUpdatePlan } from "./workflow-update-targets.js";
 export { resolveWorkflowPackageUpdateTargets } from "./workflow-update-targets.js";

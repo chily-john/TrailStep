@@ -125,11 +125,6 @@ export function derivedCancellationMarker(input: {
   };
 }
 
-/** Whether a possibly-undefined AbortSignal has aborted. */
-export function isAbortSignalAborted(signal: AbortSignal | undefined): boolean {
-  return signal?.aborted === true;
-}
-
 /** The cancellation marker for an aborted signal, or undefined when not aborted. */
 export function abortedSignalMarker(
   signal: AbortSignal | undefined,
@@ -145,7 +140,7 @@ export function abortedSignalCancellation(
 }
 
 /** The cancellation marker carried by an aborted execution signal, if any. */
-export function cancellationMarkerFromSignal(signal: AbortSignal): CancellationMarker {
+function cancellationMarkerFromSignal(signal: AbortSignal): CancellationMarker {
   const reason = signal.reason;
   if (reason instanceof WorkflowCancellationError) {
     return reason.cancellation;
@@ -163,7 +158,7 @@ export function workflowCancellationFromSignal(signal: AbortSignal): WorkflowCan
 }
 
 /** True when the aborted signal carries the workflow-cancellation cause (not timeout). */
-export function isWorkflowCancellationSignal(signal: AbortSignal | undefined): boolean {
+function isWorkflowCancellationSignal(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true && signal.reason instanceof WorkflowCancellationError;
 }
 

@@ -20,6 +20,10 @@ import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.
 import { resolveCliCommandForSpawn } from "../../../../../providers/cli-runtime/process/process.js";
 import { createEvent } from "../../../../../run-store/events/events.js";
 import {
+  throwIfSignalAborted,
+  workflowCancellationFromSignal,
+} from "../../../../cancellation/cancellation.js";
+import {
   createSpawnFailureScope,
   dispatchProvenanceFields,
   type SpawnFailureScope,
@@ -59,6 +63,7 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
   readonly runId: string;
   readonly workflowId: string;
 }): Promise<TOutput> {
+  throwIfSignalAborted(options.signal);
   const agentConfig = options.config.customProviders[options.target.provider];
   if (!agentConfig) {
     throw new TrailStepFailureError({
@@ -105,6 +110,7 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
   };
 
   try {
+    throwIfSignalAborted(options.signal);
     // Emit agent.spawned and retain the constructed event: its ID is the
     // actual-attempt anchor referenced by prompt/output/failure events.
     const spawnedEvent = createEvent({
@@ -151,7 +157,7 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
     // always cleared on settle so idle timeouts cannot fire into later steps.
     const controller = new AbortController();
     let timedOut = false;
-    const onCallerAbort = (): void => controller.abort();
+    const onCallerAbort = (): void => controller.abort(options.signal?.reason);
     if (options.signal?.aborted === true) {
       controller.abort();
     } else {
@@ -160,6 +166,7 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
     let timer: ReturnType<typeof setTimeout> | undefined;
     let spawnPromiseSettled: Promise<void> | undefined;
     try {
+      throwIfSignalAborted(options.signal);
       // Custom binaries may also be npm .cmd shims on Windows; resolve to the
       // Node entrypoint (no-op on other platforms) so shell:false keeps working.
       const executable = await resolveCliCommandForSpawn({
@@ -167,6 +174,9 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
         args,
         env: childEnv ?? providerEnv ?? options.env,
       });
+      if (controller.signal.aborted) {
+        throw workflowCancellationFromSignal(controller.signal);
+      }
       const spawnPromise = (options.runner ?? spawnWorkingAgentProcess)({
         command: executable.command,
         args: executable.args,

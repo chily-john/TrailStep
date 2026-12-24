@@ -5,12 +5,7 @@ import {
   invalidArrayCandidateFailure,
   isRunnableBranchCandidate,
 } from "./branch-identity.js";
-import {
-  cancelQueuedAndPreventableBranches,
-  enqueueBranch,
-  runBranch,
-  terminalizeTrack,
-} from "./branch-runner.js";
+import { enqueueBranch, runBranch } from "./branch-runner.js";
 import { createPersistedTrackRetryPlan } from "./retry-plan.js";
 import type {
   BranchState,
@@ -23,6 +18,7 @@ import {
   emitBranchStatus,
   isBranchTerminalStatus,
   publicTerminalResult,
+  terminalizeTrack,
 } from "./track-state.js";
 import {
   decrementActiveParallelGroup,
@@ -57,6 +53,7 @@ export async function runRootContinuationArrayScheduler(
     queue,
     pendingJoins: [],
     activeByParallelGroup: new Map<string, number>(),
+    trackAbort: new AbortController(),
     workers,
     rootBranchId,
     splitOccurred: options.rootIsArray === true,
@@ -64,6 +61,10 @@ export async function runRootContinuationArrayScheduler(
     terminalResult: undefined,
     terminalBranchId: undefined,
     terminalKind: undefined,
+    terminalization: undefined,
+    terminalCancellation: undefined,
+    acceptedStartedStepIdByBranch: new Map<string, string>(),
+    trackedWorkers: new Map<string, Promise<void>>(),
   };
 
   if (options.retry !== undefined) {
@@ -116,7 +117,23 @@ export async function runRootContinuationArrayScheduler(
   try {
     await new Promise<void>((resolve, reject) => {
       const schedule = (): void => {
-        if (runtime.terminalResult !== undefined || queue.length === 0) {
+        const finish = (): void => {
+          const terminalization = runtime.terminalization;
+          if (terminalization === undefined) {
+            resolve();
+            return;
+          }
+          void terminalization.promise.then(
+            () => resolve(),
+            (error: unknown) => reject(error),
+          );
+        };
+
+        if (runtime.terminalResult !== undefined) {
+          finish();
+          return;
+        }
+        if (queue.length === 0) {
           if (activeWorkers === 0) {
             resolve();
           }
@@ -131,18 +148,24 @@ export async function runRootContinuationArrayScheduler(
           const queued = shiftRunnableQueuedBranch(queue, runtime.activeByParallelGroup);
           if (queued === undefined) {
             if (activeWorkers === 0) {
-              resolve();
+              finish();
             }
             return;
           }
           activeWorkers += 1;
           incrementActiveParallelGroup(queued.parallelGroupId, runtime.activeByParallelGroup);
+          const ownerBranchId = queued.branch.branchId;
+          let settleWorker: () => void = () => undefined;
+          const workerSettlement = new Promise<void>((workerResolve) => {
+            settleWorker = workerResolve;
+          });
+          runtime.trackedWorkers.set(ownerBranchId, workerSettlement);
 
           void (async () => {
             try {
               const branchResult = await runBranch(runtime, queued);
               if (branchResult.status !== "success" && branchResult.status !== "waiting") {
-                await terminalizeTrack(runtime, branchResult);
+                await terminalizeTrack(runtime, branchResult, undefined, ownerBranchId);
               }
             } catch (error) {
               // A branch that THROWS (a failed branch event append, an unexpected runtime bug)
@@ -150,6 +173,8 @@ export async function runRootContinuationArrayScheduler(
               // non-awaited chain, which was a no-op once the promise had already resolved.
               await reportWorkerFailure(runtime, queued, error, reject);
             } finally {
+              runtime.trackedWorkers.delete(ownerBranchId);
+              settleWorker();
               activeWorkers -= 1;
               decrementActiveParallelGroup(queued.parallelGroupId, runtime.activeByParallelGroup);
               schedule();
@@ -171,8 +196,9 @@ export async function runRootContinuationArrayScheduler(
   }
 
   if (runtime.terminalResult !== undefined) {
-    await cancelQueuedAndPreventableBranches(runtime, runtime.terminalBranchId);
-    await Promise.all(branches.map((branch) => emitBranchStatus(options, branch)));
+    if (runtime.terminalization !== undefined) {
+      await runtime.terminalization.promise;
+    }
     return publicTerminalResult(runtime.terminalResult);
   }
 
@@ -186,7 +212,7 @@ export async function runRootContinuationArrayScheduler(
       message: `Schedule drained with branches that never ran: ${branchIds.join(", ")}.`,
       details: { branchIds },
     };
-    await Promise.all(branches.map((branch) => emitBranchStatus(options, branch)));
+    await Promise.all(branches.map((branch) => emitBranchStatus(runtime, branch)));
     return { status: "failure", failure };
   }
 
@@ -194,7 +220,7 @@ export async function runRootContinuationArrayScheduler(
   if (waitingBranches.length > 0) {
     const waitingBranch = waitingBranches.find((branch) => branch.wait !== undefined);
     if (waitingBranch?.wait !== undefined) {
-      await Promise.all(branches.map((branch) => emitBranchStatus(options, branch)));
+      await Promise.all(branches.map((branch) => emitBranchStatus(runtime, branch)));
       return { status: "waiting", wait: waitingBranch.wait };
     }
     const branchIds = waitingBranches.map((branch) => branch.branchId);
@@ -203,11 +229,11 @@ export async function runRootContinuationArrayScheduler(
       message: `Waiting branches have no recorded wait: ${branchIds.join(", ")}.`,
       details: { branchIds },
     };
-    await Promise.all(branches.map((branch) => emitBranchStatus(options, branch)));
+    await Promise.all(branches.map((branch) => emitBranchStatus(runtime, branch)));
     return { status: "failure", failure };
   }
 
-  await Promise.all(branches.map((branch) => emitBranchStatus(options, branch)));
+  await Promise.all(branches.map((branch) => emitBranchStatus(runtime, branch)));
 
   const terminalBranches = branches.filter((branch) => isBranchTerminalStatus(branch.status));
   const joinContinuationBranch = [...terminalBranches]
@@ -282,10 +308,15 @@ async function reportWorkerFailure(
   queued.branch.updatedAt = new Date().toISOString();
 
   try {
-    await terminalizeTrack(runtime, failure, {
-      branchId: queued.branch.branchId,
-      kind: "failure",
-    });
+    await terminalizeTrack(
+      runtime,
+      failure,
+      {
+        branchId: queued.branch.branchId,
+        kind: "failure",
+      },
+      queued.branch.branchId,
+    );
   } catch {
     // terminalizeTrack persists branch state; if that also fails there is nothing left to do,
     // and the rejection below still surfaces the original error.

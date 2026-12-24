@@ -20,6 +20,7 @@ import {
   spawnRetryDelayMs,
 } from "../../../../../providers/targeting/targeting.js";
 import { createEvent } from "../../../../../run-store/events/events.js";
+import { throwIfSignalAborted } from "../../../../cancellation/cancellation.js";
 import {
   createSpawnFailureScope,
   dispatchProvenanceFields,
@@ -91,6 +92,7 @@ export async function spawnFormatWithTransientRetry(options: {
   const dispatchProvenance = options.dispatchProvenance;
   const parentScope = options.spawnFailureScope;
   for (let spawnTry = options.startSpawnTry ?? 1; ; spawnTry += 1) {
+    throwIfSignalAborted(options.signal);
     // Fresh per-transient-spawn child. Handled transient failures and
     // successes discard it (close without forward); only terminal spawn
     // failures record into it and forward to the command-owned parent before
@@ -145,6 +147,7 @@ export async function spawnFormatWithTransientRetry(options: {
 
       let result: WorkingAgentProcessResult;
       try {
+        throwIfSignalAborted(options.signal);
         result = await spawnManifestPhase({
           phase: "format",
           stepId: options.stepId,
@@ -413,6 +416,7 @@ export async function spawnManifestPhase(options: {
   readonly timeoutMs?: number;
   readonly progress?: AgentProgressTracker;
 }): Promise<WorkingAgentProcessResult> {
+  throwIfSignalAborted(options.signal);
   // npm-installed provider CLIs (e.g. pi) are .cmd shims on Windows and cannot
   // be spawned by bare name with shell:false; resolve to the Node entrypoint
   // (no-op on other platforms) so argv is never reinterpreted by a shell.
@@ -421,6 +425,7 @@ export async function spawnManifestPhase(options: {
     args: options.args,
     env: options.env,
   });
+  throwIfSignalAborted(options.signal);
   // Link caller cancellation and the per-phase timeout into one signal so a
   // timed-out phase actually terminates the child process tree (the spawn
   // primitive kills on abort) instead of leaking it. The race rejection below
@@ -437,6 +442,7 @@ export async function spawnManifestPhase(options: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let spawnPromiseSettled: Promise<void> | undefined;
   try {
+    throwIfSignalAborted(options.signal);
     const spawnPromise = (options.runner ?? spawnWorkingAgentProcess)({
       command: executable.command,
       args: executable.args,

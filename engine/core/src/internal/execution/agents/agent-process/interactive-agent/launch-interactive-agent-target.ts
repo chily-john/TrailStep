@@ -16,6 +16,7 @@ import { withTrailstepTmpDirEnv } from "../../../../../contracts/trailstep/trail
 import { errorMessage, isNodeError } from "../../../../../json/json.js";
 import { resolveCliCommandForSpawn } from "../../../../providers/cli-runtime/process/process.js";
 import { writePromptRecord } from "../../../../run-store/artifacts/artifacts.js";
+import { throwIfSignalAborted } from "../../../cancellation/cancellation.js";
 import { terminateChildProcessTree, trackLiveChild } from "../child-process/child-process.js";
 import { renderCustomProviderArgs } from "../custom-provider/custom-provider.js";
 
@@ -42,6 +43,7 @@ export type LaunchInteractiveAgentTargetResult = InteractiveProcessResult & {
 export async function launchInteractiveAgentTarget(
   options: LaunchInteractiveAgentTargetOptions,
 ): Promise<LaunchInteractiveAgentTargetResult> {
+  throwIfSignalAborted(options.signal);
   const manifestProvider = options.config.providers?.[options.target.provider];
   const legacyCustomProvider = options.config.customProviders?.[options.target.provider];
   if (
@@ -77,9 +79,11 @@ export async function launchInteractiveAgentTarget(
     if (args.includes(options.promptFile)) {
       await writePromptRecord({ promptFile: options.promptFile, content: options.prompt });
     }
+    throwIfSignalAborted(options.signal);
 
     let result: InteractiveProcessResult;
     try {
+      throwIfSignalAborted(options.signal);
       result = await (options.runner ?? spawnInteractiveProcess)({
         command,
         args,
@@ -145,6 +149,7 @@ export async function launchInteractiveAgentTarget(
   if (args.includes(options.promptFile)) {
     await writePromptRecord({ promptFile: options.promptFile, content: options.prompt });
   }
+  throwIfSignalAborted(options.signal);
 
   const result = await (options.runner ?? spawnInteractiveProcess)({
     command: customProvider.binary,

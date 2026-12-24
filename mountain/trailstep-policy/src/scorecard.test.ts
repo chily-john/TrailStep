@@ -257,8 +257,11 @@ describe("golden scorecard over engine/core/src", () => {
     // HS3-4/AQ4-3 hot-evidence containment adds three production value edges
     // (retrieve/inspect/source-link import the run-store front-door containment
     // helpers): 299/1336/788/548 -> 299/1339/791/548.
+    // OI-010 fail-fast cancellation adds internal cancellation/scheduler import
+    // edges and one test file with six test import edges: production value
+    // edges 791 -> 801, files unchanged; the golden test tree pins 299.
     expect(first.files.production).toBe(299);
-    expect(first.edges.production).toEqual({ total: 1339, value: 791, type: 548 });
+    expect(first.edges.production).toEqual({ total: 1349, value: 801, type: 548 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -313,12 +316,13 @@ describe("golden scorecard over engine/core/src", () => {
     // one owner test child: 103 -> 104. Work order A adds the colocated
     // project-state-store.test.ts under run-store/artifacts as one owner test
     // child (not a width child, even though the owner folder is now 8/8):
-    // 104 -> 105.
+    // 104 -> 105. OI-010 adds the fail-fast cancellation test file under
+    // run-workflow: owner test children 105 -> 106.
     expect(first.metrics.folderWidth.owner.folders).toBe(86);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("engine/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(105);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(106);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);

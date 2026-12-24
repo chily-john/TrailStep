@@ -4,6 +4,73 @@ import { WorkflowCancellationError } from "../../../../cancellation/cancellation
 import { runWithStepControl } from "./control.js";
 
 describe("runWithStepControl", () => {
+  it("does not read cancellation or invoke the runner when the execution signal is already aborted", async () => {
+    const controller = new AbortController();
+    const cancellation = new WorkflowCancellationError({
+      requestedAt: "2026-01-01T00:00:00.000Z",
+      reason: "branch_failure",
+      source: "branch:worker-1",
+    });
+    controller.abort(cancellation);
+    let readCalls = 0;
+    let runCalls = 0;
+
+    await expect(
+      runWithStepControl({
+        stepId: "step-a",
+        executionSignal: controller.signal,
+        readCancellation: async () => {
+          readCalls += 1;
+          return undefined;
+        },
+        run: async () => {
+          runCalls += 1;
+          return "unexpected";
+        },
+      }),
+    ).rejects.toBe(cancellation);
+    expect(readCalls).toBe(0);
+    expect(runCalls).toBe(0);
+  });
+
+  it("lets an execution abort win before the timeout and rejects with its normalized cancellation", async () => {
+    const controller = new AbortController();
+    const cancellation = new WorkflowCancellationError({
+      requestedAt: "2026-01-01T00:00:00.000Z",
+      reason: "branch_failure",
+      source: "branch:worker-1",
+    });
+    let runnerAborted = false;
+    let rejectRunner: (error: unknown) => void = () => undefined;
+    const control = runWithStepControl({
+      stepId: "step-a",
+      timeoutMs: 5_000,
+      executionSignal: controller.signal,
+      readCancellation: async () => undefined,
+      run: async (signal) => {
+        const runner = new Promise<string>((_resolve, reject) => {
+          rejectRunner = reject;
+        });
+        signal.addEventListener(
+          "abort",
+          () => {
+            runnerAborted = true;
+            const error = new Error("aborted");
+            error.name = "AbortError";
+            rejectRunner(error);
+          },
+          { once: true },
+        );
+        return await runner;
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    controller.abort(cancellation);
+
+    await expect(control).rejects.toBe(cancellation);
+    expect(runnerAborted).toBe(true);
+  });
+
   it("reports an unexpected step failure that arrives after a cancellation", async () => {
     const reported: unknown[] = [];
     let rejectRun: ((error: unknown) => void) | undefined;

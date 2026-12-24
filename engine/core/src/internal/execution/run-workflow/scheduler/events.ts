@@ -1,6 +1,6 @@
 import type { Event } from "../../../../contracts/events/events.types.js";
 import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
-import type { BranchState } from "./scheduler.types.js";
+import type { BranchState, SchedulerRuntime } from "./scheduler.types.js";
 
 export function decorateBranchEvent(
   event: Event,
@@ -102,4 +102,44 @@ export function createResumedBranchEventDecorator(options: {
       return latestStepId;
     },
   };
+}
+
+/**
+ * Bounded wait after terminalization for still-active sibling branches to
+ * observe the abort and emit their terminal cancellation events before the
+ * workflow terminal event is written.
+ */
+export const TRACK_CANCELLATION_BARRIER_MS = 1000;
+
+/**
+ * The single terminal admission policy for durable branch events.
+ *
+ * While terminalization is active (`barrier`), only a cancelled branch's
+ * paired `step.cancelled` for its accepted started step and scheduler-owned
+ * `branch.statusChanged` events are admitted. After the barrier closes
+ * (`closed`), late work cannot emit any branch event at all. `branch.created`
+ * is never admitted once terminalization has begun.
+ */
+export function admitBranchEvent(
+  runtime: SchedulerRuntime,
+  branch: BranchState,
+  event: Event,
+): boolean {
+  if (runtime.terminalResult === undefined) {
+    return true;
+  }
+  const phase = runtime.terminalization?.phase ?? "barrier";
+  if (phase === "closed") {
+    return false;
+  }
+  if (event.type === "branch.statusChanged") {
+    return true;
+  }
+  if (event.type === "step.cancelled") {
+    if (branch.status !== "cancelled" || event.stepId === undefined) {
+      return false;
+    }
+    return runtime.acceptedStartedStepIdByBranch.get(branch.branchId) === event.stepId;
+  }
+  return false;
 }

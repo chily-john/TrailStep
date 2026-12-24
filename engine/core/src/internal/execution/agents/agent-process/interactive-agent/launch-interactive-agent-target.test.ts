@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { WorkflowCancellationError } from "../../../cancellation/cancellation.js";
 import { launchInteractiveAgentTarget } from "./launch-interactive-agent-target.js";
 
 describe("launchInteractiveAgentTarget", () => {
@@ -305,5 +306,38 @@ describe("launchInteractiveAgentTarget", () => {
         message: expect.stringMatching(/interactiveArgs/i),
       },
     });
+  });
+});
+
+describe("launchInteractiveAgentTarget pre-abort", () => {
+  it("does not write the prompt or invoke the runner when pre-aborted", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-launch-pre-abort-"));
+    const promptFile = join(cwd, "launch-prompt.md");
+    const controller = new AbortController();
+    const cancellation = new WorkflowCancellationError({
+      requestedAt: "2026-01-01T00:00:00.000Z",
+      reason: "branch_failure",
+      source: "branch:worker-1",
+    });
+    controller.abort(cancellation);
+    let runnerCalls = 0;
+
+    await expect(
+      launchInteractiveAgentTarget({
+        cwd,
+        prompt: "Should not launch.",
+        promptFile,
+        config: { version: 1, customProviders: {}, agents: {} },
+        target: { provider: "local" },
+        signal: controller.signal,
+        runner: async () => {
+          runnerCalls += 1;
+          return { exitCode: 0 };
+        },
+      }),
+    ).rejects.toBe(cancellation);
+
+    expect(runnerCalls).toBe(0);
+    await expect(readFile(promptFile, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

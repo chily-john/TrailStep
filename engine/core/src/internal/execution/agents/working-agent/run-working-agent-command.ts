@@ -23,6 +23,10 @@ import {
 import { writePromptRecord } from "../../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import {
+  throwIfSignalAborted,
+  workflowCancellationErrorFrom,
+} from "../../cancellation/cancellation.js";
+import {
   createSpawnFailureScope,
   dispatchProvenanceFields,
 } from "../../dispatch-provenance/dispatch-provenance.js";
@@ -74,6 +78,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
   readonly emit: (event: Event) => Promise<void>;
   readonly runId: string;
 }): Promise<TOutput> {
+  throwIfSignalAborted(options.signal);
   const targets = resolveAgentTargets({
     config: options.config,
     workflowId: options.workflowId,
@@ -118,6 +123,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
 
   for (const [targetIndex, target] of targets.entries()) {
     const targetOrdinal = targetIndex + 1;
+    throwIfSignalAborted(options.signal);
     await options.onTargetAttempt?.(target);
     // Emit agent.targetSelected event
     await options.emit(
@@ -140,6 +146,7 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
     // whole fallback chain in under a second.
     let formatPhaseTerminal = false;
     for (let spawnTry = 1; ; spawnTry += 1) {
+      throwIfSignalAborted(options.signal);
       // Fresh ephemeral failure-correlation root for this dispatch attempt.
       // A reused error value must never carry an earlier attempt’s spawn
       // reference, and sibling/concurrent attempts never share a root.
@@ -156,6 +163,10 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
           spawnFailureScope: failureScope,
         });
       } catch (error) {
+        const cancellation = workflowCancellationErrorFrom(error, options.signal);
+        if (cancellation !== undefined) {
+          throw cancellation;
+        }
         const transient = isTransientWorkingAgentFailure(error);
         const aborted = isSignalAborted(options.signal);
         // Cancellation is not a target failure: an AbortError cancellation skips
@@ -252,6 +263,10 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
           break;
         }
         await sleep(delayMs ?? 0, options.signal);
+        const afterSleepCancellation = workflowCancellationErrorFrom(undefined, options.signal);
+        if (afterSleepCancellation !== undefined) {
+          throw afterSleepCancellation;
+        }
         if (isSignalAborted(options.signal)) {
           throw workingAgentAbortError(
             `Working agent step ${options.step.id} for role ${options.roleName} was aborted.`,
@@ -268,6 +283,10 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
 
   // An abort that landed while the final failure event was being written must
   // still surface as cancellation rather than an exhausted target chain.
+  const finalCancellation = workflowCancellationErrorFrom(undefined, options.signal);
+  if (finalCancellation !== undefined) {
+    throw finalCancellation;
+  }
   if (isSignalAborted(options.signal)) {
     throw workingAgentAbortError(
       `Working agent step ${options.step.id} for role ${options.roleName} was aborted.`,

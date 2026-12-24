@@ -20,6 +20,7 @@ import {
   type SpawnRetryPolicy,
 } from "../../../../../providers/targeting/targeting.js";
 import { createEvent } from "../../../../../run-store/events/events.js";
+import { throwIfSignalAborted } from "../../../../cancellation/cancellation.js";
 import {
   createSpawnFailureScope,
   dispatchProvenanceFields,
@@ -71,6 +72,7 @@ export async function runManifestWorkingProvider<TOutput extends PlainObject>(op
   readonly runId: string;
   readonly workflowId: string;
 }): Promise<TOutput> {
+  throwIfSignalAborted(options.signal);
   const registration = options.config.providers?.[options.target.provider];
   const manifest = registration?.manifest;
   const working = manifest?.working;
@@ -175,6 +177,7 @@ export async function runManifestWorkingProvider<TOutput extends PlainObject>(op
   const dispatchProvenance = options.dispatchProvenance;
   const parentScope = options.spawnFailureScope;
 
+  throwIfSignalAborted(options.signal);
   const spawnedEvent = createEvent({
     runId: options.runId,
     workflowId: options.workflowId,

@@ -51,6 +51,12 @@ export interface RunContinuationOptions extends RunRuntimeOptions {
    * continuation runs without a scheduler (standalone entry points, tests).
    */
   readonly branchId?: string;
+  /**
+   * Internal scheduler execution signal. Aborted with a derived
+   * WorkflowCancellationError marker when the track terminalizes; between-step
+   * checks return a cancelled result instead of starting new work.
+   */
+  readonly executionSignal?: AbortSignal;
 }
 
 export interface ResumeWaitOptions {

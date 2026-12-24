@@ -4,7 +4,7 @@ import { normalizeShape } from "../../../authoring/shape/shape.js";
 import type { ContinuationResult, StepNode } from "../../../authoring/step/step.js";
 import { isDoneNode } from "../../../authoring/step/step.js";
 import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
-import { readCancellationMarker } from "../../cancellation/cancellation.js";
+import { abortedSignalMarker, readCancellationMarker } from "../../cancellation/cancellation.js";
 import { stepExecutionFailure } from "../../failures/failures.js";
 import type { WorkflowInvocationFrame } from "./run-continuation.types.js";
 import { runStepExecution } from "./run-step-execution.js";
@@ -105,9 +105,17 @@ export async function runContinuation(
     );
 
   runLoop: while (true) {
+    const abortedMarker = abortedSignalMarker(options.executionSignal);
+    if (abortedMarker !== undefined) {
+      return { status: "cancelled", cancellation: abortedMarker };
+    }
     const pendingCancellation = await readCancellationMarker(runtime.runDir);
     if (pendingCancellation !== undefined) {
       return { status: "cancelled", cancellation: pendingCancellation };
+    }
+    const postReadMarker = abortedSignalMarker(options.executionSignal);
+    if (postReadMarker !== undefined) {
+      return { status: "cancelled", cancellation: postReadMarker };
     }
 
     if (isDoneNode(node)) {
@@ -214,6 +222,9 @@ export async function runContinuation(
       ...(options.returnContinuationArrays === undefined
         ? {}
         : { returnContinuationArrays: options.returnContinuationArrays }),
+      ...(options.executionSignal === undefined
+        ? {}
+        : { executionSignal: options.executionSignal }),
       splitPostContinuations: splitPostContinuationsForCurrentFrames,
     });
     if (shaped.kind === "result") {
@@ -232,6 +243,11 @@ export async function runContinuation(
         status: "failure",
         failure: continuationFailure(`wait resume for step ${resumeWait.stepId}`),
       };
+    }
+
+    const preStepMarker = abortedSignalMarker(options.executionSignal);
+    if (preStepMarker !== undefined) {
+      return { status: "cancelled", cancellation: preStepMarker };
     }
 
     let stepIndex: number;
@@ -271,6 +287,9 @@ export async function runContinuation(
       ...(options.returnContinuationArrays === undefined
         ? {}
         : { returnContinuationArrays: options.returnContinuationArrays }),
+      ...(options.executionSignal === undefined
+        ? {}
+        : { executionSignal: options.executionSignal }),
       splitPostContinuations: splitPostContinuationsForCurrentFrames,
     });
 

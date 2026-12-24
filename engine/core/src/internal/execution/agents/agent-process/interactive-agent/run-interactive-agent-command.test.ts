@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { done, jsonSchema, step, type Workflow } from "../../../../../api/authoring.js";
 import { type InteractiveProcessRunner, runWorkflow } from "../../../../../index.js";
 import { resolveStepArtifactPaths } from "../../../../run-store/artifacts/artifacts.js";
+import { WorkflowCancellationError } from "../../../cancellation/cancellation.js";
 import { runInteractiveAgentCommand } from "./run-interactive-agent-command.js";
 
 describe("continuation interactive agent roles", () => {
@@ -1628,3 +1629,55 @@ async function completeInteractive(
     "utf8",
   );
 }
+
+describe("runInteractiveAgentCommand pre-abort", () => {
+  it("does not prepare artifacts or invoke the runner when pre-aborted", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-interactive-pre-abort-"));
+    const runDir = join(cwd, ".trailstep", "runs", "interactive-pre-abort-run");
+    const artifactPaths = resolveStepArtifactPaths({ runDir, stepId: "review", stepIndex: 1 });
+    const controller = new AbortController();
+    const cancellation = new WorkflowCancellationError({
+      requestedAt: "2026-01-01T00:00:00.000Z",
+      reason: "branch_failure",
+      source: "branch:worker-1",
+    });
+    controller.abort(cancellation);
+    let runnerCalls = 0;
+
+    await expect(
+      runInteractiveAgentCommand({
+        config: {
+          version: 1,
+          customProviders: {
+            terminalAgent: { binary: "terminal-agent", interactiveArgs: ["{{promptFile}}"] },
+          },
+          agents: { small: [{ provider: "terminalAgent" }] },
+        },
+        workflowId: "interactive-pre-abort-workflow",
+        roleName: "reviewer",
+        role: { size: "small" },
+        stepId: "review",
+        renderedPrompt: "Should not run.",
+        runDir,
+        outputSchema: jsonSchema({
+          type: "object",
+          properties: { notes: { type: "string" } },
+          required: ["notes"],
+          additionalProperties: false,
+        }),
+        artifactPaths,
+        outputMode: "json",
+        signal: controller.signal,
+        runner: async () => {
+          runnerCalls += 1;
+          return { exitCode: 0 };
+        },
+      }),
+    ).rejects.toBe(cancellation);
+
+    expect(runnerCalls).toBe(0);
+    await expect(readFile(artifactPaths.interactiveFile, "utf8")).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+});

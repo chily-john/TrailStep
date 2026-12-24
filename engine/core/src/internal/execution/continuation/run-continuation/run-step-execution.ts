@@ -10,6 +10,8 @@ import { firstPromptPhase, getStepPhases } from "../../../authoring/step/step.js
 import { createEvent } from "../../../run-store/events/events.js";
 import { attemptBudget } from "../../../run-store/run-state/run-state.js";
 import {
+  abortedSignalMarker,
+  type CancellationMarker,
   cancellationPayload,
   isWorkflowCancellationError,
 } from "../../cancellation/cancellation.js";
@@ -34,6 +36,8 @@ export interface StepExecutionContext {
   /** Durable scheduler branch executing this step, when running under the scheduler (A2b). */
   readonly branchId?: string;
   readonly workflowId: string;
+  /** Internal scheduler execution signal for cancellation-aware steps. */
+  readonly executionSignal?: AbortSignal;
   /** Whether array/parallel node returns shape into a scheduler split result. */
   readonly returnContinuationArrays?: boolean;
   readonly splitPostContinuations: (
@@ -100,6 +104,32 @@ export async function runStepExecution(
     attemptWaitOutputs[waitId] = output;
   }
 
+  // A resumed wait step already emitted step.started in its original process,
+  // so it counts as started for paired step.cancelled emission visibility.
+  let stepStartedEmitted = resumeWait !== undefined;
+  const cancellationOutcome = async (
+    cancellation: CancellationMarker,
+  ): Promise<StepExecutionOutcome> => {
+    if (stepStartedEmitted) {
+      await runtime.emit(
+        createEvent({
+          runId: runtime.runId,
+          workflowId,
+          stepId: config.id,
+          type: "step.cancelled",
+          payload: cancellationPayload(cancellation),
+        }),
+      );
+      stepStartedEmitted = false;
+    }
+    return { kind: "result", result: { status: "cancelled", cancellation } };
+  };
+
+  const initialAbortedMarker = abortedSignalMarker(context.executionSignal);
+  if (initialAbortedMarker !== undefined) {
+    return await cancellationOutcome(initialAbortedMarker);
+  }
+
   if (resumeWait === undefined && recordedFailures >= retryPolicy.maxAttempts) {
     const failure = exhaustedStepAttemptFailure({
       stepId: config.id,
@@ -136,6 +166,7 @@ export async function runStepExecution(
         },
       }),
     );
+    stepStartedEmitted = true;
   }
 
   const budgetAtEntry =
@@ -149,6 +180,10 @@ export async function runStepExecution(
 
   let attempt = initialAttempt;
   for (;;) {
+    const iterationAbortedMarker = abortedSignalMarker(context.executionSignal);
+    if (iterationAbortedMarker !== undefined) {
+      return await cancellationOutcome(iterationAbortedMarker);
+    }
     if (runtime.getRunState !== undefined) {
       const liveBudget = attemptBudget(runtime.getRunState(), {
         branchId: attemptBranchId,
@@ -171,6 +206,9 @@ export async function runStepExecution(
         ...(context.returnContinuationArrays === undefined
           ? {}
           : { returnContinuationArrays: context.returnContinuationArrays }),
+        ...(context.executionSignal === undefined
+          ? {}
+          : { executionSignal: context.executionSignal }),
         timeoutPolicy,
         stallPolicy,
         maxSubPrompts,
@@ -181,20 +219,13 @@ export async function runStepExecution(
         splitPostContinuations: context.splitPostContinuations,
       });
     } catch (error) {
-      if (isWorkflowCancellationError(error)) {
-        await runtime.emit(
-          createEvent({
-            runId: runtime.runId,
-            workflowId,
-            stepId: config.id,
-            type: "step.cancelled",
-            payload: cancellationPayload(error.cancellation),
-          }),
-        );
-        return {
-          kind: "result",
-          result: { status: "cancelled", cancellation: error.cancellation },
-        };
+      // Execution-signal cancellation wins over provider AbortError/exit-code
+      // failures; otherwise a cancellation marker error carries its own marker.
+      const cancellation =
+        abortedSignalMarker(context.executionSignal) ??
+        (isWorkflowCancellationError(error) ? error.cancellation : undefined);
+      if (cancellation !== undefined) {
+        return await cancellationOutcome(cancellation);
       }
 
       const failure = stepExecutionFailure(error);
@@ -229,6 +260,10 @@ export async function runStepExecution(
             },
           }),
         );
+        const retryAbortedMarker = abortedSignalMarker(context.executionSignal);
+        if (retryAbortedMarker !== undefined) {
+          return await cancellationOutcome(retryAbortedMarker);
+        }
         continue;
       }
 

@@ -37,6 +37,8 @@ export interface StepAttemptContext {
   /** Durable scheduler branch executing this step, when running under the scheduler (A2b). */
   readonly branchId?: string;
   readonly workflowId: string;
+  /** Internal scheduler execution signal for cancellation-aware steps. */
+  readonly executionSignal?: AbortSignal;
   readonly returnContinuationArrays?: boolean;
   readonly timeoutPolicy: TimeoutPolicy;
   readonly stallPolicy: StallPolicy;
@@ -91,6 +93,7 @@ export async function runStepAttempt(context: StepAttemptContext): Promise<StepA
   const stepResult = await runWithStepControl({
     stepId: config.id,
     timeoutMs: timeoutPolicy.timeoutMs,
+    ...(context.executionSignal === undefined ? {} : { executionSignal: context.executionSignal }),
     readCancellation: async () => await readCancellationMarker(runtime.runDir),
     run: async (signal) =>
       await withStepContext(

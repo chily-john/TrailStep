@@ -26,6 +26,10 @@ import {
   type StepArtifactPaths,
   writePromptRecord,
 } from "../../../../run-store/artifacts/artifacts.js";
+import {
+  throwIfSignalAborted,
+  workflowCancellationErrorFrom,
+} from "../../../cancellation/cancellation.js";
 import { reportUnexpectedFailure } from "../../../failures/failures.js";
 import {
   isInteractiveCompleted,
@@ -67,6 +71,7 @@ export async function runInteractiveAgentCommand(options: {
   /** Receives failures that would otherwise be discarded by the abort path. */
   readonly onUnexpectedError?: (error: unknown) => void;
 }): Promise<{ readonly exitCode: number; readonly output: PlainObject }> {
+  throwIfSignalAborted(options.signal);
   const [target] = resolveAgentTargets({
     config: options.config,
     workflowId: options.workflowId,
@@ -105,6 +110,7 @@ async function runInteractiveAgentTarget(options: {
   readonly attached?: boolean;
   readonly onUnexpectedError?: (error: unknown) => void;
 }): Promise<{ readonly exitCode: number; readonly output: PlainObject }> {
+  throwIfSignalAborted(options.signal);
   const files = options.artifactPaths;
   const thinking = options.target.thinking ?? options.role.thinking;
   const requiresHumanTurn = options.requiresHumanTurn === true;
@@ -118,6 +124,7 @@ async function runInteractiveAgentTarget(options: {
     requiresHumanTurn,
     attached,
   });
+  throwIfSignalAborted(options.signal);
   if (requiresHumanTurn && !attached) {
     throw new TrailStepFailureError({
       code: "interactive_human_turn_unavailable",
@@ -137,27 +144,110 @@ async function runInteractiveAgentTarget(options: {
   const executionCwd = options.cwd ?? files.stepDir;
 
   const abortController = new AbortController();
-  options.signal?.addEventListener("abort", () => abortController.abort(), { once: true });
+  const onCallerAbort = (): void => {
+    abortController.abort(options.signal?.reason);
+  };
+  if (options.signal?.aborted === true) {
+    onCallerAbort();
+  } else {
+    options.signal?.addEventListener("abort", onCallerAbort, { once: true });
+  }
+  try {
+    throwIfSignalAborted(options.signal);
+    const manifestProvider = options.config.providers?.[options.target.provider];
+    const legacyCustomProvider = options.config.customProviders?.[options.target.provider];
+    if (
+      manifestProvider !== undefined &&
+      (manifestProvider.source.type !== "legacy-custom-provider" ||
+        legacyCustomProvider === undefined)
+    ) {
+      const interactive = manifestProvider.manifest.interactive;
+      if (!interactive.supported || interactive.command === undefined) {
+        throw new TrailStepFailureError({
+          code: "agent_provider_interactive_unsupported",
+          message: `Provider '${options.target.provider}' cannot run interactive agent steps because its provider manifest does not declare supported interactive execution.`,
+          details: { provider: options.target.provider },
+        });
+      }
 
-  const manifestProvider = options.config.providers?.[options.target.provider];
-  const legacyCustomProvider = options.config.customProviders?.[options.target.provider];
-  if (
-    manifestProvider !== undefined &&
-    (manifestProvider.source.type !== "legacy-custom-provider" ||
-      legacyCustomProvider === undefined)
-  ) {
-    const interactive = manifestProvider.manifest.interactive;
-    if (!interactive.supported || interactive.command === undefined) {
+      const command = interactive.command;
+      const args = renderCustomProviderArgs({
+        argv: options.target.args ?? interactive.args ?? ["{{prompt}}"],
+        values: {
+          prompt,
+          promptFile: files.promptFile,
+          ...(options.target.model === undefined ? {} : { model: options.target.model }),
+          ...(thinking === undefined ? {} : { thinking }),
+        },
+        errorCode: "interactive_command_invalid",
+        commandDescription: "Manifest interactive provider command",
+      });
+
+      if (args.includes(files.promptFile)) {
+        await writePromptRecord({ promptFile: files.promptFile, content: prompt });
+      }
+
+      return await runProcessUntilExitOrCompletion({
+        stepId: options.stepId,
+        target: options.target.provider,
+        interactiveFile: files.interactiveFile,
+        abortController,
+        onUnexpectedError: options.onUnexpectedError,
+        readOutput: async () => await readCompletedOutput(options),
+        mapSpawnError: (error) =>
+          new TrailStepFailureError({
+            code: "interactive_command_spawn_error",
+            message: `Interactive agent step ${options.stepId} could not start provider '${options.target.provider}'.`,
+            details: {
+              provider: options.target.provider,
+              ...(options.target.model === undefined ? {} : { model: options.target.model }),
+              cause: errorMessage(error),
+            },
+          }),
+        runProcess: async () => {
+          throwIfSignalAborted(options.signal);
+          return await (options.runner ?? spawnInteractiveProcess)({
+            command,
+            args,
+            cwd:
+              manifestProvider.manifest.cwd === undefined
+                ? executionCwd
+                : resolve(executionCwd, manifestProvider.manifest.cwd),
+            shell: false,
+            stdio: "inherit",
+            env:
+              withTrailstepTmpDirEnv(
+                {
+                  ...env,
+                  ...manifestEnvironmentValues(manifestProvider.manifest),
+                  TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile,
+                },
+                options.tmpDir,
+              ) ?? {},
+            signal: abortController.signal,
+          });
+        },
+      });
+    }
+    const agentConfig = legacyCustomProvider;
+    if (!agentConfig) {
       throw new TrailStepFailureError({
-        code: "agent_provider_interactive_unsupported",
-        message: `Provider '${options.target.provider}' cannot run interactive agent steps because its provider manifest does not declare supported interactive execution.`,
+        code: "agent_provider_unavailable",
+        message: `Interactive agent target '${options.target.provider}' does not reference a configured custom agent.`,
         details: { provider: options.target.provider },
       });
     }
 
-    const command = interactive.command;
+    if (!agentConfig.interactiveArgs) {
+      throw new TrailStepFailureError({
+        code: "agent_provider_interactive_unsupported",
+        message: `Custom provider '${options.target.provider}' cannot run interactive agent steps because customProviders.${options.target.provider}.interactiveArgs is not declared.`,
+        details: { provider: options.target.provider },
+      });
+    }
+
     const args = renderCustomProviderArgs({
-      argv: options.target.args ?? interactive.args ?? ["{{prompt}}"],
+      argv: options.target.args ?? agentConfig.interactiveArgs,
       values: {
         prompt,
         promptFile: files.promptFile,
@@ -165,7 +255,7 @@ async function runInteractiveAgentTarget(options: {
         ...(thinking === undefined ? {} : { thinking }),
       },
       errorCode: "interactive_command_invalid",
-      commandDescription: "Manifest interactive provider command",
+      commandDescription: "Interactive agent command",
     });
 
     if (args.includes(files.promptFile)) {
@@ -182,106 +272,38 @@ async function runInteractiveAgentTarget(options: {
       mapSpawnError: (error) =>
         new TrailStepFailureError({
           code: "interactive_command_spawn_error",
-          message: `Interactive agent step ${options.stepId} could not start provider '${options.target.provider}'.`,
+          message: `Interactive agent step ${options.stepId} could not start target '${options.target.provider}'.`,
           details: {
-            provider: options.target.provider,
+            target: options.target.provider,
             ...(options.target.model === undefined ? {} : { model: options.target.model }),
             cause: errorMessage(error),
           },
         }),
-      runProcess: async () =>
-        await (options.runner ?? spawnInteractiveProcess)({
-          command,
+      runProcess: async () => {
+        throwIfSignalAborted(options.signal);
+        return await (options.runner ?? spawnInteractiveProcess)({
+          command: agentConfig.binary,
           args,
           cwd:
-            manifestProvider.manifest.cwd === undefined
-              ? executionCwd
-              : resolve(executionCwd, manifestProvider.manifest.cwd),
+            agentConfig.cwd === undefined ? executionCwd : resolve(executionCwd, agentConfig.cwd),
           shell: false,
           stdio: "inherit",
           env:
             withTrailstepTmpDirEnv(
               {
                 ...env,
-                ...manifestEnvironmentValues(manifestProvider.manifest),
+                ...(agentConfig.env ?? {}),
                 TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile,
               },
               options.tmpDir,
             ) ?? {},
           signal: abortController.signal,
-        }),
+        });
+      },
     });
+  } finally {
+    options.signal?.removeEventListener("abort", onCallerAbort);
   }
-
-  const agentConfig = legacyCustomProvider;
-  if (!agentConfig) {
-    throw new TrailStepFailureError({
-      code: "agent_provider_unavailable",
-      message: `Interactive agent target '${options.target.provider}' does not reference a configured custom agent.`,
-      details: { provider: options.target.provider },
-    });
-  }
-
-  if (!agentConfig.interactiveArgs) {
-    throw new TrailStepFailureError({
-      code: "agent_provider_interactive_unsupported",
-      message: `Custom provider '${options.target.provider}' cannot run interactive agent steps because customProviders.${options.target.provider}.interactiveArgs is not declared.`,
-      details: { provider: options.target.provider },
-    });
-  }
-
-  const args = renderCustomProviderArgs({
-    argv: options.target.args ?? agentConfig.interactiveArgs,
-    values: {
-      prompt,
-      promptFile: files.promptFile,
-      ...(options.target.model === undefined ? {} : { model: options.target.model }),
-      ...(thinking === undefined ? {} : { thinking }),
-    },
-    errorCode: "interactive_command_invalid",
-    commandDescription: "Interactive agent command",
-  });
-
-  if (args.includes(files.promptFile)) {
-    await writePromptRecord({ promptFile: files.promptFile, content: prompt });
-  }
-
-  return await runProcessUntilExitOrCompletion({
-    stepId: options.stepId,
-    target: options.target.provider,
-    interactiveFile: files.interactiveFile,
-    abortController,
-    onUnexpectedError: options.onUnexpectedError,
-    readOutput: async () => await readCompletedOutput(options),
-    mapSpawnError: (error) =>
-      new TrailStepFailureError({
-        code: "interactive_command_spawn_error",
-        message: `Interactive agent step ${options.stepId} could not start target '${options.target.provider}'.`,
-        details: {
-          target: options.target.provider,
-          ...(options.target.model === undefined ? {} : { model: options.target.model }),
-          cause: errorMessage(error),
-        },
-      }),
-    runProcess: async () =>
-      await (options.runner ?? spawnInteractiveProcess)({
-        command: agentConfig.binary,
-        args,
-        cwd: agentConfig.cwd === undefined ? executionCwd : resolve(executionCwd, agentConfig.cwd),
-        shell: false,
-        stdio: "inherit",
-        env:
-          withTrailstepTmpDirEnv(
-            {
-              ...env,
-              ...(agentConfig.env ?? {}),
-              TRAILSTEP_INTERACTIVE_FILE: files.interactiveFile,
-            },
-            options.tmpDir,
-          ) ?? {},
-        signal: abortController.signal,
-      }),
-  });
 }
 
 function definedEnv(
@@ -355,6 +377,13 @@ async function runProcessUntilExitOrCompletion(options: {
   watcherAbortController.abort();
 
   if (winner.type === "processError") {
+    const cancellation = workflowCancellationErrorFrom(
+      winner.error,
+      options.abortController.signal,
+    );
+    if (cancellation !== undefined) {
+      throw cancellation;
+    }
     throw options.mapSpawnError?.(winner.error) ?? winner.error;
   }
 

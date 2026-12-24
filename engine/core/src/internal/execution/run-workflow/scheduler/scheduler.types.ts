@@ -7,6 +7,7 @@ import type {
 } from "../../../../contracts/run-state/run-state.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult, ParallelFailurePolicy } from "../../../authoring/step/step.js";
+import type { CancellationMarker } from "../../cancellation/cancellation.js";
 import type {
   ResumeWaitOptions,
   RunContinuationResult,
@@ -120,12 +121,19 @@ export interface QueuedBranch {
 /**
  * Mutable state shared by the scheduler entry point and its focused helpers.
  */
+export interface TrackTerminalization {
+  readonly promise: Promise<void>;
+  phase: "barrier" | "closed";
+}
+
 export interface SchedulerRuntime {
   readonly options: RunRootContinuationArraySchedulerOptions;
   readonly branches: BranchState[];
   readonly queue: QueuedBranch[];
   readonly pendingJoins: PendingJoin[];
   readonly activeByParallelGroup: Map<string, number>;
+  /** Aborted once when the track terminalizes; the in-flight execution signal. */
+  readonly trackAbort: AbortController;
   workers: number;
   rootBranchId: string;
   splitOccurred: boolean;
@@ -133,6 +141,12 @@ export interface SchedulerRuntime {
   terminalResult: RunContinuationResult | undefined;
   terminalBranchId: string | undefined;
   terminalKind: TrackTerminalKind | undefined;
+  terminalization: TrackTerminalization | undefined;
+  terminalCancellation: CancellationMarker | undefined;
+  /** Current step accepted as started per branch (for cancelled-step pairing). */
+  readonly acceptedStartedStepIdByBranch: Map<string, string>;
+  /** In-flight worker settlements keyed by the branch that owns the worker. */
+  readonly trackedWorkers: Map<string, Promise<void>>;
 }
 
 export type SchedulerBranchScheduling = {

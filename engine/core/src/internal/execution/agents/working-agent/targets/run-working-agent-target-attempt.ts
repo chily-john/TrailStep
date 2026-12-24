@@ -14,6 +14,7 @@ import type {
 import type { PlainObject } from "../../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../../authoring/step/step.js";
 import type { SpawnRetryPolicy } from "../../../../providers/targeting/targeting.js";
+import { throwIfSignalAborted } from "../../../cancellation/cancellation.js";
 import type { SpawnFailureScope } from "../../../dispatch-provenance/dispatch-provenance.js";
 import type { WorkingAgentFiles } from "../../step-agent-files/step-agent-files.js";
 import { runCustomWorkingProvider } from "./custom-provider/custom-provider.js";
@@ -51,6 +52,7 @@ export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(
   readonly emit: (event: Event) => Promise<void>;
   readonly runId: string;
 }): Promise<TOutput> {
+  throwIfSignalAborted(options.signal);
   // The previous attempt is terminated before this point (see agent-process/spawn-outcome:
   // close only resolves after the child has exited), so removing the artifacts here cannot
   // delete a file an orphaned agent is about to write.

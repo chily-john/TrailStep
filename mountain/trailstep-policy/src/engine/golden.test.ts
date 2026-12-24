@@ -151,10 +151,12 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // HS3-4/AQ4-3 hot-evidence containment adds three production value edges
 // (retrieve/inspect/source-link import the run-store front-door containment
 // helpers): 299/1336/788/548 -> 299/1339/791/548.
+// OI-010 fail-fast cancellation adds internal cancellation/scheduler import
+// edges while keeping production files at 299: 1339/791 -> 1349/801.
 const GOLDEN = {
   files: { expected: 299, delta: 5 },
-  edges: { expected: 1339, delta: 15 },
-  valueEdges: { expected: 791, delta: 10 },
+  edges: { expected: 1349, delta: 15 },
+  valueEdges: { expected: 801, delta: 10 },
   typeEdges: { expected: 548, delta: 10 },
 } as const;
 
@@ -302,10 +304,11 @@ const GOLDEN = {
 // through the artifacts front door: one production file and two value edges,
 // 1334/786 -> 1336/788; type edges hold at 548.
 // HS3-4/AQ4-3 hot-evidence containment: 299/1336/788/548 -> 299/1339/791/548.
+// OI-010 fail-fast cancellation: 299/1339/791/548 -> 299/1349/801/548.
 const MEASURED = {
   files: 299,
-  edges: 1339,
-  valueEdges: 791,
+  edges: 1349,
+  valueEdges: 801,
   typeEdges: 548,
 } as const;
 

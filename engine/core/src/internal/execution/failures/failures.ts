@@ -2,7 +2,7 @@
 // failures, workflow failures, and the unexpected-failure report seam.
 
 export { isFailureLikeError } from "../../../contracts/failures/failures.js";
-export { reportUnexpectedFailure } from "./report-unexpected-failure.js";
+export { isAbortLikeError, reportUnexpectedFailure } from "./report-unexpected-failure.js";
 export {
   isExplicitlyRetryable,
   isRetryableStepFailure,

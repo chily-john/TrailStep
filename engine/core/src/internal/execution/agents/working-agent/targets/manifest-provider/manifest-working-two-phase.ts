@@ -16,12 +16,12 @@ import type {
   AgentProgressTracker,
   WorkingAgentProcessRunner,
 } from "../../../../../../contracts/process/process.types.js";
-import type { PlainObject } from "../../../../../../json/json.js";
-import { errorMessage } from "../../../../../../json/json.js";
+import { errorMessage, type PlainObject } from "../../../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
 import type { SpawnRetryPolicy } from "../../../../../providers/targeting/targeting.js";
 import { sleep, spawnRetryDelayMs } from "../../../../../providers/targeting/targeting.js";
 import { createEvent } from "../../../../../run-store/events/events.js";
+import { throwIfSignalAborted } from "../../../../cancellation/cancellation.js";
 import {
   createSpawnFailureScope,
   dispatchProvenanceFields,
@@ -57,7 +57,6 @@ import {
 const MAX_FORMAT_ATTEMPTS = 3;
 /** Bytes of the work report scanned for a provider rate-limit error. */
 const RATE_LIMIT_SCAN_CHARS = 8_000;
-
 /**
  * Two-phase (Architecture B) execution for manifests with `followUp.supported`.
  *
@@ -175,6 +174,7 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
   ) {
     phase1Args.push(followUp.sessionIdFlag, sessionId);
   }
+  throwIfSignalAborted(options.signal);
   const spawnedEvent = createEvent({
     runId: options.runId,
     workflowId: options.workflowId,

@@ -1,11 +1,51 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { architectureCharterInput } from "./architecture-charter/shared/shared.js";
+import type { PublishedArchitectureArtifactSet } from "./architecture-charter/steps/approval/publish.js";
+import {
+  PUBLISHED_ARCHITECTURE_DIRECTORY,
+  planArchitecturePublication,
+} from "./architecture-charter/steps/approval/publish.js";
+import { INVENTORY_CACHE_PATH } from "./architecture-charter/steps/inventory/source.js";
+import { architectureCharter } from "./index.js";
 import {
   MAX_STORY_REVIEW_ATTEMPTS,
   MAX_STORY_VALIDATION_ATTEMPTS,
   STORY_DOCTOR_VALIDATION_FAILURE_THRESHOLD,
 } from "./shared/review-limits.js";
+
+interface ProductionSourceFile {
+  readonly path: string;
+  readonly content: string;
+}
+
+async function productionSources(directory: string): Promise<ProductionSourceFile[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const nested = await Promise.all(
+    entries.map(async (entry): Promise<ProductionSourceFile[]> => {
+      const fullPath = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        return productionSources(fullPath);
+      }
+      if (!entry.isFile() || !entry.name.endsWith(".ts") || entry.name.endsWith(".test.ts")) {
+        return [];
+      }
+      return [{ path: fullPath, content: await readFile(fullPath, "utf8") }];
+    }),
+  );
+  return nested.flat();
+}
+
+function architectureCharterReadmeSection(readme: string): string {
+  const start = readme.indexOf("### `architectureCharter`");
+  expect(start).toBeGreaterThanOrEqual(0);
+  const nextSection = readme.indexOf("\n### `", start + 1);
+  expect(nextSection).toBeGreaterThan(start);
+  return readme.slice(start, nextSection);
+}
 
 describe("create-flows reliability documentation", () => {
   it("documents create-flows retry, resume, reset, and prompt hygiene behavior", async () => {
@@ -61,6 +101,89 @@ describe("create-flows reliability documentation", () => {
 
     for (const pattern of misleadingPackagePatterns) {
       expect(packageReadme).not.toMatch(pattern);
+    }
+  });
+});
+
+describe("architectureCharter reliability documentation", () => {
+  const readmeUrl = new URL("../README.md", import.meta.url);
+  const sourceRoot = fileURLToPath(new URL("./architecture-charter/", import.meta.url));
+
+  it("documents the registered id, input example, publish surface, and inventory path", async () => {
+    const readme = await readFile(readmeUrl, "utf8");
+    const section = architectureCharterReadmeSection(readme);
+
+    const documentedId = readme.match(
+      /^- `architectureCharter`: default registered id `([^`]+)`;/m,
+    );
+    expect(documentedId).not.toBeNull();
+    expect(documentedId?.[1]).toBe(architectureCharter.id);
+
+    const jsonExample = section.match(/```json\n([\s\S]*?)```/);
+    expect(jsonExample).not.toBeNull();
+    const exampleInput: unknown = JSON.parse(jsonExample?.[1] ?? "");
+    expect(architectureCharterInput.validate(exampleInput)).toBe(true);
+
+    const artifacts: PublishedArchitectureArtifactSet = {
+      charter: "# Charter",
+      openQuestions: "# Open questions",
+      decisions: [{ id: "ARCH-001", content: "# ARCH-001" }],
+      checkpointId: "architecture-checkpoint-1",
+      limits: {
+        coverage: "# Coverage",
+        unchecked: "# Unchecked",
+        advisories: "# Advisories",
+      },
+    };
+    const plannedPaths = planArchitecturePublication(artifacts).map((file) => file.relativePath);
+    expect(plannedPaths).toContain("decisions/ARCH-001.md");
+
+    // The README documents the decision filename pattern, not one concrete decision id,
+    // so the concrete planned path is normalized to the documented placeholder.
+    const normalizedPlannedPaths = plannedPaths.map((path) =>
+      path.replace(/^decisions\/ARCH-\d{3}\.md$/, "decisions/ARCH-00N.md"),
+    );
+    expect(normalizedPlannedPaths).toContain("decisions/ARCH-00N.md");
+
+    expect(section).toContain(`${PUBLISHED_ARCHITECTURE_DIRECTORY}/`);
+    for (const path of normalizedPlannedPaths) {
+      expect(section).toContain(`\`${path}\``);
+    }
+
+    const documentedArtifacts = new Set(
+      [...section.matchAll(/`((?:decisions\/ARCH-[0-9N]{3}|[A-Za-z][A-Za-z-]*)\.md)`/g)].map(
+        (match) => match[1],
+      ),
+    );
+    expect(documentedArtifacts).toEqual(new Set(normalizedPlannedPaths));
+
+    expect(section).toContain(INVENTORY_CACHE_PATH);
+  });
+
+  it("documents only failure codes the workflow production code emits", async () => {
+    const readme = await readFile(readmeUrl, "utf8");
+    const section = architectureCharterReadmeSection(readme);
+
+    const documentedCodes = new Set(
+      [...section.matchAll(/architecture_charter_[a-z_]+/g)].map((match) => match[0]),
+    );
+    expect(documentedCodes.size).toBeGreaterThan(0);
+
+    const emittedCodes = new Set<string>();
+    for (const file of await productionSources(sourceRoot)) {
+      // Matches direct string-literal `code:` assignments; a future non-literal emitter
+      // cannot be discovered this way and would need an explicit extractor or test.
+      for (const match of file.content.matchAll(/code:\s*"(architecture_charter_[a-z_]+)"/g)) {
+        const code = match[1];
+        if (code !== undefined) emittedCodes.add(code);
+      }
+    }
+    expect(emittedCodes.size).toBeGreaterThan(0);
+
+    // The README says "Explicit failure codes include", so production may carry
+    // additional defensive codes; everything documented must still be emitted.
+    for (const code of documentedCodes) {
+      expect(emittedCodes.has(code), `${code} is documented but not emitted`).toBe(true);
     }
   });
 });

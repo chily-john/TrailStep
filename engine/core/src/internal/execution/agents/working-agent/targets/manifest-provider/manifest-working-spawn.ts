@@ -433,9 +433,9 @@ export async function spawnManifestPhase(options: {
   // cleared on settle so idle timeouts cannot fire into later phases.
   const controller = new AbortController();
   let timedOut = false;
-  const onCallerAbort = (): void => controller.abort();
+  const onCallerAbort = (): void => controller.abort(options.signal?.reason);
   if (isSignalAborted(options.signal)) {
-    controller.abort();
+    controller.abort(options.signal?.reason);
   } else {
     options.signal?.addEventListener("abort", onCallerAbort, { once: true });
   }

@@ -159,7 +159,7 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
     let timedOut = false;
     const onCallerAbort = (): void => controller.abort(options.signal?.reason);
     if (options.signal?.aborted === true) {
-      controller.abort();
+      controller.abort(options.signal?.reason);
     } else {
       options.signal?.addEventListener("abort", onCallerAbort, { once: true });
     }

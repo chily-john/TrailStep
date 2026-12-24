@@ -15,6 +15,7 @@ import {
 import { type PlainObject, parseTrailStepConfig, runWorkflow } from "../../../index.js";
 import { derivedCancellationMarker } from "../cancellation/cancellation.js";
 import { readDerivedTrack } from "./run-workflow.test-support.js";
+import { TRACK_CANCELLATION_BARRIER_MS } from "./scheduler/events.js";
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -149,6 +150,51 @@ describe("fail-fast sibling cancellation", () => {
           event.type.startsWith("subPrompt."),
       );
     expect(afterTerminal).toEqual([]);
+  }, 6_000);
+
+  it("excludes the terminal owner from the barrier and emits no orphan step.cancelled for queued siblings", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-fail-fast-queued-"));
+    const failingBranch = step({ id: "queued-owner-failing" }).do(() =>
+      fail({ code: "branch_failed", message: "owner fails immediately" }),
+    );
+    const queuedBranch = step({ id: "queued-sibling-step" }).do(() =>
+      done({ value: "never runs" }),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "queued-sibling-fail-fast-workflow",
+      start() {
+        return [failingBranch(), queuedBranch()];
+      },
+    };
+
+    const startedAt = Date.now();
+    const result = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "queued-sibling-fail-fast",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(result.status).toBe("failure");
+    // Without owner exclusion the terminalizing worker's own tracked promise
+    // stays pending until the full cancellation barrier timeout elapses.
+    expect(elapsedMs).toBeLessThan(TRACK_CANCELLATION_BARRIER_MS - 100);
+    expect(
+      result.events.some(
+        (event) => event.type === "step.started" && event.stepId === "queued-sibling-step",
+      ),
+    ).toBe(false);
+    expect(
+      result.events.some(
+        (event) => event.type === "step.cancelled" && event.stepId === "queued-sibling-step",
+      ),
+    ).toBe(false);
+    const cancelledBranchEvent = result.events.find(
+      (event) => event.type === "branch.statusChanged" && event.payload.status === "cancelled",
+    );
+    expect(cancelledBranchEvent).toBeDefined();
   }, 6_000);
 
   it("bounds a non-cooperative sibling at the terminalization barrier", async () => {

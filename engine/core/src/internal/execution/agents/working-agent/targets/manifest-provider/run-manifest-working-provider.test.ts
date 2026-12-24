@@ -11,6 +11,7 @@ import type {
 } from "../../../../../../contracts/process/process.types.js";
 import type { PlainObject } from "../../../../../../json/json.js";
 import type { AgentStepRequestConfig } from "../../../../../authoring/step/step.js";
+import { WorkflowCancellationError } from "../../../../cancellation/cancellation.js";
 import { isAbortLikeError } from "../../../../failures/report-unexpected-failure.js";
 import type { WorkingAgentFiles } from "../../../step-agent-files/step-agent-files.js";
 import { isTransientWorkingAgentFailure } from "../../failures/failures.js";
@@ -1441,6 +1442,42 @@ describe("spawnManifestPhase failure shapes", () => {
     outputFile: "unused-output.json",
     stdio: "pipe" as const,
   };
+
+  it("forwards the caller's abort reason to the phase spawn signal", async () => {
+    const caller = new AbortController();
+    const cancellation = new WorkflowCancellationError({
+      requestedAt: "2026-01-01T00:00:00.000Z",
+      reason: "branch_failure",
+      source: "branch:owner",
+    });
+    let observedReason: unknown;
+    let caught: unknown;
+    try {
+      await spawnManifestPhase({
+        ...base,
+        args: ["--unused"],
+        signal: caller.signal,
+        runner: (request) =>
+          new Promise<WorkingAgentProcessResult>((_resolve, reject) => {
+            const abort = (): void => {
+              observedReason = request.signal?.reason;
+              reject(request.signal?.reason);
+            };
+            if (request.signal?.aborted === true) {
+              abort();
+              return;
+            }
+            request.signal?.addEventListener("abort", abort, { once: true });
+            caller.abort(cancellation);
+          }),
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(observedReason).toBe(cancellation);
+    expect(caught).toBe(cancellation);
+  });
 
   it("reports a timeout as agent_provider_timeout with phase, target and budget", async () => {
     let caught: unknown;

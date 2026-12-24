@@ -6,7 +6,11 @@ import {
   normalizeArchRegistry,
   type RuleId,
 } from "../schema/schema.js";
-import { registryProblems, treeBodyProblems } from "./manifest-tree-validation.js";
+import {
+  type RegistryValidationOptions,
+  registryProblems,
+  treeBodyProblems,
+} from "./manifest-tree-validation.js";
 import { manifestShapeProblems } from "./shape-validation.js";
 
 /** One reason a manifest cannot be trusted; the self-tests fail on any entry. */
@@ -14,6 +18,9 @@ export interface ManifestProblem {
   readonly code: string;
   readonly message: string;
 }
+
+/** Optional run context: registered component parser kinds from the adapter registry. */
+export type ManifestValidationOptions = RegistryValidationOptions;
 
 const SEVERITIES = new Set(["strict", "report", "review"]);
 
@@ -121,6 +128,7 @@ export function manifestProblems(
   manifest: ArchRegistry,
   root: string,
   knownRuleIds?: readonly string[],
+  options: ManifestValidationOptions = {},
 ): readonly ManifestProblem[] {
   if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest)) {
     return manifestShapeProblems(manifest);
@@ -138,7 +146,7 @@ export function manifestProblems(
   }
   const problems: ManifestProblem[] = [
     ...treeBodyProblems(normalized, root, ""),
-    ...registryProblems(normalized, root),
+    ...registryProblems(normalized, root, options),
   ];
   const add = (code: string, message: string): void => {
     problems.push({ code, message });
@@ -398,8 +406,9 @@ export function assertManifestValid(
   manifest: ArchRegistry,
   root: string,
   knownRuleIds?: readonly string[],
+  options: ManifestValidationOptions = {},
 ): void {
-  const problems = manifestProblems(manifest, root, knownRuleIds);
+  const problems = manifestProblems(manifest, root, knownRuleIds, options);
   if (problems.length === 0) {
     return;
   }

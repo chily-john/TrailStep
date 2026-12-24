@@ -158,31 +158,39 @@ export interface RuleHomeEntry {
 }
 
 /**
- * What an adapter-resolved target is: leaf data (`asset`) or a parsed code
- * carrier (`component`). S1 ships assets; the component role is declared here
- * so S2 can add its parser without changing this vocabulary.
+ * What an adapter declaration does: resolve an import to leaf data (`asset`), a
+ * parsed component/code carrier (`component`), or inventory a language's files
+ * as path-only source (`path-only`). Asset and component are dependency
+ * adapters; path-only is inventory-only.
  */
-type AdapterRole = "asset" | "component";
-
-/** The component parser kinds this checker knows. A new syntax family is code. */
-export type ComponentParserId = "script-block";
+type AdapterRole = "asset" | "component" | "path-only";
 
 /**
- * A tree-declared non-TypeScript import rule. Matching is exact on
- * `(extension, query)`; the engine resolves the path and never falls back to
- * TypeScript after a match. `include` is tree-root-relative and defaults to
- * the whole tree. Declared per tree, never copied by `treeManifest()`, so a
- * rule cannot branch on it.
+ * A component parser kind. An open string: `script-block` ships as the built-in
+ * kind, and a consumer registers another kind in the runtime adapter registry
+ * (`createAdapterRegistry`). Policy validates the declared shape; the runtime
+ * fails closed when a kind is not registered.
+ */
+export type ComponentParserId = string;
+
+/**
+ * A tree-declared non-TypeScript adapter. Matching for dependency roles is
+ * exact on `(extension, query)`; the engine resolves the path and never falls
+ * back to TypeScript after a match. A path-only adapter inventories matching
+ * files as first-class source for path/shape/naming/width rules with no
+ * dependency extraction, edges or unresolved-import diagnostics. `include` is
+ * tree-root-relative and defaults to the whole tree. Declared per tree, never
+ * copied by `treeManifest()`, so a rule cannot branch on it.
  */
 export interface LanguageAdapter {
   /** Stable kebab-case id, unique per tree; a resolution error names it. */
   readonly id: string;
-  /** Lowercase extension with the dot (`.md`); never a TS source extension. */
+  /** Lowercase extension with the dot (`.md`, `.py`); never a TS source extension. */
   readonly extension: string;
-  /** Query including the leading `?` (`?raw`); absent means no query. */
+  /** Query including the leading `?` (`?raw`); forbidden for `path-only`. */
   readonly query?: string;
   readonly role: AdapterRole;
-  /** Required for `component`, forbidden for `asset`. */
+  /** Required for `component`, forbidden for `asset` and `path-only`. */
   readonly parser?: ComponentParserId;
   /** Tree-root-relative globs; absent or non-empty means the whole tree. */
   readonly include?: readonly string[];
@@ -395,3 +403,46 @@ export interface SourceOutOfScope {
 
 /** The default source-extension set: TypeScript's analyzed file kinds. */
 export const DEFAULT_SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"] as const;
+
+/**
+ * Source-code extensions the checker recognizes as source candidates even when
+ * no tree source extension or adapter covers them. An unclassified file with
+ * one of these extensions fails closed as a coverage issue instead of being
+ * silently skipped; a path-only adapter, tree exclude, or `sourceOutOfScope`
+ * record is the clearing path. JavaScript `.js`/`.mjs`/`.cjs` are deliberately
+ * absent because toolchain scripts share those extensions and are recorded
+ * explicitly where a project wants them analyzed.
+ */
+export const DEFAULT_UNCLASSIFIED_SOURCE_EXTENSIONS = [
+  ".py",
+  ".pyi",
+  ".rs",
+  ".go",
+  ".rb",
+  ".java",
+  ".kt",
+  ".kts",
+  ".cs",
+  ".c",
+  ".h",
+  ".cc",
+  ".cpp",
+  ".hpp",
+  ".cxx",
+  ".swift",
+  ".scala",
+  ".php",
+  ".lua",
+  ".dart",
+  ".ex",
+  ".exs",
+  ".erl",
+  ".clj",
+  ".hs",
+  ".ml",
+  ".fs",
+  ".pl",
+  ".r",
+  ".jl",
+  ".zig",
+] as const;

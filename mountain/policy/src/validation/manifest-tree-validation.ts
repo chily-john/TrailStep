@@ -15,6 +15,7 @@ import {
   sourceOutOfScopeProblem,
   treeAdapterProblems,
   treeExcludeProblem,
+  treeHasPathOnlyAdapter,
   treeLayerProblems,
   treeManifest,
 } from "../schema/schema.js";
@@ -22,16 +23,15 @@ import { ruleHomeVocabularyProblems, treeFactProblems } from "./fact-validation.
 import { folderLexiconProblems } from "./lexicon-validation.js";
 import type { ManifestProblem } from "./manifest-validation.js";
 import { packageModelProblems } from "./package-model-validation.js";
+
 export interface RuleModuleProblem {
   readonly code: string;
   readonly message: string;
 }
-
 export interface RuleModuleValidation {
   readonly specifiers: readonly string[];
   readonly problems: readonly RuleModuleProblem[];
 }
-
 /** Shared fail-closed validator for manifest-declared consumer rule modules. */
 export function validateRuleModules(rawRuleModules: unknown): RuleModuleValidation {
   if (rawRuleModules === undefined) return { specifiers: [], problems: [] };
@@ -75,21 +75,11 @@ export function validateRuleModules(rawRuleModules: unknown): RuleModuleValidati
   }
   return { specifiers, problems };
 }
-
 function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
+  return statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
 }
-
 function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
+  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 }
 
 /**
@@ -403,14 +393,22 @@ function treeDispatcherProblems(
 
   return problems;
 }
-
 /**
  * The registry invariants: consumer config vocabularies, tree
  * identity/roots/toolchains/globs/bodies, root disjointness, coverage
  * exemptions and the recorded out-of-scope surfaces. Returns problems in a
  * deterministic order.
  */
-export function registryProblems(manifest: ArchRegistry, root: string): readonly ManifestProblem[] {
+export interface RegistryValidationOptions {
+  /** Registered component parser kinds; defaults to the built-ins. */
+  readonly componentParsers?: readonly string[];
+}
+
+export function registryProblems(
+  manifest: ArchRegistry,
+  root: string,
+  options: RegistryValidationOptions = {},
+): readonly ManifestProblem[] {
   const problems: ManifestProblem[] = [];
   const add = (code: string, message: string): void => {
     problems.push({ code, message });
@@ -476,7 +474,7 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
       );
     }
     const tsconfig = tree.tsconfig ?? `${tree.root}/tsconfig.json`;
-    if (!isFile(join(root, tsconfig))) {
+    if (!isFile(join(root, tsconfig)) && !treeHasPathOnlyAdapter(tree)) {
       add(
         "tree-tsconfig-missing",
         `no source adapter configured for tree "${tree.id}": "${tsconfig}" does not exist under ${root}`,
@@ -500,7 +498,7 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
     // Adapter declarations are checked for every tree: an adapter is a
     // resolution capability, so a malformed one must fail closed before any
     // import can silently resolve through it.
-    for (const problem of treeAdapterProblems(tree)) {
+    for (const problem of treeAdapterProblems(tree, options.componentParsers)) {
       add(problem.code, problem.message);
     }
     // The folder lexicon is a silencing surface (a term or declaration licenses

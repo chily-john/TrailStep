@@ -92,6 +92,16 @@ export function treeAdapters(tree: ArchTree): readonly LanguageAdapter[] {
   return tree.adapters ?? [];
 }
 
+/** The tree's path-only inventory adapters. */
+export function treePathOnlyAdapters(tree: ArchTree): readonly LanguageAdapter[] {
+  return treeAdapters(tree).filter((adapter) => adapter.role === "path-only");
+}
+
+/** True when the tree declares at least one path-only adapter. */
+export function treeHasPathOnlyAdapter(tree: ArchTree): boolean {
+  return treePathOnlyAdapters(tree).length > 0;
+}
+
 /**
  * Every component extension the trees declare. Changed mode treats a touched
  * file with one of these suffixes as source: the adapter resolves and parses
@@ -110,14 +120,35 @@ export function treeComponentExtensions(trees: readonly ArchTree[]): readonly st
   return [...extensions].sort();
 }
 
+/** Every path-only extension the trees declare, sorted. */
+export function treePathOnlyExtensions(trees: readonly ArchTree[]): readonly string[] {
+  const extensions = new Set<string>();
+  for (const tree of trees) {
+    for (const adapter of treeAdapters(tree)) {
+      if (adapter.role === "path-only") {
+        extensions.add(adapter.extension);
+      }
+    }
+  }
+  return [...extensions].sort();
+}
+
 const ADAPTER_ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-const KNOWN_COMPONENT_PARSERS: readonly ComponentParserId[] = ["script-block"];
+
+/** The component parser kinds the generic checker ships with. */
+export const DEFAULT_COMPONENT_PARSERS: readonly ComponentParserId[] = ["script-block"];
 
 /**
  * A tree's adapter declarations, or an empty list when valid data. Shared by
- * `registryProblems` so every tree gets the same fail-closed checks. An adapter is declaration data: a bad one never resolves an import.
+ * `registryProblems` so every tree gets the same fail-closed checks. An adapter
+ * is declaration data: a bad one never resolves an import. `componentParsers`
+ * is the run's registered parser vocabulary (defaults to the built-ins), so a
+ * consumer-registered parser kind validates without weakening malformed checks.
  */
-export function treeAdapterProblems(tree: ArchTree): readonly TreePolicyProblem[] {
+export function treeAdapterProblems(
+  tree: ArchTree,
+  componentParsers: readonly ComponentParserId[] = DEFAULT_COMPONENT_PARSERS,
+): readonly TreePolicyProblem[] {
   const problems: TreePolicyProblem[] = [];
   const add = (code: string, message: string): void => {
     problems.push({ code, message });
@@ -163,20 +194,29 @@ export function treeAdapterProblems(tree: ArchTree): readonly TreePolicyProblem[
     }
 
     const role: string = adapter.role;
-    if (role !== "asset" && role !== "component") {
-      add("tree-adapter-role-invalid", `${prefix} role "${role}" must be asset or component`);
+    if (role !== "asset" && role !== "component" && role !== "path-only") {
+      add(
+        "tree-adapter-role-invalid",
+        `${prefix} role "${role}" must be asset, component, or path-only`,
+      );
+    }
+    if (role === "path-only" && query !== undefined) {
+      add("tree-adapter-query-forbidden", `${prefix} path-only adapters must not declare a query`);
     }
     if (adapter.role === "component") {
       if (adapter.parser === undefined) {
         add("tree-adapter-parser-missing", `${prefix} component adapters must declare a parser`);
-      } else if (!KNOWN_COMPONENT_PARSERS.includes(adapter.parser)) {
+      } else if (!componentParsers.includes(adapter.parser)) {
         add(
           "tree-adapter-parser-unknown",
-          `${prefix} parser "${adapter.parser}" is not a known component parser (${KNOWN_COMPONENT_PARSERS.join(", ")})`,
+          `${prefix} parser "${adapter.parser}" is not a registered component parser (${componentParsers.join(", ")})`,
         );
       }
     } else if (adapter.parser !== undefined) {
-      add("tree-adapter-parser-forbidden", `${prefix} asset adapters must not declare a parser`);
+      add(
+        "tree-adapter-parser-forbidden",
+        `${prefix} asset and path-only adapters must not declare a parser`,
+      );
     }
 
     const pair = `${adapter.extension}\u0000${query ?? ""}`;

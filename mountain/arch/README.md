@@ -36,6 +36,52 @@ A single-tree TypeScript project can start with the minimal manifest profile: `s
 
 Trees can be any project-relative folder root (a single app, game, website or library tree, or a package-free multi-tree hierarchy). Package/workspace rules are opt-in: declare `packageModel: { "packages": ["<root>", ...] }` in the manifest to run the built-in package boundary rule (`G9`) and expose those roots to consumer repo rules. Without `packageModel`, no `pnpm-workspace.yaml`/`package.json` discovery feeds tree analysis and package rules skip cleanly; a malformed declared model (including non-canonical, duplicate, or tree-less package roots) fails closed with structured manifest validation.
 
+## Language adapters
+
+Tree analysis has two adapter kinds, declared per tree in readable JSON under
+`trees[].adapters`:
+
+- **Dependency adapters** (`role: "asset"` or `"component"`) handle non-TypeScript
+  import targets. Built-ins are TypeScript/JavaScript source and the Svelte
+  `.svelte` `<script>` block parser (`parser: "script-block"`). A component
+  declaration needs a registered parser kind; a missing parser fails closed as a
+  parse error. Assets are recorded imports with no node or edge; components are
+  parsed nodes with their own edges and stay outside source rules.
+- **Path-only adapters** (`role: "path-only"`) declare an extension/language as
+  first-class inventory for path, shape, naming and width rules. Matching files
+  appear in the analyzed source set with no specifier extraction, no graph
+  edges, and no unresolved-import diagnostics. A path-only tree may omit a
+  tsconfig when it has no TypeScript inputs.
+
+```json
+{
+  "adapters": [
+    { "id": "svelte", "extension": ".svelte", "role": "component", "parser": "script-block" },
+    { "id": "python", "extension": ".py", "role": "path-only" }
+  ]
+}
+```
+
+The adapter contract splits language-specific work from the engine: an
+adapter supplies source reading, specifier extraction (written path plus
+value/type kind), component/code parsing, and the target mapping; the engine
+owns target resolution, grouping, and deterministic edge building. The
+adapter registry is open: register a parser kind or source reader with
+`createAdapterRegistry(...)` from `@mountain/arch` and pass it to
+`runArchCheck({ root, adapterRegistry })` or `buildGraph({ adapterRegistry })`.
+The CLI and manifest validation use the built-in registry (`script-block`), so
+custom parser kinds are a programmatic consumer seam; path-only declarations
+need no code registration. Malformed or null declarations fail validation with
+structured manifest problems, and a declared parser kind outside the run's
+registry fails closed.
+
+Unclassified non-TypeScript source files under a tree root (common source
+extensions such as `.py` and `.rs` not covered by a declared adapter) fail
+coverage closed in every mode; declare a path-only adapter, exclude the path
+with a reason, or record it in `sourceOutOfScope`. No Python/Rust dependency
+extraction is implemented. Runtime baseline is Node 24 with TypeScript/JS
+adapter code; built-in parser kinds need no extra runtime dependency.
+
 ## Programmatic surface
 
 A consumer configures the checker with a JSON manifest in `<project-root>/.mountain/arch.manifest.json` loaded through `@mountain/policy`. Consumer rule modules are registered either through `runArchCheck({ root, manifest?, rules })` or by declaring project-root-relative paths in the manifest's `ruleModules` array; each module exports a rule-module array (named `rules`, default, or its single exported array), and the generic launcher loads them over the built-ins:

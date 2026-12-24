@@ -2,7 +2,7 @@
  * Full-tree orchestration for report and check modes.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   type ArchManifest,
@@ -10,12 +10,13 @@ import {
   type ArchTree,
   treeAdapters,
   treeExcludeGlobs,
+  treeHasPathOnlyAdapter,
   treeIncludeGlobs,
   treeManifest,
   treeSourceExtensions,
   treeTsconfigPath,
 } from "@mountain/policy";
-import type { ArchGraph } from "../../arch/arch.js";
+import type { AdapterRegistry, ArchGraph } from "../../arch/arch.js";
 import {
   buildRuleGraph,
   buildScorecard,
@@ -47,6 +48,7 @@ export interface ArchReportPaths {
   readonly trees: readonly ArchTree[];
   readonly registry: ArchRegistry;
   readonly ruleRegistry?: RuleRegistry;
+  readonly adapterRegistry?: AdapterRegistry;
 }
 
 /** One analyzed tree: its identity, graph, findings and measurement. */
@@ -84,14 +86,16 @@ export function runArchReport(paths: ArchReportPaths): ArchReport {
   };
   const trees = paths.trees.map((tree): TreeReport => {
     const treePolicy = treeManifest(registry, tree);
+    const tsconfig = treeTsconfigPath(paths.repoRoot, tree);
     const graph = buildRuleGraph({
       projectRoot: paths.repoRoot,
-      tsconfig: treeTsconfigPath(paths.repoRoot, tree),
+      tsconfig: existsSync(tsconfig) || !treeHasPathOnlyAdapter(tree) ? tsconfig : undefined,
       manifest: treePolicy,
       include: treeIncludeGlobs(tree),
       exclude: treeExcludeGlobs(tree),
       sourceExtensions: treeSourceExtensions(tree),
       adapters: treeAdapters(tree),
+      adapterRegistry: paths.adapterRegistry,
       treeRoot: tree.root,
     });
     const diagnostics = runRules(graph, treePolicy, undefined, ruleRegistry);

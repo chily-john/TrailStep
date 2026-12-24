@@ -215,3 +215,101 @@ describe("malformed declared shapes fail closed with structured manifest problem
     expect(problems).toEqual([]);
   });
 });
+
+describe("language adapter declaration validation", () => {
+  it("accepts path-only declarations and rejects malformed or null adapter entries", () => {
+    const root = minimalProject({
+      trees: [
+        {
+          id: "site",
+          root: ".",
+          adapters: [{ id: "python", extension: ".py", role: "path-only" }],
+        },
+      ],
+    });
+    expect(manifestProblems(loadArchRegistry(root), root)).toEqual([]);
+
+    const cases: readonly {
+      readonly label: string;
+      readonly adapters: readonly unknown[];
+      readonly code: string;
+      readonly contains: string;
+    }[] = [
+      {
+        label: "null entry",
+        adapters: [null],
+        code: "manifest-field-invalid",
+        contains: '"trees[0].adapters[0]"',
+      },
+      {
+        label: "path-only query",
+        adapters: [{ id: "python", extension: ".py", role: "path-only", query: "?raw" }],
+        code: "tree-adapter-query-forbidden",
+        contains: 'adapter "python"',
+      },
+      {
+        label: "path-only parser",
+        adapters: [{ id: "python", extension: ".py", role: "path-only", parser: "script-block" }],
+        code: "tree-adapter-parser-forbidden",
+        contains: 'adapter "python"',
+      },
+      {
+        label: "unknown role",
+        adapters: [{ id: "python", extension: ".py", role: "shared" }],
+        code: "tree-adapter-role-invalid",
+        contains: 'role "shared"',
+      },
+    ];
+    for (const entry of cases) {
+      const fixture = minimalProject({
+        trees: [{ id: "site", root: ".", adapters: entry.adapters }],
+      });
+      const problems = manifestProblems(loadArchRegistry(fixture), fixture);
+      expect(
+        problems.some(
+          (problem) => problem.code === entry.code && problem.message.includes(entry.contains),
+        ),
+        `${entry.label}: received ${JSON.stringify(problems)}`,
+      ).toBe(true);
+    }
+  });
+
+  it("validates component parser kinds against the supplied adapter registry vocabulary", () => {
+    const root = minimalProject({
+      trees: [
+        {
+          id: "site",
+          root: ".",
+          adapters: [{ id: "view", extension: ".view", role: "component", parser: "custom-view" }],
+        },
+      ],
+    });
+    const loaded = loadArchRegistry(root);
+    expect(manifestProblems(loaded, root).map((problem) => problem.code)).toContain(
+      "tree-adapter-parser-unknown",
+    );
+    expect(
+      manifestProblems(loaded, root, undefined, { componentParsers: ["custom-view"] }),
+    ).toEqual([]);
+  });
+
+  it("allows a path-only tree without a tsconfig but still rejects a TS-only tree without one", () => {
+    const pathOnlyRoot = minimalProject({
+      trees: [
+        {
+          id: "site",
+          root: ".",
+          adapters: [{ id: "python", extension: ".py", role: "path-only" }],
+        },
+      ],
+    });
+    rmSync(join(pathOnlyRoot, "tsconfig.json"));
+    expect(manifestProblems(loadArchRegistry(pathOnlyRoot), pathOnlyRoot)).toEqual([]);
+
+    const tsRoot = minimalProject();
+    rmSync(join(tsRoot, "tsconfig.json"));
+    expect(
+      manifestProblems(loadArchRegistry(tsRoot), tsRoot).map((problem) => problem.code),
+    ).toContain("tree-tsconfig-missing");
+  });
+});

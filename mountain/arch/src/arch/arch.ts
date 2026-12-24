@@ -5,22 +5,35 @@
  * front door.
  */
 
-export { type CoverageProblem, coverageProblems } from "./coverage/coverage.js";
 export {
+  type CoverageOptions,
+  type CoverageProblem,
+  coverageProblems,
+} from "./coverage/coverage.js";
+export {
+  type AdapterRegistry,
+  type AdapterRegistryOptions,
+  type AdapterSourceReader,
   type ArchGraph,
   type BuildGraphOptions,
   buildFixtureGraph,
   buildGraph,
   type CollectedSpecifier,
+  type ComponentParser,
   collectSpecifiers,
   compareStrings,
+  createAdapterRegistry,
+  DEFAULT_ADAPTER_REGISTRY,
   type EdgeKind,
   type EngineLanguageAdapter,
+  type GraphComponent,
   type GraphEdge,
   type GraphFile,
   isInside,
   loadTsconfig,
+  type ParsedComponent,
   type ParseError,
+  type RecordedImport,
   type ResolutionError,
   relativePosixPath,
   summarizeGraph,

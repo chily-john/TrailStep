@@ -10,14 +10,13 @@
  * that the rule layer consumes; it never decides whether an edge is legal.
  */
 
+import type { ParsedComponent } from "./component-parser.js";
+
 /** Whether an edge is needed at runtime or only by the type checker (G-2a). */
 export type EdgeKind = "value" | "type";
 
-/** What an adapter-resolved target is: leaf data, or a parsed code carrier. */
-type EngineAdapterRole = "asset" | "component";
-
-/** The component parser kinds the engine implements. A new syntax family is code. */
-type EngineComponentParserId = "script-block";
+/** What an adapter-resolved target is: leaf data, a parsed code carrier, or path-only source. */
+type EngineAdapterRole = "asset" | "component" | "path-only";
 
 /**
  * The adapter fields the engine needs. The registry's `LanguageAdapter`
@@ -29,9 +28,46 @@ export interface EngineLanguageAdapter {
   readonly extension: string;
   readonly query?: string;
   readonly role: EngineAdapterRole;
-  /** The parser a component adapter runs; `role: "asset"` forbids it. */
-  readonly parser?: EngineComponentParserId;
+  /** The parser a component adapter runs; `asset` and `path-only` forbid it. */
+  readonly parser?: string;
   readonly include?: readonly string[];
+}
+
+/**
+ * One component/code parser implementation. The engine ships `script-block`;
+ * a consumer registers additional parser kinds in an `AdapterRegistry` and
+ * pairs the kind with a manifest component adapter declaration.
+ */
+export interface ComponentParser {
+  /** Parse one container into specifiers (written paths + kind) and parse errors. */
+  parse(filePath: string, sourceText: string): ParsedComponent;
+}
+
+/** Reads a file's source text; returns `undefined` when unreadable. */
+export type AdapterSourceReader = (filePath: string) => string | undefined;
+
+/** Consumer registrations layered over the built-in adapter registry. */
+export interface AdapterRegistryOptions {
+  /** Component parser kinds keyed by the manifest `parser` id; overrides built-ins. */
+  readonly componentParsers?: Readonly<Record<string, ComponentParser>>;
+  /** Source text reader; defaults to the TypeScript host's file read. */
+  readonly readSource?: AdapterSourceReader;
+}
+
+/**
+ * The open adapter registry contract. Built-in dependency parsing (TypeScript/
+ * JavaScript source extraction, the `script-block` component parser) and target
+ * resolution/edge construction live in the engine; a consumer extends the
+ * registry with a component parser kind and/or source reader and passes it to
+ * `buildGraph` or `runArchCheck`. Path-only adapters need no code registration.
+ */
+export interface AdapterRegistry {
+  /** Registered component parser kinds, sorted; used to validate declarations. */
+  parserIds(): readonly string[];
+  /** The parser implementation for one declared kind, or undefined. */
+  getComponentParser(id: string): ComponentParser | undefined;
+  /** Read source text for one file; defaults to the TypeScript host read. */
+  readSource(filePath: string): string | undefined;
 }
 
 /**
@@ -183,8 +219,11 @@ export interface ArchGraph {
 export interface BuildGraphOptions {
   /** Absolute project root; manifest group roots resolve against it. */
   readonly projectRoot: string;
-  /** Absolute path to the tsconfig that supplies files and compiler options. */
-  readonly tsconfig: string;
+  /**
+   * Absolute path to the tsconfig that supplies files and compiler options.
+   * Absent for a path-only tree with no TypeScript toolchain (no TS inputs).
+   */
+  readonly tsconfig?: string;
   readonly manifest: EngineManifest;
   /** Default `false`: the architecture graph counts production files only. */
   readonly includeTests?: boolean;
@@ -203,6 +242,8 @@ export interface BuildGraphOptions {
    * every existing caller resolves exactly as before.
    */
   readonly adapters?: readonly EngineLanguageAdapter[];
+  /** Runtime adapter registry; defaults to the built-ins plus the default reader. */
+  readonly adapterRegistry?: AdapterRegistry;
   /**
    * Project-root-relative tree root used for adapter containment. Defaults to
    * the project root; `runArchReport` passes the tree's `root`.

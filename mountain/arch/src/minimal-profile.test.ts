@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadArchRegistry, manifestProblems } from "@mountain/policy";
 import { afterEach, describe, expect, it } from "vitest";
-import { runArchCheck } from "./index.js";
+import { type ComponentParser, createAdapterRegistry, runArchCheck } from "./index.js";
 
 const LAUNCHER = join(dirname(fileURLToPath(import.meta.url)), "..", "launch.mjs");
 const roots: string[] = [];
@@ -468,5 +468,140 @@ describe("minimal manifest profile", () => {
     const duplicateCli = runCli(duplicateRoot, ["--check", "--json"]);
     expect(duplicateCli.status).toBe(2);
     expect(duplicateCli.stderr).toContain("package-model-root-duplicate");
+  }, 60_000);
+
+  it("runs a path-only tree without a tsconfig and counts its files in width rules", () => {
+    const files: Record<string, string> = {};
+    for (let index = 1; index <= 9; index += 1) {
+      files[`service/src/feature/f${index}.py`] = `value = ${index}\n`;
+    }
+    const root = writeProject(
+      files,
+      {
+        schemaVersion: 1,
+        trees: [
+          {
+            id: "py",
+            root: "service",
+            adapters: [{ id: "python", extension: ".py", role: "path-only" }],
+          },
+        ],
+      },
+      { tsconfigPaths: [] },
+    );
+    expect(existsSync(join(root, "service", "tsconfig.json"))).toBe(false);
+    expect(manifestProblems(loadArchRegistry(root), root)).toEqual([]);
+
+    const result = runArchCheck({ root });
+    const graph = result.report.trees[0]?.graph;
+    expect(graph?.files.map((file) => file.path)).toHaveLength(9);
+    expect(graph?.edges).toEqual([]);
+    expect(graph?.resolutionErrors).toEqual([]);
+    expect(graph?.parseErrors).toEqual([]);
+    expect(result.report.scorecard.files.production).toBe(9);
+    expect(result.report.scorecard.edges.total).toBe(0);
+    expect(result.blocking).toBe(true);
+    expect(result.report.trees[0]?.diagnostics).toContainEqual(
+      expect.objectContaining({ rule: "G5", file: "service/src/feature" }),
+    );
+
+    const check = runCli(root, ["--check", "--json"]);
+    expect(check.status).toBe(1);
+    expect(check.stderr).toBe("");
+    const parsed = JSON.parse(check.stdout) as {
+      diagnostics: { rule: string; file: string }[];
+    };
+    expect(parsed.diagnostics).toContainEqual(
+      expect.objectContaining({ rule: "G5", file: "service/src/feature" }),
+    );
+  }, 60_000);
+
+  it("fails unclassified source-like files closed in coverage and the CLI", () => {
+    const root = writeProject(
+      {
+        "service/src/main.ts": "export const main = 1;\n",
+        "service/src/tool.py": 'print("path only")\n',
+      },
+      { schemaVersion: 1, trees: [{ id: "py", root: "service" }] },
+      { tsconfigPaths: ["service/tsconfig.json"] },
+    );
+    expect(manifestProblems(loadArchRegistry(root), root)).toEqual([]);
+    expect(() => runArchCheck({ root })).toThrow(/source-file-unclassified/);
+
+    const check = runCli(root, ["--check", "--json"]);
+    expect(check.status).toBe(2);
+    expect(check.stderr).toContain("source-file-unclassified");
+    expect(check.stderr).toContain('"service/src/tool.py"');
+
+    writeFileSync(
+      join(root, ".mountain", "arch.manifest.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        trees: [
+          {
+            id: "py",
+            root: "service",
+            adapters: [{ id: "python", extension: ".py", role: "path-only" }],
+          },
+        ],
+      }),
+      "utf8",
+    );
+    expect(runArchCheck({ root }).blocking).toBe(false);
+    expect(runCli(root, ["--check", "--json"]).status).toBe(0);
+  }, 60_000);
+
+  it("registers a consumer component parser kind through runArchCheck", () => {
+    const manifest = {
+      schemaVersion: 1,
+      trees: [
+        {
+          id: "site",
+          root: ".",
+          adapters: [{ id: "view", extension: ".view", role: "component", parser: "custom-view" }],
+        },
+      ],
+    };
+    const root = writeProject(
+      {
+        "src/app.ts": 'import View from "./View.view";\nexport const app = View;\n',
+        "src/View.view": 'import { target } from "./target.js";\nvoid target;\n',
+        "src/target.ts": "export const target = 1;\n",
+      },
+      manifest,
+    );
+    const loaded = loadArchRegistry(root);
+    expect(manifestProblems(loaded, root).map((problem) => problem.code)).toContain(
+      "tree-adapter-parser-unknown",
+    );
+    expect(
+      manifestProblems(loaded, root, undefined, { componentParsers: ["custom-view"] }),
+    ).toEqual([]);
+    expect(() => runArchCheck({ root })).toThrow(/tree-adapter-parser-unknown/);
+
+    const parser: ComponentParser = {
+      parse(_filePath, sourceText) {
+        const match = /from\s+"([^"]+)"/u.exec(sourceText);
+        return {
+          specifiers:
+            match === null
+              ? []
+              : [{ specifier: match[1] ?? "", kind: "value", line: 1, column: 1 }],
+          parseErrors: [],
+        };
+      },
+    };
+    const result = runArchCheck({
+      root,
+      adapterRegistry: createAdapterRegistry({
+        componentParsers: { "custom-view": parser },
+      }),
+    });
+    const graph = result.report.trees[0]?.graph;
+    expect(graph?.components.map((component) => component.path)).toEqual(["src/View.view"]);
+    expect(graph?.parseErrors).toEqual([]);
+    expect(graph?.resolutionErrors).toEqual([]);
+    expect(graph?.componentEdges).toHaveLength(2);
+    expect(result.blocking).toBe(false);
   }, 60_000);
 });

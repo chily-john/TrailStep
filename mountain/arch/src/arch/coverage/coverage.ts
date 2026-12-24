@@ -29,17 +29,19 @@
  * (`component-file-uncovered`) instead of becoming a silent blind spot.
  */
 
-import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import type { ArchRegistry, ArchTree } from "@mountain/policy";
 import {
   coverageExemptionProblem,
+  DEFAULT_UNCLASSIFIED_SOURCE_EXTENSIONS,
   matchesAnyGlob,
   packageModelRoots,
   sourceOutOfScopeProblem,
   treeAdapters,
   treeExcludeGlobs,
   treeExcludeProblem,
+  treeHasPathOnlyAdapter,
   treeIncludeGlobs,
   treeLayerProblems,
   treeManifest,
@@ -48,11 +50,16 @@ import {
 } from "@mountain/policy";
 import ts from "typescript";
 import {
+  type AdapterRegistry,
+  adapterSelectsFile,
   buildGraph,
   compareStrings,
   isInside,
   loadTsconfig,
   relativePosixPath,
+  selectPathOnlyFiles,
+  treeRelativePath,
+  walkTreeFiles,
 } from "../engine/engine.js";
 
 /** One coverage failure; the same shape as a manifest problem, on purpose. */
@@ -61,72 +68,9 @@ export interface CoverageProblem {
   readonly message: string;
 }
 
-/** Directories that never hold analyzed package source, at any depth. */
-const IGNORED_DIRECTORY_NAMES = new Set([
-  "node_modules",
-  "dist",
-  ".turbo",
-  ".git",
-  ".architecture",
-  ".vite",
-]);
-
-/**
- * Generated tool output directories that are skipped only at the tree/package
- * root (`<tree>/coverage`, `<tree>/coverage-tmp`). A real source folder named
- * `coverage` nested deeper (`packages/checker/src/arch/coverage/`) is analyzed
- * source and must never be silently omitted.
- */
-const ROOT_GENERATED_DIRECTORY_NAMES = new Set(["coverage", "coverage-tmp"]);
-
-/**
- * Recursively lists files under `directory`, skipping build/tooling output.
- *
- * Every entry is classified with `statSync`, which follows symlinks, so a
- * symlinked file or folder is enumerated under its lexical path. This differs
- * from `ts.sys.readDirectory` when one real directory is reachable twice (two
- * sibling links, for example): coverage enumerates both lexical paths, while
- * TypeScript dedups by real path and analyzes the files once, so a file seen
- * only through the extra path can surface as `source-file-uncovered` with
- * `exclude`/`sourceOutOfScope` as the clearing path. `ancestors` holds the
- * real paths on the current branch, so a symlink cycle terminates instead of
- * recursing forever. A broken symlink throws rather than disappearing: the
- * guard must not silently skip an entry it cannot classify.
- */
-function walkFiles(
-  directory: string,
-  ancestors: ReadonlySet<string> = new Set(),
-  isTreeRoot = true,
-): readonly string[] {
-  const realDirectory = realpathSync(directory);
-  if (ancestors.has(realDirectory)) {
-    return [];
-  }
-  const branch = new Set(ancestors).add(realDirectory);
-  const files: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const absolute = path.join(directory, entry.name);
-    let stats: ReturnType<typeof statSync>;
-    try {
-      stats = statSync(absolute);
-    } catch {
-      throw new Error(
-        `coverage cannot enumerate "${absolute}": it is a broken symlink or an unreadable entry`,
-      );
-    }
-    if (stats.isDirectory()) {
-      if (
-        IGNORED_DIRECTORY_NAMES.has(entry.name) ||
-        (isTreeRoot && ROOT_GENERATED_DIRECTORY_NAMES.has(entry.name))
-      ) {
-        continue;
-      }
-      files.push(...walkFiles(absolute, branch, false));
-    } else if (stats.isFile()) {
-      files.push(absolute);
-    }
-  }
-  return files;
+/** Optional runtime adapter registry for component-coverage graph builds. */
+export interface CoverageOptions {
+  readonly adapterRegistry?: AdapterRegistry;
 }
 
 /**
@@ -191,6 +135,7 @@ function componentCoverageProblems(
   tree: ArchTree,
   root: string,
   outOfScopeGlobs: readonly string[],
+  adapterRegistry?: AdapterRegistry,
 ): readonly CoverageProblem[] {
   const componentAdapters = treeAdapters(tree).filter((adapter) => adapter.role === "component");
   if (componentAdapters.length === 0) {
@@ -200,14 +145,16 @@ function componentCoverageProblems(
   // `includeTests: true` mirrors `buildRuleGraph`: the tree's analyzed set
   // contains its tests, so a component imported only by a colocated test is
   // covered here too. Anything less would fail a component the report analyzes.
+  const tsconfig = treeTsconfigPath(root, tree);
   const graph = buildGraph({
     projectRoot: root,
-    tsconfig: treeTsconfigPath(root, tree),
+    tsconfig: existsSync(tsconfig) || !treeHasPathOnlyAdapter(tree) ? tsconfig : undefined,
     manifest: treeManifest(manifest, tree),
     include: treeIncludeGlobs(tree),
     exclude: treeExcludeGlobs(tree),
     sourceExtensions: treeSourceExtensions(tree),
     adapters: treeAdapters(tree),
+    adapterRegistry,
     treeRoot: tree.root,
     includeTests: true,
   });
@@ -217,7 +164,7 @@ function componentCoverageProblems(
   const problems: CoverageProblem[] = [];
   const reported = new Set<string>();
 
-  for (const absolute of walkFiles(treeRoot)) {
+  for (const absolute of walkTreeFiles(treeRoot)) {
     const repoPath = relativePosixPath(root, absolute);
     const treeRelative = path.posix.relative(tree.root, repoPath);
     const adapter = componentAdapters.find(
@@ -250,7 +197,7 @@ export function enumeratedTreeFiles(tree: ArchTree, root: string): readonly stri
     return [];
   }
   const extensions = treeSourceExtensions(tree);
-  return walkFiles(treeRoot)
+  return walkTreeFiles(treeRoot)
     .filter((fileName) => extensions.some((extension) => fileName.endsWith(extension)))
     .map((fileName) => relativePosixPath(root, fileName))
     .sort(compareStrings);
@@ -261,7 +208,11 @@ export function enumeratedTreeFiles(tree: ArchTree, root: string): readonly stri
  * package problems first, then each tree in registry order with its files
  * sorted. Any entry means the CLI must exit 2 before an architecture verdict.
  */
-export function coverageProblems(manifest: ArchRegistry, root: string): readonly CoverageProblem[] {
+export function coverageProblems(
+  manifest: ArchRegistry,
+  root: string,
+  options: CoverageOptions = {},
+): readonly CoverageProblem[] {
   const problems: CoverageProblem[] = [];
   const add = (code: string, message: string): void => {
     problems.push({ code, message });
@@ -349,7 +300,7 @@ export function coverageProblems(manifest: ArchRegistry, root: string): readonly
       continue;
     }
     const tsconfig = treeTsconfigPath(root, tree);
-    if (!existsSync(tsconfig)) {
+    if (!existsSync(tsconfig) && !treeHasPathOnlyAdapter(tree)) {
       add(
         "tree-tsconfig-missing",
         `no source adapter configured for tree "${tree.id}": "${tree.tsconfig ?? path.posix.join(tree.root, "tsconfig.json")}" does not exist under ${root}`,
@@ -359,6 +310,14 @@ export function coverageProblems(manifest: ArchRegistry, root: string): readonly
 
     const analyzed = new Set(analyzedTreeFiles(tree, root));
     const excluded = treeExcludeGlobs(tree);
+    for (const absolute of selectPathOnlyFiles({
+      projectRoot: root,
+      treeRoot: tree.root,
+      adapters: treeAdapters(tree),
+      exclude: excluded,
+    })) {
+      analyzed.add(relativePosixPath(root, absolute));
+    }
 
     // The graph may see files a tree's tsconfig pulls in from outside its
     // root (the engine only filters at the repo root). Those would be analyzed
@@ -389,7 +348,41 @@ export function coverageProblems(manifest: ArchRegistry, root: string): readonly
       );
     }
 
-    for (const problem of componentCoverageProblems(manifest, tree, root, outOfScopeGlobs)) {
+    const sourceExtensions = treeSourceExtensions(tree);
+    const adapters = treeAdapters(tree);
+    for (const absolute of walkTreeFiles(treeRoot)) {
+      const repoPath = relativePosixPath(root, absolute);
+      const extension = path.posix.extname(repoPath).toLowerCase();
+      if (!(DEFAULT_UNCLASSIFIED_SOURCE_EXTENSIONS as readonly string[]).includes(extension)) {
+        continue;
+      }
+      if (sourceExtensions.includes(extension)) {
+        continue;
+      }
+      if (matchesAnyGlob(excluded, repoPath) || matchesAnyGlob(outOfScopeGlobs, repoPath)) {
+        continue;
+      }
+      const treeRelative = treeRelativePath(tree.root, repoPath);
+      const covered = adapters.some(
+        (adapter) =>
+          adapter.extension === extension && adapterSelectsFile(adapter, treeRelative, repoPath),
+      );
+      if (covered) {
+        continue;
+      }
+      add(
+        "source-file-unclassified",
+        `tree "${tree.id}": "${repoPath}" is a source file with extension "${extension}" not covered by a declared adapter; declare a path-only adapter for "${extension}", exclude it with a reason, or record it in sourceOutOfScope`,
+      );
+    }
+
+    for (const problem of componentCoverageProblems(
+      manifest,
+      tree,
+      root,
+      outOfScopeGlobs,
+      options.adapterRegistry,
+    )) {
       add(problem.code, problem.message);
     }
   }

@@ -133,8 +133,11 @@ describe("portable architecture CLI entry", () => {
     // 1175/3560 (value 1746 -> 1745, type 946 -> 947). The S3 fix adds its
     // package-model validation test file and index import edge: 1175/3560 ->
     // 1176/3561.
+    // S4 adapter registry/path-only support adds only imports inside existing
+    // arch sources/tests (no new files in the TrailStep gate): +3 production
+    // edges (1 value, 2 type) and +1 test edge, 1176/3561 -> 1176/3565.
     expect(written.files.total).toBe(1176);
-    expect(written.edges.total).toBe(3561);
+    expect(written.edges.total).toBe(3565);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

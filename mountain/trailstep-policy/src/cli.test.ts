@@ -85,6 +85,11 @@ const SVELTE_COMPONENT_ADAPTERS: readonly EngineLanguageAdapter[] = [
   { id: "svelte", extension: ".svelte", role: "component", parser: "script-block" },
 ];
 
+/** A tree-declared path-only adapter for non-TS source inventory. */
+const PATH_ONLY_ADAPTERS: readonly EngineLanguageAdapter[] = [
+  { id: "python", extension: ".py", role: "path-only" },
+];
+
 /** A source importing a component, and the component importing a TS owner. */
 const COMPONENT_TREE = {
   ...BASE_TREE,
@@ -1354,6 +1359,20 @@ describe("architecture CLI", () => {
     expect(test.stdout()).toContain("touched source files: 1");
     expect(test.stdout()).toContain("analyzed by tree: 1 in fixture");
     expect(test.stdout()).toContain("No strict violations in touched files.");
+  });
+
+  it("analyzes a touched path-only file through its tree's declared adapter", () => {
+    const test = harness(
+      { ...BASE_TREE, "src/authoring/tool.py": 'import not_a_module\nprint("tool")\n' },
+      { adapters: PATH_ONLY_ADAPTERS },
+    );
+    const code = runCli(["--changed"], test.deps({ git: dirtyGit(["src/authoring/tool.py"]) }));
+
+    expect(code).toBe(0);
+    expect(test.stdout()).toContain("touched source files: 1");
+    expect(test.stdout()).toContain("analyzed by tree: 1 in fixture");
+    expect(test.stdout()).toContain("No strict violations in touched files.");
+    expect(test.stdout()).not.toContain("ARCH-RESOLVE");
   });
 
   it("blocks a touched component with a parse error in a blocking tree", () => {

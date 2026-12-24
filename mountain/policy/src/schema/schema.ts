@@ -64,10 +64,15 @@ export type {
   TreePolicyProblem,
   UnrankedGroup,
 } from "./manifest-types.js";
-export { DEFAULT_SOURCE_EXTENSIONS } from "./manifest-types.js";
+export {
+  type ComponentParserId,
+  DEFAULT_SOURCE_EXTENSIONS,
+  DEFAULT_UNCLASSIFIED_SOURCE_EXTENSIONS,
+} from "./manifest-types.js";
 export { compareStrings, isInside, matchesAnyGlob, relativePosixPath } from "./path-utils.js";
 export {
   coverageExemptionProblem,
+  DEFAULT_COMPONENT_PARSERS,
   packageModelRoots,
   sourceOutOfScopeProblem,
   treeAdapterProblems,
@@ -75,8 +80,11 @@ export {
   treeComponentExtensions,
   treeExcludeGlobs,
   treeExcludeProblem,
+  treeHasPathOnlyAdapter,
   treeIncludeGlobs,
   treeLayerProblems,
+  treePathOnlyAdapters,
+  treePathOnlyExtensions,
   treeSourceExtensions,
   treeTsconfigPath,
 } from "./tree-policy.js";

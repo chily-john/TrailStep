@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { buildFixtureGraph } from "../fixture-harness.js";
 import { summarizeGraph } from "../summarize.js";
 import { buildGraph } from "./build-graph.js";
-import type { ArchGraph, EngineManifest } from "./graph-types.js";
+import { createAdapterRegistry, DEFAULT_ADAPTER_REGISTRY } from "./component-parser.js";
+import type { ArchGraph, ComponentParser, EngineManifest } from "./graph-types.js";
 
 const MANIFEST: EngineManifest = {
   ranks: [
@@ -1078,6 +1079,119 @@ describe("graph building", () => {
     } finally {
       first.cleanup();
       second.cleanup();
+    }
+  });
+
+  it("inventories path-only adapter files as source with no edges or unresolved diagnostics", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/lower/lower.ts": "export const lower = 1;\n",
+          "src/lower/tool.py": 'import not_a_module\nprint("path only")\n',
+          "src/lower/notes.md": "# notes\n",
+        },
+        adapters: [{ id: "python", extension: ".py", role: "path-only" }],
+      },
+      MANIFEST,
+    );
+
+    try {
+      const graph = fixture.graph;
+      expect(graph.files.map((file) => [file.path, file.group])).toEqual([
+        ["src/lower/lower.ts", "lower"],
+        ["src/lower/tool.py", "lower"],
+      ]);
+      expect(graph.stats).toEqual({
+        files: 2,
+        edges: 0,
+        valueEdges: 0,
+        typeEdges: 0,
+        recordedImports: 0,
+        resolutionErrors: 0,
+      });
+      expect(graph.edges).toEqual([]);
+      expect(graph.recordedImports).toEqual([]);
+      expect(graph.resolutionErrors).toEqual([]);
+      expect(graph.parseErrors).toEqual([]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("parses a consumer-registered component parser kind through the adapter registry", () => {
+    const customParser: ComponentParser = {
+      parse(_filePath, sourceText) {
+        const match = /from\s+"([^"]+)"/u.exec(sourceText);
+        return {
+          specifiers:
+            match === null
+              ? []
+              : [{ specifier: match[1] ?? "", kind: "value", line: 1, column: 1 }],
+          parseErrors: [],
+        };
+      },
+    };
+    const adapters = [
+      { id: "view", extension: ".view", role: "component", parser: "custom-view" },
+    ] as const;
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/source/main.ts": 'import View from "./View.view";\nexport const app = View;\n',
+          "src/source/View.view": 'import { target } from "../target/target.js";\n',
+          "src/target/target.ts": "export const target = 1;\n",
+        },
+        adapters,
+        adapterRegistry: createAdapterRegistry({
+          componentParsers: { "custom-view": customParser },
+        }),
+      },
+      TWO_GROUP_MANIFEST,
+    );
+
+    try {
+      const graph = fixture.graph;
+      expect(graph.components.map((component) => component.path)).toEqual(["src/source/View.view"]);
+      expect(graph.componentEdges).toEqual([
+        expect.objectContaining({
+          from: "src/source/View.view",
+          to: "src/target/target.ts",
+        }),
+        expect.objectContaining({
+          from: "src/source/main.ts",
+          to: "src/source/View.view",
+        }),
+      ]);
+      expect(graph.parseErrors).toEqual([]);
+      expect(graph.resolutionErrors).toEqual([]);
+    } finally {
+      fixture.cleanup();
+    }
+
+    const unregistered = buildFixtureGraph(
+      {
+        files: {
+          "src/source/main.ts": 'import View from "./View.view";\nexport const app = View;\n',
+          "src/source/View.view": "component body\n",
+        },
+        adapters,
+      },
+      TWO_GROUP_MANIFEST,
+    );
+    try {
+      expect(unregistered.graph.components).toHaveLength(1);
+      expect(unregistered.graph.parseErrors).toEqual([
+        expect.objectContaining({
+          file: "src/source/View.view",
+          message: expect.stringContaining("no registered parser"),
+        }),
+      ]);
+      expect(DEFAULT_ADAPTER_REGISTRY.parserIds()).toEqual(["script-block"]);
+      expect(() =>
+        createAdapterRegistry({ componentParsers: { "bad-parser": null as never } }),
+      ).toThrow(/must declare a parse/);
+    } finally {
+      unregistered.cleanup();
     }
   });
 });

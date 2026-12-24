@@ -129,6 +129,12 @@ describe("changed-file parsing", () => {
     expect(isSourceFile("src/App.svelte", [".svelte"])).toBe(true);
     expect(isSourceFile("src/App.svelte")).toBe(false);
     expect(isSourceFile("src/App.vue", [".svelte"])).toBe(false);
+    // Recognized non-TS source candidates are touched source so an
+    // unclassified file fails closed instead of being dropped as non-source.
+    expect(isSourceFile("src/tool.py")).toBe(true);
+    expect(isSourceFile("src/tool.rs")).toBe(true);
+    expect(isSourceFile("src/tool.pyc")).toBe(false);
+    expect(isSourceFile("src/tool.custom", [".custom"])).toBe(true);
   });
 });
 
@@ -177,6 +183,30 @@ describe("listChangedFiles", () => {
     expect(listChangedFiles("/repo", git)).toMatchObject({
       touched: [],
       nonSource: ["src/App.svelte", "src/Other.vue"],
+    });
+  });
+
+  it("treats non-TS source candidates and path-only extensions as touched source", () => {
+    const git = fakeGit((command) => {
+      if (command === STATUS) {
+        return gitResponse(" M src/tool.py\0M src/model.custom\0");
+      }
+      if (command === "diff --name-status -z HEAD --") {
+        return gitResponse("M\0src/tool.py\0M\0src/model.custom\0");
+      }
+      if (command === "ls-files --others --exclude-standard -z") {
+        return gitResponse("");
+      }
+      return { ok: false, stdout: "", stderr: `unexpected: ${command}` };
+    });
+
+    expect(listChangedFiles("/repo", git)).toMatchObject({
+      touched: ["src/tool.py"],
+      nonSource: ["src/model.custom"],
+    });
+    expect(listChangedFiles("/repo", git, { sourceExtensions: [".custom"] })).toMatchObject({
+      touched: ["src/model.custom", "src/tool.py"],
+      nonSource: [],
     });
   });
 

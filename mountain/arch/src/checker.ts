@@ -12,8 +12,10 @@ import {
   normalizeArchRegistry,
 } from "@mountain/policy";
 import {
+  type AdapterRegistry,
   coverageProblems,
   createRuleRegistry,
+  DEFAULT_ADAPTER_REGISTRY,
   type RuleModule,
   type RuleRegistry,
   ruleRegistryForManifest,
@@ -27,6 +29,8 @@ export interface RunArchCheckOptions {
   readonly rules?: readonly RuleModule[];
   /** A pre-built registry; mutually exclusive with `rules`. */
   readonly ruleRegistry?: RuleRegistry;
+  /** Runtime adapter registry layered over the built-ins. */
+  readonly adapterRegistry?: AdapterRegistry;
   readonly configDirectory?: string;
   readonly fileName?: string;
 }
@@ -52,8 +56,11 @@ export function runArchCheck(options: RunArchCheckOptions): ArchCheckResult {
     (options.rules === undefined
       ? ruleRegistryForManifest(manifest, options.root)
       : createRuleRegistry(options.rules));
-  assertManifestValid(manifest, options.root, ruleRegistry.ids());
-  const coverage = coverageProblems(manifest, options.root);
+  const adapterRegistry = options.adapterRegistry ?? DEFAULT_ADAPTER_REGISTRY;
+  assertManifestValid(manifest, options.root, ruleRegistry.ids(), {
+    componentParsers: adapterRegistry.parserIds(),
+  });
+  const coverage = coverageProblems(manifest, options.root, { adapterRegistry });
   if (coverage.length > 0) {
     throw new Error(
       `architecture coverage is incomplete (${coverage.length} problem${
@@ -66,6 +73,7 @@ export function runArchCheck(options: RunArchCheckOptions): ArchCheckResult {
     trees: manifest.trees,
     registry: manifest,
     ruleRegistry,
+    adapterRegistry,
   });
   const blocking =
     report.trees.some(

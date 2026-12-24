@@ -208,6 +208,18 @@ describe("tree registry", () => {
     );
     expect(codes([{ ...MARKDOWN_RAW, include: ["**"] }])).toContain("tree-adapter-glob-vacuous");
     expect(codes([{ ...MARKDOWN_RAW, include: ["src/**"] }])).toEqual([]);
+    // Path-only declarations are valid inventory data; query and parser are
+    // forbidden on them because they neither resolve imports nor parse code.
+    const pathOnly: LanguageAdapter = {
+      id: "python",
+      extension: ".py",
+      role: "path-only",
+    };
+    expect(codes([pathOnly])).toEqual([]);
+    expect(codes([{ ...pathOnly, query: "?raw" }])).toContain("tree-adapter-query-forbidden");
+    expect(codes([{ ...pathOnly, parser: "script-block" }])).toContain(
+      "tree-adapter-parser-forbidden",
+    );
   });
 
   it("honours a tree-level docUri override without touching shared policy", () => {

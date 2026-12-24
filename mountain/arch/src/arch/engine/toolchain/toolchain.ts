@@ -1,4 +1,13 @@
 /** Public surface of the toolchain seam. */
 
 export { compareStrings, isInside, relativePosixPath } from "@mountain/policy";
-export { collectSourceFiles, loadTsconfig } from "./tsconfig.js";
+export {
+  adapterSelectsFile,
+  collectSourceFiles,
+  loadTsconfig,
+  selectPathOnlyFiles,
+  type TreeFileAdapter,
+  type TreeFileSelectionOptions,
+  treeRelativePath,
+  walkTreeFiles,
+} from "./tsconfig.js";

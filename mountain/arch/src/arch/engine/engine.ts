@@ -11,21 +11,39 @@
 
 export { buildFixtureGraph } from "./fixture-harness.js";
 export type {
+  AdapterRegistry,
+  AdapterRegistryOptions,
+  AdapterSourceReader,
   ArchGraph,
   BuildGraphOptions,
   CollectedSpecifier,
+  ComponentParser,
   EdgeKind,
   EngineLanguageAdapter,
+  GraphComponent,
   GraphEdge,
   GraphFile,
+  ParsedComponent,
   ParseError,
+  RecordedImport,
   ResolutionError,
 } from "./graph/graph.js";
-export { buildGraph, collectSpecifiers } from "./graph/graph.js";
+export {
+  buildGraph,
+  collectSpecifiers,
+  createAdapterRegistry,
+  DEFAULT_ADAPTER_REGISTRY,
+} from "./graph/graph.js";
 export { summarizeGraph } from "./summarize.js";
 export {
+  adapterSelectsFile,
   compareStrings,
   isInside,
   loadTsconfig,
   relativePosixPath,
+  selectPathOnlyFiles,
+  type TreeFileAdapter,
+  type TreeFileSelectionOptions,
+  treeRelativePath,
+  walkTreeFiles,
 } from "./toolchain/toolchain.js";

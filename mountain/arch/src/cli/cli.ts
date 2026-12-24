@@ -20,6 +20,7 @@ import {
   type RuleId,
   resolveArchProjectLocation,
   treeComponentExtensions,
+  treePathOnlyExtensions,
 } from "@mountain/policy";
 import { coverageProblems } from "../arch/coverage/coverage.js";
 import {
@@ -141,7 +142,10 @@ function runChangedMode(
 ): number {
   const changed = listChangedFiles(deps.repoRoot, deps.git, {
     base: options.base,
-    sourceExtensions: treeComponentExtensions(registry.trees),
+    sourceExtensions: [
+      ...treeComponentExtensions(registry.trees),
+      ...treePathOnlyExtensions(registry.trees),
+    ],
   });
 
   if (changed.touched.length === 0) {

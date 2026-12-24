@@ -120,6 +120,12 @@ const SVELTE_COMPONENT: LanguageAdapter = {
   parser: "script-block",
 };
 
+const PATH_ONLY_PYTHON: LanguageAdapter = {
+  id: "python",
+  extension: ".py",
+  role: "path-only",
+};
+
 function coveredPackage(root: string, relativePath = "packages/a"): void {
   writePackage(root, relativePath);
   writeTsconfig(root, relativePath, ["src/**/*.ts"]);
@@ -578,5 +584,102 @@ describe("coverage guard", () => {
     expect(
       matchesAnyGlob(["packages/dashboard/**/*.svelte"], "packages/dashboard/src/App.svelte"),
     ).toBe(true);
+  });
+
+  it("inventories path-only files as covered source and fails unclassified source-like files closed", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writeFile(root, "packages/a/src/tool.py", 'import missing\nprint("x")\n');
+    const base = tree("packages/a");
+    const withPathOnly: ArchTree = { ...base, adapters: [PATH_ONLY_PYTHON] };
+
+    const unclassified = coverageProblems(registry([base]), root);
+    expect(unclassified).toContainEqual(
+      expect.objectContaining({
+        code: "source-file-unclassified",
+        message: expect.stringContaining('"packages/a/src/tool.py"'),
+      }),
+    );
+    expect(coverageProblems(registry([withPathOnly]), root)).toEqual([]);
+    expect(
+      coverageProblems(
+        registry([base], {
+          sourceOutOfScope: [{ path: "packages/a/src/tool.py", reason: "generated fixture" }],
+        }),
+        root,
+      ),
+    ).toEqual([]);
+    expect(
+      coverageProblems(
+        registry([
+          {
+            ...base,
+            exclude: [{ glob: "src/tool.py", reason: "generated fixture source" }],
+          },
+        ]),
+        root,
+      ),
+    ).toEqual([]);
+
+    writeFile(root, "packages/a/src/kernel.rs", "fn main() {}\n");
+    expect(coverageProblems(registry([withPathOnly]), root)).toContainEqual(
+      expect.objectContaining({
+        code: "source-file-unclassified",
+        message: expect.stringContaining('"packages/a/src/kernel.rs"'),
+      }),
+    );
+    writeFile(root, "packages/a/src/tool.md", "# notes\n");
+    expect(
+      coverageProblems(registry([withPathOnly]), root).map((problem) => problem.message),
+    ).not.toContain(expect.stringContaining("tool.md"));
+
+    const manifest = registry([withPathOnly]);
+    const graph = buildRuleGraph({
+      projectRoot: root,
+      tsconfig: treeTsconfigPath(root, withPathOnly),
+      manifest: treeManifest(manifest, withPathOnly),
+      include: treeIncludeGlobs(withPathOnly),
+      exclude: treeExcludeGlobs(withPathOnly),
+      sourceExtensions: treeSourceExtensions(withPathOnly),
+      adapters: [PATH_ONLY_PYTHON],
+      treeRoot: withPathOnly.root,
+    });
+    expect(graph.files.map((file) => file.path)).toEqual([
+      "packages/a/src/a.ts",
+      "packages/a/src/tool.py",
+    ]);
+    expect(graph.edges).toEqual([]);
+    expect(graph.resolutionErrors).toEqual([]);
+    expect(graph.recordedImports).toEqual([]);
+  });
+
+  it("runs a path-only tree without a tsconfig and inventories its files", () => {
+    const root = tempRepo();
+    writeFile(root, "service/tool.py", "import missing\n");
+    const pathOnlyTree: ArchTree = {
+      ...tree("service", "service"),
+      tsconfig: "service/tsconfig.json",
+      adapters: [PATH_ONLY_PYTHON],
+    };
+    const manifest = registry([pathOnlyTree]);
+    expect(coverageProblems(manifest, root)).toEqual([]);
+
+    const graph = buildRuleGraph({
+      projectRoot: root,
+      manifest: treeManifest(manifest, pathOnlyTree),
+      adapters: [PATH_ONLY_PYTHON],
+      treeRoot: pathOnlyTree.root,
+    });
+    expect(graph.files.map((file) => file.path)).toEqual(["service/tool.py"]);
+    expect(graph.stats).toEqual({
+      files: 1,
+      edges: 0,
+      valueEdges: 0,
+      typeEdges: 0,
+      recordedImports: 0,
+      resolutionErrors: 0,
+    });
+    expect(graph.recordedImports).toEqual([]);
+    expect(graph.resolutionErrors).toEqual([]);
   });
 });

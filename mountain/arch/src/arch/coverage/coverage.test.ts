@@ -214,7 +214,7 @@ describe("coverage guard", () => {
     ).toEqual([]);
   });
 
-  it("fails closed on a declared package that is neither a tree nor an exemption", () => {
+  it("fails closed on a declared package without a matching tree, even with an exemption", () => {
     const root = tempRepo();
     coveredPackage(root);
     writePackage(root, "packages/unlisted");
@@ -235,6 +235,23 @@ describe("coverage guard", () => {
         message: expect.stringContaining('"packages/unlisted"'),
       }),
     );
+    expect(problems.find((problem) => problem.code === "package-unlisted")?.message).toContain(
+      'declare a tree with root "packages/unlisted"',
+    );
+    expect(problems.find((problem) => problem.code === "package-unlisted")?.message).not.toContain(
+      "exemption",
+    );
+
+    const exempted = coverageProblems(
+      registry([tree("packages/a")], {
+        packageModel: { packages: ["packages/a", "packages/unlisted"] },
+        coverageExemptions: [
+          { root: "packages/unlisted", reason: "deferred fixture", deferredTo: "S3" },
+        ],
+      }),
+      root,
+    );
+    expect(exempted.map((problem) => problem.code)).toContain("package-unlisted");
   });
 
   it("accepts an imported component and fails an unimported one", () => {

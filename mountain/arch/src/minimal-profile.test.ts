@@ -361,4 +361,112 @@ describe("minimal manifest profile", () => {
     expect(invalidCli.status).toBe(2);
     expect(invalidCli.stderr).toContain("package-model-manifest-invalid");
   }, 60_000);
+
+  it("fails closed with structured manifest problems when package roots lack a tree", () => {
+    const exemptRoot = writeProject(
+      {
+        "src/index.ts": "export const index = 1;\n",
+        "packages/a/package.json": JSON.stringify({ name: "a" }),
+      },
+      {
+        schemaVersion: 1,
+        trees: [{ id: "site", root: "." }],
+        coverageDeferralSlices: ["packages"],
+        coverageExemptions: [
+          { root: "packages/a", reason: "fixture deferral", deferredTo: "packages" },
+        ],
+        packageModel: { packages: ["packages/a"] },
+      },
+    );
+    const exemptProblems = manifestProblems(loadArchRegistry(exemptRoot), exemptRoot);
+    expect(
+      exemptProblems.some(
+        (problem) =>
+          problem.code === "package-model-root-unlisted" &&
+          problem.message.includes("packageModel.packages[0]") &&
+          problem.message.includes('"packages/a"'),
+      ),
+      JSON.stringify(exemptProblems),
+    ).toBe(true);
+    const exemptCli = runCli(exemptRoot, ["--check", "--json"]);
+    expect(exemptCli.status).toBe(2);
+    expect(exemptCli.stderr).toContain("package-model-root-unlisted");
+    expect(exemptCli.stderr).toContain("packageModel.packages[0]");
+    expect(exemptCli.stderr).not.toContain("package model: declared package root");
+    expect(exemptCli.stderr).not.toContain("TypeError");
+
+    const rootPackage = writeProject(
+      {
+        "package.json": JSON.stringify({ name: "root-app" }),
+        "app/src/index.ts": "export const app = 1;\n",
+      },
+      {
+        schemaVersion: 1,
+        trees: [{ id: "app", root: "app" }],
+        packageModel: { packages: ["."] },
+      },
+      { tsconfigPaths: ["app/tsconfig.json"] },
+    );
+    const rootProblems = manifestProblems(loadArchRegistry(rootPackage), rootPackage);
+    expect(
+      rootProblems.some(
+        (problem) =>
+          problem.code === "package-model-root-unlisted" &&
+          problem.message.includes("packageModel.packages[0]") &&
+          problem.message.includes('"."'),
+      ),
+      JSON.stringify(rootProblems),
+    ).toBe(true);
+    const rootCli = runCli(rootPackage, ["--check", "--json"]);
+    expect(rootCli.status).toBe(2);
+    expect(rootCli.stderr).toContain("package-model-root-unlisted");
+    expect(rootCli.stderr).not.toContain("package-unlisted");
+    expect(rootCli.stderr).not.toContain("package model: declared package root");
+  }, 60_000);
+
+  it("rejects non-canonical package-root aliases and alias duplicates", () => {
+    const files = {
+      ...CLEAN_FILES,
+      "packages/a/package.json": JSON.stringify({ name: "@fixture/a" }),
+    };
+    const manifestFor = (packages: readonly string[]) => ({
+      schemaVersion: 1,
+      trees: [{ id: "a", root: "packages/a" }],
+      packageModel: { packages },
+    });
+
+    const aliasRoot = writeProject(files, manifestFor(["./packages/a"]), {
+      tsconfigPaths: ["packages/a/tsconfig.json"],
+    });
+    const aliasProblems = manifestProblems(loadArchRegistry(aliasRoot), aliasRoot);
+    expect(
+      aliasProblems.some(
+        (problem) =>
+          problem.code === "package-model-root-invalid" &&
+          problem.message.includes("packageModel.packages[0]") &&
+          problem.message.includes('"./packages/a"') &&
+          problem.message.includes('"packages/a"'),
+      ),
+      JSON.stringify(aliasProblems),
+    ).toBe(true);
+    const aliasCli = runCli(aliasRoot, ["--check", "--json"]);
+    expect(aliasCli.status).toBe(2);
+    expect(aliasCli.stderr).toContain("package-model-root-invalid");
+
+    const duplicateRoot = writeProject(files, manifestFor(["packages/a", "packages/a/"]), {
+      tsconfigPaths: ["packages/a/tsconfig.json"],
+    });
+    const duplicateProblems = manifestProblems(loadArchRegistry(duplicateRoot), duplicateRoot);
+    expect(
+      duplicateProblems.some(
+        (problem) =>
+          problem.code === "package-model-root-duplicate" &&
+          problem.message.includes("packageModel.packages[1]"),
+      ),
+      JSON.stringify(duplicateProblems),
+    ).toBe(true);
+    const duplicateCli = runCli(duplicateRoot, ["--check", "--json"]);
+    expect(duplicateCli.status).toBe(2);
+    expect(duplicateCli.stderr).toContain("package-model-root-duplicate");
+  }, 60_000);
 });

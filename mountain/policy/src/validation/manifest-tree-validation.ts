@@ -427,7 +427,8 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
     add(problem.code, problem.message);
   }
 
-  for (const problem of packageModelProblems(manifest.packageModel, root)) {
+  const treeRoots = manifest.trees.map((tree) => tree.root);
+  for (const problem of packageModelProblems(manifest.packageModel, root, treeRoots)) {
     add(problem.code, problem.message);
   }
 
@@ -446,7 +447,6 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
   // configured for tree X") even though the current adapter is TypeScript-only.
   const seenTreeIds = new Set<string>();
   const seenTreeRoots = new Set<string>();
-  const treeRoots = manifest.trees.map((tree) => tree.root);
   for (const tree of manifest.trees) {
     if (seenTreeIds.has(tree.id)) {
       add("tree-duplicate", `tree id "${tree.id}" is declared more than once`);

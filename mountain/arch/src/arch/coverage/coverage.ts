@@ -10,14 +10,15 @@
  * tree analysis never reads `pnpm-workspace.yaml`, workspace globs or
  * `package.json`; a tree-only project omits the model and is checked purely by
  * its tree roots. When a package model is declared, each package root must be
- * a tree root or carry a `coverageExemption` with a reason; an unlisted
- * declared package is an operational error in every CLI mode (exit 2).
+ * a declared tree root (manifest validation rejects any root without one); an
+ * unlisted declared package is still an operational error in every CLI mode
+ * (exit 2).
  *
  * One circular import is deliberate: `coverage.ts` imports the tree helpers,
  * and the registry (`manifest.ts`) imports the tree data, but neither imports
  * coverage. Keeping the guard out of the registry means the S0 scope decision
- * (two trees) and the coverage rule (every package is a tree or an exemption)
- * can be reviewed as one list without a dependency cycle.
+ * (two trees) and the coverage rule (every package is a tree root) can be
+ * reviewed as one list without a dependency cycle.
  *
  * Components (PF9 S2) are the one exception to the TS-only enumeration: a
  * component is not a `sourceExtensions` entry and must not become one (it is
@@ -273,7 +274,6 @@ export function coverageProblems(manifest: ArchRegistry, root: string): readonly
   }
 
   const treeRoots = new Set(manifest.trees.map((tree) => tree.root));
-  const exemptions = new Set(manifest.coverageExemptions.map((entry) => entry.root));
 
   // Roots must be disjoint: nested trees double-analyze files and make both
   // the graph and the scorecard ambiguous. Duplicate roots are the equality
@@ -294,12 +294,12 @@ export function coverageProblems(manifest: ArchRegistry, root: string): readonly
   }
 
   for (const packageRoot of packageModelRoots(manifest.packageModel)) {
-    if (treeRoots.has(packageRoot) || exemptions.has(packageRoot)) {
+    if (treeRoots.has(packageRoot)) {
       continue;
     }
     add(
       "package-unlisted",
-      `declared package "${packageRoot}" is neither a tree root nor a coverage exemption; declare its tree or record an exemption with a reason`,
+      `declared package "${packageRoot}" is not a declared tree root; declare a tree with root "${packageRoot}"`,
     );
   }
 

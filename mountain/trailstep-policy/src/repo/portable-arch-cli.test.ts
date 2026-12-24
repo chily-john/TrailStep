@@ -130,9 +130,11 @@ describe("portable architecture CLI entry", () => {
     // S3 adds the declarative package-model validation module (+1 production
     // file, +1 value edge, +1 type edge) and drops two production value edges
     // from the generic checker's workspace-layout imports: 1174/3560 ->
-    // 1175/3560 (value 1746 -> 1745, type 946 -> 947).
-    expect(written.files.total).toBe(1175);
-    expect(written.edges.total).toBe(3560);
+    // 1175/3560 (value 1746 -> 1745, type 946 -> 947). The S3 fix adds its
+    // package-model validation test file and index import edge: 1175/3560 ->
+    // 1176/3561.
+    expect(written.files.total).toBe(1176);
+    expect(written.edges.total).toBe(3561);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

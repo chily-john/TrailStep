@@ -518,7 +518,14 @@ export function isEntrypoint(moduleUrl: string, entry: string | undefined): bool
 }
 
 if (isEntrypoint(import.meta.url, process.argv[1])) {
-  process.exitCode = runCli(process.argv.slice(2), defaultDeps());
+  // Finish evaluating this module before running the CLI. A manifest rule
+  // module may import the package's authoring helpers, which resolves the
+  // package root back to this entry; invoking while this module is still
+  // evaluating makes the synchronous rule-module require re-enter it and fail
+  // with "Cannot import Module ./cli/cli.js in a cycle".
+  setImmediate(() => {
+    process.exitCode = runCli(process.argv.slice(2), defaultDeps());
+  });
 }
 
 export {

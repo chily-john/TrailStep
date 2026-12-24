@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type ArchRegistry,
@@ -12,7 +12,10 @@ import {
   runArchCheck,
 } from "./index.js";
 
-const LAUNCHER = join(dirname(fileURLToPath(import.meta.url)), "..", "launch.mjs");
+const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const LAUNCHER = join(PACKAGE_ROOT, "launch.mjs");
+const CLI_ENTRY = join(PACKAGE_ROOT, "src", "cli", "cli.ts");
+const TYPESCRIPT_LOADER = join(PACKAGE_ROOT, "typescript-loader.mjs");
 const roots: string[] = [];
 
 afterEach(() => {
@@ -43,13 +46,15 @@ function writeProject(files: Record<string, string>, manifest: Record<string, un
   return root;
 }
 
-function runCli(
-  cwd: string,
+function runProcess(
+  command: string,
   args: readonly string[],
+  options: { readonly cwd: string; readonly env?: NodeJS.ProcessEnv },
 ): { readonly status: number; readonly stdout: string; readonly stderr: string } {
   try {
-    const stdout = execFileSync(process.execPath, [LAUNCHER, ...args], {
-      cwd,
+    const stdout = execFileSync(command, args, {
+      cwd: options.cwd,
+      env: options.env,
       encoding: "utf8",
       timeout: 60_000,
     });
@@ -62,6 +67,30 @@ function runCli(
       stderr: failed.stderr ?? "",
     };
   }
+}
+
+function runCli(
+  cwd: string,
+  args: readonly string[],
+): { readonly status: number; readonly stdout: string; readonly stderr: string } {
+  return runProcess(process.execPath, [LAUNCHER, ...args], { cwd });
+}
+
+function runSourceEntryCli(
+  cwd: string,
+  args: readonly string[],
+): { readonly status: number; readonly stdout: string; readonly stderr: string } {
+  return runProcess(
+    process.execPath,
+    ["--import", pathToFileURL(TYPESCRIPT_LOADER).href, CLI_ENTRY, ...args],
+    { cwd, env: { ...process.env, ARCH_SOURCE_MODE: "1" } },
+  );
+}
+
+function linkArchPackage(root: string): void {
+  const link = join(root, "node_modules", "@mountain", "arch");
+  mkdirSync(dirname(link), { recursive: true });
+  symlinkSync(PACKAGE_ROOT, link, "junction");
 }
 
 function diagnosticSource(id: string, file: string): string {
@@ -185,6 +214,100 @@ describe("custom rule module authoring", () => {
       file: "src/core/owner/owner.ts",
       fix: "Apply the ts module fix.",
       anchor: "R-ts | ts module rule",
+      set: "report",
+    });
+  }, 120_000);
+
+  it("loads manifest rule modules that import @mountain/arch helpers through the CLI entrypoint", () => {
+    const manifest = manifestWithRules(
+      ["rules.mjs", "src/rules.ts"],
+      {
+        "R-js": {
+          severity: "strict",
+          anchor: "R-js | helper import",
+          fix: "Apply the js helper fix.",
+          scope: { include: ["src/core/consumer.ts"] },
+        },
+        "R-ts": {
+          severity: "report",
+          anchor: "R-ts | helper import",
+          fix: "Apply the ts helper fix.",
+          scope: { include: ["src/core/owner/**"] },
+        },
+      },
+      ["R-js", "R-ts"],
+    );
+    const jsRule = `import { createDiagnostic, defineRuleModule, defineRuleModules } from "@mountain/arch";
+
+const rule = defineRuleModule({
+  id: "R-js",
+  appliesTo: "per-tree",
+  run: (_graph, manifest) => [
+    createDiagnostic(manifest, "R-js", {
+      file: "src/core/consumer.ts",
+      line: 1,
+      column: 1,
+      target: "helper import",
+      message: "R-js custom finding",
+    }),
+  ],
+});
+
+export const rules = defineRuleModules([rule]);
+`;
+    const tsRule = `import { createDiagnostic, defineRuleModule, type RuleModule } from "@mountain/arch";
+
+const rule: RuleModule = defineRuleModule({
+  id: "R-ts",
+  appliesTo: "per-tree",
+  run: (_graph, manifest) => [
+    createDiagnostic(manifest, "R-ts", {
+      file: "src/core/owner/owner.ts" as string,
+      line: 1,
+      column: 1,
+      target: "helper import",
+      message: "R-ts custom finding",
+    }),
+  ],
+});
+
+export const rules: readonly RuleModule[] = [rule];
+`;
+    const root = writeProject(
+      { ...CLEAN_FILES, "rules.mjs": jsRule, "src/rules.ts": tsRule },
+      manifest,
+    );
+    linkArchPackage(root);
+
+    const result = runSourceEntryCli(root, ["--root", root, "--check", "--json"]);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe("");
+    const parsed = JSON.parse(result.stdout) as {
+      diagnostics: {
+        rule: string;
+        severity: string;
+        file: string;
+        fix: string;
+        anchor: string;
+        set: string;
+        message: string;
+      }[];
+    };
+    expect(parsed.diagnostics.find((d) => d.rule === "R-js")).toMatchObject({
+      severity: "strict",
+      file: "src/core/consumer.ts",
+      message: "R-js custom finding",
+      fix: "Apply the js helper fix.",
+      anchor: "R-js | helper import",
+      set: "hard",
+    });
+    expect(parsed.diagnostics.find((d) => d.rule === "R-ts")).toMatchObject({
+      severity: "report",
+      file: "src/core/owner/owner.ts",
+      message: "R-ts custom finding",
+      fix: "Apply the ts helper fix.",
+      anchor: "R-ts | helper import",
       set: "report",
     });
   }, 120_000);

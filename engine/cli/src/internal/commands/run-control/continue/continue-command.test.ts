@@ -85,6 +85,51 @@ async function writeWaitingWorkflowFile(
   );
 }
 
+async function writeMismatchedContinueRun(cwd: string): Promise<void> {
+  await writeWaitingWorkflowFile(cwd);
+  await main({
+    argv: ["./workflows/waiting.mjs", "wait-run", "--input", JSON.stringify({ cwd })],
+    cwd,
+    env: {},
+    io: { writeLine: () => undefined, writeError: () => undefined },
+  });
+  await writeJson(
+    join(
+      cwd,
+      ".trailstep",
+      "runs",
+      "wait-run",
+      "steps",
+      "0001-publish",
+      "waits",
+      "approval",
+      "answer.json",
+    ),
+    { approved: true },
+  );
+  await writeFile(
+    join(cwd, "workflows", "other.mjs"),
+    `import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
+    const schema = {
+      validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
+      diagnostics: () => [],
+      assert: (value) => value,
+      jsonSchema: { type: 'object' },
+    };
+    export default {
+      id: 'other',
+      input: schema,
+      output: schema,
+      start: (input) => step({ id: 'work' }).do(() => done({ ok: true }))(input),
+    };`,
+    "utf8",
+  );
+  await writeJson(join(cwd, ".trailstep", "runs", "wait-run", "workflow-ref.json"), {
+    workflowRef: "./workflows/other.mjs",
+  });
+}
+
 async function writeCheckWaitingWorkflowFile(cwd: string): Promise<void> {
   await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   await markProjectRoot(cwd);
@@ -300,6 +345,30 @@ describe("continue command", () => {
       ),
       { approved: "yes" },
     );
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["continue", "wait-run"],
+        cwd,
+        env: {},
+        io: {
+          writeLine: (line) => lines.push(line),
+          writeError: (line) => errors.push(line),
+        },
+      }),
+    ).resolves.toBe(1);
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/^Continue failed: /);
+    expect(errors.join("\n")).toMatch(/schema validation|must be boolean/i);
+    expect(lines.join("\n")).toContain("✗ Workflow failed:");
+  });
+
+  it("reports a continue workflow mismatch refusal as Continue failed", async ({ task }) => {
+    const cwd = join(nodeTmpContinueTestsDir(task.id), "wait-workflow-mismatch");
+    await writeMismatchedContinueRun(cwd);
     const errors: string[] = [];
 
     await expect(
@@ -311,7 +380,10 @@ describe("continue command", () => {
       }),
     ).resolves.toBe(1);
 
-    expect(errors.join("\n")).toMatch(/schema validation|must be boolean/i);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/^Continue failed: /);
+    expect(errors[0]).toContain("does not match other");
+    expect(errors[0]).not.toMatch(/^Workflow failed:/);
   });
 
   it("leaves a waiting workflow waiting when no answer exists", async ({ task }) => {
@@ -1388,6 +1460,34 @@ describe("continue --background/--machine-json contract", () => {
       status: "running",
       background: true,
     });
+  });
+
+  it("keeps the continue_failed machine code for a continue workflow mismatch refusal", async ({
+    task,
+  }) => {
+    const root = join(
+      process.cwd(),
+      "node_modules",
+      ".tmp-trailstep-continue-tests",
+      `${task.id}-machine-mismatch`,
+    );
+    await writeMismatchedContinueRun(root);
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["continue", "wait-run", "--machine-json"],
+      cwd: root,
+      env: {},
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(errors).toHaveLength(1);
+    const payload = JSON.parse(errors[0] as string) as {
+      error: { code: string; message: string };
+    };
+    expect(payload.error.code).toBe("continue_failed");
+    expect(payload.error.message).toMatch(/^Continue failed: /);
   });
 
   it("emits one JSON error envelope on stderr for an unresolved run", async ({ task }) => {

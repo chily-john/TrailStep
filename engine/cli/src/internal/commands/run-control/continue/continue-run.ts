@@ -254,7 +254,7 @@ export async function continueWaitingRun(
   }
 
   context.io.writeError(
-    `Workflow failed: ${resolvedWorkflow.id} at ${result.runDir}: ${result.failure.message}`,
+    `Continue failed: ${resolvedWorkflow.id} at ${result.runDir}: ${result.failure.message}`,
   );
   return 1;
 }

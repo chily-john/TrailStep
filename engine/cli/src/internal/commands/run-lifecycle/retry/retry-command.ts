@@ -155,7 +155,7 @@ export const retryCommand: CliCommand<RetryCommandArgs> = {
     }
 
     io.writeError(
-      `Workflow failed: ${resolvedWorkflow.id} at ${result.runDir}: ${result.failure.message}`,
+      `Retry failed: ${resolvedWorkflow.id} at ${result.runDir}: ${result.failure.message}`,
     );
     return 1;
   },

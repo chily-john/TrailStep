@@ -382,6 +382,45 @@ describe("retry command", () => {
     expect(lines.join("\n")).toContain(runDir);
   });
 
+  it("reports a retry refusal against a completed run as Retry failed", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-retry-command-tests", task.id);
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await writeRetryWorkflow(cwd);
+    await writeFile(join(cwd, "fixed.txt"), "fixed\n", "utf8");
+    const completedErrors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["./workflow.mjs#retryFeature", "completed-run", "--input", "{}"],
+        cwd,
+        io: { writeLine: () => undefined, writeError: (line) => completedErrors.push(line) },
+      }),
+    ).resolves.toBe(0);
+    expect(completedErrors).toEqual([]);
+
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["retry", "./workflow.mjs#retryFeature", "completed-run"],
+        cwd,
+        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      }),
+    ).resolves.toBe(1);
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/^Retry failed: /);
+    expect(errors[0]).toContain("Retry target has no latest unresolved failure.");
+    expect(errors[0]).not.toMatch(/^Workflow failed:/);
+    expect(lines.join("\n")).not.toContain("Workflow failed");
+    const events = parseEvents(
+      await readFile(join(cwd, ".trailstep", "runs", "completed-run", "events.jsonl"), "utf8"),
+    );
+    expect(events.map((event) => event.type)).not.toContain("workflow.failed");
+  });
+
   it("retries a cancelled run and consumes its pending cancellation", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-retry-command-tests", task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

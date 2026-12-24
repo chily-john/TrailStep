@@ -45,7 +45,7 @@ Exports include `MOUNTAIN_CONFIG_DIRECTORY`, `ARCH_MANIFEST_FILE`, `archManifest
 
 The manifest is JSON data covering the full project shape:
 
-- `trees` — arbitrary project-relative folder roots (`id`, `root`, `layer`, `gate`, optional `tsconfig`, `include`/`exclude`, `sourceExtensions`, per-tree `adapters`, `ranks`, `unrankedGroups`, `typeOnlyFamilies`, `contractFamilyRoots`, `dispatchers`, `conventions`, `concepts`, `facts`, `ruleHomes`, `folderLexicon`, `docUri`).
+- `trees` — arbitrary project-relative folder roots (`id`, `root`, `layer`, `gate`, optional `tsconfig`, `include`/`exclude`, `sourceExtensions`, per-tree `adapters`, `ranks`, `unrankedGroups`, `typeOnlyFamilies`, `contractFamilyRoots`, `dispatchers`, `conventions`, `concepts`, `facts`, `ruleHomes`, `folderLexicon`, `docUri`). Each declared tree `root` follows the same canonical project-relative path rules as a `packageModel` root (`"."` or a normal relative path; no `./`, trailing or doubled `/`, or `..` traversal), and duplicates are detected after canonicalization.
 - `treeLayers` and rank maps: `ranks[]` with `rank`, `docGroups`, `forbiddenPeers`, `groups[]`; `unrankedGroups[]` with `allowedImportRanks`. Rank levels and group names are open validated vocabularies, not fixed ladders.
 - Conventions (`ArchConventions`): internal/public-surface/cross-cutting-test folder names, test/type-only/schema suffixes, fixture/banned folder names, reserved filenames, thresholds and concept-overlap settings.
 - Budgets: `folderWidth` gates and `fileLines` (`{ limit, owner, rule }`).
@@ -68,7 +68,7 @@ Package/workspace rules are opt-in through the optional top-level `packageModel`
 }
 ```
 
-When `packageModel` is omitted, generic tree analysis never reads `pnpm-workspace.yaml`, workspace globs or `package.json`, and package-level rules skip cleanly. A declared but malformed model (wrong shape, non-canonical/duplicate/missing root, root with no matching tree, unreadable `package.json`) fails closed with structured manifest problems. `packageModelRoots(model)` returns the sorted, deduplicated declared roots (empty when absent).
+When `packageModel` is omitted, generic tree analysis never reads `pnpm-workspace.yaml`, workspace globs or `package.json`, and package-level rules skip cleanly. A declared but malformed model (wrong shape, non-canonical/duplicate/missing root, root with no matching tree, unreadable `package.json`) fails closed with structured manifest problems; tree membership is checked before reading `package.json`, so a tree-less root reports `package-model-root-unlisted`. `packageModelRoots(model)` returns the sorted, deduplicated declared roots (empty when absent).
 
 ### Adapters and custom rule module paths
 

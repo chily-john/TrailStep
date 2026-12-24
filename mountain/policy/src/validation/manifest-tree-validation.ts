@@ -22,7 +22,11 @@ import {
 import { ruleHomeVocabularyProblems, treeFactProblems } from "./fact-validation.js";
 import { folderLexiconProblems } from "./lexicon-validation.js";
 import type { ManifestProblem } from "./manifest-validation.js";
-import { packageModelProblems } from "./package-model-validation.js";
+import {
+  canonicalProjectRoot,
+  isProjectRelativeRoot,
+  packageModelProblems,
+} from "./package-model-validation.js";
 
 export interface RuleModuleProblem {
   readonly code: string;
@@ -435,7 +439,10 @@ export function registryProblems(
   }
 
   const treeRoots = manifest.trees.map((tree) => tree.root);
-  for (const problem of packageModelProblems(manifest.packageModel, root, treeRoots)) {
+  const canonicalTreeRoots = treeRoots.map((treeRoot) =>
+    isProjectRelativeRoot(treeRoot) ? canonicalProjectRoot(treeRoot) : treeRoot,
+  );
+  for (const problem of packageModelProblems(manifest.packageModel, root, canonicalTreeRoots)) {
     add(problem.code, problem.message);
   }
 
@@ -462,25 +469,32 @@ export function registryProblems(
     if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(tree.id)) {
       add("tree-id-invalid", `tree id "${tree.id}" must be non-empty kebab-case`);
     }
-    if (seenTreeRoots.has(tree.root)) {
-      add("tree-root-duplicate", `tree root "${tree.root}" is declared by more than one tree`);
-    }
-    seenTreeRoots.add(tree.root);
-    if (
-      tree.root === "" ||
-      tree.root.startsWith("/") ||
-      tree.root.includes("..") ||
-      tree.root.includes("\\")
-    ) {
+    if (!isProjectRelativeRoot(tree.root)) {
       add(
         "tree-root-invalid",
         `tree "${tree.id}" root "${tree.root}" must be a repo-relative '/'-separated path`,
       );
-    } else if (!isDirectory(join(root, tree.root))) {
-      add(
-        "tree-root-missing",
-        `tree "${tree.id}" root "${tree.root}" does not exist under ${root}`,
-      );
+    } else {
+      const canonical = canonicalProjectRoot(tree.root);
+      if (seenTreeRoots.has(canonical)) {
+        add(
+          "tree-root-duplicate",
+          `tree root "${tree.root}" is declared by more than one tree (canonical root "${canonical}")`,
+        );
+      } else {
+        seenTreeRoots.add(canonical);
+      }
+      if (canonical !== tree.root) {
+        add(
+          "tree-root-invalid",
+          `tree "${tree.id}" root "${tree.root}" is not canonical; use "${canonical}" (a repo-relative '/'-separated path)`,
+        );
+      } else if (!isDirectory(join(root, tree.root))) {
+        add(
+          "tree-root-missing",
+          `tree "${tree.id}" root "${tree.root}" does not exist under ${root}`,
+        );
+      }
     }
     const tsconfig = tree.tsconfig ?? `${tree.root}/tsconfig.json`;
     if (!isFile(join(root, tsconfig)) && !treeAllowsMissingTsconfig(tree)) {

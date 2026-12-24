@@ -6,7 +6,9 @@
  * canonical project-relative folder path matching a declared tree root, with a
  * parseable package.json whose name and dependency fields have the shape
  * package rules read, so malformed declarations fail closed as structured
- * manifest problems before any rule or coverage guard runs.
+ * manifest problems before any rule or coverage guard runs. Tree membership is
+ * checked before reading package.json so a tree-less root reports
+ * `package-model-root-unlisted` rather than a manifest-file error.
  */
 
 import { readFileSync, statSync } from "node:fs";
@@ -35,8 +37,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function canonicalRoot(pkgRoot: string): string {
-  return posix.normalize(pkgRoot.replace(/\/+$/u, ""));
+/**
+ * True when a declared project-relative root is a non-empty '/'-separated path
+ * with no absolute prefix, backslash or `..` traversal. Shared by tree roots
+ * and packageModel roots so both reject the same aliases.
+ */
+export function isProjectRelativeRoot(value: string): boolean {
+  return (
+    value.trim() !== "" && !value.startsWith("/") && !value.includes("..") && !value.includes("\\")
+  );
+}
+
+/** Canonical form of a declared project-relative folder root; "." stays ".". */
+export function canonicalProjectRoot(value: string): string {
+  return posix.normalize(value.replace(/\/+$/u, ""));
 }
 
 /** Structured problems for a declared package model; empty when absent. */
@@ -54,19 +68,14 @@ export function packageModelProblems(
   const seen = new Set<string>();
   for (const [index, pkgRoot] of packageModel.packages.entries()) {
     const fieldPath = `packageModel.packages[${index}]`;
-    if (
-      pkgRoot.trim() === "" ||
-      pkgRoot.startsWith("/") ||
-      pkgRoot.includes("..") ||
-      pkgRoot.includes("\\")
-    ) {
+    if (!isProjectRelativeRoot(pkgRoot)) {
       add(
         "package-model-root-invalid",
         `${fieldPath} root "${pkgRoot}" must be a non-empty project-relative '/'-separated path`,
       );
       continue;
     }
-    const canonical = canonicalRoot(pkgRoot);
+    const canonical = canonicalProjectRoot(pkgRoot);
     if (seen.has(canonical)) {
       add(
         "package-model-root-duplicate",
@@ -79,6 +88,13 @@ export function packageModelProblems(
       add(
         "package-model-root-invalid",
         `${fieldPath} root "${pkgRoot}" is not canonical; use "${canonical}" (a project-relative '/'-separated path)`,
+      );
+      continue;
+    }
+    if (!declaredTrees.has(pkgRoot)) {
+      add(
+        "package-model-root-unlisted",
+        `${fieldPath} root "${pkgRoot}" has no matching declared tree root; declare a tree with root "${pkgRoot}" in trees (a coverage exemption cannot substitute for a tree)`,
       );
       continue;
     }
@@ -129,12 +145,6 @@ export function packageModelProblems(
           `${fieldPath} root "${pkgRoot}" package.json field "${field}" must be an object`,
         );
       }
-    }
-    if (!declaredTrees.has(pkgRoot)) {
-      add(
-        "package-model-root-unlisted",
-        `${fieldPath} root "${pkgRoot}" has no matching declared tree root; declare a tree with root "${pkgRoot}" in trees (a coverage exemption cannot substitute for a tree)`,
-      );
     }
   }
   return problems;

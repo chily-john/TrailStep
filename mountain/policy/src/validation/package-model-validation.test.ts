@@ -75,6 +75,77 @@ describe("declared package model validation", () => {
     ).toEqual([]);
   });
 
+  it("reports tree membership before missing or malformed package.json", () => {
+    const missingManifest = problemsFor(
+      {
+        trees: [{ id: "site", root: "." }],
+        packageModel: { packages: ["packages/unlisted"] },
+      },
+      { "packages/unlisted/src/index.ts": "export const value = 1;\n" },
+    );
+    expect(
+      missingManifest.some(
+        (problem) =>
+          problem.code === "package-model-root-unlisted" &&
+          problem.message.includes("packageModel.packages[0]") &&
+          problem.message.includes('"packages/unlisted"'),
+      ),
+      JSON.stringify(missingManifest),
+    ).toBe(true);
+    expect(
+      missingManifest.some((problem) => problem.code === "package-model-manifest-missing"),
+      JSON.stringify(missingManifest),
+    ).toBe(false);
+
+    const malformedManifest = problemsFor(
+      {
+        trees: [{ id: "site", root: "." }],
+        packageModel: { packages: ["packages/unlisted"] },
+      },
+      { "packages/unlisted/package.json": "{not-json" },
+    );
+    expect(
+      malformedManifest.some((problem) => problem.code === "package-model-root-unlisted"),
+      JSON.stringify(malformedManifest),
+    ).toBe(true);
+    expect(
+      malformedManifest.some((problem) => problem.code === "package-model-manifest-invalid"),
+      JSON.stringify(malformedManifest),
+    ).toBe(false);
+
+    const missingFolder = problemsFor(
+      {
+        trees: [{ id: "site", root: "." }],
+        packageModel: { packages: ["packages/absent"] },
+      },
+      {},
+    );
+    expect(
+      missingFolder.some((problem) => problem.code === "package-model-root-unlisted"),
+      JSON.stringify(missingFolder),
+    ).toBe(true);
+    expect(
+      missingFolder.some((problem) => problem.code === "package-model-root-missing"),
+      JSON.stringify(missingFolder),
+    ).toBe(false);
+
+    const listedMissingManifest = problemsFor(
+      {
+        trees: [{ id: "site", root: "." }],
+        packageModel: { packages: ["."] },
+      },
+      {},
+    );
+    expect(
+      listedMissingManifest.some((problem) => problem.code === "package-model-manifest-missing"),
+      JSON.stringify(listedMissingManifest),
+    ).toBe(true);
+    expect(
+      listedMissingManifest.some((problem) => problem.code === "package-model-root-unlisted"),
+      JSON.stringify(listedMissingManifest),
+    ).toBe(false);
+  });
+
   it("rejects declared package roots with no matching tree, with or without an exemption", () => {
     const files = packageFiles(["packages/a", "."]);
     const base = {
@@ -177,6 +248,91 @@ describe("declared package model validation", () => {
     expect(
       canonicalFirst.some((problem) => problem.code === "package-model-root-invalid"),
       JSON.stringify(canonicalFirst),
+    ).toBe(true);
+  });
+});
+
+describe("declared tree root canonicalization", () => {
+  it("accepts canonical tree roots including '.' and normal relative paths", () => {
+    expect(
+      problemsFor(
+        {
+          trees: [
+            { id: "a", root: "packages/a" },
+            { id: "b", root: "packages/b" },
+          ],
+        },
+        packageFiles(["packages/a", "packages/b"]),
+      ),
+    ).toEqual([]);
+    expect(problemsFor({ trees: [{ id: "site", root: "." }] }, {})).toEqual([]);
+  });
+
+  it("rejects non-canonical tree root aliases with structured problems", () => {
+    const files = packageFiles(["packages/a"]);
+    for (const alias of [
+      "./packages/a",
+      "packages/a/",
+      "packages//a",
+      "packages/./a",
+      "packages/a/.",
+    ]) {
+      const problems = problemsFor({ trees: [{ id: "a", root: alias }] }, files);
+      expect(
+        problems.some(
+          (problem) =>
+            problem.code === "tree-root-invalid" &&
+            problem.message.includes(`"${alias}"`) &&
+            problem.message.includes('"packages/a"'),
+        ),
+        `${alias}: ${JSON.stringify(problems)}`,
+      ).toBe(true);
+    }
+    const dotAlias = problemsFor({ trees: [{ id: "site", root: "./" }] }, {});
+    expect(
+      dotAlias.some(
+        (problem) => problem.code === "tree-root-invalid" && problem.message.includes('use "."'),
+      ),
+      JSON.stringify(dotAlias),
+    ).toBe(true);
+    for (const escaping of [
+      "../packages/a",
+      "packages/../a",
+      "/abs/packages/a",
+      "packages\\a",
+      "",
+    ]) {
+      const problems = problemsFor({ trees: [{ id: "a", root: escaping }] }, files);
+      expect(
+        problems.some((problem) => problem.code === "tree-root-invalid"),
+        `${escaping}: ${JSON.stringify(problems)}`,
+      ).toBe(true);
+    }
+  });
+
+  it("detects tree root duplicates after canonicalization", () => {
+    const files = packageFiles(["packages/a"]);
+    const duplicate = problemsFor(
+      {
+        trees: [
+          { id: "a", root: "packages/a" },
+          { id: "b", root: "./packages/a" },
+        ],
+      },
+      files,
+    );
+    expect(
+      duplicate.some(
+        (problem) =>
+          problem.code === "tree-root-duplicate" &&
+          problem.message.includes('"packages/a"') &&
+          problem.message.includes("./packages/a"),
+      ),
+      JSON.stringify(duplicate),
+    ).toBe(true);
+    expect(
+      duplicate.some((problem) => problem.code === "tree-root-invalid"),
+      JSON.stringify(duplicate),
     ).toBe(true);
   });
 });

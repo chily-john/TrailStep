@@ -324,9 +324,22 @@ describe("minimal manifest profile", () => {
       },
       {
         label: "missing root",
-        manifest: { ...base, packageModel: { packages: ["missing"] } },
+        manifest: {
+          ...base,
+          trees: [
+            { id: "site", root: "." },
+            { id: "missing", root: "missing" },
+          ],
+          packageModel: { packages: ["missing"] },
+        },
         code: "package-model-root-missing",
         contains: "missing",
+      },
+      {
+        label: "non-canonical tree root",
+        manifest: { schemaVersion: 1, trees: [{ id: "site", root: "./" }] },
+        code: "tree-root-invalid",
+        contains: 'use "."',
       },
       {
         label: "missing package.json",

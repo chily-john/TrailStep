@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findRepoRoot, workspacePackageDirectories } from "@mountain/arch";
 import { describe, expect, it } from "vitest";
@@ -131,4 +133,83 @@ describe("redundant lint entry points", () => {
     expect(fixtureViolations({ rootLint: "biome check . --error-on-warnings" })).toEqual([]);
     expect(fixtureViolations({ rootLint: "biome check ./" })).toEqual([]);
   });
+});
+
+function biomeCheck(cwd: string) {
+  return spawnSync(
+    process.execPath,
+    [join(repoRoot, "node_modules/@biomejs/biome/bin/biome"), "check", "."],
+    { cwd, encoding: "utf8", timeout: 30_000 },
+  );
+}
+
+// A fixture placed under a `.trailstep/worktrees/<name>` path, mirroring the managed
+// worktree location. A leading double-star-slash negative pattern in `biome.json` matches
+// an ancestor directory component of the cwd (such as `.trailstep`), so the config must use
+// anchored exclusions that only ignore `.trailstep` inside the supported workspace roots.
+function worktreeFixture(base: string, name: string): string {
+  const fixture = join(base, ".trailstep", "worktrees", name);
+  mkdirSync(fixture, { recursive: true });
+  copyFileSync(join(repoRoot, "biome.json"), join(fixture, "biome.json"));
+  return fixture;
+}
+
+describe("biome checks from a .trailstep-nested worktree", () => {
+  it("checks clean files and reports misformatted files in the worktree", () => {
+    const base = mkdtempSync(join(tmpdir(), "trailstep-biome-worktree-"));
+    try {
+      const fixture = worktreeFixture(base, "fixture");
+      writeFileSync(join(fixture, "clean.ts"), "export const value = 1;\n");
+
+      const clean = biomeCheck(fixture);
+      expect(clean.stdout + clean.stderr).toContain("Checked 2 files");
+      expect(clean.status, clean.stdout + clean.stderr).toBe(0);
+
+      writeFileSync(join(fixture, "bad.ts"), "export const bad = {a:1}\n");
+      const broken = biomeCheck(fixture);
+      expect(broken.status).not.toBe(0);
+      expect(broken.stdout + broken.stderr).toContain("bad.ts");
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("still ignores .trailstep directories in workspace roots and at the project root", () => {
+    const base = mkdtempSync(join(tmpdir(), "trailstep-biome-exclusions-"));
+    try {
+      const fixture = worktreeFixture(base, "fixture");
+      writeFileSync(join(fixture, "sentinel.ts"), "export const sentinel = {a:1}\n");
+      const ignoredDirectories = [
+        ".trailstep",
+        "engine/example/.trailstep",
+        "trailleap/example/.trailstep",
+        "mountain/example/.trailstep",
+      ];
+      for (const directory of ignoredDirectories) {
+        const target = join(fixture, directory);
+        mkdirSync(target, { recursive: true });
+        writeFileSync(join(target, "excluded.ts"), "export const excluded = {a:1}\n");
+      }
+
+      const result = biomeCheck(fixture);
+      const output = result.stdout + result.stderr;
+      expect(result.status).not.toBe(0);
+      expect(output).toContain("sentinel.ts");
+      expect(output).toContain("Checked 2 files");
+      for (const directory of ignoredDirectories) {
+        expect(output).not.toContain(`${directory}/excluded.ts`);
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("checks the full repository root", () => {
+    const result = biomeCheck(repoRoot);
+    const output = result.stdout + result.stderr;
+    expect(result.status, output).toBe(0);
+    const match = output.match(/Checked (\d+) files?/);
+    expect(match).not.toBeNull();
+    expect(Number(match?.[1])).toBeGreaterThan(1000);
+  }, 30_000);
 });

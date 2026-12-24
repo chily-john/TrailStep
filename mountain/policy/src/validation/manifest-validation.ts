@@ -55,7 +55,7 @@ function scopeProblems(scope: unknown, label: string): ManifestProblem[] {
       if (
         glob.trim() === "" ||
         glob.startsWith("/") ||
-        glob.includes("..") ||
+        glob.split("/").includes("..") ||
         glob.includes("\\")
       ) {
         problems.push({

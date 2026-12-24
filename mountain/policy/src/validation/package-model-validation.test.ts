@@ -73,6 +73,18 @@ describe("declared package model validation", () => {
         "package.json": JSON.stringify({ name: "@fixture/site" }),
       }),
     ).toEqual([]);
+
+    // A folder name containing `..` as a substring is not a parent traversal.
+    const dottedRoot = "packages/a..b";
+    expect(
+      problemsFor(
+        {
+          trees: [{ id: "dotted", root: dottedRoot, include: [`${dottedRoot}/**`] }],
+          packageModel: { packages: [dottedRoot] },
+        },
+        packageFiles([dottedRoot]),
+      ),
+    ).toEqual([]);
   });
 
   it("reports tree membership before missing or malformed package.json", () => {
@@ -211,7 +223,7 @@ describe("declared package model validation", () => {
       ).toBe(true);
     }
 
-    for (const escaping of ["../packages/a", "packages/../a", "packages/a/.."]) {
+    for (const escaping of ["../packages/a", "packages/../a", "packages/a/..", ".."]) {
       expect(
         problemsFor({ ...base, packageModel: { packages: [escaping] } }, files).some(
           (problem) =>
@@ -298,6 +310,7 @@ describe("declared tree root canonicalization", () => {
     for (const escaping of [
       "../packages/a",
       "packages/../a",
+      "..",
       "/abs/packages/a",
       "packages\\a",
       "",

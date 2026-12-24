@@ -260,7 +260,7 @@ export function treeAdapterProblems(
       for (const glob of include) {
         if (glob.trim() === "") {
           add("tree-adapter-glob-empty", `${prefix} include contains an empty glob`);
-        } else if (glob.startsWith("/") || glob.includes("..") || glob.includes("\\")) {
+        } else if (glob.startsWith("/") || glob.split("/").includes("..") || glob.includes("\\")) {
           add(
             "tree-adapter-glob-invalid",
             `${prefix} include glob "${glob}" must be tree-relative and stay inside the tree`,
@@ -302,7 +302,7 @@ export function treeExcludeProblem(treeId: string, entry: TreeExclude): TreePoli
   if (entry.glob.trim() === "") {
     return { code: "tree-glob-empty", message: `${prefix} contains an empty glob` };
   }
-  if (entry.glob.startsWith("/") || entry.glob.includes("..")) {
+  if (entry.glob.startsWith("/") || entry.glob.split("/").includes("..")) {
     return {
       code: "tree-glob-invalid",
       message: `${prefix} glob "${entry.glob}" must be tree-relative and stay inside the tree`,

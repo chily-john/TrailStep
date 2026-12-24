@@ -44,7 +44,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export function isProjectRelativeRoot(value: string): boolean {
   return (
-    value.trim() !== "" && !value.startsWith("/") && !value.includes("..") && !value.includes("\\")
+    value.trim() !== "" &&
+    !value.startsWith("/") &&
+    !value.split("/").includes("..") &&
+    !value.includes("\\")
   );
 }
 

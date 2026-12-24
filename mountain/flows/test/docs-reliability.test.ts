@@ -3,19 +3,19 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
-import { architectureCharterInput } from "./architecture-charter/shared/shared.js";
-import type { PublishedArchitectureArtifactSet } from "./architecture-charter/steps/approval/publish.js";
+import { architectureCharterInput } from "../src/architecture-charter/shared/shared.js";
+import type { PublishedArchitectureArtifactSet } from "../src/architecture-charter/steps/approval/publish.js";
 import {
   PUBLISHED_ARCHITECTURE_DIRECTORY,
   planArchitecturePublication,
-} from "./architecture-charter/steps/approval/publish.js";
-import { INVENTORY_CACHE_PATH } from "./architecture-charter/steps/inventory/source.js";
-import { architectureCharter } from "./index.js";
+} from "../src/architecture-charter/steps/approval/publish.js";
+import { INVENTORY_CACHE_PATH } from "../src/architecture-charter/steps/inventory/source.js";
+import { architectureCharter } from "../src/index.js";
 import {
   MAX_STORY_REVIEW_ATTEMPTS,
   MAX_STORY_VALIDATION_ATTEMPTS,
   STORY_DOCTOR_VALIDATION_FAILURE_THRESHOLD,
-} from "./shared/review-limits.js";
+} from "../src/shared/review-limits.js";
 
 interface ProductionSourceFile {
   readonly path: string;
@@ -107,7 +107,7 @@ describe("create-flows reliability documentation", () => {
 
 describe("architectureCharter reliability documentation", () => {
   const readmeUrl = new URL("../README.md", import.meta.url);
-  const sourceRoot = fileURLToPath(new URL("./architecture-charter/", import.meta.url));
+  const sourceRoot = fileURLToPath(new URL("../src/architecture-charter/", import.meta.url));
 
   it("documents the registered id, input example, publish surface, and inventory path", async () => {
     const readme = await readFile(readmeUrl, "utf8");

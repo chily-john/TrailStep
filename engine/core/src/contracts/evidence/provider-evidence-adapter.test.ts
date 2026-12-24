@@ -5,8 +5,10 @@ import {
   parseProviderUsageEvidence,
   parseProviderUsageEvidenceRequest,
   providerUsageEvidenceRequestSchema,
+  providerUsageEvidenceSchema,
 } from "./provider-evidence-adapter.schema.js";
 import {
+  PROVIDER_EVIDENCE_DIAGNOSTIC_CODES,
   PROVIDER_EVIDENCE_REQUEST_KIND,
   PROVIDER_EVIDENCE_RESPONSE_KIND,
   PROVIDER_EVIDENCE_SCHEMA_VERSION,
@@ -300,6 +302,40 @@ describe("provider evidence contract parsing", () => {
       (sharedWithRun.activities as Record<string, unknown>[])[0] as Record<string, unknown>
     ).attribution = "shared";
     expect(parseProviderUsageEvidence(sharedWithRun).status).toBe("malformed");
+  });
+
+  it("derives the diagnostic schema enum from the runtime code list", () => {
+    const keys = ["properties", "diagnostics", "items", "properties", "code", "enum"] as const;
+    let node: unknown = providerUsageEvidenceSchema.jsonSchema;
+    for (const key of keys) {
+      expect(typeof node, key).toBe("object");
+      node = (node as Record<string, unknown>)[key];
+    }
+
+    expect(Array.isArray(node)).toBe(true);
+    expect(node).toEqual([...PROVIDER_EVIDENCE_DIAGNOSTIC_CODES]);
+  });
+
+  it("accepts every diagnostic code and rejects an unknown one", () => {
+    for (const code of PROVIDER_EVIDENCE_DIAGNOSTIC_CODES) {
+      const parsed = parseProviderUsageEvidence(
+        response({ status: "partial", coverage: "partial", diagnostics: [{ code }] }),
+      );
+      expect(parsed.status, code).toBe("valid");
+      if (parsed.status === "valid") {
+        expect(parsed.evidence.diagnostics[0]?.code).toBe(code);
+      }
+    }
+
+    expect(
+      parseProviderUsageEvidence(
+        response({
+          status: "partial",
+          coverage: "partial",
+          diagnostics: [{ code: "not-a-code" as never }],
+        }),
+      ).status,
+    ).toBe("malformed");
   });
 });
 

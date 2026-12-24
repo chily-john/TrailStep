@@ -40,27 +40,35 @@ export const PROVIDER_EVIDENCE_REQUEST_KIND = "trailstep.provider-evidence-reque
 export const PROVIDER_EVIDENCE_RESPONSE_KIND = "trailstep.provider-usage-evidence" as const;
 export const PROVIDER_EVIDENCE_SCHEMA_VERSION = 1 as const;
 
-/** Bounded diagnostic codes. Messages are redacted and never echo input. */
-export type ProviderEvidenceDiagnosticCode =
-  | "unsupported-version"
-  | "malformed-record"
-  | "malformed-request"
-  | "malformed-response"
-  | "malformed-export"
-  | "missing-capability"
-  | "missing-provider-roots"
-  | "identity-mismatch"
-  | "unsupported-source"
-  | "unreadable-source"
-  | "permission-denied"
-  | "budget-exceeded"
-  | "oversized-response"
-  | "timeout"
-  | "aborted"
-  | "adapter-failed"
-  | "ambiguous-identity"
-  | "partial-coverage"
-  | "changed-source";
+/**
+ * Bounded diagnostic codes. Messages are redacted and never echo input.
+ *
+ * The runtime list is the single source of truth: the JSON-schema enum derives
+ * from it, so adding a code cannot silently drift from the type union.
+ */
+export const PROVIDER_EVIDENCE_DIAGNOSTIC_CODES = [
+  "unsupported-version",
+  "malformed-record",
+  "malformed-request",
+  "malformed-response",
+  "malformed-export",
+  "missing-capability",
+  "missing-provider-roots",
+  "identity-mismatch",
+  "unsupported-source",
+  "unreadable-source",
+  "permission-denied",
+  "budget-exceeded",
+  "oversized-response",
+  "timeout",
+  "aborted",
+  "adapter-failed",
+  "ambiguous-identity",
+  "partial-coverage",
+  "changed-source",
+] as const;
+
+export type ProviderEvidenceDiagnosticCode = (typeof PROVIDER_EVIDENCE_DIAGNOSTIC_CODES)[number];
 
 export interface ProviderEvidenceDiagnostic {
   readonly code: ProviderEvidenceDiagnosticCode;

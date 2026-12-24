@@ -16,6 +16,7 @@ import type {
   ProviderUsageSubtotal,
 } from "./provider-evidence-adapter.types.js";
 import {
+  PROVIDER_EVIDENCE_DIAGNOSTIC_CODES,
   PROVIDER_EVIDENCE_REQUEST_KIND,
   PROVIDER_EVIDENCE_RESPONSE_KIND,
   PROVIDER_EVIDENCE_SCHEMA_VERSION,
@@ -60,27 +61,7 @@ const diagnosticSchema = {
   properties: {
     code: {
       type: "string",
-      enum: [
-        "unsupported-version",
-        "malformed-record",
-        "malformed-request",
-        "malformed-response",
-        "malformed-export",
-        "missing-capability",
-        "missing-provider-roots",
-        "identity-mismatch",
-        "unsupported-source",
-        "unreadable-source",
-        "permission-denied",
-        "budget-exceeded",
-        "oversized-response",
-        "timeout",
-        "aborted",
-        "adapter-failed",
-        "ambiguous-identity",
-        "partial-coverage",
-        "changed-source",
-      ],
+      enum: [...PROVIDER_EVIDENCE_DIAGNOSTIC_CODES],
     },
     message: { type: "string", maxLength: 256, pattern: TEXT_PATTERN },
   },

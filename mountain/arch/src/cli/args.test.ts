@@ -271,6 +271,13 @@ describe("architecture CLI argument parsing", () => {
     expect(help).not.toContain("pnpm arch:check");
   });
 
+  it("documents that emit modes require consumer-injected artifact writers", () => {
+    const help = helpText();
+    expect(help).toContain("artifactWriters.renderSkill");
+    expect(help).toContain("artifactWriters.renderPrompt");
+    expect(help).toContain("no built-in writer");
+  });
+
   it("documents the ratchet rule and its base requirement", () => {
     const help = helpText();
     expect(help).toContain("--ratchet --base <ref-or-commit>");

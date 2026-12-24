@@ -261,6 +261,32 @@ describe("custom rule module authoring", () => {
     expect(scopedResult.report.trees[0]?.diagnostics).toEqual([]);
   });
 
+  it("rejects runArchCheck when both rules and ruleRegistry are supplied", () => {
+    const modules = defineRuleModules([
+      defineRuleModule({ id: "R-both", appliesTo: "per-tree", run: () => [] }),
+    ]);
+    const manifest = manifestWithRules(
+      undefined,
+      {
+        "R-both": {
+          severity: "strict",
+          anchor: "R-both | mutual exclusion",
+          fix: "Supply either rules or ruleRegistry.",
+        },
+      },
+      ["R-both"],
+    );
+    const root = writeProject(CLEAN_FILES, manifest);
+
+    expect(() =>
+      runArchCheck({
+        root,
+        rules: modules,
+        ruleRegistry: createRuleRegistry(modules),
+      }),
+    ).toThrow(/rules.*ruleRegistry.*mutually exclusive/u);
+  });
+
   it("overrides a built-in rule id from a manifest ruleModules module (genuine replacement)", () => {
     const reachIn = {
       "src/app.ts": 'import { secret } from "./ui/private.js";\nexport const app = secret;\n',

@@ -111,14 +111,22 @@ Modes:
                   good/bad example. An unknown rule ID exits 1.
   --emit-skill <path>
                   Regenerates the agent skill text from the manifest and writes
-                  it to <path>. Never runs the checker. A consumer policy pack may
-                  designate the sanctioned artifact path; its drift test fails
-                  until regeneration runs.
+                  it to <path> using the consumer-injected
+                  artifactWriters.renderSkill passed to runCli(argv, deps).
+                  The published mountain-arch bin has no built-in writer and
+                  exits 2 unless the consumer launcher injects one. Never runs
+                  the checker. A consumer policy pack may designate the
+                  sanctioned artifact path; its drift test fails until
+                  regeneration runs.
   --emit-prompt <path>
                   Regenerates the mechanical-rule prompt snippet from the
-                  manifest and writes it to <path>. Never runs the checker. A
-                  consumer policy pack may designate the sanctioned artifact path;
-                  its drift test fails until regeneration runs.
+                  manifest and writes it to <path> using the consumer-injected
+                  artifactWriters.renderPrompt passed to runCli(argv, deps).
+                  The published mountain-arch bin has no built-in writer and
+                  exits 2 unless the consumer launcher injects one. Never runs
+                  the checker. A consumer policy pack may designate the
+                  sanctioned artifact path; its drift test fails until
+                  regeneration runs.
 
 Output:
   --json          Report mode prints the scorecard JSON (Story 105's golden

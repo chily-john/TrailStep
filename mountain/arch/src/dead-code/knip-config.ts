@@ -171,7 +171,13 @@ function isSourceException(pattern: string): boolean {
 }
 
 function parseKnipConfig(text: string, configPath: string): KnipConfigShape {
-  const parsed: unknown = JSON.parse(stripJsonc(text));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stripJsonc(text));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`${configPath} is not valid JSON: ${message}`);
+  }
   if (!isRecord(parsed)) {
     throw new Error(`${configPath} must be a JSON object`);
   }

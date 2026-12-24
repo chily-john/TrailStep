@@ -289,4 +289,72 @@ describe("dead-code lane seams", () => {
     expect(missingExit).toBe(2);
     expect(missing.stderr.join("")).toContain("cannot read the dead-code allowlist");
   });
+
+  it("names the configured knip config path when knip config JSON is malformed", () => {
+    const fake = fakeIo({
+      "config/knip.custom.jsonc": "{",
+      "config/allowlist.json": "[]",
+    });
+    const exit = runDeadCodeCli(
+      {
+        ...DEFAULT_OPTIONS,
+        registry: DECLARED_REGISTRY,
+        allowlistPath: "config/allowlist.json",
+        knipConfigPath: "config/knip.custom.jsonc",
+        runKnip: () => ({ json: { issues: [] }, exitCode: 0 }),
+      },
+      fake.io,
+    );
+
+    expect(exit).toBe(2);
+    const errors = fake.stderr.join("");
+    expect(errors).toContain("config/knip.custom.jsonc");
+    expect(errors).toContain("is not valid JSON");
+  });
+
+  it("names the configured allowlist path when allowlist JSON is malformed", () => {
+    const fake = fakeIo({
+      "config/knip.custom.jsonc": "{}",
+      "config/allowlist.json": "{",
+    });
+    const exit = runDeadCodeCli(
+      {
+        ...DEFAULT_OPTIONS,
+        registry: DECLARED_REGISTRY,
+        allowlistPath: "config/allowlist.json",
+        knipConfigPath: "config/knip.custom.jsonc",
+        runKnip: () => ({ json: { issues: [] }, exitCode: 0 }),
+      },
+      fake.io,
+    );
+
+    expect(exit).toBe(0);
+    const errors = fake.stderr.join("");
+    expect(errors).toContain("config/allowlist.json");
+    expect(errors).toContain("is not valid JSON");
+  });
+
+  it("wraps an injected runner throw with dead-code runner context", () => {
+    const fake = fakeIo({
+      "config/knip.custom.jsonc": "{}",
+      "config/allowlist.json": "[]",
+    });
+    const exit = runDeadCodeCli(
+      {
+        ...DEFAULT_OPTIONS,
+        registry: DECLARED_REGISTRY,
+        allowlistPath: "config/allowlist.json",
+        knipConfigPath: "config/knip.custom.jsonc",
+        runKnip: () => {
+          throw new Error("boom from runner");
+        },
+      },
+      fake.io,
+    );
+
+    expect(exit).toBe(2);
+    const errors = fake.stderr.join("");
+    expect(errors).toContain("dead-code runner failed");
+    expect(errors).toContain("boom from runner");
+  });
 });

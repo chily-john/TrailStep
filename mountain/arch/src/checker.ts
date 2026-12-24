@@ -43,6 +43,11 @@ export interface ArchCheckResult {
 }
 
 export function runArchCheck(options: RunArchCheckOptions): ArchCheckResult {
+  if (options.rules !== undefined && options.ruleRegistry !== undefined) {
+    throw new Error(
+      "runArchCheck options `rules` and `ruleRegistry` are mutually exclusive; pass one, not both",
+    );
+  }
   const loadOptions: LoadArchRegistryOptions = {
     ...(options.configDirectory === undefined ? {} : { configDirectory: options.configDirectory }),
     ...(options.fileName === undefined ? {} : { fileName: options.fileName }),

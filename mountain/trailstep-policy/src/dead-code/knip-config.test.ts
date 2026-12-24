@@ -94,7 +94,9 @@ describe("knip config review", () => {
   });
 
   it("fails closed on a config it cannot read", () => {
-    expect(() => reviewKnipConfig("{", REVIEW_TABLE)).toThrow();
+    expect(() => reviewKnipConfig("{", REVIEW_TABLE, "config/knip.custom.jsonc")).toThrow(
+      "config/knip.custom.jsonc is not valid JSON",
+    );
     expect(() => reviewKnipConfig('{"ignore": "**/dist/**"}', REVIEW_TABLE)).toThrow(
       '"ignore" must be an array of strings',
     );

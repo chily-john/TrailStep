@@ -27,7 +27,7 @@ The minimal profile requires only the schema version, one tree (its kebab-case `
 }
 ```
 
-Omitted optional fields receive neutral generic defaults: empty ranks/unranked groups/rosters, the default tree conventions and budgets, the full built-in rule pack in `DEFAULT_RULE_PACK` order, default document URI, and empty exemptions/demotions/out-of-scope tables. Full schema features remain available when declared; explicit malformed values (including declared `null`s) are rejected fail-closed with structured problems (`manifest-field-invalid` etc.). There are no built-in presets beyond this minimal profile; every declared aspect is overridable. This minimal profile plus the neutral defaults are the target config inputs for a future `mountain-init` generator.
+Omitted optional fields receive neutral generic defaults: empty ranks/unranked groups/roster tables, the default tree conventions and budgets, the full built-in rule pack in `DEFAULT_RULE_PACK` order, default document URI, and empty exemptions/demotions/out-of-scope tables. An omitted `folderLexicon` stays undeclared rather than receiving a default, so N-4 is inert for that tree until a lexicon is declared. Full schema features remain available when declared; explicit malformed values (including declared `null`s) are rejected fail-closed with structured problems (`manifest-field-invalid` etc.). There are no built-in presets beyond this minimal profile; every declared aspect is overridable. This minimal profile plus the neutral defaults are the target config inputs for a future `mountain-init` generator.
 
 ## Config discovery and loading
 

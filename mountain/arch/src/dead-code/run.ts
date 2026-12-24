@@ -120,14 +120,19 @@ function displayPath(repoRoot: string, file: string): string {
   return (relative === "" ? "." : relative).split(path.sep).join("/");
 }
 
-function parseAllowlistText(text: string, today: string): ParsedAllowlist {
+function parseAllowlistText(text: string, today: string, allowlistPath: string): ParsedAllowlist {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch (error) {
     return {
       entries: [],
-      problems: [{ index: null, message: `allowlist is not valid JSON: ${messageOf(error)}` }],
+      problems: [
+        {
+          index: null,
+          message: `allowlist at ${allowlistPath} is not valid JSON: ${messageOf(error)}`,
+        },
+      ],
     };
   }
 
@@ -224,13 +229,12 @@ function measure(
   const today = todayIso(io.now());
   const registry = config.registry ?? loadArchRegistry(options.repoRoot);
 
+  const allowlistPath = displayPath(options.repoRoot, options.allowlistPath);
   let allowlistText: string;
   try {
     allowlistText = io.readText(options.allowlistPath);
   } catch (error) {
-    throw new Error(
-      `cannot read the dead-code allowlist at ${displayPath(options.repoRoot, options.allowlistPath)}: ${messageOf(error)}`,
-    );
+    throw new Error(`cannot read the dead-code allowlist at ${allowlistPath}: ${messageOf(error)}`);
   }
 
   let knipConfigText: string;
@@ -243,7 +247,12 @@ function measure(
   }
 
   const runKnip = config.runKnip ?? io.runKnip;
-  const knip = runKnip(options.repoRoot);
+  let knip: KnipRun;
+  try {
+    knip = runKnip(options.repoRoot);
+  } catch (error) {
+    throw new Error(`dead-code runner failed: ${messageOf(error)}`);
+  }
   if (knip.exitCode > 1) {
     throw new Error(
       `dead-code runner exited ${knip.exitCode}; the dead-code lane needs exit 0 (clean) or 1 (findings)`,
@@ -266,7 +275,7 @@ function measure(
   return {
     today,
     registry,
-    allowlist: parseAllowlistText(allowlistText, today),
+    allowlist: parseAllowlistText(allowlistText, today, allowlistPath),
     findings: readKnipReport(knip.json),
     publicSurface: measureDeclaredPublicSurface(surfaceIo),
     testSurface: measureTestConsumedSurface(

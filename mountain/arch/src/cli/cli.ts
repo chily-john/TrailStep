@@ -313,26 +313,22 @@ function resolveLocation(options: CliOptions, deps: CliDeps): ArchProjectLocatio
   return { root: deps.repoRoot, manifestPath: archManifestPath(deps.repoRoot) };
 }
 
-function ratchetLocationError(location: ArchProjectLocation, detail?: string): Error {
-  return new Error(
-    `--ratchet requires the manifest (${location.manifestPath}) to live inside the project root (${location.root}) so the base worktree can load it${detail === undefined ? "" : ` (${detail})`}`,
-  );
-}
-
 function ratchetPolicyLoader(location: ArchProjectLocation): (repoRoot: string) => RatchetPolicy {
-  if (!isInside(location.root, location.manifestPath)) {
-    throw ratchetLocationError(location);
-  }
-  let canonicalInside: boolean;
+  const rejection = (detail?: string): Error =>
+    new Error(
+      `--ratchet requires the manifest (${location.manifestPath}) to live inside the project root (${location.root}) so the base worktree can load it${detail === undefined ? "" : ` (${detail})`}`,
+    );
+  if (!isInside(location.root, location.manifestPath)) throw rejection();
+  let canonicalRoot: string;
+  let canonicalManifest: string;
   try {
-    canonicalInside = isInside(realpathSync(location.root), realpathSync(location.manifestPath));
+    canonicalRoot = realpathSync(location.root);
+    canonicalManifest = realpathSync(location.manifestPath);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw ratchetLocationError(location, `cannot resolve canonical path: ${detail}`);
+    throw rejection(`cannot resolve canonical path: ${detail}`);
   }
-  if (!canonicalInside) {
-    throw ratchetLocationError(location);
-  }
+  if (!isInside(canonicalRoot, canonicalManifest)) throw rejection();
   const manifestPath = path
     .relative(location.root, location.manifestPath)
     .split(path.sep)

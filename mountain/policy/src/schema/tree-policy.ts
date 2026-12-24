@@ -302,7 +302,11 @@ export function treeExcludeProblem(treeId: string, entry: TreeExclude): TreePoli
   if (entry.glob.trim() === "") {
     return { code: "tree-glob-empty", message: `${prefix} contains an empty glob` };
   }
-  if (entry.glob.startsWith("/") || entry.glob.split("/").includes("..")) {
+  if (
+    entry.glob.startsWith("/") ||
+    entry.glob.split("/").includes("..") ||
+    entry.glob.includes("\\")
+  ) {
     return {
       code: "tree-glob-invalid",
       message: `${prefix} glob "${entry.glob}" must be tree-relative and stay inside the tree`,

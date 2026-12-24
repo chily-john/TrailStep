@@ -280,6 +280,26 @@ describe("scoped rule specs and demotions", () => {
     };
     expect(manifestProblems(badGlob, root).map((p) => p.code)).toContain("rule-scope-glob-invalid");
 
+    const withScope = (scope: { include?: string[]; exclude?: string[] }): ArchRegistry => ({
+      ...registry,
+      rules: {
+        ...registry.rules,
+        G1: { ...(registry.rules.G1 as RuleSpec), scope },
+      },
+    });
+    // A dotted folder name such as `a..b` is not `..` traversal.
+    expect(
+      manifestProblems(withScope({ include: ["packages/a..b/**"], exclude: ["**/a..b/**"] }), root),
+    ).toEqual([]);
+    for (const field of ["include", "exclude"] as const) {
+      for (const glob of ["../x", "a/../b", "..", "..\\x"]) {
+        expect(
+          manifestProblems(withScope({ [field]: [glob] }), root).map((p) => p.code),
+          `${field} ${glob}`,
+        ).toContain("rule-scope-glob-invalid");
+      }
+    }
+
     const disabled = {
       ...registry,
       rules: {
@@ -288,6 +308,51 @@ describe("scoped rule specs and demotions", () => {
       },
     };
     expect(manifestProblems(disabled, root).map((p) => p.code)).toContain("rule-field-unknown");
+  });
+
+  it("validates tree include and exclude globs segment-wise and rejects traversal or backslash forms", () => {
+    const { root, registry } = fixtureRoot();
+    const withTree = (patch: Partial<ArchTree>): ArchRegistry => ({
+      ...registry,
+      trees: [{ ...(registry.trees[0] as ArchTree), ...patch }],
+    });
+    expect(manifestProblems(withTree({ include: ["src/a..b/**"] }), root)).toEqual([]);
+    expect(
+      manifestProblems(withTree({ exclude: [{ glob: "src/a..b/**", reason: "fixture" }] }), root),
+    ).toEqual([]);
+    for (const field of ["include", "exclude"] as const) {
+      for (const glob of ["../x", "a/../b", "..", "..\\x"]) {
+        const patched =
+          field === "include"
+            ? withTree({ include: [glob] })
+            : withTree({ exclude: [{ glob, reason: "fixture" }] });
+        const invalid = manifestProblems(patched, root).filter(
+          (problem) =>
+            problem.code === "tree-glob-invalid" && problem.message.includes(`${field} glob`),
+        );
+        expect(invalid.length, `${field} ${glob}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("validates adapter include globs segment-wise and rejects traversal or backslash forms", () => {
+    const { root, registry } = fixtureRoot();
+    const withInclude = (glob: string): ArchRegistry => ({
+      ...registry,
+      trees: [
+        {
+          ...(registry.trees[0] as ArchTree),
+          adapters: [{ id: "view", extension: ".view", role: "path-only", include: [glob] }],
+        },
+      ],
+    });
+    expect(manifestProblems(withInclude("src/a..b/**"), root)).toEqual([]);
+    for (const glob of ["../x", "a/../b", "..", "..\\x"]) {
+      expect(
+        manifestProblems(withInclude(glob), root).map((p) => p.code),
+        glob,
+      ).toContain("tree-adapter-glob-invalid");
+    }
   });
 
   it("rejects manifest rules unknown to the registry", () => {

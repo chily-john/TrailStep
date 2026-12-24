@@ -533,7 +533,7 @@ export function registryProblems(
       if (glob.trim() === "") {
         add("tree-glob-empty", `tree "${tree.id}" include contains an empty glob`);
       }
-      if (glob.startsWith("/") || glob.split("/").includes("..")) {
+      if (glob.startsWith("/") || glob.split("/").includes("..") || glob.includes("\\")) {
         add(
           "tree-glob-invalid",
           `tree "${tree.id}" include glob "${glob}" must be tree-relative and stay inside the tree`,

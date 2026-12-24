@@ -304,10 +304,10 @@ describe("real registry", () => {
         components: 0,
       },
       edges: {
-        total: 283,
+        total: 281,
         production: {
-          total: 229,
-          value: 158,
+          total: 227,
+          value: 156,
           type: 71,
         },
         test: 54,
@@ -678,17 +678,17 @@ describe("real registry", () => {
       layer: "checker-policy",
       gate: "block",
       files: {
-        total: 20,
-        production: 15,
+        total: 21,
+        production: 16,
         tests: 5,
         components: 0,
       },
       edges: {
-        total: 46,
+        total: 48,
         production: {
-          total: 42,
-          value: 20,
-          type: 22,
+          total: 44,
+          value: 21,
+          type: 23,
         },
         test: 4,
         component: {
@@ -754,14 +754,14 @@ describe("real registry", () => {
   it("pins the aggregate scorecard shape and a clean blocking verdict", () => {
     expect(report.scorecard.schemaVersion).toBe(3);
     expect(report.scorecard.files).toEqual({
-      total: 1174,
-      production: 809,
+      total: 1175,
+      production: 810,
       tests: 364,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
       total: 3560,
-      production: { total: 2692, value: 1746, type: 946 },
+      production: { total: 2692, value: 1745, type: 947 },
       test: 865,
       component: { total: 3, value: 2, type: 1 },
     });

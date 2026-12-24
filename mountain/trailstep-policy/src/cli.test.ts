@@ -30,6 +30,7 @@ import {
   type CliDeps,
   type CliIo,
   createDiagnostic,
+  createRepoRuleContext,
   createRuleRegistry,
   type EngineLanguageAdapter,
   FIXTURE_MANIFEST,
@@ -38,6 +39,7 @@ import {
   RULE_FIXTURES,
   runCli,
   runPackageRule,
+  runRepoRules,
   runRules,
   treeManifest,
 } from "@mountain/arch";
@@ -164,6 +166,8 @@ interface HarnessOptions {
   readonly exclude?: ArchTree["exclude"];
   /** Overrides the fixture manifest facts table (N-5 probes). */
   readonly facts?: typeof FIXTURE_MANIFEST.facts;
+  /** Declared package model; absent keeps the synthetic fixture tree-only. */
+  readonly packageModel?: ArchRegistry["packageModel"];
 }
 
 function harness(files: Readonly<Record<string, string>>, options: HarnessOptions = {}): Harness {
@@ -199,8 +203,10 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
   };
   const registry: ArchRegistry = {
     ...manifest,
-    // The fixture registry is synthetic; consumer rule-module loading is proved
-    // through the generic launcher tests, not this harness.
+    // The fixture registry is synthetic and tree-only unless a test declares a
+    // package model; consumer rule-module loading is proved through the generic
+    // launcher tests, not this harness.
+    packageModel: options.packageModel,
     ruleModules: [],
     trees: [fixtureTree],
     coverageExemptions: options.coverageExemptions ?? [],
@@ -320,7 +326,13 @@ function packageWorkspace(
   });
   return {
     root,
-    registry: { ...manifest, ruleModules: [], treeLayers, trees } as ArchRegistry,
+    registry: {
+      ...manifest,
+      packageModel: { packages: packages.map((pkg) => pkg.root) },
+      ruleModules: [],
+      treeLayers,
+      trees,
+    } as ArchRegistry,
     filesByTree,
   };
 }
@@ -866,14 +878,13 @@ describe("architecture CLI", () => {
     ]);
   });
 
-  it("exits 2 on an unlisted workspace package in report, check and changed", () => {
+  it("exits 2 on a declared unlisted package in report, check and changed", () => {
     const root = mkdtempSync(path.join(tmpdir(), "arch-unlisted-"));
     cleanup.push(() => rmSync(root, { recursive: true, force: true }));
     mkdirSync(path.join(root, "packages", "unlisted"), { recursive: true });
-    writeFileSync(path.join(root, "pnpm-workspace.yaml"), 'packages:\n  - "packages/*"\n', "utf8");
     writeFileSync(path.join(root, "packages", "unlisted", "package.json"), "{}\n");
 
-    const test = harness(BASE_TREE);
+    const test = harness(BASE_TREE, { packageModel: { packages: ["packages/unlisted"] } });
     // Drop the harness's coverage stub: this test exercises the real guard.
     const deps: CliDeps = { ...test.deps({ repoRoot: root }), coverage: undefined };
 
@@ -883,6 +894,52 @@ describe("architecture CLI", () => {
     expect(test.stderr()).toContain("architecture coverage is incomplete");
     expect(test.stderr()).toContain("package-unlisted");
     expect(test.stderr()).toContain("packages/unlisted");
+  });
+
+  it("skips the TrailStep package policy rules when no package model is declared", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "trailstep-policy-model-"));
+    cleanup.push(() => rmSync(root, { recursive: true, force: true }));
+    mkdirSync(path.join(root, "scripts"), { recursive: true });
+    writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({
+        name: "@fixture/root",
+        exports: { ".": "./index.js", "./deep": "./deep.js" },
+      }),
+    );
+    writeFileSync(path.join(root, "turbo.json"), "{}\n");
+    writeFileSync(path.join(root, "scripts", "evil.mjs"), "export const evil = 1;\n");
+
+    const treeOnly: ArchRegistry = { ...manifest, packageModel: undefined };
+    const trailstepOrder = TRAILSTEP_RULES.map((rule) => rule.id);
+    const trailstepOnly: ArchManifest = {
+      ...manifest,
+      ruleOrder: trailstepOrder,
+      rules: Object.fromEntries(
+        trailstepOrder.map((ruleId) => [ruleId, manifest.rules[ruleId] ?? manifest.rules.G1]),
+      ),
+    };
+    const ruleRegistry = createRuleRegistry(TRAILSTEP_RULES);
+    const skipped = runRepoRules(
+      trailstepOnly,
+      createRepoRuleContext(treeOnly, root),
+      ruleRegistry,
+    );
+    expect(skipped).toEqual([]);
+
+    const declaredRegistry: ArchRegistry = {
+      ...manifest,
+      packageModel: { packages: ["."] },
+    };
+    const declared = runRepoRules(
+      trailstepOnly,
+      createRepoRuleContext(declaredRegistry, root),
+      ruleRegistry,
+    );
+    const rules = new Set(declared.map((diagnostic) => diagnostic.rule));
+    expect(rules.has("R-package-exports")).toBe(true);
+    expect(rules.has("R-preinstall-scripts")).toBe(true);
+    expect(rules.has("R-turbo-cache-inputs")).toBe(true);
   });
 
   it("check mode exits 2 on an operational error", () => {

@@ -127,7 +127,11 @@ describe("portable architecture CLI entry", () => {
     // S2 fix adds the policy shape-validation module (+1 production file,
     // +1 value edge, +1 type edge) and its shape test (+1 test file, +1 test
     // edge): 1172/3557 -> 1174/3560.
-    expect(written.files.total).toBe(1174);
+    // S3 adds the declarative package-model validation module (+1 production
+    // file, +1 value edge, +1 type edge) and drops two production value edges
+    // from the generic checker's workspace-layout imports: 1174/3560 ->
+    // 1175/3560 (value 1746 -> 1745, type 946 -> 947).
+    expect(written.files.total).toBe(1175);
     expect(written.edges.total).toBe(3560);
     expect(written.strictViolations).toBe(0);
   }, 120_000);

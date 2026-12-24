@@ -59,6 +59,10 @@ describe("the architecture manifest", () => {
     expect(manifest.schemaVersion).toBe(1);
   });
 
+  it("declares the package model for every package tree root", () => {
+    expect(manifest.packageModel?.packages).toEqual(manifest.trees.map((tree) => tree.root));
+  });
+
   it("validates against the current repository tree", () => {
     expect(manifestProblems(manifest, REPO_ROOT)).toEqual([]);
     expect(() => assertManifestValid(manifest, REPO_ROOT)).not.toThrow();

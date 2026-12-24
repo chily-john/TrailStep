@@ -18,7 +18,6 @@ describe("public package positioning", () => {
       keywords?: string[];
       trailstep?: {
         workflows?: Record<string, string>;
-        recommendedConfig?: Record<string, unknown>;
       };
     };
     const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
@@ -43,8 +42,6 @@ describe("public package positioning", () => {
       grillItAway: "./dist/index.js#grillItAway",
       architectureCharter: "./dist/index.js#architectureCharter",
     });
-    expect(packageJson.trailstep?.recommendedConfig).toBeUndefined();
-
     expect(readme).toMatch(/public/i);
     expect(readme).toMatch(/reusable/i);
     expect(readme).toMatch(/general-purpose/i);
@@ -80,38 +77,25 @@ describe("public package positioning", () => {
     expect([...readmeWorkflowNames].sort()).toEqual([...exportedWorkflowNames].sort());
   });
 
-  it("defines every recommended workflow agent ref in the package agent pool", async () => {
+  it("ships workflows only: no recommendedConfig and docs describe role resolution", async () => {
     const packageJson = JSON.parse(
       await readFile(new URL("../package.json", import.meta.url), "utf8"),
     ) as {
       trailstep?: {
-        recommendedConfig?: {
-          agents?: Record<string, readonly unknown[]>;
-          workflows?: Record<string, { agents?: Record<string, readonly unknown[]> }>;
-        };
+        recommendedConfig?: unknown;
       };
     };
-    const recommendedConfig = packageJson.trailstep?.recommendedConfig;
-    if (recommendedConfig === undefined) {
-      return;
-    }
+    const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
 
-    const definedAgents = new Set(Object.keys(recommendedConfig.agents ?? {}));
-    const unknownRefs = Object.entries(recommendedConfig.workflows ?? {}).flatMap(
-      ([workflowId, workflow]) =>
-        Object.entries(workflow.agents ?? {}).flatMap(([roleName, targets]) =>
-          targets.flatMap((target, index) => {
-            if (typeof target !== "object" || target === null || !("ref" in target)) {
-              return [];
-            }
-            const ref = target.ref;
-            return typeof ref === "string" && !definedAgents.has(ref)
-              ? [`workflows.${workflowId}.agents.${roleName}[${index}].ref -> ${ref}`]
-              : [];
-          }),
-        ),
-    );
+    // OI-007: @mountain/flows ships workflows only, so the manifest must not
+    // declare a recommendedConfig (the absence is owned here, not by the
+    // positioning test above).
+    expect(packageJson.trailstep?.recommendedConfig).toBeUndefined();
 
-    expect(unknownRefs).toEqual([]);
+    expect(readme).toMatch(/\bworkflows only\b/i);
+    expect(readme).toMatch(/no (?:agent )?presets/i);
+    expect(readme).toMatch(/\bagents\.default\b/);
+    expect(readme).toMatch(/\bworkflow role mappings?\b/i);
+    expect(readme).not.toMatch(/\bships (?:agent )?presets?\b/i);
   });
 });

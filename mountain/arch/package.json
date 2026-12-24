@@ -1,6 +1,6 @@
 {
   "name": "@mountain/arch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Generic architecture checker: graph engine, open rule registry, scorecard, SARIF, changed scope and dead-code lane.",
   "license": "Apache-2.0",
   "type": "module",

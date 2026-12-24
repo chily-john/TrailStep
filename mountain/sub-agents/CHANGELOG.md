@@ -1,5 +1,35 @@
 # @trailstep/sub-agents
 
+## 0.4.0
+
+### Minor Changes
+
+- 2635855: Delegate workflows, including `delegateParallel`, accept an optional `architecture` input: pre-rendered markdown for the target project's architecture rulings, supplied by the caller. The text must include its own heading; delegate prompts carry it verbatim as their own section on every turn and do not add a wrapper heading, so the same rulings frame later turns after a continuation or parent answer. `delegateParallel` applies it as a shared default with an optional per-task override. These rulings are normative for the delegate's work, and the caller resolves them from the target project (for example its `architecture/` directory). Sub-agents does not resolve, paraphrase, truncate, or add rulings; omitting the field leaves existing callers and prompts unchanged. No per-workflow generated MCP tool JSONs exist to regenerate: the six static MCP tools discover and describe workflows dynamically, so `architecture` is available through the existing describe/run path.
+- 8e47cb1: Declare the package's workflow routing and prove it mechanically.
+  
+  `workflows` is a new public manifest listing, per registered workflow, the step ids a run visits in
+  order for each terminal scenario (`completed`, and `question` for a turn that asks its parent). All
+  ten `defineDelegateWorkflow` workflows share one route because they share `initializeDelegateStep`;
+  `delegateParallel` declares the single-task route, because additional tasks repeat the delegate
+  steps on their own branch ids in a scheduler-chosen order.
+  
+  A new `workflow-routing.test.ts` keeps the declaration honest without changing any workflow: it
+  inventories every `step({ id: "..." })` literal under `src/` with the TypeScript AST and requires it
+  to match the declared id set exactly (a computed id fails loudly), requires the manifest keys to
+  equal `package.json#trailstep.workflows` with each registration resolving to a workflow whose id is
+  its key, and runs stubbed in-process dry runs of `delegate` (completed and question turns) and
+  `delegateParallel` (one task) that must visit exactly the declared ids in the declared order.
+
+### Patch Changes
+
+- 1d83795: Sub-agents sweep fixes:
+  
+  - Managed worktree cleanup no longer reports `worktreeCleanup.status: "failed"` when a clean worktree's run-created branch contains unmerged commits. The worktree is still removed; the branch is retained by git policy and reported via `status: "removed"` with a `reason` naming the retained branch and its unmerged commit count (for example `managed branch trailstep/delegate/<runName> retained with 1 unmerged commit after worktree removal`). User-supplied branches report the fixed reason `user-supplied branch retained` (no commit count). README documents both.
+  - The `delegateParallel` fail-fast regression test now asserts the actual deterministic-failure behavior (exactly one dispatch and no `step.attemptFailed` event) instead of a tautological 1..2 range.
+- Updated dependencies [6936e51]
+- Updated dependencies [41d265a]
+  - @trailstep/authoring@0.5.0
+
 ## 0.3.5
 
 ### Patch Changes

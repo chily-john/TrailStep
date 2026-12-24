@@ -1,5 +1,48 @@
 # @trailstep/provider-pi
 
+## 0.3.3
+
+### Patch Changes
+
+- 1d83795: Dashboard, MCP, and Pi-provider sweep hardening:
+  
+  - Dashboard event reducer preserves the durable trail append order instead of re-sorting same-millisecond events by timestamp and random UUID, and the SSE stream route confines run directories through core's realpath run-identifier validation so a symlink inside the runs root cannot escape it. Core's new `resolveContainedRunArtifactPath` also confines realpaths of run artifacts (`events.jsonl`) to the canonical run directory, shared by core's event-log reads/writes, the dashboard SSE route, and MCP watch, so a symlinked `events.jsonl` inside a legitimate run directory is rejected.
+  - Provider-pi's session reader no longer treats a header-only session as budget-exceeded when `maxEntries` is 1; a file with a following record still stops at the entry limit.
+- Updated dependencies [6ffb5ce]
+- Updated dependencies [6936e51]
+- Updated dependencies [d2a04e3]
+- Updated dependencies [d2a04e3]
+- Updated dependencies [1d83795]
+- Updated dependencies [1d83795]
+- Updated dependencies [1d83795]
+- Updated dependencies [b68593f]
+- Updated dependencies [ee0e38a]
+- Updated dependencies [57ae516]
+- Updated dependencies [b68593f]
+- Updated dependencies [2464169]
+- Updated dependencies [f3f4330]
+- Updated dependencies [0add27f]
+- Updated dependencies [63668c9]
+- Updated dependencies [d96339a]
+- Updated dependencies [287322e]
+- Updated dependencies [149207d]
+- Updated dependencies [36b8e78]
+- Updated dependencies [41d265a]
+- Updated dependencies [41d265a]
+- Updated dependencies [a913069]
+- Updated dependencies [41d265a]
+- Updated dependencies [b325d31]
+- Updated dependencies [adaa8e2]
+- Updated dependencies [0add27f]
+- Updated dependencies [0add27f]
+- Updated dependencies [afb8884]
+- Updated dependencies [6fac905]
+- Updated dependencies [7fbbe20]
+- Updated dependencies [9f952e7]
+- Updated dependencies [0add27f]
+- Updated dependencies [49fb146]
+  - @trailstep/core@0.11.0
+
 ## 0.3.2
 
 ### Patch Changes

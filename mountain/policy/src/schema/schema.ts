@@ -9,10 +9,13 @@ export {
 } from "./defaults.js";
 export {
   ARCH_MANIFEST_FILE,
+  type ArchProjectLocation,
   archManifestPath,
   type LoadArchRegistryOptions,
   loadArchRegistry,
   MOUNTAIN_CONFIG_DIRECTORY,
+  type ResolveArchProjectOptions,
+  resolveArchProjectLocation,
 } from "./loader.js";
 export type {
   ArchManifest,

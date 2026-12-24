@@ -1,0 +1,200 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { type ArchRegistry, loadArchRegistry, manifestProblems } from "./index.js";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function minimalProject(overrides: Record<string, unknown> = {}): string {
+  const root = mkdtempSync(join(tmpdir(), "arch-policy-shape-"));
+  roots.push(root);
+  mkdirSync(join(root, ".mountain"), { recursive: true });
+  writeFileSync(
+    join(root, ".mountain", "arch.manifest.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      trees: [{ id: "site", root: "." }],
+      ...overrides,
+    }),
+    "utf8",
+  );
+  writeFileSync(join(root, "tsconfig.json"), "{}\n", "utf8");
+  return root;
+}
+
+function collectProblems(root: string): {
+  readonly loaded: ArchRegistry;
+  readonly error: unknown;
+  readonly problems: readonly { readonly code: string; readonly message: string }[];
+} {
+  const loaded = loadArchRegistry(root);
+  try {
+    return { loaded, error: undefined, problems: manifestProblems(loaded, root) };
+  } catch (error) {
+    return { loaded, error, problems: [] };
+  }
+}
+
+function expectFieldProblem(root: string, path: string): void {
+  const { error, problems } = collectProblems(root);
+  expect(error).toBeUndefined();
+  expect(
+    problems.some(
+      (problem) => problem.code === "manifest-field-invalid" && problem.message.includes(path),
+    ),
+    `expected manifest-field-invalid for ${path}, received ${JSON.stringify(problems)}`,
+  ).toBe(true);
+}
+
+describe("declared null fields are not masked by minimal-profile defaults", () => {
+  const topLevelFields = [
+    "ranks",
+    "unrankedGroups",
+    "dispatchers",
+    "typeOnlyFamilies",
+    "contractFamilyRoots",
+    "docUri",
+    "conventions",
+    "rules",
+    "ruleOrder",
+    "concepts",
+    "facts",
+    "ruleHomes",
+    "budgets",
+    "exemptions",
+    "testQuality",
+    "demotionProtocol",
+    "demotions",
+    "treeLayers",
+    "coverageExemptions",
+    "sourceOutOfScope",
+    "placementCounters",
+  ] as const;
+
+  it("preserves and rejects declared null optional top-level fields", () => {
+    for (const field of topLevelFields) {
+      const root = minimalProject({ [field]: null });
+      const loaded = loadArchRegistry(root) as unknown as Record<string, unknown>;
+      expect(loaded[field], field).toBeNull();
+      expectFieldProblem(root, `"${field}"`);
+    }
+  });
+
+  const treeFields = [
+    "root",
+    "layer",
+    "include",
+    "exclude",
+    "adapters",
+    "dispatchers",
+    "gate",
+    "ranks",
+    "unrankedGroups",
+    "typeOnlyFamilies",
+    "contractFamilyRoots",
+    "conventions",
+    "tsconfig",
+    "sourceExtensions",
+    "concepts",
+    "facts",
+    "ruleHomes",
+    "folderLexicon",
+    "docUri",
+  ] as const;
+
+  it("preserves and rejects declared null optional tree fields", () => {
+    for (const field of treeFields) {
+      const root = minimalProject({
+        trees: [{ id: "site", root: ".", [field]: null }],
+      });
+      const loaded = loadArchRegistry(root);
+      const tree = loaded.trees[0] as unknown as Record<string, unknown>;
+      expect(tree[field], field).toBeNull();
+      expectFieldProblem(root, `"trees[0].${field}"`);
+    }
+  });
+});
+
+describe("malformed declared shapes fail closed with structured manifest problems", () => {
+  const malformed: readonly {
+    readonly name: string;
+    readonly overrides: Record<string, unknown>;
+    readonly path: string;
+  }[] = [
+    { name: "rules null", overrides: { rules: null }, path: '"rules"' },
+    { name: "rules string", overrides: { rules: "nope" }, path: '"rules"' },
+    { name: "rules array", overrides: { rules: [], ruleOrder: [] }, path: '"rules"' },
+    {
+      name: "rules entry null",
+      overrides: { rules: { G1: null }, ruleOrder: ["G1"] },
+      path: '"rules.G1"',
+    },
+    {
+      name: "rules entry string",
+      overrides: { rules: { G1: "nope" }, ruleOrder: ["G1"] },
+      path: '"rules.G1"',
+    },
+    { name: "conventions string", overrides: { conventions: "nope" }, path: '"conventions"' },
+    {
+      name: "partial conventions",
+      overrides: { conventions: { internalFolder: "internal" } },
+      path: '"conventions.publicSurfaceFolder"',
+    },
+    { name: "ranks string", overrides: { ranks: "nope" }, path: '"ranks"' },
+    { name: "trees object", overrides: { trees: {} }, path: '"trees"' },
+    { name: "trees null element", overrides: { trees: [null] }, path: '"trees[0]"' },
+    {
+      name: "tree ranks string",
+      overrides: { trees: [{ id: "site", root: ".", ranks: "nope" }] },
+      path: '"trees[0].ranks"',
+    },
+    {
+      name: "tree conventions string",
+      overrides: { trees: [{ id: "site", root: ".", conventions: "nope" }] },
+      path: '"trees[0].conventions"',
+    },
+    {
+      name: "partial budgets",
+      overrides: { budgets: {} },
+      path: '"budgets.folderWidth"',
+    },
+    {
+      name: "partial testQuality",
+      overrides: { testQuality: { reviewedOn: "2026-12-20" } },
+      path: '"testQuality.declarations"',
+    },
+    {
+      name: "partial demotionProtocol",
+      overrides: { demotionProtocol: { minimumNoiseCount: 10 } },
+      path: '"demotionProtocol.requiresReviewedCommit"',
+    },
+    {
+      name: "partial placementCounters",
+      overrides: { placementCounters: {} },
+      path: '"placementCounters.exportsDenominator"',
+    },
+  ];
+
+  it.each(malformed)("rejects $name without a raw TypeError", ({ name, overrides, path }) => {
+    const root = minimalProject(overrides);
+    const { error, problems } = collectProblems(root);
+    expect(error, `${name}: unexpected raw error ${String(error)}`).toBeUndefined();
+    expect(
+      problems.some(
+        (problem) => problem.code === "manifest-field-invalid" && problem.message.includes(path),
+      ),
+      `${name}: expected manifest-field-invalid for ${path}, received ${JSON.stringify(problems)}`,
+    ).toBe(true);
+  });
+
+  it("accepts an explicit empty rules object with an empty ruleOrder", () => {
+    const root = minimalProject({ rules: {}, ruleOrder: [] });
+    const { error, problems } = collectProblems(root);
+    expect(error).toBeUndefined();
+    expect(problems).toEqual([]);
+  });
+});

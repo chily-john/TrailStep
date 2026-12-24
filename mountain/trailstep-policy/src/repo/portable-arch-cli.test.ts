@@ -124,8 +124,11 @@ describe("portable architecture CLI entry", () => {
     // S2 adds the policy manifest-profile module (+1 production file, +4
     // production value edges) and the minimal-profile checker test (+1 test
     // file, +1 test edge): 1170/3552 -> 1172/3557.
-    expect(written.files.total).toBe(1172);
-    expect(written.edges.total).toBe(3557);
+    // S2 fix adds the policy shape-validation module (+1 production file,
+    // +1 value edge, +1 type edge) and its shape test (+1 test file, +1 test
+    // edge): 1172/3557 -> 1174/3560.
+    expect(written.files.total).toBe(1174);
+    expect(written.edges.total).toBe(3560);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

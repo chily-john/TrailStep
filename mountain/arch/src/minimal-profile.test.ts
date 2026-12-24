@@ -26,18 +26,17 @@ const REACH_IN_FILES: Record<string, string> = {
   "src/ui/private.ts": "export const secret = 2;\n",
 };
 
-function writeProject(files: Record<string, string>): string {
+function writeProject(
+  files: Record<string, string>,
+  manifest: unknown = {
+    schemaVersion: 1,
+    trees: [{ id: "site", root: "." }],
+  },
+): string {
   const root = mkdtempSync(join(tmpdir(), "arch-minimal-profile-"));
   roots.push(root);
   mkdirSync(join(root, ".mountain"), { recursive: true });
-  writeFileSync(
-    join(root, ".mountain", "arch.manifest.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      trees: [{ id: "site", root: "." }],
-    }),
-    "utf8",
-  );
+  writeFileSync(join(root, ".mountain", "arch.manifest.json"), JSON.stringify(manifest), "utf8");
   writeFileSync(
     join(root, "tsconfig.json"),
     JSON.stringify({
@@ -112,6 +111,49 @@ describe("minimal manifest profile", () => {
     expect(report.status).toBe(0);
     expect(report.stderr).toBe("");
     expect((JSON.parse(report.stdout) as { strictViolations: number }).strictViolations).toBe(0);
+  }, 60_000);
+
+  it("fails closed with structured errors for declared nulls and malformed shapes through the CLI", () => {
+    const cases = [
+      {
+        label: "declared null ranks",
+        manifest: { schemaVersion: 1, ranks: null, trees: [{ id: "site", root: "." }] },
+        field: '"ranks"',
+      },
+      {
+        label: "empty rules array",
+        manifest: {
+          schemaVersion: 1,
+          rules: [],
+          ruleOrder: [],
+          trees: [{ id: "site", root: "." }],
+        },
+        field: '"rules"',
+      },
+      {
+        label: "null tree element",
+        manifest: { schemaVersion: 1, trees: [null] },
+        field: '"trees[0]"',
+      },
+    ] as const;
+    for (const { label, manifest, field } of cases) {
+      const root = writeProject(CLEAN_FILES, manifest);
+      const loaded = loadArchRegistry(root);
+      const problems = manifestProblems(loaded, root);
+      expect(
+        problems.some(
+          (problem) => problem.code === "manifest-field-invalid" && problem.message.includes(field),
+        ),
+        `${label}: expected structured problem for ${field}`,
+      ).toBe(true);
+
+      const check = runCli(root, ["--check", "--json"]);
+      expect(check.status, label).toBe(2);
+      expect(check.stderr, label).toContain("manifest-field-invalid");
+      expect(check.stderr, label).toContain(field);
+      expect(check.stderr, label).not.toContain("TypeError");
+      expect(check.stderr, label).not.toContain("Cannot read properties");
+    }
   }, 60_000);
 
   it("diagnoses a planted reach-in on the minimal profile", () => {

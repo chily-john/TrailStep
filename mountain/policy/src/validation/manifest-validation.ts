@@ -7,6 +7,7 @@ import {
   type RuleId,
 } from "../schema/schema.js";
 import { registryProblems, treeBodyProblems } from "./manifest-tree-validation.js";
+import { manifestShapeProblems } from "./shape-validation.js";
 
 /** One reason a manifest cannot be trusted; the self-tests fail on any entry. */
 export interface ManifestProblem {
@@ -121,6 +122,9 @@ export function manifestProblems(
   root: string,
   knownRuleIds?: readonly string[],
 ): readonly ManifestProblem[] {
+  if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest)) {
+    return manifestShapeProblems(manifest);
+  }
   const versionProblem = manifestSchemaVersionProblem(
     (manifest as unknown as { readonly schemaVersion?: unknown }).schemaVersion,
   );
@@ -128,6 +132,10 @@ export function manifestProblems(
     return [versionProblem];
   }
   const normalized = normalizeArchRegistry(manifest);
+  const shapeProblems = manifestShapeProblems(normalized);
+  if (shapeProblems.length > 0) {
+    return shapeProblems;
+  }
   const problems: ManifestProblem[] = [
     ...treeBodyProblems(normalized, root, ""),
     ...registryProblems(normalized, root),

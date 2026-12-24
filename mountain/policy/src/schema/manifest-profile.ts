@@ -72,39 +72,42 @@ function normalizeTree(
   const defaultLayer =
     Array.isArray(treeLayers) && typeof treeLayers[0] === "string" ? treeLayers[0] : "default";
   const conventions =
-    rawTree.conventions ??
-    (manifestConventions === undefined
-      ? clone(DEFAULT_TREE_CONVENTIONS)
-      : clone(manifestConventions));
+    rawTree.conventions === undefined
+      ? manifestConventions === undefined
+        ? clone(DEFAULT_TREE_CONVENTIONS)
+        : clone(manifestConventions)
+      : rawTree.conventions;
   return {
     ...rawTree,
-    root: rawTree.root ?? ".",
-    layer: rawTree.layer ?? defaultLayer,
-    include: rawTree.include ?? [],
-    exclude: rawTree.exclude ?? [],
-    adapters: rawTree.adapters ?? [],
-    dispatchers: rawTree.dispatchers ?? [],
-    gate: rawTree.gate ?? "block",
-    ranks: rawTree.ranks ?? [],
-    unrankedGroups: rawTree.unrankedGroups ?? [],
-    typeOnlyFamilies: rawTree.typeOnlyFamilies ?? [],
-    contractFamilyRoots: rawTree.contractFamilyRoots ?? [],
+    root: rawTree.root === undefined ? "." : rawTree.root,
+    layer: rawTree.layer === undefined ? defaultLayer : rawTree.layer,
+    include: rawTree.include === undefined ? [] : rawTree.include,
+    exclude: rawTree.exclude === undefined ? [] : rawTree.exclude,
+    adapters: rawTree.adapters === undefined ? [] : rawTree.adapters,
+    dispatchers: rawTree.dispatchers === undefined ? [] : rawTree.dispatchers,
+    gate: rawTree.gate === undefined ? "block" : rawTree.gate,
+    ranks: rawTree.ranks === undefined ? [] : rawTree.ranks,
+    unrankedGroups: rawTree.unrankedGroups === undefined ? [] : rawTree.unrankedGroups,
+    typeOnlyFamilies: rawTree.typeOnlyFamilies === undefined ? [] : rawTree.typeOnlyFamilies,
+    contractFamilyRoots:
+      rawTree.contractFamilyRoots === undefined ? [] : rawTree.contractFamilyRoots,
     conventions,
   };
 }
 
 /**
  * Applies the minimal manifest profile: fills omitted optional fields with
- * neutral defaults while preserving every explicit value (including malformed
- * ones, so validation can reject them fail-closed). `schemaVersion` is never
- * filled; it must be declared and is validated separately.
+ * neutral defaults while preserving every explicit value (including `null` and
+ * malformed ones, so validation can reject them fail-closed). `schemaVersion`
+ * is never filled; it must be declared and is validated separately.
  */
 export function normalizeArchRegistry(raw: unknown): ArchRegistry {
   if (!isRecord(raw)) {
     return raw as ArchRegistry;
   }
-  const conventions = raw.conventions ?? clone(DEFAULT_TREE_CONVENTIONS);
-  const treeLayers = raw.treeLayers ?? ["default"];
+  const conventions =
+    raw.conventions === undefined ? clone(DEFAULT_TREE_CONVENTIONS) : raw.conventions;
+  const treeLayers = raw.treeLayers === undefined ? ["default"] : raw.treeLayers;
   const rules =
     raw.rules === undefined
       ? raw.ruleOrder === undefined
@@ -121,30 +124,39 @@ export function normalizeArchRegistry(raw: unknown): ArchRegistry {
         : raw.trees;
   return {
     ...raw,
-    ranks: raw.ranks ?? [],
-    unrankedGroups: raw.unrankedGroups ?? [],
-    dispatchers: raw.dispatchers ?? [],
-    typeOnlyFamilies: raw.typeOnlyFamilies ?? [],
-    contractFamilyRoots: raw.contractFamilyRoots ?? [],
-    docUri: raw.docUri ?? DEFAULT_DOC_URI,
+    ranks: raw.ranks === undefined ? [] : raw.ranks,
+    unrankedGroups: raw.unrankedGroups === undefined ? [] : raw.unrankedGroups,
+    dispatchers: raw.dispatchers === undefined ? [] : raw.dispatchers,
+    typeOnlyFamilies: raw.typeOnlyFamilies === undefined ? [] : raw.typeOnlyFamilies,
+    contractFamilyRoots: raw.contractFamilyRoots === undefined ? [] : raw.contractFamilyRoots,
+    docUri: raw.docUri === undefined ? DEFAULT_DOC_URI : raw.docUri,
     conventions,
     rules,
     ruleOrder,
-    concepts: raw.concepts ?? [],
-    facts: raw.facts ?? [],
-    ruleHomes: raw.ruleHomes ?? [],
-    budgets: raw.budgets ?? clone(DEFAULT_BUDGETS),
-    exemptions: raw.exemptions ?? [],
-    testQuality: raw.testQuality ?? { reviewedOn: DEFAULT_POLICY_REVIEWED_ON, declarations: [] },
-    demotionProtocol: raw.demotionProtocol ?? {
-      ...DEFAULT_DEMOTION_PROTOCOL,
-      reviewedOn: DEFAULT_POLICY_REVIEWED_ON,
-    },
-    demotions: raw.demotions ?? [],
+    concepts: raw.concepts === undefined ? [] : raw.concepts,
+    facts: raw.facts === undefined ? [] : raw.facts,
+    ruleHomes: raw.ruleHomes === undefined ? [] : raw.ruleHomes,
+    budgets: raw.budgets === undefined ? clone(DEFAULT_BUDGETS) : raw.budgets,
+    exemptions: raw.exemptions === undefined ? [] : raw.exemptions,
+    testQuality:
+      raw.testQuality === undefined
+        ? { reviewedOn: DEFAULT_POLICY_REVIEWED_ON, declarations: [] }
+        : raw.testQuality,
+    demotionProtocol:
+      raw.demotionProtocol === undefined
+        ? {
+            ...DEFAULT_DEMOTION_PROTOCOL,
+            reviewedOn: DEFAULT_POLICY_REVIEWED_ON,
+          }
+        : raw.demotionProtocol,
+    demotions: raw.demotions === undefined ? [] : raw.demotions,
     treeLayers,
     trees,
-    coverageExemptions: raw.coverageExemptions ?? [],
-    sourceOutOfScope: raw.sourceOutOfScope ?? [],
-    placementCounters: raw.placementCounters ?? clone(DEFAULT_PLACEMENT_COUNTERS),
+    coverageExemptions: raw.coverageExemptions === undefined ? [] : raw.coverageExemptions,
+    sourceOutOfScope: raw.sourceOutOfScope === undefined ? [] : raw.sourceOutOfScope,
+    placementCounters:
+      raw.placementCounters === undefined
+        ? clone(DEFAULT_PLACEMENT_COUNTERS)
+        : raw.placementCounters,
   } as unknown as ArchRegistry;
 }

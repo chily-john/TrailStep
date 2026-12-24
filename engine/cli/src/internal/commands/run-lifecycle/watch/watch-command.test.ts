@@ -11,6 +11,26 @@ type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
 
 const observedSleeps = vi.hoisted(() => [] as number[]);
+const watchReadSeam = vi.hoisted(() => ({
+  afterReadRunLock: undefined as (() => void | Promise<void>) | undefined,
+  afterReadTrail: undefined as (() => void | Promise<void>) | undefined,
+}));
+vi.mock("@trailstep/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@trailstep/core")>();
+  return {
+    ...actual,
+    readRunLock: async (...args: Parameters<typeof actual.readRunLock>) => {
+      const result = await actual.readRunLock(...args);
+      await watchReadSeam.afterReadRunLock?.();
+      return result;
+    },
+    readWatchRunEventsSince: async (...args: Parameters<typeof actual.readWatchRunEventsSince>) => {
+      const result = await actual.readWatchRunEventsSince(...args);
+      await watchReadSeam.afterReadTrail?.();
+      return result;
+    },
+  };
+});
 vi.mock("node:timers/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:timers/promises")>();
   const abortError = (): Error => {
@@ -50,6 +70,8 @@ const tempDirs: string[] = [];
 afterEach(async () => {
   vi.useRealTimers();
   observedSleeps.length = 0;
+  watchReadSeam.afterReadRunLock = undefined;
+  watchReadSeam.afterReadTrail = undefined;
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir !== undefined) {
@@ -652,6 +674,100 @@ describe("watch budgets and stop semantics", () => {
     expect(JSON.parse(await readFile(cursorFile, "utf8"))).toMatchObject({
       cursor: payload.cursor,
     });
+  });
+});
+
+describe("watch snapshot read interleavings (OI-021)", () => {
+  it("reports terminal, not crashed, when finish appends and releases the lock mid-read", async () => {
+    const cwd = await tempCwd();
+    const runDir = await writeRunEvents(cwd, "finish-race", [
+      event("workflow.started"),
+      event("step.started", { stepId: "step-1" }),
+    ]);
+    await writeLock(cwd, "finish-race");
+    let fired = false;
+    const finish = async (): Promise<void> => {
+      if (fired) return;
+      fired = true;
+      await appendRunEvent(
+        cwd,
+        "finish-race",
+        event("workflow.completed", { payload: { output: { ok: true } } }),
+      );
+      await rm(join(runDir, "run.lock"), { force: true });
+    };
+    watchReadSeam.afterReadRunLock = finish;
+    watchReadSeam.afterReadTrail = finish;
+
+    const captured = await runWatch(cwd, ["finish-race", "--json", "--no-follow"]);
+    expect(captured.code).toBe(0);
+    const payload = singleJson(captured.lines);
+    expect(payload.state).toBe("terminal");
+    expect(payload.output).toEqual({ ok: true });
+  });
+
+  it("keeps an acquisition resume from being misread as crashed", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "resume-race", [
+      event("workflow.started"),
+      event("wait.started", { stepId: "ask", payload: { waitId: "approval" } }),
+    ]);
+    let fired = false;
+    const acquire = async (): Promise<void> => {
+      if (fired) return;
+      fired = true;
+      await writeLock(cwd, "resume-race");
+      await appendRunEvent(cwd, "resume-race", event("workflow.resumed"));
+    };
+    watchReadSeam.afterReadRunLock = acquire;
+    watchReadSeam.afterReadTrail = acquire;
+
+    const captured = await runWatch(cwd, [
+      "resume-race",
+      "--json",
+      "--no-follow",
+      "--wait-for",
+      "terminal",
+    ]);
+    expect(captured.code).toBe(0);
+    expect(singleJson(captured.lines).state).toBe("in-progress");
+  });
+
+  it("keeps cancellation-on-parked acquisition from being misread as crashed", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "cancel-parked-race", [
+      event("workflow.started"),
+      event("wait.started", { stepId: "ask", payload: { waitId: "approval" } }),
+    ]);
+    let fired = false;
+    const acquire = async (): Promise<void> => {
+      if (fired) return;
+      fired = true;
+      await writeLock(cwd, "cancel-parked-race");
+      await appendRunEvent(cwd, "cancel-parked-race", event("workflow.cancelRequested"));
+    };
+    watchReadSeam.afterReadRunLock = acquire;
+    watchReadSeam.afterReadTrail = acquire;
+
+    const captured = await runWatch(cwd, ["cancel-parked-race", "--json", "--no-follow"]);
+    expect(captured.code).toBe(0);
+    expect(singleJson(captured.lines).state).toBe("in-progress");
+  });
+
+  it("resyncs confirmation when a terminal event lands after the first trail read", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "confirm-resync", [
+      event("workflow.started"),
+      event("step.started", { stepId: "step-1" }),
+    ]);
+    watchReadSeam.afterReadTrail = async () => {
+      watchReadSeam.afterReadTrail = undefined;
+      await appendRunEvent(cwd, "confirm-resync", event("workflow.completed"));
+    };
+
+    const captured = await runWatch(cwd, ["confirm-resync", "--json", "--no-follow"]);
+    expect(captured.code).toBe(0);
+    expect(singleJson(captured.lines).state).toBe("terminal");
   });
 });
 

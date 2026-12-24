@@ -15,6 +15,7 @@ import {
   readRunLock,
   readWatchRunEventsSince,
   resolveWatchStop,
+  toPublicWatchRunState,
   type WatchCrash,
   type WatchStopDecision,
   watchCursorPath,
@@ -172,25 +173,21 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
         `Run not found or unreadable: ${args.runNameOrRunDir} (${eventsFile})`,
       );
 
-    const initialRead = await readWatchRunEventsSince({
+    const firstSnapshot = await readWatchSnapshot({
       runDir: resolved.runDir,
       eventsFile,
       cursor: 0,
+      priorEvents: [],
       report,
       missingRunError,
     });
-    let trailOffset = initialRead.offset;
-    const observedEvents: Event[] = initialRead.entries.map((entry) => entry.event);
-    const consumedEntries: RunEventLineEntry[] = initialRead.entries.filter(
+    let trailOffset = firstSnapshot.offset;
+    const observedEvents: Event[] = firstSnapshot.entries.map((entry) => entry.event);
+    const consumedEntries: RunEventLineEntry[] = firstSnapshot.entries.filter(
       (entry) => entry.endOffset > sinceCursor,
     );
-    let lock = await readRunLock(resolved.runDir);
-    let classification = await classifyRunState({
-      runDir: resolved.runDir,
-      events: observedEvents,
-      lock: lock ?? null,
-    });
-    let lastKey = classificationKey(trailOffset, observedEvents.length, lock);
+    let classification = firstSnapshot.classification;
+    let snapshotKey = firstSnapshot.key;
 
     const verboseHumanLogger =
       args.outputMode === "human" && args.verbosity === "full"
@@ -324,33 +321,27 @@ export const watchCommand: CliCommand<WatchCommandArgs> = {
         throw error;
       }
 
-      const pollRead = await readWatchRunEventsSince({
+      const snapshot = await readWatchSnapshot({
         runDir: resolved.runDir,
         eventsFile,
         cursor: trailOffset,
+        priorEvents: observedEvents,
         report,
         missingRunError,
+        prior: { key: snapshotKey, classification },
       });
-      trailOffset = pollRead.offset;
-      if (pollRead.entries.length > 0) {
-        for (const entry of pollRead.entries) {
+      if (snapshot.entries.length > 0) {
+        for (const entry of snapshot.entries) {
           observedEvents.push(entry.event);
           if (entry.endOffset > sinceCursor) {
             consumedEntries.push(entry);
           }
         }
-        outputConsumed(pollRead.entries.filter((entry) => entry.endOffset > sinceCursor));
+        outputConsumed(snapshot.entries.filter((entry) => entry.endOffset > sinceCursor));
       }
-      lock = await readRunLock(resolved.runDir);
-      const key = classificationKey(trailOffset, observedEvents.length, lock);
-      if (key !== lastKey) {
-        classification = await classifyRunState({
-          runDir: resolved.runDir,
-          events: observedEvents,
-          lock: lock ?? null,
-        });
-        lastKey = key;
-      }
+      trailOffset = snapshot.offset;
+      classification = snapshot.classification;
+      snapshotKey = snapshot.key;
       decision = resolveWatchStop(classification, { waitFor: args.waitFor });
       observeHumans(decision);
     }
@@ -424,6 +415,105 @@ function classificationKey(offset: number, eventCount: number, lock: RunLock | u
       ? "none"
       : `${lock.pid}:${lock.startedAt}:${lock.nonce}:${isPidAlive(lock.pid) ? "live" : "dead"}`;
   return `${offset}:${eventCount}:${lockSignature}`;
+}
+
+interface WatchSnapshot {
+  readonly lock: RunLock | undefined;
+  readonly offset: number;
+  readonly entries: readonly RunEventLineEntry[];
+  readonly classification: RunStateClassification;
+  readonly key: string;
+}
+
+interface ReadWatchSnapshotOptions {
+  readonly runDir: string;
+  readonly eventsFile: string;
+  readonly cursor: number;
+  readonly priorEvents: readonly Event[];
+  readonly report: (message: string) => void;
+  readonly missingRunError: () => Error;
+  readonly prior?: {
+    readonly key: string;
+    readonly classification: RunStateClassification;
+  };
+}
+
+/** Bound confirmation resyncs per snapshot so continuous lockless appends cannot spin. */
+const maxConfirmRestarts = 2;
+
+function isCrashClassification(classification: RunStateClassification): boolean {
+  return toPublicWatchRunState(classification) === "crashed";
+}
+
+/**
+ * One watch observation sample: read the lock, then the trail after it.
+ *
+ * A would-be-crashed classification is confirmed by re-reading the lock and
+ * then the trail again: a finishing run appends its terminal event before
+ * releasing the lock, and an acquiring resume/retry/cancel owner holds the lock
+ * before appending its first event. (A fresh run publishes its staged
+ * `workflow.started` before acquiring the lock, and an owner that acquires the
+ * lock with no subsequent event yet is the pre-existing startup residual.)
+ * New trail entries during confirmation restart the sample (bounded); unchanged
+ * offsets reuse the prior non-crashed classification so idle polls stay cheap.
+ */
+async function readWatchSnapshot(options: ReadWatchSnapshotOptions): Promise<WatchSnapshot> {
+  const { runDir, eventsFile, cursor, priorEvents, report, missingRunError, prior } = options;
+  let offset = cursor;
+  const entries: RunEventLineEntry[] = [];
+  let confirmRestarts = 0;
+
+  for (;;) {
+    const lock = await readRunLock(runDir);
+    const read = await readWatchRunEventsSince({
+      runDir,
+      eventsFile,
+      cursor: offset,
+      report,
+      missingRunError,
+    });
+    entries.push(...read.entries);
+    offset = read.offset;
+    const events = [...priorEvents, ...entries.map((entry) => entry.event)];
+    const key = classificationKey(offset, events.length, lock);
+    const classification =
+      prior !== undefined && key === prior.key && !isCrashClassification(prior.classification)
+        ? prior.classification
+        : await classifyRunState({ runDir, events, lock: lock ?? null });
+    if (!isCrashClassification(classification)) {
+      return { lock, offset, entries, classification, key };
+    }
+
+    const confirmLock = await readRunLock(runDir);
+    const confirmRead = await readWatchRunEventsSince({
+      runDir,
+      eventsFile,
+      cursor: offset,
+      report,
+      missingRunError,
+    });
+    entries.push(...confirmRead.entries);
+    offset = confirmRead.offset;
+    if (confirmRead.entries.length > 0 && confirmRestarts < maxConfirmRestarts) {
+      confirmRestarts += 1;
+      continue;
+    }
+    const confirmedEvents = [...priorEvents, ...entries.map((entry) => entry.event)];
+    const confirmedKey = classificationKey(offset, confirmedEvents.length, confirmLock);
+    const confirmed =
+      prior !== undefined &&
+      confirmedKey === prior.key &&
+      !isCrashClassification(prior.classification)
+        ? prior.classification
+        : await classifyRunState({ runDir, events: confirmedEvents, lock: confirmLock ?? null });
+    return {
+      lock: confirmLock,
+      offset,
+      entries,
+      classification: confirmed,
+      key: confirmedKey,
+    };
+  }
 }
 
 function parseVerbosity(value: string | undefined, fallback: WatchVerbosity): WatchVerbosity {

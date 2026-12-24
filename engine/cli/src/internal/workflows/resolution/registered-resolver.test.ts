@@ -60,6 +60,52 @@ async function writeBundleWorkflowPackage(
   );
 }
 
+async function writeHiddenManifestBundleWorkflowPackage(
+  packageDir: string,
+  workflowName: string,
+  exportName: string,
+  packageName: string,
+): Promise<void> {
+  await mkdir(packageDir, { recursive: true });
+  await writeJson(join(packageDir, "package.json"), {
+    name: packageName,
+    version: "1.0.0",
+    type: "module",
+    exports: { ".": { import: "./index.mjs" } },
+    trailstep: { workflows: { [workflowName]: `./index.mjs#${exportName}` } },
+  });
+  await writeFile(
+    join(packageDir, "index.mjs"),
+    `const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value, jsonSchema: { type: 'object' } };
+    export const ${exportName} = { id: '${exportName}', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };`,
+    "utf8",
+  );
+}
+
+async function writeDiscoveredWorkflowPackage(
+  packageDir: string,
+  packageName: string,
+  exportName: string,
+): Promise<void> {
+  await mkdir(packageDir, { recursive: true });
+  await writeJson(join(packageDir, "package.json"), {
+    name: packageName,
+    version: "1.0.0",
+    type: "module",
+    main: "./index.mjs",
+    keywords: ["trailstep-workflow"],
+  });
+  await writeFile(
+    join(packageDir, "index.mjs"),
+    `export const ${exportName} = {
+      id: '${exportName}',
+      inputShape: { task: 'string' },
+      start: (input) => ({ kind: 'done', output: input }),
+    };`,
+    "utf8",
+  );
+}
+
 describe("registered workflow resolver", () => {
   it("resolves project/name from .trailstep/config.json to a direct workflow file relative to cwd", async ({
     task,
@@ -337,6 +383,126 @@ describe("registered workflow resolver", () => {
     ).rejects.toThrow(
       new WorkflowResolutionError("Registered workflow namespace not found for ref: team/release"),
     );
+  });
+});
+
+describe("project-root package resolution from nested cwd", () => {
+  it("resolves package bundle refs from projectRoot and local bundle paths from invocation cwd", async ({
+    task,
+  }) => {
+    const base = join(
+      "node_modules",
+      ".tmp-trailstep-registered-resolver-tests",
+      `${task.id}-nested-bundle`,
+    );
+    const projectRoot = join(base, "project");
+    const cwd = join(projectRoot, "nested");
+    const homeDir = join(base, "home");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await writeHiddenManifestBundleWorkflowPackage(
+      join(projectRoot, "node_modules", "@acme", "workflows"),
+      "review",
+      "reviewWorkflow",
+      "@acme/workflows",
+    );
+    await writeBundleWorkflowPackage(join(cwd, "local-workflows"), "localReview", "localWorkflow");
+
+    await expect(
+      resolveWorkflowReference("@acme/workflows#review", { cwd, projectRoot, homeDir }),
+    ).resolves.toMatchObject({
+      id: "@acme/workflows#review",
+      workflow: { id: "reviewWorkflow" },
+    });
+    await expect(
+      resolveWorkflowReference("./local-workflows#localReview", { cwd, projectRoot, homeDir }),
+    ).resolves.toMatchObject({
+      id: "./local-workflows#localReview",
+      workflow: { id: "localWorkflow" },
+    });
+  });
+
+  it("resolves legacy discovered package refs from projectRoot when invoked from a nested cwd", async ({
+    task,
+  }) => {
+    const base = join(
+      "node_modules",
+      ".tmp-trailstep-registered-resolver-tests",
+      `${task.id}-nested-discovery`,
+    );
+    const projectRoot = join(base, "project");
+    const cwd = join(projectRoot, "nested");
+    const homeDir = join(base, "home");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await writeJson(join(projectRoot, "package.json"), {
+      name: "consumer",
+      dependencies: { "@acme/project-workflows": "1.0.0" },
+    });
+    await writeDiscoveredWorkflowPackage(
+      join(projectRoot, "node_modules", "@acme", "project-workflows"),
+      "@acme/project-workflows",
+      "reviewFeature",
+    );
+
+    await expect(
+      resolveWorkflowReference("@acme/project-workflows:reviewFeature", {
+        cwd,
+        projectRoot,
+        homeDir,
+      }),
+    ).resolves.toMatchObject({
+      id: "@acme/project-workflows:reviewFeature",
+      workflow: { id: "reviewFeature" },
+    });
+  });
+
+  it("resolves global package metadata from the package install root when invoked from nested cwd", async ({
+    task,
+  }) => {
+    const base = join(
+      "node_modules",
+      ".tmp-trailstep-registered-resolver-tests",
+      `${task.id}-nested-global-metadata`,
+    );
+    const projectRoot = join(base, "project");
+    const cwd = join(projectRoot, "nested");
+    const homeDir = join(base, "home");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await mkdir(join(homeDir, ".trailstep"), { recursive: true });
+    await writeJson(join(homeDir, ".trailstep", "config.json"), {
+      workflows: { global: { review: "@acme/workflows#review" } },
+      workflowMetadata: {
+        global: {
+          review: {
+            kind: "package",
+            sourceType: "npm",
+            packageName: "@acme/workflows",
+            requestedSpec: "@acme/workflows@1.0.0",
+            requestedRange: "1.0.0",
+            installScope: "global",
+            targetRef: "@acme/workflows#review",
+            workflowName: "review",
+            exportName: "reviewWorkflow",
+            resolvedVersion: "1.0.0",
+          },
+        },
+      },
+    });
+    await writeHiddenManifestBundleWorkflowPackage(
+      join(homeDir, ".trailstep", "packages", "node_modules", "@acme", "workflows"),
+      "review",
+      "reviewWorkflow",
+      "@acme/workflows",
+    );
+
+    await expect(
+      resolveWorkflowReference("global/review", { cwd, projectRoot, homeDir }),
+    ).resolves.toMatchObject({
+      id: "global/review",
+      workflow: { id: "reviewWorkflow" },
+    });
   });
 });
 

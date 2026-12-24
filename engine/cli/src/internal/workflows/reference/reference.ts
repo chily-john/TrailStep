@@ -1,7 +1,27 @@
+import { resolve } from "node:path";
+
+import { isDirectWorkflowFileReference } from "@trailstep/core";
+
 import { CliUsageError } from "../../command-contract/command-contract.js";
 import type { BundleWorkflowReference, WorkflowReference } from "./workflow-reference.types.js";
 
-export { isDirectWorkflowFileReference } from "@trailstep/core";
+export { isDirectWorkflowFileReference };
+
+/**
+ * Resolves the path part of a local workflow source (relative/absolute path,
+ * optionally followed by `#exportName`) against the invocation cwd while
+ * preserving the export suffix. Non-local sources are returned unchanged.
+ */
+export function resolveLocalWorkflowSourceRef(source: string, cwd: string): string {
+  if (!isDirectWorkflowFileReference(source)) {
+    return source;
+  }
+
+  const hashIndex = source.lastIndexOf("#");
+  const pathRef = hashIndex > 0 ? source.slice(0, hashIndex) : source;
+  const exportSuffix = hashIndex > 0 ? source.slice(hashIndex) : "";
+  return `${resolve(cwd, pathRef)}${exportSuffix}`;
+}
 export type {
   BundleWorkflowReference,
   WorkflowReference,

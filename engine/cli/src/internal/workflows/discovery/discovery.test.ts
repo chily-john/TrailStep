@@ -133,4 +133,28 @@ describe("discoverWorkflows", () => {
       "@acme/trailstep-workflows:reviewFeature",
     ]);
   });
+
+  it("discovers packages from the explicit project root instead of a nested directory", async ({
+    task,
+  }) => {
+    const projectRoot = join(
+      "node_modules",
+      ".tmp-trailstep-discovery-tests",
+      `${task.id}-explicit-root`,
+    );
+    const nested = join(projectRoot, "nested");
+    await mkdir(nested, { recursive: true });
+    await writeJson(join(projectRoot, "package.json"), {
+      name: "consumer",
+      type: "module",
+      dependencies: { "@acme/trailstep-workflows": "1.0.0" },
+    });
+    await createWorkflowPackage(projectRoot);
+    await writeJson(join(nested, "package.json"), { name: "nested", type: "module" });
+
+    await expect(
+      discoverWorkflows({ cwd: projectRoot }).then((workflows) => workflows.map((w) => w.id)),
+    ).resolves.toEqual(["@acme/trailstep-workflows:reviewFeature"]);
+    await expect(discoverWorkflows({ cwd: nested })).resolves.toEqual([]);
+  });
 });

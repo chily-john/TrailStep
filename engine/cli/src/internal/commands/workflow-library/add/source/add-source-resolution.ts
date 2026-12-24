@@ -25,7 +25,10 @@ import {
   type ParsedWorkflowPackageRef,
   parseWorkflowPackageRef,
 } from "../../../../workflows/packages/packages.js";
-import { isDirectWorkflowFileReference } from "../../../../workflows/reference/reference.js";
+import {
+  isDirectWorkflowFileReference,
+  resolveLocalWorkflowSourceRef,
+} from "../../../../workflows/reference/reference.js";
 import {
   type BundleWorkflowSpecifier,
   composeWorkflowRef,
@@ -61,7 +64,11 @@ export async function prepareAddSource(
 ): Promise<PreparedAddSource> {
   const packageRef = parseWorkflowPackageRef(source);
   if (packageRef === undefined) {
-    return { status: "ready", source, cwd: context.cwd };
+    return {
+      status: "ready",
+      source: resolveLocalWorkflowSourceRef(source, context.cwd),
+      cwd: context.cwd,
+    };
   }
 
   const projectRoot = (await projectScope(context)).projectRoot;
@@ -78,6 +85,7 @@ export async function prepareAddSource(
     try {
       const installedNames = await listBundleWorkflowNames(packageRef.packageName, {
         cwd: installRoot,
+        packageRoot: installRoot,
       });
       if (installedNames.length > 0) {
         return { status: "ready", source: packageRef.packageName, cwd: installRoot };
@@ -386,12 +394,15 @@ async function listBundleAddWorkflowCandidates(
 ): Promise<readonly AddWorkflowCandidate[]> {
   const workflowNames = await readBundleWorkflowNames(source, cwd);
   const candidates: AddWorkflowCandidate[] = [];
-  const requiresStrictManifestLoading = await hasBundleWorkflowManifest(source, { cwd });
+  const requiresStrictManifestLoading = await hasBundleWorkflowManifest(source, {
+    cwd,
+    packageRoot: cwd,
+  });
 
   for (const workflowName of workflowNames) {
     const specifier = bundleWorkflowSpecifier(source, workflowName);
     try {
-      const bundleWorkflow = await loadBundleWorkflow(specifier, { cwd });
+      const bundleWorkflow = await loadBundleWorkflow(specifier, { cwd, packageRoot: cwd });
       candidates.push({
         selectionName: workflowName,
         sourceKind: "bundle",
@@ -550,7 +561,7 @@ async function isBundleSource(source: string, cwd: string): Promise<boolean> {
 }
 
 async function readBundleWorkflowNames(source: string, cwd: string): Promise<readonly string[]> {
-  return listBundleWorkflowNames(source, { cwd });
+  return listBundleWorkflowNames(source, { cwd, packageRoot: cwd });
 }
 
 function bundleWorkflowSpecifier(source: string, workflowName: string): BundleWorkflowSpecifier {

@@ -251,7 +251,7 @@ describe("addCommand", () => {
       "Where should this workflow be registered? (local = just you on this repo [default], project = shared with your team, global = across all your projects)",
     ]);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { project: { review: "./workflows/review.mjs" } },
+      workflows: { project: { review: resolve(cwd, "workflows/review.mjs") } },
     });
   });
 
@@ -276,7 +276,7 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config-local.json"))).toEqual({
-      workflows: { project: { review: "./workflows/review.mjs" } },
+      workflows: { project: { review: resolve(cwd, "workflows/review.mjs") } },
     });
   });
 
@@ -340,7 +340,7 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { project: { "custom-name": "./workflows/review.mjs" } },
+      workflows: { project: { "custom-name": resolve(cwd, "workflows/review.mjs") } },
     });
   });
 
@@ -397,7 +397,7 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(join(cwd, ".trailstep", "config.json"))).toMatchObject({
-      workflows: { project: { one: "./workflows/multi.mjs#one" } },
+      workflows: { project: { one: `${resolve(cwd, "workflows/multi.mjs")}#one` } },
     });
   });
 
@@ -551,7 +551,7 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { acme: { review: "./workflows/review.mjs" } },
+      workflows: { acme: { review: resolve(cwd, "workflows/review.mjs") } },
     });
     await expect(stat(resolve(cwd, ".trailstep", "skills"))).rejects.toMatchObject({
       code: "ENOENT",
@@ -600,7 +600,7 @@ describe("addCommand", () => {
       "Where should this workflow be registered? (local = just you on this repo [default], project = shared with your team, global = across all your projects)",
     ]);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { project: { review: "./workflows/review.mjs" } },
+      workflows: { project: { review: resolve(cwd, "workflows/review.mjs") } },
     });
   });
 
@@ -660,7 +660,7 @@ describe("addCommand", () => {
     expect(exitCode).toBe(0);
     expect(prompts).toEqual([]);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { acme: { review: "./workflows/review.mjs" } },
+      workflows: { acme: { review: resolve(cwd, "workflows/review.mjs") } },
     });
   });
 
@@ -740,7 +740,7 @@ describe("addCommand", () => {
         reviewerAgent: [{ provider: "claude", model: "sonnet" }],
       },
       workflows: {
-        acme: { review: "./workflows/review.mjs" },
+        acme: { review: resolve(cwd, "workflows/review.mjs") },
         review: { agents: { reviewer: [{ ref: "reviewerAgent" }] } },
       },
     });
@@ -823,7 +823,10 @@ describe("addCommand", () => {
         reviewerAgent: [{ provider: "claude", model: "sonnet" }],
       },
       workflows: {
-        acme: { alpha: "./workflows#alpha", beta: "./workflows#beta" },
+        acme: {
+          alpha: `${resolve(cwd, "workflows")}#alpha`,
+          beta: `${resolve(cwd, "workflows")}#beta`,
+        },
         alpha: { agents: { reviewer: [{ ref: "reviewerAgent" }] } },
         beta: { agents: { reviewer: [{ ref: "reviewerAgent" }] } },
       },
@@ -915,7 +918,7 @@ describe("addCommand", () => {
         reviewerAgent: [{ provider: "claude", model: "sonnet" }],
       },
       workflows: {
-        acme: { alpha: "./workflows/existing.mjs", beta: "./workflows#beta" },
+        acme: { alpha: "./workflows/existing.mjs", beta: `${resolve(cwd, "workflows")}#beta` },
         beta: { agents: { reviewer: [{ ref: "reviewerAgent" }] } },
       },
     });
@@ -995,7 +998,10 @@ describe("addCommand", () => {
         reviewerAgent: [{ provider: "claude", model: "sonnet" }],
       },
       workflows: {
-        acme: { alpha: "./workflows#alpha", beta: "./workflows#beta" },
+        acme: {
+          alpha: `${resolve(cwd, "workflows")}#alpha`,
+          beta: `${resolve(cwd, "workflows")}#beta`,
+        },
         alpha: { agents: { reviewer: [{ ref: "reviewerAgent" }] } },
         beta: { agents: { reviewer: [{ ref: "reviewerAgent" }] } },
       },
@@ -1058,7 +1064,7 @@ describe("addCommand", () => {
     expect(await readJson(join(cwd, ".trailstep", "config.json"))).toEqual({
       customProviders: TEST_CUSTOM_PROVIDERS,
       agents: { default: [{ provider: "claude", model: "sonnet" }] },
-      workflows: { acme: { review: "./workflows/review.mjs" } },
+      workflows: { acme: { review: resolve(cwd, "workflows/review.mjs") } },
     });
   });
 
@@ -1121,10 +1127,10 @@ describe("addCommand", () => {
       agents: {
         reviewer: [{ provider: "reviewer" }],
       },
-      workflows: { acme: { review: "./workflows/review.mjs" } },
+      workflows: { acme: { review: resolve(cwd, "workflows/review.mjs") } },
     });
     expect(filterMcpOfferLines(lines)).toEqual([
-      "Registered acme/review -> ./workflows/review.mjs in project config.",
+      `Registered acme/review -> ${resolve(cwd, "workflows/review.mjs")} in project config.`,
     ]);
     expect(errors).toEqual([]);
     // Retired per-workflow tool JSON generation writes no artifact on add.
@@ -1194,10 +1200,10 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(join(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { acme: { dailyNote: "./workflows#dailyNote" } },
+      workflows: { acme: { dailyNote: `${resolve(cwd, "workflows")}#dailyNote` } },
     });
     expect(filterMcpOfferLines(lines)).toEqual([
-      "Registered acme/dailyNote -> ./workflows#dailyNote in project config.",
+      `Registered acme/dailyNote -> ${resolve(cwd, "workflows")}#dailyNote in project config.`,
     ]);
   });
 
@@ -1252,7 +1258,7 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(join(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { acme: { zebra: "./workflows#zebra" } },
+      workflows: { acme: { zebra: `${resolve(cwd, "workflows")}#zebra` } },
     });
   });
 
@@ -1307,7 +1313,7 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(join(cwd, ".trailstep", "config-local.json"))).toEqual({
-      workflows: { acme: { review: "./workflows/review.mjs" } },
+      workflows: { acme: { review: resolve(cwd, "workflows/review.mjs") } },
     });
     expect(await readJson(join(cwd, ".trailstep", "config.json"))).toEqual({
       version: 1,
@@ -1319,7 +1325,7 @@ describe("addCommand", () => {
       },
     });
     expect(filterMcpOfferLines(lines)).toEqual([
-      "Registered acme/review -> ./workflows/review.mjs in local config.",
+      `Registered acme/review -> ${resolve(cwd, "workflows/review.mjs")} in local config.`,
     ]);
   });
 
@@ -1340,7 +1346,7 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(join(cwd, ".trailstep", "config-local.json"))).toEqual({
-      workflows: { project: { review: "./workflows/review.mjs" } },
+      workflows: { project: { review: resolve(cwd, "workflows/review.mjs") } },
     });
     // The shared config must stay untouched: a headless/agent run may not commit for the team.
     await expect(stat(join(cwd, ".trailstep", "config.json"))).rejects.toMatchObject({
@@ -1367,7 +1373,7 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(join(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { project: { review: "./workflows/review.mjs" } },
+      workflows: { project: { review: resolve(cwd, "workflows/review.mjs") } },
     });
     await expect(stat(join(cwd, ".trailstep", "config-local.json"))).rejects.toMatchObject({
       code: "ENOENT",
@@ -1415,7 +1421,10 @@ describe("addCommand", () => {
       version: 1,
       workflows: {
         release: { workingAgent: "builder", interactiveAgent: "reviewer", limits: { retries: 1 } },
-        acme: { existing: "./workflows/existing.mjs", review: "./workflows/review.mjs" },
+        acme: {
+          existing: "./workflows/existing.mjs",
+          review: resolve(cwd, "workflows/review.mjs"),
+        },
       },
     });
   });
@@ -1469,7 +1478,7 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { acme: { review: "./local-workflow-package#review" } },
+      workflows: { acme: { review: `${resolve(cwd, "local-workflow-package")}#review` } },
     });
   });
 
@@ -1535,7 +1544,7 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { acme: { cleanup: "./local-workflow-package#cleanup" } },
+      workflows: { acme: { cleanup: `${resolve(cwd, "local-workflow-package")}#cleanup` } },
     });
   });
 
@@ -1601,7 +1610,7 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { acme: { cleanup: "./local-workflow-package#cleanup" } },
+      workflows: { acme: { cleanup: `${resolve(cwd, "local-workflow-package")}#cleanup` } },
     });
   });
 
@@ -1667,8 +1676,8 @@ describe("addCommand", () => {
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
       workflows: {
         acme: {
-          review: "./local-workflow-package#review",
-          cleanup: "./local-workflow-package#cleanup",
+          review: `${resolve(cwd, "local-workflow-package")}#review`,
+          cleanup: `${resolve(cwd, "local-workflow-package")}#cleanup`,
         },
       },
     });
@@ -1724,7 +1733,12 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { acme: { alpha: "./workflows#alpha", beta: "./workflows#beta" } },
+      workflows: {
+        acme: {
+          alpha: `${resolve(cwd, "workflows")}#alpha`,
+          beta: `${resolve(cwd, "workflows")}#beta`,
+        },
+      },
     });
   });
 
@@ -1777,8 +1791,8 @@ describe("addCommand", () => {
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
       workflows: {
         acme: {
-          review: "./local-workflow-package#review",
-          cleanup: "./local-workflow-package#cleanup",
+          review: `${resolve(cwd, "local-workflow-package")}#review`,
+          cleanup: `${resolve(cwd, "local-workflow-package")}#cleanup`,
         },
       },
     });
@@ -1822,7 +1836,12 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { acme: { alpha: "./workflows#alpha", gamma: "./workflows#gamma" } },
+      workflows: {
+        acme: {
+          alpha: `${resolve(cwd, "workflows")}#alpha`,
+          gamma: `${resolve(cwd, "workflows")}#gamma`,
+        },
+      },
     });
   });
 
@@ -1864,7 +1883,7 @@ describe("addCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
-      workflows: { acme: { custom: "./workflows#alpha" } },
+      workflows: { acme: { custom: `${resolve(cwd, "workflows")}#alpha` } },
     });
   });
 
@@ -1951,7 +1970,7 @@ describe("addCommand", () => {
       workflows: {
         acme: {
           alpha: "./workflows/existing.mjs",
-          beta: "./workflows#beta",
+          beta: `${resolve(cwd, "workflows")}#beta`,
           settings: { agents: {} },
         },
       },
@@ -2369,7 +2388,7 @@ describe("addCommand", () => {
     };
     expect(config.agents?.existing).toEqual([{ provider: "claude" }]);
     expect(config.agents?.reviewerAgent).toEqual([{ provider: "pi", model: "fast" }]);
-    expect(config.workflows?.project?.review).toBe("./local-pkg#review");
+    expect(config.workflows?.project?.review).toBe(`${resolve(cwd, "local-pkg")}#review`);
     expect(config.workflows?.review?.agents).toEqual({ reviewer: [{ ref: "reviewerAgent" }] });
   });
 
@@ -3771,7 +3790,7 @@ describe("addCommand", () => {
           },
         },
       ),
-    ).rejects.toThrow(/No workflows found in \.\/local-workflow-package\./);
+    ).rejects.toThrow(`No workflows found in ${resolve(cwd, "local-workflow-package")}.`);
     expect(multiSelectCalled).toBe(false);
   });
 
@@ -3822,7 +3841,152 @@ describe("addCommand", () => {
           },
         },
       ),
-    ).rejects.toThrow(/No workflows found in \.\/workflows\./);
+    ).rejects.toThrow(`No workflows found in ${resolve(cwd, "workflows")}.`);
     expect(multiSelectCalled).toBe(false);
+  });
+
+  it("stores an absolute targetRef for a nested-cwd project add and resolves it from another cwd", async ({
+    task,
+  }) => {
+    const base = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
+    );
+    const projectRoot = join(base, "project");
+    const cwd = join(projectRoot, "packages", "sub");
+    const homeDir = join(base, "home");
+    const otherCwd = join(base, "other-project");
+    await mkdir(join(projectRoot, ".git"), { recursive: true });
+    await mkdir(join(cwd, "workflows"), { recursive: true });
+    await mkdir(otherCwd, { recursive: true });
+    await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
+
+    const exitCode = await main({
+      argv: [
+        "add",
+        "./workflows/review.mjs",
+        "--scope",
+        "project",
+        "--namespace",
+        "acme",
+        "--name",
+        "review",
+        "--yes",
+      ],
+      cwd,
+      homeDir,
+      io: { writeLine: () => undefined, writeError: () => undefined },
+    });
+
+    expect(exitCode).toBe(0);
+    const absoluteTarget = resolve(cwd, "workflows", "review.mjs");
+    expect(await readJson(join(projectRoot, ".trailstep", "config.json"))).toEqual({
+      workflows: { acme: { review: absoluteTarget } },
+    });
+    await expect(
+      resolveWorkflowReference("acme/review", { cwd: otherCwd, projectRoot, homeDir }),
+    ).resolves.toMatchObject({
+      id: "acme/review",
+      workflow: { id: "review" },
+    });
+  });
+
+  it("stores an absolute targetRef for a global-scope nested-cwd direct file add", async ({
+    task,
+  }) => {
+    const base = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
+    );
+    const projectRoot = join(base, "project");
+    const cwd = join(projectRoot, "nested");
+    const homeDir = join(base, "home");
+    const otherProjectRoot = join(base, "other-project");
+    await mkdir(join(projectRoot, ".git"), { recursive: true });
+    await mkdir(join(cwd, "workflows"), { recursive: true });
+    await mkdir(join(otherProjectRoot, ".git"), { recursive: true });
+    await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource, "utf8");
+
+    const exitCode = await main({
+      argv: ["add", "./workflows/review.mjs", "--scope", "global", "--yes"],
+      cwd,
+      homeDir,
+      io: { writeLine: () => undefined, writeError: () => undefined },
+    });
+
+    expect(exitCode).toBe(0);
+    const absoluteTarget = resolve(cwd, "workflows", "review.mjs");
+    expect(await readJson(join(homeDir, ".trailstep", "config.json"))).toEqual({
+      workflows: { global: { review: absoluteTarget } },
+    });
+    await expect(
+      resolveWorkflowReference("global/review", {
+        cwd: otherProjectRoot,
+        projectRoot: otherProjectRoot,
+        homeDir,
+      }),
+    ).resolves.toMatchObject({
+      id: "global/review",
+      workflow: { id: "review" },
+    });
+  });
+
+  it("stores an absolute targetRef for a global-scope nested-cwd local bundle add", async ({
+    task,
+  }) => {
+    const base = resolve(
+      join("node_modules", ".tmp-trailstep-add-command-tests", `${task.id}-${randomUUID()}`),
+    );
+    const projectRoot = join(base, "project");
+    const cwd = join(projectRoot, "nested");
+    const homeDir = join(base, "home");
+    const otherProjectRoot = join(base, "other-project");
+    await mkdir(join(projectRoot, ".git"), { recursive: true });
+    await mkdir(join(cwd, "local-workflow-package"), { recursive: true });
+    await mkdir(join(otherProjectRoot, ".git"), { recursive: true });
+    await writeJson(join(cwd, "local-workflow-package", "package.json"), {
+      name: "local-workflow-package",
+      type: "module",
+      trailstep: {
+        workflows: { review: "./index.mjs#reviewWorkflow" },
+      },
+    });
+    await writeFile(
+      join(cwd, "local-workflow-package", "index.mjs"),
+      [
+        "const schema = { validate: () => true, diagnostics: () => [], assert: (value) => value, jsonSchema: { type: 'object' } };",
+        "export const reviewWorkflow = { id: 'review', inputShape: schema, start: (input) => ({ kind: 'done', output: input }) };",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const exitCode = await main({
+      argv: [
+        "add",
+        "./local-workflow-package",
+        "--scope",
+        "global",
+        "--workflow",
+        "review",
+        "--yes",
+      ],
+      cwd,
+      homeDir,
+      io: { writeLine: () => undefined, writeError: () => undefined },
+    });
+
+    expect(exitCode).toBe(0);
+    const absoluteTarget = `${resolve(cwd, "local-workflow-package")}#review`;
+    expect(await readJson(join(homeDir, ".trailstep", "config.json"))).toEqual({
+      workflows: { global: { review: absoluteTarget } },
+    });
+    await expect(
+      resolveWorkflowReference("global/review", {
+        cwd: otherProjectRoot,
+        projectRoot: otherProjectRoot,
+        homeDir,
+      }),
+    ).resolves.toMatchObject({
+      id: "global/review",
+      workflow: { id: "review" },
+    });
   });
 });

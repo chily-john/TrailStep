@@ -17,7 +17,11 @@ import {
   findRegisteredWorkflowEntryInScopes,
   listRegisteredWorkflowEntries,
 } from "../registry/registry.js";
-import { hasBundleWorkflowManifest, loadBundleWorkflow } from "./bundle-resolver.js";
+import {
+  hasBundleWorkflowManifest,
+  type LoadBundleWorkflowOptions,
+  loadBundleWorkflow,
+} from "./bundle-resolver.js";
 import { loadDirectWorkflowFile } from "./direct-file-resolver.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
 
@@ -55,6 +59,11 @@ export interface ResolveWorkflowReferenceOptions {
   readonly projectRoot: string;
   /** Explicit resolved user home root used for global config/registry/packages. */
   readonly homeDir: string;
+  /**
+   * Package resolution root override (for example a registered package's
+   * install root). Defaults to the explicit project root.
+   */
+  readonly packageRoot?: string;
 }
 
 export interface ResolvedWorkflowReference {
@@ -83,8 +92,11 @@ async function resolveWorkflowReferenceInternal(
 ): Promise<ResolvedWorkflowReference | undefined> {
   if (isDirectWorkflowFileReference(rawRef)) {
     const bundleRef = parseDirectLookingBundleWorkflowId(rawRef);
-    if (bundleRef && (await hasBundleWorkflowManifest(bundleRef.packageName, options))) {
-      return loadBundleWorkflow(bundleRef, options);
+    if (
+      bundleRef &&
+      (await hasBundleWorkflowManifest(bundleRef.packageName, bundleOptions(options)))
+    ) {
+      return loadBundleWorkflow(bundleRef, bundleOptions(options));
     }
 
     const directWorkflow = await loadDirectWorkflowFile(rawRef, options);
@@ -103,7 +115,7 @@ async function resolveWorkflowReferenceInternal(
   const bundleRef = parseBundleWorkflowId(rawRef);
 
   if (bundleRef) {
-    return loadBundleWorkflow(bundleRef, options);
+    return loadBundleWorkflow(bundleRef, bundleOptions(options));
   }
 
   const registeredWorkflow = await resolveRegisteredWorkflowReference(
@@ -342,6 +354,10 @@ async function resolveRegistryTarget(
   return { ...resolvedTarget, id: requestedRef };
 }
 
+function bundleOptions(options: ResolveWorkflowReferenceOptions): LoadBundleWorkflowOptions {
+  return { cwd: options.cwd, packageRoot: options.packageRoot ?? options.projectRoot };
+}
+
 function resolveOptionsForRegistryTarget(
   match: RegistryTargetMatch,
   options: ResolveWorkflowReferenceOptions,
@@ -350,11 +366,13 @@ function resolveOptionsForRegistryTarget(
     return options;
   }
 
+  const installRoot = packageInstallRootForMetadata(match.packageMetadata, {
+    projectRoot: options.projectRoot,
+    homeDir: options.homeDir,
+  });
   return {
     ...options,
-    cwd: packageInstallRootForMetadata(match.packageMetadata, {
-      projectRoot: options.projectRoot,
-      homeDir: options.homeDir,
-    }),
+    cwd: installRoot,
+    packageRoot: installRoot,
   };
 }

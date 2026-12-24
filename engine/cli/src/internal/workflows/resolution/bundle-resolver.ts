@@ -16,7 +16,10 @@ type Workflow<
 > = authoring.Workflow<TInput, TOutput>;
 
 export interface LoadBundleWorkflowOptions {
+  /** Invocation directory used for relative/absolute local bundle package paths. */
   readonly cwd: string;
+  /** Project or package install root used to resolve package and node_modules refs. */
+  readonly packageRoot: string;
 }
 
 export interface BundleWorkflowSpecifier {
@@ -39,7 +42,7 @@ export async function loadBundleWorkflow(
   specifier: BundleWorkflowSpecifier,
   options: LoadBundleWorkflowOptions,
 ): Promise<ResolvedBundleWorkflow> {
-  const packageJsonPath = resolvePackageJsonPath(specifier.packageName, options.cwd);
+  const packageJsonPath = resolvePackageJsonPath(specifier.packageName, options);
   const packageDir = dirname(packageJsonPath);
   const packageJson = await readPackageJson(packageJsonPath, specifier.packageName);
   const workflows = readOptionalBundleWorkflowManifest(packageJson, specifier.packageName);
@@ -82,7 +85,7 @@ export async function hasBundleWorkflowManifest(
   options: LoadBundleWorkflowOptions,
 ): Promise<boolean> {
   try {
-    const packageJsonPath = resolvePackageJsonPath(packageName, options.cwd);
+    const packageJsonPath = resolvePackageJsonPath(packageName, options);
     const packageJson = await readPackageJson(packageJsonPath, packageName);
     return readOptionalBundleWorkflowManifest(packageJson, packageName) !== undefined;
   } catch {
@@ -94,7 +97,7 @@ export async function listBundleWorkflowNames(
   packageName: string,
   options: LoadBundleWorkflowOptions,
 ): Promise<readonly string[]> {
-  const packageJsonPath = resolvePackageJsonPath(packageName, options.cwd);
+  const packageJsonPath = resolvePackageJsonPath(packageName, options);
   const packageJson = await readPackageJson(packageJsonPath, packageName);
   const workflows = readOptionalBundleWorkflowManifest(packageJson, packageName);
   if (workflows !== undefined) {
@@ -118,18 +121,23 @@ export async function listBundleWorkflowNames(
   }
 }
 
-function resolvePackageJsonPath(packageName: string, cwd: string): string {
+function resolvePackageJsonPath(packageName: string, options: LoadBundleWorkflowOptions): string {
   if (isLocalPackageReference(packageName)) {
-    return resolve(cwd, packageName, "package.json");
+    return resolve(options.cwd, packageName, "package.json");
   }
 
-  const nodeModulesPackageJsonPath = resolveNodeModulesPackageJsonPath(packageName, cwd);
+  const nodeModulesPackageJsonPath = resolveNodeModulesPackageJsonPath(
+    packageName,
+    options.packageRoot,
+  );
   if (nodeModulesPackageJsonPath !== undefined && existsSync(nodeModulesPackageJsonPath)) {
     return nodeModulesPackageJsonPath;
   }
 
   try {
-    return createRequire(resolve(cwd, "package.json")).resolve(`${packageName}/package.json`);
+    return createRequire(resolve(options.packageRoot, "package.json")).resolve(
+      `${packageName}/package.json`,
+    );
   } catch (error) {
     throw new WorkflowResolutionError(`Bundle package not found: ${packageName}`, { cause: error });
   }

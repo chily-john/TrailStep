@@ -106,7 +106,10 @@ async function addSourceFilesForTarget(
     const bundleRef = tryParseBundleWorkflowId(normalizedTargetRef);
     if (
       bundleRef !== undefined &&
-      (await hasBundleWorkflowManifest(bundleRef.packageName, { cwd: options.baseDir }))
+      (await hasBundleWorkflowManifest(bundleRef.packageName, {
+        cwd: options.baseDir,
+        packageRoot: options.cwd,
+      }))
     ) {
       if (options.packageNames && !options.packageNames.includes(bundleRef.packageName)) {
         return;

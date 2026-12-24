@@ -803,6 +803,46 @@ describe("run command", () => {
     expect(lines.join("\n")).toContain(runDir);
   });
 
+  it("resolves a package bundle from projectRoot when run from a nested cwd", async ({ task }) => {
+    const base = join("node_modules", ".tmp-trailstep-run-command-tests", `${task.id}-nested`);
+    const projectRoot = join(base, "project");
+    const cwd = join(projectRoot, "nested");
+    const homeDir = join(base, "home");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await writeBundleWorkflowPackage(projectRoot);
+    await writeJson(join(projectRoot, "node_modules", "@acme", "workflows", "package.json"), {
+      name: "@acme/workflows",
+      version: "1.0.0",
+      type: "module",
+      exports: { ".": { import: "./index.mjs" } },
+      trailstep: { workflows: { review: "./index.mjs#reviewWorkflow" } },
+    });
+    await mkdir(cwd, { recursive: true });
+    const lines: string[] = [];
+
+    await expect(
+      main({
+        argv: ["@acme/workflows#review", "--input", '{"ok":true}'],
+        cwd,
+        homeDir,
+        io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+        runNameClock: () => new Date("2026-07-17T15:30:45.000Z"),
+        runNameRandomSuffix: () => "abc123",
+      }),
+    ).resolves.toBe(0);
+
+    const runDir = join(
+      projectRoot,
+      ".trailstep",
+      "runs",
+      "review-workflow-20260717-153045-abc123",
+    );
+    await expect(readFile(join(runDir, "events.jsonl"), "utf8")).resolves.toContain(
+      "workflow.completed",
+    );
+    expect(lines.join("\n")).toContain("@acme/workflows#review");
+  });
+
   it("runs a discovered workflow without a run name and creates a generated run directory", async ({
     task,
   }) => {

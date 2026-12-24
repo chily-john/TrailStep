@@ -63,7 +63,10 @@ describe("loadBundleWorkflow", () => {
     await writeFile(join(packageDir, "index.mjs"), workflowModuleSource, "utf8");
 
     await expect(
-      loadBundleWorkflow({ packageName: "@acme/workflows", workflowName: "review" }, { cwd }),
+      loadBundleWorkflow(
+        { packageName: "@acme/workflows", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
     ).resolves.toEqual({
       id: "@acme/workflows#review",
       workflow: expect.objectContaining({ id: "reviewWorkflow" }),
@@ -95,7 +98,10 @@ describe("loadBundleWorkflow", () => {
     await writeFile(join(packageDir, "index.mjs"), workflowModuleSource, "utf8");
 
     await expect(
-      loadBundleWorkflow({ packageName: "@acme/workflows", workflowName: "review" }, { cwd }),
+      loadBundleWorkflow(
+        { packageName: "@acme/workflows", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
     ).resolves.toMatchObject({
       id: "@acme/workflows#review",
       workflow: { id: "reviewWorkflow" },
@@ -119,13 +125,13 @@ describe("loadBundleWorkflow", () => {
     });
     await writeFile(join(packageDir, "index.mjs"), workflowModuleSource, "utf8");
 
-    await expect(listBundleWorkflowNames("@acme/workflows", { cwd })).resolves.toEqual([
-      "reviewWorkflow",
-    ]);
+    await expect(
+      listBundleWorkflowNames("@acme/workflows", { cwd, packageRoot: cwd }),
+    ).resolves.toEqual(["reviewWorkflow"]);
     await expect(
       loadBundleWorkflow(
         { packageName: "@acme/workflows", workflowName: "reviewWorkflow" },
-        { cwd },
+        { cwd, packageRoot: cwd },
       ),
     ).resolves.toMatchObject({
       id: "@acme/workflows#reviewWorkflow",
@@ -155,10 +161,9 @@ describe("loadBundleWorkflow", () => {
       "utf8",
     );
 
-    await expect(listBundleWorkflowNames("@acme/workflows", { cwd })).resolves.toEqual([
-      "releaseWorkflow",
-      "reviewWorkflow",
-    ]);
+    await expect(
+      listBundleWorkflowNames("@acme/workflows", { cwd, packageRoot: cwd }),
+    ).resolves.toEqual(["releaseWorkflow", "reviewWorkflow"]);
   });
 
   it("resolves a local package manifest workflow to the named export", async ({ task }) => {
@@ -173,7 +178,10 @@ describe("loadBundleWorkflow", () => {
     await writeFile(join(packageDir, "index.mjs"), workflowModuleSource, "utf8");
 
     await expect(
-      loadBundleWorkflow({ packageName: "./local-workflows", workflowName: "review" }, { cwd }),
+      loadBundleWorkflow(
+        { packageName: "./local-workflows", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
     ).resolves.toMatchObject({
       id: "./local-workflows#review",
       workflow: { id: "reviewWorkflow" },
@@ -187,7 +195,10 @@ describe("loadBundleWorkflow", () => {
     await writeJson(join(cwd, "package.json"), { name: "consumer" });
 
     await expect(
-      loadBundleWorkflow({ packageName: "@acme/missing", workflowName: "review" }, { cwd }),
+      loadBundleWorkflow(
+        { packageName: "@acme/missing", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
     ).rejects.toThrow(/package not found.*@acme\/missing/i);
   });
 
@@ -206,13 +217,13 @@ describe("loadBundleWorkflow", () => {
     });
     await writeFile(join(packageDir, "entry.mjs"), workflowModuleSource, "utf8");
 
-    await expect(listBundleWorkflowNames("@acme/workflows", { cwd })).resolves.toEqual([
-      "reviewWorkflow",
-    ]);
+    await expect(
+      listBundleWorkflowNames("@acme/workflows", { cwd, packageRoot: cwd }),
+    ).resolves.toEqual(["reviewWorkflow"]);
     await expect(
       loadBundleWorkflow(
         { packageName: "@acme/workflows", workflowName: "reviewWorkflow" },
-        { cwd },
+        { cwd, packageRoot: cwd },
       ),
     ).resolves.toMatchObject({ workflow: { id: "reviewWorkflow" } });
   });
@@ -231,13 +242,13 @@ describe("loadBundleWorkflow", () => {
     });
     await writeFile(join(packageDir, "index.js"), workflowModuleSource, "utf8");
 
-    await expect(listBundleWorkflowNames("@acme/workflows", { cwd })).resolves.toEqual([
-      "reviewWorkflow",
-    ]);
+    await expect(
+      listBundleWorkflowNames("@acme/workflows", { cwd, packageRoot: cwd }),
+    ).resolves.toEqual(["reviewWorkflow"]);
     await expect(
       loadBundleWorkflow(
         { packageName: "@acme/workflows", workflowName: "reviewWorkflow" },
-        { cwd },
+        { cwd, packageRoot: cwd },
       ),
     ).resolves.toMatchObject({ workflow: { id: "reviewWorkflow" } });
   });
@@ -252,7 +263,10 @@ describe("loadBundleWorkflow", () => {
     });
 
     await expect(
-      loadBundleWorkflow({ packageName: "./local-workflows", workflowName: "review" }, { cwd }),
+      loadBundleWorkflow(
+        { packageName: "./local-workflows", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
     ).rejects.toThrow(/missing trailstep\.workflows/i);
   });
 
@@ -267,7 +281,10 @@ describe("loadBundleWorkflow", () => {
     });
 
     await expect(
-      loadBundleWorkflow({ packageName: "./local-workflows", workflowName: "review" }, { cwd }),
+      loadBundleWorkflow(
+        { packageName: "./local-workflows", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
     ).rejects.toThrow(/unable to import bundle workflow module/i);
   });
 
@@ -283,7 +300,10 @@ describe("loadBundleWorkflow", () => {
     });
 
     await expect(
-      loadBundleWorkflow({ packageName: "@acme/workflows", workflowName: "missing" }, { cwd }),
+      loadBundleWorkflow(
+        { packageName: "@acme/workflows", workflowName: "missing" },
+        { cwd, packageRoot: cwd },
+      ),
     ).rejects.toThrow(/workflow key.*missing/i);
   });
 
@@ -299,7 +319,10 @@ describe("loadBundleWorkflow", () => {
     await writeFile(join(packageDir, "index.mjs"), "export const notWorkflow = {};", "utf8");
 
     await expect(
-      loadBundleWorkflow({ packageName: "./local-workflows", workflowName: "review" }, { cwd }),
+      loadBundleWorkflow(
+        { packageName: "./local-workflows", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
     ).rejects.toThrow(/invalid workflow export.*notWorkflow/i);
   });
 
@@ -314,7 +337,53 @@ describe("loadBundleWorkflow", () => {
     });
 
     await expect(
-      loadBundleWorkflow({ packageName: "./local-workflows", workflowName: "review" }, { cwd }),
+      loadBundleWorkflow(
+        { packageName: "./local-workflows", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
     ).rejects.toThrow(/manifest target.*<relative-module-path>#<exportName>/i);
+  });
+
+  it("resolves package refs from packageRoot and local paths from cwd", async ({ task }) => {
+    const base = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", `${task.id}-split`);
+    const cwd = join(base, "invocation");
+    const packageRoot = join(base, "project");
+    const localPackageDir = join(cwd, "local-workflows");
+    const installedPackageDir = join(packageRoot, "node_modules", "@acme", "workflows");
+    await mkdir(localPackageDir, { recursive: true });
+    await writeJson(join(localPackageDir, "package.json"), {
+      name: "local-workflows",
+      type: "module",
+      trailstep: { workflows: { review: "./index.mjs#reviewWorkflow" } },
+    });
+    await writeFile(join(localPackageDir, "index.mjs"), workflowModuleSource, "utf8");
+    await mkdir(installedPackageDir, { recursive: true });
+    await writeJson(join(installedPackageDir, "package.json"), {
+      name: "@acme/workflows",
+      version: "1.0.0",
+      type: "module",
+      exports: { ".": { import: "./index.mjs" } },
+      trailstep: { workflows: { review: "./index.mjs#reviewWorkflow" } },
+    });
+    await writeFile(join(installedPackageDir, "index.mjs"), workflowModuleSource, "utf8");
+
+    await expect(
+      loadBundleWorkflow(
+        { packageName: "@acme/workflows", workflowName: "review" },
+        { cwd, packageRoot },
+      ),
+    ).resolves.toMatchObject({
+      id: "@acme/workflows#review",
+      workflow: { id: "reviewWorkflow" },
+    });
+    await expect(
+      loadBundleWorkflow(
+        { packageName: "./local-workflows", workflowName: "review" },
+        { cwd, packageRoot },
+      ),
+    ).resolves.toMatchObject({
+      id: "./local-workflows#review",
+      workflow: { id: "reviewWorkflow" },
+    });
   });
 });

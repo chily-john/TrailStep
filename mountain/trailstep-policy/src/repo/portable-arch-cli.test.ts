@@ -58,6 +58,17 @@ describe("portable architecture CLI entry", () => {
     expect(scripts["verify:quick"]).not.toContain("check:dead-code");
   });
 
+  it("bounds packed-consumer child processes with explicit timeouts and failure reporting", () => {
+    const script = readFileSync(join(repoRoot, "scripts", "check-packed-consumer.ts"), "utf8");
+
+    expect(script).toMatch(/spawnSync\([\s\S]*?timeout: CLI_TIMEOUT_MS/u);
+    expect(script).toMatch(/exceeded the \$\{CLI_TIMEOUT_MS\}ms timeout/u);
+    expect(script).toMatch(/execFileSync\("pnpm", \["install"[\s\S]*?timeout: INSTALL_TIMEOUT_MS/u);
+    expect(script).toMatch(
+      /execFileSync\(process\.execPath, \[scriptPath\][\s\S]*?timeout: CLI_TIMEOUT_MS/u,
+    );
+  });
+
   it("wires the strict V-10 gate into CI", () => {
     const workflow = readFileSync(join(repoRoot, ".github/workflows/ci.yml"), "utf8");
 

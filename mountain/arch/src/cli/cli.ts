@@ -14,6 +14,7 @@ import {
   type ArchRegistry,
   archManifestPath,
   assertManifestValid,
+  isInside,
   type LoadArchRegistryOptions,
   loadArchRegistry,
   matchesAnyGlob,
@@ -313,13 +314,15 @@ function resolveLocation(options: CliOptions, deps: CliDeps): ArchProjectLocatio
 }
 
 function ratchetPolicyLoader(location: ArchProjectLocation): (repoRoot: string) => RatchetPolicy {
-  const relative = path.relative(location.root, location.manifestPath);
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+  if (!isInside(location.root, location.manifestPath)) {
     throw new Error(
       `--ratchet requires the manifest (${location.manifestPath}) to live inside the project root (${location.root}) so the base worktree can load it`,
     );
   }
-  const manifestPath = relative.split(path.sep).join("/");
+  const manifestPath = path
+    .relative(location.root, location.manifestPath)
+    .split(path.sep)
+    .join("/");
   return (repoRoot) => {
     const registry = loadArchRegistry(repoRoot, { manifestPath });
     return { trees: registry.trees, registry };

@@ -5,6 +5,7 @@ import {
   PACKAGE_RULE_FIXTURES,
   type PackageInfo,
   type PackageInput,
+  runPackageRule,
   scopePackageDiagnostics,
 } from "./package.js";
 
@@ -243,6 +244,24 @@ describe("G9 package boundary rule", () => {
     });
     expect(reversed).toHaveLength(1);
     expect(reversed[0]?.message).toContain("package-layer-upward");
+  });
+
+  it("reports a structured G9 diagnostic instead of throwing for a tree-less package root", () => {
+    const registry = {
+      treeLayers: ["base"],
+      trees: [{ id: "app", layer: "base", root: "app" }],
+      packageModel: { packages: ["packages/missing"] },
+      conventions: { testSuffix: ".test.ts" },
+    } as unknown as Parameters<typeof runPackageRule>[0];
+
+    const diagnostics = runPackageRule(registry, "/nonexistent", manifest);
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.rule).toBe("G9");
+    expect(diagnostics[0]?.file).toBe("packages/missing/package.json");
+    expect(diagnostics[0]?.message).toContain("package-model-root-unlisted");
+    expect(diagnostics[0]?.message).toContain('"packages/missing"');
+    expect(diagnostics[0]?.message).toContain("has no matching tree");
   });
 
   it("fails closed on an unknown layer and a duplicate package name", () => {

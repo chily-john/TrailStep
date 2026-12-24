@@ -26,7 +26,12 @@ import type { ArchInventoryApi } from "./arch-inventory.js";
 
 const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
   encoding: "utf8",
+  timeout: 30_000,
 }).trim();
+
+const CLI_TIMEOUT_MS = 120_000;
+const COMMAND_TIMEOUT_MS = 120_000;
+const INSTALL_TIMEOUT_MS = 300_000;
 
 const inventoryModule = (await import(
   new URL("./arch-inventory.ts", import.meta.url).href
@@ -105,6 +110,7 @@ function packAll(
       cwd: join(root, pkg.directory),
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
+      timeout: COMMAND_TIMEOUT_MS,
     });
     const created = readdirSync(tarballDirectory).filter(
       (name) => name.endsWith(".tgz") && !before.has(name),
@@ -296,11 +302,30 @@ function assertPackedArchRuleModuleConsumer(consumer: string): void {
   const result = spawnSync(process.execPath, [cliPath, "--root", project, "--check", "--json"], {
     cwd: project,
     encoding: "utf8",
+    timeout: CLI_TIMEOUT_MS,
   });
+  const childFailure = [
+    result.error === undefined ? "" : result.error.message,
+    result.signal === null ? "" : `signal ${result.signal}`,
+    result.stderr === "" ? "" : result.stderr,
+    result.stdout === "" ? "" : result.stdout,
+  ]
+    .filter((part) => part !== "")
+    .join("\n");
+  assert.equal(
+    result.error,
+    undefined,
+    `mountain-arch bin failed or exceeded the ${CLI_TIMEOUT_MS}ms timeout: ${childFailure}`,
+  );
+  assert.equal(
+    result.signal,
+    null,
+    `mountain-arch bin was terminated by signal ${String(result.signal)}: ${childFailure}`,
+  );
   assert.equal(
     result.status,
     1,
-    `mountain-arch bin should exit 1 on the strict packed rule module: ${result.stderr || result.stdout}`,
+    `mountain-arch bin should exit 1 on the strict packed rule module: ${childFailure}`,
   );
   assert.equal(result.stderr, "", `mountain-arch bin wrote stderr: ${result.stderr}`);
   const parsed = JSON.parse(result.stdout) as {
@@ -452,11 +477,16 @@ try {
     cwd: consumer,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    timeout: INSTALL_TIMEOUT_MS,
   });
 
   assertInstalledFromTarballs(consumer, packages);
   const scriptPath = writeConsumerScript(consumer);
-  execFileSync(process.execPath, [scriptPath], { cwd: consumer, encoding: "utf8" });
+  execFileSync(process.execPath, [scriptPath], {
+    cwd: consumer,
+    encoding: "utf8",
+    timeout: CLI_TIMEOUT_MS,
+  });
   assertPackedArchRuleModuleConsumer(consumer);
   console.log(`Packed-tarball consumer chain verified (${packages.length} packages).`);
 } finally {

@@ -469,7 +469,9 @@ describe("consumer-loaded generic checker", () => {
   }, 60_000);
 
   it("loads the base worktree policy through the same manifest override for --ratchet", () => {
-    const rootLevel = writeFixture(CLEAN_FILES, manifestRegistry(), ".");
+    const rootManifest = manifestRegistry();
+    const rootLevel = writeFixture(CLEAN_FILES, rootManifest, ".");
+    writeFileSync(join(rootLevel, "..arch.manifest.json"), JSON.stringify(rootManifest), "utf8");
     commitRatchetFixture(rootLevel);
     const rootNested = join(rootLevel, "not-source", "deep");
     mkdirSync(rootNested, { recursive: true });
@@ -490,6 +492,23 @@ describe("consumer-loaded generic checker", () => {
     };
     expect(manifestComparison.clean).toBe(false);
     expect(manifestComparison.failures).toEqual([
+      expect.objectContaining({ code: "strict-rise", treeId: "app" }),
+    ]);
+
+    const viaDotDotBasename = runCliLauncherArgs(rootNested, [
+      "--manifest",
+      join(rootLevel, "..arch.manifest.json"),
+      "--ratchet",
+      "--base",
+      "HEAD~1",
+      "--json",
+    ]);
+    expect(viaDotDotBasename.status).toBe(1);
+    expect(viaDotDotBasename.stderr).toBe("");
+    const dotDotComparison = JSON.parse(viaDotDotBasename.stdout) as {
+      failures: { code: string; treeId: string }[];
+    };
+    expect(dotDotComparison.failures).toEqual([
       expect.objectContaining({ code: "strict-rise", treeId: "app" }),
     ]);
 

@@ -9,7 +9,7 @@
  *   0  report mode, or gate mode with a valid allowlist and no expired entry
  *   1  gate mode failures (expired entry, malformed allowlist, and — only with
  *      `--fail-on-unallowlisted` — unallowlisted findings)
- *   2  operational error: unreadable knip.jsonc/allowlist, knip itself failed,
+ *   2  operational error: unreadable knip config/allowlist, knip itself failed,
  *      or the backlog artifact could not be written
  *
  * The clock and every external effect are injected through `DeadCodeIo`, and

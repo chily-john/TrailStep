@@ -51,14 +51,14 @@ Omitted ranks/unranked groups, package layers, roster tables (`concepts`, `facts
 
 The manifest describes the project shape as data, so a single app, game, website, library or monorepo can be modeled with only the fields it uses:
 
-- `trees` — arbitrary project-relative folder roots, each with a kebab-case `id`, `layer`, `gate` (`block`/`report`), optional `tsconfig`, `include`/`exclude`, `sourceExtensions`, per-tree `conventions`, `ranks`, `unrankedGroups`, `typeOnlyFamilies`, `contractFamilyRoots`, `dispatchers`, `concepts`, `facts`, `ruleHomes`, and `folderLexicon`.
+- `trees` — arbitrary project-relative folder roots, each with a kebab-case `id`, `layer`, `gate` (`block`/`report`), optional `tsconfig`, `include`/`exclude`, `sourceExtensions`, per-tree `conventions`, `ranks`, `unrankedGroups`, `typeOnlyFamilies`, `contractFamilyRoots`, `dispatchers`, `concepts`, `facts`, `ruleHomes`, and `folderLexicon`. Each tree `root` must be canonical (`"."` or a normal project-relative path; aliases and canonical duplicates fail closed as structured problems).
 - `treeLayers` — ordered layer vocabulary used by the optional package rule (`G9`).
 - Rank layers: `ranks[]` (`rank`, `docGroups`, `forbiddenPeers`, `groups[]` with `name`, `root`, `targetGroup`) and `unrankedGroups[]` (`name`, `root`, `targetGroup`, `allowedImportRanks`). Rank levels and group names are open validated strings/numbers; no fixed ladder is required.
 - Conventions: `internalFolder`, `publicSurfaceFolder`, `crossCuttingTestFolder`, test/type-only/schema suffixes, fixture folder names, banned folder names, reserved filenames, thresholds and concept-overlap settings.
 - Budgets: `folderWidth.owner.gate`, `folderWidth.bandRoot.gate`, and `fileLines` (`{ limit, owner, rule }`).
 - Scopes: rule and demotion `scope` accepts `include`/`exclude` project-relative globs and `groups`/`ranks` selectors; unknown keys fail closed.
 - Demotion records: `demotionProtocol` plus `demotions[]` (`rule`, `scope`, `from: "strict"`, `to: "report"`, `noiseCount`, `reason`, `reviewedCommit`, `expiresAt`), validated with expiry against the review date.
-- `packageModel` (optional): `{ "packages": ["<project-relative-root>", ...] }`. When omitted, generic tree analysis never reads `pnpm-workspace.yaml`, workspace globs or `package.json`, and package-level rules (`G9` and consumer package rules) skip cleanly. When declared, each root must be canonical, unique, carry a `package.json`, and match a declared tree root; malformed declarations fail closed as structured validation problems.
+- `packageModel` (optional): `{ "packages": ["<project-relative-root>", ...] }`. When omitted, generic tree analysis never reads `pnpm-workspace.yaml`, workspace globs or `package.json`, and package-level rules (`G9` and consumer package rules) skip cleanly. When declared, each root must be canonical, unique, match a declared tree root, and carry a `package.json`; tree membership is checked before reading `package.json`, and malformed declarations fail closed as structured validation problems.
 
 ## Language adapters
 

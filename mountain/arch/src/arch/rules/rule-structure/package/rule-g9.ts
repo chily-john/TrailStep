@@ -309,6 +309,25 @@ export function evaluatePackageRule(
   return diagnostics.sort(createDiagnosticComparator(manifest.ruleOrder));
 }
 
+/** Structured G9 diagnostics for package roots skipped because no tree declares them. */
+function undeclaredRootDiagnostics(
+  manifest: ArchManifest,
+  roots: readonly string[],
+): readonly Diagnostic[] {
+  if (roots.length === 0 || manifest.rules.G9 === undefined) {
+    return [];
+  }
+  return roots.map((root) =>
+    createDiagnostic(manifest, "G9", {
+      file: root === "." ? "package.json" : `${root}/package.json`,
+      line: null,
+      column: null,
+      target: root,
+      message: `package-model-root-unlisted: declared package root "${root}" has no matching tree; declare a tree with root "${root}" or remove it from packageModel.`,
+    }),
+  );
+}
+
 /**
  * The production entry: read the registry's package model once, then evaluate.
  * Callers invoke this once per CLI invocation, never per tree.
@@ -323,7 +342,12 @@ export function runPackageRule(
   if (registry.packageModel === undefined) {
     return [];
   }
-  return evaluatePackageRule(policy, collectPackageInput(registry, repoRoot));
+  const input = collectPackageInput(registry, repoRoot);
+  const diagnostics = [
+    ...undeclaredRootDiagnostics(policy, input.undeclaredRoots ?? []),
+    ...evaluatePackageRule(policy, input),
+  ];
+  return diagnostics.sort(createDiagnosticComparator(policy.ruleOrder));
 }
 
 /**

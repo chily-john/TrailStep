@@ -99,12 +99,22 @@ export function collectPackageInput(registry: ArchRegistry, repoRoot: string): P
   const testSuffix = registry.conventions.testSuffix;
   const treesByRoot = new Map(registry.trees.map((tree) => [tree.root, tree] as const));
   const packages: PackageInfo[] = [];
+  const undeclaredRoots: string[] = [];
   for (const packageRoot of packageModelRoots(registry.packageModel)) {
     const tree = treesByRoot.get(packageRoot);
     if (tree === undefined) {
-      throw new Error(`package model: declared package root "${packageRoot}" has no matching tree`);
+      // Public manifest validation rejects a tree-less package root before any
+      // rule runs; a caller that bypasses it gets a structured G9 diagnostic
+      // from runPackageRule instead of a raw throw, and the root is skipped so
+      // the rest of the workspace still evaluates fail-closed.
+      undeclaredRoots.push(packageRoot);
+      continue;
     }
     packages.push(packageInfo(tree, repoRoot, testSuffix));
   }
-  return { treeLayers: registry.treeLayers, packages };
+  return {
+    treeLayers: registry.treeLayers,
+    packages,
+    ...(undeclaredRoots.length === 0 ? {} : { undeclaredRoots }),
+  };
 }

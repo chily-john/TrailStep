@@ -1,11 +1,12 @@
 /**
  * The knip configuration's silencing surfaces, read and reviewed.
  *
- * `knip.jsonc` carries three kinds of exemption: global `ignore` globs,
- * `ignoreDependencies`, and bare `project` entries that re-include one file
- * inside a package's `src/` (a workspace-level exception). The amendment's
- * §3.1 asks the report to say which of these should migrate into the expiring
- * allowlist and which are permanent by nature. This module is that record: the
+ * The configured knip config (default `knip.jsonc`) carries three kinds of
+ * exemption: global `ignore` globs, `ignoreDependencies`, and bare `project`
+ * entries that re-include one file inside a package's `src/` (a
+ * workspace-level exception). The amendment's §3.1 asks the report to say which
+ * of these should migrate into the expiring allowlist and which are permanent
+ * by nature. This module is that record: the
  * committed table below names every exemption, the review joins it against the
  * real file, and a repo test fails when a new exemption appears without a
  * verdict or when a table row outlives its config entry.
@@ -230,9 +231,10 @@ function compareText(left: string, right: string): number {
 }
 
 /**
- * Joins the committed review table against a knip.jsonc's text. The table is a
- * parameter so fixtures can exercise the join; production calls it with the one
- * measured table. Nothing here reads the filesystem or the clock.
+ * Joins the committed review table against the configured knip config's text.
+ * The table is a parameter so fixtures can exercise the join; production calls
+ * it with the one measured table. Nothing here reads the filesystem or the
+ * clock.
  */
 export function reviewKnipConfig(
   text: string,

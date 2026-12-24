@@ -6,8 +6,8 @@
  * Choice (PA3): a TypeScript AST pass over the entry's export closure, with a
  * deterministic resolver. The amendment offers a second knip run with entry
  * exports excluded, but knip has no `--no-include-entry-exports` flag and no
- * config `extends`, so that path would mean a second full copy of
- * `knip.jsonc` that can drift. This pass answers the question the backlog
+ * config `extends`, so that path would mean a second full copy of the knip
+ * config that can drift. This pass answers the question the backlog
  * actually needs: *this* finding, at *this* file, is or is not exported from a
  * package entry.
  *

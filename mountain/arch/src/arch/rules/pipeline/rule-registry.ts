@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import {
   type ArchRegistry,
+  isInside,
   packageModelRoots,
   type RuleId,
   validateRuleModules,
@@ -236,15 +237,15 @@ function loadManifestRuleModules(
   // resolution; it does not require a package.json in the consumer project.
   // Node 24 loads compiled CommonJS/ES modules synchronously, and strips types
   // from erasable TypeScript modules without a separate runtime dependency.
-  const requireFromRoot = createRequire(path.join(repoRoot, "mountain-arch-rule-loader.cjs"));
+  const projectRoot = path.resolve(repoRoot);
+  const requireFromRoot = createRequire(path.join(projectRoot, "mountain-arch-rule-loader.cjs"));
   const modules: RuleModule[] = [];
   for (const specifier of specifiers) {
-    const resolved = path.resolve(repoRoot, specifier);
-    const relative = path.relative(repoRoot, resolved);
-    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+    const resolved = path.resolve(projectRoot, specifier);
+    if (!isInside(projectRoot, resolved)) {
       throw ruleModuleError(
         "rule-module-path-invalid",
-        `rule module "${specifier}" resolves outside the project root ${repoRoot}; ruleModules paths must stay inside the project`,
+        `rule module "${specifier}" resolves outside the project root ${projectRoot}; ruleModules paths must stay inside the project`,
       );
     }
     let loaded: unknown;

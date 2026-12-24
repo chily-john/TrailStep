@@ -490,6 +490,19 @@ export const rules: readonly RuleModule[] = [rule];
     expect(traversalResult.stderr).toContain("rule-module-path-invalid");
     expect(traversalResult.stderr).toContain("nested/../escape.mjs");
 
+    // A filename that starts with `..` is still inside the project root.
+    const dotDotBasename = writeProject(
+      { ...CLEAN_FILES, "..rules.mjs": JS_RULE },
+      manifestWithRules(["..rules.mjs"], rules, ["R-js"]),
+    );
+    const dotDotResult = runCli(dotDotBasename, ["--check", "--json"]);
+    expect(dotDotResult.status).toBe(1);
+    expect(dotDotResult.stderr).toBe("");
+    const dotDotDiagnostics = (
+      JSON.parse(dotDotResult.stdout) as { diagnostics: { rule: string }[] }
+    ).diagnostics;
+    expect(dotDotDiagnostics.some((diagnostic) => diagnostic.rule === "R-js")).toBe(true);
+
     const malformed = writeProject(
       { ...CLEAN_FILES, "rules.mjs": "export const rules = [{ id: 'R-js' }];\n" },
       manifestWithRules(["rules.mjs"], rules, ["R-js"]),

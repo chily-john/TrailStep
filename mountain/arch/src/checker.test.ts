@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -12,9 +12,11 @@ import {
   DEFAULT_DEMOTION_PROTOCOL,
   DEFAULT_RULE_PACK,
   DEFAULT_TREE_CONVENTIONS,
+  defaultDeps,
   type RepoRuleModule,
   type RuleSpec,
   runArchCheck,
+  runCli,
 } from "./index.js";
 
 const roots: string[] = [];
@@ -596,5 +598,36 @@ describe("consumer-loaded generic checker", () => {
     expect(status).toBe(1);
     const parsed = JSON.parse(output) as { diagnostics: { rule: string }[] };
     expect(parsed.diagnostics.some((d) => d.rule === "G8")).toBe(true);
+
+    // displayPath keeps inside-root names that start with `..` relative while
+    // an actually outside path stays absolute.
+    const promptRoot = writeFixture(CLEAN_FILES, manifestRegistry());
+    const insideOut: string[] = [];
+    const insideErr: string[] = [];
+    const insideStatus = runCli(["--root", promptRoot, "--emit-prompt", "..prompt.md"], {
+      ...defaultDeps(),
+      io: {
+        cwd: promptRoot,
+        stdout: (text) => insideOut.push(text),
+        stderr: (text) => insideErr.push(text),
+      },
+      artifactWriters: { renderPrompt: () => 1 },
+    });
+    expect(insideStatus).toBe(0);
+    expect(insideErr).toEqual([]);
+    expect(insideOut.join("")).toContain("wrote ..prompt.md");
+
+    const outsideOut: string[] = [];
+    const outsideStatus = runCli(["--root", promptRoot, "--emit-prompt", "../outside.md"], {
+      ...defaultDeps(),
+      io: {
+        cwd: promptRoot,
+        stdout: (text) => outsideOut.push(text),
+        stderr: () => undefined,
+      },
+      artifactWriters: { renderPrompt: () => 1 },
+    });
+    expect(outsideStatus).toBe(0);
+    expect(outsideOut.join("")).toContain(`wrote ${resolve(promptRoot, "../outside.md")}`);
   }, 60_000);
 });

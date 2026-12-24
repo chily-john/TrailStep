@@ -1,6 +1,6 @@
 /** Shared CLI contracts for the architecture checker (no root-file imports, so the checks band stays acyclic). */
 import path from "node:path";
-import type { ArchRegistry, ArchTree } from "@mountain/policy";
+import { type ArchRegistry, type ArchTree, isInside } from "@mountain/policy";
 import type { CoverageProblem, RuleRegistry } from "../../arch/arch.js";
 import type { DeadCodeCliOptions, DeadCodePolicyConfig } from "../../dead-code/dead-code.js";
 import type { ArchReport, ArchReportPaths } from "./report.js";
@@ -80,9 +80,8 @@ export interface CliDeps {
 }
 
 export function displayPath(repoRoot: string, filePath: string): string {
-  const relative = path.relative(repoRoot, filePath);
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+  if (!isInside(repoRoot, filePath)) {
     return filePath;
   }
-  return relative.split(path.sep).join("/");
+  return path.relative(repoRoot, filePath).split(path.sep).join("/");
 }

@@ -137,9 +137,10 @@ describe("portable architecture CLI entry", () => {
     // arch sources/tests (no new files in the TrailStep gate): +3 production
     // edges (1 value, 2 type) and +1 test edge, 1176/3561 -> 1176/3565.
     // The S4 fix adds one test import (`runRules` in placement-counters.test):
-    // 1176/3565 -> 1176/3566.
-    expect(written.files.total).toBe(1176);
-    expect(written.edges.total).toBe(3566);
+    // 1176/3565 -> 1176/3566. S5 adds the custom-rule-module and dead-code
+    // runner test files (one test edge each): 1176/3566 -> 1178/3568.
+    expect(written.files.total).toBe(1178);
+    expect(written.edges.total).toBe(3568);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

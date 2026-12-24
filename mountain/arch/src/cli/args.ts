@@ -152,8 +152,8 @@ Dead-code artifacts:
 
 Changed-file rule:
   The file list is git's, with deleted files and non-source files excluded. A
-  tree-declared component extension (the dashboard's .svelte) is source: the
-  adapter resolves and parses it, so a component edit is analyzed. Asset
+  tree-declared component or path-only extension (for example .svelte) is
+  source: the adapter resolves and parses it, so an edit is analyzed. Asset
   suffixes (?raw Markdown) stay non-source.
   - Explicit base (--base <ref>): compare merge-base HEAD <ref> against HEAD.
     An unresolvable ref or missing merge base is an operational error (exit 2),

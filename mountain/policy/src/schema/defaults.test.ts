@@ -76,5 +76,10 @@ describe("generic default rule pack", () => {
     );
     expect(DEFAULT_DEMOTION_PROTOCOL.minimumNoiseCount).toBeGreaterThanOrEqual(1);
     expect(DEFAULT_DEMOTION_PROTOCOL.requiresReviewedCommit).toBe(true);
+    expect(DEFAULT_BUDGETS.fileLines).toEqual({
+      limit: 600,
+      owner: "biome",
+      rule: "style/noExcessiveLinesPerFile",
+    });
   });
 });

@@ -108,13 +108,23 @@ dependency.
 
 ## Programmatic surface
 
-A consumer configures the checker with a JSON manifest in `<project-root>/.mountain/arch.manifest.json` loaded through `@mountain/policy`. Consumer rule modules are registered either through `runArchCheck({ root, manifest?, rules })` or by declaring project-root-relative paths in the manifest's `ruleModules` array; each module exports a rule-module array (named `rules`, default, or its single exported array), and the generic launcher loads them over the built-ins:
+A consumer configures the checker with a JSON manifest in `<project-root>/.mountain/arch.manifest.json` loaded through `@mountain/policy`. Consumer rule modules are registered either through `runArchCheck({ root, rules })` / `runArchCheck({ root, ruleRegistry })` or by declaring project-root-relative paths in the manifest's `ruleModules` array; each module exports a rule-module array (named `rules`, default, a single exported array, or a CommonJS `module.exports` array), and the generic launcher loads them over the built-ins:
 
 ```sh
 mountain-arch --check
 ```
 
-The launcher fails closed when a declared module is missing or malformed. The package contains no repository-specific paths or policy.
+Manifest `ruleModules` paths are validated fail-closed (non-empty, project-root-relative, `/`-separated, no traversal or escape from the project root) and loader errors name the offending module. A consumer rule module may be a compiled JS module (`.mjs`, `.cjs`, or `.js` under a package with the matching module type) or an erasable TypeScript module (`.ts`, runnable directly on Node 24's built-in type stripping). Erasable TS means type annotations, interfaces, type aliases and `import type`/`export type` work; enums, namespaces, parameter properties, decorators, JSX and tsconfig path mappings are unsupported without a bundler, so compile complex modules to JS first. The manifest's `rules` record supplies each rule's severity, anchor, fix and optional scope; a module may add a new rule id or override a built-in id.
+
+The package exports typed authoring helpers and rule-module types for consumers: `defineRuleModule`, `defineRuleModules`, `RuleModule`, `TreeRuleModule`, `RepoRuleModule`, `DeclarativeRuleModule`, `RuleFunction`, `RepoRuleFunction`, `RuleContext`, `RepoRuleContext` and `createDiagnostic`. The launcher fails closed when a declared module is missing or malformed. The package contains no repository-specific paths or policy.
+
+## External tool seams
+
+`budgets.fileLines` models the file-size cap as data: `limit` plus the external tool `owner` and its `rule` id. The defaults are Biome (`owner: "biome"`, `rule: "style/noExcessiveLinesPerFile"`); a consumer may declare another tool (for example `owner: "eslint"`, `rule: "max-lines"`). Non-biome declarations validate, blank or malformed owner/rule values fail closed, and the checker still only reports the cap rather than reimplementing the tool.
+
+The dead-code lane is opt-in through `--dead-code`; `--report` and `--check` never read knip config, an allowlist or pnpm workspace files. When invoked it defaults to `pnpm exec knip --production`, `knip.jsonc` and `dead-code.allowlist.json`, but a consumer policy pack can inject `runKnip`, `knipConfigPath`, `allowlistPath`, `backlogPath` and `packageRoots` (or `runDeadCodeCli` with custom `DeadCodeIo`) via `DeadCodePolicyConfig`. Declared package roots and the public-surface pass come from the manifest's `packageModel`, never from implicit `pnpm-workspace.yaml` / `package.json` discovery; the TrailStep policy pack wires the repository's existing knip review and allowlist defaults.
+
+Built-in catalog constants (`BIOME_OWNED_RULE_IDS`, `METRIC_RULE_IDS`, `REPO_LEVEL_RULE_IDS`, `REVIEW_RULE_IDS`, `STRICT_RULE_IMPLEMENTATIONS`) describe only the built-in rule set. Classify any rule, including consumer rules, through the open registry (`DEFAULT_RULE_REGISTRY`, `createRuleRegistry`) and its `isPerTreeRuleId`/`isRepoLevelRuleId` helpers.
 
 The source-mode launcher at `mountain/arch/launch.mjs` remains repository-local for this monorepo's own scripts; it is not part of the published contract. TrailStep's root script is one consumer example:
 

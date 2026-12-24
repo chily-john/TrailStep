@@ -206,6 +206,9 @@ export function manifestProblems(
         add(problem.code, problem.message);
       }
     }
+    if (rule.owner !== undefined && rule.owner.trim() === "") {
+      add("rule-owner-invalid", `rule "${ruleId}" owner must be a non-empty tool name`);
+    }
     if (rule.anchor.trim() === "") {
       add("rule-anchor-missing", `rule "${ruleId}" has no doc anchor`);
     }
@@ -314,8 +317,11 @@ export function manifestProblems(
   if (normalized.budgets.fileLines.limit <= 0) {
     add("budget-invalid", "fileLines.limit must be positive");
   }
-  if (normalized.budgets.fileLines.owner !== "biome") {
-    add("budget-invalid", "fileLines is owned by Biome; the checker only reports it");
+  if (normalized.budgets.fileLines.owner.trim() === "") {
+    add("budget-invalid", "fileLines.owner must name the external tool that owns the line cap");
+  }
+  if (normalized.budgets.fileLines.rule.trim() === "") {
+    add("budget-invalid", "fileLines.rule must name the external tool rule that enforces the cap");
   }
 
   // Demotion records must be admissible under the recorded protocol.

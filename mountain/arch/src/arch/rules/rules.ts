@@ -6,6 +6,8 @@ export {
   createDiagnostic,
   type DeclarativeRuleModule,
   type Diagnostic,
+  defineRuleModule,
+  defineRuleModules,
   diagnosticJson,
   findingJson,
   isOperationalDiagnostic,

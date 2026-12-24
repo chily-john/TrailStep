@@ -160,7 +160,7 @@ function ruleSpecifiersFromManifest(manifest: ArchRegistry): readonly string[] {
   const result = validateRuleModules(manifest.ruleModules);
   const problem = result.problems[0];
   if (problem !== undefined) {
-    throw new Error(`architecture manifest ${problem.message}`);
+    throw new Error(`architecture manifest [${problem.code}] ${problem.message}`);
   }
   return result.specifiers;
 }
@@ -168,7 +168,7 @@ function ruleSpecifiersFromManifest(manifest: ArchRegistry): readonly string[] {
 function validateRuleModuleExport(value: unknown, specifier: string): readonly RuleModule[] {
   if (!Array.isArray(value)) {
     throw new Error(
-      `rule module "${specifier}" must export a rule-module array (named export "rules", default export, or its single exported array)`,
+      `rule module "${specifier}" must export a rule-module array (named export "rules", default export, CommonJS module.exports array, or its single exported array)`,
     );
   }
   return value.map((entry, index) => {
@@ -209,10 +209,18 @@ function loadManifestRuleModules(
 ): readonly RuleModule[] {
   // createRequire only needs an absolute filename to anchor node_modules
   // resolution; it does not require a package.json in the consumer project.
+  // Node 24 loads compiled CommonJS/ES modules synchronously, and strips types
+  // from erasable TypeScript modules without a separate runtime dependency.
   const requireFromRoot = createRequire(path.join(repoRoot, "mountain-arch-rule-loader.cjs"));
   const modules: RuleModule[] = [];
   for (const specifier of specifiers) {
     const resolved = path.resolve(repoRoot, specifier);
+    const relative = path.relative(repoRoot, resolved);
+    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+      throw new Error(
+        `rule module "${specifier}" resolves outside the project root ${repoRoot}; ruleModules paths must stay inside the project`,
+      );
+    }
     let loaded: unknown;
     try {
       loaded = requireFromRoot(resolved);
@@ -223,11 +231,12 @@ function loadManifestRuleModules(
       );
     }
     const record =
-      loaded !== null && typeof loaded === "object"
+      loaded !== null && typeof loaded === "object" && !Array.isArray(loaded)
         ? (loaded as Record<string, unknown>)
         : undefined;
-    const exported =
-      record === undefined
+    const exported = Array.isArray(loaded)
+      ? loaded
+      : record === undefined
         ? undefined
         : (record.rules ?? record.default ?? singleArrayExport(record));
     modules.push(...validateRuleModuleExport(exported, specifier));

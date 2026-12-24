@@ -58,9 +58,22 @@ export interface RuleSpec {
   readonly severity: RuleSeverity;
   readonly anchor: string;
   readonly fix: string;
-  readonly owner?: "biome";
+  /** Optional external tool/owner that enforces the rule (for example `"biome"`). */
+  readonly owner?: string;
   readonly notes?: string;
   readonly scope?: RuleScope;
+}
+
+/**
+ * The file-size budget shared by `G6` and the external tool that owns the
+ * line cap. `owner` and `rule` name that external tool and its rule id; the
+ * generic defaults describe Biome, and a consumer may declare another tool
+ * instead. The checker only reports the cap; it never reimplements the tool.
+ */
+export interface FileLinesBudget {
+  readonly limit: number;
+  readonly owner: string;
+  readonly rule: string;
 }
 
 /** One documented semantic exemption, matched by rule plus path. */
@@ -122,11 +135,7 @@ export interface ArchManifest {
       readonly owner: { readonly gate: number };
       readonly bandRoot: { readonly gate: number };
     };
-    readonly fileLines: {
-      readonly limit: number;
-      readonly owner: "biome";
-      readonly biomeRule: string;
-    };
+    readonly fileLines: FileLinesBudget;
   };
   readonly exemptions: readonly Exemption[];
   readonly testQuality: TestQualityPolicy;

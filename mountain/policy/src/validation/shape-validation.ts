@@ -144,9 +144,17 @@ function checkBudgets(problems: ProblemList, path: string, value: unknown): void
   }
   const fileLines = requireRecord(problems, `${path}.fileLines`, record.fileLines);
   if (fileLines !== null) {
+    for (const key of Object.keys(fileLines)) {
+      if (!["limit", "owner", "rule"].includes(key)) {
+        problems.push({
+          code: "manifest-field-invalid",
+          message: `manifest field "${path}.fileLines" has unknown key "${key}"`,
+        });
+      }
+    }
     requireNumber(problems, `${path}.fileLines.limit`, fileLines.limit);
     requireString(problems, `${path}.fileLines.owner`, fileLines.owner);
-    requireString(problems, `${path}.fileLines.biomeRule`, fileLines.biomeRule);
+    requireString(problems, `${path}.fileLines.rule`, fileLines.rule);
   }
 }
 

@@ -26,6 +26,7 @@ export {
   type DemotionRecord,
   type Exemption,
   type FactDeclaration,
+  type FileLinesBudget,
   type FolderLexicon,
   type FolderNameDeclaration,
   isInside,

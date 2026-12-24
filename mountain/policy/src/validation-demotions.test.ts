@@ -197,6 +197,37 @@ describe("scoped rule specs and demotions", () => {
     expect(codes(["rules.mjs", "rules.mjs"])).toContain("rule-module-duplicate");
   });
 
+  it("accepts a declared non-biome file-size owner/tool and rejects malformed values", () => {
+    const { root, registry } = fixtureRoot();
+    const withFileLines = (fileLines: unknown): ArchRegistry =>
+      ({
+        ...registry,
+        budgets: { ...registry.budgets, fileLines },
+      }) as ArchRegistry;
+
+    expect(
+      manifestProblems(withFileLines({ limit: 500, owner: "eslint", rule: "max-lines" }), root),
+    ).toEqual([]);
+    expect(
+      manifestProblems(
+        withFileLines({ limit: 600, owner: "oxlint", rule: "eslint/max-lines" }),
+        root,
+      ),
+    ).toEqual([]);
+
+    const codes = (fileLines: unknown) =>
+      manifestProblems(withFileLines(fileLines), root).map((problem) => problem.code);
+
+    expect(codes({ limit: 600, owner: "", rule: "max-lines" })).toContain("budget-invalid");
+    expect(codes({ limit: 600, owner: "eslint", rule: "  " })).toContain("budget-invalid");
+    expect(codes({ limit: 0, owner: "eslint", rule: "max-lines" })).toContain("budget-invalid");
+    expect(codes({ limit: 600, owner: 42, rule: "max-lines" })).toContain("manifest-field-invalid");
+    expect(codes({ limit: 600, owner: "eslint", rule: null })).toContain("manifest-field-invalid");
+    expect(codes({ limit: 600, owner: "eslint", biomeRule: "max-lines" })).toContain(
+      "manifest-field-invalid",
+    );
+  });
+
   it("accepts a scoped demotion with a future expiry", () => {
     const { root, registry } = fixtureRoot();
     expect(manifestProblems({ ...registry, demotions: [baseDemotion()] }, root)).toEqual([]);

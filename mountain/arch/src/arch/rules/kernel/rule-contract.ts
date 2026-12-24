@@ -102,3 +102,20 @@ export interface DiagnosticInput {
   readonly line?: number | null;
   readonly column?: number | null;
 }
+
+/**
+ * Typed authoring helper for a consumer rule module. It preserves the literal
+ * `id`/`appliesTo` types and validates the module shape at type-check time; the
+ * manifest loader still validates the runtime shape and fails closed when a
+ * module is malformed. Runtime behavior is unchanged.
+ */
+export function defineRuleModule<const Module extends RuleModule>(module: Module): Module {
+  return module;
+}
+
+/** Typed authoring helper for the exported rule-module array of a module file. */
+export function defineRuleModules<const Modules extends readonly RuleModule[]>(
+  modules: Modules,
+): Modules {
+  return modules;
+}

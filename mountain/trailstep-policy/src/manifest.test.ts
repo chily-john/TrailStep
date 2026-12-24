@@ -262,7 +262,7 @@ describe("the architecture manifest", () => {
       fileLines: {
         limit: 600,
         owner: "biome",
-        biomeRule: "style/noExcessiveLinesPerFile",
+        rule: "style/noExcessiveLinesPerFile",
       },
     });
   });

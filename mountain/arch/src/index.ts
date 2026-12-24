@@ -81,11 +81,12 @@ export type {
   ResolutionError,
 } from "./arch/arch.js";
 /**
- * Built-in-only compatibility exports (`BIOME_OWNED_RULE_IDS`,
+ * Built-in catalog classifications (`BIOME_OWNED_RULE_IDS`,
  * `METRIC_RULE_IDS`, `REPO_LEVEL_RULE_IDS`, `REVIEW_RULE_IDS`,
- * `STRICT_RULE_IMPLEMENTATIONS`) classify the built-in rule set only; consumer
- * rules are classified through the open registry (`DEFAULT_RULE_REGISTRY`,
- * `createRuleRegistry`) and its `isPerTreeRuleId`/`isRepoLevelRuleId` helpers.
+ * `STRICT_RULE_IMPLEMENTATIONS`) describe the built-in rule set only. They are
+ * not registry classifications: classify any rule, including consumer rules,
+ * through the open registry (`DEFAULT_RULE_REGISTRY`, `createRuleRegistry`) and
+ * its `isPerTreeRuleId`/`isRepoLevelRuleId` helpers.
  */
 export {
   activeDemotions,
@@ -112,6 +113,8 @@ export {
   DEFAULT_RULE_REGISTRY,
   type DeclarativeRuleModule,
   type Diagnostic,
+  defineRuleModule,
+  defineRuleModules,
   diagnosticJson,
   diskRuleContext,
   evaluatePackageRule,
@@ -248,6 +251,8 @@ export {
   type KnipConfigReview,
   type KnipConfigReviewEntry,
   type KnipFindings,
+  type KnipRun,
+  type KnipRunner,
   measureDeclaredPublicSurface,
   measureTestConsumedSurface,
   type OtherFinding,

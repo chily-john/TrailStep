@@ -376,6 +376,8 @@ describe("consumer-loaded generic checker", () => {
     expect(existsSync(join(root, "package.json"))).toBe(false);
     expect(existsSync(join(root, "pnpm-workspace.yaml"))).toBe(false);
     expect(existsSync(join(root, ".git"))).toBe(false);
+    expect(existsSync(join(root, "knip.jsonc"))).toBe(false);
+    expect(existsSync(join(root, "dead-code.allowlist.json"))).toBe(false);
 
     const check = runCliLauncher(nested);
     expect(check.status).toBe(0);
@@ -384,6 +386,8 @@ describe("consumer-loaded generic checker", () => {
         .strictViolations,
     ).toBe(0);
     expect(existsSync(join(root, ".mountain", "arch", "architecture-scorecard.json"))).toBe(true);
+    expect(existsSync(join(root, "knip.jsonc"))).toBe(false);
+    expect(existsSync(join(root, "dead-code.allowlist.json"))).toBe(false);
 
     const report = execFileSync(process.execPath, [LAUNCHER, "--report", "--json"], {
       cwd: nested,

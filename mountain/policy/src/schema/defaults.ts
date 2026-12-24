@@ -167,7 +167,7 @@ export const DEFAULT_DEMOTION_PROTOCOL = {
 
 export const DEFAULT_BUDGETS = {
   folderWidth: { owner: { gate: 8 }, bandRoot: { gate: 12 } },
-  fileLines: { limit: 600, owner: "biome", biomeRule: "style/noExcessiveLinesPerFile" },
+  fileLines: { limit: 600, owner: "biome", rule: "style/noExcessiveLinesPerFile" },
 } as const;
 
 /** Neutral manifest defaults used when a minimal manifest omits optional fields. */

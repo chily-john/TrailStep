@@ -2797,7 +2797,7 @@ const PINNED_BUDGETS = {
   fileLines: {
     limit: 600,
     owner: "biome",
-    biomeRule: "style/noExcessiveLinesPerFile",
+    rule: "style/noExcessiveLinesPerFile",
   },
 } as const;
 

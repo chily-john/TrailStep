@@ -86,17 +86,6 @@ function fakeIo(files: Record<string, string>, knipExitCode = 1): FakeIo {
         written.set(file, text);
       },
       runKnip: () => ({ json: fixtureKnip, exitCode: knipExitCode }),
-      listWorkspacePackages: () =>
-        [
-          ...new Set(
-            Object.keys(allFiles)
-              .map(repoRelative)
-              .filter(
-                (relative): relative is string => relative?.endsWith("/package.json") === true,
-              )
-              .map((relative) => relative.slice(0, -"/package.json".length)),
-          ),
-        ].sort(),
       listFiles: (dir: string) => {
         const prefix = `${dir}/`;
         return Object.keys(allFiles)

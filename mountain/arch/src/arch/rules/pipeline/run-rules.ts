@@ -21,11 +21,12 @@ import { applyExemptions, createDiagnosticComparator } from "../kernel/kernel.js
 import { BUILTIN_RULE_MODULES, DEFAULT_RULE_REGISTRY, type RuleRegistry } from "./rule-registry.js";
 
 /**
- * Built-in-only compatibility helpers derived from the default registry.
- * Production paths classify rules through the open `RuleRegistry` (and its
- * `isPerTreeRuleId`/`isRepoLevelRuleId` helpers) so consumer-added rules are
- * classified correctly; these legacy exports are not part of the public package
- * surface and exist only for built-in coverage tests.
+ * Built-in catalog classifications. These constants describe the built-in rule
+ * modules shipped with the checker, never consumer-added rules: production
+ * paths classify any rule through the open `RuleRegistry` and its
+ * `isPerTreeRuleId`/`isRepoLevelRuleId` helpers. They are exported as the
+ * built-in catalog for coverage tests and documentation, not as a registry
+ * API; a consumer rule is classified through the registry it lives in.
  */
 const DEFAULT_PER_TREE_MODULES = new Map(
   BUILTIN_RULE_MODULES.filter(
@@ -38,19 +39,19 @@ const DEFAULT_REPO_MODULES = new Map(
   ).map((module) => [module.id, module]),
 );
 
-/** Built-in-only compatibility export; classify via RuleRegistry. */
+/** Built-in catalog: per-tree implementations keyed by id; classify via RuleRegistry. */
 export const STRICT_RULE_IMPLEMENTATIONS: Readonly<Record<string, RuleFunction>> =
   Object.fromEntries(
     [...DEFAULT_PER_TREE_MODULES.entries()].map(([id, module]) => [id, module.run]),
   );
 
-/** Built-in-only compatibility export; not a registry classification. */
+/** Built-in catalog: metric rules; consumer rules are classified by RuleRegistry. */
 export const METRIC_RULE_IDS = ["G3"] as const;
-/** Built-in-only compatibility export; not a registry classification. */
+/** Built-in catalog: rules owned by the default external tool (Biome); not a registry classification. */
 export const BIOME_OWNED_RULE_IDS = ["G6"] as const;
-/** Built-in-only compatibility export; not a registry classification. */
+/** Built-in catalog: review-only built-in rules; consumer rules are classified by RuleRegistry. */
 export const REVIEW_RULE_IDS = ["M-2", "M-7", "S-3"] as const;
-/** Built-in-only compatibility export; use `repoLevelRuleIds(registry)`. */
+/** Built-in catalog: repo-level built-in rule ids; use `repoLevelRuleIds(registry)` for any registry. */
 export const REPO_LEVEL_RULE_IDS = [...DEFAULT_REPO_MODULES.keys()] as readonly RuleId[];
 
 export type StrictRuleId = string;

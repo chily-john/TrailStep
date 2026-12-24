@@ -2,7 +2,7 @@
  * Tree-body and registry validation for `manifestProblems`.
  *
  * Split out of `manifest-validation.ts` to keep both files under the 600-line
- * budget (G6, Biome-owned). Body checks are shared; registry checks are the
+ * budget (G6, owned by the configured external tool). Body checks are shared; registry checks are the
  * fail-closed tree/coverage invariants.
  */
 
@@ -55,6 +55,7 @@ export function validateRuleModules(rawRuleModules: unknown): RuleModuleValidati
       specifier !== "" &&
       !specifier.startsWith("/") &&
       !specifier.includes("\\") &&
+      !specifier.includes("\u0000") &&
       !specifier.split("/").includes("..");
     if (!validPath) {
       problems.push({

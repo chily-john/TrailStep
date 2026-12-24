@@ -157,7 +157,7 @@ function legalTargets(manifest: ArchRegistry, ruleId: RuleId): string[] {
     }
     case "G6":
       return [
-        `File lines: ${manifest.budgets.fileLines.limit} (owner: ${manifest.budgets.fileLines.owner}, ${manifest.budgets.fileLines.biomeRule})`,
+        `File lines: ${manifest.budgets.fileLines.limit} (owner: ${manifest.budgets.fileLines.owner}, ${manifest.budgets.fileLines.rule})`,
       ];
     case "G8":
     case "V-6": {

@@ -26,6 +26,7 @@ export type {
   DemotionProtocol,
   DemotionRecord,
   Exemption,
+  FileLinesBudget,
   OmittedPlacementCounter,
   PackageModel,
   RuleId,

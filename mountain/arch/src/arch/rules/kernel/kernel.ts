@@ -42,4 +42,5 @@ export type {
   RuleModule,
   TreeRuleModule,
 } from "./rule-contract.js";
+export { defineRuleModule, defineRuleModules } from "./rule-contract.js";
 export { componentMembership, stronglyConnectedComponents } from "./scc.js";

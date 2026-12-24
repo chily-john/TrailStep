@@ -30,4 +30,19 @@ Package/workspace rules are opt-in through the optional top-level `packageModel`
 
 When `packageModel` is omitted, generic tree analysis never reads `pnpm-workspace.yaml`, workspace globs or `package.json`, and package-level rules skip cleanly. A declared but malformed model (wrong shape, non-canonical/duplicate/missing root, root with no matching tree, unreadable `package.json`) fails closed with structured manifest problems.
 
-`loadArchRegistry` returns the normalized, deep-frozen registry. Manifest `ruleModules` stay project-root-relative and consumer rules register through the checker's open rule registry.
+`loadArchRegistry` returns the normalized, deep-frozen registry. Manifest `ruleModules` stay project-root-relative and consumer rules register through the checker's open rule registry; malformed or traversal entries fail closed as structured validation problems.
+
+### Budgets and external file-size tools
+
+`budgets.fileLines` declares `{ limit, owner, rule }`. The default is Biome (`limit: 600`, `owner: "biome"`, `rule: "style/noExcessiveLinesPerFile"`). `owner` names the external tool that owns the line cap and `rule` names its rule id, so a consumer may declare another tool:
+
+```json
+{
+  "budgets": {
+    "folderWidth": { "owner": { "gate": 8 }, "bandRoot": { "gate": 12 } },
+    "fileLines": { "limit": 500, "owner": "eslint", "rule": "max-lines" }
+  }
+}
+```
+
+Declared `owner` and `rule` must be non-empty strings and unknown keys are rejected fail-closed; the checker only reports the cap, never reimplements the tool.

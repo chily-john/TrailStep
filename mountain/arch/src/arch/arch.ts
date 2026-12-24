@@ -55,6 +55,8 @@ export {
   DEFAULT_RULE_REGISTRY,
   type DeclarativeRuleModule,
   type Diagnostic,
+  defineRuleModule,
+  defineRuleModules,
   diagnosticJson,
   diskRuleContext,
   evaluatePackageRule,

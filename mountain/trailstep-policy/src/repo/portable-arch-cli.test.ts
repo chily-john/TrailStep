@@ -118,9 +118,11 @@ describe("portable architecture CLI entry", () => {
     // sessions.test.ts import the artifacts door, project-state-store.test.ts
     // imports the owner module and the trailstep contract helpers, and
     // index.test.ts adds two root type-reference edges. Re-anchored
-    // 1168/3545 -> 1170/3553.
+    // 1168/3545 -> 1170/3553. S1 generic CLI config discovery drops the
+    // source-mode workspace-root import from mountain/arch/src/cli/cli.ts:
+    // 3553 -> 3552 edges (one production value edge); files stay 1170.
     expect(written.files.total).toBe(1170);
-    expect(written.edges.total).toBe(3553);
+    expect(written.edges.total).toBe(3552);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

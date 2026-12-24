@@ -22,6 +22,9 @@ export interface CliOptions {
   readonly rule: string | null;
   readonly out: string | null;
   readonly base: string | null;
+  readonly root: string | null;
+  readonly configDirectory: string | null;
+  readonly manifestPath: string | null;
   readonly gate: boolean;
   readonly failOnUnallowlisted: boolean;
   readonly emitSkill?: string;
@@ -58,6 +61,8 @@ export interface RatchetPolicy {
 export interface CliDeps {
   readonly io: CliIo;
   readonly repoRoot: string;
+  /** Default CLI path: walk up from `io.cwd` for the config file instead of trusting `repoRoot`. */
+  readonly discoverRoot?: boolean;
   readonly git?: GitRunner;
   readonly report?: (paths: ArchReportPaths) => ArchReport;
   readonly deadCode?: (options: DeadCodeCliOptions) => number;

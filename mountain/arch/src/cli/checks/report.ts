@@ -40,7 +40,7 @@ import {
 } from "../../arch/arch.js";
 
 /** Default artifact path in the consumer config home. */
-export const DEFAULT_SCORECARD_PATH = ".mountain/arch-scorecard.json";
+export const DEFAULT_SCORECARD_PATH = ".mountain/arch/architecture-scorecard.json";
 
 export interface ArchReportPaths {
   readonly repoRoot: string;

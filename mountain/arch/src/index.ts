@@ -3,6 +3,7 @@
 export type {
   ArchConventions,
   ArchManifest,
+  ArchProjectLocation,
   ArchRegistry,
   ArchTree,
   ConceptEntry,
@@ -36,6 +37,8 @@ export {
   MOUNTAIN_CONFIG_DIRECTORY,
   manifestProblems,
   matchesAnyGlob,
+  type ResolveArchProjectOptions,
+  resolveArchProjectLocation,
   sourceOutOfScopeProblem,
   treeAdapterProblems,
   treeAdapters,

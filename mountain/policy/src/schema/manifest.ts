@@ -153,7 +153,7 @@ export interface ArchRegistry extends ArchManifest {
   readonly ruleModules?: readonly string[];
   /** Optional SARIF tool driver name; defaults to `arch-check`. */
   readonly toolName?: string;
-  /** Optional scorecard artifact path; defaults to `.mountain/arch-scorecard.json`. */
+  /** Optional scorecard artifact path; defaults to `.mountain/arch/architecture-scorecard.json`. */
   readonly scorecardPath?: string;
   readonly placementCounters: {
     readonly exportsDenominator: string;

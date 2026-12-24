@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,27 @@ afterEach(() => {
 function runCliLauncher(cwd: string): { status: number; stdout: string; stderr: string } {
   try {
     const stdout = execFileSync(process.execPath, [LAUNCHER, "--check", "--json"], {
+      cwd,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    return { status: 0, stdout, stderr: "" };
+  } catch (error) {
+    const failed = error as { status?: number; stdout?: string; stderr?: string };
+    return {
+      status: failed.status ?? -1,
+      stdout: failed.stdout ?? "",
+      stderr: failed.stderr ?? "",
+    };
+  }
+}
+
+function runCliLauncherArgs(
+  cwd: string,
+  args: readonly string[],
+): { status: number; stdout: string; stderr: string } {
+  try {
+    const stdout = execFileSync(process.execPath, [LAUNCHER, ...args], {
       cwd,
       encoding: "utf8",
       timeout: 60_000,
@@ -106,11 +127,19 @@ function manifestRegistry(extraRules: Record<string, RuleSpec> = {}): ArchRegist
   } as ArchRegistry;
 }
 
-function writeFixture(files: Record<string, string>, manifest: ArchRegistry): string {
+function writeFixture(
+  files: Record<string, string>,
+  manifest: ArchRegistry,
+  configDirectory = ".mountain",
+): string {
   const root = mkdtempSync(join(tmpdir(), "arch-consumer-fixture-"));
   roots.push(root);
-  mkdirSync(join(root, ".mountain"), { recursive: true });
-  writeFileSync(join(root, ".mountain", "arch.manifest.json"), JSON.stringify(manifest), "utf8");
+  mkdirSync(join(root, configDirectory), { recursive: true });
+  writeFileSync(
+    join(root, configDirectory, "arch.manifest.json"),
+    JSON.stringify(manifest),
+    "utf8",
+  );
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({ name: "@fixture/app", private: true }),
@@ -296,6 +325,88 @@ describe("consumer-loaded generic checker", () => {
     expect(invalid.status).toBe(2);
     expect(invalid.stderr).toContain("appliesTo");
   }, 120_000);
+
+  it("runs the generic CLI from nested cwd without package.json, workspace or git", () => {
+    const root = writeFixture(CLEAN_FILES, manifestRegistry());
+    rmSync(join(root, "package.json"));
+    const nested = join(root, "not-source", "deep");
+    mkdirSync(nested, { recursive: true });
+    expect(existsSync(join(root, "package.json"))).toBe(false);
+    expect(existsSync(join(root, "pnpm-workspace.yaml"))).toBe(false);
+    expect(existsSync(join(root, ".git"))).toBe(false);
+
+    const check = runCliLauncher(nested);
+    expect(check.status).toBe(0);
+    expect(
+      (JSON.parse(check.stdout) as { scorecard: { strictViolations: number } }).scorecard
+        .strictViolations,
+    ).toBe(0);
+    expect(existsSync(join(root, ".mountain", "arch", "architecture-scorecard.json"))).toBe(true);
+
+    const report = execFileSync(process.execPath, [LAUNCHER, "--report", "--json"], {
+      cwd: nested,
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    expect((JSON.parse(report) as { strictViolations: number }).strictViolations).toBe(0);
+  }, 60_000);
+
+  it("fails loudly with the searched path when no manifest is found", () => {
+    const empty = mkdtempSync(join(tmpdir(), "arch-consumer-empty-"));
+    roots.push(empty);
+    const nested = join(empty, "a", "b");
+    mkdirSync(nested, { recursive: true });
+    const result = runCliLauncher(nested);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("architecture manifest not found walking up");
+    expect(result.stderr).toContain(join(nested, ".mountain", "arch.manifest.json"));
+  }, 30_000);
+
+  it("honors explicit --root, --config-dir and --manifest overrides", () => {
+    const root = writeFixture(CLEAN_FILES, manifestRegistry());
+    const elsewhere = mkdtempSync(join(tmpdir(), "arch-consumer-elsewhere-"));
+    roots.push(elsewhere);
+    const withRoot = runCliLauncherArgs(elsewhere, ["--root", root, "--check", "--json"]);
+    expect(withRoot.status).toBe(0);
+    expect(
+      (JSON.parse(withRoot.stdout) as { scorecard: { strictViolations: number } }).scorecard
+        .strictViolations,
+    ).toBe(0);
+
+    const customRoot = writeFixture(CLEAN_FILES, manifestRegistry(), "config");
+    const nested = join(customRoot, "not-source", "deep");
+    mkdirSync(nested, { recursive: true });
+    const missingDefault = runCliLauncher(nested);
+    expect(missingDefault.status).toBe(2);
+    const withConfigDir = runCliLauncherArgs(nested, [
+      "--config-dir",
+      "config",
+      "--check",
+      "--json",
+    ]);
+    expect(withConfigDir.status).toBe(0);
+    expect(
+      (JSON.parse(withConfigDir.stdout) as { scorecard: { strictViolations: number } }).scorecard
+        .strictViolations,
+    ).toBe(0);
+
+    const manifestRoot = writeFixture(CLEAN_FILES, manifestRegistry());
+    const customManifest = join(manifestRoot, ".mountain", "custom.json");
+    renameSync(join(manifestRoot, ".mountain", "arch.manifest.json"), customManifest);
+    const manifestNested = join(manifestRoot, "not-source", "deep");
+    mkdirSync(manifestNested, { recursive: true });
+    const withManifest = runCliLauncherArgs(manifestNested, [
+      "--manifest",
+      customManifest,
+      "--check",
+      "--json",
+    ]);
+    expect(withManifest.status).toBe(0);
+    expect(
+      (JSON.parse(withManifest.stdout) as { scorecard: { strictViolations: number } }).scorecard
+        .strictViolations,
+    ).toBe(0);
+  }, 60_000);
 
   it("runs the generic CLI from a non-TrailStep fixture working directory", () => {
     const cleanRoot = writeFixture(CLEAN_FILES, manifestRegistry());

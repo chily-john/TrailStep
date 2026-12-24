@@ -27,14 +27,31 @@ export class CliUsageError extends Error {
 const HELP = `architecture gate
 
 Usage:
-  pnpm arch:check [--report] [--json | --sarif] [--out <path>]
-  pnpm arch:check --check [--json | --sarif] [--out <path>]
-  pnpm arch:check --changed [--base <ref-or-commit>] [--json | --sarif]
-  pnpm arch:check --ratchet --base <ref-or-commit> [--json]
-  pnpm arch:check --dead-code [--gate [--fail-on-unallowlisted]] [--json] [--out <path>]
-  pnpm arch:explain <rule>
-  pnpm arch:check --emit-skill <path>
-  pnpm arch:check --emit-prompt <path>
+  mountain-arch [--root <dir>] [--config-dir <name>] [--manifest <path>]
+                [--report] [--json | --sarif] [--out <path>]
+  mountain-arch --check [--json | --sarif] [--out <path>]
+  mountain-arch --changed [--base <ref-or-commit>] [--json | --sarif]
+  mountain-arch --ratchet --base <ref-or-commit> [--json]
+  mountain-arch --dead-code [--gate [--fail-on-unallowlisted]] [--json] [--out <path>]
+  mountain-arch --explain <rule>
+  mountain-arch --emit-skill <path>
+  mountain-arch --emit-prompt <path>
+
+Project config:
+  By default the CLI starts at the invocation cwd and walks up parent
+  directories until <root>/.mountain/arch.manifest.json is found. It needs no
+  pnpm-workspace.yaml, package.json or git repository for report/check.
+  --root <dir>        Project root. Skips upward discovery; the manifest is
+                      <root>/<config-dir>/arch.manifest.json unless --manifest.
+  --config-dir <name> Config directory name inside the project root (default
+                      .mountain; aligns with configDirectory in the loader).
+  --manifest <path>   Explicit manifest file path, relative to the invocation
+                      cwd. Without --root, the project root is the configured
+                      config directory's parent when the manifest sits there,
+                      otherwise the manifest's directory.
+  Only --changed and --ratchet invoke git, on the resolved project root.
+  A consumer may expose its own package script that forwards to this CLI or
+  runs a source-mode launcher; the published contract is the mountain-arch bin.
 
 Modes:
   --report        Full-tree scorecard (the default). Writes the scorecard JSON
@@ -112,8 +129,8 @@ Output:
                   path. Relative paths resolve against the current directory.
 
 Scorecard artifact:
-  Default: .mountain/arch-scorecard.json (or the manifest scorecardPath; gitignored
-  run output, never a committed path).
+  Default: .mountain/arch/architecture-scorecard.json (or the manifest scorecardPath;
+  gitignored run output, never a committed path).
 
 Dead-code artifacts:
   Backlog: .mountain/arch/dead-code-backlog.json or the policy-configured path, unless
@@ -308,6 +325,9 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
   let rule: string | null = null;
   let out: string | null = null;
   let base: string | null = null;
+  let root: string | null = null;
+  let configDirectory: string | null = null;
+  let manifestPath: string | null = null;
   let emitSkill: string | null = null;
   let emitPrompt: string | null = null;
   let gate = false;
@@ -337,7 +357,19 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     switch (name) {
       case "--help":
       case "-h":
-        return { mode, format, rule, out, base, gate, failOnUnallowlisted, help: true };
+        return {
+          mode,
+          format,
+          rule,
+          out,
+          base,
+          root,
+          configDirectory,
+          manifestPath,
+          gate,
+          failOnUnallowlisted,
+          help: true,
+        };
       case "--report":
         if (inline !== null) {
           throw new CliUsageError("--report takes no value.");
@@ -445,6 +477,24 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
         index = parsed.next;
         break;
       }
+      case "--root": {
+        const parsed = flagValue(argv, index, "--root", inline);
+        root = parsed.value;
+        index = parsed.next;
+        break;
+      }
+      case "--config-dir": {
+        const parsed = flagValue(argv, index, "--config-dir", inline);
+        configDirectory = parsed.value;
+        index = parsed.next;
+        break;
+      }
+      case "--manifest": {
+        const parsed = flagValue(argv, index, "--manifest", inline);
+        manifestPath = parsed.value;
+        index = parsed.next;
+        break;
+      }
       case "--emit-skill": {
         if (modeExplicit && mode !== "emit-skill") {
           throw new CliUsageError("--emit-skill cannot be combined with another mode.");
@@ -509,6 +559,9 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     rule,
     out,
     base,
+    root,
+    configDirectory,
+    manifestPath,
     gate,
     failOnUnallowlisted,
     help: false,

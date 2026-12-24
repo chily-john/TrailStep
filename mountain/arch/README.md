@@ -2,10 +2,36 @@
 
 Generic architecture checker: graph engine, open rule registry, scorecard, SARIF, changed-scope analysis, ratchet, explain, and the knip-backed dead-code lane.
 
+## Published CLI
+
+`@mountain/arch` publishes the `mountain-arch` binary from its built `dist/` entry. Install it beside `@mountain/policy`:
+
+```sh
+pnpm add -D @mountain/arch @mountain/policy
+pnpm exec mountain-arch --check
+```
+
+By default the CLI starts at the invocation cwd and walks up parent directories until it finds `<project>/.mountain/arch.manifest.json`. It needs no `pnpm-workspace.yaml`, root `package.json`, or git repository for `--report` or `--check`; only `--changed` and `--ratchet` invoke git, against the resolved project root. Project-location overrides:
+
+- `--root <dir>` — explicit project root; skips upward discovery.
+- `--config-dir <name>` — config directory name inside the project root (default `.mountain`), matching `configDirectory` in `@mountain/policy`'s loader.
+- `--manifest <path>` — explicit manifest file path, relative to the invocation cwd.
+
+Generated artifacts default under `<project>/.mountain/arch/` (`architecture-scorecard.json`, `dead-code-backlog.json`) unless the manifest's `scorecardPath` or policy config overrides them.
+
+## Programmatic surface
+
 A consumer configures the checker with a JSON manifest in `<project-root>/.mountain/arch.manifest.json` loaded through `@mountain/policy`. Consumer rule modules are registered either through `runArchCheck({ root, manifest?, rules })` or by declaring project-root-relative paths in the manifest's `ruleModules` array; each module exports a rule-module array (named `rules`, default, or its single exported array), and the generic launcher loads them over the built-ins:
 
 ```sh
-node mountain/arch/launch.mjs --check
+mountain-arch --check
 ```
 
 The launcher fails closed when a declared module is missing or malformed. The package contains no repository-specific paths or policy.
+
+The source-mode launcher at `mountain/arch/launch.mjs` remains repository-local for this monorepo's own scripts; it is not part of the published contract. TrailStep's root script is one consumer example:
+
+```sh
+# package.json
+"arch:check": "node mountain/trailstep-policy/launch.mjs"
+```

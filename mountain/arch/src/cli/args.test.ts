@@ -19,6 +19,9 @@ describe("architecture CLI argument parsing", () => {
       rule: null,
       out: null,
       base: null,
+      root: null,
+      configDirectory: null,
+      manifestPath: null,
       gate: false,
       failOnUnallowlisted: false,
       help: false,
@@ -54,6 +57,32 @@ describe("architecture CLI argument parsing", () => {
     expect(parseCliArgs(["--report", "--out", "/tmp/scorecard.json"])).toMatchObject({
       out: "/tmp/scorecard.json",
     });
+  });
+
+  it("parses project root, config-dir and manifest overrides", () => {
+    expect(
+      parseCliArgs([
+        "--root",
+        "/project",
+        "--config-dir=config",
+        "--manifest=config/custom.json",
+        "--check",
+      ]),
+    ).toMatchObject({
+      mode: "check",
+      root: "/project",
+      configDirectory: "config",
+      manifestPath: "config/custom.json",
+    });
+    expect(parseCliArgs(["--root=/project", "--report"])).toMatchObject({
+      root: "/project",
+      configDirectory: null,
+      manifestPath: null,
+    });
+    expect(parseError(["--root"])).toContain("requires a value");
+    expect(parseError(["--config-dir"])).toContain("requires a value");
+    expect(parseError(["--manifest"])).toContain("requires a value");
+    expect(parseError(["--config-dir", "--check"])).toContain("requires a value");
   });
 
   it("parses --base for changed mode both inline and as the next argument", () => {
@@ -219,12 +248,24 @@ describe("architecture CLI argument parsing", () => {
     expect(help).toContain("merge-base HEAD");
     expect(help).toContain("--base <ref>");
     expect(help).toContain("never a HEAD-only fallback");
-    expect(help).toContain(".mountain/arch-scorecard.json");
+    expect(help).toContain(".mountain/arch/architecture-scorecard.json");
     expect(help).toContain("There are no per-rule flags");
     expect(help).toContain("--check");
     expect(help).toContain("Full-tree blocking gate");
     expect(help).toContain("--emit-prompt <path>");
     expect(help).toContain("Regenerates the mechanical-rule prompt snippet");
+  });
+
+  it("documents the published CLI invocation and config overrides", () => {
+    const help = helpText();
+    expect(help).toContain("mountain-arch --check");
+    expect(help).toContain("--root <dir>");
+    expect(help).toContain("--config-dir <name>");
+    expect(help).toContain("--manifest <path>");
+    expect(help).toContain("walks up parent");
+    expect(help).toContain("pnpm-workspace.yaml, package.json or git repository");
+    expect(help).toContain("Only --changed and --ratchet invoke git");
+    expect(help).not.toContain("pnpm arch:check");
   });
 
   it("documents the ratchet rule and its base requirement", () => {

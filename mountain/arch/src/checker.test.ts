@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -549,6 +549,22 @@ describe("consumer-loaded generic checker", () => {
     ]);
     expect(outside.status).toBe(2);
     expect(outside.stderr).toContain("live inside the project root");
+
+    // Lexical containment alone accepts this path; its real target is outside
+    // the declared root, so --ratchet must fail closed instead of returning 0.
+    symlinkSync(join(customRoot, "config"), join(rootLevel, "escape-link"), "dir");
+    const escaped = runCliLauncherArgs(rootNested, [
+      "--root",
+      rootLevel,
+      "--manifest",
+      join(rootLevel, "escape-link", "arch.manifest.json"),
+      "--ratchet",
+      "--base",
+      "HEAD",
+      "--json",
+    ]);
+    expect(escaped.status).toBe(2);
+    expect(escaped.stderr).toContain("live inside the project root");
   }, 120_000);
 
   it("runs the generic CLI from a non-TrailStep fixture working directory", () => {

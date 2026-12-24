@@ -303,6 +303,7 @@ export function evaluatePackageRule(
   }
 
   const diagnostics = [
+    ...undeclaredRootDiagnostics(manifest, input.undeclaredRoots ?? []),
     ...layerDiagnostics(manifest, input, layerEdges(input, packagesByName)),
     ...sourceDiagnostics(manifest, input, packagesByName),
   ];
@@ -343,11 +344,7 @@ export function runPackageRule(
     return [];
   }
   const input = collectPackageInput(registry, repoRoot);
-  const diagnostics = [
-    ...undeclaredRootDiagnostics(policy, input.undeclaredRoots ?? []),
-    ...evaluatePackageRule(policy, input),
-  ];
-  return diagnostics.sort(createDiagnosticComparator(policy.ruleOrder));
+  return evaluatePackageRule(policy, input);
 }
 
 /**

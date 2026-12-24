@@ -262,6 +262,15 @@ describe("G9 package boundary rule", () => {
     expect(diagnostics[0]?.message).toContain("package-model-root-unlisted");
     expect(diagnostics[0]?.message).toContain('"packages/missing"');
     expect(diagnostics[0]?.message).toContain("has no matching tree");
+
+    // Direct evaluation over the same collected input must emit the same G9
+    // diagnostic instead of silently returning an empty list.
+    const direct = evaluatePackageRule(manifest, {
+      treeLayers: ["base"],
+      packages: [],
+      undeclaredRoots: ["packages/missing"],
+    });
+    expect(direct).toEqual(diagnostics);
   });
 
   it("fails closed on an unknown layer and a duplicate package name", () => {

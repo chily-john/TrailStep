@@ -19,7 +19,11 @@ export const ARCH_MANIFEST_FILE = "arch.manifest.json";
 export interface LoadArchRegistryOptions {
   readonly configDirectory?: string;
   readonly fileName?: string;
-  /** Explicit manifest file path; relative paths resolve against the project root. */
+  /**
+   * Explicit manifest file path. Relative paths resolve against the project
+   * root; `resolveArchProjectLocation` uses its explicit `root` when given and
+   * otherwise resolves against the invocation `start`.
+   */
   readonly manifestPath?: string;
 }
 
@@ -52,7 +56,8 @@ export function archManifestPath(root: string, options: LoadArchRegistryOptions 
  * Default: walk up from `start` until `<ancestor>/<configDirectory>/<fileName>`
  * exists. Explicit `root` skips the walk; explicit `manifestPath` wins for the
  * file and derives the root from the config-directory layout unless `root` is
- * also given. Absence fails loudly with every searched path.
+ * also given. A relative `manifestPath` resolves against `root` when given,
+ * otherwise against `start`. Absence fails loudly with every searched path.
  */
 export function resolveArchProjectLocation(
   start: string,
@@ -63,7 +68,8 @@ export function resolveArchProjectLocation(
   const explicitRoot = options.root === undefined ? undefined : path.resolve(start, options.root);
 
   if (options.manifestPath !== undefined) {
-    const manifestPath = path.resolve(start, options.manifestPath);
+    const manifestBase = explicitRoot ?? start;
+    const manifestPath = path.resolve(manifestBase, options.manifestPath);
     const manifestDirectory = path.dirname(manifestPath);
     const configDerivedRoot =
       path.basename(manifestDirectory) === configDirectory

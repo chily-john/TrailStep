@@ -111,6 +111,24 @@ describe("consumer manifest loader", () => {
     ).toEqual({ root, manifestPath: manifest });
   });
 
+  it("resolves a relative manifest path against an explicit root, not the invocation start", () => {
+    const root = mkdtempSync(join(tmpdir(), "arch-policy-relative-manifest-"));
+    roots.push(root);
+    mkdirSync(join(root, "config"), { recursive: true });
+    const manifest = join(root, "config", "custom.json");
+    writeFileSync(manifest, JSON.stringify({ ok: true }), "utf8");
+    const outside = mkdtempSync(join(tmpdir(), "arch-policy-invocation-"));
+    roots.push(outside);
+    const start = nestedUnder(outside);
+    expect(
+      resolveArchProjectLocation(start, {
+        root,
+        configDirectory: "config",
+        manifestPath: join("config", "custom.json"),
+      }),
+    ).toEqual({ root, manifestPath: manifest });
+  });
+
   it("prefers an explicit root when it accompanies an explicit manifest", () => {
     const root = mkdtempSync(join(tmpdir(), "arch-policy-root-override-"));
     roots.push(root);

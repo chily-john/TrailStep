@@ -36,10 +36,12 @@ Usage:
   mountain-arch --explain <rule>
   mountain-arch --emit-skill <path>
   mountain-arch --emit-prompt <path>
+  mountain-arch --help | -h
 
 Project config:
-  By default the CLI starts at the invocation cwd and walks up parent
-  directories until <root>/.mountain/arch.manifest.json is found. It needs no
+  --root, --config-dir and --manifest apply to every mode. By default the CLI
+  starts at the invocation cwd and walks up parent directories until
+  <root>/.mountain/arch.manifest.json is found. It needs no
   pnpm-workspace.yaml, package.json or git repository for report/check.
   --root <dir>        Project root. Skips upward discovery; the manifest is
                       <root>/<config-dir>/arch.manifest.json unless --manifest.
@@ -140,7 +142,8 @@ Scorecard artifact:
 Dead-code artifacts:
   Backlog: .mountain/arch/dead-code-backlog.json or the policy-configured path, unless
   --out names another path. Allowlist: dead-code.allowlist.json at the repo
-  root, beside knip.jsonc: repo-wide policy for this lane, not checker source.
+  root by default (a policy pack may configure the allowlist and runner config
+  paths): repo-wide policy for this lane, not checker source.
   An entry carries an OI/BH finding id and an ISO expiry at most 90 days out;
   only reason: "test-only fixture" may omit the finding id. The optional
   surface field ("public", "test" or "internal", default "internal") says

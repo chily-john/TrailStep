@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -67,18 +67,21 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
         currentRange: "^0.0.1",
         targetVersion: "1.1.0",
         dependencySection: "dependencies",
+        installRoot: cwd,
       },
       {
         packageName: "@trailstep/authoring",
         currentRange: "~0.0.1",
         targetVersion: "1.1.0",
         dependencySection: "devDependencies",
+        installRoot: cwd,
       },
       {
         packageName: "@trailstep/cli",
         currentRange: "0.0.1",
         targetVersion: "1.1.0",
         dependencySection: "devDependencies",
+        installRoot: cwd,
       },
     ]);
   });
@@ -112,18 +115,21 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
         currentRange: "^0.0.1",
         targetVersion: "1.5.0",
         dependencySection: "dependencies",
+        installRoot: cwd,
       },
       {
         packageName: "@trailstep/authoring",
         currentRange: "~0.0.1",
         targetVersion: "1.5.0",
         dependencySection: "devDependencies",
+        installRoot: cwd,
       },
       {
         packageName: "@trailstep/cli",
         currentRange: "0.0.1",
         targetVersion: "1.5.0",
         dependencySection: "devDependencies",
+        installRoot: cwd,
       },
     ]);
   });
@@ -250,6 +256,68 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
       "@trailstep/authoring",
       "@trailstep/cli",
     ]);
+  });
+
+  it("returns an empty plan when package.json is missing and never creates it", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", `${task.id}-missing`);
+    await rm(cwd, { recursive: true, force: true });
+    const requests: PackageCommandRequest[] = [];
+
+    const plan = await resolveTrailStepSelfUpdateTargets({
+      cwd,
+      packageCommandRunner: async (request) => {
+        requests.push(request);
+        return { exitCode: 0, stdout: JSON.stringify([{ version: "1.0.0" }]) };
+      },
+    });
+
+    expect(plan).toEqual({ targets: [], currentPackageNames: [] });
+    expect(requests).toEqual([]);
+    await expect(stat(join(cwd, "package.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("reports malformed package.json instead of treating it as empty", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", `${task.id}-malformed`);
+    await mkdir(cwd, { recursive: true });
+    const packageJsonPath = join(cwd, "package.json");
+    await writeFile(packageJsonPath, "{ not json", "utf8");
+    const requests: PackageCommandRequest[] = [];
+
+    await expect(
+      resolveTrailStepSelfUpdateTargets({
+        cwd,
+        packageCommandRunner: async (request) => {
+          requests.push(request);
+          return { exitCode: 0, stdout: "[]" };
+        },
+      }),
+    ).rejects.toThrow(UpdateTargetResolutionError);
+
+    expect(requests).toEqual([]);
+    expect(await readFile(packageJsonPath, "utf8")).toBe("{ not json");
+  });
+
+  it("reports non-object package.json instead of treating it as empty", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", `${task.id}-non-object`);
+    await mkdir(cwd, { recursive: true });
+    const packageJsonPath = join(cwd, "package.json");
+    await writeFile(packageJsonPath, "[]", "utf8");
+    const requests: PackageCommandRequest[] = [];
+
+    await expect(
+      resolveTrailStepSelfUpdateTargets({
+        cwd,
+        packageCommandRunner: async (request) => {
+          requests.push(request);
+          return { exitCode: 0, stdout: "[]" };
+        },
+      }),
+    ).rejects.toThrow(UpdateTargetResolutionError);
+
+    expect(requests).toEqual([]);
+    expect(await readFile(packageJsonPath, "utf8")).toBe("[]");
   });
 
   it("blocks when an installed mcp version cannot satisfy the target core", async ({ task }) => {

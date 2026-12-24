@@ -10,6 +10,7 @@ import {
   fetchNpmPackageMetadata,
   type NpmPackageMetadata,
 } from "../../packages/installer/installer.js";
+import { hasErrorCode } from "../../project/config/config.js";
 
 const trailstepPackageNames = [
   "@trailstep/core",
@@ -31,6 +32,7 @@ interface UpdateTarget {
   currentRange: string;
   targetVersion: string;
   dependencySection: DependencySection;
+  installRoot: string;
 }
 
 export interface TrailStepSelfUpdatePlan {
@@ -54,7 +56,10 @@ export async function resolveTrailStepSelfUpdateTargets({
   cwd,
   packageCommandRunner,
 }: ResolveTrailStepSelfUpdateTargetsOptions): Promise<TrailStepSelfUpdatePlan> {
-  const packageJson = await readRootPackageJson(cwd);
+  const packageJson = await readSelfUpdatePackageJson(cwd);
+  if (packageJson === undefined) {
+    return { targets: [], currentPackageNames: [] };
+  }
   const current = readCurrentTrailStepRanges(packageJson);
   if (current.size === 0) {
     return { targets: [], currentPackageNames: [] };
@@ -111,24 +116,32 @@ export async function resolveTrailStepSelfUpdateTargets({
 
   return {
     targets: [
-      createTarget("@trailstep/core", current, targetCore),
-      createTarget("@trailstep/authoring", current, targetAuthoring),
-      createTarget("@trailstep/cli", current, targetCli),
-      createOptionalTarget("@trailstep/mcp", current, mcpMetadata, targetCore),
+      createTarget("@trailstep/core", current, targetCore, cwd),
+      createTarget("@trailstep/authoring", current, targetAuthoring, cwd),
+      createTarget("@trailstep/cli", current, targetCli, cwd),
+      createOptionalTarget("@trailstep/mcp", current, mcpMetadata, targetCore, cwd),
       createOptionalTarget(
         "@trailstep/provider-claude",
         current,
         providerClaudeMetadata,
         targetCore,
+        cwd,
       ),
-      createOptionalTarget("@trailstep/provider-codex", current, providerCodexMetadata, targetCore),
+      createOptionalTarget(
+        "@trailstep/provider-codex",
+        current,
+        providerCodexMetadata,
+        targetCore,
+        cwd,
+      ),
       createOptionalTarget(
         "@trailstep/provider-gemini",
         current,
         providerGeminiMetadata,
         targetCore,
+        cwd,
       ),
-      createOptionalTarget("@trailstep/provider-pi", current, providerPiMetadata, targetCore),
+      createOptionalTarget("@trailstep/provider-pi", current, providerPiMetadata, targetCore, cwd),
     ].filter((target) => target.currentRange !== ""),
     currentPackageNames: [...current.keys()],
   };
@@ -139,9 +152,16 @@ function createOptionalTarget(
   current: Map<TrailStepPackageName, { range: string; section: DependencySection }>,
   metadata: NpmPackageMetadata,
   coreVersion: string,
+  installRoot: string,
 ): UpdateTarget {
   if (!current.has(packageName)) {
-    return { packageName, currentRange: "", targetVersion: "", dependencySection: "dependencies" };
+    return {
+      packageName,
+      currentRange: "",
+      targetVersion: "",
+      dependencySection: "dependencies",
+      installRoot,
+    };
   }
   const targetVersion = selectLatestCompatibleOrStable(metadata, coreVersion);
   if (!targetVersion) {
@@ -149,7 +169,7 @@ function createOptionalTarget(
       `No ${packageName} version has a @trailstep/core peer dependency compatible with ${coreVersion}.`,
     );
   }
-  return createTarget(packageName, current, targetVersion);
+  return createTarget(packageName, current, targetVersion, installRoot);
 }
 
 function selectLatestCompatibleOrStable(metadata: NpmPackageMetadata, coreVersion: string) {
@@ -184,6 +204,7 @@ function createTarget(
   packageName: TrailStepPackageName,
   current: Map<TrailStepPackageName, { range: string; section: DependencySection }>,
   targetVersion: string,
+  installRoot: string,
 ): UpdateTarget {
   const currentEntry = current.get(packageName);
   return {
@@ -191,6 +212,7 @@ function createTarget(
     currentRange: currentEntry?.range ?? "",
     targetVersion,
     dependencySection: currentEntry?.section ?? "dependencies",
+    installRoot,
   };
 }
 
@@ -221,7 +243,33 @@ function readCorePeerRange(
 }
 
 export async function readRootPackageJson(cwd: string): Promise<Record<string, unknown>> {
-  return JSON.parse(await readFile(join(cwd, "package.json"), "utf8")) as Record<string, unknown>;
+  const contents = await readFile(join(cwd, "package.json"), "utf8");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(contents) as unknown;
+  } catch {
+    throw new UpdateTargetResolutionError(`Malformed package.json in ${cwd}.`);
+  }
+  if (!isRecord(parsed)) {
+    throw new UpdateTargetResolutionError(`Malformed package.json in ${cwd}.`);
+  }
+  return parsed;
+}
+
+async function readSelfUpdatePackageJson(
+  installRoot: string,
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    return await readRootPackageJson(installRoot);
+  } catch (error) {
+    if (hasErrorCode(error) && error.code === "ENOENT") {
+      return undefined;
+    }
+    if (error instanceof UpdateTargetResolutionError) {
+      throw error;
+    }
+    throw new UpdateTargetResolutionError(`Failed to read package.json from ${installRoot}.`);
+  }
 }
 
 export function readPackageDependencyEntry(

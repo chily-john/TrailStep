@@ -1499,6 +1499,7 @@ describe("updateCommand", () => {
     const exitCode = await main({
       argv: ["update", "--all", "--assume-yes"],
       cwd,
+      homeDir: join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-home`),
       io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
       packageCommandRunner: latestTrailStepTwoAndWorkflowPackage,
       deprecationManifest: [
@@ -1890,6 +1891,7 @@ describe("updateCommand", () => {
     const exitCode = await main({
       argv: ["update", "--all", "--assume-yes"],
       cwd,
+      homeDir: join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-home`),
       io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
       packageCommandRunner: async (request) => {
         if (request.args[0] === "install") {
@@ -2059,6 +2061,7 @@ describe("updateCommand", () => {
     const exitCode = await main({
       argv: ["update", "--all"],
       cwd,
+      homeDir: join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-home`),
       io: { writeLine: (line) => events.push(`line:${line}`), writeError: () => undefined },
       prompts: {
         text: async () => "",
@@ -2533,6 +2536,335 @@ describe("updateCommand", () => {
     expect(exitCode).toBe(1);
     expect(errors.join("\n")).toContain('Unknown workflow "does-not-exist".');
     expect(lines.join("\n")).not.toContain("No workflow package updates");
+  });
+
+  it("treats a package-less project self-update as a no-op without creating package.json", async ({
+    task,
+  }) => {
+    const base = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-package-less`),
+    );
+    const cwd = join(base, "packages", "sub");
+    const homeDir = join(base, "home");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await mkdir(homeDir, { recursive: true });
+    await markProjectRoot(base);
+    const lines: string[] = [];
+    const errors: string[] = [];
+    const requests: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+
+    const exitCode = await main({
+      argv: ["update", "--project", "--assume-yes"],
+      cwd,
+      homeDir,
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      packageCommandRunner: async (request) => {
+        requests.push(request);
+        return latestTrailStepTwo(request);
+      },
+    });
+
+    expect({ exitCode, errors }).toEqual({ exitCode: 0, errors: [] });
+    expect(lines.join("\n")).toContain("No TrailStep package dependencies found in package.json");
+    expect(lines.join("\n")).not.toContain("Planned TrailStep package updates:");
+    expect(requests).toEqual([]);
+    await expect(stat(join(base, "package.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(cwd, "package.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("reports a non-object project package.json instead of treating it as empty", async ({
+    task,
+  }) => {
+    const base = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-bad-manifest`),
+    );
+    const homeDir = join(base, "home");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(homeDir, { recursive: true });
+    await markProjectRoot(base);
+    const packageJsonPath = join(base, "package.json");
+    await writeFile(packageJsonPath, "[1, 2, 3]", "utf8");
+    const errors: string[] = [];
+    const requests: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+
+    const exitCode = await main({
+      argv: ["update", "--project", "--assume-yes"],
+      cwd: base,
+      homeDir,
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+      packageCommandRunner: async (request) => {
+        requests.push(request);
+        return latestTrailStepTwo(request);
+      },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toMatch(/package\.json/u);
+    expect(requests).toEqual([]);
+    expect(await readFile(packageJsonPath, "utf8")).toBe("[1, 2, 3]");
+  });
+
+  it("updates global provider packages in the global packages root during --all without a project package.json", async ({
+    task,
+  }) => {
+    const base = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-all-provider`),
+    );
+    const cwd = join(base, "project");
+    const homeDir = join(base, "home");
+    const globalInstallRoot = join(homeDir, ".trailstep", "packages");
+    const globalManifestPath = join(globalInstallRoot, "package.json");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await mkdir(globalInstallRoot, { recursive: true });
+    await markProjectRoot(cwd);
+    await writeFile(
+      globalManifestPath,
+      `${JSON.stringify(
+        {
+          dependencies: {
+            "@trailstep/provider-pi": "^1.0.0",
+            "left-pad": "^1.3.0",
+          },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const lines: string[] = [];
+    const errors: string[] = [];
+    const installRequests: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+    const metadataCwds: string[] = [];
+
+    const exitCode = await main({
+      argv: ["update", "--all", "--assume-yes"],
+      cwd,
+      homeDir,
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      packageCommandRunner: async (request) => {
+        if (request.args[0] === "install") {
+          installRequests.push(request);
+          return { exitCode: 0 };
+        }
+        metadataCwds.push(request.cwd);
+        return latestTrailStepTwo(request);
+      },
+    });
+
+    const globalPackageJson = JSON.parse(await readFile(globalManifestPath, "utf8")) as {
+      dependencies: Record<string, string>;
+    };
+    const output = lines.join("\n");
+    expect({ exitCode, errors }).toEqual({ exitCode: 0, errors: [] });
+    expect(globalPackageJson).toEqual({
+      dependencies: {
+        "@trailstep/provider-pi": "^2.0.0",
+        "left-pad": "^1.3.0",
+      },
+    });
+    expect(metadataCwds).toEqual(expect.arrayContaining([cwd, globalInstallRoot]));
+    expect(installRequests).toEqual([
+      { command: "npm", args: ["install", "--global", "@trailstep/cli@2.0.0"], cwd },
+      { command: "npm", args: ["install"], cwd: globalInstallRoot },
+    ]);
+    expect(output).toContain(
+      `Planned global TrailStep provider package updates (install root: ${globalInstallRoot}):`,
+    );
+    expect(output).toContain("@trailstep/provider-pi: ^1.0.0 -> 2.0.0");
+    await expect(stat(join(cwd, "package.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("does not create a missing global packages manifest during update --all", async ({ task }) => {
+    const base = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-all-no-manifest`),
+    );
+    const cwd = join(base, "project");
+    const homeDir = join(base, "home");
+    const currentVersion = (
+      JSON.parse(await readFile("package.json", "utf8")) as {
+        version: string;
+      }
+    ).version;
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await mkdir(homeDir, { recursive: true });
+    await markProjectRoot(cwd);
+    const lines: string[] = [];
+    const installRequests: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+
+    const exitCode = await main({
+      argv: ["update", "--all", "--assume-yes"],
+      cwd,
+      homeDir,
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      packageCommandRunner: async (request) => {
+        if (request.args[0] === "install") {
+          installRequests.push(request);
+          return { exitCode: 0 };
+        }
+        return { exitCode: 0, stdout: JSON.stringify([{ version: currentVersion }]) };
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(installRequests).toEqual([]);
+    expect(lines.join("\n")).not.toContain("Planned global TrailStep provider package updates");
+    await expect(stat(join(homeDir, ".trailstep", "packages"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(stat(join(cwd, "package.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("leaves the global provider manifest untouched for a bare update", async ({ task }) => {
+    const base = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-bare-update`),
+    );
+    const cwd = join(base, "project");
+    const homeDir = join(base, "home");
+    const globalInstallRoot = join(homeDir, ".trailstep", "packages");
+    const globalManifestPath = join(globalInstallRoot, "package.json");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await mkdir(globalInstallRoot, { recursive: true });
+    await markProjectRoot(cwd);
+    const originalGlobalManifest = `${JSON.stringify(
+      {
+        dependencies: {
+          "@trailstep/provider-pi": "^1.0.0",
+          "left-pad": "^1.3.0",
+        },
+      },
+      null,
+      2,
+    )}\n`;
+    await writeFile(globalManifestPath, originalGlobalManifest, "utf8");
+    const lines: string[] = [];
+    const installRequests: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+
+    const exitCode = await main({
+      argv: ["update", "--assume-yes"],
+      cwd,
+      homeDir,
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      packageCommandRunner: async (request) => {
+        if (request.args[0] === "install") {
+          installRequests.push(request);
+          return { exitCode: 0 };
+        }
+        return latestTrailStepTwo(request);
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(await readFile(globalManifestPath, "utf8")).toBe(originalGlobalManifest);
+    expect(installRequests).toEqual([
+      { command: "npm", args: ["install", "--global", "@trailstep/cli@2.0.0"], cwd },
+    ]);
+    expect(lines.join("\n")).not.toContain("Planned global TrailStep provider package updates");
+  });
+
+  it("leaves the global provider manifest untouched for a project update", async ({ task }) => {
+    const base = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-project-only`),
+    );
+    const cwd = join(base, "project");
+    const homeDir = join(base, "home");
+    const globalInstallRoot = join(homeDir, ".trailstep", "packages");
+    const globalManifestPath = join(globalInstallRoot, "package.json");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await mkdir(globalInstallRoot, { recursive: true });
+    await markProjectRoot(cwd);
+    await writeFile(
+      join(cwd, "package.json"),
+      `${JSON.stringify({ dependencies: { "@trailstep/core": "^1.0.0" } }, null, 2)}\n`,
+      "utf8",
+    );
+    const originalGlobalManifest = `${JSON.stringify(
+      { dependencies: { "@trailstep/provider-pi": "^1.0.0", "left-pad": "^1.3.0" } },
+      null,
+      2,
+    )}\n`;
+    await writeFile(globalManifestPath, originalGlobalManifest, "utf8");
+    const lines: string[] = [];
+    const installRequests: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+
+    const exitCode = await main({
+      argv: ["update", "--project", "--assume-yes"],
+      cwd,
+      homeDir,
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      packageCommandRunner: async (request) => {
+        if (request.args[0] === "install") {
+          installRequests.push(request);
+          return { exitCode: 0 };
+        }
+        return latestTrailStepTwo(request);
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(await readFile(globalManifestPath, "utf8")).toBe(originalGlobalManifest);
+    expect(installRequests).toHaveLength(1);
+    expect(installRequests.every((request) => request.cwd === cwd)).toBe(true);
+    expect(lines.join("\n")).not.toContain("Planned global TrailStep provider package updates");
+  });
+
+  it("leaves the global provider manifest untouched for --workflows and --workflow", async ({
+    task,
+  }) => {
+    const base = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-workflow-only`),
+    );
+    const cwd = join(base, "project");
+    const homeDir = join(base, "home");
+    const globalInstallRoot = join(homeDir, ".trailstep", "packages");
+    const globalManifestPath = join(globalInstallRoot, "package.json");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(join(cwd, ".trailstep"), { recursive: true });
+    await mkdir(globalInstallRoot, { recursive: true });
+    await markProjectRoot(cwd);
+    await writeFile(join(cwd, "package.json"), JSON.stringify({ name: "consumer" }), "utf8");
+    await writeFile(
+      join(cwd, ".trailstep", "config.json"),
+      JSON.stringify({ workflows: { project: { review: "./workflows/review.mjs" } } }),
+      "utf8",
+    );
+    const originalGlobalManifest = `${JSON.stringify(
+      { dependencies: { "@trailstep/provider-pi": "^1.0.0", "left-pad": "^1.3.0" } },
+      null,
+      2,
+    )}\n`;
+    await writeFile(globalManifestPath, originalGlobalManifest, "utf8");
+    const installRequests: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+
+    for (const argv of [
+      ["update", "--workflows", "--assume-yes"],
+      ["update", "--workflow=project/review", "--assume-yes"],
+    ] as const) {
+      const lines: string[] = [];
+      const exitCode = await main({
+        argv: [...argv],
+        cwd,
+        homeDir,
+        io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+        packageCommandRunner: async (request) => {
+          if (request.args[0] === "install") {
+            installRequests.push(request);
+            return { exitCode: 0 };
+          }
+          return latestTrailStepTwo(request);
+        },
+      });
+
+      expect(exitCode).toBe(0);
+      expect(lines.join("\n")).not.toContain("Planned global TrailStep provider package updates");
+    }
+
+    expect(installRequests).toEqual([]);
+    expect(await readFile(globalManifestPath, "utf8")).toBe(originalGlobalManifest);
   });
 
   it("reports registry resolution failures as CLI errors", async ({ task }) => {

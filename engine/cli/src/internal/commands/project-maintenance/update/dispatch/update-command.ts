@@ -19,7 +19,7 @@ import {
   defaultPackageCommandRunner,
   NpmRegistryError,
 } from "../../../../packages/installer/installer.js";
-import { projectScopeLocation } from "../../../../project/scope/scope.js";
+import { projectWorkspace, scopeLayout } from "../../../../project/scope/scope.js";
 import {
   applyRecommendedConfigApplications,
   confirmRecommendedConfigAdditions,
@@ -38,7 +38,12 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
   parseArgs: parseUpdateInvocation,
   async run(args, context) {
     try {
-      const projectRoot = (await projectScopeLocation(context)).projectRoot;
+      const workspace = await projectWorkspace(context);
+      const projectRoot = workspace.projectRoot;
+      const globalPackageLayout = scopeLayout("global", {
+        projectRoot,
+        homeDir: workspace.homeDir,
+      });
       const globalCliPlan =
         args.scope.kind === "global" || args.scope.kind === "all"
           ? await resolveGlobalCliUpdateTarget({
@@ -50,6 +55,13 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
         args.scope.kind === "project" || args.scope.kind === "all"
           ? await resolveTrailStepSelfUpdateTargets({
               cwd: projectRoot,
+              packageCommandRunner: context.packageCommandRunner,
+            })
+          : undefined;
+      const globalProviderPlan =
+        args.scope.kind === "all"
+          ? await resolveTrailStepSelfUpdateTargets({
+              cwd: globalPackageLayout.packageInstallRoot,
               packageCommandRunner: context.packageCommandRunner,
             })
           : undefined;
@@ -77,6 +89,7 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
         args,
         context,
         selfPlan,
+        globalProviderPlan,
         workflowPlan: workflowPlanToApply,
       });
       const blocked = findings.some((finding) => finding.severity === "blocking");
@@ -121,9 +134,11 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
         await findStaleTrackedPackagedTrailStepSkillInstallations(context);
       const hasGlobalCliChanges = (globalCliPlan?.targets.length ?? 0) > 0;
       const hasSelfChanges = (selfPlan?.targets.length ?? 0) > 0;
+      const hasGlobalProviderChanges = (globalProviderPlan?.targets.length ?? 0) > 0;
       const hasWorkflowChanges = workflowTargetsToApply.length > 0;
       const hasSkillChanges = staleSkillInstallations.length > 0;
-      const hasPackageChanges = hasGlobalCliChanges || hasSelfChanges || hasWorkflowChanges;
+      const hasPackageChanges =
+        hasGlobalCliChanges || hasSelfChanges || hasGlobalProviderChanges || hasWorkflowChanges;
       if (!hasPackageChanges && !hasSkillChanges && !hasRecommendedConfigAdditions) {
         context.io.writeLine(noChangesMessage(args, globalCliPlan, selfPlan, workflowPlan));
         return 0;
@@ -147,6 +162,17 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
         }
       }
 
+      if (hasGlobalProviderChanges && globalProviderPlan) {
+        context.io.writeLine(
+          `Planned global TrailStep provider package updates (install root: ${globalPackageLayout.packageInstallRoot}):`,
+        );
+        for (const target of globalProviderPlan.targets) {
+          context.io.writeLine(
+            `  ${target.packageName}: ${target.currentRange} -> ${target.targetVersion}`,
+          );
+        }
+      }
+
       if (hasWorkflowChanges) {
         context.io.writeLine("Planned workflow package updates:");
         for (const target of workflowTargetsToApply) {
@@ -164,8 +190,7 @@ export const updateCommand: CliCommand<UpdateCommandArgs> = {
       }
 
       const updateGroups = createDependencyUpdateGroups({
-        cwd: projectRoot,
-        selfUpdates: selfPlan?.targets ?? [],
+        selfUpdates: [...(selfPlan?.targets ?? []), ...(globalProviderPlan?.targets ?? [])],
         workflowUpdates: workflowTargetsToApply,
       });
       const hasOtherChanges = hasPackageChanges || hasSkillChanges;

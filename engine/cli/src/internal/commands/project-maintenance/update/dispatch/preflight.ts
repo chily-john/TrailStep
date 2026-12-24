@@ -16,6 +16,7 @@ export interface CollectPreflightFindingsOptions {
   readonly args: UpdateCommandArgs;
   readonly context: CliCommandContext;
   readonly selfPlan?: TrailStepSelfUpdatePlan;
+  readonly globalProviderPlan?: TrailStepSelfUpdatePlan;
   readonly workflowPlan?: WorkflowPackageUpdatePlan;
 }
 
@@ -28,16 +29,18 @@ export async function collectPreflightFindings({
   args,
   context,
   selfPlan,
+  globalProviderPlan,
   workflowPlan,
 }: CollectPreflightFindingsOptions): Promise<readonly DeprecationFinding[]> {
   const findings: DeprecationFinding[] = [];
   const projectRoot = (await projectScope(context)).projectRoot;
   const installedVersions = await resolveInstalledTrailStepVersions({ cwd: projectRoot });
-  const targetTrailStepVersions = selfPlan
-    ? versionsForPreflight(installedVersions, selfPlan)
-    : installedVersions;
+  const targetTrailStepVersions =
+    selfPlan || globalProviderPlan
+      ? versionsForPreflight(installedVersions, [selfPlan, globalProviderPlan])
+      : installedVersions;
 
-  if (selfPlan) {
+  if (selfPlan || globalProviderPlan) {
     const versionsByPackageName = targetTrailStepVersions;
 
     const targets = await resolveDeprecationScanTargets({
@@ -90,15 +93,17 @@ function versionsForPreflight(
     string,
     { readonly installedVersion?: string; readonly targetVersion: string }
   >,
-  selfPlan: TrailStepSelfUpdatePlan,
+  plans: readonly (TrailStepSelfUpdatePlan | undefined)[],
 ): Map<string, { readonly installedVersion?: string; readonly targetVersion: string }> {
   const versionsByPackageName = new Map(installedVersions);
-  for (const target of selfPlan.targets) {
-    const installedVersion = installedVersions.get(target.packageName)?.installedVersion;
-    versionsByPackageName.set(target.packageName, {
-      ...(installedVersion === undefined ? {} : { installedVersion }),
-      targetVersion: target.targetVersion,
-    });
+  for (const plan of plans) {
+    for (const target of plan?.targets ?? []) {
+      const installedVersion = installedVersions.get(target.packageName)?.installedVersion;
+      versionsByPackageName.set(target.packageName, {
+        ...(installedVersion === undefined ? {} : { installedVersion }),
+        targetVersion: target.targetVersion,
+      });
+    }
   }
   return versionsByPackageName;
 }

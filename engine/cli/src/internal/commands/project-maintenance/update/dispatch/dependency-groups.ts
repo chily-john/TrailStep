@@ -1,4 +1,3 @@
-import type { WorkflowPackageUpdateTarget } from "../../../../notices/updates/updates.js";
 import type { PackageJsonDependencyUpdate } from "../../../../packages/installer/installer.js";
 import { preserveRangeStyle } from "../../../../packages/installer/installer.js";
 
@@ -7,23 +6,25 @@ export interface DependencyUpdateGroup {
   readonly updates: readonly PackageJsonDependencyUpdate[];
 }
 
+export interface RootedPackageJsonDependencyUpdate extends PackageJsonDependencyUpdate {
+  readonly installRoot: string;
+}
+
 /**
  * Groups the planned dependency updates by the directory whose `package.json`
- * is rewritten. Self updates land in the current project; workflow package
- * updates land in their own install root.
+ * is rewritten. Each planned update carries its own install root, so self,
+ * global provider and workflow package updates land in the manifest they were
+ * planned from.
  */
 export function createDependencyUpdateGroups({
-  cwd,
   selfUpdates,
   workflowUpdates,
 }: {
-  readonly cwd: string;
-  readonly selfUpdates: readonly PackageJsonDependencyUpdate[];
-  readonly workflowUpdates: readonly WorkflowPackageUpdateTarget[];
+  readonly selfUpdates: readonly RootedPackageJsonDependencyUpdate[];
+  readonly workflowUpdates: readonly RootedPackageJsonDependencyUpdate[];
 }): readonly DependencyUpdateGroup[] {
   const groups = new Map<string, PackageJsonDependencyUpdate[]>();
-  addDependencyUpdates(groups, cwd, selfUpdates);
-  for (const update of workflowUpdates) {
+  for (const update of [...selfUpdates, ...workflowUpdates]) {
     addDependencyUpdates(groups, update.installRoot, [update]);
   }
   return [...groups.entries()].map(([installRoot, updates]) => ({ installRoot, updates }));

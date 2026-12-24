@@ -223,8 +223,9 @@ describe("dead-code lane seams", () => {
     expect(summary).not.toContain("knip.jsonc ");
     const backlog = JSON.parse(
       fake.written.get(`${REPO}/artifacts/configured-backlog.json`) ?? "{}",
-    ) as { surface: { packages: string[] } };
+    ) as { surface: { packages: string[] }; knipConfig: { configPath: string } };
     expect(backlog.surface.packages).toEqual(["@fixture/stray"]);
+    expect(backlog.knipConfig.configPath).toBe("config/knip.custom.jsonc");
   });
 
   it("does not read knip/allowlist or workspace files unless the dead-code lane is invoked", () => {

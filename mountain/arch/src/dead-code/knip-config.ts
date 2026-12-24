@@ -150,12 +150,12 @@ function stripJsonc(text: string): string {
   return output;
 }
 
-function stringArray(value: unknown, label: string): string[] {
+function stringArray(value: unknown, label: string, configPath: string): string[] {
   if (value === undefined) {
     return [];
   }
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
-    throw new Error(`knip.jsonc "${label}" must be an array of strings`);
+    throw new Error(`${configPath} "${label}" must be an array of strings`);
   }
 
   return value;
@@ -170,24 +170,28 @@ function isSourceException(pattern: string): boolean {
   return pattern.startsWith("src/") && !pattern.startsWith("!") && !pattern.endsWith("!");
 }
 
-function parseKnipConfig(text: string): KnipConfigShape {
+function parseKnipConfig(text: string, configPath: string): KnipConfigShape {
   const parsed: unknown = JSON.parse(stripJsonc(text));
   if (!isRecord(parsed)) {
-    throw new Error("knip.jsonc must be a JSON object");
+    throw new Error(`${configPath} must be a JSON object`);
   }
 
-  const ignore = stringArray(parsed.ignore, "ignore");
-  const ignoreDependencies = stringArray(parsed.ignoreDependencies, "ignoreDependencies");
+  const ignore = stringArray(parsed.ignore, "ignore", configPath);
+  const ignoreDependencies = stringArray(
+    parsed.ignoreDependencies,
+    "ignoreDependencies",
+    configPath,
+  );
   const projectExceptions: { workspace: string; pattern: string }[] = [];
   if (parsed.workspaces !== undefined) {
     if (!isRecord(parsed.workspaces)) {
-      throw new Error('knip.jsonc "workspaces" must be an object');
+      throw new Error(`${configPath} "workspaces" must be an object`);
     }
     for (const [workspace, value] of Object.entries(parsed.workspaces)) {
       if (!isRecord(value)) {
-        throw new Error(`knip.jsonc workspace ${JSON.stringify(workspace)} must be an object`);
+        throw new Error(`${configPath} workspace ${JSON.stringify(workspace)} must be an object`);
       }
-      const project = stringArray(value.project, `workspaces[${workspace}].project`);
+      const project = stringArray(value.project, `workspaces[${workspace}].project`, configPath);
       for (const pattern of project) {
         if (isSourceException(pattern)) {
           projectExceptions.push({ workspace, pattern });
@@ -227,8 +231,9 @@ function compareText(left: string, right: string): number {
 export function reviewKnipConfig(
   text: string,
   review: readonly KnipConfigReviewEntry[] = [],
+  configPath: string = KNIP_CONFIG_PATH,
 ): KnipConfigReview {
-  const config = parseKnipConfig(text);
+  const config = parseKnipConfig(text, configPath);
   const declared: KnipConfigRef[] = [
     ...config.ignore.map((pattern) => ({
       workspace: ".",
@@ -263,5 +268,5 @@ export function reviewKnipConfig(
     .map(({ workspace, scope, pattern }) => ({ workspace, scope, pattern }))
     .sort(compareRefs);
 
-  return { configPath: KNIP_CONFIG_PATH, entries, migrate, unreviewed, missing };
+  return { configPath, entries, migrate, unreviewed, missing };
 }

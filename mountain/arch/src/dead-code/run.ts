@@ -278,7 +278,11 @@ function measure(
       readText: io.tryReadText,
       listFiles: io.listFiles,
     }),
-    knipConfig: reviewKnipConfig(knipConfigText, config.knipConfigReview ?? []),
+    knipConfig: reviewKnipConfig(
+      knipConfigText,
+      config.knipConfigReview ?? [],
+      displayPath(options.repoRoot, options.knipConfigPath),
+    ),
   };
 }
 

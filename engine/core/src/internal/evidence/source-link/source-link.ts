@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import {
   type EvidenceSourceRef,
@@ -9,6 +9,10 @@ import {
 } from "../../../contracts/evidence/evidence.js";
 import { isNodeError } from "../../../json/json.js";
 import { scanRunEventsBounded } from "../../run-store/events/events.js";
+import {
+  resolveContainedRunArtifactPath,
+  validateRunIdentifier,
+} from "../../run-store/run-store.js";
 import { readArchiveManifest } from "../archive/archive.js";
 import {
   assertSourceSelector,
@@ -17,6 +21,21 @@ import {
   RUN_ID_PATTERN,
   resolveEvidenceQueryLimits,
 } from "../projection/projection.js";
+
+const CONTAINMENT_FAILURE = {
+  code: "unsupported-source",
+  message: "The evidence source path could not be confined to the evidence directory.",
+} as const;
+
+function containmentRejected(sourceRef: EvidenceSourceRef): ResolvedEvidenceSourceLink {
+  return {
+    sourceRef,
+    storage: "hot",
+    exists: false,
+    coverage: "unknown",
+    diagnostics: [CONTAINMENT_FAILURE],
+  };
+}
 
 /**
  * Resolve a stable source link. The returned reference contains the scoped run
@@ -33,20 +52,41 @@ export async function resolveSourceLink(
   }
   const runsRoot = resolve(options.runsRoot);
   const limits = resolveEvidenceQueryLimits(options.limits);
-  const hotRunDir = join(runsRoot, runId);
   const selector =
     options.artifactPath === undefined
       ? ({ eventId: options.eventId } as const)
       : ({ artifactPath: options.artifactPath } as const);
   const sourceRef: EvidenceSourceRef = { run: options.run, ...selector };
+  let hotRunDir: string;
+  try {
+    const validated = await validateRunIdentifier(runId, {
+      cwd: runsRoot,
+      runsRoot,
+      access: "mutate",
+      form: "name",
+    });
+    hotRunDir = validated.canonicalRunDir;
+  } catch {
+    return containmentRejected(sourceRef);
+  }
 
   if (await isDirectory(hotRunDir)) {
     if (options.artifactPath !== undefined) {
       if (isSafeEvidenceArtifactPath(options.artifactPath) === false) {
         throw new TypeError("artifactPath must be a safe run-relative path.");
       }
+      let containedArtifactPath: string;
       try {
-        await stat(join(hotRunDir, options.artifactPath));
+        containedArtifactPath = await resolveContainedRunArtifactPath(
+          hotRunDir,
+          options.artifactPath,
+          { canonical: true },
+        );
+      } catch {
+        return containmentRejected(sourceRef);
+      }
+      try {
+        await stat(containedArtifactPath);
         return { sourceRef, storage: "hot", exists: true, coverage: "complete", diagnostics: [] };
       } catch (error) {
         return {
@@ -66,8 +106,16 @@ export async function resolveSourceLink(
       }
     }
 
+    let eventsFile: string;
+    try {
+      eventsFile = await resolveContainedRunArtifactPath(hotRunDir, "events.jsonl", {
+        canonical: true,
+      });
+    } catch {
+      return containmentRejected(sourceRef);
+    }
     const scan = await scanRunEventsBounded({
-      eventsFile: join(hotRunDir, "events.jsonl"),
+      eventsFile,
       maxBytes: limits.maxEventBytesPerRun,
       maxLineBytes: limits.maxLineBytes,
       maxEvents: limits.maxEventsPerRun,

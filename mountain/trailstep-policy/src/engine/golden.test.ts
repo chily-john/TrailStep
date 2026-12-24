@@ -148,10 +148,13 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // value edges (the artifacts front-door re-export and the owner module's import
 // of contracts/trailstep/trailstep): 1334/786 -> 1336/788, files 298 -> 299,
 // type edges hold at 548.
+// HS3-4/AQ4-3 hot-evidence containment adds three production value edges
+// (retrieve/inspect/source-link import the run-store front-door containment
+// helpers): 299/1336/788/548 -> 299/1339/791/548.
 const GOLDEN = {
   files: { expected: 299, delta: 5 },
-  edges: { expected: 1336, delta: 15 },
-  valueEdges: { expected: 788, delta: 10 },
+  edges: { expected: 1339, delta: 15 },
+  valueEdges: { expected: 791, delta: 10 },
   typeEdges: { expected: 548, delta: 10 },
 } as const;
 
@@ -298,10 +301,11 @@ const GOLDEN = {
 // `internal/run-store/artifacts/project-state-store.ts` and re-exports it
 // through the artifacts front door: one production file and two value edges,
 // 1334/786 -> 1336/788; type edges hold at 548.
+// HS3-4/AQ4-3 hot-evidence containment: 299/1336/788/548 -> 299/1339/791/548.
 const MEASURED = {
   files: 299,
-  edges: 1336,
-  valueEdges: 788,
+  edges: 1339,
+  valueEdges: 791,
   typeEdges: 548,
 } as const;
 

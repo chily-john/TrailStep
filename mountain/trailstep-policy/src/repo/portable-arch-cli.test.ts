@@ -119,8 +119,12 @@ describe("portable architecture CLI entry", () => {
     // imports the owner module and the trailstep contract helpers, and
     // index.test.ts adds two root type-reference edges. Re-anchored
     // 1168/3545 -> 1170/3553.
-    expect(written.files.total).toBe(1170);
-    expect(written.edges.total).toBe(3553);
+    // Post-rename tree baseline (HS8-1 validation replay and the flows
+    // reliability test) measured 1172 files / 3567 edges; HS3-4/AQ4-3
+    // hot-evidence containment adds three core production value edges:
+    // 1172/3567 -> 1172/3570.
+    expect(written.files.total).toBe(1172);
+    expect(written.edges.total).toBe(3570);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

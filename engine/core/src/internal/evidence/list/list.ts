@@ -1,7 +1,5 @@
 import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
-
 import type {
   EvidenceCoverage,
   EvidenceDiagnostic,
@@ -75,7 +73,7 @@ export async function listRunEvidence(
     const runId = entry.name;
     try {
       const inspected = await inspectHotRun({
-        runDir: join(runsRoot, runId),
+        runsRoot,
         runId,
         project: options.project,
         limits,

@@ -1,10 +1,14 @@
-import { mkdir, mkdtemp, symlink } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { isReservedRunsRootEntry, validateRunIdentifier } from "./run-identifier.js";
+import {
+  isReservedRunsRootEntry,
+  resolveContainedRunArtifactPath,
+  validateRunIdentifier,
+} from "./run-identifier.js";
 
 async function makeFixture(): Promise<{
   readonly root: string;
@@ -263,5 +267,94 @@ describe("canonical run identifier validation", () => {
     // The end-anchored aliases must still be caught at the same length.
     expect(isReservedRunsRootEntry(`.archive${" ".repeat(100_000)}`)).toBe(true);
     expect(isReservedRunsRootEntry(`.staging${" .".repeat(50_000)}`)).toBe(true);
+  });
+
+  const POSIX = process.platform !== "win32";
+  const CAN_CHMOD = POSIX && process.getuid?.() !== 0;
+
+  it.skipIf(!POSIX)(
+    "returns the canonical contained target only when requested and preserves lexical default",
+    async () => {
+      const { runsRoot } = await makeFixture();
+      const runDir = join(runsRoot, "run");
+      await mkdir(runDir, { recursive: true });
+      await writeFile(join(runDir, "target.txt"), "contained", "utf8");
+      await symlink("target.txt", join(runDir, "link.txt"));
+
+      const lexical = join(runDir, "link.txt");
+      expect(await resolveContainedRunArtifactPath(runDir, "link.txt")).toBe(lexical);
+
+      const canonical = await resolveContainedRunArtifactPath(runDir, "link.txt", {
+        canonical: true,
+      });
+      const canonicalTarget = await resolveContainedRunArtifactPath(runDir, "target.txt", {
+        canonical: true,
+      });
+      expect(canonical).toBe(canonicalTarget);
+      expect(canonical).not.toBe(lexical);
+      expect(canonical.endsWith("target.txt")).toBe(true);
+    },
+  );
+
+  it.skipIf(!POSIX)(
+    "rejects an escaping artifact symlink in lexical and canonical modes",
+    async () => {
+      const { root, runsRoot } = await makeFixture();
+      const runDir = join(runsRoot, "run");
+      await mkdir(runDir, { recursive: true });
+      const outside = join(root, "outside.txt");
+      await writeFile(outside, "secret", "utf8");
+      await symlink(outside, join(runDir, "escape.txt"));
+
+      await expect(resolveContainedRunArtifactPath(runDir, "escape.txt")).rejects.toMatchObject({
+        failure: { code: "run_name_reserved" },
+      });
+      await expect(
+        resolveContainedRunArtifactPath(runDir, "escape.txt", { canonical: true }),
+      ).rejects.toMatchObject({ failure: { code: "run_name_reserved" } });
+    },
+  );
+
+  it.skipIf(!POSIX)("rejects an in-root reserved-directory symlink for mutate access", async () => {
+    const { root, runsRoot } = await makeFixture();
+    await mkdir(join(runsRoot, ".archive"), { recursive: true });
+    await symlink(join(runsRoot, ".archive"), join(runsRoot, "alias"), "dir");
+
+    await expect(
+      validateRunIdentifier("alias", {
+        cwd: root,
+        runsRoot,
+        access: "mutate",
+      }),
+    ).rejects.toMatchObject({ failure: { code: "run_name_reserved" } });
+  });
+
+  it.skipIf(!POSIX)("propagates ELOOP from helper canonicalization", async () => {
+    const { runsRoot } = await makeFixture();
+    const runDir = join(runsRoot, "run");
+    await mkdir(runDir, { recursive: true });
+    await symlink("loop.txt", join(runDir, "loop.txt"));
+
+    await expect(resolveContainedRunArtifactPath(runDir, "loop.txt")).rejects.toMatchObject({
+      code: "ELOOP",
+    });
+    await expect(
+      resolveContainedRunArtifactPath(runDir, "loop.txt", { canonical: true }),
+    ).rejects.toMatchObject({ code: "ELOOP" });
+  });
+
+  it.skipIf(!CAN_CHMOD)("propagates EACCES from helper canonicalization", async () => {
+    const { runsRoot } = await makeFixture();
+    const runDir = join(runsRoot, "run");
+    await mkdir(runDir, { recursive: true });
+    await writeFile(join(runDir, "target.txt"), "contained", "utf8");
+    await chmod(runDir, 0o000);
+    try {
+      await expect(
+        resolveContainedRunArtifactPath(runDir, "target.txt", { canonical: true }),
+      ).rejects.toMatchObject({ code: "EACCES" });
+    } finally {
+      await chmod(runDir, 0o755);
+    }
   });
 });

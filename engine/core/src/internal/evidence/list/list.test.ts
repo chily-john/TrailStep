@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -543,5 +543,123 @@ describe("bounded evidence query", () => {
     expect(listed.coverage).toBe("partial");
     expect(listed.truncated).toBe(true);
     expect(listed.diagnostics.map((diagnostic) => diagnostic.code)).toContain("budget-exceeded");
+  });
+
+  const POSIX = process.platform !== "win32";
+  const CAN_CHMOD = POSIX && process.getuid?.() !== 0;
+  const HOT_RUN_MESSAGE = "The hot run evidence could not be confined to the run directory.";
+
+  function expectListedUnreadable(
+    listed: Awaited<ReturnType<typeof listRunEvidence>>,
+    runId: string,
+    forbidden: readonly string[],
+  ): void {
+    const entry = listed.entries.find((candidate) => candidate.run.runId === runId);
+    expect(entry).toBeDefined();
+    expect(entry?.execution).toEqual({
+      state: "unknown",
+      storage: "unreadable",
+      coverage: "unknown",
+      diagnostics: [{ code: "unsupported-source", message: HOT_RUN_MESSAGE }],
+    });
+    expect(listed.bytesRead).toBe(0);
+    const serialized = JSON.stringify(listed);
+    for (const value of forbidden) {
+      expect(serialized).not.toContain(value);
+    }
+    expect(serialized).not.toMatch(/ELOOP|EACCES|ENOENT|ENOTDIR|permission denied|realpath/u);
+  }
+
+  it.skipIf(!POSIX)("skips symlinked run-directory entries", async () => {
+    const runsRoot = await makeRunsRoot();
+    const outsideDir = await makeRunsRoot();
+    const canary = "CANARY-SYMLINKED-RUN-ENTRY";
+    await writeFile(join(outsideDir, "events.jsonl"), canary, "utf8");
+    const realRunDir = await writeRun(runsRoot, "real-run", [
+      event("workflow.started"),
+      event("workflow.completed"),
+    ]);
+    expect(realRunDir).toBe(join(runsRoot, "real-run"));
+    await symlink("real-run", join(runsRoot, "alias-run"), "dir");
+    await symlink(outsideDir, join(runsRoot, "escape-run"), "dir");
+
+    const listed = await listRunEvidence({
+      runsRoot,
+      project,
+      includeArchived: false,
+      limits: { deadlineMs: 10_000 },
+    });
+    expect(listed.entries.map((entry) => entry.run.runId)).toEqual(["real-run"]);
+    expect(listed.scannedRuns).toBe(1);
+    expect(JSON.stringify(listed)).not.toContain(canary);
+    expect(JSON.stringify(listed)).not.toContain("alias-run");
+    expect(JSON.stringify(listed)).not.toContain("escape-run");
+  });
+
+  it.skipIf(!POSIX)(
+    "reports a real run with escaping evidence as unreadable without leaking bytes",
+    async () => {
+      const runsRoot = await makeRunsRoot();
+      const outsideDir = await makeRunsRoot();
+      const canary = "CANARY-LIST-ESCAPING-EVENTS";
+      const outsideEvents = join(outsideDir, "events.jsonl");
+      await writeFile(
+        outsideEvents,
+        `${JSON.stringify(event("workflow.started", { payload: { message: canary } }))}\n`,
+        "utf8",
+      );
+      const runDir = await writeRun(runsRoot, "escape-events-run", [event("workflow.started")]);
+      await unlink(join(runDir, "events.jsonl"));
+      await symlink(outsideEvents, join(runDir, "events.jsonl"));
+
+      const listed = await listRunEvidence({
+        runsRoot,
+        project,
+        includeArchived: false,
+        limits: { deadlineMs: 10_000 },
+      });
+      expect(listed.entries).toHaveLength(1);
+      expectListedUnreadable(listed, "escape-events-run", [canary, outsideDir, outsideEvents]);
+    },
+  );
+
+  it.skipIf(!POSIX)("reports ELOOP hot sources as unreadable evidence", async () => {
+    const runsRoot = await makeRunsRoot();
+    const eventsRunDir = await writeRun(runsRoot, "loop-events-run", [event("workflow.started")]);
+    await unlink(join(eventsRunDir, "events.jsonl"));
+    await symlink("events.jsonl", join(eventsRunDir, "events.jsonl"));
+    const lockRunDir = await writeRun(runsRoot, "loop-lock-run", [event("workflow.started")]);
+    await symlink("run.lock", join(lockRunDir, "run.lock"));
+
+    const listed = await listRunEvidence({
+      runsRoot,
+      project,
+      includeArchived: false,
+      limits: { deadlineMs: 10_000 },
+    });
+    expect(listed.entries).toHaveLength(2);
+    expectListedUnreadable(listed, "loop-events-run", [join(eventsRunDir, "events.jsonl")]);
+    expectListedUnreadable(listed, "loop-lock-run", [join(lockRunDir, "run.lock")]);
+  });
+
+  it.skipIf(!CAN_CHMOD)("reports EACCES hot preflight as unreadable evidence", async () => {
+    const runsRoot = await makeRunsRoot();
+    const canary = "CANARY-LIST-DENIED";
+    const runDir = await writeRun(runsRoot, "denied-run", [event("workflow.started")], {
+      artifacts: { "state.json": JSON.stringify({ output: canary }) },
+    });
+    await chmod(runDir, 0o000);
+    try {
+      const listed = await listRunEvidence({
+        runsRoot,
+        project,
+        includeArchived: false,
+        limits: { deadlineMs: 10_000 },
+      });
+      expect(listed.entries).toHaveLength(1);
+      expectListedUnreadable(listed, "denied-run", [canary, runDir]);
+    } finally {
+      await chmod(runDir, 0o755);
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -468,4 +468,215 @@ describe("bounded evidence query", () => {
       expect(actualExcerpt.excerpt).toContain("step_failed");
     }
   });
+
+  const POSIX = process.platform !== "win32";
+  const CAN_CHMOD = POSIX && process.getuid?.() !== 0;
+  const RUN_DIR_MESSAGE = "The run directory could not be confined to the runs root.";
+  const HOT_RUN_MESSAGE = "The hot run evidence could not be confined to the run directory.";
+
+  function expectFoundUnreadable(
+    inspected: Awaited<ReturnType<typeof inspectRunEvidence>>,
+    forbidden: readonly string[],
+  ): void {
+    expect(inspected.status).toBe("found");
+    expect(inspected.evidence?.execution).toEqual({
+      state: "unknown",
+      storage: "unreadable",
+      coverage: "unknown",
+      diagnostics: [{ code: "unsupported-source", message: HOT_RUN_MESSAGE }],
+    });
+    expect(inspected.pendingWaits).toEqual([]);
+    expect(inspected.cycles).toEqual([]);
+    expect(inspected.diagnostics).toEqual([
+      { code: "unsupported-source", message: HOT_RUN_MESSAGE },
+    ]);
+    expect(inspected.lastTimestamp).toBeUndefined();
+    const serialized = JSON.stringify(inspected);
+    for (const value of forbidden) {
+      expect(serialized).not.toContain(value);
+    }
+    expect(serialized).not.toMatch(/ELOOP|EACCES|ENOENT|ENOTDIR|permission denied|realpath/u);
+  }
+
+  it.skipIf(!POSIX)(
+    "fails closed for an escaping run-directory symlink without consulting the archive reader",
+    async () => {
+      const runsRoot = await makeRunsRoot();
+      const outsideDir = await makeRunsRoot();
+      const canary = "CANARY-ESCAPING-INSPECT-RUN";
+      await writeFile(join(outsideDir, "events.jsonl"), "", "utf8");
+      await symlink(outsideDir, join(runsRoot, "escape-run"), "dir");
+      await writeArchive(
+        runsRoot,
+        "escape-run",
+        { schemaVersion: 2, payloadFormat: "tar.gz", runId: "escape-run", status: "completed" },
+        Buffer.from("payload"),
+      );
+      let archiveCalls = 0;
+      const inspected = await inspectRunEvidence({
+        runsRoot,
+        project,
+        runId: "escape-run",
+        archive: {
+          readArchivedRunEvents: async () => {
+            archiveCalls += 1;
+            throw new Error("archive reader must not run");
+          },
+          readArchivedArtifact: async () => {
+            archiveCalls += 1;
+            throw new Error("archive reader must not run");
+          },
+        },
+      });
+      expect(inspected).toEqual({
+        status: "not-found",
+        pendingWaits: [],
+        diagnostics: [{ code: "unsupported-source", message: RUN_DIR_MESSAGE }],
+      });
+      expect(archiveCalls).toBe(0);
+      expect(JSON.stringify(inspected)).not.toContain(outsideDir);
+      expect(JSON.stringify(inspected)).not.toContain(canary);
+    },
+  );
+
+  it.skipIf(!POSIX)(
+    "fails closed when events.jsonl or run.lock escapes the run directory",
+    async () => {
+      const runsRoot = await makeRunsRoot();
+      const outsideDir = await makeRunsRoot();
+      const canary = "CANARY-ESCAPING-INSPECT-SOURCE";
+      const outsideEvents = join(outsideDir, "events.jsonl");
+      await writeFile(
+        outsideEvents,
+        `${JSON.stringify(event("workflow.started", { payload: { message: canary } }))}\n`,
+        "utf8",
+      );
+      const runDir = await writeRun(runsRoot, "escape-events-run", [event("workflow.started")]);
+      await unlink(join(runDir, "events.jsonl"));
+      await symlink(outsideEvents, join(runDir, "events.jsonl"));
+      const escapingEvents = await inspectRunEvidence({
+        runsRoot,
+        project,
+        runId: "escape-events-run",
+      });
+      expectFoundUnreadable(escapingEvents, [canary, outsideDir, outsideEvents]);
+
+      const outsideLock = join(outsideDir, "run.lock");
+      await writeFile(outsideLock, JSON.stringify({ canary, pid: process.pid }), "utf8");
+      const lockRunDir = await writeRun(runsRoot, "escape-lock-run", [event("workflow.started")]);
+      await symlink(outsideLock, join(lockRunDir, "run.lock"));
+      const escapingLock = await inspectRunEvidence({
+        runsRoot,
+        project,
+        runId: "escape-lock-run",
+      });
+      expectFoundUnreadable(escapingLock, [canary, outsideDir, outsideLock]);
+    },
+  );
+
+  it.skipIf(!POSIX)("allows an in-root events.jsonl symlink", async () => {
+    const runsRoot = await makeRunsRoot();
+    const events = [
+      event("workflow.started", { id: "evt_start" }),
+      event("workflow.completed", { id: "evt_done" }),
+    ];
+    const runDir = await writeRun(runsRoot, "events-in-root-run", events);
+    await unlink(join(runDir, "events.jsonl"));
+    await writeFile(
+      join(runDir, "events-real.jsonl"),
+      `${events.map((entry) => JSON.stringify(entry)).join("\n")}\n`,
+      "utf8",
+    );
+    await symlink("events-real.jsonl", join(runDir, "events.jsonl"));
+    await symlink("events-in-root-run", join(runsRoot, "alias-in-root-run"), "dir");
+
+    const inspected = await inspectRunEvidence({
+      runsRoot,
+      project,
+      runId: "events-in-root-run",
+    });
+    expect(inspected.status).toBe("found");
+    expect(inspected.evidence?.execution.state).toBe("completed");
+    expect(inspected.evidence?.execution.storage).toBe("hot");
+    expect(inspected.evidence?.execution.coverage).toBe("complete");
+    expect(inspected.diagnostics).toEqual([]);
+    expect(inspected.cycles).toHaveLength(1);
+
+    const aliased = await inspectRunEvidence({
+      runsRoot,
+      project,
+      runId: "alias-in-root-run",
+    });
+    expect(aliased.status).toBe("found");
+    expect(aliased.evidence?.execution.state).toBe("completed");
+    expect(aliased.evidence?.execution.storage).toBe("hot");
+    expect(aliased.evidence?.execution.coverage).toBe("complete");
+  });
+
+  it.skipIf(!POSIX)(
+    "fails closed on self-symlink loops for the run directory and hot sources",
+    async () => {
+      const runsRoot = await makeRunsRoot();
+      await symlink("loop-run", join(runsRoot, "loop-run"), "dir");
+      const loopRun = await inspectRunEvidence({
+        runsRoot,
+        project,
+        runId: "loop-run",
+      });
+      expect(loopRun).toEqual({
+        status: "not-found",
+        pendingWaits: [],
+        diagnostics: [{ code: "unsupported-source", message: RUN_DIR_MESSAGE }],
+      });
+      expect(JSON.stringify(loopRun)).not.toContain(join(runsRoot, "loop-run"));
+
+      const runDir = await writeRun(runsRoot, "loop-events-run", [event("workflow.started")]);
+      await unlink(join(runDir, "events.jsonl"));
+      await symlink("events.jsonl", join(runDir, "events.jsonl"));
+      expectFoundUnreadable(
+        await inspectRunEvidence({ runsRoot, project, runId: "loop-events-run" }),
+        [join(runDir, "events.jsonl")],
+      );
+
+      const lockRunDir = await writeRun(runsRoot, "loop-lock-run", [event("workflow.started")]);
+      await symlink("run.lock", join(lockRunDir, "run.lock"));
+      expectFoundUnreadable(
+        await inspectRunEvidence({ runsRoot, project, runId: "loop-lock-run" }),
+        [join(lockRunDir, "run.lock")],
+      );
+    },
+  );
+
+  it.skipIf(!CAN_CHMOD)(
+    "fails closed on EACCES permission errors in the hot preflight",
+    async () => {
+      const runsRoot = await makeRunsRoot();
+      const canary = "CANARY-INSPECT-DENIED";
+      const runDir = await writeRun(runsRoot, "denied-run", [event("workflow.started")], {
+        artifacts: { "state.json": JSON.stringify({ output: canary }) },
+      });
+      await chmod(runDir, 0o000);
+      try {
+        expectFoundUnreadable(
+          await inspectRunEvidence({ runsRoot, project, runId: "denied-run" }),
+          [canary, runDir],
+        );
+      } finally {
+        await chmod(runDir, 0o755);
+      }
+
+      await chmod(runsRoot, 0o000);
+      try {
+        const denied = await inspectRunEvidence({ runsRoot, project, runId: "denied-run" });
+        expect(denied).toEqual({
+          status: "not-found",
+          pendingWaits: [],
+          diagnostics: [{ code: "unsupported-source", message: RUN_DIR_MESSAGE }],
+        });
+        expect(JSON.stringify(denied)).not.toContain(runsRoot);
+      } finally {
+        await chmod(runsRoot, 0o755);
+      }
+    },
+  );
 });

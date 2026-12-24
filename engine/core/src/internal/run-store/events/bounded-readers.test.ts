@@ -1,13 +1,18 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import type { Event } from "../../../contracts/events/events.types.js";
-import { readRunEventsBounded, scanRunEventsBounded } from "./bounded-readers.js";
+import {
+  readBoundedTextFile,
+  readRunEventsBounded,
+  scanRunEventsBounded,
+} from "./bounded-readers.js";
 
 async function tempEventsFile(lines: readonly string[]): Promise<{
+  readonly dir: string;
   readonly eventsFile: string;
   readonly text: string;
 }> {
@@ -15,7 +20,7 @@ async function tempEventsFile(lines: readonly string[]): Promise<{
   const eventsFile = join(dir, "events.jsonl");
   const text = lines.join("\n");
   await writeFile(eventsFile, `${text}\n`, "utf8");
-  return { eventsFile, text };
+  return { dir, eventsFile, text };
 }
 
 function event(index: number, payload: Record<string, unknown> = {}): Event {
@@ -175,5 +180,148 @@ describe("bounded event readers", () => {
     expect(scan.complete).toBe(false);
     expect(scan.scannedEvents).toBe(0);
     expect(scan.diagnostics.map((diagnostic) => diagnostic.code)).toContain("budget-exceeded");
+  });
+
+  const POSIX = process.platform !== "win32";
+
+  it.skipIf(!POSIX)(
+    "fails closed on a direct final-component symlink instead of following it",
+    async () => {
+      const { dir } = await tempEventsFile([]);
+      const target = join(dir, "secret-target.jsonl");
+      const link = join(dir, "link.jsonl");
+      const canary = "CANARY-DIRECT-SYMLINK-TARGET";
+      await writeFile(target, `${JSON.stringify(event(1, { message: canary }))}\n`, "utf8");
+      await symlink(target, link);
+
+      const read = await readBoundedTextFile(link, { maxBytes: 64 * 1024 });
+      expect(read.status).toBe("unreadable");
+      expect(read.text).toBe("");
+      expect(read.bytesRead).toBe(0);
+      expect(JSON.stringify(read)).not.toContain(canary);
+
+      const scan = await scanRunEventsBounded({
+        eventsFile: link,
+        maxBytes: 64 * 1024,
+        maxLineBytes: 4096,
+        maxEvents: 100,
+      });
+      expect(scan.status).toBe("unreadable");
+      expect(scan.events).toEqual([]);
+      expect(scan.bytesRead).toBe(0);
+      expect(scan.diagnostics).toEqual([
+        { code: "unreadable-source", message: "The run event trail could not be read." },
+      ]);
+      expect(JSON.stringify(scan)).not.toContain(canary);
+    },
+  );
+
+  it("distinguishes a missing path from a failed open", async () => {
+    const { dir } = await tempEventsFile([JSON.stringify(event(1))]);
+    const missing = join(dir, "missing.jsonl");
+    const read = await readBoundedTextFile(missing, { maxBytes: 1024 });
+    expect(read).toMatchObject({ status: "missing", text: "", bytesRead: 0, fileSize: 0 });
+    const scan = await readRunEventsBounded({
+      eventsFile: missing,
+      maxBytes: 1024,
+      maxLineBytes: 1024,
+      maxEvents: 10,
+    });
+    expect(scan.status).toBe("missing");
+    expect(scan.diagnostics).toEqual([
+      { code: "missing-source", message: "The run event trail does not exist." },
+    ]);
+  });
+
+  it.skipIf(!POSIX)("reports ELOOP as unreadable rather than missing", async () => {
+    const { dir } = await tempEventsFile([JSON.stringify(event(1))]);
+    const loop = join(dir, "loop.jsonl");
+    await symlink("loop.jsonl", loop);
+    const read = await readBoundedTextFile(loop, { maxBytes: 1024 });
+    expect(read.status).toBe("unreadable");
+    const scan = await readRunEventsBounded({
+      eventsFile: loop,
+      maxBytes: 1024,
+      maxLineBytes: 1024,
+      maxEvents: 10,
+    });
+    expect(scan.status).toBe("unreadable");
+    expect(scan.diagnostics).toEqual([
+      { code: "unreadable-source", message: "The run event trail could not be read." },
+    ]);
+  });
+
+  it("preserves zero-length, zero-budget, truncation, and abort semantics", async () => {
+    const { dir } = await tempEventsFile([]);
+    const zero = join(dir, "zero.txt");
+    await writeFile(zero, "", "utf8");
+
+    const zeroRead = await readBoundedTextFile(zero, { maxBytes: 64 });
+    expect(zeroRead).toEqual({
+      status: "ok",
+      text: "",
+      bytesRead: 0,
+      fileSize: 0,
+      truncated: false,
+      aborted: false,
+    });
+    const zeroScan = await scanRunEventsBounded({
+      eventsFile: zero,
+      maxBytes: 64,
+      maxLineBytes: 64,
+      maxEvents: 10,
+    });
+    expect(zeroScan.status).toBe("ok");
+    expect(zeroScan.complete).toBe(true);
+    expect(zeroScan.coverage).toBe("complete");
+    expect(zeroScan.events).toEqual([]);
+    expect(zeroScan.diagnostics).toEqual([]);
+
+    const content = join(dir, "content.txt");
+    await writeFile(content, "hello world", "utf8");
+    expect(await readBoundedTextFile(content, { maxBytes: 0 })).toEqual({
+      status: "ok",
+      text: "",
+      bytesRead: 0,
+      fileSize: 11,
+      truncated: true,
+      aborted: false,
+    });
+    const zeroBudgetScan = await scanRunEventsBounded({
+      eventsFile: content,
+      maxBytes: 0,
+      maxLineBytes: 64,
+      maxEvents: 10,
+    });
+    expect(zeroBudgetScan.status).toBe("ok");
+    expect(zeroBudgetScan.complete).toBe(false);
+    expect(zeroBudgetScan.coverage).toBe("partial");
+    expect(zeroBudgetScan.bytesRead).toBe(0);
+    expect(zeroBudgetScan.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      "budget-exceeded",
+    ]);
+
+    const truncated = await readBoundedTextFile(content, { maxBytes: 4 });
+    expect(truncated).toEqual({
+      status: "ok",
+      text: "hell",
+      bytesRead: 4,
+      fileSize: 11,
+      truncated: true,
+      aborted: false,
+    });
+
+    const aborted = await readBoundedTextFile(content, {
+      maxBytes: 64,
+      signal: AbortSignal.abort(),
+    });
+    expect(aborted).toEqual({
+      status: "ok",
+      text: "",
+      bytesRead: 0,
+      fileSize: 11,
+      truncated: true,
+      aborted: true,
+    });
   });
 });

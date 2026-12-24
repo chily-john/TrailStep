@@ -254,10 +254,16 @@ export async function validateRunIdentifier(
  * through this helper gets the same realpath containment rule (a symlink
  * whose target escapes the run directory is rejected with
  * `run_name_reserved`), so the CLI, dashboard and MCP surfaces cannot drift.
+ *
+ * The default return keeps the caller's lexical spelling for existing
+ * callers. Hot evidence preflight opts into `{ canonical: true }` so the read
+ * targets the already-confined canonical path and final-component symlinks
+ * cannot redirect the open.
  */
 export async function resolveContainedRunArtifactPath(
   runDir: string,
   relativePath: string,
+  options?: { readonly canonical?: boolean },
 ): Promise<string> {
   const lexicalRunDir = resolve(runDir);
   const lexicalFilePath = resolve(lexicalRunDir, relativePath);
@@ -280,7 +286,7 @@ export async function resolveContainedRunArtifactPath(
       },
     });
   }
-  return lexicalFilePath;
+  return options?.canonical === true ? canonicalFilePath.path : lexicalFilePath;
 }
 
 /**

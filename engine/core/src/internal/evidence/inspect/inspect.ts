@@ -13,6 +13,10 @@ import type {
 import { type RunEventsScanResult, scanRunEventsBounded } from "../../run-store/events/events.js";
 import { observeRunLock } from "../../run-store/run-lock/run-lock.js";
 import {
+  resolveContainedRunArtifactPath,
+  validateRunIdentifier,
+} from "../../run-store/run-store.js";
+import {
   classifyRunState,
   type RunStateClassification,
 } from "../../run-store/summaries/summaries.js";
@@ -33,6 +37,7 @@ import {
   RUN_ID_PATTERN,
   resolveEvidenceQueryLimits,
   resolveQueryRunsRoot,
+  unknownEvidence,
 } from "../projection/projection.js";
 
 const retainedEventTypes: ReadonlySet<Event["type"]> = new Set([
@@ -58,6 +63,11 @@ const retainedEventTypes: ReadonlySet<Event["type"]> = new Set([
   "wait.satisfied",
   "wait.failed",
 ]);
+
+const HOT_RUN_CONTAINMENT_FAILURE = {
+  code: "unsupported-source",
+  message: "The hot run evidence could not be confined to the run directory.",
+} as const;
 
 interface InspectedHotRun {
   readonly evidence: RunEvidence;
@@ -85,10 +95,30 @@ export async function inspectRunEvidence(
     };
   }
 
-  const hotRunDir = join(runsRoot, options.runId);
+  let hotRunDir: string;
+  try {
+    const validated = await validateRunIdentifier(options.runId, {
+      cwd: runsRoot,
+      runsRoot,
+      access: "mutate",
+      form: "name",
+    });
+    hotRunDir = validated.canonicalRunDir;
+  } catch {
+    return {
+      status: "not-found",
+      pendingWaits: [],
+      diagnostics: [
+        {
+          code: "unsupported-source",
+          message: "The run directory could not be confined to the runs root.",
+        },
+      ],
+    };
+  }
   if (await isDirectory(hotRunDir)) {
     const inspected = await inspectHotRun({
-      runDir: hotRunDir,
+      runsRoot,
       runId: options.runId,
       project: options.project,
       limits,
@@ -184,16 +214,70 @@ export async function inspectRunEvidence(
   };
 }
 
+function failedHotRunInspection(options: {
+  readonly runId: string;
+  readonly project: EvidenceProjectIdentity;
+  readonly observedAt: string;
+}): InspectedHotRun {
+  const diagnostic = HOT_RUN_CONTAINMENT_FAILURE;
+  return {
+    evidence: unknownEvidence({
+      project: options.project,
+      runId: options.runId,
+      storage: "unreadable",
+      observedAt: options.observedAt,
+      diagnostics: [diagnostic],
+    }),
+    classification: {
+      state: "unknown",
+      diagnostics: [],
+      pendingWaits: [],
+      eventCount: 0,
+      ownerAlive: false,
+    },
+    scan: {
+      status: "unreadable",
+      events: [],
+      scannedEvents: 0,
+      malformedLines: 0,
+      bytesRead: 0,
+      nextOffset: 0,
+      fileSize: 0,
+      complete: false,
+      coverage: "unknown",
+      diagnostics: [diagnostic],
+    },
+  };
+}
+
 export async function inspectHotRun(options: {
-  readonly runDir: string;
+  readonly runsRoot: string;
   readonly runId: string;
   readonly project: EvidenceProjectIdentity;
   readonly limits: EvidenceQueryLimits;
   readonly observedAt: string;
   readonly signal?: AbortSignal;
 }): Promise<InspectedHotRun> {
+  let runDir: string;
+  let eventsFile: string;
+  try {
+    const validated = await validateRunIdentifier(options.runId, {
+      cwd: options.runsRoot,
+      runsRoot: options.runsRoot,
+      access: "mutate",
+      form: "name",
+    });
+    runDir = validated.canonicalRunDir;
+    eventsFile = await resolveContainedRunArtifactPath(runDir, "events.jsonl", {
+      canonical: true,
+    });
+    await resolveContainedRunArtifactPath(runDir, "run.lock", { canonical: true });
+  } catch {
+    return failedHotRunInspection(options);
+  }
+
   const scan = await scanRunEventsBounded({
-    eventsFile: join(options.runDir, "events.jsonl"),
+    eventsFile,
     maxBytes: options.limits.maxEventBytesPerRun,
     maxLineBytes: options.limits.maxLineBytes,
     maxEvents: options.limits.maxEventsPerRun,
@@ -202,9 +286,9 @@ export async function inspectHotRun(options: {
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
 
-  const lockObservation = await observeRunLock(options.runDir);
+  const lockObservation = await observeRunLock(runDir);
   const classification = await classifyRunState({
-    runDir: options.runDir,
+    runDir,
     events: scan.events,
     lock: lockObservation.status === "observed" ? lockObservation.lock : null,
     eventsComplete: scan.complete,

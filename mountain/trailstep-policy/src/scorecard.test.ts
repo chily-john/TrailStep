@@ -254,8 +254,11 @@ describe("golden scorecard over engine/core/src", () => {
     // production value edges (artifacts front-door re-export and the
     // contracts/trailstep import): 298/1334/786/548 ->
     // 299/1336/788/548.
+    // HS3-4/AQ4-3 hot-evidence containment adds three production value edges
+    // (retrieve/inspect/source-link import the run-store front-door containment
+    // helpers): 299/1336/788/548 -> 299/1339/791/548.
     expect(first.files.production).toBe(299);
-    expect(first.edges.production).toEqual({ total: 1336, value: 788, type: 548 });
+    expect(first.edges.production).toEqual({ total: 1339, value: 791, type: 548 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

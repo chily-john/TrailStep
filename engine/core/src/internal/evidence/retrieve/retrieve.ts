@@ -1,4 +1,4 @@
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import type { Event } from "../../../contracts/events/events.types.js";
 import type {
@@ -9,6 +9,10 @@ import type {
 } from "../../../contracts/evidence/evidence.js";
 import { isPlainObject } from "../../../json/json.js";
 import { readBoundedTextFile, scanRunEventsBounded } from "../../run-store/events/events.js";
+import {
+  resolveContainedRunArtifactPath,
+  validateRunIdentifier,
+} from "../../run-store/run-store.js";
 import { type ArchiveManifestRecord, readArchiveManifest } from "../archive/archive.js";
 import {
   artifactAccess,
@@ -21,6 +25,20 @@ import {
   truncateText,
   truncateUtf8,
 } from "../projection/projection.js";
+
+const CONTAINMENT_FAILURE = {
+  code: "unsupported-source",
+  message: "The evidence source path could not be confined to the evidence directory.",
+} as const;
+
+function containmentUnavailable(sourceRef: EvidenceSourceRef): RetrieveEvidenceResult {
+  return {
+    status: "unavailable",
+    sourceRef,
+    storage: "hot",
+    diagnostics: [CONTAINMENT_FAILURE],
+  };
+}
 
 /** Retrieve one bounded, redacted, allowlisted excerpt for a stable source ref. */
 export async function retrieveEvidence(
@@ -44,7 +62,18 @@ export async function retrieveEvidence(
   }
 
   const runId = sourceRef.run.runId;
-  const hotRunDir = join(runsRoot, runId);
+  let hotRunDir: string;
+  try {
+    const validated = await validateRunIdentifier(runId, {
+      cwd: runsRoot,
+      runsRoot,
+      access: "mutate",
+      form: "name",
+    });
+    hotRunDir = validated.canonicalRunDir;
+  } catch {
+    return containmentUnavailable(sourceRef);
+  }
   if (await isDirectory(hotRunDir)) {
     return retrieveHotEvidence({ hotRunDir, sourceRef, limits, options });
   }
@@ -70,8 +99,16 @@ async function retrieveHotEvidence(options: {
   readonly options: RetrieveEvidenceOptions;
 }): Promise<RetrieveEvidenceResult> {
   if (options.sourceRef.eventId !== undefined) {
+    let eventsFile: string;
+    try {
+      eventsFile = await resolveContainedRunArtifactPath(options.hotRunDir, "events.jsonl", {
+        canonical: true,
+      });
+    } catch {
+      return containmentUnavailable(options.sourceRef);
+    }
     const scan = await scanRunEventsBounded({
-      eventsFile: join(options.hotRunDir, "events.jsonl"),
+      eventsFile,
       maxBytes: options.limits.maxEventBytesPerRun,
       maxLineBytes: options.limits.maxLineBytes,
       maxEvents: options.limits.maxEventsPerRun,
@@ -137,7 +174,16 @@ async function retrieveHotEvidence(options: {
     };
   }
 
-  const read = await readBoundedTextFile(join(options.hotRunDir, artifactPath), {
+  let containedArtifactPath: string;
+  try {
+    containedArtifactPath = await resolveContainedRunArtifactPath(options.hotRunDir, artifactPath, {
+      canonical: true,
+    });
+  } catch {
+    return containmentUnavailable(options.sourceRef);
+  }
+
+  const read = await readBoundedTextFile(containedArtifactPath, {
     maxBytes: options.limits.maxExcerptBytes + 1,
     ...(options.options.signal === undefined ? {} : { signal: options.options.signal }),
   });

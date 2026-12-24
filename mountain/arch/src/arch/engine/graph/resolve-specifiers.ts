@@ -36,7 +36,9 @@ export interface ResolutionOutcome {
  * Projected from `EngineLanguageAdapter` rather than restated (N-3); the
  * engine's own mirror keeps the policy layer's `LanguageAdapter` one-way.
  */
-type AdapterSpec = Omit<EngineLanguageAdapter, "parser">;
+type AdapterSpec = Omit<EngineLanguageAdapter, "parser" | "role"> & {
+  readonly role: "asset" | "component";
+};
 
 /** One build's adapter declarations and absolute tree root. */
 export interface AdapterResolutionContext {

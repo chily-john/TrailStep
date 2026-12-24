@@ -2,9 +2,8 @@
  * Tree-body and registry validation for `manifestProblems`.
  *
  * Split out of `manifest-validation.ts` to keep both files under the 600-line
- * budget (G6, Biome-owned). The body checks are shared verbatim by every tree;
- * the registry checks are the fail-closed tree/coverage invariants that a new
- * tree or a deferred package must satisfy.
+ * budget (G6, owned by the configured external tool). Body checks are shared; registry checks are the
+ * fail-closed tree/coverage invariants.
  */
 
 import { statSync } from "node:fs";
@@ -15,6 +14,7 @@ import {
   coverageExemptionProblem,
   sourceOutOfScopeProblem,
   treeAdapterProblems,
+  treeAllowsMissingTsconfig,
   treeExcludeProblem,
   treeLayerProblems,
   treeManifest,
@@ -22,17 +22,20 @@ import {
 import { ruleHomeVocabularyProblems, treeFactProblems } from "./fact-validation.js";
 import { folderLexiconProblems } from "./lexicon-validation.js";
 import type { ManifestProblem } from "./manifest-validation.js";
+import {
+  canonicalProjectRoot,
+  isProjectRelativeRoot,
+  packageModelProblems,
+} from "./package-model-validation.js";
 
 export interface RuleModuleProblem {
   readonly code: string;
   readonly message: string;
 }
-
 export interface RuleModuleValidation {
   readonly specifiers: readonly string[];
   readonly problems: readonly RuleModuleProblem[];
 }
-
 /** Shared fail-closed validator for manifest-declared consumer rule modules. */
 export function validateRuleModules(rawRuleModules: unknown): RuleModuleValidation {
   if (rawRuleModules === undefined) return { specifiers: [], problems: [] };
@@ -56,6 +59,7 @@ export function validateRuleModules(rawRuleModules: unknown): RuleModuleValidati
       specifier !== "" &&
       !specifier.startsWith("/") &&
       !specifier.includes("\\") &&
+      !specifier.includes("\u0000") &&
       !specifier.split("/").includes("..");
     if (!validPath) {
       problems.push({
@@ -76,7 +80,6 @@ export function validateRuleModules(rawRuleModules: unknown): RuleModuleValidati
   }
   return { specifiers, problems };
 }
-
 function isDirectory(path: string): boolean {
   try {
     return statSync(path).isDirectory();
@@ -84,7 +87,6 @@ function isDirectory(path: string): boolean {
     return false;
   }
 }
-
 function isFile(path: string): boolean {
   try {
     return statSync(path).isFile();
@@ -404,14 +406,22 @@ function treeDispatcherProblems(
 
   return problems;
 }
-
 /**
  * The registry invariants: consumer config vocabularies, tree
  * identity/roots/toolchains/globs/bodies, root disjointness, coverage
  * exemptions and the recorded out-of-scope surfaces. Returns problems in a
  * deterministic order.
  */
-export function registryProblems(manifest: ArchRegistry, root: string): readonly ManifestProblem[] {
+export interface RegistryValidationOptions {
+  /** Registered component parser kinds; defaults to the built-ins. */
+  readonly componentParsers?: readonly string[];
+}
+
+export function registryProblems(
+  manifest: ArchRegistry,
+  root: string,
+  options: RegistryValidationOptions = {},
+): readonly ManifestProblem[] {
   const problems: ManifestProblem[] = [];
   const add = (code: string, message: string): void => {
     problems.push({ code, message });
@@ -425,6 +435,14 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
   // malformed id, or a tree naming an undeclared layer is an operational
   // error: the layer rule must never guess an order.
   for (const problem of treeLayerProblems(manifest)) {
+    add(problem.code, problem.message);
+  }
+
+  const treeRoots = manifest.trees.map((tree) => tree.root);
+  const canonicalTreeRoots = treeRoots.map((treeRoot) =>
+    isProjectRelativeRoot(treeRoot) ? canonicalProjectRoot(treeRoot) : treeRoot,
+  );
+  for (const problem of packageModelProblems(manifest.packageModel, root, canonicalTreeRoots)) {
     add(problem.code, problem.message);
   }
 
@@ -443,7 +461,6 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
   // configured for tree X") even though the current adapter is TypeScript-only.
   const seenTreeIds = new Set<string>();
   const seenTreeRoots = new Set<string>();
-  const treeRoots = manifest.trees.map((tree) => tree.root);
   for (const tree of manifest.trees) {
     if (seenTreeIds.has(tree.id)) {
       add("tree-duplicate", `tree id "${tree.id}" is declared more than once`);
@@ -452,28 +469,35 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
     if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(tree.id)) {
       add("tree-id-invalid", `tree id "${tree.id}" must be non-empty kebab-case`);
     }
-    if (seenTreeRoots.has(tree.root)) {
-      add("tree-root-duplicate", `tree root "${tree.root}" is declared by more than one tree`);
-    }
-    seenTreeRoots.add(tree.root);
-    if (
-      tree.root === "" ||
-      tree.root.startsWith("/") ||
-      tree.root.includes("..") ||
-      tree.root.includes("\\")
-    ) {
+    if (!isProjectRelativeRoot(tree.root)) {
       add(
         "tree-root-invalid",
         `tree "${tree.id}" root "${tree.root}" must be a repo-relative '/'-separated path`,
       );
-    } else if (!isDirectory(join(root, tree.root))) {
-      add(
-        "tree-root-missing",
-        `tree "${tree.id}" root "${tree.root}" does not exist under ${root}`,
-      );
+    } else {
+      const canonical = canonicalProjectRoot(tree.root);
+      if (seenTreeRoots.has(canonical)) {
+        add(
+          "tree-root-duplicate",
+          `tree root "${tree.root}" is declared by more than one tree (canonical root "${canonical}")`,
+        );
+      } else {
+        seenTreeRoots.add(canonical);
+      }
+      if (canonical !== tree.root) {
+        add(
+          "tree-root-invalid",
+          `tree "${tree.id}" root "${tree.root}" is not canonical; use "${canonical}" (a repo-relative '/'-separated path)`,
+        );
+      } else if (!isDirectory(join(root, tree.root))) {
+        add(
+          "tree-root-missing",
+          `tree "${tree.id}" root "${tree.root}" does not exist under ${root}`,
+        );
+      }
     }
     const tsconfig = tree.tsconfig ?? `${tree.root}/tsconfig.json`;
-    if (!isFile(join(root, tsconfig))) {
+    if (!isFile(join(root, tsconfig)) && !treeAllowsMissingTsconfig(tree)) {
       add(
         "tree-tsconfig-missing",
         `no source adapter configured for tree "${tree.id}": "${tsconfig}" does not exist under ${root}`,
@@ -497,7 +521,7 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
     // Adapter declarations are checked for every tree: an adapter is a
     // resolution capability, so a malformed one must fail closed before any
     // import can silently resolve through it.
-    for (const problem of treeAdapterProblems(tree)) {
+    for (const problem of treeAdapterProblems(tree, options.componentParsers)) {
       add(problem.code, problem.message);
     }
     // The folder lexicon is a silencing surface (a term or declaration licenses
@@ -509,7 +533,7 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
       if (glob.trim() === "") {
         add("tree-glob-empty", `tree "${tree.id}" include contains an empty glob`);
       }
-      if (glob.startsWith("/") || glob.includes("..")) {
+      if (glob.startsWith("/") || glob.split("/").includes("..") || glob.includes("\\")) {
         add(
           "tree-glob-invalid",
           `tree "${tree.id}" include glob "${glob}" must be tree-relative and stay inside the tree`,

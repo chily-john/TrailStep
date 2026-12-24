@@ -62,7 +62,7 @@ export interface PlacementCounters {
  */
 function countExports(index: RuleIndex, context: RuleContext): number {
   let total = 0;
-  for (const file of index.productionFiles) {
+  for (const file of index.typescriptProductionFiles) {
     if (isFixturePath(index, file.path)) {
       continue;
     }

@@ -3,16 +3,22 @@
 export {
   DEFAULT_BUDGETS,
   DEFAULT_DEMOTION_PROTOCOL,
+  DEFAULT_DOC_URI,
+  DEFAULT_PLACEMENT_COUNTERS,
+  DEFAULT_POLICY_REVIEWED_ON,
   DEFAULT_RULE_PACK,
   DEFAULT_TREE_CONVENTIONS,
   SEVERITY_PRESETS,
 } from "./defaults.js";
 export {
   ARCH_MANIFEST_FILE,
+  type ArchProjectLocation,
   archManifestPath,
   type LoadArchRegistryOptions,
   loadArchRegistry,
   MOUNTAIN_CONFIG_DIRECTORY,
+  type ResolveArchProjectOptions,
+  resolveArchProjectLocation,
 } from "./loader.js";
 export type {
   ArchManifest,
@@ -20,7 +26,9 @@ export type {
   DemotionProtocol,
   DemotionRecord,
   Exemption,
+  FileLinesBudget,
   OmittedPlacementCounter,
+  PackageModel,
   RuleId,
   RuleScope,
   RuleSeverity,
@@ -30,6 +38,13 @@ export type {
   TestQualityPolicy,
 } from "./manifest.js";
 export { treeManifest } from "./manifest.js";
+export {
+  MANIFEST_SCHEMA_VERSION,
+  type ManifestSchemaVersionProblem,
+  manifestSchemaVersionProblem,
+  normalizeArchRegistry,
+  SUPPORTED_MANIFEST_SCHEMA_VERSIONS,
+} from "./manifest-profile.js";
 export type {
   ArchConventions,
   ArchTree,
@@ -50,18 +65,28 @@ export type {
   TreePolicyProblem,
   UnrankedGroup,
 } from "./manifest-types.js";
-export { DEFAULT_SOURCE_EXTENSIONS } from "./manifest-types.js";
+export {
+  type ComponentParserId,
+  DEFAULT_SOURCE_EXTENSIONS,
+  DEFAULT_UNCLASSIFIED_SOURCE_EXTENSIONS,
+} from "./manifest-types.js";
 export { compareStrings, isInside, matchesAnyGlob, relativePosixPath } from "./path-utils.js";
 export {
   coverageExemptionProblem,
+  DEFAULT_COMPONENT_PARSERS,
+  packageModelRoots,
   sourceOutOfScopeProblem,
   treeAdapterProblems,
   treeAdapters,
+  treeAllowsMissingTsconfig,
   treeComponentExtensions,
   treeExcludeGlobs,
   treeExcludeProblem,
+  treeHasPathOnlyAdapter,
   treeIncludeGlobs,
   treeLayerProblems,
+  treePathOnlyAdapters,
+  treePathOnlyExtensions,
   treeSourceExtensions,
   treeTsconfigPath,
 } from "./tree-policy.js";

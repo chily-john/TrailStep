@@ -1,7 +1,12 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ArchGraph, EngineLanguageAdapter, EngineManifest } from "./graph/graph.js";
+import type {
+  AdapterRegistry,
+  ArchGraph,
+  EngineLanguageAdapter,
+  EngineManifest,
+} from "./graph/graph.js";
 import { buildGraph } from "./graph/graph.js";
 import { isInside } from "./toolchain/toolchain.js";
 
@@ -12,6 +17,8 @@ export interface FixtureTree {
   readonly tsconfig?: Readonly<Record<string, unknown>>;
   /** Tree-declared adapters; absent keeps the fixture TS-only. */
   readonly adapters?: readonly EngineLanguageAdapter[];
+  /** Runtime adapter registry; absent uses the built-ins. */
+  readonly adapterRegistry?: AdapterRegistry;
   /** Project-root-relative tree root for adapter containment; defaults to the fixture root. */
   readonly treeRoot?: string;
 }
@@ -73,6 +80,7 @@ export function buildFixtureGraph(tree: FixtureTree, manifest: EngineManifest): 
         tsconfig: tsconfigPath,
         manifest,
         adapters: tree.adapters,
+        adapterRegistry: tree.adapterRegistry,
         treeRoot: tree.treeRoot,
       }),
       cleanup,

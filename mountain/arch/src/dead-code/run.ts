@@ -1,27 +1,30 @@
 /**
- * The dead-code lane's process contract: read the allowlist and knip.jsonc, run
- * knip in production mode, split its findings into public / test-only /
- * required-by-rule / internal with the surface passes, join the allowlist,
- * write the backlog, and decide an exit code.
+ * The dead-code lane's process contract: read the configured allowlist and
+ * knip config (defaults `dead-code.allowlist.json` and `knip.jsonc`), run the
+ * configured runner (default `pnpm exec knip --production`), split its findings
+ * into public / test-only / required-by-rule / internal with the surface passes,
+ * join the allowlist, write the backlog, and decide an exit code.
  *
  * Exit codes mirror the architecture CLI's vocabulary:
  *   0  report mode, or gate mode with a valid allowlist and no expired entry
  *   1  gate mode failures (expired entry, malformed allowlist, and — only with
  *      `--fail-on-unallowlisted` — unallowlisted findings)
- *   2  operational error: unreadable knip.jsonc/allowlist, knip itself failed,
+ *   2  operational error: unreadable knip config/allowlist, knip itself failed,
  *      or the backlog artifact could not be written
  *
- * The clock and every external effect are injected through `DeadCodeIo`, so the
- * runner's tests use fixtures and never invoke knip. `defaultDeadCodeIo` is the
- * only production wiring; `knip --production --reporter json` is the only
- * detection implementation — this lane never reimplements knip's analysis.
+ * The clock and every external effect are injected through `DeadCodeIo`, and
+ * the runner/paths/package roots through `DeadCodePolicyConfig`, so the lane's
+ * tests use fixtures and never invoke knip. `defaultDeadCodeIo` is the only
+ * production wiring; `knip --production --reporter json` is the only detection
+ * implementation — this lane never reimplements knip's analysis. Package roots
+ * come from the manifest's declared `packageModel`, never implicit workspace
+ * discovery. Nothing here runs or reads lane files unless the lane is invoked.
  */
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type ArchRegistry, loadArchRegistry } from "@mountain/policy";
-import { workspacePackageDirectories } from "../workspace/workspace.js";
+import { type ArchRegistry, loadArchRegistry, packageModelRoots } from "@mountain/policy";
 import { type ParsedAllowlist, parseAllowlist, todayIso } from "./allowlist.js";
 import { buildBacklog, type DeadCodeBacklog } from "./backlog.js";
 import { evaluateDeadCode } from "./gate.js";
@@ -49,10 +52,13 @@ const DEAD_CODE_ALLOWLIST_PATH = "dead-code.allowlist.json";
 const DEFAULT_DEAD_CODE_BACKLOG_PATH = ".mountain/arch/dead-code-backlog.json";
 
 /** One knip invocation's parsed-or-not output and its exit status. */
-interface KnipRun {
+export interface KnipRun {
   readonly json: unknown;
   readonly exitCode: number;
 }
+
+/** The dead-code runner seam: a consumer may substitute another tool. */
+export type KnipRunner = (repoRoot: string) => KnipRun;
 
 /** Every external effect the lane needs; tests replace it with an in-memory double. */
 export interface DeadCodeIo {
@@ -60,9 +66,7 @@ export interface DeadCodeIo {
   /** Repo-relative POSIX path; `undefined` when the file is not readable. */
   readonly tryReadText: (file: string) => string | undefined;
   readonly writeText: (file: string, text: string) => void;
-  readonly runKnip: (repoRoot: string) => KnipRun;
-  /** Workspace package roots from the single layout reader. */
-  readonly listWorkspacePackages: () => readonly string[];
+  readonly runKnip: KnipRunner;
   /** Every file under `dir`, recursively, repo-relative and sorted. */
   readonly listFiles: (dir: string) => readonly string[];
   readonly stdout: (text: string) => void;
@@ -74,6 +78,7 @@ export interface DeadCodeIo {
 interface DeadCodeRunOptions {
   readonly repoRoot: string;
   readonly allowlistPath: string;
+  readonly knipConfigPath: string;
   readonly backlogPath: string;
   readonly gate: boolean;
   readonly failOnUnallowlisted: boolean;
@@ -85,8 +90,20 @@ export interface DeadCodePolicyConfig {
   readonly registry?: ArchRegistry;
   readonly knipConfigReview?: readonly KnipConfigReviewEntry[];
   readonly surfaceConsumers?: SurfaceConsumers;
+  /** Committed allowlist path, relative to the repo root (default `dead-code.allowlist.json`). */
   readonly allowlistPath?: string;
+  /** Knip config path, relative to the repo root (default `knip.jsonc`). */
+  readonly knipConfigPath?: string;
+  /** Backlog artifact path, relative to the repo root (default `.mountain/arch/dead-code-backlog.json`). */
   readonly backlogPath?: string;
+  /**
+   * Declared package roots for the dead-code surface passes. Defaults to the
+   * manifest's declared `packageModel`; no pnpm-workspace/package.json
+   * discovery is consulted.
+   */
+  readonly packageRoots?: readonly string[];
+  /** Runner seam; defaults to `io.runKnip` (the production pnpm/knip wiring). */
+  readonly runKnip?: KnipRunner;
 }
 
 function messageOf(error: unknown): string {
@@ -103,14 +120,19 @@ function displayPath(repoRoot: string, file: string): string {
   return (relative === "" ? "." : relative).split(path.sep).join("/");
 }
 
-function parseAllowlistText(text: string, today: string): ParsedAllowlist {
+function parseAllowlistText(text: string, today: string, allowlistPath: string): ParsedAllowlist {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch (error) {
     return {
       entries: [],
-      problems: [{ index: null, message: `allowlist is not valid JSON: ${messageOf(error)}` }],
+      problems: [
+        {
+          index: null,
+          message: `allowlist at ${allowlistPath} is not valid JSON: ${messageOf(error)}`,
+        },
+      ],
     };
   }
 
@@ -181,7 +203,6 @@ function defaultDeadCodeIo(repoRoot: string): DeadCodeIo {
       writeFileSync(file, text);
     },
     runKnip: runKnipProduction,
-    listWorkspacePackages: () => workspacePackageDirectories(repoRoot),
     listFiles,
     stdout: (text) => process.stdout.write(text),
     stderr: (text) => process.stderr.write(text),
@@ -208,57 +229,77 @@ function measure(
   const today = todayIso(io.now());
   const registry = config.registry ?? loadArchRegistry(options.repoRoot);
 
+  const allowlistPath = displayPath(options.repoRoot, options.allowlistPath);
   let allowlistText: string;
   try {
     allowlistText = io.readText(options.allowlistPath);
   } catch (error) {
-    throw new Error(
-      `cannot read the dead-code allowlist at ${displayPath(options.repoRoot, options.allowlistPath)}: ${messageOf(error)}`,
-    );
+    throw new Error(`cannot read the dead-code allowlist at ${allowlistPath}: ${messageOf(error)}`);
   }
 
   let knipConfigText: string;
   try {
-    knipConfigText = io.readText(path.resolve(options.repoRoot, KNIP_CONFIG_PATH));
+    knipConfigText = io.readText(options.knipConfigPath);
   } catch (error) {
-    throw new Error(`cannot read ${KNIP_CONFIG_PATH}: ${messageOf(error)}`);
-  }
-
-  const knip = io.runKnip(options.repoRoot);
-  if (knip.exitCode > 1) {
     throw new Error(
-      `knip --production exited ${knip.exitCode}; the dead-code lane needs exit 0 (clean) or 1 (findings)`,
+      `cannot read the knip config at ${displayPath(options.repoRoot, options.knipConfigPath)}: ${messageOf(error)}`,
     );
   }
+
+  const runKnip = config.runKnip ?? io.runKnip;
+  let knip: KnipRun;
+  try {
+    knip = runKnip(options.repoRoot);
+  } catch (error) {
+    throw new Error(`dead-code runner failed: ${messageOf(error)}`);
+  }
+  if (knip.exitCode > 1) {
+    throw new Error(
+      `dead-code runner exited ${knip.exitCode}; the dead-code lane needs exit 0 (clean) or 1 (findings)`,
+    );
+  }
+
+  const packageRoots = (
+    config.packageRoots === undefined
+      ? packageModelRoots(registry.packageModel)
+      : [...new Set(config.packageRoots)]
+  )
+    .slice()
+    .sort();
+  const surfaceIo = {
+    readText: io.tryReadText,
+    listWorkspacePackages: () => packageRoots,
+    listFiles: io.listFiles,
+  };
 
   return {
     today,
     registry,
-    allowlist: parseAllowlistText(allowlistText, today),
+    allowlist: parseAllowlistText(allowlistText, today, allowlistPath),
     findings: readKnipReport(knip.json),
-    publicSurface: measureDeclaredPublicSurface({
-      readText: io.tryReadText,
-      listWorkspacePackages: io.listWorkspacePackages,
-      listFiles: io.listFiles,
-    }),
+    publicSurface: measureDeclaredPublicSurface(surfaceIo),
     testSurface: measureTestConsumedSurface(
       registry.trees,
-      {
-        readText: io.tryReadText,
-        listWorkspacePackages: io.listWorkspacePackages,
-        listFiles: io.listFiles,
-      },
+      surfaceIo,
       config.surfaceConsumers ?? DEFAULT_SURFACE_CONSUMERS,
     ),
     requiredByRule: buildRequiredByRuleMatcher(registry.trees, {
       readText: io.tryReadText,
       listFiles: io.listFiles,
     }),
-    knipConfig: reviewKnipConfig(knipConfigText, config.knipConfigReview ?? []),
+    knipConfig: reviewKnipConfig(
+      knipConfigText,
+      config.knipConfigReview ?? [],
+      displayPath(options.repoRoot, options.knipConfigPath),
+    ),
   };
 }
 
-function summaryLines(backlog: DeadCodeBacklog, backlogPath: string): string[] {
+function summaryLines(
+  backlog: DeadCodeBacklog,
+  backlogPath: string,
+  knipConfigPath: string,
+): string[] {
   const otherCounts = new Map<string, number>();
   for (const finding of backlog.other) {
     otherCounts.set(finding.kind, (otherCounts.get(finding.kind) ?? 0) + 1);
@@ -283,7 +324,7 @@ function summaryLines(backlog: DeadCodeBacklog, backlogPath: string): string[] {
     `dead-code: public surface ${count("package", backlog.surface.packages.length)}, ${count("unresolved chain", backlog.surface.problems.length)}; test surface ${count("test root", backlog.surface.testRoots)}, ${count("unresolved chain", backlog.surface.testProblems.length)}`,
     `dead-code: other ${backlog.counts.otherFindings} (allowed ${backlog.counts.otherAllowed} / unallowlisted ${backlog.counts.otherUnallowlisted})${other === "" ? "" : ` (${other})`}`,
     `dead-code: backlog ${backlogPath}`,
-    `dead-code: knip.jsonc ${count("exemption", review.entries.length)} reviewed, ${review.unreviewed.length} unreviewed, ${review.missing.length} missing, ${count("entry", review.migrate.length)} to migrate`,
+    `dead-code: ${knipConfigPath} ${count("exemption", review.entries.length)} reviewed, ${review.unreviewed.length} unreviewed, ${review.missing.length} missing, ${count("entry", review.migrate.length)} to migrate`,
   ];
 }
 
@@ -326,10 +367,11 @@ function report(
   io.writeText(options.backlogPath, backlogText);
 
   const backlogPath = displayPath(options.repoRoot, options.backlogPath);
+  const knipConfigPath = displayPath(options.repoRoot, options.knipConfigPath);
   if (options.json) {
     io.stdout(backlogText);
   } else {
-    io.stdout(`${summaryLines(backlog, backlogPath).join("\n")}\n`);
+    io.stdout(`${summaryLines(backlog, backlogPath, knipConfigPath).join("\n")}\n`);
   }
 
   for (const problem of problems) {
@@ -349,14 +391,14 @@ function report(
   }
   if (backlog.knipConfig.unreviewed.length > 0) {
     io.stderr(
-      `dead-code: knip.jsonc has ${count("exemption", backlog.knipConfig.unreviewed.length)} without a recorded verdict: ${backlog.knipConfig.unreviewed
+      `dead-code: ${knipConfigPath} has ${count("exemption", backlog.knipConfig.unreviewed.length)} without a recorded verdict: ${backlog.knipConfig.unreviewed
         .map((ref) => `${ref.workspace} ${ref.pattern}`)
         .join(", ")}\n`,
     );
   }
   if (backlog.knipConfig.missing.length > 0) {
     io.stderr(
-      `dead-code: knip.jsonc review names ${count("entry", backlog.knipConfig.missing.length)} the config no longer declares: ${backlog.knipConfig.missing
+      `dead-code: ${knipConfigPath} review names ${count("entry", backlog.knipConfig.missing.length)} the config no longer declares: ${backlog.knipConfig.missing
         .map((ref) => `${ref.workspace} ${ref.pattern}`)
         .join(", ")}\n`,
     );
@@ -392,7 +434,10 @@ export interface DeadCodeCliOptions {
   readonly knipConfigReview?: readonly KnipConfigReviewEntry[];
   readonly surfaceConsumers?: SurfaceConsumers;
   readonly allowlistPath?: string;
+  readonly knipConfigPath?: string;
   readonly backlogPath?: string;
+  readonly packageRoots?: readonly string[];
+  readonly runKnip?: KnipRunner;
 }
 
 /**
@@ -410,17 +455,24 @@ export function runDeadCodeCli(
     knipConfigReview: options.knipConfigReview ?? config.knipConfigReview,
     surfaceConsumers: options.surfaceConsumers ?? config.surfaceConsumers,
     allowlistPath: options.allowlistPath ?? config.allowlistPath,
+    knipConfigPath: options.knipConfigPath ?? config.knipConfigPath,
+    backlogPath: options.backlogPath ?? config.backlogPath,
+    packageRoots: options.packageRoots ?? config.packageRoots,
+    runKnip: options.runKnip ?? config.runKnip,
   };
+  const allowlistPath = path.resolve(
+    options.repoRoot,
+    merged.allowlistPath ?? DEAD_CODE_ALLOWLIST_PATH,
+  );
+  const knipConfigPath = path.resolve(options.repoRoot, merged.knipConfigPath ?? KNIP_CONFIG_PATH);
   return runDeadCode(
     {
       repoRoot: options.repoRoot,
-      allowlistPath: path.resolve(
-        options.repoRoot,
-        options.allowlistPath ?? DEAD_CODE_ALLOWLIST_PATH,
-      ),
+      allowlistPath,
+      knipConfigPath,
       backlogPath:
         options.out === null
-          ? path.resolve(options.repoRoot, options.backlogPath ?? DEFAULT_DEAD_CODE_BACKLOG_PATH)
+          ? path.resolve(options.repoRoot, merged.backlogPath ?? DEFAULT_DEAD_CODE_BACKLOG_PATH)
           : path.resolve(options.cwd, options.out),
       gate: options.gate,
       failOnUnallowlisted: options.failOnUnallowlisted,

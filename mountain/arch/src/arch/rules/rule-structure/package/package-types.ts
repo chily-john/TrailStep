@@ -52,6 +52,13 @@ export interface PackageInfo {
 export interface PackageInput {
   readonly treeLayers: readonly string[];
   readonly packages: readonly PackageInfo[];
+  /**
+   * Package-model roots with no matching tree, skipped while building the
+   * model. Public manifest validation rejects them first; this field lets a
+   * caller that bypasses validation emit a structured diagnostic instead of
+   * throwing or silently evaluating an incomplete workspace.
+   */
+  readonly undeclaredRoots?: readonly string[];
 }
 
 /** The repo-level rule's findings. They are ordinary diagnostics with rule G9. */

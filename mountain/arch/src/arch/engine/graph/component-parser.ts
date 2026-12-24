@@ -23,7 +23,13 @@
 
 import ts from "typescript";
 import { type CollectedSpecifier, collectParsedSpecifiers } from "./collect-specifiers.js";
-import type { ParseError } from "./graph-types.js";
+import type {
+  AdapterRegistry,
+  AdapterRegistryOptions,
+  AdapterSourceReader,
+  ComponentParser,
+  ParseError,
+} from "./graph-types.js";
 
 /** One extracted `<script>` body and where it starts in the component file. */
 interface ScriptBlock {
@@ -134,7 +140,7 @@ function scriptBlocks(sourceText: string): {
  * coordinates. `lang="js"` needs no special case: the TypeScript parser accepts
  * JavaScript, and the file's script kind never changes the specifier visitor.
  */
-export function parseComponentScripts(filePath: string, sourceText: string): ParsedComponent {
+function parseComponentScripts(filePath: string, sourceText: string): ParsedComponent {
   const { blocks, errors } = scriptBlocks(sourceText);
   const specifiers: CollectedSpecifier[] = [];
   const parseErrors: ParseError[] = errors.map((error) =>
@@ -168,3 +174,51 @@ export function parseComponentScripts(filePath: string, sourceText: string): Par
 
   return { specifiers, parseErrors };
 }
+
+/** The built-in parser kind: extracts `<script>` blocks with the TypeScript parser. */
+const BUILTIN_SCRIPT_BLOCK_PARSER: ComponentParser = { parse: parseComponentScripts };
+
+/** The default source reader: the TypeScript host's UTF-8 file read. */
+const DEFAULT_READ_SOURCE: AdapterSourceReader = (filePath) => ts.sys.readFile(filePath);
+
+/**
+ * Builds an open adapter registry. The `script-block` parser is always present;
+ * `options.componentParsers` adds or overrides parser kinds by manifest
+ * `parser` id, and `options.readSource` replaces the default file reader.
+ * Invalid registrations fail closed at construction so a malformed parser can
+ * never look like an empty component.
+ */
+export function createAdapterRegistry(options: AdapterRegistryOptions = {}): AdapterRegistry {
+  const parsers = new Map<string, ComponentParser>([["script-block", BUILTIN_SCRIPT_BLOCK_PARSER]]);
+  if (
+    options.componentParsers !== undefined &&
+    (options.componentParsers === null ||
+      typeof options.componentParsers !== "object" ||
+      Array.isArray(options.componentParsers))
+  ) {
+    throw new Error("adapter registry: componentParsers must be an object map");
+  }
+  if (options.readSource !== undefined && typeof options.readSource !== "function") {
+    throw new Error("adapter registry: readSource must be a function when declared");
+  }
+  for (const [id, parser] of Object.entries(options.componentParsers ?? {})) {
+    if (id.trim() === "") {
+      throw new Error("adapter registry: component parser ids must be non-empty");
+    }
+    if (parser === null || typeof parser !== "object" || typeof parser.parse !== "function") {
+      throw new Error(
+        `adapter registry: component parser "${id}" must declare a parse(filePath, sourceText) function`,
+      );
+    }
+    parsers.set(id, parser);
+  }
+  const readSource = options.readSource ?? DEFAULT_READ_SOURCE;
+  return {
+    parserIds: () => [...parsers.keys()].sort(),
+    getComponentParser: (id) => parsers.get(id),
+    readSource: (filePath) => readSource(filePath),
+  };
+}
+
+/** The built-in adapter registry: TypeScript/JavaScript extraction and `script-block`. */
+export const DEFAULT_ADAPTER_REGISTRY: AdapterRegistry = createAdapterRegistry();

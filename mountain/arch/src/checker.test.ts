@@ -1,19 +1,30 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type ArchRegistry,
+  createAdapterRegistry,
   createDiagnostic,
   DEFAULT_BUDGETS,
   DEFAULT_DEMOTION_PROTOCOL,
   DEFAULT_RULE_PACK,
   DEFAULT_TREE_CONVENTIONS,
+  defaultDeps,
   type RepoRuleModule,
   type RuleSpec,
   runArchCheck,
+  runCli,
 } from "./index.js";
 
 const roots: string[] = [];
@@ -41,6 +52,27 @@ function runCliLauncher(cwd: string): { status: number; stdout: string; stderr: 
   }
 }
 
+function runCliLauncherArgs(
+  cwd: string,
+  args: readonly string[],
+): { status: number; stdout: string; stderr: string } {
+  try {
+    const stdout = execFileSync(process.execPath, [LAUNCHER, ...args], {
+      cwd,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    return { status: 0, stdout, stderr: "" };
+  } catch (error) {
+    const failed = error as { status?: number; stdout?: string; stderr?: string };
+    return {
+      status: failed.status ?? -1,
+      stdout: failed.stdout ?? "",
+      stderr: failed.stderr ?? "",
+    };
+  }
+}
+
 const CLEAN_FILES: Record<string, string> = {
   "src/core/owner/owner.ts": "export const owner = 1;\n",
   "src/core/owner/private.ts": "export const privateValue = 1;\n",
@@ -48,10 +80,11 @@ const CLEAN_FILES: Record<string, string> = {
     'import { owner } from "./owner/owner.js";\nexport const consumer = owner;\n',
 };
 
+const REACH_IN_CONSUMER =
+  'import { privateValue } from "./owner/private.js";\nexport const consumer = privateValue;\n';
 const REACH_IN_FILES: Record<string, string> = {
   ...CLEAN_FILES,
-  "src/core/consumer.ts":
-    'import { privateValue } from "./owner/private.js";\nexport const consumer = privateValue;\n',
+  "src/core/consumer.ts": REACH_IN_CONSUMER,
 };
 
 function manifestRegistry(extraRules: Record<string, RuleSpec> = {}): ArchRegistry {
@@ -64,6 +97,7 @@ function manifestRegistry(extraRules: Record<string, RuleSpec> = {}): ArchRegist
     },
   ] as const;
   return {
+    schemaVersion: 1,
     treeLayers: ["fixture"],
     trees: [
       {
@@ -106,11 +140,39 @@ function manifestRegistry(extraRules: Record<string, RuleSpec> = {}): ArchRegist
   } as ArchRegistry;
 }
 
-function writeFixture(files: Record<string, string>, manifest: ArchRegistry): string {
+function runGit(cwd: string, args: readonly string[]): void {
+  execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    timeout: 30_000,
+    stdio: "pipe",
+  });
+}
+
+function commitRatchetFixture(root: string): void {
+  runGit(root, ["init", "-q"]);
+  runGit(root, ["config", "user.name", "Arch Fixture"]);
+  runGit(root, ["config", "user.email", "arch-fixture@example.com"]);
+  runGit(root, ["add", "-A"]);
+  runGit(root, ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "clean base"]);
+  writeFileSync(join(root, "src", "core", "consumer.ts"), REACH_IN_CONSUMER, "utf8");
+  runGit(root, ["add", "-A"]);
+  runGit(root, ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "seed reach-in"]);
+}
+
+function writeFixture(
+  files: Record<string, string>,
+  manifest: ArchRegistry,
+  configDirectory = ".mountain",
+): string {
   const root = mkdtempSync(join(tmpdir(), "arch-consumer-fixture-"));
   roots.push(root);
-  mkdirSync(join(root, ".mountain"), { recursive: true });
-  writeFileSync(join(root, ".mountain", "arch.manifest.json"), JSON.stringify(manifest), "utf8");
+  mkdirSync(join(root, configDirectory), { recursive: true });
+  writeFileSync(
+    join(root, configDirectory, "arch.manifest.json"),
+    JSON.stringify(manifest),
+    "utf8",
+  );
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({ name: "@fixture/app", private: true }),
@@ -163,6 +225,25 @@ describe("consumer-loaded generic checker", () => {
     const result = runArchCheck({ root });
     expect(result.blocking).toBe(true);
     expect(result.report.trees[0]?.diagnostics.some((d) => d.rule === "G8")).toBe(true);
+  });
+
+  it("honors an injected adapter readSource in per-tree rule contexts", () => {
+    const root = writeFixture(
+      { "src/core/internal/read.ts": "export const value = 1;\n" },
+      manifestRegistry({ "M-6": DEFAULT_RULE_PACK["M-6"] }),
+    );
+    const result = runArchCheck({
+      root,
+      adapterRegistry: createAdapterRegistry({
+        readSource: (filePath) =>
+          filePath.endsWith("src/core/internal/read.ts")
+            ? "export const value = process.env.HOME;\n"
+            : undefined,
+      }),
+    });
+    expect(
+      result.report.trees[0]?.diagnostics.some((diagnostic) => diagnostic.rule === "M-6"),
+    ).toBe(true);
   });
 
   it("evaluates RuleSpec.scope centrally from the manifest", () => {
@@ -297,6 +378,205 @@ describe("consumer-loaded generic checker", () => {
     expect(invalid.stderr).toContain("appliesTo");
   }, 120_000);
 
+  it("runs the generic CLI from nested cwd without package.json, workspace or git", () => {
+    const root = writeFixture(CLEAN_FILES, manifestRegistry());
+    rmSync(join(root, "package.json"));
+    const nested = join(root, "not-source", "deep");
+    mkdirSync(nested, { recursive: true });
+    expect(existsSync(join(root, "package.json"))).toBe(false);
+    expect(existsSync(join(root, "pnpm-workspace.yaml"))).toBe(false);
+    expect(existsSync(join(root, ".git"))).toBe(false);
+    expect(existsSync(join(root, "knip.jsonc"))).toBe(false);
+    expect(existsSync(join(root, "dead-code.allowlist.json"))).toBe(false);
+
+    const check = runCliLauncher(nested);
+    expect(check.status).toBe(0);
+    expect(
+      (JSON.parse(check.stdout) as { scorecard: { strictViolations: number } }).scorecard
+        .strictViolations,
+    ).toBe(0);
+    expect(existsSync(join(root, ".mountain", "arch", "architecture-scorecard.json"))).toBe(true);
+    expect(existsSync(join(root, "knip.jsonc"))).toBe(false);
+    expect(existsSync(join(root, "dead-code.allowlist.json"))).toBe(false);
+
+    const report = execFileSync(process.execPath, [LAUNCHER, "--report", "--json"], {
+      cwd: nested,
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    expect((JSON.parse(report) as { strictViolations: number }).strictViolations).toBe(0);
+  }, 60_000);
+
+  it("fails loudly with the searched path when no manifest is found", () => {
+    const empty = mkdtempSync(join(tmpdir(), "arch-consumer-empty-"));
+    roots.push(empty);
+    const nested = join(empty, "a", "b");
+    mkdirSync(nested, { recursive: true });
+    const result = runCliLauncher(nested);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("architecture manifest not found walking up");
+    expect(result.stderr).toContain(join(nested, ".mountain", "arch.manifest.json"));
+  }, 30_000);
+
+  it("honors explicit --root, --config-dir and --manifest overrides", () => {
+    const root = writeFixture(CLEAN_FILES, manifestRegistry());
+    const elsewhere = mkdtempSync(join(tmpdir(), "arch-consumer-elsewhere-"));
+    roots.push(elsewhere);
+    const withRoot = runCliLauncherArgs(elsewhere, ["--root", root, "--check", "--json"]);
+    expect(withRoot.status).toBe(0);
+    expect(
+      (JSON.parse(withRoot.stdout) as { scorecard: { strictViolations: number } }).scorecard
+        .strictViolations,
+    ).toBe(0);
+
+    const customRoot = writeFixture(CLEAN_FILES, manifestRegistry(), "config");
+    const nested = join(customRoot, "not-source", "deep");
+    mkdirSync(nested, { recursive: true });
+    const missingDefault = runCliLauncher(nested);
+    expect(missingDefault.status).toBe(2);
+    const withConfigDir = runCliLauncherArgs(nested, [
+      "--config-dir",
+      "config",
+      "--check",
+      "--json",
+    ]);
+    expect(withConfigDir.status).toBe(0);
+    expect(
+      (JSON.parse(withConfigDir.stdout) as { scorecard: { strictViolations: number } }).scorecard
+        .strictViolations,
+    ).toBe(0);
+
+    const manifestRoot = writeFixture(CLEAN_FILES, manifestRegistry());
+    const customManifest = join(manifestRoot, ".mountain", "custom.json");
+    renameSync(join(manifestRoot, ".mountain", "arch.manifest.json"), customManifest);
+    const manifestNested = join(manifestRoot, "not-source", "deep");
+    mkdirSync(manifestNested, { recursive: true });
+    const withManifest = runCliLauncherArgs(manifestNested, [
+      "--manifest",
+      customManifest,
+      "--check",
+      "--json",
+    ]);
+    expect(withManifest.status).toBe(0);
+    expect(
+      (JSON.parse(withManifest.stdout) as { scorecard: { strictViolations: number } }).scorecard
+        .strictViolations,
+    ).toBe(0);
+
+    const withRootRelativeManifest = runCliLauncherArgs(elsewhere, [
+      "--root",
+      manifestRoot,
+      "--manifest",
+      ".mountain/custom.json",
+      "--check",
+      "--json",
+    ]);
+    expect(withRootRelativeManifest.status).toBe(0);
+    expect(
+      (JSON.parse(withRootRelativeManifest.stdout) as { scorecard: { strictViolations: number } })
+        .scorecard.strictViolations,
+    ).toBe(0);
+  }, 60_000);
+
+  it("loads the base worktree policy through the same manifest override for --ratchet", () => {
+    const rootManifest = manifestRegistry();
+    const rootLevel = writeFixture(CLEAN_FILES, rootManifest, ".");
+    writeFileSync(join(rootLevel, "..arch.manifest.json"), JSON.stringify(rootManifest), "utf8");
+    commitRatchetFixture(rootLevel);
+    const rootNested = join(rootLevel, "not-source", "deep");
+    mkdirSync(rootNested, { recursive: true });
+
+    const viaManifest = runCliLauncherArgs(rootNested, [
+      "--manifest",
+      join(rootLevel, "arch.manifest.json"),
+      "--ratchet",
+      "--base",
+      "HEAD~1",
+      "--json",
+    ]);
+    expect(viaManifest.status).toBe(1);
+    expect(viaManifest.stderr).toBe("");
+    const manifestComparison = JSON.parse(viaManifest.stdout) as {
+      clean: boolean;
+      failures: { code: string; treeId: string }[];
+    };
+    expect(manifestComparison.clean).toBe(false);
+    expect(manifestComparison.failures).toEqual([
+      expect.objectContaining({ code: "strict-rise", treeId: "app" }),
+    ]);
+
+    const viaDotDotBasename = runCliLauncherArgs(rootNested, [
+      "--manifest",
+      join(rootLevel, "..arch.manifest.json"),
+      "--ratchet",
+      "--base",
+      "HEAD~1",
+      "--json",
+    ]);
+    expect(viaDotDotBasename.status).toBe(1);
+    expect(viaDotDotBasename.stderr).toBe("");
+    const dotDotComparison = JSON.parse(viaDotDotBasename.stdout) as {
+      failures: { code: string; treeId: string }[];
+    };
+    expect(dotDotComparison.failures).toEqual([
+      expect.objectContaining({ code: "strict-rise", treeId: "app" }),
+    ]);
+
+    const viaConfigDirDot = runCliLauncherArgs(rootNested, [
+      "--config-dir",
+      ".",
+      "--ratchet",
+      "--base",
+      "HEAD~1",
+    ]);
+    expect(viaConfigDirDot.status).toBe(1);
+    expect(viaConfigDirDot.stderr).toBe("");
+    expect(viaConfigDirDot.stdout).toContain("app: strict 0 -> 1, gate block -> block");
+
+    const customRoot = writeFixture(CLEAN_FILES, manifestRegistry(), "config");
+    commitRatchetFixture(customRoot);
+    const customNested = join(customRoot, "not-source", "deep");
+    mkdirSync(customNested, { recursive: true });
+    const viaConfigDir = runCliLauncherArgs(customNested, [
+      "--config-dir",
+      "config",
+      "--ratchet",
+      "--base",
+      "HEAD~1",
+    ]);
+    expect(viaConfigDir.status).toBe(1);
+    expect(viaConfigDir.stderr).toBe("");
+    expect(viaConfigDir.stdout).toContain("app: strict 0 -> 1, gate block -> block");
+
+    const outside = runCliLauncherArgs(rootNested, [
+      "--root",
+      rootLevel,
+      "--manifest",
+      join(customRoot, "config", "arch.manifest.json"),
+      "--ratchet",
+      "--base",
+      "HEAD~1",
+    ]);
+    expect(outside.status).toBe(2);
+    expect(outside.stderr).toContain("live inside the project root");
+
+    // Lexical containment alone accepts this path; its real target is outside
+    // the declared root, so --ratchet must fail closed instead of returning 0.
+    symlinkSync(join(customRoot, "config"), join(rootLevel, "escape-link"), "dir");
+    const escaped = runCliLauncherArgs(rootNested, [
+      "--root",
+      rootLevel,
+      "--manifest",
+      join(rootLevel, "escape-link", "arch.manifest.json"),
+      "--ratchet",
+      "--base",
+      "HEAD",
+      "--json",
+    ]);
+    expect(escaped.status).toBe(2);
+    expect(escaped.stderr).toContain("live inside the project root");
+  }, 120_000);
+
   it("runs the generic CLI from a non-TrailStep fixture working directory", () => {
     const cleanRoot = writeFixture(CLEAN_FILES, manifestRegistry());
     const clean = execFileSync(process.execPath, [LAUNCHER, "--check", "--json"], {
@@ -326,5 +606,36 @@ describe("consumer-loaded generic checker", () => {
     expect(status).toBe(1);
     const parsed = JSON.parse(output) as { diagnostics: { rule: string }[] };
     expect(parsed.diagnostics.some((d) => d.rule === "G8")).toBe(true);
+
+    // displayPath keeps inside-root names that start with `..` relative while
+    // an actually outside path stays absolute.
+    const promptRoot = writeFixture(CLEAN_FILES, manifestRegistry());
+    const insideOut: string[] = [];
+    const insideErr: string[] = [];
+    const insideStatus = runCli(["--root", promptRoot, "--emit-prompt", "..prompt.md"], {
+      ...defaultDeps(),
+      io: {
+        cwd: promptRoot,
+        stdout: (text) => insideOut.push(text),
+        stderr: (text) => insideErr.push(text),
+      },
+      artifactWriters: { renderPrompt: () => 1 },
+    });
+    expect(insideStatus).toBe(0);
+    expect(insideErr).toEqual([]);
+    expect(insideOut.join("")).toContain("wrote ..prompt.md");
+
+    const outsideOut: string[] = [];
+    const outsideStatus = runCli(["--root", promptRoot, "--emit-prompt", "../outside.md"], {
+      ...defaultDeps(),
+      io: {
+        cwd: promptRoot,
+        stdout: (text) => outsideOut.push(text),
+        stderr: () => undefined,
+      },
+      artifactWriters: { renderPrompt: () => 1 },
+    });
+    expect(outsideStatus).toBe(0);
+    expect(outsideOut.join("")).toContain(`wrote ${resolve(promptRoot, "../outside.md")}`);
   }, 60_000);
 });

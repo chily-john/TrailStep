@@ -1,3 +1,4 @@
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { compareStrings, isInside, matchesAnyGlob, relativePosixPath } from "@mountain/policy";
 import ts from "typescript";
@@ -115,4 +116,118 @@ export function collectSourceFiles(
   }
 
   return [...files].sort(compareStrings);
+}
+
+/** Directories that never hold analyzed source, at any depth. */
+const IGNORED_DIRECTORY_NAMES = new Set([
+  "node_modules",
+  "dist",
+  ".turbo",
+  ".git",
+  ".architecture",
+  ".vite",
+]);
+
+/** Generated tool output directories skipped only at the tree root. */
+const ROOT_GENERATED_DIRECTORY_NAMES = new Set(["coverage", "coverage-tmp"]);
+
+/**
+ * Recursively lists every file under a tree root, skipping build/tooling output.
+ * Symlinked entries follow lexical paths, cycles terminate through real paths,
+ * and an unresolvable entry throws rather than disappearing. Shared by graph
+ * inventory and the coverage guard so the two enumerate identically.
+ */
+export function walkTreeFiles(
+  directory: string,
+  ancestors: ReadonlySet<string> = new Set(),
+  isTreeRoot = true,
+): readonly string[] {
+  const realDirectory = realpathSync(directory);
+  if (ancestors.has(realDirectory)) {
+    return [];
+  }
+  const branch = new Set(ancestors).add(realDirectory);
+  const files: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const absolute = path.join(directory, entry.name);
+    let stats: ReturnType<typeof statSync>;
+    try {
+      stats = statSync(absolute);
+    } catch {
+      throw new Error(
+        `coverage cannot enumerate "${absolute}": it is a broken symlink or an unreadable entry`,
+      );
+    }
+    if (stats.isDirectory()) {
+      if (
+        IGNORED_DIRECTORY_NAMES.has(entry.name) ||
+        (isTreeRoot && ROOT_GENERATED_DIRECTORY_NAMES.has(entry.name))
+      ) {
+        continue;
+      }
+      files.push(...walkTreeFiles(absolute, branch, false));
+    } else if (stats.isFile()) {
+      files.push(absolute);
+    }
+  }
+  return files;
+}
+
+/** The adapter fields tree-file inventory needs (structural, engine-local). */
+export interface TreeFileAdapter {
+  readonly extension: string;
+  readonly role: "asset" | "component" | "path-only";
+  readonly include?: readonly string[];
+}
+
+export interface TreeFileSelectionOptions {
+  /** Absolute project root. */
+  readonly projectRoot: string;
+  /** Project-root-relative tree root (`packages/app` or `.`). */
+  readonly treeRoot: string;
+  readonly adapters: readonly TreeFileAdapter[];
+  /** Project-root-relative exclusion globs. */
+  readonly exclude: readonly string[];
+}
+
+/** True when an adapter's extension and include globs select one tree file. */
+export function adapterSelectsFile(
+  adapter: Pick<TreeFileAdapter, "extension" | "include">,
+  treeRelative: string,
+  repoPath: string,
+): boolean {
+  if (!repoPath.toLowerCase().endsWith(adapter.extension)) {
+    return false;
+  }
+  const include = adapter.include;
+  return (
+    include === undefined ||
+    include.length === 0 ||
+    include.some((glob) => path.posix.matchesGlob(treeRelative, glob))
+  );
+}
+
+/** The tree-relative path used against adapter include globs. */
+export function treeRelativePath(treeRoot: string, repoPath: string): string {
+  const root = treeRoot === "." ? "" : treeRoot.replace(/\/+$/, "");
+  return root === "" ? repoPath : path.posix.relative(root, repoPath);
+}
+
+/** Every path-only adapter file under the tree, absolute and sorted. */
+export function selectPathOnlyFiles(options: TreeFileSelectionOptions): readonly string[] {
+  const pathOnly = options.adapters.filter((adapter) => adapter.role === "path-only");
+  if (pathOnly.length === 0) {
+    return [];
+  }
+  const treeRoot = path.resolve(options.projectRoot, options.treeRoot);
+  return walkTreeFiles(treeRoot)
+    .filter((absolute) => {
+      const repoPath = relativePosixPath(options.projectRoot, absolute);
+      if (matchesAnyGlob(options.exclude, repoPath)) {
+        return false;
+      }
+      const treeRelative = treeRelativePath(options.treeRoot, repoPath);
+      return pathOnly.some((adapter) => adapterSelectsFile(adapter, treeRelative, repoPath));
+    })
+    .sort(compareStrings);
 }

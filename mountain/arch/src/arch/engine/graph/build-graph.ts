@@ -1,17 +1,18 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
 import {
   collectSourceFiles,
   compareStrings,
   loadTsconfig,
   relativePosixPath,
+  selectPathOnlyFiles,
 } from "../toolchain/toolchain.js";
 import { collectSpecifiers } from "./collect-specifiers.js";
-import { parseComponentScripts } from "./component-parser.js";
+import { DEFAULT_ADAPTER_REGISTRY } from "./component-parser.js";
 import type {
   ArchGraph,
   BuildGraphOptions,
+  EngineLanguageAdapter,
   GraphComponent,
   GraphEdge,
   GraphFile,
@@ -77,12 +78,16 @@ function adapterContextFor(
   options: BuildGraphOptions,
   projectRoot: string,
 ): AdapterResolutionContext | undefined {
-  if (options.adapters === undefined || options.adapters.length === 0) {
+  const dependencyAdapters = (options.adapters ?? []).filter(
+    (adapter): adapter is EngineLanguageAdapter & { readonly role: "asset" | "component" } =>
+      adapter.role !== "path-only",
+  );
+  if (dependencyAdapters.length === 0) {
     return undefined;
   }
   const treeRoot = path.resolve(projectRoot, options.treeRoot ?? "");
   return {
-    adapters: options.adapters,
+    adapters: dependencyAdapters,
     projectRoot,
     realProjectRoot: realpathSync(projectRoot),
     treeRoot,
@@ -112,7 +117,10 @@ function adapterContextFor(
  */
 export function buildGraph(options: BuildGraphOptions): ArchGraph {
   const projectRoot = path.resolve(options.projectRoot);
-  const loaded = loadTsconfig(options.tsconfig);
+  const loaded =
+    options.tsconfig === undefined
+      ? { options: {}, fileNames: [] }
+      : loadTsconfig(options.tsconfig);
   const sourceFiles = collectSourceFiles(loaded, projectRoot, options.includeTests ?? false, {
     include: options.include,
     exclude: options.exclude,
@@ -121,6 +129,7 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
   const fileSet = new Set(sourceFiles);
   const groupIndex = buildGroupIndex(options.manifest, projectRoot);
   const cache = createResolutionCache(projectRoot, loaded.options);
+  const adapterRegistry = options.adapterRegistry ?? DEFAULT_ADAPTER_REGISTRY;
   const adapterContext = adapterContextFor(options, projectRoot);
   const adapterById = new Map(
     (options.adapters ?? []).map((adapter) => [adapter.id, adapter] as const),
@@ -163,7 +172,7 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
   };
 
   for (const absoluteFile of sourceFiles) {
-    const sourceText = ts.sys.readFile(absoluteFile);
+    const sourceText = adapterRegistry.readSource(absoluteFile);
     if (sourceText === undefined) {
       throw new Error(`Cannot read source file "${absoluteFile}".`);
     }
@@ -173,6 +182,7 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
 
     files.push({
       path: filePath,
+      language: "typescript",
       group: group?.name ?? null,
       rank: group?.rank ?? null,
       layerIndex: group?.layerIndex ?? null,
@@ -245,6 +255,31 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
     }
   }
 
+  // Path-only adapters inventory files as first-class source for path, shape,
+  // naming and width rules without extracting specifiers, resolving edges or
+  // emitting unresolved-import diagnostics.
+  for (const absoluteFile of selectPathOnlyFiles({
+    projectRoot,
+    treeRoot: options.treeRoot ?? "",
+    adapters: options.adapters ?? [],
+    exclude: options.exclude ?? [],
+  })) {
+    if (fileSet.has(absoluteFile)) {
+      continue;
+    }
+    const filePath = relativePosixPath(projectRoot, absoluteFile);
+    const group = groupForFile(groupIndex, absoluteFile);
+    files.push({
+      path: filePath,
+      language: "path-only",
+      group: group?.name ?? null,
+      rank: group?.rank ?? null,
+      layerIndex: group?.layerIndex ?? null,
+      targetGroup: group?.targetGroup ?? null,
+    });
+  }
+  files.sort((left, right) => compareStrings(left.path, right.path));
+
   // The component worklist: parse each component once, in sorted path order, so
   // a component reached from two importers is still one node and one parse.
   for (;;) {
@@ -257,24 +292,28 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
     if (component === undefined) {
       continue;
     }
-    const sourceText = ts.sys.readFile(next);
+    const sourceText = adapterRegistry.readSource(next);
     if (sourceText === undefined) {
       throw new Error(`Cannot read component file "${next}".`);
     }
     const adapter = adapterById.get(component.adapterId);
-    if (adapter?.parser !== "script-block") {
-      // Registry validation forbids this; a caller that skips validation still
-      // fails closed instead of treating the component as an empty leaf.
+    const parser =
+      adapter?.role === "component" && adapter.parser !== undefined
+        ? adapterRegistry.getComponentParser(adapter.parser)
+        : undefined;
+    if (parser === undefined) {
+      // Validation forbids malformed declarations; an unregistered parser kind
+      // still fails closed instead of treating the component as an empty leaf.
       parseErrors.push({
         file: component.path,
         line: 1,
         column: 1,
-        message: `component adapter "${component.adapterId}" declares no known parser (parser must be "script-block")`,
+        message: `component adapter "${component.adapterId}" declares no registered parser`,
       });
       continue;
     }
 
-    const parsed = parseComponentScripts(component.path, sourceText);
+    const parsed = parser.parse(component.path, sourceText);
     for (const error of parsed.parseErrors) {
       parseErrors.push(error);
     }
@@ -366,6 +405,7 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
     recordedImports,
     resolutionErrors,
     parseErrors,
+    readSource: (filePath) => adapterRegistry.readSource(path.resolve(projectRoot, filePath)),
     stats: {
       files: files.length,
       edges: edges.length,

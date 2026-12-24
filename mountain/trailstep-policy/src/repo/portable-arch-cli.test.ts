@@ -58,6 +58,17 @@ describe("portable architecture CLI entry", () => {
     expect(scripts["verify:quick"]).not.toContain("check:dead-code");
   });
 
+  it("bounds packed-consumer child processes with explicit timeouts and failure reporting", () => {
+    const script = readFileSync(join(repoRoot, "scripts", "check-packed-consumer.ts"), "utf8");
+
+    expect(script).toMatch(/spawnSync\([\s\S]*?timeout: CLI_TIMEOUT_MS/u);
+    expect(script).toMatch(/exceeded the \$\{CLI_TIMEOUT_MS\}ms timeout/u);
+    expect(script).toMatch(/execFileSync\("pnpm", \["install"[\s\S]*?timeout: INSTALL_TIMEOUT_MS/u);
+    expect(script).toMatch(
+      /execFileSync\(process\.execPath, \[scriptPath\][\s\S]*?timeout: CLI_TIMEOUT_MS/u,
+    );
+  });
+
   it("wires the strict V-10 gate into CI", () => {
     const workflow = readFileSync(join(repoRoot, ".github/workflows/ci.yml"), "utf8");
 
@@ -118,7 +129,27 @@ describe("portable architecture CLI entry", () => {
     // sessions.test.ts import the artifacts door, project-state-store.test.ts
     // imports the owner module and the trailstep contract helpers, and
     // index.test.ts adds two root type-reference edges. Re-anchored
-    // 1168/3545 -> 1170/3553.
+    // 1168/3545 -> 1170/3553. S1 generic CLI config discovery drops the
+    // source-mode workspace-root import from mountain/arch/src/cli/cli.ts:
+    // 3553 -> 3552 edges (one production value edge); files stay 1170.
+    // S2 adds the policy manifest-profile module (+1 production file, +4
+    // production value edges) and the minimal-profile checker test (+1 test
+    // file, +1 test edge): 1170/3552 -> 1172/3557.
+    // S2 fix adds the policy shape-validation module (+1 production file,
+    // +1 value edge, +1 type edge) and its shape test (+1 test file, +1 test
+    // edge): 1172/3557 -> 1174/3560.
+    // S3 adds the declarative package-model validation module (+1 production
+    // file, +1 value edge, +1 type edge) and drops two production value edges
+    // from the generic checker's workspace-layout imports: 1174/3560 ->
+    // 1175/3560 (value 1746 -> 1745, type 946 -> 947). The S3 fix adds its
+    // package-model validation test file and index import edge: 1175/3560 ->
+    // 1176/3561.
+    // S4 adapter registry/path-only support adds only imports inside existing
+    // arch sources/tests (no new files in the TrailStep gate): +3 production
+    // edges (1 value, 2 type) and +1 test edge, 1176/3561 -> 1176/3565.
+    // The S4 fix adds one test import (`runRules` in placement-counters.test):
+    // 1176/3565 -> 1176/3566. S5 adds the custom-rule-module and dead-code
+    // runner test files (one test edge each): 1176/3566 -> 1178/3568.
     // Post-rename tree baseline (HS8-1 validation replay and the flows
     // reliability test) measured 1172 files / 3567 edges; HS3-4/AQ4-3
     // hot-evidence containment adds three core production value edges:
@@ -126,10 +157,13 @@ describe("portable architecture CLI entry", () => {
     // test file and sixteen core edges (ten production value, six test):
     // 1172/3570 -> 1173/3586.
     // OI-017 WO-1a/1b adds the CLI scope-layout owner and its test file,
-    // re-anchoring the measured graph to 1175/3610 (the core test-edge delta
-    // 415 -> 417 from the prior core cancellation commit is measured here too).
-    expect(written.files.total).toBe(1175);
-    expect(written.edges.total).toBe(3610);
+    // re-anchoring the branch graph to 1175/3610 (the core test-edge delta
+    // 415 -> 417 from the prior core cancellation commit is measured there too).
+    // Merging main's S1-S5 architecture/policy graph with the branch's
+    // HS8-1/HS3-4/OI-010/OI-017 graph re-anchors the combined measured graph
+    // to 1183 files / 3625 edges.
+    expect(written.files.total).toBe(1183);
+    expect(written.edges.total).toBe(3625);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

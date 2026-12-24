@@ -303,10 +303,30 @@ export function evaluatePackageRule(
   }
 
   const diagnostics = [
+    ...undeclaredRootDiagnostics(manifest, input.undeclaredRoots ?? []),
     ...layerDiagnostics(manifest, input, layerEdges(input, packagesByName)),
     ...sourceDiagnostics(manifest, input, packagesByName),
   ];
   return diagnostics.sort(createDiagnosticComparator(manifest.ruleOrder));
+}
+
+/** Structured G9 diagnostics for package roots skipped because no tree declares them. */
+function undeclaredRootDiagnostics(
+  manifest: ArchManifest,
+  roots: readonly string[],
+): readonly Diagnostic[] {
+  if (roots.length === 0 || manifest.rules.G9 === undefined) {
+    return [];
+  }
+  return roots.map((root) =>
+    createDiagnostic(manifest, "G9", {
+      file: root === "." ? "package.json" : `${root}/package.json`,
+      line: null,
+      column: null,
+      target: root,
+      message: `package-model-root-unlisted: declared package root "${root}" has no matching tree; declare a tree with root "${root}" or remove it from packageModel.`,
+    }),
+  );
 }
 
 /**
@@ -318,7 +338,13 @@ export function runPackageRule(
   repoRoot: string,
   policy: ArchManifest,
 ): readonly Diagnostic[] {
-  return evaluatePackageRule(policy, collectPackageInput(registry, repoRoot));
+  // Package rules are opt-in: no declared package model means a tree-only
+  // project, so G9 skips cleanly instead of discovering pnpm/package.json.
+  if (registry.packageModel === undefined) {
+    return [];
+  }
+  const input = collectPackageInput(registry, repoRoot);
+  return evaluatePackageRule(policy, input);
 }
 
 /**

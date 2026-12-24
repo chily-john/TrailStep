@@ -100,13 +100,16 @@ function tree(packageRoot: string, id = "a"): ArchTree {
 
 function registry(
   trees: readonly ArchTree[],
-  options: Partial<Pick<ArchRegistry, "coverageExemptions" | "sourceOutOfScope">> = {},
+  options: Partial<
+    Pick<ArchRegistry, "coverageExemptions" | "sourceOutOfScope" | "packageModel">
+  > = {},
 ): ArchRegistry {
   return {
     ...manifest,
     trees,
     coverageExemptions: options.coverageExemptions ?? [],
     sourceOutOfScope: options.sourceOutOfScope ?? [],
+    ...(options.packageModel === undefined ? {} : { packageModel: options.packageModel }),
   };
 }
 
@@ -115,6 +118,12 @@ const SVELTE_COMPONENT: LanguageAdapter = {
   extension: ".svelte",
   role: "component",
   parser: "script-block",
+};
+
+const PATH_ONLY_PYTHON: LanguageAdapter = {
+  id: "python",
+  extension: ".py",
+  role: "path-only",
 };
 
 function coveredPackage(root: string, relativePath = "packages/a"): void {
@@ -155,7 +164,7 @@ describe("coverage guard", () => {
     expect(coverageProblems(registry([tree("packages/a")]), root)).toEqual([]);
   });
 
-  it("discovers a package under a new top-level workspace root instead of escaping the gate", () => {
+  it("ignores workspace files for generic coverage and flags declared unlisted packages", () => {
     const root = tempRepo();
     coveredPackage(root);
     writeFileSync(
@@ -167,7 +176,16 @@ describe("coverage guard", () => {
     writeTsconfig(root, "tools/new-package", ["src/**/*.ts"]);
     writeFile(root, "tools/new-package/src/index.ts", "export const fresh = 1;\n");
 
-    const problems = coverageProblems(registry([tree("packages/a")]), root);
+    // pnpm-workspace/package.json discovery must not feed generic coverage:
+    // without a declared package model, only tree roots are checked.
+    expect(coverageProblems(registry([tree("packages/a")]), root)).toEqual([]);
+
+    const problems = coverageProblems(
+      registry([tree("packages/a")], {
+        packageModel: { packages: ["packages/a", "tools/new-package"] },
+      }),
+      root,
+    );
     expect(problems).toContainEqual(
       expect.objectContaining({
         code: "package-unlisted",
@@ -202,18 +220,44 @@ describe("coverage guard", () => {
     ).toEqual([]);
   });
 
-  it("fails closed on an unlisted workspace package", () => {
+  it("fails closed on a declared package without a matching tree, even with an exemption", () => {
     const root = tempRepo();
     coveredPackage(root);
     writePackage(root, "packages/unlisted");
 
-    const problems = coverageProblems(registry([tree("packages/a")]), root);
+    // The same on-disk workspace package is invisible without a package model;
+    // declaring it in the model is what makes the gate fail closed.
+    expect(coverageProblems(registry([tree("packages/a")]), root)).toEqual([]);
+
+    const problems = coverageProblems(
+      registry([tree("packages/a")], {
+        packageModel: { packages: ["packages/a", "packages/unlisted"] },
+      }),
+      root,
+    );
     expect(problems).toContainEqual(
       expect.objectContaining({
         code: "package-unlisted",
         message: expect.stringContaining('"packages/unlisted"'),
       }),
     );
+    expect(problems.find((problem) => problem.code === "package-unlisted")?.message).toContain(
+      'declare a tree with root "packages/unlisted"',
+    );
+    expect(problems.find((problem) => problem.code === "package-unlisted")?.message).not.toContain(
+      "exemption",
+    );
+
+    const exempted = coverageProblems(
+      registry([tree("packages/a")], {
+        packageModel: { packages: ["packages/a", "packages/unlisted"] },
+        coverageExemptions: [
+          { root: "packages/unlisted", reason: "deferred fixture", deferredTo: "S3" },
+        ],
+      }),
+      root,
+    );
+    expect(exempted.map((problem) => problem.code)).toContain("package-unlisted");
   });
 
   it("accepts an imported component and fails an unimported one", () => {
@@ -245,8 +289,61 @@ describe("coverage guard", () => {
     const problems = coverageProblems(registry([componentTree]), orphaned);
     expect(problems).toEqual([
       expect.objectContaining({
+        code: "source-file-unclassified",
+        message: expect.stringContaining('"packages/a/src/Orphan.svelte"'),
+      }),
+      expect.objectContaining({
         code: "component-file-uncovered",
         message: expect.stringContaining('"packages/a/src/Orphan.svelte"'),
+      }),
+    ]);
+  });
+
+  it("clears a declared web component adapter only through verified component coverage", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writeFile(
+      root,
+      "packages/a/src/main.ts",
+      'import View from "./View.vue";\nexport const view = View;\n',
+    );
+    writeFile(
+      root,
+      "packages/a/src/View.vue",
+      '<script lang="ts">\nconst view = 1;\n</script>\n<template><div /></template>\n',
+    );
+    const componentTree: ArchTree = {
+      ...tree("packages/a"),
+      adapters: [{ id: "vue", extension: ".vue", role: "component", parser: "script-block" }],
+    };
+
+    expect(coverageProblems(registry([componentTree]), root)).toEqual([]);
+
+    // The declaration alone cannot clear the source lane when its parser kind
+    // is not registered in the registry used to validate coverage.
+    const unregisteredTree: ArchTree = {
+      ...componentTree,
+      adapters: [{ id: "vue", extension: ".vue", role: "component", parser: "custom-vue" }],
+    };
+    expect(coverageProblems(registry([unregisteredTree]), root)).toContainEqual(
+      expect.objectContaining({
+        code: "source-file-unclassified",
+        message: expect.stringContaining('"packages/a/src/View.vue"'),
+      }),
+    );
+
+    // An unimported component is not a graph node, so the component lane and
+    // the unclassified-source lane both keep it closed.
+    writeFile(root, "packages/a/src/Other.vue", "<template><div /></template>\n");
+    const orphanProblems = coverageProblems(registry([componentTree]), root);
+    expect(orphanProblems).toEqual([
+      expect.objectContaining({
+        code: "source-file-unclassified",
+        message: expect.stringContaining('"packages/a/src/Other.vue"'),
+      }),
+      expect.objectContaining({
+        code: "component-file-uncovered",
+        message: expect.stringContaining('"packages/a/src/Other.vue"'),
       }),
     ]);
   });
@@ -540,5 +637,188 @@ describe("coverage guard", () => {
     expect(
       matchesAnyGlob(["packages/dashboard/**/*.svelte"], "packages/dashboard/src/App.svelte"),
     ).toBe(true);
+  });
+
+  it("inventories path-only files as covered source and fails unclassified source-like files closed", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writeFile(root, "packages/a/src/tool.py", 'import missing\nprint("x")\n');
+    const base = tree("packages/a");
+    const withPathOnly: ArchTree = { ...base, adapters: [PATH_ONLY_PYTHON] };
+
+    const unclassified = coverageProblems(registry([base]), root);
+    expect(unclassified).toContainEqual(
+      expect.objectContaining({
+        code: "source-file-unclassified",
+        message: expect.stringContaining('"packages/a/src/tool.py"'),
+      }),
+    );
+    expect(coverageProblems(registry([withPathOnly]), root)).toEqual([]);
+    expect(
+      coverageProblems(
+        registry([base], {
+          sourceOutOfScope: [{ path: "packages/a/src/tool.py", reason: "generated fixture" }],
+        }),
+        root,
+      ),
+    ).toEqual([]);
+    expect(
+      coverageProblems(
+        registry([
+          {
+            ...base,
+            exclude: [{ glob: "src/tool.py", reason: "generated fixture source" }],
+          },
+        ]),
+        root,
+      ),
+    ).toEqual([]);
+
+    writeFile(root, "packages/a/src/kernel.rs", "fn main() {}\n");
+    expect(coverageProblems(registry([withPathOnly]), root)).toContainEqual(
+      expect.objectContaining({
+        code: "source-file-unclassified",
+        message: expect.stringContaining('"packages/a/src/kernel.rs"'),
+      }),
+    );
+    writeFile(root, "packages/a/src/tool.md", "# notes\n");
+    expect(
+      coverageProblems(registry([withPathOnly]), root).map((problem) => problem.message),
+    ).not.toContain(expect.stringContaining("tool.md"));
+
+    const manifest = registry([withPathOnly]);
+    const graph = buildRuleGraph({
+      projectRoot: root,
+      tsconfig: treeTsconfigPath(root, withPathOnly),
+      manifest: treeManifest(manifest, withPathOnly),
+      include: treeIncludeGlobs(withPathOnly),
+      exclude: treeExcludeGlobs(withPathOnly),
+      sourceExtensions: treeSourceExtensions(withPathOnly),
+      adapters: [PATH_ONLY_PYTHON],
+      treeRoot: withPathOnly.root,
+    });
+    expect(graph.files.map((file) => file.path)).toEqual([
+      "packages/a/src/a.ts",
+      "packages/a/src/tool.py",
+    ]);
+    expect(graph.edges).toEqual([]);
+    expect(graph.resolutionErrors).toEqual([]);
+    expect(graph.recordedImports).toEqual([]);
+  });
+
+  it("fails closed on unclassified web source unless a path-only adapter classifies it", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writeFile(root, "packages/a/src/App.jsx", "export const App = () => null;\n");
+    writeFile(root, "packages/a/src/View.vue", "<template><div /></template>\n");
+    writeFile(root, "packages/a/src/Page.astro", "---\nconst page = 1;\n---\n");
+    writeFile(root, "packages/a/src/Doc.mdx", "# doc\n");
+    const base = tree("packages/a");
+
+    const problems = coverageProblems(registry([base]), root);
+    for (const file of ["App.jsx", "View.vue", "Page.astro", "Doc.mdx"]) {
+      expect(problems).toContainEqual(
+        expect.objectContaining({
+          code: "source-file-unclassified",
+          message: expect.stringContaining(`"packages/a/src/${file}"`),
+        }),
+      );
+    }
+
+    const classified: ArchTree = {
+      ...base,
+      adapters: [
+        { id: "jsx", extension: ".jsx", role: "path-only" },
+        { id: "vue", extension: ".vue", role: "path-only" },
+        { id: "astro", extension: ".astro", role: "path-only" },
+        { id: "mdx", extension: ".mdx", role: "path-only" },
+      ],
+    };
+    expect(coverageProblems(registry([classified]), root)).toEqual([]);
+  });
+
+  it("does not let asset or component adapters clear unclassified source coverage", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writeFile(root, "packages/a/src/tool.py", 'import missing\nprint("x")\n');
+    const base = tree("packages/a");
+
+    const assetTree: ArchTree = {
+      ...base,
+      adapters: [{ id: "pyasset", extension: ".py", role: "asset" }],
+    };
+    expect(coverageProblems(registry([assetTree]), root)).toContainEqual(
+      expect.objectContaining({
+        code: "source-file-unclassified",
+        message: expect.stringContaining('"packages/a/src/tool.py"'),
+      }),
+    );
+
+    const componentTree: ArchTree = {
+      ...base,
+      adapters: [
+        { id: "pycomponent", extension: ".py", role: "component", parser: "script-block" },
+      ],
+    };
+    const componentProblems = coverageProblems(registry([componentTree]), root);
+    expect(componentProblems).toContainEqual(
+      expect.objectContaining({
+        code: "source-file-unclassified",
+        message: expect.stringContaining('"packages/a/src/tool.py"'),
+      }),
+    );
+    // Component coverage remains its own separate failure surface.
+    expect(componentProblems).toContainEqual(
+      expect.objectContaining({
+        code: "component-file-uncovered",
+        message: expect.stringContaining('"packages/a/src/tool.py"'),
+      }),
+    );
+  });
+
+  it("rejects an explicitly declared missing tsconfig on a path-only tree", () => {
+    const root = tempRepo();
+    writeFile(root, "service/tool.py", "print('x')\n");
+    const pathOnlyTree: ArchTree = {
+      ...tree("service", "service"),
+      tsconfig: "service/missing.json",
+      adapters: [PATH_ONLY_PYTHON],
+    };
+    expect(coverageProblems(registry([pathOnlyTree]), root)).toContainEqual(
+      expect.objectContaining({
+        code: "tree-tsconfig-missing",
+        message: expect.stringContaining('"service/missing.json"'),
+      }),
+    );
+  });
+
+  it("runs a path-only tree without a tsconfig and inventories its files", () => {
+    const root = tempRepo();
+    writeFile(root, "service/tool.py", "import missing\n");
+    const { tsconfig: _omitted, ...pathOnlyBase } = tree("service", "service");
+    const pathOnlyTree: ArchTree = {
+      ...pathOnlyBase,
+      adapters: [PATH_ONLY_PYTHON],
+    };
+    const manifest = registry([pathOnlyTree]);
+    expect(coverageProblems(manifest, root)).toEqual([]);
+
+    const graph = buildRuleGraph({
+      projectRoot: root,
+      manifest: treeManifest(manifest, pathOnlyTree),
+      adapters: [PATH_ONLY_PYTHON],
+      treeRoot: pathOnlyTree.root,
+    });
+    expect(graph.files.map((file) => file.path)).toEqual(["service/tool.py"]);
+    expect(graph.stats).toEqual({
+      files: 1,
+      edges: 0,
+      valueEdges: 0,
+      typeEdges: 0,
+      recordedImports: 0,
+      resolutionErrors: 0,
+    });
+    expect(graph.recordedImports).toEqual([]);
+    expect(graph.resolutionErrors).toEqual([]);
   });
 });

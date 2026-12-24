@@ -27,14 +27,37 @@ export class CliUsageError extends Error {
 const HELP = `architecture gate
 
 Usage:
-  pnpm arch:check [--report] [--json | --sarif] [--out <path>]
-  pnpm arch:check --check [--json | --sarif] [--out <path>]
-  pnpm arch:check --changed [--base <ref-or-commit>] [--json | --sarif]
-  pnpm arch:check --ratchet --base <ref-or-commit> [--json]
-  pnpm arch:check --dead-code [--gate [--fail-on-unallowlisted]] [--json] [--out <path>]
-  pnpm arch:explain <rule>
-  pnpm arch:check --emit-skill <path>
-  pnpm arch:check --emit-prompt <path>
+  mountain-arch [--root <dir>] [--config-dir <name>] [--manifest <path>]
+                [--report] [--json | --sarif] [--out <path>]
+  mountain-arch --check [--json | --sarif] [--out <path>]
+  mountain-arch --changed [--base <ref-or-commit>] [--json | --sarif]
+  mountain-arch --ratchet --base <ref-or-commit> [--json]
+  mountain-arch --dead-code [--gate [--fail-on-unallowlisted]] [--json] [--out <path>]
+  mountain-arch --explain <rule>
+  mountain-arch --emit-skill <path>
+  mountain-arch --emit-prompt <path>
+  mountain-arch --help | -h
+
+Project config:
+  --root, --config-dir and --manifest apply to every mode. By default the CLI
+  starts at the invocation cwd and walks up parent directories until
+  <root>/.mountain/arch.manifest.json is found. It needs no
+  pnpm-workspace.yaml, package.json or git repository for report/check.
+  --root <dir>        Project root. Skips upward discovery; the manifest is
+                      <root>/<config-dir>/arch.manifest.json unless --manifest.
+  --config-dir <name> Config directory name inside the project root (default
+                      .mountain; aligns with configDirectory in the loader).
+                      Relocates config discovery only; default generated
+                      artifacts stay under <root>/.mountain/arch/ unless the
+                      manifest scorecardPath overrides them.
+  --manifest <path>   Explicit manifest file path. A relative path resolves
+                      against --root when given, otherwise against the
+                      invocation cwd. Without --root, the project root is the
+                      configured config directory's parent when the manifest
+                      sits there, otherwise the manifest's directory.
+  Only --changed and --ratchet invoke git, on the resolved project root.
+  A consumer may expose its own package script that forwards to this CLI or
+  runs a source-mode launcher; the published contract is the mountain-arch bin.
 
 Modes:
   --report        Full-tree scorecard (the default). Writes the scorecard JSON
@@ -88,14 +111,22 @@ Modes:
                   good/bad example. An unknown rule ID exits 1.
   --emit-skill <path>
                   Regenerates the agent skill text from the manifest and writes
-                  it to <path>. Never runs the checker. A consumer policy pack may
-                  designate the sanctioned artifact path; its drift test fails
-                  until regeneration runs.
+                  it to <path> using the consumer-injected
+                  artifactWriters.renderSkill passed to runCli(argv, deps).
+                  The published mountain-arch bin has no built-in writer and
+                  exits 2 unless the consumer launcher injects one. Never runs
+                  the checker. A consumer policy pack may designate the
+                  sanctioned artifact path; its drift test fails until
+                  regeneration runs.
   --emit-prompt <path>
                   Regenerates the mechanical-rule prompt snippet from the
-                  manifest and writes it to <path>. Never runs the checker. A
-                  consumer policy pack may designate the sanctioned artifact path;
-                  its drift test fails until regeneration runs.
+                  manifest and writes it to <path> using the consumer-injected
+                  artifactWriters.renderPrompt passed to runCli(argv, deps).
+                  The published mountain-arch bin has no built-in writer and
+                  exits 2 unless the consumer launcher injects one. Never runs
+                  the checker. A consumer policy pack may designate the
+                  sanctioned artifact path; its drift test fails until
+                  regeneration runs.
 
 Output:
   --json          Report mode prints the scorecard JSON (Story 105's golden
@@ -112,13 +143,15 @@ Output:
                   path. Relative paths resolve against the current directory.
 
 Scorecard artifact:
-  Default: .mountain/arch-scorecard.json (or the manifest scorecardPath; gitignored
-  run output, never a committed path).
+  Default: .mountain/arch/architecture-scorecard.json (or the manifest scorecardPath;
+  gitignored run output, never a committed path). --config-dir relocates config
+  discovery only; this default remains under <project>/.mountain/arch/.
 
 Dead-code artifacts:
   Backlog: .mountain/arch/dead-code-backlog.json or the policy-configured path, unless
   --out names another path. Allowlist: dead-code.allowlist.json at the repo
-  root, beside knip.jsonc: repo-wide policy for this lane, not checker source.
+  root by default (a policy pack may configure the allowlist and runner config
+  paths): repo-wide policy for this lane, not checker source.
   An entry carries an OI/BH finding id and an ISO expiry at most 90 days out;
   only reason: "test-only fixture" may omit the finding id. The optional
   surface field ("public", "test" or "internal", default "internal") says
@@ -130,8 +163,8 @@ Dead-code artifacts:
 
 Changed-file rule:
   The file list is git's, with deleted files and non-source files excluded. A
-  tree-declared component extension (the dashboard's .svelte) is source: the
-  adapter resolves and parses it, so a component edit is analyzed. Asset
+  tree-declared component or path-only extension (for example .svelte) is
+  source: the adapter resolves and parses it, so an edit is analyzed. Asset
   suffixes (?raw Markdown) stay non-source.
   - Explicit base (--base <ref>): compare merge-base HEAD <ref> against HEAD.
     An unresolvable ref or missing merge base is an operational error (exit 2),
@@ -168,7 +201,9 @@ Changed-mode scope (new debt only):
   path in sourceOutOfScope with a reason.
 Ratchet rule (--ratchet):
   Both sides are full reports compared by tree id; no rule, budget or gate is
-  consulted beyond the two measured fields, so the comparison is data.
+  consulted beyond the two measured fields, so the comparison is data. The
+  manifest must live inside the resolved project root so the base worktree can
+  load the same config; an explicit manifest outside --root fails closed (exit 2).
     strict rise     head.strictViolations > base.strictViolations fails, naming
                     the tree and both counts.
     gate demotion   base.gate is block and head.gate is report fails.
@@ -308,6 +343,9 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
   let rule: string | null = null;
   let out: string | null = null;
   let base: string | null = null;
+  let root: string | null = null;
+  let configDirectory: string | null = null;
+  let manifestPath: string | null = null;
   let emitSkill: string | null = null;
   let emitPrompt: string | null = null;
   let gate = false;
@@ -337,7 +375,19 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     switch (name) {
       case "--help":
       case "-h":
-        return { mode, format, rule, out, base, gate, failOnUnallowlisted, help: true };
+        return {
+          mode,
+          format,
+          rule,
+          out,
+          base,
+          root,
+          configDirectory,
+          manifestPath,
+          gate,
+          failOnUnallowlisted,
+          help: true,
+        };
       case "--report":
         if (inline !== null) {
           throw new CliUsageError("--report takes no value.");
@@ -445,6 +495,24 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
         index = parsed.next;
         break;
       }
+      case "--root": {
+        const parsed = flagValue(argv, index, "--root", inline);
+        root = parsed.value;
+        index = parsed.next;
+        break;
+      }
+      case "--config-dir": {
+        const parsed = flagValue(argv, index, "--config-dir", inline);
+        configDirectory = parsed.value;
+        index = parsed.next;
+        break;
+      }
+      case "--manifest": {
+        const parsed = flagValue(argv, index, "--manifest", inline);
+        manifestPath = parsed.value;
+        index = parsed.next;
+        break;
+      }
       case "--emit-skill": {
         if (modeExplicit && mode !== "emit-skill") {
           throw new CliUsageError("--emit-skill cannot be combined with another mode.");
@@ -509,6 +577,9 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     rule,
     out,
     base,
+    root,
+    configDirectory,
+    manifestPath,
     gate,
     failOnUnallowlisted,
     help: false,

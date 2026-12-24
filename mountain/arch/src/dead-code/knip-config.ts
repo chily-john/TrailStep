@@ -1,11 +1,12 @@
 /**
  * The knip configuration's silencing surfaces, read and reviewed.
  *
- * `knip.jsonc` carries three kinds of exemption: global `ignore` globs,
- * `ignoreDependencies`, and bare `project` entries that re-include one file
- * inside a package's `src/` (a workspace-level exception). The amendment's
- * §3.1 asks the report to say which of these should migrate into the expiring
- * allowlist and which are permanent by nature. This module is that record: the
+ * The configured knip config (default `knip.jsonc`) carries three kinds of
+ * exemption: global `ignore` globs, `ignoreDependencies`, and bare `project`
+ * entries that re-include one file inside a package's `src/` (a
+ * workspace-level exception). The amendment's §3.1 asks the report to say which
+ * of these should migrate into the expiring allowlist and which are permanent
+ * by nature. This module is that record: the
  * committed table below names every exemption, the review joins it against the
  * real file, and a repo test fails when a new exemption appears without a
  * verdict or when a table row outlives its config entry.
@@ -150,12 +151,12 @@ function stripJsonc(text: string): string {
   return output;
 }
 
-function stringArray(value: unknown, label: string): string[] {
+function stringArray(value: unknown, label: string, configPath: string): string[] {
   if (value === undefined) {
     return [];
   }
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
-    throw new Error(`knip.jsonc "${label}" must be an array of strings`);
+    throw new Error(`${configPath} "${label}" must be an array of strings`);
   }
 
   return value;
@@ -170,24 +171,34 @@ function isSourceException(pattern: string): boolean {
   return pattern.startsWith("src/") && !pattern.startsWith("!") && !pattern.endsWith("!");
 }
 
-function parseKnipConfig(text: string): KnipConfigShape {
-  const parsed: unknown = JSON.parse(stripJsonc(text));
+function parseKnipConfig(text: string, configPath: string): KnipConfigShape {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stripJsonc(text));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`${configPath} is not valid JSON: ${message}`);
+  }
   if (!isRecord(parsed)) {
-    throw new Error("knip.jsonc must be a JSON object");
+    throw new Error(`${configPath} must be a JSON object`);
   }
 
-  const ignore = stringArray(parsed.ignore, "ignore");
-  const ignoreDependencies = stringArray(parsed.ignoreDependencies, "ignoreDependencies");
+  const ignore = stringArray(parsed.ignore, "ignore", configPath);
+  const ignoreDependencies = stringArray(
+    parsed.ignoreDependencies,
+    "ignoreDependencies",
+    configPath,
+  );
   const projectExceptions: { workspace: string; pattern: string }[] = [];
   if (parsed.workspaces !== undefined) {
     if (!isRecord(parsed.workspaces)) {
-      throw new Error('knip.jsonc "workspaces" must be an object');
+      throw new Error(`${configPath} "workspaces" must be an object`);
     }
     for (const [workspace, value] of Object.entries(parsed.workspaces)) {
       if (!isRecord(value)) {
-        throw new Error(`knip.jsonc workspace ${JSON.stringify(workspace)} must be an object`);
+        throw new Error(`${configPath} workspace ${JSON.stringify(workspace)} must be an object`);
       }
-      const project = stringArray(value.project, `workspaces[${workspace}].project`);
+      const project = stringArray(value.project, `workspaces[${workspace}].project`, configPath);
       for (const pattern of project) {
         if (isSourceException(pattern)) {
           projectExceptions.push({ workspace, pattern });
@@ -220,15 +231,17 @@ function compareText(left: string, right: string): number {
 }
 
 /**
- * Joins the committed review table against a knip.jsonc's text. The table is a
- * parameter so fixtures can exercise the join; production calls it with the one
- * measured table. Nothing here reads the filesystem or the clock.
+ * Joins the committed review table against the configured knip config's text.
+ * The table is a parameter so fixtures can exercise the join; production calls
+ * it with the one measured table. Nothing here reads the filesystem or the
+ * clock.
  */
 export function reviewKnipConfig(
   text: string,
   review: readonly KnipConfigReviewEntry[] = [],
+  configPath: string = KNIP_CONFIG_PATH,
 ): KnipConfigReview {
-  const config = parseKnipConfig(text);
+  const config = parseKnipConfig(text, configPath);
   const declared: KnipConfigRef[] = [
     ...config.ignore.map((pattern) => ({
       workspace: ".",
@@ -263,5 +276,5 @@ export function reviewKnipConfig(
     .map(({ workspace, scope, pattern }) => ({ workspace, scope, pattern }))
     .sort(compareRefs);
 
-  return { configPath: KNIP_CONFIG_PATH, entries, migrate, unreviewed, missing };
+  return { configPath, entries, migrate, unreviewed, missing };
 }

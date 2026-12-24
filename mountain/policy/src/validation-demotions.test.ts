@@ -51,6 +51,7 @@ function fixtureRoot(): { root: string; registry: ArchRegistry } {
     G2: DEFAULT_RULE_PACK.G2,
   };
   const registry: ArchRegistry = {
+    schemaVersion: 1,
     treeLayers: ["app"],
     trees: [tree],
     ranks,
@@ -105,6 +106,16 @@ describe("scoped rule specs and demotions", () => {
     } as ArchRegistry;
     const codes = manifestProblems(broken, root).map((problem) => problem.code);
     expect(codes).toContain("rank-invalid");
+  });
+
+  it("rejects a missing or unsupported manifest schemaVersion fail-closed", () => {
+    const { root, registry } = fixtureRoot();
+    expect(
+      manifestProblems({ ...registry, schemaVersion: 2 as never }, root).map((p) => p.code),
+    ).toContain("manifest-version-unsupported");
+    expect(
+      manifestProblems({ ...registry, schemaVersion: undefined as never }, root).map((p) => p.code),
+    ).toContain("manifest-version-missing");
   });
 
   it("accepts consumer-declared rule-home names and vocabulary, rejecting malformed entries", () => {
@@ -186,6 +197,37 @@ describe("scoped rule specs and demotions", () => {
     expect(codes(["rules.mjs", "rules.mjs"])).toContain("rule-module-duplicate");
   });
 
+  it("accepts a declared non-biome file-size owner/tool and rejects malformed values", () => {
+    const { root, registry } = fixtureRoot();
+    const withFileLines = (fileLines: unknown): ArchRegistry =>
+      ({
+        ...registry,
+        budgets: { ...registry.budgets, fileLines },
+      }) as ArchRegistry;
+
+    expect(
+      manifestProblems(withFileLines({ limit: 500, owner: "eslint", rule: "max-lines" }), root),
+    ).toEqual([]);
+    expect(
+      manifestProblems(
+        withFileLines({ limit: 600, owner: "oxlint", rule: "eslint/max-lines" }),
+        root,
+      ),
+    ).toEqual([]);
+
+    const codes = (fileLines: unknown) =>
+      manifestProblems(withFileLines(fileLines), root).map((problem) => problem.code);
+
+    expect(codes({ limit: 600, owner: "", rule: "max-lines" })).toContain("budget-invalid");
+    expect(codes({ limit: 600, owner: "eslint", rule: "  " })).toContain("budget-invalid");
+    expect(codes({ limit: 0, owner: "eslint", rule: "max-lines" })).toContain("budget-invalid");
+    expect(codes({ limit: 600, owner: 42, rule: "max-lines" })).toContain("manifest-field-invalid");
+    expect(codes({ limit: 600, owner: "eslint", rule: null })).toContain("manifest-field-invalid");
+    expect(codes({ limit: 600, owner: "eslint", biomeRule: "max-lines" })).toContain(
+      "manifest-field-invalid",
+    );
+  });
+
   it("accepts a scoped demotion with a future expiry", () => {
     const { root, registry } = fixtureRoot();
     expect(manifestProblems({ ...registry, demotions: [baseDemotion()] }, root)).toEqual([]);
@@ -238,6 +280,26 @@ describe("scoped rule specs and demotions", () => {
     };
     expect(manifestProblems(badGlob, root).map((p) => p.code)).toContain("rule-scope-glob-invalid");
 
+    const withScope = (scope: { include?: string[]; exclude?: string[] }): ArchRegistry => ({
+      ...registry,
+      rules: {
+        ...registry.rules,
+        G1: { ...(registry.rules.G1 as RuleSpec), scope },
+      },
+    });
+    // A dotted folder name such as `a..b` is not `..` traversal.
+    expect(
+      manifestProblems(withScope({ include: ["packages/a..b/**"], exclude: ["**/a..b/**"] }), root),
+    ).toEqual([]);
+    for (const field of ["include", "exclude"] as const) {
+      for (const glob of ["../x", "a/../b", "..", "..\\x"]) {
+        expect(
+          manifestProblems(withScope({ [field]: [glob] }), root).map((p) => p.code),
+          `${field} ${glob}`,
+        ).toContain("rule-scope-glob-invalid");
+      }
+    }
+
     const disabled = {
       ...registry,
       rules: {
@@ -246,6 +308,51 @@ describe("scoped rule specs and demotions", () => {
       },
     };
     expect(manifestProblems(disabled, root).map((p) => p.code)).toContain("rule-field-unknown");
+  });
+
+  it("validates tree include and exclude globs segment-wise and rejects traversal or backslash forms", () => {
+    const { root, registry } = fixtureRoot();
+    const withTree = (patch: Partial<ArchTree>): ArchRegistry => ({
+      ...registry,
+      trees: [{ ...(registry.trees[0] as ArchTree), ...patch }],
+    });
+    expect(manifestProblems(withTree({ include: ["src/a..b/**"] }), root)).toEqual([]);
+    expect(
+      manifestProblems(withTree({ exclude: [{ glob: "src/a..b/**", reason: "fixture" }] }), root),
+    ).toEqual([]);
+    for (const field of ["include", "exclude"] as const) {
+      for (const glob of ["../x", "a/../b", "..", "..\\x"]) {
+        const patched =
+          field === "include"
+            ? withTree({ include: [glob] })
+            : withTree({ exclude: [{ glob, reason: "fixture" }] });
+        const invalid = manifestProblems(patched, root).filter(
+          (problem) =>
+            problem.code === "tree-glob-invalid" && problem.message.includes(`${field} glob`),
+        );
+        expect(invalid.length, `${field} ${glob}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("validates adapter include globs segment-wise and rejects traversal or backslash forms", () => {
+    const { root, registry } = fixtureRoot();
+    const withInclude = (glob: string): ArchRegistry => ({
+      ...registry,
+      trees: [
+        {
+          ...(registry.trees[0] as ArchTree),
+          adapters: [{ id: "view", extension: ".view", role: "path-only", include: [glob] }],
+        },
+      ],
+    });
+    expect(manifestProblems(withInclude("src/a..b/**"), root)).toEqual([]);
+    for (const glob of ["../x", "a/../b", "..", "..\\x"]) {
+      expect(
+        manifestProblems(withInclude(glob), root).map((p) => p.code),
+        glob,
+      ).toContain("tree-adapter-glob-invalid");
+    }
   });
 
   it("rejects manifest rules unknown to the registry", () => {

@@ -2,9 +2,10 @@
  * The dead-code allowlist: V-10's expiring exception list.
  *
  * The committed data lives at `dead-code.allowlist.json` in the repo root,
- * beside `knip.jsonc`. That is placement, not an accident: the list is
- * repo-wide policy for the knip lane, and `knip.jsonc`'s header comment is the
- * config-side entry point a reader finds first. The checker reads the file and
+ * beside the configured knip config (default `knip.jsonc`). That is placement,
+ * not an accident: the list is repo-wide policy for the knip lane, and the
+ * config's header comment is the config-side entry point a reader finds first.
+ * The checker reads the file and
  * never owns a copy, so the fix pass edits one data file instead of checking
  * source out of the tool.
  *

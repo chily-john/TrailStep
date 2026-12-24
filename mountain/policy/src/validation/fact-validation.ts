@@ -2,7 +2,7 @@
  * Fact and rule-home validation for `manifestProblems`.
  *
  * Split out of `manifest-tree-validation.ts` to keep both files under the
- * 600-line budget (G6, Biome-owned). Paths stay structural here (containment,
+ * file-size budget (G6, owned by the configured external tool). Paths stay structural here (containment,
  * not filesystem existence): whether a declared writer is actually in the
  * analyzed tree is N-5's reportable finding.
  */

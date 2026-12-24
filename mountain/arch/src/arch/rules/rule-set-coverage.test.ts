@@ -26,7 +26,7 @@ const specOf = (id: string): RuleSpec =>
  *   - repo-level strict: G9, one implementation over the package boundary and
  *     its own pass/fail package fixture;
  *   - metric: a graph metric with its own metric test (G3);
- *   - Biome-owned: a manifest pointer, never a duplicate (G6);
+ *   - external-tool-owned: a manifest pointer, never a duplicate (G6);
  *   - review: documented as unimplemented (M-2, M-7, S-3).
  * D5 promoted N-5 to strict and removed T-4, so the report severity now has no
  * per-tree implementation (G3/G6 are the metric and the Biome pointer only).

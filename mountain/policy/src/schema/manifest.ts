@@ -58,9 +58,22 @@ export interface RuleSpec {
   readonly severity: RuleSeverity;
   readonly anchor: string;
   readonly fix: string;
-  readonly owner?: "biome";
+  /** Optional external tool/owner that enforces the rule (for example `"biome"`). */
+  readonly owner?: string;
   readonly notes?: string;
   readonly scope?: RuleScope;
+}
+
+/**
+ * The file-size budget shared by `G6` and the external tool that owns the
+ * line cap. `owner` and `rule` name that external tool and its rule id; the
+ * generic defaults describe Biome, and a consumer may declare another tool
+ * instead. The checker only reports the cap; it never reimplements the tool.
+ */
+export interface FileLinesBudget {
+  readonly limit: number;
+  readonly owner: string;
+  readonly rule: string;
 }
 
 /** One documented semantic exemption, matched by rule plus path. */
@@ -102,6 +115,8 @@ export interface DemotionProtocol {
 }
 
 export interface ArchManifest {
+  /** Manifest schema version; only 1 is supported and unsupported versions fail closed. */
+  readonly schemaVersion: 1;
   readonly ranks: readonly import("./manifest-types.js").RankLayer[];
   readonly unrankedGroups: readonly import("./manifest-types.js").UnrankedGroup[];
   readonly dispatchers: readonly string[];
@@ -120,11 +135,7 @@ export interface ArchManifest {
       readonly owner: { readonly gate: number };
       readonly bandRoot: { readonly gate: number };
     };
-    readonly fileLines: {
-      readonly limit: number;
-      readonly owner: "biome";
-      readonly biomeRule: string;
-    };
+    readonly fileLines: FileLinesBudget;
   };
   readonly exemptions: readonly Exemption[];
   readonly testQuality: TestQualityPolicy;
@@ -132,11 +143,32 @@ export interface ArchManifest {
   readonly demotions: readonly DemotionRecord[];
 }
 
+/**
+ * The optional declarative package/workspace model. A project with no package
+ * layer omits it entirely; package-level rules (the built-in package boundary
+ * rule and consumer repo rules) then skip cleanly. When declared, `packages`
+ * lists project-root-relative package roots; each root is a declared tree (so
+ * its layer and analyzed sources come from that tree) and contains a
+ * `package.json` manifest. No filesystem workspace discovery feeds generic
+ * tree analysis.
+ */
+export interface PackageModel {
+  /** Project-root-relative package roots, unique and '/'-separated. */
+  readonly packages: readonly string[];
+}
+
 export interface ArchRegistry extends ArchManifest {
   readonly treeLayers: readonly string[];
   readonly trees: readonly import("./manifest-types.js").ArchTree[];
   readonly coverageExemptions: readonly import("./manifest-types.js").CoverageExemption[];
   readonly sourceOutOfScope: readonly import("./manifest-types.js").SourceOutOfScope[];
+  /**
+   * Optional declarative package/workspace model for package-level rules
+   * (G9 and consumer repo rules). Absent means a tree-only project whose
+   * package rules skip; generic tree analysis never discovers packages from
+   * pnpm-workspace files or package.json.
+   */
+  readonly packageModel?: PackageModel;
   /** Optional consumer-defined deferral slice vocabulary for coverage exemptions. */
   readonly coverageDeferralSlices?: readonly string[];
   /**
@@ -153,7 +185,7 @@ export interface ArchRegistry extends ArchManifest {
   readonly ruleModules?: readonly string[];
   /** Optional SARIF tool driver name; defaults to `arch-check`. */
   readonly toolName?: string;
-  /** Optional scorecard artifact path; defaults to `.mountain/arch-scorecard.json`. */
+  /** Optional scorecard artifact path; defaults to `.mountain/arch/architecture-scorecard.json`. */
   readonly scorecardPath?: string;
   readonly placementCounters: {
     readonly exportsDenominator: string;
@@ -171,6 +203,7 @@ export function treeManifest(
   tree: import("./manifest-types.js").ArchTree,
 ): ArchManifest {
   return {
+    schemaVersion: manifest.schemaVersion,
     ranks: tree.ranks,
     unrankedGroups: tree.unrankedGroups,
     dispatchers: tree.dispatchers ?? [],

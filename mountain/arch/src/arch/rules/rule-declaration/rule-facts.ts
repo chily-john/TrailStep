@@ -109,7 +109,7 @@ function artifactLiterals(
   factMatchers: readonly ArtifactMatcher[],
 ): Map<string, string> {
   const unowned = new Map<string, string>();
-  const production = [...index.productionFiles]
+  const production = [...index.typescriptProductionFiles]
     .map((file) => file.path)
     .filter((file) => {
       if (isFixturePath(index, file)) {
@@ -249,6 +249,7 @@ function factFindings(
 
 function ruleHomeFindings(
   manifest: ArchManifest,
+  index: RuleIndex,
   productionFiles: ReadonlySet<string>,
   context: RuleContext,
 ): Diagnostic[] {
@@ -291,8 +292,10 @@ function ruleHomeFindings(
       );
       continue;
     }
+    const graphFile = index.fileByPath.get(entry.home);
+    const pathOnly = graphFile !== undefined && graphFile.language !== "typescript";
     const allowedCrossTree =
-      entry.allowOutsideTree === true && isCrossTreeProductionSource(entry.home);
+      entry.allowOutsideTree === true && !pathOnly && isCrossTreeProductionSource(entry.home);
     if (!productionFiles.has(entry.home) && !allowedCrossTree) {
       diagnostics.push(
         createDiagnostic(manifest, "N-5", {
@@ -331,13 +334,13 @@ export function n5DurableFactWriters(
     return [];
   }
   const index = buildRuleIndex(graph, manifest);
-  const productionFiles = new Set(index.productionFiles.map((file) => file.path));
+  const productionFiles = new Set(index.typescriptProductionFiles.map((file) => file.path));
   const diagnostics: Diagnostic[] = [];
 
   for (const fact of manifest.facts) {
     diagnostics.push(...factFindings(fact, productionFiles, manifest, context));
   }
-  diagnostics.push(...ruleHomeFindings(manifest, productionFiles, context));
+  diagnostics.push(...ruleHomeFindings(manifest, index, productionFiles, context));
 
   if (manifest.facts.length === 0) {
     return diagnostics;

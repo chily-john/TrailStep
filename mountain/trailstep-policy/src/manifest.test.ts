@@ -55,6 +55,14 @@ function sorted(ids: readonly string[]): string[] {
 }
 
 describe("the architecture manifest", () => {
+  it("declares the supported manifest schemaVersion", () => {
+    expect(manifest.schemaVersion).toBe(1);
+  });
+
+  it("declares the package model for every package tree root", () => {
+    expect(manifest.packageModel?.packages).toEqual(manifest.trees.map((tree) => tree.root));
+  });
+
   it("validates against the current repository tree", () => {
     expect(manifestProblems(manifest, REPO_ROOT)).toEqual([]);
     expect(() => assertManifestValid(manifest, REPO_ROOT)).not.toThrow();
@@ -248,13 +256,13 @@ describe("the architecture manifest", () => {
     }
   });
 
-  it("records the two-class folder budget and the Biome-owned file cap", () => {
+  it("records the two-class folder budget and the external-tool-owned file cap", () => {
     expect(manifest.budgets).toEqual({
       folderWidth: { owner: { gate: 8 }, bandRoot: { gate: 12 } },
       fileLines: {
         limit: 600,
         owner: "biome",
-        biomeRule: "style/noExcessiveLinesPerFile",
+        rule: "style/noExcessiveLinesPerFile",
       },
     });
   });

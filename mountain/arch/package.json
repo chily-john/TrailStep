@@ -30,6 +30,9 @@
       "import": "./dist/index.js"
     }
   },
+  "bin": {
+    "mountain-arch": "./dist/cli/cli.js"
+  },
   "files": [
     "dist",
     "README.md",

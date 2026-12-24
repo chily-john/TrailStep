@@ -575,6 +575,7 @@ describe("architecture ratchet orchestration", () => {
   it("loads the base policy from the base worktree's consumer manifest by default", () => {
     const fake = ratchetGit({
       manifestSource: JSON.stringify({
+        schemaVersion: 1,
         trees: [{ id: "fixture", root: "src" }],
         marker: "base-checkout",
       }),

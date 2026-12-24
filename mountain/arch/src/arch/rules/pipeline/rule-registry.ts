@@ -12,8 +12,13 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { type ArchRegistry, type RuleId, validateRuleModules } from "@mountain/policy";
-import { workspacePackageDirectories } from "../../../workspace/workspace.js";
+import {
+  type ArchRegistry,
+  isInside,
+  packageModelRoots,
+  type RuleId,
+  validateRuleModules,
+} from "@mountain/policy";
 import type {
   DeclarativeRuleModule,
   RepoRuleContext,
@@ -75,7 +80,7 @@ const BUILTIN_REPO_MODULES: readonly RepoRuleModule[] = [
   },
 ];
 
-/** Built-in declarative rules: metrics, Biome-owned pointer, and review-only rules. */
+/** Built-in declarative rules: metrics, external-tool-owned file-size pointer, and review-only rules. */
 const BUILTIN_DECLARATIVE_MODULES: readonly DeclarativeRuleModule[] = [
   { id: "G3", appliesTo: "declarative" },
   { id: "G6", appliesTo: "declarative" },
@@ -156,34 +161,59 @@ function ruleSpecifiersFromManifest(manifest: ArchRegistry): readonly string[] {
   const result = validateRuleModules(manifest.ruleModules);
   const problem = result.problems[0];
   if (problem !== undefined) {
-    throw new Error(`architecture manifest ${problem.message}`);
+    throw new Error(`architecture manifest [${problem.code}] ${problem.message}`);
   }
   return result.specifiers;
 }
 
+function ruleModuleError(code: string, message: string): Error {
+  return new Error(`[${code}] ${message}`);
+}
+
+function ruleModuleLoadCode(error: unknown): string {
+  const code =
+    error !== null && typeof error === "object" && "code" in error
+      ? (error as { readonly code?: unknown }).code
+      : undefined;
+  if (code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND") {
+    return "rule-module-missing";
+  }
+  if (code === "ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX" || code === "ERR_INVALID_TYPESCRIPT_SYNTAX") {
+    return "rule-module-unsupported-syntax";
+  }
+  return "rule-module-load-failed";
+}
+
 function validateRuleModuleExport(value: unknown, specifier: string): readonly RuleModule[] {
   if (!Array.isArray(value)) {
-    throw new Error(
-      `rule module "${specifier}" must export a rule-module array (named export "rules", default export, or its single exported array)`,
+    throw ruleModuleError(
+      "rule-module-malformed",
+      `rule module "${specifier}" must export a rule-module array (named export "rules", default export, CommonJS module.exports array, or its single exported array)`,
     );
   }
   return value.map((entry, index) => {
     if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
-      throw new Error(`rule module "${specifier}" entry ${index} must be a rule module object`);
+      throw ruleModuleError(
+        "rule-module-malformed",
+        `rule module "${specifier}" entry ${index} must be a rule module object`,
+      );
     }
     const record = entry as Record<string, unknown>;
     if (typeof record.id !== "string" || record.id.trim() === "") {
-      throw new Error(
+      throw ruleModuleError(
+        "rule-module-malformed",
         `rule module "${specifier}" entry ${index} must declare a non-empty string id`,
       );
     }
     if (typeof record.appliesTo !== "string" || !VALID_APPLIES_TO.has(record.appliesTo)) {
-      throw new Error(
+      throw ruleModuleError(
+        "rule-module-malformed",
         `rule module "${specifier}" entry "${record.id}" has invalid appliesTo "${String(record.appliesTo)}"`,
       );
     }
     if (record.appliesTo !== "declarative" && typeof record.run !== "function") {
-      throw new Error(
+      throw ruleModuleError(
+        "rule-module-malformed",
         `rule module "${specifier}" entry "${record.id}" must declare a run function`,
       );
     }
@@ -203,25 +233,38 @@ function loadManifestRuleModules(
   repoRoot: string,
   specifiers: readonly string[],
 ): readonly RuleModule[] {
-  const requireFromRoot = createRequire(path.join(repoRoot, "package.json"));
+  // createRequire only needs an absolute filename to anchor node_modules
+  // resolution; it does not require a package.json in the consumer project.
+  // Node 24 loads compiled CommonJS/ES modules synchronously, and strips types
+  // from erasable TypeScript modules without a separate runtime dependency.
+  const projectRoot = path.resolve(repoRoot);
+  const requireFromRoot = createRequire(path.join(projectRoot, "mountain-arch-rule-loader.cjs"));
   const modules: RuleModule[] = [];
   for (const specifier of specifiers) {
-    const resolved = path.resolve(repoRoot, specifier);
+    const resolved = path.resolve(projectRoot, specifier);
+    if (!isInside(projectRoot, resolved)) {
+      throw ruleModuleError(
+        "rule-module-path-invalid",
+        `rule module "${specifier}" resolves outside the project root ${projectRoot}; ruleModules paths must stay inside the project`,
+      );
+    }
     let loaded: unknown;
     try {
       loaded = requireFromRoot(resolved);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(
+      throw ruleModuleError(
+        ruleModuleLoadCode(error),
         `rule module "${specifier}" could not be loaded from ${repoRoot}: ${message}`,
       );
     }
     const record =
-      loaded !== null && typeof loaded === "object"
+      loaded !== null && typeof loaded === "object" && !Array.isArray(loaded)
         ? (loaded as Record<string, unknown>)
         : undefined;
-    const exported =
-      record === undefined
+    const exported = Array.isArray(loaded)
+      ? loaded
+      : record === undefined
         ? undefined
         : (record.rules ?? record.default ?? singleArrayExport(record));
     modules.push(...validateRuleModuleExport(exported, specifier));
@@ -272,6 +315,6 @@ export function createRepoRuleContext(registry: ArchRegistry, repoRoot: string):
     registry,
     readText: tryRead,
     listFiles,
-    listWorkspacePackages: () => workspacePackageDirectories(repoRoot),
+    listWorkspacePackages: () => packageModelRoots(registry.packageModel),
   };
 }

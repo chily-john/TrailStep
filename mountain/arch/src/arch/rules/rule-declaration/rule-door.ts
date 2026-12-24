@@ -131,7 +131,8 @@ export function v6bDoorOwnsExports(
 /** A folder's direct production files, the same input V-6 uses. */
 function productionDirectFiles(index: RuleIndex, folder: string): readonly string[] {
   return (index.children.get(folder)?.files ?? []).filter(
-    (file) => !file.endsWith(index.manifest.conventions.testSuffix),
+    (file) =>
+      !file.endsWith(index.manifest.conventions.testSuffix) && index.typescriptPathSet.has(file),
   );
 }
 

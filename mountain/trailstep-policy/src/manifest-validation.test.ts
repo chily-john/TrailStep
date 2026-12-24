@@ -78,6 +78,16 @@ function tempTree(): string {
   for (const exemption of manifest.coverageExemptions) {
     mkdirSync(join(root, exemption.root), { recursive: true });
   }
+  // Declared package roots carry their package.json manifest; the validator
+  // checks that shape only when a package model is declared.
+  for (const packageRoot of manifest.packageModel?.packages ?? []) {
+    const tree = manifest.trees.find((candidate) => candidate.root === packageRoot);
+    writeFileSync(
+      join(root, packageRoot, "package.json"),
+      `${JSON.stringify({ name: `fixture/${tree?.id ?? basename(packageRoot)}` })}\n`,
+      "utf8",
+    );
+  }
 
   return root;
 }

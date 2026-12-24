@@ -17,6 +17,21 @@ import {
 } from "./manifest-types.js";
 
 /**
+ * The declared package roots, sorted and deduplicated. This is the single
+ * reader for the optional package model: an absent model means no package
+ * rules run, and no generic tree analysis consults pnpm or package.json.
+ */
+export function packageModelRoots(
+  model: { readonly packages: readonly string[] } | undefined,
+): readonly string[] {
+  return model === undefined
+    ? []
+    : [...new Set(model.packages)].sort((left, right) =>
+        left < right ? -1 : left > right ? 1 : 0,
+      );
+}
+
+/**
  * Layer-configuration problems, or an empty list when the ladder is valid data.
  *
  * Shared by registry validation and the fail-closed coverage guard, so the CLI
@@ -77,6 +92,26 @@ export function treeAdapters(tree: ArchTree): readonly LanguageAdapter[] {
   return tree.adapters ?? [];
 }
 
+/** The tree's path-only inventory adapters. */
+export function treePathOnlyAdapters(tree: ArchTree): readonly LanguageAdapter[] {
+  return treeAdapters(tree).filter((adapter) => adapter.role === "path-only");
+}
+
+/** True when the tree declares at least one path-only adapter. */
+export function treeHasPathOnlyAdapter(tree: ArchTree): boolean {
+  return treePathOnlyAdapters(tree).length > 0;
+}
+
+/**
+ * True only when a tree may omit its tsconfig because it declares a path-only
+ * adapter and does not explicitly name a tsconfig file. An explicitly declared
+ * tsconfig is configuration data: when its path is missing the tree fails
+ * closed even if path-only adapters could inventory other files.
+ */
+export function treeAllowsMissingTsconfig(tree: ArchTree): boolean {
+  return tree.tsconfig === undefined && treeHasPathOnlyAdapter(tree);
+}
+
 /**
  * Every component extension the trees declare. Changed mode treats a touched
  * file with one of these suffixes as source: the adapter resolves and parses
@@ -95,14 +130,35 @@ export function treeComponentExtensions(trees: readonly ArchTree[]): readonly st
   return [...extensions].sort();
 }
 
+/** Every path-only extension the trees declare, sorted. */
+export function treePathOnlyExtensions(trees: readonly ArchTree[]): readonly string[] {
+  const extensions = new Set<string>();
+  for (const tree of trees) {
+    for (const adapter of treeAdapters(tree)) {
+      if (adapter.role === "path-only") {
+        extensions.add(adapter.extension);
+      }
+    }
+  }
+  return [...extensions].sort();
+}
+
 const ADAPTER_ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-const KNOWN_COMPONENT_PARSERS: readonly ComponentParserId[] = ["script-block"];
+
+/** The component parser kinds the generic checker ships with. */
+export const DEFAULT_COMPONENT_PARSERS: readonly ComponentParserId[] = ["script-block"];
 
 /**
  * A tree's adapter declarations, or an empty list when valid data. Shared by
- * `registryProblems` so every tree gets the same fail-closed checks. An adapter is declaration data: a bad one never resolves an import.
+ * `registryProblems` so every tree gets the same fail-closed checks. An adapter
+ * is declaration data: a bad one never resolves an import. `componentParsers`
+ * is the run's registered parser vocabulary (defaults to the built-ins), so a
+ * consumer-registered parser kind validates without weakening malformed checks.
  */
-export function treeAdapterProblems(tree: ArchTree): readonly TreePolicyProblem[] {
+export function treeAdapterProblems(
+  tree: ArchTree,
+  componentParsers: readonly ComponentParserId[] = DEFAULT_COMPONENT_PARSERS,
+): readonly TreePolicyProblem[] {
   const problems: TreePolicyProblem[] = [];
   const add = (code: string, message: string): void => {
     problems.push({ code, message });
@@ -110,6 +166,7 @@ export function treeAdapterProblems(tree: ArchTree): readonly TreePolicyProblem[
   const sourceExtensions = treeSourceExtensions(tree);
   const seenIds = new Set<string>();
   const seenPairs = new Set<string>();
+  const roleByExtension = new Map<string, string>();
 
   for (const adapter of treeAdapters(tree)) {
     const prefix = `tree "${tree.id}" adapter "${adapter.id}"`;
@@ -148,20 +205,39 @@ export function treeAdapterProblems(tree: ArchTree): readonly TreePolicyProblem[
     }
 
     const role: string = adapter.role;
-    if (role !== "asset" && role !== "component") {
-      add("tree-adapter-role-invalid", `${prefix} role "${role}" must be asset or component`);
+    if (role !== "asset" && role !== "component" && role !== "path-only") {
+      add(
+        "tree-adapter-role-invalid",
+        `${prefix} role "${role}" must be asset, component, or path-only`,
+      );
+    } else {
+      const previousRole = roleByExtension.get(adapter.extension);
+      if (previousRole !== undefined && previousRole !== role) {
+        add(
+          "tree-adapter-extension-role-conflict",
+          `${prefix} extension "${adapter.extension}" is already declared with role "${previousRole}"; one extension has one role`,
+        );
+      } else {
+        roleByExtension.set(adapter.extension, role);
+      }
+    }
+    if (role === "path-only" && query !== undefined) {
+      add("tree-adapter-query-forbidden", `${prefix} path-only adapters must not declare a query`);
     }
     if (adapter.role === "component") {
       if (adapter.parser === undefined) {
         add("tree-adapter-parser-missing", `${prefix} component adapters must declare a parser`);
-      } else if (!KNOWN_COMPONENT_PARSERS.includes(adapter.parser)) {
+      } else if (!componentParsers.includes(adapter.parser)) {
         add(
           "tree-adapter-parser-unknown",
-          `${prefix} parser "${adapter.parser}" is not a known component parser (${KNOWN_COMPONENT_PARSERS.join(", ")})`,
+          `${prefix} parser "${adapter.parser}" is not a registered component parser (${componentParsers.join(", ")})`,
         );
       }
     } else if (adapter.parser !== undefined) {
-      add("tree-adapter-parser-forbidden", `${prefix} asset adapters must not declare a parser`);
+      add(
+        "tree-adapter-parser-forbidden",
+        `${prefix} asset and path-only adapters must not declare a parser`,
+      );
     }
 
     const pair = `${adapter.extension}\u0000${query ?? ""}`;
@@ -184,7 +260,7 @@ export function treeAdapterProblems(tree: ArchTree): readonly TreePolicyProblem[
       for (const glob of include) {
         if (glob.trim() === "") {
           add("tree-adapter-glob-empty", `${prefix} include contains an empty glob`);
-        } else if (glob.startsWith("/") || glob.includes("..") || glob.includes("\\")) {
+        } else if (glob.startsWith("/") || glob.split("/").includes("..") || glob.includes("\\")) {
           add(
             "tree-adapter-glob-invalid",
             `${prefix} include glob "${glob}" must be tree-relative and stay inside the tree`,
@@ -226,7 +302,11 @@ export function treeExcludeProblem(treeId: string, entry: TreeExclude): TreePoli
   if (entry.glob.trim() === "") {
     return { code: "tree-glob-empty", message: `${prefix} contains an empty glob` };
   }
-  if (entry.glob.startsWith("/") || entry.glob.includes("..")) {
+  if (
+    entry.glob.startsWith("/") ||
+    entry.glob.split("/").includes("..") ||
+    entry.glob.includes("\\")
+  ) {
     return {
       code: "tree-glob-invalid",
       message: `${prefix} glob "${entry.glob}" must be tree-relative and stay inside the tree`,

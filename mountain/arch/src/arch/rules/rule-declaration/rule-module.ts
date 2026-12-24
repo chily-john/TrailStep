@@ -92,7 +92,11 @@ export function m6AmbientEnv(
   const diagnostics: Diagnostic[] = [];
 
   for (const file of graph.files) {
-    if (file.path.endsWith(testSuffix) || !hasFolderSegment(file.path, internalFolder)) {
+    if (
+      file.language !== "typescript" ||
+      file.path.endsWith(testSuffix) ||
+      !hasFolderSegment(file.path, internalFolder)
+    ) {
       continue;
     }
     const sourceText = context.readSource(file.path);

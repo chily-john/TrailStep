@@ -15,6 +15,7 @@ import {
   type ArchTree,
   type CoverageExemption,
   coverageExemptionProblem,
+  DEFAULT_UNCLASSIFIED_SOURCE_EXTENSIONS,
   matchesAnyGlob,
   sourceOutOfScopeProblem,
   treeExcludeGlobs,
@@ -61,15 +62,16 @@ interface ParsedNameStatus {
 const SOURCE_SUFFIXES = [".ts", ".tsx", ".mts", ".cts"] as const;
 
 /**
- * True for TypeScript source, plus any component extension a tree declares.
- * Docs, JSON, config, shell files, and undeclared component suffixes never
- * count; an asset suffix stays non-source in this slice. A declared component
- * extension is source because the adapter resolves and parses it, so `--changed`
- * sees the edit instead of silently dropping it.
+ * True for TypeScript source, any declared component or path-only adapter
+ * extension, and recognized non-TS source candidates. A candidate extension is
+ * touched source so unclassified files fail closed as coverage issues instead
+ * of being silently dropped; docs, JSON, config, shell files and undeclared
+ * component suffixes stay non-source.
  */
 export function isSourceFile(filePath: string, extraSuffixes: readonly string[] = []): boolean {
   return (
     SOURCE_SUFFIXES.some((suffix) => filePath.endsWith(suffix)) ||
+    DEFAULT_UNCLASSIFIED_SOURCE_EXTENSIONS.some((suffix) => filePath.endsWith(suffix)) ||
     extraSuffixes.some((suffix) => filePath.endsWith(suffix))
   );
 }
@@ -137,9 +139,9 @@ export interface ListChangedFilesOptions {
    */
   readonly base?: string | null;
   /**
-   * Extra source suffixes: the component extensions the registry declares.
-   * Absent keeps the historical TypeScript-only classification, so a caller
-   * that has no registry (a unit test, a fixture) cannot widen by accident.
+   * Extra source suffixes: the component and path-only extensions the registry
+   * declares. Absent keeps the historical TypeScript-only classification, so a
+   * caller that has no registry (a unit test, a fixture) cannot widen by mistake.
    */
   readonly sourceExtensions?: readonly string[];
 }

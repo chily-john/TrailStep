@@ -11,14 +11,23 @@
 export { buildGraph } from "./build-graph.js";
 export type { CollectedSpecifier } from "./collect-specifiers.js";
 export { collectSpecifiers } from "./collect-specifiers.js";
+export type { ParsedComponent } from "./component-parser.js";
+export { createAdapterRegistry, DEFAULT_ADAPTER_REGISTRY } from "./component-parser.js";
 export type {
+  AdapterRegistry,
+  AdapterRegistryOptions,
+  AdapterSourceReader,
   ArchGraph,
   BuildGraphOptions,
+  ComponentParser,
   EdgeKind,
   EngineLanguageAdapter,
   EngineManifest,
+  GraphComponent,
   GraphEdge,
   GraphFile,
+  GraphFileLanguage,
   ParseError,
+  RecordedImport,
   ResolutionError,
 } from "./graph-types.js";

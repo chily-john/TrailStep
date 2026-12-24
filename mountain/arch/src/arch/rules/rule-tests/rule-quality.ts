@@ -82,7 +82,7 @@ function isStructuralExemption(index: RuleIndex, file: string): boolean {
 
 /** The test files T-3 reads: every test file outside the structural exemptions. */
 function qualityTestFiles(index: RuleIndex): readonly string[] {
-  return index.testFiles
+  return index.typescriptTestFiles
     .map((file) => file.path)
     .filter((file) => !isStructuralExemption(index, file))
     .sort();
@@ -90,7 +90,7 @@ function qualityTestFiles(index: RuleIndex): readonly string[] {
 
 /** The production files T-3 reads as possible production edge targets. */
 function qualityProductionFiles(index: RuleIndex): readonly string[] {
-  return index.productionFiles
+  return index.typescriptProductionFiles
     .map((file) => file.path)
     .filter((file) => !isStructuralExemption(index, file))
     .sort();

@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { ArchRegistry } from "./manifest.js";
+import { manifestSchemaVersionProblem, normalizeArchRegistry } from "./manifest-profile.js";
 
 /** The consumer config directory inside a project root. */
 export const MOUNTAIN_CONFIG_DIRECTORY = ".mountain";
@@ -19,13 +20,89 @@ export const ARCH_MANIFEST_FILE = "arch.manifest.json";
 export interface LoadArchRegistryOptions {
   readonly configDirectory?: string;
   readonly fileName?: string;
+  /**
+   * Explicit manifest file path. Relative paths resolve against the project
+   * root; `resolveArchProjectLocation` uses its explicit `root` when given and
+   * otherwise resolves against the invocation `start`.
+   */
+  readonly manifestPath?: string;
+}
+
+/** Explicit project-location overrides plus the default config path shape. */
+export interface ResolveArchProjectOptions extends LoadArchRegistryOptions {
+  /** Project root override; skips the upward config walk. */
+  readonly root?: string;
+}
+
+/** The resolved project root and the manifest file it owns. */
+export interface ArchProjectLocation {
+  readonly root: string;
+  readonly manifestPath: string;
 }
 
 export function archManifestPath(root: string, options: LoadArchRegistryOptions = {}): string {
+  if (options.manifestPath !== undefined) {
+    return path.resolve(root, options.manifestPath);
+  }
   return path.join(
     root,
     options.configDirectory ?? MOUNTAIN_CONFIG_DIRECTORY,
     options.fileName ?? ARCH_MANIFEST_FILE,
+  );
+}
+
+/**
+ * Resolves the project root and manifest path for one invocation.
+ *
+ * Default: walk up from `start` until `<ancestor>/<configDirectory>/<fileName>`
+ * exists. Explicit `root` skips the walk; explicit `manifestPath` wins for the
+ * file and derives the root from the config-directory layout unless `root` is
+ * also given. A relative `manifestPath` resolves against `root` when given,
+ * otherwise against `start`. Absence fails loudly with every searched path.
+ */
+export function resolveArchProjectLocation(
+  start: string,
+  options: ResolveArchProjectOptions = {},
+): ArchProjectLocation {
+  const configDirectory = options.configDirectory ?? MOUNTAIN_CONFIG_DIRECTORY;
+  const fileName = options.fileName ?? ARCH_MANIFEST_FILE;
+  const explicitRoot = options.root === undefined ? undefined : path.resolve(start, options.root);
+
+  if (options.manifestPath !== undefined) {
+    const manifestBase = explicitRoot ?? start;
+    const manifestPath = path.resolve(manifestBase, options.manifestPath);
+    const manifestDirectory = path.dirname(manifestPath);
+    const configDerivedRoot =
+      path.basename(manifestDirectory) === configDirectory
+        ? path.dirname(manifestDirectory)
+        : manifestDirectory;
+    return { root: explicitRoot ?? configDerivedRoot, manifestPath };
+  }
+
+  if (explicitRoot !== undefined) {
+    return {
+      root: explicitRoot,
+      manifestPath: archManifestPath(explicitRoot, { configDirectory, fileName }),
+    };
+  }
+
+  const origin = path.resolve(start);
+  const searched: string[] = [];
+  let current = origin;
+  for (;;) {
+    const candidate = archManifestPath(current, { configDirectory, fileName });
+    searched.push(candidate);
+    if (existsSync(candidate)) {
+      return { root: current, manifestPath: candidate };
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      break;
+    }
+    current = parent;
+  }
+  throw new Error(
+    `architecture manifest not found walking up from ${origin}; searched: ${searched.join(", ")}`,
   );
 }
 
@@ -64,5 +141,9 @@ export function loadArchRegistry(
   if (!isRecord(parsed)) {
     throw new Error(`architecture manifest at ${filePath} must be a JSON object`);
   }
-  return deepFreeze(parsed as unknown as ArchRegistry);
+  const versionProblem = manifestSchemaVersionProblem(parsed.schemaVersion);
+  if (versionProblem !== null) {
+    throw new Error(`architecture manifest at ${filePath} is invalid: ${versionProblem.message}`);
+  }
+  return deepFreeze(normalizeArchRegistry(parsed));
 }

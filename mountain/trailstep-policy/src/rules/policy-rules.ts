@@ -45,6 +45,11 @@ function packageDirectories(context: Parameters<RepoRuleModule["run"]>[1]): read
   return context.listWorkspacePackages();
 }
 
+/** TrailStep's repo rules are package/workspace policy; no package model means skip. */
+function hasPackageModel(context: Parameters<RepoRuleModule["run"]>[1]): boolean {
+  return context.registry.packageModel !== undefined;
+}
+
 function diagnostic(
   manifest: ArchManifest,
   ruleId: string,
@@ -65,6 +70,7 @@ const packageExportsRule: RepoRuleModule = {
   id: "R-package-exports",
   appliesTo: "repo-level",
   run: (manifest, context) => {
+    if (!hasPackageModel(context)) return [];
     const diagnostics = [];
     for (const dir of packageDirectories(context)) {
       const parsed = asRecord(packageManifest(context, dir));
@@ -98,6 +104,7 @@ const packageTsconfigRule: RepoRuleModule = {
   id: "R-package-tsconfig",
   appliesTo: "repo-level",
   run: (manifest, context) => {
+    if (!hasPackageModel(context)) return [];
     const diagnostics = [];
     for (const dir of packageDirectories(context)) {
       if (PACKAGE_TSCONFIG_EXEMPTIONS.has(dir)) continue;
@@ -139,6 +146,7 @@ const preinstallScriptsRule: RepoRuleModule = {
   id: "R-preinstall-scripts",
   appliesTo: "repo-level",
   run: (manifest, context) => {
+    if (!hasPackageModel(context)) return [];
     const diagnostics = [];
     const files = context.listFiles("scripts");
     for (const violation of scriptAllowlistViolations(files)) {
@@ -175,6 +183,7 @@ const turboCacheInputsRule: RepoRuleModule = {
   id: "R-turbo-cache-inputs",
   appliesTo: "repo-level",
   run: (manifest, context) => {
+    if (!hasPackageModel(context)) return [];
     const parsed = asRecord(parseJson(context.readText("turbo.json")));
     if (parsed === undefined) return [];
     return turboCacheInputViolations(parsed as TurboConfigShape).map((violation) =>
@@ -187,6 +196,7 @@ const lintEntrypointRule: RepoRuleModule = {
   id: "R-lint-entrypoint",
   appliesTo: "repo-level",
   run: (manifest, context) => {
+    if (!hasPackageModel(context)) return [];
     const rootManifest = asRecord(parseJson(context.readText("package.json"))) ?? {};
     const packages = packageDirectories(context).flatMap((dir) => {
       const parsed = asRecord(parseJson(context.readText(`${dir}/package.json`)));

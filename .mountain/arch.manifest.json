@@ -1,4 +1,5 @@
 {
+  "schemaVersion": 1,
   "treeLayers": [
     "checker-policy",
     "checker",
@@ -11,6 +12,26 @@
     "policy",
     "legacy"
   ],
+  "packageModel": {
+    "packages": [
+      "engine/core",
+      "mountain/arch",
+      "engine/authoring",
+      "engine/cli",
+      "mountain/flows",
+      "engine/dashboard",
+      "engine/mcp",
+      "engine/provider-claude",
+      "engine/provider-codex",
+      "engine/provider-gemini",
+      "engine/provider-pi",
+      "mountain/sub-agents",
+      "engine/trailtest",
+      "mountain/create-flows",
+      "mountain/policy",
+      "mountain/trailstep-policy"
+    ]
+  },
   "trees": [
     {
       "id": "core",
@@ -2418,7 +2439,7 @@
     "fileLines": {
       "limit": 600,
       "owner": "biome",
-      "biomeRule": "style/noExcessiveLinesPerFile"
+      "rule": "style/noExcessiveLinesPerFile"
     }
   },
   "exemptions": [],

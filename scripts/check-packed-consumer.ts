@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -26,7 +26,12 @@ import type { ArchInventoryApi } from "./arch-inventory.js";
 
 const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
   encoding: "utf8",
+  timeout: 30_000,
 }).trim();
+
+const CLI_TIMEOUT_MS = 120_000;
+const COMMAND_TIMEOUT_MS = 120_000;
+const INSTALL_TIMEOUT_MS = 300_000;
 
 const inventoryModule = (await import(
   new URL("./arch-inventory.ts", import.meta.url).href
@@ -38,6 +43,7 @@ type Manifest = {
   version?: string;
   main?: string;
   types?: string;
+  bin?: string | Record<string, string>;
   dependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
@@ -104,6 +110,7 @@ function packAll(
       cwd: join(root, pkg.directory),
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
+      timeout: COMMAND_TIMEOUT_MS,
     });
     const created = readdirSync(tarballDirectory).filter(
       (name) => name.endsWith(".tgz") && !before.has(name),
@@ -178,6 +185,204 @@ function assertInstalledFromTarballs(consumer: string, packages: readonly Public
     assertNoWorkspaceProtocols(pkg, installedManifest);
     assertDirection(pkg, installedManifest);
   }
+}
+
+function assertPackedArchRuleModuleConsumer(consumer: string): void {
+  const archRoot = join(consumer, "node_modules", "@mountain", "arch");
+  const archManifest = readJson(join(archRoot, "package.json"));
+  const bin =
+    typeof archManifest.bin === "string" ? archManifest.bin : archManifest.bin?.["mountain-arch"];
+  assert.ok(
+    typeof bin === "string",
+    "@mountain/arch installed manifest must declare the mountain-arch bin",
+  );
+  const cliPath = join(archRoot, bin);
+  assert.ok(existsSync(cliPath), `@mountain/arch installed bin ${bin} is missing`);
+
+  const project = join(consumer, "arch-rule-consumer");
+  mkdirSync(join(project, ".mountain"), { recursive: true });
+  mkdirSync(join(project, "src", "core", "owner"), { recursive: true });
+  writeFileSync(
+    join(project, "package.json"),
+    '{"name":"arch-rule-consumer","private":true,"type":"module"}\n',
+    "utf8",
+  );
+  writeFileSync(
+    join(project, "tsconfig.json"),
+    '{"compilerOptions":{},"include":["src/**/*.ts"]}\n',
+    "utf8",
+  );
+  writeFileSync(
+    join(project, "src", "core", "owner", "owner.ts"),
+    "export const owner = 1;\n",
+    "utf8",
+  );
+  writeFileSync(
+    join(project, "src", "core", "consumer.ts"),
+    `import { owner } from ${JSON.stringify("./owner/owner.js")};\nexport const consumer = owner;\n`,
+    "utf8",
+  );
+  writeFileSync(
+    join(project, ".mountain", "arch.manifest.json"),
+    `${JSON.stringify(
+      {
+        schemaVersion: 1,
+        trees: [{ id: "app", root: "." }],
+        ruleModules: ["rules.mjs", "src/rules.ts"],
+        rules: {
+          "R-js": {
+            severity: "strict",
+            anchor: "R-js | packed helper import",
+            fix: "Apply the packed js fix.",
+            scope: { include: ["src/core/consumer.ts"] },
+          },
+          "R-ts": {
+            severity: "report",
+            anchor: "R-ts | packed helper import",
+            fix: "Apply the packed ts fix.",
+            scope: { include: ["src/core/owner/**"] },
+          },
+        },
+        ruleOrder: ["R-js", "R-ts"],
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+  writeFileSync(
+    join(project, "rules.mjs"),
+    [
+      'import { createDiagnostic, defineRuleModule, defineRuleModules } from "@mountain/arch";',
+      "",
+      "const rule = defineRuleModule({",
+      '  id: "R-js",',
+      '  appliesTo: "per-tree",',
+      "  run: (_graph, manifest) => [",
+      '    createDiagnostic(manifest, "R-js", {',
+      '      file: "src/core/consumer.ts",',
+      "      line: 1,",
+      "      column: 1,",
+      '      target: "packed helper",',
+      '      message: "R-js packed finding",',
+      "    }),",
+      "  ],",
+      "});",
+      "",
+      "export const rules = defineRuleModules([rule]);",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+  writeFileSync(
+    join(project, "src", "rules.ts"),
+    [
+      'import { createDiagnostic, defineRuleModule, type RuleModule } from "@mountain/arch";',
+      "",
+      "const rule: RuleModule = defineRuleModule({",
+      '  id: "R-ts",',
+      '  appliesTo: "per-tree",',
+      "  run: (_graph, manifest) => [",
+      '    createDiagnostic(manifest, "R-ts", {',
+      '      file: "src/core/owner/owner.ts" as string,',
+      "      line: 1,",
+      "      column: 1,",
+      '      target: "packed helper",',
+      '      message: "R-ts packed finding",',
+      "    }),",
+      "  ],",
+      "});",
+      "",
+      "export const rules: readonly RuleModule[] = [rule];",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const result = spawnSync(process.execPath, [cliPath, "--root", project, "--check", "--json"], {
+    cwd: project,
+    encoding: "utf8",
+    timeout: CLI_TIMEOUT_MS,
+  });
+  const childFailure = [
+    result.error === undefined ? "" : result.error.message,
+    result.signal === null ? "" : `signal ${result.signal}`,
+    result.stderr === "" ? "" : result.stderr,
+    result.stdout === "" ? "" : result.stdout,
+  ]
+    .filter((part) => part !== "")
+    .join("\n");
+  assert.equal(
+    result.error,
+    undefined,
+    `mountain-arch bin failed or exceeded the ${CLI_TIMEOUT_MS}ms timeout: ${childFailure}`,
+  );
+  assert.equal(
+    result.signal,
+    null,
+    `mountain-arch bin was terminated by signal ${String(result.signal)}: ${childFailure}`,
+  );
+  assert.equal(
+    result.status,
+    1,
+    `mountain-arch bin should exit 1 on the strict packed rule module: ${childFailure}`,
+  );
+  assert.equal(result.stderr, "", `mountain-arch bin wrote stderr: ${result.stderr}`);
+  const parsed = JSON.parse(result.stdout) as {
+    diagnostics: {
+      rule: string;
+      severity: string;
+      file: string;
+      fix: string;
+      anchor: string;
+      set: string;
+      message: string;
+    }[];
+  };
+  const jsDiagnostic = parsed.diagnostics.find((diagnostic) => diagnostic.rule === "R-js");
+  assert.deepEqual(
+    jsDiagnostic === undefined
+      ? null
+      : {
+          severity: jsDiagnostic.severity,
+          file: jsDiagnostic.file,
+          message: jsDiagnostic.message,
+          fix: jsDiagnostic.fix,
+          anchor: jsDiagnostic.anchor,
+          set: jsDiagnostic.set,
+        },
+    {
+      severity: "strict",
+      file: "src/core/consumer.ts",
+      message: "R-js packed finding",
+      fix: "Apply the packed js fix.",
+      anchor: "R-js | packed helper import",
+      set: "hard",
+    },
+    "packed JS rule module importing @mountain/arch helpers must run",
+  );
+  const tsDiagnostic = parsed.diagnostics.find((diagnostic) => diagnostic.rule === "R-ts");
+  assert.deepEqual(
+    tsDiagnostic === undefined
+      ? null
+      : {
+          severity: tsDiagnostic.severity,
+          file: tsDiagnostic.file,
+          message: tsDiagnostic.message,
+          fix: tsDiagnostic.fix,
+          anchor: tsDiagnostic.anchor,
+          set: tsDiagnostic.set,
+        },
+    {
+      severity: "report",
+      file: "src/core/owner/owner.ts",
+      message: "R-ts packed finding",
+      fix: "Apply the packed ts fix.",
+      anchor: "R-ts | packed helper import",
+      set: "report",
+    },
+    "packed TypeScript rule module importing @mountain/arch helpers must run",
+  );
 }
 
 function writeConsumerScript(consumer: string): string {
@@ -272,11 +477,17 @@ try {
     cwd: consumer,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    timeout: INSTALL_TIMEOUT_MS,
   });
 
   assertInstalledFromTarballs(consumer, packages);
   const scriptPath = writeConsumerScript(consumer);
-  execFileSync(process.execPath, [scriptPath], { cwd: consumer, encoding: "utf8" });
+  execFileSync(process.execPath, [scriptPath], {
+    cwd: consumer,
+    encoding: "utf8",
+    timeout: CLI_TIMEOUT_MS,
+  });
+  assertPackedArchRuleModuleConsumer(consumer);
   console.log(`Packed-tarball consumer chain verified (${packages.length} packages).`);
 } finally {
   rmSync(temp, { recursive: true, force: true });

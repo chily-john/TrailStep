@@ -42,5 +42,7 @@ export type {
   DeadCodeCliOptions,
   DeadCodeIo,
   DeadCodePolicyConfig,
+  KnipRun,
+  KnipRunner,
 } from "./run.js";
 export { runDeadCodeCli } from "./run.js";

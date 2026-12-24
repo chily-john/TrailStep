@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * The architecture CLI entrypoint.
  *
@@ -9,12 +10,18 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type ArchProjectLocation,
   type ArchRegistry,
+  archManifestPath,
   assertManifestValid,
+  isInside,
+  type LoadArchRegistryOptions,
   loadArchRegistry,
   matchesAnyGlob,
   type RuleId,
+  resolveArchProjectLocation,
   treeComponentExtensions,
+  treePathOnlyExtensions,
 } from "@mountain/policy";
 import { coverageProblems } from "../arch/coverage/coverage.js";
 import {
@@ -36,7 +43,6 @@ import {
   scopePackageDiagnostics,
 } from "../arch/rules/rules.js";
 import { runDeadCodeCli } from "../dead-code/dead-code.js";
-import { findRepoRoot } from "../workspace/workspace.js";
 import { type CliOptions, CliUsageError, helpText, parseCliArgs } from "./args.js";
 import {
   exemptSummaryLines,
@@ -51,6 +57,7 @@ import {
   type CliDeps,
   changedVerdict,
   displayPath,
+  type RatchetPolicy,
   renderSarifGroups,
   runArchReport,
   runCheckMode,
@@ -136,7 +143,10 @@ function runChangedMode(
 ): number {
   const changed = listChangedFiles(deps.repoRoot, deps.git, {
     base: options.base,
-    sourceExtensions: treeComponentExtensions(registry.trees),
+    sourceExtensions: [
+      ...treeComponentExtensions(registry.trees),
+      ...treePathOnlyExtensions(registry.trees),
+    ],
   });
 
   if (changed.touched.length === 0) {
@@ -287,11 +297,54 @@ function runChangedMode(
   return blocking ? 1 : 0;
 }
 
+function resolveLocation(options: CliOptions, deps: CliDeps): ArchProjectLocation {
+  const explicit =
+    options.root !== null || options.configDirectory !== null || options.manifestPath !== null;
+  if (explicit) {
+    return resolveArchProjectLocation(deps.io.cwd, {
+      ...(options.root === null ? {} : { root: options.root }),
+      ...(options.configDirectory === null ? {} : { configDirectory: options.configDirectory }),
+      ...(options.manifestPath === null ? {} : { manifestPath: options.manifestPath }),
+    });
+  }
+  if (deps.discoverRoot === true) {
+    return resolveArchProjectLocation(deps.io.cwd);
+  }
+  return { root: deps.repoRoot, manifestPath: archManifestPath(deps.repoRoot) };
+}
+
+function ratchetPolicyLoader(location: ArchProjectLocation): (repoRoot: string) => RatchetPolicy {
+  const rejection = (detail?: string): Error =>
+    new Error(
+      `--ratchet requires the manifest (${location.manifestPath}) to live inside the project root (${location.root}) so the base worktree can load it${detail === undefined ? "" : ` (${detail})`}`,
+    );
+  if (!isInside(location.root, location.manifestPath)) throw rejection();
+  let canonicalRoot: string;
+  let canonicalManifest: string;
+  try {
+    canonicalRoot = realpathSync(location.root);
+    canonicalManifest = realpathSync(location.manifestPath);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw rejection(`cannot resolve canonical path: ${detail}`);
+  }
+  if (!isInside(canonicalRoot, canonicalManifest)) throw rejection();
+  const manifestPath = path
+    .relative(location.root, location.manifestPath)
+    .split(path.sep)
+    .join("/");
+  return (repoRoot) => {
+    const registry = loadArchRegistry(repoRoot, { manifestPath });
+    return { trees: registry.trees, registry };
+  };
+}
+
 function runRatchetMode(
   options: CliOptions,
   deps: CliDeps,
   registry: ArchRegistry,
   ruleRegistry: RuleRegistry,
+  location: ArchProjectLocation,
 ): number {
   const execution = executeRatchet(
     options.base ?? "",
@@ -301,7 +354,9 @@ function runRatchetMode(
       measure: (paths) => createReport(deps, { ...paths, ruleRegistry }),
       trees: registry.trees,
       registry,
-      loadPolicy: deps.loadPolicy,
+      ...(deps.loadPolicy === undefined
+        ? { loadPolicy: ratchetPolicyLoader(location) }
+        : { loadPolicy: deps.loadPolicy }),
     },
     options.format === "json" ? "json" : "human",
   );
@@ -384,15 +439,23 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
   }
 
   try {
-    const registry = deps.registry ?? loadArchRegistry(deps.repoRoot);
-    const ruleRegistry = deps.ruleRegistry ?? ruleRegistryForManifest(registry, deps.repoRoot);
-    (deps.validateManifest ?? assertManifestValid)(registry, deps.repoRoot, ruleRegistry.ids());
-    const coverage = (deps.coverage ?? coverageProblems)(registry, deps.repoRoot);
+    const location = resolveLocation(options, deps);
+    const effectiveDeps: CliDeps = { ...deps, repoRoot: location.root };
+    const loadOptions: LoadArchRegistryOptions = { manifestPath: location.manifestPath };
+    const registry = deps.registry ?? loadArchRegistry(effectiveDeps.repoRoot, loadOptions);
+    const ruleRegistry =
+      deps.ruleRegistry ?? ruleRegistryForManifest(registry, effectiveDeps.repoRoot);
+    (deps.validateManifest ?? assertManifestValid)(
+      registry,
+      effectiveDeps.repoRoot,
+      ruleRegistry.ids(),
+    );
+    const coverage = (deps.coverage ?? coverageProblems)(registry, effectiveDeps.repoRoot);
     if (coverage.length > 0) {
       deps.io.stderr(
         `arch:check: architecture coverage is incomplete (${coverage.length} problem${
           coverage.length === 1 ? "" : "s"
-        }) against ${deps.repoRoot}:\n${coverage
+        }) against ${effectiveDeps.repoRoot}:\n${coverage
           .map((problem) => `  - [${problem.code}] ${problem.message}`)
           .join("\n")}\n`,
       );
@@ -400,31 +463,31 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
     }
 
     if (options.mode === "explain") {
-      return explainRule(options.rule ?? "", deps, registry, ruleRegistry);
+      return explainRule(options.rule ?? "", effectiveDeps, registry, ruleRegistry);
     }
     if (options.mode === "emit-skill") {
-      return runEmitSkillMode(options, deps, registry);
+      return runEmitSkillMode(options, effectiveDeps, registry);
     }
     if (options.mode === "emit-prompt") {
-      return runEmitPromptMode(options, deps, registry);
+      return runEmitPromptMode(options, effectiveDeps, registry);
     }
     if (options.mode === "dead-code") {
-      return runDeadCodeMode(options, deps, registry);
+      return runDeadCodeMode(options, effectiveDeps, registry);
     }
     if (options.mode === "ratchet") {
-      return runRatchetMode(options, deps, registry, ruleRegistry);
+      return runRatchetMode(options, effectiveDeps, registry, ruleRegistry, location);
     }
     const paths: ArchReportPaths = {
-      repoRoot: deps.repoRoot,
+      repoRoot: effectiveDeps.repoRoot,
       trees: registry.trees,
       registry,
       ruleRegistry,
     };
     return options.mode === "changed"
-      ? runChangedMode(options, deps, registry, ruleRegistry)
+      ? runChangedMode(options, effectiveDeps, registry, ruleRegistry)
       : options.mode === "check"
-        ? runCheckMode(options, deps, paths, ruleRegistry)
-        : runReportMode(options, deps, paths, ruleRegistry);
+        ? runCheckMode(options, effectiveDeps, paths, ruleRegistry)
+        : runReportMode(options, effectiveDeps, paths, ruleRegistry);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     deps.io.stderr(`arch:check: ${message}\n`);
@@ -433,14 +496,9 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
 }
 
 export function defaultDeps(): CliDeps {
-  let repoRoot = process.cwd();
-  try {
-    repoRoot = findRepoRoot(process.cwd());
-  } catch {
-    // --help and usage errors do not need a project root; real modes fail on manifest load.
-  }
   return {
-    repoRoot,
+    repoRoot: process.cwd(),
+    discoverRoot: true,
     io: {
       stdout: (text) => process.stdout.write(text),
       stderr: (text) => process.stderr.write(text),
@@ -473,7 +531,14 @@ export function isEntrypoint(moduleUrl: string, entry: string | undefined): bool
 }
 
 if (isEntrypoint(import.meta.url, process.argv[1])) {
-  process.exitCode = runCli(process.argv.slice(2), defaultDeps());
+  // Finish evaluating this module before running the CLI. A manifest rule
+  // module may import the package's authoring helpers, which resolves the
+  // package root back to this entry; invoking while this module is still
+  // evaluating makes the synchronous rule-module require re-enter it and fail
+  // with "Cannot import Module ./cli/cli.js in a cycle".
+  setImmediate(() => {
+    process.exitCode = runCli(process.argv.slice(2), defaultDeps());
+  });
 }
 
 export {

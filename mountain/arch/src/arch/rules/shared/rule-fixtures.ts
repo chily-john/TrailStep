@@ -28,6 +28,7 @@ import { TEST_QUALITY_FIXTURES } from "./test-quality-fixtures.js";
 
 /** Fixture-only manifest: real group names, fixture roots, production conventions. */
 export const FIXTURE_MANIFEST = {
+  schemaVersion: 1,
   ranks: [
     {
       rank: 0,

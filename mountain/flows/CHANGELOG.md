@@ -1,5 +1,17 @@
 # @trailstep/create-flows
 
+## 0.3.12
+
+### Patch Changes
+
+- 315f582: `architectureCharter` now reads its cached inventory from `.mountain/arch/architecture-inventory.json` instead of the legacy `.trailstep/arch/architecture-inventory.json` path, matching the generic `@mountain/arch` default output layout. The repository inventory script and TrailStep policy launcher dead-code backlog also point at `.mountain/arch/...`; the behavior change is a default cache-path relocation with no workflow API change.
+- ece4599: Completed-step replay of `validate-story` now reuses the persisted validation result and its derived route instead of rerunning the story's focused validation commands, so resuming or retrying a later failed step does not execute live validation commands from already-completed validation steps. A missing or malformed persisted validation result fails closed without running validation commands.
+  
+  Scope note: replay reads the single latest persisted validation result, so multiple historical `validate-story` occurrences with different outcomes are not replayed per occurrence. Replaying a passed route still gathers read-only git context for the next review step.
+- Updated dependencies [6936e51]
+- Updated dependencies [41d265a]
+  - @trailstep/authoring@0.5.0
+
 ## 0.3.11
 
 ### Patch Changes

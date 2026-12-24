@@ -1,6 +1,6 @@
 {
   "name": "@trailstep/trailtest",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Testing utilities for TrailStep workflows (trailtest).",
   "license": "Apache-2.0",
   "type": "module",

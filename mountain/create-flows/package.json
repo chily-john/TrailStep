@@ -1,6 +1,6 @@
 {
   "name": "@trailstep/create-flows",
-  "version": "0.3.11",
+  "version": "0.4.0",
   "description": "Deprecated alias package for @mountain/flows; install @mountain/flows instead.",
   "license": "Apache-2.0",
   "type": "module",

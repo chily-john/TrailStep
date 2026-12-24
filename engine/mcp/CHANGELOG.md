@@ -1,5 +1,119 @@
 # @trailstep/mcp
 
+## 0.6.0
+
+### Minor Changes
+
+- 6936e51: ### Shared CLI machine contract, workflow discovery/tags, static MCP tools, and watch redesign
+  
+  **Breaking (pre-1.0) public surface removals.**
+  
+  - `@trailstep/cli` no longer exports `generateMcpToolJson`, `McpToolGenerationError`, `McpToolWorkflowInput`, `mcpToolInputFromWorkflow`, or `workflowSourceSnapshot`; per-workflow `.trailstep/mcp/trst_<id>.json` generation, refresh-on-add/update/mcp-startup hooks, and removal cleanup are retired. `trailstep update --workflows --check` is rejected as an unknown option; `trailstep mcp` startup prunes only legacy TrailStep-owned (`generatedBy: "trailstep"`) `trst_*.json` files and leaves foreign files untouched.
+  - `@trailstep/mcp` no longer exports `loadPerWorkflowTools`, `PerWorkflowToolDefinition`, `resolvePerWorkflowToolsEnabled`, `TrstAnswerOptions`, `TrstAnswerResult`, `TrstListOptions`, `TrstListResult`, `TrstListWorkflowEntry`, `TrstResumeOptions`, `TrstResumeResult`, `trst_list`, or `trstList`. It exposes exactly six static tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_watch`, `trst_answer`, `trst_resume`), each a thin spawn-and-forward wrapper over the CLI machine contract: exit `0` (plus `trst_watch`'s normal crash/unknown exits `2`/`3`) maps the bare CLI JSON payload to `structuredContent` plus serialized JSON text and `outputSchema`; other non-zero exits map to `isError: true` with the `{error:{code,message,details}}` envelope. The retired `mcp.perWorkflowTools` config key is tolerated and ignored (no hard failure).
+  
+  **CLI machine JSON and discovery contracts (`@trailstep/cli`).**
+  
+  - One shared `--json` contract (and `--machine-json` for `answer`/`continue`): one bare success payload on stdout with exit `0`; on failure stdout is empty and stderr carries exactly one `{error:{code,message,details}}` object; `--jsonl` remains raw NDJSON; exit codes stay `0`/`1` with watch's `2`/`3`.
+  - `trailstep <workflow-ref> --json` validates workflow input against the declared schema before creating a run, returns `{runId,runDir,status:"started",workflow}`, and reports `validation_failed` with `details.diagnostics`, `details.inputSchema`, and `details.exampleInput`; unknown refs report `workflow_not_found` with `details.suggestions`. `answer`, `continue`, `output`, `runs`, and `watch` machine outputs align with the shared contract.
+  - Workflow definitions gain optional normalized `tags`; `trailstep workflows list` (query/tag/limit/cursor/detail brief|full, deterministic ordering, catalog-only) and `trailstep workflows describe <ref>` (any CLI-resolvable ref, full entry with `hasInputs`/`requiredInputs`/`inputSchema`/`exampleInput` rules) implement progressive discovery, reusing the shared `workflowInputSchema` and `inputTemplateForWorkflow` helpers. The interactive `trailstep workflows` editor is unchanged.
+  - `trailstep watch` is a blocking wait-for-attention call returning only for waiting (attention default), terminal, crashed, timeout budget expiry, or abort; `--wait-for terminal`, default 240-minute budget with no hidden ceiling, `--max-wait-ms 0`/`--no-follow` single-shot snapshots, `--verbosity brief|normal|full`, cursor persistence/override/`--since beginning`, bounded digest/raw lines, compact human transition logging, `--json` snapshot vs raw `--jsonl`, `--progress-jsonl` advisory stderr progress, exit codes `0`/`2`/`3`/`1`, and honest no-live-owner crash classification (including empty trails).
+  
+  **Core and authoring (`@trailstep/core`, `@trailstep/authoring`).**
+  
+  - `@trailstep/core` adds the optional `Workflow.tags` metadata and exports `normalizeWorkflowTags` (trim, lowercase, drop empties, dedupe, stable first-seen order) through both the authoring namespace and package surface; `defineWorkflow` returns normalized tags. It also exports `coerceScalarStrings` for the shared pre-run scalar-coercion validation path.
+  - The shared run-state classifier now classifies an ownerless trail (including an empty trail with no live owner) as `stale`/crashed (`no-live-process`) instead of `unknown`/`started`, while a live `run.lock` stays active/started; run summaries and the watch projection follow the same classifier and helpers consumed by CLI watch and MCP watch.
+  - `@trailstep/authoring` receives the `tags` typing through its re-exported `Workflow`/`WorkflowBuilderOptions` and `defineWorkflow` facade and documents tag-based discovery.
+- adaa8e2: Residual cleanup for the CLI/MCP contract and workflow discovery:
+  
+  - Runtime `Schema` values must carry a plain-object `jsonSchema`: `defineWorkflow` rejects malformed input/inputShape schemas, and CLI/MCP machine consumption (`run`, `workflows list`, `workflows describe`) fails closed with stable `invalid_workflow_schema` instead of emitting `inputSchema: null`; CLI `input-template` fails closed with the same clear invalid-input-schema message (no machine JSON mode). Valid custom schemas that include `jsonSchema` keep working and `inputSchema` is always an object when `hasInputs: true`.
+  - Catalog discovery tests cover local > project precedence, project namespace shadowing of global namespaces, reserved `project`/`global` layers, and skipping unresolved registered entries; unknown-ref suggestions now exclude entries whose targets fail resolution.
+  - `@trailstep/mcp` exports its shared CLI-entry resolver (`resolveCliEntry`, `TRAILSTEP_CLI_ENTRY_ENV`), and `@trailstep/cli` uses it for background continue, removing the duplicate detector and the explicit-path normalization divergence; legacy `--resume` (including `--resume=value`) is rejected with no value and selects machine JSON mode regardless of `--json` order.
+  - Documentation and pending release notes reflect the retired per-workflow MCP tool JSON generation, the watch normal `2`/`3` exit mapping to `structuredContent`, and the sandbox fixture uses the current authoring API.
+
+### Patch Changes
+
+- 6ffb5ce: A `step.cancelled` now terminates the matching pending wait for answerability and continuation. `listPendingWaits` resolves a wait only when a later `step.cancelled` has the same `stepId` and branch identity, where an absent branch is the implicit root branch. Cancelling one parallel branch no longer resolves a same-id wait on another branch, and a cancellation never erases a wait that started after it. The scheduler now decorates `step.cancelled` with real branch provenance, and `trailstep cancel` emits one branch-attributed cancellation per pending wait instead of an unscoped cancellation for only the latest wait.
+  
+  A legacy `step.cancelled` without branch identity cannot be attributed to a parallel branch. `listPendingWaits` withholds that branch wait instead of resolving an arbitrary branch, and the new `listWaitCancellationAmbiguities` projection lets CLI and MCP answer report the ambiguity and refuse to write an answer. `trailstep answer` and `trst_answer` now evaluate waits in the current lifecycle cycle and report the legacy ambiguity instead of guessing.
+  
+  Behaviour change: a cancelled wait is no longer answerable or continuable. `trailstep cancel` followed by `trailstep continue` now clears the pending cancellation marker, then fails closed with `Run is not waiting`; recovery is through `trailstep retry`, which re-enters the cancelled step and parks on a fresh wait. The core cancellation integration test now proves this retry recovery path. Watch/classifier projections no longer present a cancelled or legacy-ambiguous wait as pending.
+- 1d83795: Dashboard, MCP, and Pi-provider sweep hardening:
+  
+  - Dashboard event reducer preserves the durable trail append order instead of re-sorting same-millisecond events by timestamp and random UUID, and the SSE stream route confines run directories through core's realpath run-identifier validation so a symlink inside the runs root cannot escape it. Core's new `resolveContainedRunArtifactPath` also confines realpaths of run artifacts (`events.jsonl`) to the canonical run directory, shared by core's event-log reads/writes, the dashboard SSE route, and MCP watch, so a symlinked `events.jsonl` inside a legitimate run directory is rejected.
+  - Provider-pi's session reader no longer treats a header-only session as budget-exceeded when `maxEntries` is 1; a file with a following record still stops at the entry limit.
+- b68593f: DRAIN3 D3 sweep defaults:
+  
+  - `trst_resume` now checks the durable run lock and takes a short-lived per-run resume claim before spawning, so a second concurrent or retrying call attaches with `status: "already-running"`, `alreadyRunning: true`, and never launches a duplicate `trailstep continue` child.
+  - `trst_resume` attributes detached-continue progress to the spawned child's pid (new lock nonce or trail growth while it owns the lock) instead of treating any run-global trail growth or lock change as evidence this resume started; the returned status remains the run's whole-trail state.
+  - The strict dead-code gate now fails on unallowlisted non-symbol findings (unused files, dependencies, duplicates, and future knip `other` classes), joined by a new `other` allowlist surface with `kind` + expiry discipline. The unused root `@trailstep/provider-pi` dependency is removed, the duplicate `@trailstep/trailtest` `testkitPackageMarker` alias is deleted, and the accepted-but-unwired provider evidence loader is allowlisted with finding `AS13-5` and an expiry as a product decision while its test-support fixtures are permanent test-only file entries.
+  - The dead production file `ProviderEvidenceLoader` remains as the accepted ARCH-003 extension point (allowlisted, not deleted); test-support fixture files are allowlisted as permanent test-only fixtures.
+  - `scripts/check-lockfile-sync.ts` now also compares the lockfile `settings` block against declared `pnpm-workspace.yaml`/legacy `.npmrc` settings and pnpm defaults; the inert `.npmrc` `auto-install-peers=false` line is removed so the lockfile's `autoInstallPeers: true` matches pnpm's default.
+  - The create-flows inventory contract tests now assert the repo-local `scripts/arch-inventory.ts` exists instead of skipping when it is missing.
+- 49fb146: Keep a detached `trst_run_workflow` CLI alive after the tool returns: the wrapper now redirects the child's stderr to a private temporary file instead of a pipe it closes on hand-off, so later provider stderr writes (for example warnings after `agent.promptSent`) cannot hit `EPIPE` and abort the background run. Early-exit stderr diagnostics are still read from that file (bounded to about 1 MiB), and the file is removed on a best-effort basis.
+- 0add27f: `track.json` and `branches/<id>.json` are no longer written or read: the event trail is the single source of run state. `RunSummary.track` and `trackWarning` remain and are rebuilt from the fold; the public names `TrackSummary`, `BranchSummary`, `TrackStateSignal` and `readTrackStateSignal` are removed. `@trailstep/cli`'s cancel acquires the run write path under the lock, and `runs`/`watch` read the trail fold instead of a track snapshot. `@trailstep/mcp`'s `trst_watch` folds the trail and lock and no longer reads `track.json`. A run directory created before this release still classifies from its trail; its `track.json` is left untouched on disk.
+  
+  Classifier and contract re-baseline: non-empty lockless trails now classify `stale` (no-live-process) instead of `unknown`; a live track snapshot no longer implies an active owner. The 30-row contract matrix re-baselines 15 rows (`started-only-no-track`, `running-track-live`, `waiting-track`, `cancelled-resumed`, `failed-retried`, `wait-earlier-cycle-resumed`, `dangling-step-no-track`, `bare-cancel-no-track`, `bare-cancel-waiting-track`, `bare-cancel-superseded`, `cancel-after-resume`, `eventless-live-track`, `running-track-live-dead-lock`, `eventless-terminal-track`, `bare-cancel-malformed-track`), each carrying a reason note. The evidence query projector revision advances 4 -> 5 because `execution.coverage` now derives from the bounded event scan plus run-lock observation instead of a track read.
+  
+  Public surface and behavior details: `ClassifyRunStateOptions` drops `trackSignal`, `maxTrackBytes` and `signal`; `readRunEventsSince().text` is now delta-only (the text read since the cursor, not the whole file) and its doc comment says so; `StorageEligibilityCode` drops `eventless-terminal-track`, `track-missing` and `track-unreadable`, and `StorageTrackObservation` is always `missing`; `listRunSummaries` accepts `limits: { maxRuns, deadlineMs }` and surfaces `trackWarning` when its bounded tail fold was truncated; `packages/mcp/README.md` no longer documents track-metadata crash behavior. The core public surface adds `listCurrentPendingWaits` so `trst_resume` and operator wait-answer/watch surfaces share the cycle-aware pending-wait view; single-continuation resumes now emit the resumed branch's terminal `branch.statusChanged` event (so resumed runs keep branch summaries and wait metadata is cleared on done branches), and scheduler branches forward `getRunState` so persisted attempt budgets are honored. Continue/retry of pre-P1b parallel runs with no `branch.created` events is refused with `legacy_parallel_run_unsupported` and an explicit recovery message instead of a replay step-id drift.
+- b366669: Fix the `trst_run_workflow` input transport defect found by the bug hunt.
+  
+  Workflow input is now staged to a private temporary file and passed to the CLI via `--input-file` instead of an inline `--input` argv entry. Payloads larger than the platform's per-argument ceiling (about 131 KB on Linux) previously made Node throw `spawn E2BIG` synchronously before the documented failure path; they now start normally, with no practical input-size ceiling. The staged file is created outside the run directory (0700 directory, 0600 file), passed as an absolute path, and removed once the run materializes, the child exits, or verification gives up.
+  
+  A synchronous spawn throw is converted into the documented `{ status: "failed", error: { code, message } }` result instead of rejecting with a raw error. A spawn that never happened reports neither `runId` nor `runDir`. Every `status: "failed"` result now carries `error.code` and `error.message` instead of a bare error string.
+- 0add27f: One project/runs-root scope resolver for every surface. `resolveProjectScope` in core (exported with
+  `ProjectScope`, `ResolveProjectScopeOptions`, `ProjectScopeRunsRootSource`,
+  `TRAILSTEP_PROJECT_ROOT_ENV`) resolves the project root (env override, `.trailstep` marker, `.git`
+  ancestor, then `package.json` ancestor) and the runs root from it; `TRAILSTEP_RUNS_ROOT` now resolves
+  against the project root. `RunDirectoryContext.cwd` is renamed to `projectRoot`, and
+  `resolveRunDirectory` returns `{ kind: "found" | "candidate" | "missing" }`.
+  
+  `@trailstep/cli` read/control commands (`runs`, `watch`, `output`, `answer`, `cancel`, `storage`) and
+  config commands (`agents`, `providers`) now anchor on the resolved project root, matching
+  `run`/`continue`/`retry`; running from a nested directory no longer creates or reads a second
+  `.trailstep/` tree. `@trailstep/mcp` tools and the dashboard consume the same scope, so
+  `TRAILSTEP_RUNS_ROOT` is honored by the dashboard too. MCP `trst_answer` and `trst_resume` now
+  default their environment to `process.env` when no explicit `env` is supplied (matching
+  `trst_watch` and `run_workflow`), so `TRAILSTEP_RUNS_ROOT`/`TRAILSTEP_PROJECT_ROOT` apply without
+  extra wiring, and `trailstep mcp` anchors its startup legacy tool JSON cleanup, config layer, and
+  resources on the resolved project root rather than the invocation cwd. The CLI's duplicated root/runs-root
+  modules are deleted.
+- 0add27f: Wait requests and answers now go through one core seam: `writeWaitRequest` persists `request.json` atomically, `readWaitRequest` safely reads the recorded request and its `outputSchema`, and `persistWaitAnswer` validates the answer against that schema before an atomic write. Both `trailstep answer` and `trst_answer` select their target through `resolveWaitAnswerTarget`, so schema-invalid answers are rejected before any file is written and event-supplied answer paths outside the run directory are refused. The public `writeWaitAnswerFile` helper is removed in favor of `persistWaitAnswer`.
+- 49fb146: Make `trailstep watch --verbosity normal` usable for the default watch loop: repeated message text (for example the same delegate task shown under more than one step) is deduplicated while keeping the transition entry, per-message digest text is capped at 200 characters, and a terminal `workflow.completed` message is omitted from the digest when `output` already carries the result. Crash diagnostics now include `ownerPid` and `ownerAlive` when a readable `run.lock` exists, in both the machine JSON snapshot and human stop output. `brief` remains the default and recommended verbosity; CLI/MCP docs and tool guidance say so.
+- Updated dependencies [6ffb5ce]
+- Updated dependencies [6936e51]
+- Updated dependencies [d2a04e3]
+- Updated dependencies [d2a04e3]
+- Updated dependencies [1d83795]
+- Updated dependencies [1d83795]
+- Updated dependencies [1d83795]
+- Updated dependencies [b68593f]
+- Updated dependencies [ee0e38a]
+- Updated dependencies [57ae516]
+- Updated dependencies [b68593f]
+- Updated dependencies [2464169]
+- Updated dependencies [f3f4330]
+- Updated dependencies [0add27f]
+- Updated dependencies [63668c9]
+- Updated dependencies [d96339a]
+- Updated dependencies [287322e]
+- Updated dependencies [149207d]
+- Updated dependencies [36b8e78]
+- Updated dependencies [41d265a]
+- Updated dependencies [41d265a]
+- Updated dependencies [a913069]
+- Updated dependencies [41d265a]
+- Updated dependencies [b325d31]
+- Updated dependencies [adaa8e2]
+- Updated dependencies [0add27f]
+- Updated dependencies [0add27f]
+- Updated dependencies [afb8884]
+- Updated dependencies [6fac905]
+- Updated dependencies [7fbbe20]
+- Updated dependencies [9f952e7]
+- Updated dependencies [0add27f]
+- Updated dependencies [49fb146]
+  - @trailstep/core@0.11.0
+
 ## 0.5.0
 
 ### Minor Changes

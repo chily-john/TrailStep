@@ -279,7 +279,7 @@ export function renderExplain(
       : isPerTreeRuleId(ruleId, ruleRegistry) || isRepoLevelRuleId(ruleId, ruleRegistry);
   if (!implemented || example === null) {
     lines.push(
-      "  none — this rule has no checker implementation (report metric, Biome-owned, or review-only).",
+      "  none — this rule has no checker implementation (report metric, external-tool-owned, or review-only).",
     );
     return `${lines.join("\n")}\n`;
   }

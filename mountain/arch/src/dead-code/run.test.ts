@@ -190,6 +190,43 @@ describe("dead-code lane seams", () => {
     expect(backlog.surface.packages).toEqual([]);
   });
 
+  it("accepts paths, runner and explicit packageRoots through the third-arg config", () => {
+    const fake = fakeIo({}, { comboRunnerThrows: true });
+    let runnerCalls = 0;
+    const exit = runDeadCodeCli(
+      {
+        ...DEFAULT_OPTIONS,
+        registry: DECLARED_REGISTRY,
+      },
+      fake.io,
+      {
+        allowlistPath: "config/allowlist.json",
+        knipConfigPath: "config/knip.custom.jsonc",
+        backlogPath: "artifacts/configured-backlog.json",
+        packageRoots: ["packages/stray"],
+        runKnip: () => {
+          runnerCalls += 1;
+          return { json: { issues: [] }, exitCode: 0 };
+        },
+      },
+    );
+
+    expect(exit).toBe(0);
+    expect(runnerCalls).toBe(1);
+    expect(fake.requested).toContain(`${REPO}/config/allowlist.json`);
+    expect(fake.requested).toContain(`${REPO}/config/knip.custom.jsonc`);
+    expect(fake.requested).not.toContain(`${REPO}/knip.jsonc`);
+    expect(fake.requested).not.toContain(`${REPO}/dead-code.allowlist.json`);
+    expect(fake.written.has(`${REPO}/artifacts/configured-backlog.json`)).toBe(true);
+    const summary = fake.stdout.join("");
+    expect(summary).toContain("config/knip.custom.jsonc");
+    expect(summary).not.toContain("knip.jsonc ");
+    const backlog = JSON.parse(
+      fake.written.get(`${REPO}/artifacts/configured-backlog.json`) ?? "{}",
+    ) as { surface: { packages: string[] } };
+    expect(backlog.surface.packages).toEqual(["@fixture/stray"]);
+  });
+
   it("does not read knip/allowlist or workspace files unless the dead-code lane is invoked", () => {
     const root = mkdtempSync(join(tmpdir(), "arch-no-dead-code-"));
     roots.push(root);

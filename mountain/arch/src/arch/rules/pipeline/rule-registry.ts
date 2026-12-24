@@ -79,7 +79,7 @@ const BUILTIN_REPO_MODULES: readonly RepoRuleModule[] = [
   },
 ];
 
-/** Built-in declarative rules: metrics, Biome-owned pointer, and review-only rules. */
+/** Built-in declarative rules: metrics, external-tool-owned file-size pointer, and review-only rules. */
 const BUILTIN_DECLARATIVE_MODULES: readonly DeclarativeRuleModule[] = [
   { id: "G3", appliesTo: "declarative" },
   { id: "G6", appliesTo: "declarative" },
@@ -165,29 +165,54 @@ function ruleSpecifiersFromManifest(manifest: ArchRegistry): readonly string[] {
   return result.specifiers;
 }
 
+function ruleModuleError(code: string, message: string): Error {
+  return new Error(`[${code}] ${message}`);
+}
+
+function ruleModuleLoadCode(error: unknown): string {
+  const code =
+    error !== null && typeof error === "object" && "code" in error
+      ? (error as { readonly code?: unknown }).code
+      : undefined;
+  if (code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND") {
+    return "rule-module-missing";
+  }
+  if (code === "ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX" || code === "ERR_INVALID_TYPESCRIPT_SYNTAX") {
+    return "rule-module-unsupported-syntax";
+  }
+  return "rule-module-load-failed";
+}
+
 function validateRuleModuleExport(value: unknown, specifier: string): readonly RuleModule[] {
   if (!Array.isArray(value)) {
-    throw new Error(
+    throw ruleModuleError(
+      "rule-module-malformed",
       `rule module "${specifier}" must export a rule-module array (named export "rules", default export, CommonJS module.exports array, or its single exported array)`,
     );
   }
   return value.map((entry, index) => {
     if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
-      throw new Error(`rule module "${specifier}" entry ${index} must be a rule module object`);
+      throw ruleModuleError(
+        "rule-module-malformed",
+        `rule module "${specifier}" entry ${index} must be a rule module object`,
+      );
     }
     const record = entry as Record<string, unknown>;
     if (typeof record.id !== "string" || record.id.trim() === "") {
-      throw new Error(
+      throw ruleModuleError(
+        "rule-module-malformed",
         `rule module "${specifier}" entry ${index} must declare a non-empty string id`,
       );
     }
     if (typeof record.appliesTo !== "string" || !VALID_APPLIES_TO.has(record.appliesTo)) {
-      throw new Error(
+      throw ruleModuleError(
+        "rule-module-malformed",
         `rule module "${specifier}" entry "${record.id}" has invalid appliesTo "${String(record.appliesTo)}"`,
       );
     }
     if (record.appliesTo !== "declarative" && typeof record.run !== "function") {
-      throw new Error(
+      throw ruleModuleError(
+        "rule-module-malformed",
         `rule module "${specifier}" entry "${record.id}" must declare a run function`,
       );
     }
@@ -217,7 +242,8 @@ function loadManifestRuleModules(
     const resolved = path.resolve(repoRoot, specifier);
     const relative = path.relative(repoRoot, resolved);
     if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
-      throw new Error(
+      throw ruleModuleError(
+        "rule-module-path-invalid",
         `rule module "${specifier}" resolves outside the project root ${repoRoot}; ruleModules paths must stay inside the project`,
       );
     }
@@ -226,7 +252,8 @@ function loadManifestRuleModules(
       loaded = requireFromRoot(resolved);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(
+      throw ruleModuleError(
+        ruleModuleLoadCode(error),
         `rule module "${specifier}" could not be loaded from ${repoRoot}: ${message}`,
       );
     }

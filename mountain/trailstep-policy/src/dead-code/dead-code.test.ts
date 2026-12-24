@@ -444,7 +444,7 @@ describe("dead-code runner", () => {
     const exit = runDeadCodeCli(options(), fake.io);
 
     expect(exit).toBe(2);
-    expect(fake.stderr.join("")).toContain("knip --production exited 2");
+    expect(fake.stderr.join("")).toContain("dead-code runner exited 2");
   });
 
   it("exits 2 when the knip report is not parseable", () => {

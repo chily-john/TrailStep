@@ -261,6 +261,73 @@ describe("custom rule module authoring", () => {
     expect(scopedResult.report.trees[0]?.diagnostics).toEqual([]);
   });
 
+  it("overrides a built-in rule id from a manifest ruleModules module (genuine replacement)", () => {
+    const reachIn = {
+      "src/app.ts": 'import { secret } from "./ui/private.js";\nexport const app = secret;\n',
+      "src/ui/ui.ts": "export const ui = 1;\n",
+      "src/ui/private.ts": "export const secret = 2;\n",
+    };
+    const rules = {
+      G8: {
+        severity: "strict",
+        anchor: "G8 | manifest override",
+        fix: "Apply the manifest override fix.",
+      },
+    };
+
+    // Control: the built-in G8 fires on this reach-in fixture.
+    const controlRoot = writeProject(reachIn, manifestWithRules(undefined, rules, ["G8"]));
+    const control = runCli(controlRoot, ["--check", "--json"]);
+    expect(control.status).toBe(1);
+    const controlDiagnostics = (
+      JSON.parse(control.stdout) as { diagnostics: { rule: string; message: string }[] }
+    ).diagnostics.filter((diagnostic) => diagnostic.rule === "G8");
+    expect(controlDiagnostics.length).toBeGreaterThan(0);
+    expect(controlDiagnostics[0]?.message).not.toBe("G8 custom finding");
+
+    // Manifest ruleModules replaces the built-in implementation for the same id.
+    const overrideRoot = writeProject(
+      {
+        ...reachIn,
+        "rules.mjs": `export const rules = [{\n  id: "G8",\n  appliesTo: "per-tree",\n  run: ${diagnosticSource("G8", "src/app.ts")},\n}];\n`,
+      },
+      manifestWithRules(["rules.mjs"], rules, ["G8"]),
+    );
+    const override = runCli(overrideRoot, ["--check", "--json"]);
+    expect(override.status).toBe(1);
+    const diagnostics = (
+      JSON.parse(override.stdout) as {
+        diagnostics: { rule: string; file: string; message: string; anchor: string }[];
+      }
+    ).diagnostics.filter((diagnostic) => diagnostic.rule === "G8");
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({
+      rule: "G8",
+      file: "src/app.ts",
+      message: "G8 custom finding",
+      anchor: "G8 | manifest override",
+    });
+  }, 120_000);
+
+  it("fails closed with a structured problem code for unsupported TypeScript enum rule modules", () => {
+    const manifest = manifestWithRules(
+      ["rules.ts"],
+      { "R-enum": { severity: "strict", anchor: "R-enum | enum", fix: "Compile rules to JS." } },
+      ["R-enum"],
+    );
+    const root = writeProject(
+      {
+        ...CLEAN_FILES,
+        "rules.ts": "export enum Color { Red = 1 }\nexport const rules = [];\n",
+      },
+      manifest,
+    );
+    const result = runCli(root, ["--check"]);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("rule-module-unsupported-syntax");
+    expect(result.stderr).toContain("rules.ts");
+  }, 120_000);
+
   it("fails closed with structured errors for traversal and malformed modules", () => {
     const rules = {
       "R-js": { severity: "strict", anchor: "R-js | rule", fix: "Fix it." },
@@ -280,6 +347,7 @@ describe("custom rule module authoring", () => {
     );
     const malformedResult = runCli(malformed, ["--check"]);
     expect(malformedResult.status).toBe(2);
+    expect(malformedResult.stderr).toContain("rule-module-malformed");
     expect(malformedResult.stderr).toContain("appliesTo");
 
     const missing = writeProject(
@@ -288,6 +356,7 @@ describe("custom rule module authoring", () => {
     );
     const missingResult = runCli(missing, ["--check"]);
     expect(missingResult.status).toBe(2);
+    expect(missingResult.stderr).toContain("rule-module-missing");
     expect(missingResult.stderr).toContain('rule module "missing-rules.mjs"');
   }, 120_000);
 });

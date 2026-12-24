@@ -415,8 +415,9 @@ export const DEFAULT_SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"] as cons
  * scripts share those extensions and are recorded explicitly where a project
  * wants them analyzed; `.jsx`, `.vue`, `.astro`, `.mdx` and `.svelte` are
  * source-like and must be classified, not silently skipped. A `.svelte` file
- * may be covered by a declared component adapter (with a registered parser) or
- * declared path-only when the consumer wants inventory without edge analysis.
+ * is typically covered by a declared component adapter (with a registered
+ * parser) through verified component coverage, or may be declared path-only
+ * when the consumer wants path-only inventory without edge analysis.
  */
 export const DEFAULT_UNCLASSIFIED_SOURCE_EXTENSIONS = [
   ".jsx",

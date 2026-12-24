@@ -246,7 +246,7 @@ function measure(
   const knip = runKnip(options.repoRoot);
   if (knip.exitCode > 1) {
     throw new Error(
-      `knip --production exited ${knip.exitCode}; the dead-code lane needs exit 0 (clean) or 1 (findings)`,
+      `dead-code runner exited ${knip.exitCode}; the dead-code lane needs exit 0 (clean) or 1 (findings)`,
     );
   }
 
@@ -282,7 +282,11 @@ function measure(
   };
 }
 
-function summaryLines(backlog: DeadCodeBacklog, backlogPath: string): string[] {
+function summaryLines(
+  backlog: DeadCodeBacklog,
+  backlogPath: string,
+  knipConfigPath: string,
+): string[] {
   const otherCounts = new Map<string, number>();
   for (const finding of backlog.other) {
     otherCounts.set(finding.kind, (otherCounts.get(finding.kind) ?? 0) + 1);
@@ -307,7 +311,7 @@ function summaryLines(backlog: DeadCodeBacklog, backlogPath: string): string[] {
     `dead-code: public surface ${count("package", backlog.surface.packages.length)}, ${count("unresolved chain", backlog.surface.problems.length)}; test surface ${count("test root", backlog.surface.testRoots)}, ${count("unresolved chain", backlog.surface.testProblems.length)}`,
     `dead-code: other ${backlog.counts.otherFindings} (allowed ${backlog.counts.otherAllowed} / unallowlisted ${backlog.counts.otherUnallowlisted})${other === "" ? "" : ` (${other})`}`,
     `dead-code: backlog ${backlogPath}`,
-    `dead-code: knip.jsonc ${count("exemption", review.entries.length)} reviewed, ${review.unreviewed.length} unreviewed, ${review.missing.length} missing, ${count("entry", review.migrate.length)} to migrate`,
+    `dead-code: ${knipConfigPath} ${count("exemption", review.entries.length)} reviewed, ${review.unreviewed.length} unreviewed, ${review.missing.length} missing, ${count("entry", review.migrate.length)} to migrate`,
   ];
 }
 
@@ -350,10 +354,11 @@ function report(
   io.writeText(options.backlogPath, backlogText);
 
   const backlogPath = displayPath(options.repoRoot, options.backlogPath);
+  const knipConfigPath = displayPath(options.repoRoot, options.knipConfigPath);
   if (options.json) {
     io.stdout(backlogText);
   } else {
-    io.stdout(`${summaryLines(backlog, backlogPath).join("\n")}\n`);
+    io.stdout(`${summaryLines(backlog, backlogPath, knipConfigPath).join("\n")}\n`);
   }
 
   for (const problem of problems) {
@@ -373,14 +378,14 @@ function report(
   }
   if (backlog.knipConfig.unreviewed.length > 0) {
     io.stderr(
-      `dead-code: knip.jsonc has ${count("exemption", backlog.knipConfig.unreviewed.length)} without a recorded verdict: ${backlog.knipConfig.unreviewed
+      `dead-code: ${knipConfigPath} has ${count("exemption", backlog.knipConfig.unreviewed.length)} without a recorded verdict: ${backlog.knipConfig.unreviewed
         .map((ref) => `${ref.workspace} ${ref.pattern}`)
         .join(", ")}\n`,
     );
   }
   if (backlog.knipConfig.missing.length > 0) {
     io.stderr(
-      `dead-code: knip.jsonc review names ${count("entry", backlog.knipConfig.missing.length)} the config no longer declares: ${backlog.knipConfig.missing
+      `dead-code: ${knipConfigPath} review names ${count("entry", backlog.knipConfig.missing.length)} the config no longer declares: ${backlog.knipConfig.missing
         .map((ref) => `${ref.workspace} ${ref.pattern}`)
         .join(", ")}\n`,
     );

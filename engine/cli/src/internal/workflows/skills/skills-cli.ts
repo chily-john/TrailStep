@@ -8,12 +8,11 @@ import type {
   SkillsCliResolver,
   SkillsCliRunResult,
 } from "../../command-contract/command-contract.js";
-
-type SkillsCliDistributionTarget = "project" | "user";
+import type { TrailStepSkillInstallTarget } from "../../project/scope/scope.js";
 
 export interface DistributeWorkflowSkillInput {
   readonly skillDirectory: string;
-  readonly target: SkillsCliDistributionTarget;
+  readonly target: TrailStepSkillInstallTarget;
   readonly agentTargets: readonly string[];
   readonly resolver?: SkillsCliResolver;
   readonly runner?: SkillsCliProcessRunner;

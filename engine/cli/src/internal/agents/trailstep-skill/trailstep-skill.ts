@@ -7,14 +7,18 @@ import { isRecord } from "@trailstep/core";
 
 import type { CliCommandContext } from "../../command-contract/command-contract.js";
 import {
-  CONFIG_SCOPES_FOR_SCAN,
   type ConfigScopePlan,
   loadConfigScope,
   mutateConfigScopes,
   writeConfigScopeErrors,
 } from "../../project/config/config.js";
-import { projectScopeLocation } from "../../project/scope/scope.js";
-import type { WorkflowRegistryScope } from "../../workflow-vocabulary/workflow-vocabulary.js";
+import {
+  projectScopeLocation,
+  SCOPES_FOR_SCAN,
+  type TrailStepSkillInstallTarget,
+  trailStepSkillInstallTargetForScope,
+} from "../../project/scope/scope.js";
+import type { TrailStepScope } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { distributeWorkflowSkill } from "../../workflows/skills/skills.js";
 import { detectSkillsCliAgentIds } from "../mcp/registration/registration.js";
 
@@ -33,8 +37,6 @@ const PACKAGED_TRAILSTEP_SKILLS = [
 
 export type PackagedTrailStepSkillName = (typeof PACKAGED_TRAILSTEP_SKILLS)[number]["name"];
 type PackagedTrailStepSkillSource = (typeof PACKAGED_TRAILSTEP_SKILLS)[number]["source"];
-export type TrailStepSkillInstallTarget = "project" | "user";
-
 export interface TrailStepSkillInstallationMarker {
   readonly source: PackagedTrailStepSkillSource;
   readonly target: TrailStepSkillInstallTarget;
@@ -58,7 +60,7 @@ type TrailStepSkillDetectionContext = Pick<CliCommandContext, "cwd" | "homeDir" 
 
 /** Resolves the installed `skills` CLI agent IDs for agents detected in a scope. */
 export async function resolveTrailStepSkillAgentTargets(
-  scope: "local" | "project" | "global",
+  scope: TrailStepScope,
   context: TrailStepSkillDetectionContext,
 ): Promise<readonly string[]> {
   const location = await projectScopeLocation(context);
@@ -71,7 +73,7 @@ export async function resolveTrailStepSkillAgentTargets(
 }
 
 export async function installPackagedTrailStepSkills(
-  scope: "local" | "project" | "global",
+  scope: TrailStepScope,
   context: CliCommandContext,
   agentTargets: readonly string[],
 ): Promise<boolean> {
@@ -91,12 +93,6 @@ export async function installPackagedTrailStepSkills(
   return true;
 }
 
-export function trailStepSkillInstallTargetForScope(
-  scope: "local" | "project" | "global",
-): TrailStepSkillInstallTarget {
-  return scope === "global" ? "user" : "project";
-}
-
 export async function refreshTrackedPackagedTrailStepSkills(
   context: CliCommandContext,
 ): Promise<readonly TrailStepSkillRefreshResult[]> {
@@ -106,7 +102,7 @@ export async function refreshTrackedPackagedTrailStepSkills(
   const skippedTargets = new Set<TrailStepSkillInstallTarget>();
   const plans: ConfigScopePlan[] = [];
 
-  for (const scope of CONFIG_SCOPES_FOR_SCAN satisfies readonly WorkflowRegistryScope[]) {
+  for (const scope of SCOPES_FOR_SCAN satisfies readonly TrailStepScope[]) {
     const loaded = await loadConfigScope(scope, location);
     const config = loaded.value ?? {};
     const markerTarget = readPackagedTrailStepSkillInstallationTarget(config);
@@ -154,7 +150,7 @@ export async function findStaleTrackedPackagedTrailStepSkillInstallations(
   const stale: StaleTrailStepSkillInstallation[] = [];
   const location = await projectScopeLocation(context);
 
-  for (const scope of CONFIG_SCOPES_FOR_SCAN satisfies readonly WorkflowRegistryScope[]) {
+  for (const scope of SCOPES_FOR_SCAN satisfies readonly TrailStepScope[]) {
     const loaded = await loadConfigScope(scope, location);
     const config = loaded.value ?? {};
     const markerTarget = readPackagedTrailStepSkillInstallationTarget(config);
@@ -221,7 +217,7 @@ export function setTrailStepSkillInstallationMarkers(
   };
 }
 
-function scopeForSkillInstallTarget(target: TrailStepSkillInstallTarget): WorkflowRegistryScope {
+function scopeForSkillInstallTarget(target: TrailStepSkillInstallTarget): TrailStepScope {
   return target === "user" ? "global" : "project";
 }
 

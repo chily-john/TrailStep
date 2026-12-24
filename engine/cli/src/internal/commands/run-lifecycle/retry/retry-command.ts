@@ -17,7 +17,7 @@ import {
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
 import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompts.js";
-import { projectScope } from "../../../project/scope/scope.js";
+import { projectWorkspace } from "../../../project/scope/scope.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
 import { createTerminalEventLogger, writeRunWorkflowRef } from "../../observe/observe.js";
 import { listEligibleRetryRuns } from "./eligible-retry-runs.js";
@@ -36,9 +36,9 @@ export const retryCommand: CliCommand<RetryCommandArgs> = {
     const { cwd, io } = context;
     // Config, the workflow registry and run artifacts are project-root concerns; the agents keep
     // running in the invocation directory.
-    const scope = await projectScope(context);
-    const projectRoot = scope.projectRoot;
-    const runsRoot = scope.runsRoot;
+    const workspace = await projectWorkspace(context);
+    const projectRoot = workspace.projectRoot;
+    const runsRoot = workspace.runsRoot;
     let retryTarget: {
       readonly workflowId: string;
       readonly workflowRunName: string;
@@ -48,7 +48,10 @@ export const retryCommand: CliCommand<RetryCommandArgs> = {
     try {
       retryTarget =
         args.mode === "interactive"
-          ? { ...(await selectInteractiveRetryTarget(context, projectRoot)), fresh: false }
+          ? {
+              ...(await selectInteractiveRetryTarget(context, projectRoot, runsRoot)),
+              fresh: false,
+            }
           : {
               workflowId: args.workflowId,
               workflowRunName: args.workflowRunName,
@@ -74,14 +77,14 @@ export const retryCommand: CliCommand<RetryCommandArgs> = {
       })
     ).runDir;
     const projectConfig = await loadTrailStepProjectConfig(projectRoot, {
-      homeDir: context.homeDir,
+      homeDir: workspace.homeDir,
     });
     writeConfigScopeErrors(io, projectConfig.configErrors);
     const trailstepConfig = projectConfig.trailstepConfig;
     const resolvedWorkflow = await resolveWorkflowReference(retryTarget.workflowId, {
-      cwd,
+      cwd: workspace.invocationCwd,
       projectRoot,
-      homeDir: context.homeDir,
+      homeDir: workspace.homeDir,
     });
 
     if (!resolvedWorkflow) {
@@ -164,6 +167,7 @@ export const retryCommand: CliCommand<RetryCommandArgs> = {
 async function selectInteractiveRetryTarget(
   context: CliCommandContext,
   projectRoot: string,
+  runsRoot: string,
 ): Promise<{
   readonly workflowId: string;
   readonly workflowRunName: string;
@@ -176,7 +180,7 @@ async function selectInteractiveRetryTarget(
 
   const eligibleRuns = await listEligibleRetryRuns({
     cwd: projectRoot,
-    runsRoot: (await projectScope(context)).runsRoot,
+    runsRoot,
   });
   if (eligibleRuns.length === 0) {
     context.io.writeLine("No eligible failed runs found to retry.");

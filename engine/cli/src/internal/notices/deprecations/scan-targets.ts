@@ -1,10 +1,13 @@
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 
 import { isRecord } from "@trailstep/core";
 import { packageInstallRootForMetadata } from "../../packages/installer/installer.js";
-import type { WorkflowPackageRegistryMetadata } from "../../workflow-vocabulary/workflow-vocabulary.js";
+import { scopeLayout } from "../../project/scope/scope.js";
+import type {
+  TrailStepScope,
+  WorkflowPackageRegistryMetadata,
+} from "../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   discoverWorkflows,
   type InstalledPackageManifest,
@@ -170,11 +173,14 @@ async function addSourceFilesForPackageMetadata(
 }
 
 function baseDirForRegistryScope(
-  scope: "local" | "project" | "global",
-  cwd: string,
+  scope: TrailStepScope,
+  projectRoot: string,
   homeDir: string | undefined,
 ): string {
-  return scope === "global" ? (homeDir ?? homedir()) : cwd;
+  return scopeLayout(scope, {
+    projectRoot,
+    ...(homeDir === undefined ? {} : { homeDir }),
+  }).scopeRoot;
 }
 
 function normalizeRegistryTargetRef(targetRef: string, baseDir: string): string {

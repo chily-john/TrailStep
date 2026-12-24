@@ -19,7 +19,7 @@ import {
   loadTrailStepProjectConfig,
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
-import { projectScope, runDirectoryFor } from "../../../project/scope/scope.js";
+import { projectWorkspace, runDirectoryFor } from "../../../project/scope/scope.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
 import {
   createTerminalEventLogger,
@@ -129,8 +129,8 @@ export async function continueWaitingRun(
 ): Promise<number> {
   // Config, the workflow registry and run artifacts are project-root concerns; the agents keep
   // running in the invocation directory.
-  const scope = await projectScope(context);
-  const projectRoot = scope.projectRoot;
+  const workspace = await projectWorkspace(context);
+  const projectRoot = workspace.projectRoot;
   const resolvedRun = await runDirectoryFor(runNameOrRunDir, context);
   // Continuing a cancelled run consumes its pending cancellation: the marker is
   // cleared here (and again defensively inside runWorkflow) so the run resumes
@@ -196,14 +196,14 @@ export async function continueWaitingRun(
   }
 
   const projectConfig = await loadTrailStepProjectConfig(projectRoot, {
-    homeDir: context.homeDir,
+    homeDir: workspace.homeDir,
   });
   writeConfigScopeErrors(context.io, projectConfig.configErrors);
   const trailstepConfig = projectConfig.trailstepConfig;
   const resolvedWorkflow = await resolveWorkflowReference(workflowRef, {
-    cwd: context.cwd,
+    cwd: workspace.invocationCwd,
     projectRoot,
-    homeDir: context.homeDir,
+    homeDir: workspace.homeDir,
   });
   if (!resolvedWorkflow) {
     context.io.writeError(

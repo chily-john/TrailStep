@@ -11,7 +11,7 @@ import {
   emitMachineSuccess,
   parseCommandFlags,
 } from "../../../command-contract/command-contract.js";
-import { projectScope } from "../../../project/scope/scope.js";
+import { projectWorkspace } from "../../../project/scope/scope.js";
 import { runStorageLifecycleIfDue } from "../../../project/storage-lifecycle/storage-lifecycle.js";
 
 export const runsCommand: CliCommand<{ readonly json: boolean }> = {
@@ -24,17 +24,17 @@ export const runsCommand: CliCommand<{ readonly json: boolean }> = {
     return { json: flags.json === "true" };
   },
   async run(args, context) {
-    const scope = await projectScope(context);
+    const workspace = await projectWorkspace(context);
     await runStorageLifecycleIfDue({
-      projectRoot: scope.projectRoot,
+      projectRoot: workspace.projectRoot,
       entry: "runs",
-      runsRoot: scope.runsRoot,
-      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+      runsRoot: workspace.runsRoot,
+      homeDir: workspace.homeDir,
       warn: (line) => context.io.writeError(line),
     });
     const summaries = await listRunSummaries({
-      cwd: scope.projectRoot,
-      runsRoot: scope.runsRoot,
+      cwd: workspace.projectRoot,
+      runsRoot: workspace.runsRoot,
     });
     if (args.json) {
       return emitMachineSuccess(context.io, summaries);

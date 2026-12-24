@@ -3,8 +3,7 @@ import {
   COMMAND_FLAG_SPECS,
   parseCommandFlags,
 } from "../../../../command-contract/command-contract.js";
-import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
-import { parseScope } from "../listing/listing.js";
+import { parseOptionalTrailStepScope } from "../../../../project/scope/scope.js";
 
 import type { ProviderCommandArgs } from "./providers-command.types.js";
 
@@ -24,11 +23,18 @@ export function parseProvidersCommandArgs(argv: readonly string[]): ProviderComm
     const manifestPath = argv[2];
     assertRequiredArg(manifestPath, "trailstep providers add requires <path>.");
     const flags = parseScopeFlags(argv.slice(3));
-    return { action: "add", path: manifestPath, scope: parseOptionalScope(flags.scope) };
+    return {
+      action: "add",
+      path: manifestPath,
+      scope: parseOptionalTrailStepScope(flags.scope, { commandLabel: "trailstep providers" }),
+    };
   }
   if (action === "list") {
     const flags = parseScopeFlags(argv.slice(2));
-    return { action: "list", scope: parseOptionalScope(flags.scope) };
+    return {
+      action: "list",
+      scope: parseOptionalTrailStepScope(flags.scope, { commandLabel: "trailstep providers" }),
+    };
   }
   if (action === "show") {
     return parseShowArgs(argv.slice(2));
@@ -37,17 +43,28 @@ export function parseProvidersCommandArgs(argv: readonly string[]): ProviderComm
     const provider = argv[2];
     assertRequiredArg(provider, "trailstep providers test requires <provider>.");
     const flags = parseScopeFlags(argv.slice(3));
-    return { action: "test", provider, scope: parseOptionalScope(flags.scope) };
+    return {
+      action: "test",
+      provider,
+      scope: parseOptionalTrailStepScope(flags.scope, { commandLabel: "trailstep providers" }),
+    };
   }
   if (action === "migrate") {
     const flags = parseScopeFlags(argv.slice(2));
-    return { action: "migrate", scope: parseOptionalScope(flags.scope) };
+    return {
+      action: "migrate",
+      scope: parseOptionalTrailStepScope(flags.scope, { commandLabel: "trailstep providers" }),
+    };
   }
   if (action === "remove") {
     const provider = argv[2];
     assertRequiredArg(provider, "trailstep providers remove requires <provider>.");
     const flags = parseScopeFlags(argv.slice(3));
-    return { action: "remove", provider, scope: parseOptionalScope(flags.scope) };
+    return {
+      action: "remove",
+      provider,
+      scope: parseOptionalTrailStepScope(flags.scope, { commandLabel: "trailstep providers" }),
+    };
   }
   if (action === undefined || action === "--scope" || !isProviderSubcommand(action)) {
     return parseShowArgs(argv.slice(1));
@@ -66,7 +83,7 @@ function parseShowArgs(
   return {
     action: "show",
     ...(provider === undefined ? {} : { provider }),
-    scope: parseOptionalScope(flags.scope),
+    scope: parseOptionalTrailStepScope(flags.scope, { commandLabel: "trailstep providers" }),
   };
 }
 
@@ -80,13 +97,6 @@ function parseScopeFlags(argv: readonly string[]): Record<string, string | undef
     valueFlags: COMMAND_FLAG_SPECS.providers.valueFlags,
     allowEmptyValue: true,
   });
-}
-
-function parseOptionalScope(value: string | undefined): WorkflowRegistryScope | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  return parseScope(value);
 }
 
 function assertRequiredArg(value: string | undefined, message: string): asserts value is string {

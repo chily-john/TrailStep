@@ -7,7 +7,11 @@
  * import the other.
  */
 
-export type WorkflowRegistryScope = "local" | "project" | "global";
+/** The one canonical TrailStep config/registry scope vocabulary. */
+export type TrailStepScope = "local" | "project" | "global";
+
+/** Internal migration alias for the canonical scope vocabulary. */
+export type WorkflowRegistryScope = TrailStepScope;
 
 export interface WorkflowRegistryContext {
   /** Project root that owns config and installed workflow packages (never the invocation cwd). */

@@ -4,7 +4,6 @@
 export {
   addProvider,
   migrateProviders,
-  parseScope,
   providerRegistrationHasHooks,
   removeProvider,
   resolveScope,

@@ -17,7 +17,7 @@ import {
 import { CliInputError } from "../internal/commands/input/input.js";
 import { resolveCommand } from "../internal/commands/registry/registry.js";
 import { CliConfigError, loadTrailStepConfig } from "../internal/project/config/config.js";
-import { projectScope } from "../internal/project/scope/scope.js";
+import { projectWorkspace } from "../internal/project/scope/scope.js";
 import {
   resolveWorkflowReference,
   WorkflowResolutionError,
@@ -136,16 +136,16 @@ function isHelpRequest(argv: readonly string[]): boolean {
 
 async function hasNamedTarget(token: string, context: CliCommandContext): Promise<boolean> {
   try {
-    const scope = await projectScope(context);
+    const workspace = await projectWorkspace(context);
     const workflow = await resolveWorkflowReference(token, {
-      cwd: context.cwd,
-      projectRoot: scope.projectRoot,
-      homeDir: context.homeDir,
+      cwd: workspace.invocationCwd,
+      projectRoot: workspace.projectRoot,
+      homeDir: workspace.homeDir,
     });
     if (workflow !== undefined) {
       return true;
     }
-    const config = await loadTrailStepConfig(scope.projectRoot, { homeDir: context.homeDir });
+    const config = await loadTrailStepConfig(workspace.projectRoot, { homeDir: workspace.homeDir });
     try {
       resolveAgentSessionTarget({ config, requestedName: token });
       return true;

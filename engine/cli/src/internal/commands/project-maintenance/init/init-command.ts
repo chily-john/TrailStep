@@ -10,7 +10,6 @@ import {
   resolveTrailStepSkillAgentTargets,
   setTrailStepSkillInstallationMarkers,
   type TrailStepSkillInstallationMarker,
-  trailStepSkillInstallTargetForScope,
 } from "../../../agents/trailstep-skill/trailstep-skill.js";
 import {
   type CliCommand,
@@ -44,7 +43,14 @@ import {
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
 import { promptSelect, promptText } from "../../../project/prompts/prompts.js";
-import { projectScopeLocation } from "../../../project/scope/scope.js";
+import {
+  GLOBAL_REGISTRY_SCOPES,
+  parseOptionalTrailStepScope,
+  projectScopeLocation,
+  SCOPE_CHOICES,
+  SCOPES_FOR_SCAN,
+  trailStepSkillInstallTargetForScope,
+} from "../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 
 type SkillInstallMode = "prompt" | "install" | "skip";
@@ -72,12 +78,9 @@ export const initCommand: CliCommand<InitCommandArgs> = {
       booleanFlags: COMMAND_FLAG_SPECS.init.booleanFlags,
       valueFlags: COMMAND_FLAG_SPECS.init.valueFlags,
     });
-    const scope = flags.scope;
-    if (scope !== undefined && scope !== "local" && scope !== "project" && scope !== "global") {
-      throw new CliUsageError(
-        "trailstep init requires --scope local, --scope project, or --scope global.",
-      );
-    }
+    const scope = parseOptionalTrailStepScope(flags.scope, {
+      commandLabel: "trailstep init",
+    });
 
     return {
       ...(scope === undefined ? {} : { scope }),
@@ -89,7 +92,7 @@ export const initCommand: CliCommand<InitCommandArgs> = {
       args.scope ??
       (await promptSelect(
         SCOPE_PROMPT_LABEL,
-        ["local", "project", "global"] as const,
+        SCOPE_CHOICES,
         context.prompts,
         "trailstep init requires --scope <local|project|global> when prompts are unavailable.",
       ));
@@ -283,7 +286,7 @@ async function hasTrackedTrailStepSkillInstallation(
 function skillInstallationMarkerScopesForScope(
   scope: WorkflowRegistryScope,
 ): readonly WorkflowRegistryScope[] {
-  return scope === "global" ? ["global"] : ["local", "project", "global"];
+  return scope === "global" ? GLOBAL_REGISTRY_SCOPES : SCOPES_FOR_SCAN;
 }
 
 async function markTrailStepSkillInstalled(

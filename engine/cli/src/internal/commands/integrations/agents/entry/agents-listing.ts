@@ -14,7 +14,13 @@ import {
   toMutableRecord,
   writeConfigScopeErrors,
 } from "../../../../project/config/config.js";
-import { projectScopeLocation } from "../../../../project/scope/scope.js";
+import {
+  isTrailStepScope,
+  type ProjectWorkspace,
+  projectWorkspace,
+  SCOPE_SOURCE_REPORT_ORDER,
+  SCOPES_BY_PRECEDENCE,
+} from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   configPathForScope,
@@ -41,10 +47,10 @@ export async function explainAgent(
   // Without `--scope`, explain what the runtime resolves: the merged config across all scopes.
   // With `--scope`, keep the older single-file report so existing scripts see the same output.
   const scopes: readonly WorkflowRegistryScope[] =
-    args.scope === undefined ? ["global", "project", "local"] : [args.scope];
+    args.scope === undefined ? SCOPES_BY_PRECEDENCE : [args.scope];
   const scopeConfigs: Record<string, unknown>[] = [];
   const configuredIn: WorkflowRegistryScope[] = [];
-  const location = await projectScopeLocation(context);
+  const location = await projectWorkspace(context);
   const registryContext = location;
   for (const scope of scopes) {
     const config = (await loadConfigScope(scope, location)).value ?? {};
@@ -103,14 +109,14 @@ export async function explainWorkflow(
 ): Promise<number> {
   // Both halves of the report read the project root: the display has to describe the same config
   // the runtime resolves, or it becomes another surface that can disagree with it.
-  const location = await projectScopeLocation(context);
-  const projectRoot = location.projectRoot;
+  const workspace = await projectWorkspace(context);
+  const projectRoot = workspace.projectRoot;
   let resolved: ResolvedWorkflowReference | undefined;
   try {
     resolved = await resolveWorkflowReference(args.workflowRef, {
-      cwd: context.cwd,
+      cwd: workspace.invocationCwd,
       projectRoot,
-      homeDir: location.homeDir,
+      homeDir: workspace.homeDir,
     });
   } catch (error) {
     if (error instanceof WorkflowResolutionError) {
@@ -133,14 +139,14 @@ export async function explainWorkflow(
     return 0;
   }
 
-  const rawScopes = await readRawScopeConfigs(location);
+  const rawScopes = await readRawScopeConfigs(workspace);
   // The configured entries come from the raw scopes (refs stay unexpanded), but the merge has
   // to be the runtime's merge. A third, deeper hand-rolled merge here is what let this display
   // list roles the runtime would never see.
   const mergedRaw = mergeConfigScopes(rawScopes.map((entry) => entry.config));
   const rawConfig = rawRoleConfigFor(mergedRaw);
   const loadedConfig = await loadTrailStepProjectConfig(projectRoot, {
-    homeDir: context.homeDir,
+    homeDir: workspace.homeDir,
   });
   writeConfigScopeErrors(context.io, loadedConfig.configErrors);
 
@@ -202,7 +208,7 @@ interface RawScopeConfig {
 async function readRawScopeConfigs(
   location: ConfigScopeLocation,
 ): Promise<readonly RawScopeConfig[]> {
-  const scopes = ["global", "project", "local"] as const;
+  const scopes = SCOPES_BY_PRECEDENCE;
   return await Promise.all(
     scopes.map(async (scope) => ({
       scope,
@@ -227,8 +233,6 @@ const CONFIG_PATH_LABELS: Readonly<Record<WorkflowRegistryScope, string>> = {
   local: ".trailstep/config-local.json",
 };
 
-const SOURCE_SCOPE_ORDER: readonly WorkflowRegistryScope[] = ["project", "local", "global"];
-
 /**
  * Names which scope supplied (or did not supply) an agent entry for one workflow role.
  *
@@ -242,10 +246,10 @@ function explainWorkflowRoleSources(
   roleSize: string,
 ): readonly string[] {
   const pathWidth = Math.max(
-    ...SOURCE_SCOPE_ORDER.map((scope) => CONFIG_PATH_LABELS[scope].length),
+    ...SCOPE_SOURCE_REPORT_ORDER.map((scope) => CONFIG_PATH_LABELS[scope].length),
   );
 
-  return SOURCE_SCOPE_ORDER.map((scope) => {
+  return SCOPE_SOURCE_REPORT_ORDER.map((scope) => {
     const config = scopes.find((entry) => entry.scope === scope)?.config ?? {};
     const keys = configuredRoleKeys(config, workflowId, roleName, roleSize);
     const label = `${scope.padEnd(9)}${CONFIG_PATH_LABELS[scope].padEnd(pathWidth)}`;
@@ -434,8 +438,8 @@ export async function buildInteractiveRows(
   scope: WorkflowRegistryScope,
   context: CliCommandContext,
 ): Promise<readonly InteractiveRow[]> {
-  const location = await projectScopeLocation(context);
-  const config = (await loadConfigScope(scope, location)).value ?? {};
+  const workspace = await projectWorkspace(context);
+  const config = (await loadConfigScope(scope, workspace)).value ?? {};
   const agents = toMutableRecord(config.agents);
   const customNames = Object.keys(agents)
     .filter((name) => !RESERVED_AGENT_NAMES.includes(name as (typeof RESERVED_AGENT_NAMES)[number]))
@@ -445,22 +449,21 @@ export async function buildInteractiveRows(
     name,
     label: `${name} — ${agentEntrySummary(agents[name])}`,
   }));
-  const workflowRows = await buildWorkflowRows(config, location, context);
+  const workflowRows = await buildWorkflowRows(config, workspace);
   return [...namedRows, ...workflowRows];
 }
 
 async function buildWorkflowRows(
   rawConfig: Record<string, unknown>,
-  location: ConfigScopeLocation,
-  context: CliCommandContext,
+  workspace: ProjectWorkspace,
 ): Promise<readonly InteractiveWorkflowRoleRow[]> {
   const rows: InteractiveWorkflowRoleRow[] = [];
-  for (const entry of await listRegisteredWorkflowEntries(location)) {
+  for (const entry of await listRegisteredWorkflowEntries(workspace)) {
     const ref = `${entry.namespace}/${entry.name}`;
     const resolved = await resolveWorkflowReference(ref, {
-      cwd: context.cwd,
-      projectRoot: location.projectRoot,
-      homeDir: location.homeDir,
+      cwd: workspace.invocationCwd,
+      projectRoot: workspace.projectRoot,
+      homeDir: workspace.homeDir,
     });
     if (resolved?.workflow.agents === undefined) {
       continue;
@@ -485,14 +488,8 @@ async function buildWorkflowRows(
 }
 
 export function scopeForInteractiveLabel(label: string): WorkflowRegistryScope {
-  if (label === "local") {
-    return "local";
-  }
-  if (label === "project") {
-    return "project";
-  }
-  if (label === "global") {
-    return "global";
+  if (isTrailStepScope(label)) {
+    return label;
   }
   throw new CliUsageError(`Invalid agents scope selection: ${label}`);
 }

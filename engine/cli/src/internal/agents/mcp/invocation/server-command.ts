@@ -1,8 +1,9 @@
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import type { TrailStepScope } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 
 /** Where the MCP server registration is written. */
-export type McpRegistrationScope = "project" | "local" | "global";
+export type McpRegistrationScope = TrailStepScope;
 
 export interface McpServerLaunchSpec {
   readonly command: string;

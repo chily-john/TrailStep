@@ -3013,7 +3013,7 @@ describe("addCommand", () => {
       installOwnership: "trailstep-installed",
     });
     await expect(
-      resolveWorkflowReference("project/review", { cwd, homeDir }),
+      resolveWorkflowReference("project/review", { cwd, projectRoot: cwd, homeDir }),
     ).resolves.toMatchObject({ id: "project/review" });
   });
 
@@ -3351,7 +3351,7 @@ describe("addCommand", () => {
       exportName: "reviewWorkflow",
     });
     await expect(
-      resolveWorkflowReference("project/review", { cwd, homeDir }),
+      resolveWorkflowReference("project/review", { cwd, projectRoot: cwd, homeDir }),
     ).resolves.toMatchObject({ id: "project/review" });
   });
 

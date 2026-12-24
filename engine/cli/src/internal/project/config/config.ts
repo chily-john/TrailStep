@@ -1,10 +1,9 @@
-import { homedir } from "node:os";
-
 import {
   parseTrailStepConfig,
   parseWorkflowRegistryConfig,
   type TrailStepConfig,
 } from "@trailstep/core";
+import { scopeHomeDir } from "../scope/scope.js";
 import { resolveProviderEvidenceRootsInScope } from "./provider-evidence-settings.js";
 import {
   CliConfigError,
@@ -75,7 +74,7 @@ export async function loadTrailStepProjectConfig(
   projectRoot = process.cwd(),
   options: LoadTrailStepProjectConfigOptions = {},
 ): Promise<TrailStepProjectConfig> {
-  const homeDir = options.homeDir ?? homedir();
+  const homeDir = scopeHomeDir(options);
   const location: ConfigScopeLocation = { projectRoot, homeDir };
   const loaded = await loadConfigScopes(location);
   const configErrors = collectConfigScopeErrors(loaded);

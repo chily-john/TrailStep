@@ -1,7 +1,7 @@
 import { openAgentSession } from "../../../agents/sessions/sessions.js";
 import { type CliCommand, CliUsageError } from "../../../command-contract/command-contract.js";
 import { loadTrailStepConfig } from "../../../project/config/config.js";
-import { projectScope } from "../../../project/scope/scope.js";
+import { projectWorkspace } from "../../../project/scope/scope.js";
 import { runStorageLifecycleIfDue } from "../../../project/storage-lifecycle/storage-lifecycle.js";
 
 export interface OpenCommandArgs {
@@ -23,18 +23,20 @@ export const openCommand: CliCommand<OpenCommandArgs> = {
     return argv[1] === undefined ? {} : { name: argv[1] };
   },
   async run(args, context) {
-    const scope = await projectScope(context);
+    const workspace = await projectWorkspace(context);
     await runStorageLifecycleIfDue({
-      projectRoot: scope.projectRoot,
+      projectRoot: workspace.projectRoot,
       entry: "open",
-      runsRoot: scope.runsRoot,
-      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+      runsRoot: workspace.runsRoot,
+      homeDir: workspace.homeDir,
       warn: (line) => context.io.writeError(line),
     });
-    const config = await loadTrailStepConfig(scope.projectRoot, { homeDir: context.homeDir });
+    const config = await loadTrailStepConfig(workspace.projectRoot, {
+      homeDir: workspace.homeDir,
+    });
     const result = await openAgentSession({
       cwd: context.cwd,
-      projectRoot: scope.projectRoot,
+      projectRoot: workspace.projectRoot,
       config,
       requestedName: args.name,
       runner: context.agentSessionTerminalRunner,

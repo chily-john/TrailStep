@@ -40,6 +40,11 @@ export interface InstalledPackageManifest {
 }
 
 export interface DiscoverWorkflowsOptions {
+  /**
+   * Project root whose package dependencies are discovered. Kept as `cwd` for
+   * public API compatibility; internal CLI callsites pass the resolved project
+   * root explicitly.
+   */
   readonly cwd?: string;
 }
 

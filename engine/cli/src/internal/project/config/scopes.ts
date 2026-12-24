@@ -1,9 +1,14 @@
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
 
 import { isRecord } from "@trailstep/core";
 
+import type { TrailStepScope } from "../../workflow-vocabulary/workflow-vocabulary.js";
+import {
+  SCOPES_BY_PRECEDENCE,
+  SCOPES_FOR_SCAN,
+  type ScopeLocation,
+  scopeLayout,
+} from "../scope/scope.js";
 import { hasErrorCode } from "./records.js";
 
 /**
@@ -22,13 +27,13 @@ export class CliConfigError extends Error {
   }
 }
 
-export type ConfigScope = "global" | "project" | "local";
+export type ConfigScope = TrailStepScope;
 
 /** Lowest precedence first: the order merged into the effective config. */
-export const CONFIG_SCOPES_BY_PRECEDENCE: readonly ConfigScope[] = ["global", "project", "local"];
+export const CONFIG_SCOPES_BY_PRECEDENCE: readonly ConfigScope[] = SCOPES_BY_PRECEDENCE;
 
 /** Highest-to-lowest listing order used by referrer scans and listing output. */
-export const CONFIG_SCOPES_FOR_SCAN: readonly ConfigScope[] = ["local", "project", "global"];
+export const CONFIG_SCOPES_FOR_SCAN: readonly ConfigScope[] = SCOPES_FOR_SCAN;
 
 /** A scope config file that could not be read or parsed. */
 export interface ConfigScopeError {
@@ -37,10 +42,7 @@ export interface ConfigScopeError {
   readonly message: string;
 }
 
-export interface ConfigScopeLocation {
-  readonly projectRoot: string;
-  readonly homeDir?: string;
-}
+export type ConfigScopeLocation = ScopeLocation;
 
 export interface LoadedConfigScope {
   readonly scope: ConfigScope;
@@ -53,17 +55,11 @@ export interface LoadedConfigScope {
 }
 
 export function configScopeDirectory(scope: ConfigScope, location: ConfigScopeLocation): string {
-  if (scope === "global") {
-    return join(location.homeDir ?? homedir(), ".trailstep");
-  }
-  return join(location.projectRoot, ".trailstep");
+  return scopeLayout(scope, location).configDirectory;
 }
 
 export function configScopePath(scope: ConfigScope, location: ConfigScopeLocation): string {
-  return join(
-    configScopeDirectory(scope, location),
-    scope === "local" ? "config-local.json" : "config.json",
-  );
+  return scopeLayout(scope, location).configPath;
 }
 
 export async function loadConfigScope(

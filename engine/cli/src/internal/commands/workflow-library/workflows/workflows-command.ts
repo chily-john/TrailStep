@@ -11,8 +11,11 @@ import {
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
 import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompts.js";
-import { projectScopeLocation } from "../../../project/scope/scope.js";
-import type { WorkflowRegistryContext } from "../../../workflow-vocabulary/workflow-vocabulary.js";
+import { projectWorkspace, SCOPE_CHOICES } from "../../../project/scope/scope.js";
+import type {
+  TrailStepScope,
+  WorkflowRegistryContext,
+} from "../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   describeWorkflow,
   listWorkflowCatalog,
@@ -49,16 +52,11 @@ type WorkflowsCommandArgs =
     }
   | { readonly action: "describe"; readonly ref: string; readonly json: boolean };
 
-const SCOPE_HEADINGS: readonly {
-  readonly scope: RegisteredWorkflowEntry["scope"];
-  readonly heading: string;
-}[] = [
-  { scope: "local", heading: "local" },
-  { scope: "project", heading: "project (shared)" },
-  { scope: "global", heading: "global" },
-];
-
-const NAMESPACE_PRESETS = ["local", "project", "global"] as const;
+const SCOPE_HEADING_BY_SCOPE: Readonly<Record<TrailStepScope, string>> = {
+  local: "local",
+  project: "project (shared)",
+  global: "global",
+};
 const CUSTOM_NAMESPACE_OPTION = "Type a new namespace...";
 const REMOVE_OPTION = "Remove";
 const BACK_OPTION = "Back to workflow list";
@@ -121,11 +119,15 @@ export const workflowsCommand: CliCommand<WorkflowsCommandArgs> = {
       return runWorkflowsDescribe(args, context);
     }
 
-    const registryContext: WorkflowRegistryContext = await projectScopeLocation(context);
+    const workspace = await projectWorkspace(context);
+    const registryContext: WorkflowRegistryContext = {
+      projectRoot: workspace.projectRoot,
+      homeDir: workspace.homeDir,
+    };
 
     for (;;) {
       const entries = await listRegisteredWorkflowEntries(registryContext);
-      const discovered = await discoverWorkflows({ cwd: registryContext.projectRoot });
+      const discovered = await discoverWorkflows({ cwd: workspace.projectRoot });
 
       if (entries.length === 0) {
         context.io.writeLine("No registered workflows to edit.");
@@ -135,10 +137,10 @@ export const workflowsCommand: CliCommand<WorkflowsCommandArgs> = {
         return 0;
       }
 
-      for (const { scope, heading } of SCOPE_HEADINGS) {
+      for (const scope of SCOPE_CHOICES) {
         printScopeGroup(
           context,
-          heading,
+          SCOPE_HEADING_BY_SCOPE[scope],
           entries.filter((entry) => entry.scope === scope),
         );
       }
@@ -174,11 +176,11 @@ async function runWorkflowsList(
   args: Extract<WorkflowsCommandArgs, { readonly action: "list" }>,
   context: CliCommandContext,
 ): Promise<number> {
-  const location = await projectScopeLocation(context);
+  const workspace = await projectWorkspace(context);
   const payload = await listWorkflowCatalog({
-    cwd: context.cwd,
-    projectRoot: location.projectRoot,
-    ...(location.homeDir === undefined ? {} : { homeDir: location.homeDir }),
+    cwd: workspace.invocationCwd,
+    projectRoot: workspace.projectRoot,
+    homeDir: workspace.homeDir,
     ...(args.query === undefined ? {} : { query: args.query }),
     ...(args.tag === undefined ? {} : { tag: args.tag }),
     ...(args.limit === undefined ? {} : { limit: args.limit }),
@@ -196,12 +198,12 @@ async function runWorkflowsDescribe(
   args: Extract<WorkflowsCommandArgs, { readonly action: "describe" }>,
   context: CliCommandContext,
 ): Promise<number> {
-  const location = await projectScopeLocation(context);
+  const workspace = await projectWorkspace(context);
   const payload = await describeWorkflow({
     ref: args.ref,
-    cwd: context.cwd,
-    projectRoot: location.projectRoot,
-    ...(location.homeDir === undefined ? {} : { homeDir: location.homeDir }),
+    cwd: workspace.invocationCwd,
+    projectRoot: workspace.projectRoot,
+    homeDir: workspace.homeDir,
   });
   if (args.json) {
     return emitMachineSuccess(context.io, payload);
@@ -370,11 +372,11 @@ async function describeRegisteredWorkflow(
   context: CliCommandContext,
 ): Promise<string> {
   try {
-    const location = await projectScopeLocation(context);
+    const workspace = await projectWorkspace(context);
     const resolved = await resolveWorkflowReference(`${entry.namespace}/${entry.name}`, {
-      cwd: context.cwd,
-      projectRoot: location.projectRoot,
-      homeDir: location.homeDir,
+      cwd: workspace.invocationCwd,
+      projectRoot: workspace.projectRoot,
+      homeDir: workspace.homeDir,
     });
     const description = resolved?.workflow?.description;
     return description ?? "(no description)";
@@ -430,7 +432,7 @@ async function editNamespace(
 ): Promise<RegisteredWorkflowEntry | undefined> {
   const namespaceChoice = await promptSelect(
     "New namespace",
-    [...NAMESPACE_PRESETS, CUSTOM_NAMESPACE_OPTION],
+    [...SCOPE_CHOICES, CUSTOM_NAMESPACE_OPTION],
     context.prompts,
     usageHint,
   );

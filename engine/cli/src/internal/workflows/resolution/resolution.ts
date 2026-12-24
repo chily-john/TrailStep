@@ -1,4 +1,3 @@
-import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 
 import {
@@ -9,6 +8,7 @@ import {
 import { CliCommandError, CliUsageError } from "../../command-contract/command-contract.js";
 import { packageInstallRootForMetadata } from "../../packages/installer/installer.js";
 import { loadTrailStepProjectConfig } from "../../project/config/config.js";
+import { GLOBAL_REGISTRY_SCOPES, PROJECT_REGISTRY_SCOPES } from "../../project/scope/scope.js";
 import type { WorkflowPackageRegistryMetadata } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { discoverWorkflows } from "../discovery/discovery.js";
 import type { BundleWorkflowReference, WorkflowReference } from "../reference/reference.js";
@@ -49,16 +49,12 @@ export function composeWorkflowRef(source: string, exportName: string): string {
 }
 
 export interface ResolveWorkflowReferenceOptions {
+  /** Invocation directory used ONLY for relative direct-file/bundle arguments. */
   readonly cwd: string;
-  /**
-   * Project root used to read config and the workflow registry.
-   *
-   * Defaults to `cwd`. It is a separate input because the invocation directory and the config
-   * root are not the same thing: a relative `./workflow.mjs` ref must resolve against `cwd`,
-   * while `project`/`global` registrations live at the project root.
-   */
-  readonly projectRoot?: string;
-  readonly homeDir?: string;
+  /** Explicit project root used to read config, the registry, discovery and packages. */
+  readonly projectRoot: string;
+  /** Explicit resolved user home root used for global config/registry/packages. */
+  readonly homeDir: string;
 }
 
 export interface ResolvedWorkflowReference {
@@ -120,7 +116,7 @@ async function resolveWorkflowReferenceInternal(
   }
 
   const parsedRef = parseWorkflowId(rawRef);
-  const workflows = await discoverWorkflows({ cwd: options.cwd });
+  const workflows = await discoverWorkflows({ cwd: options.projectRoot });
   const discoveredWorkflow = workflows.find((workflow) => workflow.id === rawRef);
 
   if (!discoveredWorkflow) {
@@ -139,13 +135,10 @@ export async function suggestWorkflowReferences(
   options: ResolveWorkflowReferenceOptions,
 ): Promise<readonly string[]> {
   const candidates = new Set<string>();
-  const projectRoot = options.projectRoot ?? options.cwd;
+  const { projectRoot, homeDir } = options;
 
   try {
-    const entries = await listRegisteredWorkflowEntries({
-      projectRoot,
-      ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
-    });
+    const entries = await listRegisteredWorkflowEntries({ projectRoot, homeDir });
     for (const entry of entries) {
       candidates.add(`${entry.namespace}/${entry.name}`);
     }
@@ -155,9 +148,9 @@ export async function suggestWorkflowReferences(
   }
 
   try {
-    // Match resolution's cwd so suggestions only come from the catalog
+    // Match resolution's project root so suggestions only come from the catalog
     // resolution itself would consult.
-    for (const workflow of await discoverWorkflows({ cwd: options.cwd })) {
+    for (const workflow of await discoverWorkflows({ cwd: projectRoot })) {
       candidates.add(workflow.id);
     }
   } catch {
@@ -256,8 +249,7 @@ async function resolveRegisteredWorkflowReference(
     return undefined;
   }
 
-  const homeDir = options.homeDir ?? homedir();
-  const projectRoot = options.projectRoot ?? options.cwd;
+  const { homeDir, projectRoot } = options;
   // One loader, one merge: project scope resolves local > project, and the user registry is
   // global. Two separate loaders previously meant two different notions of "the registry".
   const { workflowRegistry: projectRegistry, globalWorkflowRegistry: userRegistry } =
@@ -297,9 +289,6 @@ async function resolveRegisteredWorkflowReference(
 
   return resolveRegistryTarget(lookup.canonicalRef, match, options, resolvingRefs);
 }
-
-const PROJECT_REGISTRY_SCOPES = ["local", "project"] as const;
-const GLOBAL_REGISTRY_SCOPES = ["global"] as const;
 
 interface RegistryTargetMatch {
   readonly canonicalRef: string;
@@ -364,7 +353,7 @@ function resolveOptionsForRegistryTarget(
   return {
     ...options,
     cwd: packageInstallRootForMetadata(match.packageMetadata, {
-      projectRoot: options.projectRoot ?? options.cwd,
+      projectRoot: options.projectRoot,
       homeDir: options.homeDir,
     }),
   };

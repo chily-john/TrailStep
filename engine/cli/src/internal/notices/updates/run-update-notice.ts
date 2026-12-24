@@ -1,11 +1,11 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isRecord } from "@trailstep/core";
 import { gt, valid } from "semver";
 import { findStaleTrackedPackagedTrailStepSkillInstallations } from "../../agents/trailstep-skill/trailstep-skill.js";
 import type { CliCommandContext } from "../../command-contract/command-contract.js";
+import { scopeHomeDir } from "../../project/scope/scope.js";
 import { resolveGlobalCliUpdateTarget } from "./global-cli-update-target.js";
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -82,7 +82,7 @@ function writeCachedUpdateNotice(cache: UpdateNoticeCache, context: CliCommandCo
 }
 
 function updateNoticeCachePath(context: Pick<CliCommandContext, "homeDir">): string {
-  return join(context.homeDir ?? homedir(), CACHE_PATH);
+  return join(scopeHomeDir(context), CACHE_PATH);
 }
 
 async function readUpdateNoticeCache(path: string): Promise<UpdateNoticeCache | undefined> {

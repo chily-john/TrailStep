@@ -12,7 +12,7 @@ import {
   loadTrailStepProjectConfig,
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
-import { projectScope } from "../../../project/scope/scope.js";
+import { projectWorkspace } from "../../../project/scope/scope.js";
 import { runStorageLifecycleIfDue } from "../../../project/storage-lifecycle/storage-lifecycle.js";
 import {
   isWorkflowNotFoundError,
@@ -53,19 +53,19 @@ export const runCommand: CliCommand<RunCommandArgs> = {
     const baseInput = await loadJsonInput(args.input, cwd);
     // The project root decides where config, the workflow registry and run artifacts live.
     // `cwd` stays the execution directory the agents run in.
-    const scope = await projectScope(context);
-    const projectRoot = scope.projectRoot;
+    const workspace = await projectWorkspace(context);
+    const projectRoot = workspace.projectRoot;
     const projectConfig = await loadTrailStepProjectConfig(projectRoot, {
-      homeDir: context.homeDir,
+      homeDir: workspace.homeDir,
     });
     if (!machine) {
       writeConfigScopeErrors(io, projectConfig.configErrors);
     }
     const trailstepConfig = projectConfig.trailstepConfig;
     const resolveOptions: ResolveWorkflowReferenceOptions = {
-      cwd,
+      cwd: workspace.invocationCwd,
       projectRoot,
-      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+      homeDir: workspace.homeDir,
     };
     let resolvedWorkflow: Awaited<ReturnType<typeof resolveWorkflowReference>>;
     try {
@@ -92,8 +92,8 @@ export const runCommand: CliCommand<RunCommandArgs> = {
     await runStorageLifecycleIfDue({
       projectRoot,
       entry: "run",
-      runsRoot: scope.runsRoot,
-      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+      runsRoot: workspace.runsRoot,
+      homeDir: workspace.homeDir,
       warn: (line) => io.writeError(line),
     });
 
@@ -110,7 +110,7 @@ export const runCommand: CliCommand<RunCommandArgs> = {
       // `projectCwd` is where prompts and artifacts resolve; `cwd` is where agents run.
       projectCwd: projectRoot,
       cwd,
-      runsRoot: scope.runsRoot,
+      runsRoot: workspace.runsRoot,
       eventSink,
       env: context.env,
       ...(context.processRunner === undefined ? {} : { processRunner: context.processRunner }),

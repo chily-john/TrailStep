@@ -10,7 +10,11 @@ import {
   mutateConfigScope,
   writeConfigScopeErrors,
 } from "../../../project/config/config.js";
-import { projectScopeLocation } from "../../../project/scope/scope.js";
+import {
+  parseOptionalTrailStepScope,
+  projectScopeLocation,
+  SCOPES_FOR_SCAN,
+} from "../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   cleanupRemovedWorkflowPackageInstall,
@@ -29,8 +33,6 @@ interface RemoveCommandArgs {
   readonly scope?: WorkflowRegistryScope;
 }
 
-const ALL_SCOPES: readonly WorkflowRegistryScope[] = ["local", "project", "global"];
-
 export const removeCommand: CliCommand<RemoveCommandArgs> = {
   name: "remove",
   parseArgs(argv: readonly string[]): RemoveCommandArgs {
@@ -47,12 +49,9 @@ export const removeCommand: CliCommand<RemoveCommandArgs> = {
       commandLabel: "trailstep remove",
       valueFlags: COMMAND_FLAG_SPECS.remove.valueFlags,
     });
-    const scope = flags.scope;
-    if (scope !== undefined && scope !== "local" && scope !== "project" && scope !== "global") {
-      throw new CliUsageError(
-        "trailstep remove requires --scope local, --scope project, or --scope global.",
-      );
-    }
+    const scope = parseOptionalTrailStepScope(flags.scope, {
+      commandLabel: "trailstep remove",
+    });
 
     return { ref, ...(scope === undefined ? {} : { scope }) };
   },
@@ -65,7 +64,7 @@ export const removeCommand: CliCommand<RemoveCommandArgs> = {
     }
 
     const candidateScopes: readonly WorkflowRegistryScope[] =
-      args.scope !== undefined ? [args.scope] : ALL_SCOPES;
+      args.scope !== undefined ? [args.scope] : SCOPES_FOR_SCAN;
 
     const location = await projectScopeLocation(context);
     const projectRoot = location.projectRoot;

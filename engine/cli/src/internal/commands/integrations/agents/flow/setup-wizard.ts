@@ -10,21 +10,19 @@ import {
   mutateConfigScope,
   writeConfigScopeErrors,
 } from "../../../../project/config/config.js";
-import { projectScopeLocation } from "../../../../project/scope/scope.js";
+import { projectScopeLocation, SCOPE_CHOICES } from "../../../../project/scope/scope.js";
 
 import { buildInteractiveRows, scopeForInteractiveLabel } from "../entry/entry.js";
 import { createNamedAgent, editNamedAgent } from "./named-agent.js";
 import { PROVIDER_CHOICES } from "./provider-choices.js";
 import { editWorkflowRole } from "./workflow-role.js";
 
-const INTERACTIVE_SCOPES = ["local", "project", "global"] as const;
-
 export async function runInteractiveAgents(context: CliCommandContext): Promise<number> {
   if (context.prompts === undefined) {
     throw new CliUsageError("trailstep agents requires prompts for interactive mode.");
   }
 
-  const scopeLabel = await context.prompts.select("Scope", INTERACTIVE_SCOPES);
+  const scopeLabel = await context.prompts.select("Scope", SCOPE_CHOICES);
   const scope = scopeForInteractiveLabel(scopeLabel);
   const location = await projectScopeLocation(context);
   const configPath = configScopePath(scope, location);

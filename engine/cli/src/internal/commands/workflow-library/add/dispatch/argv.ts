@@ -3,6 +3,7 @@ import {
   COMMAND_FLAG_SPECS,
   parseCommandFlags,
 } from "../../../../command-contract/command-contract.js";
+import { parseOptionalTrailStepScope } from "../../../../project/scope/scope.js";
 
 import type { AddCommandArgs } from "./add-command.types.js";
 
@@ -32,12 +33,9 @@ export function parseAddCommandArgs(argv: readonly string[]): AddCommandArgs {
     booleanFlags: ADD_BOOLEAN_FLAGS,
     valueFlags: ADD_VALUE_FLAGS,
   });
-  const scope = flags.scope;
-  if (scope !== undefined && scope !== "local" && scope !== "project" && scope !== "global") {
-    throw new CliUsageError(
-      "trailstep add requires --scope local, --scope project, or --scope global.",
-    );
-  }
+  const scope = parseOptionalTrailStepScope(flags.scope, {
+    commandLabel: "trailstep add",
+  });
 
   return {
     source: parsedInvocation.source,

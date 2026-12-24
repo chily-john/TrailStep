@@ -71,8 +71,8 @@ async function registeredWorkflowRefs(
   location: WorkflowCatalogLocation,
 ): Promise<readonly string[]> {
   const entries = await listRegisteredWorkflowEntries({
-    projectRoot: location.projectRoot ?? location.cwd,
-    ...(location.homeDir === undefined ? {} : { homeDir: location.homeDir }),
+    projectRoot: location.projectRoot,
+    homeDir: location.homeDir,
   });
 
   const references = new Map<string, RegisteredWorkflowEntry>();

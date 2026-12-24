@@ -9,8 +9,11 @@ import {
   COMMAND_CATALOG,
 } from "../../../command-contract/command-contract.js";
 import { loadTrailStepConfig } from "../../../project/config/config.js";
-import { projectScope } from "../../../project/scope/scope.js";
-import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
+import { projectWorkspace } from "../../../project/scope/scope.js";
+import {
+  type ResolveWorkflowReferenceOptions,
+  resolveWorkflowReference,
+} from "../../../workflows/resolution/resolution.js";
 import { openCommand } from "../open/open.js";
 import type { RunCommandArgs } from "../run/run.js";
 import { runCommand } from "../run/run.js";
@@ -30,12 +33,14 @@ export const runOrOpenCommand: CliCommand<RunCommandArgs> = {
       args.inputOverrides === undefined &&
       args.json !== true
     ) {
-      const scope = await projectScope(context);
-      const config = await loadTrailStepConfig(scope.projectRoot, { homeDir: context.homeDir });
+      const workspace = await projectWorkspace(context);
+      const config = await loadTrailStepConfig(workspace.projectRoot, {
+        homeDir: workspace.homeDir,
+      });
       const workflow = await resolveWorkflowForBareToken(token, {
-        cwd: context.cwd,
-        projectRoot: scope.projectRoot,
-        homeDir: context.homeDir,
+        cwd: workspace.invocationCwd,
+        projectRoot: workspace.projectRoot,
+        homeDir: workspace.homeDir,
       });
 
       const agentTarget = resolveBareAgentSessionTarget(config, token);
@@ -56,7 +61,7 @@ export const runOrOpenCommand: CliCommand<RunCommandArgs> = {
 
 async function resolveWorkflowForBareToken(
   token: string,
-  options: { readonly cwd: string; readonly projectRoot?: string; readonly homeDir?: string },
+  options: ResolveWorkflowReferenceOptions,
 ) {
   try {
     return await resolveWorkflowReference(token, options);

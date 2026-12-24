@@ -20,7 +20,7 @@ import {
   COMMAND_FLAG_SPECS,
 } from "../../../command-contract/command-contract.js";
 import { loadTrailStepConfig } from "../../../project/config/config.js";
-import { projectScope } from "../../../project/scope/scope.js";
+import { projectWorkspace } from "../../../project/scope/scope.js";
 import {
   recordStorageLifecycleOutcome,
   releaseStorageLifecycleLockHandle,
@@ -83,14 +83,16 @@ export const storageCommand: CliCommand<StorageArgs> = {
       return 0;
     }
 
-    const scope = await projectScope(context);
-    const runsRoot = scope.runsRoot;
-    const config = await loadTrailStepConfig(scope.projectRoot, { homeDir: context.homeDir });
+    const workspace = await projectWorkspace(context);
+    const runsRoot = workspace.runsRoot;
+    const config = await loadTrailStepConfig(workspace.projectRoot, {
+      homeDir: workspace.homeDir,
+    });
     const policy = resolveStorageLifecyclePolicy(config?.storage?.lifecycle);
 
     if (selected === "status") {
       const status = await readStorageLifecycleStatus({
-        cwd: scope.projectRoot,
+        cwd: workspace.projectRoot,
         runsRoot,
         policy,
       });
@@ -103,7 +105,7 @@ export const storageCommand: CliCommand<StorageArgs> = {
       const dryRun = args.dryRun ?? true;
       if (dryRun) {
         const result = await applyStorageLifecycle({
-          cwd: scope.projectRoot,
+          cwd: workspace.projectRoot,
           runsRoot,
           policy,
           dryRun: true,
@@ -113,7 +115,7 @@ export const storageCommand: CliCommand<StorageArgs> = {
       }
       let lock: Awaited<ReturnType<typeof tryAcquireStorageLifecycleLock>>;
       try {
-        lock = await tryAcquireStorageLifecycleLock({ projectRoot: scope.projectRoot });
+        lock = await tryAcquireStorageLifecycleLock({ projectRoot: workspace.projectRoot });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         throw new CliCommandError(
@@ -130,14 +132,14 @@ export const storageCommand: CliCommand<StorageArgs> = {
       try {
         const now = new Date();
         const result = await applyStorageLifecycle({
-          cwd: scope.projectRoot,
+          cwd: workspace.projectRoot,
           runsRoot,
           policy,
           dryRun: false,
           now,
         });
         renderLifecycleApply(context, result, false, policy.enabled);
-        const recorded = await recordStorageLifecycleOutcome(scope.projectRoot, {
+        const recorded = await recordStorageLifecycleOutcome(workspace.projectRoot, {
           lastRunAt: now.toISOString(),
           lastOutcome: result.failures.length > 0 ? "explicit-gc-with-failures" : "explicit-gc",
           failures: result.failures.length,

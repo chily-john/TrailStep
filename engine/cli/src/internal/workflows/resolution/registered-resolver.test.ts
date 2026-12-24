@@ -90,7 +90,7 @@ describe("registered workflow resolver", () => {
     });
 
     await expect(
-      resolveWorkflowReference("project/release", { cwd, homeDir }),
+      resolveWorkflowReference("project/release", { cwd, projectRoot: cwd, homeDir }),
     ).resolves.toMatchObject({
       id: "project/release",
       workflow: { id: "release" },
@@ -122,7 +122,11 @@ describe("registered workflow resolver", () => {
     });
 
     await expect(
-      resolveWorkflowReference("./workflows/missing.ts#release", { cwd, homeDir }),
+      resolveWorkflowReference("./workflows/missing.ts#release", {
+        cwd,
+        projectRoot: cwd,
+        homeDir,
+      }),
     ).rejects.toThrow(/Direct workflow source not found:/);
   });
 
@@ -146,7 +150,11 @@ describe("registered workflow resolver", () => {
     await writeWorkflowFile(join(cwd, "workflows"), "dailyNote", { released: true });
 
     await expect(
-      resolveWorkflowReference("./workflows/dailyNote.mjs#dailyNote", { cwd, homeDir }),
+      resolveWorkflowReference("./workflows/dailyNote.mjs#dailyNote", {
+        cwd,
+        projectRoot: cwd,
+        homeDir,
+      }),
     ).resolves.toMatchObject({
       id: `${resolve(cwd, "workflows", "dailyNote.mjs")}#dailyNote`,
       workflow: { id: "dailyNote" },
@@ -183,7 +191,7 @@ describe("registered workflow resolver", () => {
     );
 
     await expect(
-      resolveWorkflowReference("@acme/workflows#release", { cwd, homeDir }),
+      resolveWorkflowReference("@acme/workflows#release", { cwd, projectRoot: cwd, homeDir }),
     ).resolves.toMatchObject({
       id: "@acme/workflows#release",
       workflowRef: {
@@ -216,7 +224,7 @@ describe("registered workflow resolver", () => {
     await writeBundleWorkflowPackage(join(cwd, "local-workflows"), "review", "reviewWorkflow");
 
     await expect(
-      resolveWorkflowReference("./local-workflows#review", { cwd, homeDir }),
+      resolveWorkflowReference("./local-workflows#review", { cwd, projectRoot: cwd, homeDir }),
     ).resolves.toMatchObject({
       id: "./local-workflows#review",
       workflow: { id: "reviewWorkflow" },
@@ -255,7 +263,9 @@ describe("registered workflow resolver", () => {
       },
     });
 
-    await expect(resolveWorkflowReference("release", { cwd, homeDir })).resolves.toMatchObject({
+    await expect(
+      resolveWorkflowReference("release", { cwd, projectRoot: cwd, homeDir }),
+    ).resolves.toMatchObject({
       id: "project/release",
       workflow: { id: "release" },
     });
@@ -291,7 +301,7 @@ describe("registered workflow resolver", () => {
     });
 
     await expect(
-      resolveWorkflowReference("global/cleanup", { cwd, homeDir }),
+      resolveWorkflowReference("global/cleanup", { cwd, projectRoot: cwd, homeDir }),
     ).resolves.toMatchObject({
       id: "global/cleanup",
       workflow: { id: "cleanup" },
@@ -322,14 +332,18 @@ describe("registered workflow resolver", () => {
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), { workflows: { project: {} } });
 
-    await expect(resolveWorkflowReference("team/release", { cwd, homeDir })).rejects.toThrow(
+    await expect(
+      resolveWorkflowReference("team/release", { cwd, projectRoot: cwd, homeDir }),
+    ).rejects.toThrow(
       new WorkflowResolutionError("Registered workflow namespace not found for ref: team/release"),
     );
   });
 });
 
 describe("workflow reference suggestions", () => {
-  it("keeps only close matches and discovers from the resolution cwd", async ({ task }) => {
+  it("keeps only close matches and discovers from the resolution project root", async ({
+    task,
+  }) => {
     const base = join(
       "node_modules",
       ".tmp-trailstep-registered-resolver-tests",
@@ -348,14 +362,14 @@ describe("workflow reference suggestions", () => {
         },
       },
     });
-    const packageDir = join(cwd, "node_modules", "@acme", "cwd-workflows");
+    const packageDir = join(projectRoot, "node_modules", "@acme", "project-workflows");
     await mkdir(packageDir, { recursive: true });
-    await writeJson(join(cwd, "package.json"), {
-      name: "nested-consumer",
-      dependencies: { "@acme/cwd-workflows": "1.0.0" },
+    await writeJson(join(projectRoot, "package.json"), {
+      name: "project-consumer",
+      dependencies: { "@acme/project-workflows": "1.0.0" },
     });
     await writeJson(join(packageDir, "package.json"), {
-      name: "@acme/cwd-workflows",
+      name: "@acme/project-workflows",
       version: "1.0.0",
       type: "module",
       main: "./index.mjs",
@@ -376,8 +390,8 @@ describe("workflow reference suggestions", () => {
       "project/release",
     );
     await expect(
-      suggestWorkflowReferences("@acme/cwd-workflows:reviewFeatur", options),
-    ).resolves.toContain("@acme/cwd-workflows:reviewFeature");
+      suggestWorkflowReferences("@acme/project-workflows:reviewFeatur", options),
+    ).resolves.toContain("@acme/project-workflows:reviewFeature");
     await expect(suggestWorkflowReferences("zzzzzzzzzz", options)).resolves.toEqual([]);
   });
 

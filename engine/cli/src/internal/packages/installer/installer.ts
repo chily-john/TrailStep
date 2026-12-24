@@ -1,8 +1,7 @@
 import { spawn } from "node:child_process";
 import type { Dirent } from "node:fs";
 import { access, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { isRecord } from "@trailstep/core";
 
@@ -11,6 +10,7 @@ import type {
   PackageCommandRunner,
 } from "../../command-contract/command-contract.js";
 import { hasErrorCode, isNodeError } from "../../project/config/config.js";
+import { scopeLayout } from "../../project/scope/scope.js";
 import type {
   WorkflowPackageRegistryMetadata,
   WorkflowRegistryContext,
@@ -285,10 +285,7 @@ export function packageInstallRootForScope(
   scope: WorkflowRegistryScope,
   context: WorkflowRegistryContext,
 ): string {
-  if (scope === "global") {
-    return join(context.homeDir ?? homedir(), ".trailstep", "packages");
-  }
-  return context.projectRoot;
+  return scopeLayout(scope, context).packageInstallRoot;
 }
 
 export function packageInstallRootForMetadata(
@@ -306,11 +303,9 @@ export async function installPackage({
   saveType,
   packageCommandRunner = defaultPackageCommandRunner,
 }: PackageInstallOptions): Promise<InstalledPackageResult> {
-  const installRoot = packageInstallRootForScope(scope, {
-    projectRoot,
-    ...optionalHomeDir(homeDir),
-  });
-  await ensurePackageJsonExists(installRoot);
+  const layout = scopeLayout(scope, { projectRoot, ...optionalHomeDir(homeDir) });
+  const installRoot = layout.packageInstallRoot;
+  await ensurePackageJsonExists(layout.packageManifestPath);
   const packageManager = await detectPackageManager({ cwd: installRoot });
   const command = createPackageAddCommand({
     packageManager: packageManager.name,
@@ -414,15 +409,14 @@ export async function readInstalledPackageManifest(
   }
 }
 
-async function ensurePackageJsonExists(installRoot: string): Promise<void> {
-  const packageJsonPath = join(installRoot, "package.json");
+async function ensurePackageJsonExists(packageJsonPath: string): Promise<void> {
   try {
     await readFile(packageJsonPath, "utf8");
   } catch (error) {
     if (!hasErrorCode(error) || error.code !== "ENOENT") {
       throw error;
     }
-    await mkdir(installRoot, { recursive: true });
+    await mkdir(dirname(packageJsonPath), { recursive: true });
     await writeFile(packageJsonPath, "{}\n", "utf8");
   }
 }

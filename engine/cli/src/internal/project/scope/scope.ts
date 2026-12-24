@@ -13,12 +13,42 @@ import {
 
 import type { CliCommandContext } from "../../command-contract/command-contract.js";
 import { CliCommandError } from "../../command-contract/command-contract.js";
-import type { ConfigScopeLocation } from "../config/config.js";
+import { type ScopeLocation, scopeHomeDir } from "./scope-layout.js";
+
+export type {
+  ScopeLayout,
+  ScopeLocation,
+  ScopePackageSaveType,
+  TrailStepSkillInstallTarget,
+} from "./scope-layout.js";
+export {
+  GLOBAL_REGISTRY_SCOPES,
+  isTrailStepScope,
+  PROJECT_REGISTRATION_CHECK_SCOPES,
+  PROJECT_REGISTRY_SCOPES,
+  parseOptionalTrailStepScope,
+  parseTrailStepScope,
+  SCOPE_CHOICES,
+  SCOPE_SOURCE_REPORT_ORDER,
+  SCOPES_BY_PRECEDENCE,
+  SCOPES_FOR_SCAN,
+  scopeHomeDir,
+  scopeLayout,
+  trailStepSkillInstallTargetForScope,
+} from "./scope-layout.js";
 
 type ProjectScopeContext = Pick<CliCommandContext, "cwd" | "env">;
-type ProjectScopeLocationContext = Pick<CliCommandContext, "cwd" | "env" | "homeDir">;
+type ProjectWorkspaceContext = Pick<CliCommandContext, "cwd" | "env" | "homeDir">;
+
+export interface ProjectWorkspace {
+  readonly invocationCwd: string;
+  readonly projectRoot: string;
+  readonly homeDir: string;
+  readonly runsRoot: string;
+}
 
 const scopeByContext = new WeakMap<object, Promise<ProjectScope>>();
+const workspaceByContext = new WeakMap<object, Promise<ProjectWorkspace>>();
 
 /**
  * Resolve (and memoize) the project scope for one CLI invocation.
@@ -38,17 +68,39 @@ export function projectScope(context: ProjectScopeContext): Promise<ProjectScope
 }
 
 /**
+ * Resolve (and memoize) the explicit project workspace for one CLI invocation:
+ * invocation cwd, project root, resolved user home and runs root. Config,
+ * registry, packages, skills, MCP and discovery read these explicit roots so no
+ * command silently falls back to the invocation cwd or ambient home.
+ */
+export function projectWorkspace(context: ProjectWorkspaceContext): Promise<ProjectWorkspace> {
+  const cached = workspaceByContext.get(context);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const pending = projectScope(context).then((scope) => ({
+    invocationCwd: scope.invocationCwd,
+    projectRoot: scope.projectRoot,
+    homeDir: scopeHomeDir(context),
+    runsRoot: scope.runsRoot,
+  }));
+  workspaceByContext.set(context, pending);
+  return pending;
+}
+
+/**
  * Build the one config-scope location for one CLI invocation.
  *
  * Every scope-aware command reads/writes config through this location, so the
  * project root is resolved once and callers never assemble it from `context.cwd`.
  */
 export async function projectScopeLocation(
-  context: ProjectScopeLocationContext,
-): Promise<ConfigScopeLocation> {
-  const scope = await projectScope(context);
+  context: ProjectWorkspaceContext,
+): Promise<ScopeLocation> {
+  const workspace = await projectWorkspace(context);
   return {
-    projectRoot: scope.projectRoot,
+    projectRoot: workspace.projectRoot,
     ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
   };
 }

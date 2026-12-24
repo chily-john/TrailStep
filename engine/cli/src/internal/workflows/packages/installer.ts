@@ -9,9 +9,9 @@ import {
   installPackage,
   listInstalledPackageManifests,
   PackageInstallError,
-  packageInstallRootForScope,
   readInstalledPackageManifest,
 } from "../../packages/installer/installer.js";
+import { scopeLayout } from "../../project/scope/scope.js";
 import type {
   WorkflowPackageInstallOwnership,
   WorkflowRegistryContext,
@@ -51,7 +51,11 @@ export async function installNpmWorkflowPackage({
   homeDir,
   packageCommandRunner,
 }: InstallNpmWorkflowPackageOptions): Promise<InstalledNpmWorkflowPackage> {
-  const installRoot = packageInstallRootForScope(scope, { projectRoot, homeDir });
+  const layout = scopeLayout(scope, {
+    projectRoot,
+    ...(homeDir === undefined ? {} : { homeDir }),
+  });
+  const installRoot = layout.packageInstallRoot;
   const previousPackageNames =
     packageRef.sourceType === "github"
       ? await listInstalledPackageNames(installRoot)
@@ -63,7 +67,7 @@ export async function installNpmWorkflowPackage({
       projectRoot,
       homeDir,
       packageSpec: packageRef.requestedSpec,
-      saveType: workflowPackageInstallSaveTypeForScope(scope),
+      saveType: layout.packageSaveType,
       ...(packageCommandRunner === undefined ? {} : { packageCommandRunner }),
     });
   } catch (error) {
@@ -202,12 +206,6 @@ async function listInstalledPackageNames(installRoot: string): Promise<ReadonlyS
 async function readJsonObject(path: string): Promise<Record<string, unknown>> {
   const parsed = JSON.parse(await readFile(path, "utf8")) as unknown;
   return isRecord(parsed) ? parsed : {};
-}
-
-function workflowPackageInstallSaveTypeForScope(
-  scope: WorkflowRegistryScope,
-): "dependencies" | "devDependencies" {
-  return scope === "global" ? "dependencies" : "devDependencies";
 }
 
 function readInstalledPackageName(

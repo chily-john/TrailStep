@@ -12,6 +12,7 @@
  * re-exports them: one symbol, one public path (S-7).
  */
 export type {
+  TrailStepScope,
   WorkflowPackageInstallOwnership,
   WorkflowPackageRegistryMetadata,
   WorkflowPackageSourceType,

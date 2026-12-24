@@ -6,6 +6,12 @@ import {
   loadConfigScope,
   mutateConfigScope,
 } from "../../project/config/config.js";
+import {
+  GLOBAL_REGISTRY_SCOPES,
+  isTrailStepScope,
+  PROJECT_REGISTRATION_CHECK_SCOPES,
+  SCOPES_FOR_SCAN,
+} from "../../project/scope/scope.js";
 import type {
   WorkflowPackageInstallOwnership,
   WorkflowPackageRegistryMetadata,
@@ -102,7 +108,7 @@ export interface RegisteredWorkflowEntry {
 export async function listRegisteredWorkflowEntries(
   context: WorkflowRegistryContext,
 ): Promise<readonly RegisteredWorkflowEntry[]> {
-  const scopes: readonly WorkflowRegistryScope[] = ["local", "project", "global"];
+  const scopes: readonly WorkflowRegistryScope[] = SCOPES_FOR_SCAN;
   const entries: RegisteredWorkflowEntry[] = [];
 
   for (const scope of scopes) {
@@ -373,7 +379,8 @@ function isWorkflowPackageRegistryMetadata(
     typeof value.packageName === "string" &&
     typeof value.requestedSpec === "string" &&
     typeof value.requestedRange === "string" &&
-    isWorkflowRegistryScope(value.installScope) &&
+    typeof value.installScope === "string" &&
+    isTrailStepScope(value.installScope) &&
     typeof value.targetRef === "string" &&
     typeof value.workflowName === "string" &&
     typeof value.exportName === "string" &&
@@ -398,10 +405,6 @@ function isOptionalWorkflowPackageInstallOwnership(
   );
 }
 
-function isWorkflowRegistryScope(value: unknown): value is WorkflowRegistryScope {
-  return value === "local" || value === "project" || value === "global";
-}
-
 function isOptionalString(value: unknown): boolean {
   return value === undefined || typeof value === "string";
 }
@@ -413,7 +416,7 @@ export async function findExistingRegistrationScope(
   context: WorkflowRegistryContext,
 ): Promise<WorkflowRegistryScope | undefined> {
   const candidateScopes: readonly WorkflowRegistryScope[] =
-    scope === "global" ? ["global"] : ["project", "local"];
+    scope === "global" ? GLOBAL_REGISTRY_SCOPES : PROJECT_REGISTRATION_CHECK_SCOPES;
 
   for (const candidateScope of candidateScopes) {
     const config = await readRegistryScopeConfig(candidateScope, context);

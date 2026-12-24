@@ -125,8 +125,11 @@ describe("portable architecture CLI entry", () => {
     // 1172/3567 -> 1172/3570. OI-010 fail-fast cancellation adds one core
     // test file and sixteen core edges (ten production value, six test):
     // 1172/3570 -> 1173/3586.
-    expect(written.files.total).toBe(1173);
-    expect(written.edges.total).toBe(3586);
+    // OI-017 WO-1a/1b adds the CLI scope-layout owner and its test file,
+    // re-anchoring the measured graph to 1175/3610 (the core test-edge delta
+    // 415 -> 417 from the prior core cancellation commit is measured here too).
+    expect(written.files.total).toBe(1175);
+    expect(written.edges.total).toBe(3610);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

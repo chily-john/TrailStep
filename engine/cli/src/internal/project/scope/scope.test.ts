@@ -4,7 +4,7 @@ import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { markProjectRoot } from "../../../test-support/project-root-fixture.js";
-import { projectScopeLocation } from "./scope.js";
+import { projectScopeLocation, projectWorkspace } from "./scope.js";
 
 const PRODUCTION_ROOT = join(process.cwd(), "src");
 
@@ -52,6 +52,48 @@ describe("project scope single owner", () => {
     }
   });
 
+  it("keeps scope vocabulary, orderings, parsers and ambient-home fallback in scope-layout", async () => {
+    const files = await listProductionFiles(PRODUCTION_ROOT);
+    const layoutOwner = toPosixPath(join("internal", "project", "scope", "scope-layout.ts"));
+    const canonicalTypeOwner = toPosixPath(
+      join("internal", "workflow-vocabulary", "registry.types.ts"),
+    );
+    const scopeArrayLiteral =
+      /\[\s*["'](?:local|project|global)["']\s*(?:,\s*["'](?:local|project|global)["']\s*)+\]/u;
+    const scopeUnionLiteral = /"(?:local|project|global)"\s*\|\s*"(?:local|project|global)"/u;
+    const localScopeParser =
+      /function\s+(?:parse(?:TrailStep)?Scope|parseRequiredScope|parseOptionalScope|isTrailStepScope|isWorkflowRegistryScope)\s*\(/u;
+    const ambientHomeCall = /\bhomedir\s*\(/u;
+
+    for (const file of files) {
+      const relativePath = toPosixPath(relative(PRODUCTION_ROOT, file));
+      const contents = await readFile(file, "utf8");
+      if (relativePath !== layoutOwner) {
+        expect(contents, relativePath).not.toMatch(scopeArrayLiteral);
+        expect(contents, relativePath).not.toMatch(localScopeParser);
+        expect(contents, relativePath).not.toMatch(ambientHomeCall);
+      }
+      if (relativePath !== canonicalTypeOwner) {
+        expect(contents, relativePath).not.toMatch(scopeUnionLiteral);
+      }
+    }
+  });
+
+  it("keeps internal resolution and discovery roots explicit instead of falling back to invocation cwd", async () => {
+    const files = await listProductionFiles(PRODUCTION_ROOT);
+    const projectRootFallback = /\bprojectRoot\s*\?\?/u;
+    const contextProjectRoot = /projectRoot:\s*context\.cwd/u;
+    const discoveryFromAmbientCwd = /discoverWorkflows\(\s*\{\s*cwd:\s*(?:context|options)\.cwd/u;
+
+    for (const file of files) {
+      const relativePath = toPosixPath(relative(PRODUCTION_ROOT, file));
+      const contents = await readFile(file, "utf8");
+      expect(contents, relativePath).not.toMatch(projectRootFallback);
+      expect(contents, relativePath).not.toMatch(contextProjectRoot);
+      expect(contents, relativePath).not.toMatch(discoveryFromAmbientCwd);
+    }
+  });
+
   it("declares record and error helpers only in the shared records owner", async () => {
     const files = await listProductionFiles(PRODUCTION_ROOT);
     const helperDefinition = /function\s+(?:isNodeError|hasErrorCode|toMutableRecord)\s*\(/u;
@@ -84,5 +126,27 @@ describe("projectScopeLocation", () => {
       homeDir,
     });
     await expect(projectScopeLocation({ cwd })).resolves.toEqual({ projectRoot: root });
+  });
+
+  it("exposes one memoized project workspace with explicit roots and resolves homeDir", async ({
+    task,
+  }) => {
+    const root = resolve(join("node_modules", ".tmp-trailstep-project-scope-tests", task.id));
+    const cwd = join(root, "packages", "sub");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    const homeDir = join(root, "home");
+    const context = { cwd, env: {}, homeDir };
+
+    const first = await projectWorkspace(context);
+    const second = await projectWorkspace(context);
+    expect(first).toBe(second);
+    expect(first).toEqual({
+      invocationCwd: resolve(cwd),
+      projectRoot: root,
+      homeDir,
+      runsRoot: join(root, ".trailstep", "runs"),
+    });
   });
 });

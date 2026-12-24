@@ -4,7 +4,7 @@ import type {
   CliCommandContext,
 } from "../../../../command-contract/command-contract.js";
 import { promptSelect } from "../../../../project/prompts/prompts.js";
-import { projectScopeLocation } from "../../../../project/scope/scope.js";
+import { projectScopeLocation, SCOPE_CHOICES } from "../../../../project/scope/scope.js";
 import { WorkflowPackageInstallError } from "../../../../workflows/packages/packages.js";
 import { writeWorkflowRegistryEntries } from "../../../../workflows/registry/registry.js";
 import {
@@ -47,7 +47,7 @@ export const addCommand: CliCommand<AddCommandArgs> = {
         ? DEFAULT_ADD_SCOPE
         : await promptSelect(
             SCOPE_PROMPT_LABEL,
-            ["local", "project", "global"] as const,
+            SCOPE_CHOICES,
             context.prompts,
             "trailstep add requires --scope <local|project|global>.",
           ));

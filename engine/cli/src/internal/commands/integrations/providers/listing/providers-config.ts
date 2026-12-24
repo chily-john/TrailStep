@@ -15,7 +15,11 @@ import {
   toMutableRecord,
   writeConfigScopeErrors,
 } from "../../../../project/config/config.js";
-import { projectScopeLocation } from "../../../../project/scope/scope.js";
+import {
+  parseTrailStepScope,
+  projectScopeLocation,
+  SCOPE_CHOICES,
+} from "../../../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
 import {
   discardProviderPackageInstallSnapshot,
@@ -26,19 +30,6 @@ import {
   type TrailStepProviderManifest,
   type TrailStepProviderRegistration,
 } from "../package/package.js";
-
-/**
- * Validates one `--scope` value for the providers command. Lives beside
- * `resolveScope` so the flag parser and the prompt path share one guard.
- */
-export function parseScope(value: string): WorkflowRegistryScope {
-  if (value === "local" || value === "project" || value === "global") {
-    return value;
-  }
-  throw new CliUsageError(
-    "trailstep providers requires --scope local, --scope project, or --scope global.",
-  );
-}
 
 /**
  * Resolves the scope a provider operation runs against, prompting when the
@@ -55,7 +46,9 @@ export async function resolveScope(
   if (context.prompts === undefined) {
     throw new CliUsageError("trailstep providers requires --scope <local|project|global>.");
   }
-  return parseScope(await context.prompts.select("Scope", ["local", "project", "global"]));
+  return parseTrailStepScope(await context.prompts.select("Scope", SCOPE_CHOICES), {
+    commandLabel: "trailstep providers",
+  });
 }
 
 export async function addProvider(

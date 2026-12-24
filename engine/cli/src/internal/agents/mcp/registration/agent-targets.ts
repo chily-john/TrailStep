@@ -1,6 +1,6 @@
 import { access } from "node:fs/promises";
-import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { scopeHomeDir } from "../../../project/scope/scope.js";
 import { absoluteProjectDir } from "../invocation/invocation.js";
 import type { McpRegistrationScope } from "./registration.types.js";
 
@@ -214,7 +214,7 @@ function userMarkerCandidates(
 ): string[] {
   const override =
     marker.homeEnvVar === undefined ? undefined : envValue(options.env, marker.homeEnvVar);
-  const homeBase = options.homeDir ?? homedir();
+  const homeBase = scopeHomeDir(options);
   const xdgConfigHome =
     marker.xdgConfig === true ? envValue(options.env, "XDG_CONFIG_HOME") : undefined;
   const segments = marker.homeSegments ?? [];

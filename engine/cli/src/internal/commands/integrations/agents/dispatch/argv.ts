@@ -4,7 +4,7 @@ import {
   COMMAND_FLAG_SPECS,
   parseCommandFlags,
 } from "../../../../command-contract/command-contract.js";
-import type { WorkflowRegistryScope } from "../../../../workflow-vocabulary/workflow-vocabulary.js";
+import { parseTrailStepScope } from "../../../../project/scope/scope.js";
 
 import { assertAgentName } from "../entry/entry.js";
 import { type AgentCommandArgs, THINKING_CHOICES } from "./agents-command.types.js";
@@ -44,9 +44,9 @@ function parseSetArgs(argv: readonly string[]): AgentCommandArgs {
     valueFlags: COMMAND_FLAG_SPECS.agents.valueFlags,
     allowEmptyValue: true,
   });
-  const scope = parseRequiredScope(
-    flags.scope,
-    "trailstep agents set requires --scope <local|project|global>.",
+  const scope = parseTrailStepScope(
+    parseRequiredFlag(flags.scope, "trailstep agents set requires --scope <local|project|global>."),
+    { commandLabel: "trailstep agents" },
   );
   const provider = parseRequiredFlag(
     flags.provider,
@@ -76,9 +76,12 @@ function parseDeleteArgs(argv: readonly string[]): AgentCommandArgs {
   return {
     action: "delete",
     name,
-    scope: parseRequiredScope(
-      flags.scope,
-      "trailstep agents delete requires --scope <local|project|global>.",
+    scope: parseTrailStepScope(
+      parseRequiredFlag(
+        flags.scope,
+        "trailstep agents delete requires --scope <local|project|global>.",
+      ),
+      { commandLabel: "trailstep agents" },
     ),
   };
 }
@@ -99,9 +102,12 @@ function parseRenameArgs(argv: readonly string[]): AgentCommandArgs {
     action: "rename",
     oldName,
     newName,
-    scope: parseRequiredScope(
-      flags.scope,
-      "trailstep agents rename requires --scope <local|project|global>.",
+    scope: parseTrailStepScope(
+      parseRequiredFlag(
+        flags.scope,
+        "trailstep agents rename requires --scope <local|project|global>.",
+      ),
+      { commandLabel: "trailstep agents" },
     ),
   };
 }
@@ -123,28 +129,18 @@ function parseExplainArgs(argv: readonly string[]): AgentCommandArgs {
   const scope =
     flags.scope === undefined
       ? undefined
-      : parseRequiredScope(
-          flags.scope,
-          "trailstep agents explain requires --scope <local|project|global>.",
+      : parseTrailStepScope(
+          parseRequiredFlag(
+            flags.scope,
+            "trailstep agents explain requires --scope <local|project|global>.",
+          ),
+          { commandLabel: "trailstep agents" },
         );
   return {
     action: "explain",
     name,
     ...(scope === undefined ? {} : { scope }),
   };
-}
-
-function parseRequiredScope(
-  value: string | undefined,
-  missingMessage: string,
-): WorkflowRegistryScope {
-  const scope = parseRequiredFlag(value, missingMessage);
-  if (scope !== "local" && scope !== "project" && scope !== "global") {
-    throw new CliUsageError(
-      "trailstep agents requires --scope local, --scope project, or --scope global.",
-    );
-  }
-  return scope;
 }
 
 function parseRequiredFlag(value: string | undefined, message: string): string {

@@ -1,10 +1,11 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { GENERIC_MCP_TOOL_NAMES, MCP_SERVER_DESCRIPTION } from "@trailstep/mcp";
 
 import type { TrailStepCliIo } from "../../../command-contract/command-contract.js";
+import { scopeLayout } from "../../../project/scope/scope.js";
+import type { TrailStepScope } from "../../../workflow-vocabulary/workflow-vocabulary.js";
 
 /**
  * pi is the only MCP client TrailStep registers by writing its config file
@@ -19,7 +20,7 @@ import type { TrailStepCliIo } from "../../../command-contract/command-contract.
  * `local` and `project` intentionally share the project path; a separate
  * gitignored location for `local` is out of scope for this change.
  */
-export type PiMcpScope = "project" | "local" | "global";
+export type PiMcpScope = TrailStepScope;
 
 /** Whole-server exposure for the TrailStep MCP server. */
 const PI_MCP_SERVER_EXPOSURE = "codemode" as const;
@@ -92,19 +93,25 @@ export function resolvePiMcpConfigPath(options: {
   readonly scope: PiMcpScope;
   readonly env: Readonly<Record<string, string | undefined>>;
 }): string {
+  const layout = scopeLayout(options.scope, {
+    projectRoot: absoluteDir(options.projectDir),
+  });
   if (options.scope === "global") {
-    return join(resolvePiUserAgentDir(options.env), "mcp.json");
+    return join(resolvePiUserAgentDir(options.env, layout.scopeRoot), "mcp.json");
   }
-  return join(absoluteDir(options.projectDir), ".pi", "mcp.json");
+  return join(layout.scopeRoot, ".pi", "mcp.json");
 }
 
-/** Resolves pi's user-level agent directory (`PI_CODING_AGENT_DIR` or `~/.pi/agent`). */
-function resolvePiUserAgentDir(env: Readonly<Record<string, string | undefined>>): string {
+/** Resolves pi's user-level agent directory (`PI_CODING_AGENT_DIR` or `<home>/.pi/agent`). */
+function resolvePiUserAgentDir(
+  env: Readonly<Record<string, string | undefined>>,
+  homeRoot: string,
+): string {
   const configured = env.PI_CODING_AGENT_DIR;
   if (typeof configured === "string" && configured.trim().length > 0) {
     return absoluteDir(configured);
   }
-  return join(homedir(), ".pi", "agent");
+  return join(homeRoot, ".pi", "agent");
 }
 
 export type PiMcpWriteStatus = "registered" | "updated" | "existing" | "failed";

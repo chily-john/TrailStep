@@ -323,6 +323,7 @@ describe("updateCommand", () => {
     const homeDir = join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-home`);
     await mkdir(cwd, { recursive: true });
     await mkdir(join(homeDir, ".trailstep"), { recursive: true });
+    await writeFile(join(homeDir, ".claude.json"), "{}", "utf8");
     await writeFile(join(cwd, "package.json"), JSON.stringify({ name: "consumer" }), "utf8");
     await writeFile(
       join(homeDir, ".trailstep", "config.json"),
@@ -344,6 +345,7 @@ describe("updateCommand", () => {
       argv: ["update", "--assume-yes"],
       cwd,
       homeDir,
+      env: {},
       io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
       skillsCliResolver: async () => "skills.js",
       skillsCliProcessRunner: async (command, args) => {
@@ -369,10 +371,125 @@ describe("updateCommand", () => {
     expect(exitCode).toBe(0);
     expect(lines).toContain("Refreshed tracked TrailStep skill installation(s).");
     expect(skillRuns).toHaveLength(2);
-    expect(skillRuns[0]?.args).toContain("-g");
-    expect(skillRuns[1]?.args).toContain("-g");
+    expect(skillRuns[0]?.args.slice(3)).toEqual(["--agent", "claude-code", "-y", "-g"]);
+    expect(skillRuns[1]?.args.slice(3)).toEqual(["--agent", "claude-code", "-y", "-g"]);
     expect(config.skillInstallations.trailstep.contentHash).not.toBe("sha256:old");
     expect(config.skillInstallations["trailstep-authoring"].contentHash).toMatch(/^sha256:/u);
+  });
+
+  it("refreshes tracked project TrailStep skills for detected project agents only", async ({
+    task,
+  }) => {
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-project-refresh`),
+    );
+    await mkdir(join(cwd, ".git"), { recursive: true });
+    await mkdir(join(cwd, ".trailstep"), { recursive: true });
+    await mkdir(join(cwd, ".claude"), { recursive: true });
+    await writeFile(join(cwd, "package.json"), JSON.stringify({ name: "consumer" }), "utf8");
+    await writeFile(
+      join(cwd, ".trailstep", "config.json"),
+      JSON.stringify({
+        skillInstallations: {
+          trailstep: {
+            source: "@trailstep/cli/trailstep-skill",
+            target: "project",
+            contentHash: "sha256:old",
+          },
+        },
+      }),
+      "utf8",
+    );
+    const lines: string[] = [];
+    const skillRuns: Array<{ command: string; args: readonly string[] }> = [];
+
+    const exitCode = await main({
+      argv: ["update", "--project", "--assume-yes"],
+      cwd,
+      env: {},
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      skillsCliResolver: async () => "skills.js",
+      skillsCliProcessRunner: async (command, args) => {
+        skillRuns.push({ command, args });
+        return { exitCode: 0 };
+      },
+    });
+
+    const config = JSON.parse(await readFile(join(cwd, ".trailstep", "config.json"), "utf8")) as {
+      skillInstallations: {
+        trailstep: { contentHash: string };
+        "trailstep-authoring": { contentHash: string };
+      };
+    };
+    expect(exitCode).toBe(0);
+    expect(lines).toContain("Refreshed tracked TrailStep skill installation(s).");
+    expect(skillRuns).toHaveLength(2);
+    expect(skillRuns[0]?.args.slice(3)).toEqual(["--agent", "claude-code", "-y"]);
+    expect(skillRuns[1]?.args.slice(3)).toEqual(["--agent", "claude-code", "-y"]);
+    expect(config.skillInstallations.trailstep.contentHash).not.toBe("sha256:old");
+    expect(config.skillInstallations["trailstep-authoring"].contentHash).toMatch(/^sha256:/u);
+  });
+
+  it("warns and leaves tracked skill markers unchanged when no supported agents are detected", async ({
+    task,
+  }) => {
+    const cwd = resolve(
+      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-no-skill-agents`),
+    );
+    const homeDir = join(
+      "node_modules",
+      ".tmp-trailstep-update-command-tests",
+      `${task.id}-no-skill-agents-home`,
+    );
+    await mkdir(join(cwd, ".git"), { recursive: true });
+    await mkdir(join(homeDir, ".trailstep"), { recursive: true });
+    await writeFile(join(cwd, "package.json"), JSON.stringify({ name: "consumer" }), "utf8");
+    await writeFile(
+      join(homeDir, ".trailstep", "config.json"),
+      JSON.stringify({
+        skillInstallations: {
+          trailstep: {
+            source: "@trailstep/cli/trailstep-skill",
+            target: "user",
+            contentHash: "sha256:old",
+          },
+        },
+      }),
+      "utf8",
+    );
+    const lines: string[] = [];
+    const errors: string[] = [];
+    const skillRuns: Array<{ command: string; args: readonly string[] }> = [];
+
+    const exitCode = await main({
+      argv: ["update", "--project", "--assume-yes"],
+      cwd,
+      homeDir,
+      env: {},
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      skillsCliResolver: async () => "skills.js",
+      skillsCliProcessRunner: async (command, args) => {
+        skillRuns.push({ command, args });
+        return { exitCode: 0 };
+      },
+    });
+
+    const config = JSON.parse(
+      await readFile(join(homeDir, ".trailstep", "config.json"), "utf8"),
+    ) as {
+      skillInstallations: Record<string, unknown>;
+    };
+    expect(exitCode).toBe(0);
+    expect(errors.join("\n")).toContain("no supported coding agents detected");
+    expect(lines).not.toContain("Refreshed tracked TrailStep skill installation(s).");
+    expect(skillRuns).toHaveLength(0);
+    expect(config.skillInstallations).toEqual({
+      trailstep: {
+        source: "@trailstep/cli/trailstep-skill",
+        target: "user",
+        contentHash: "sha256:old",
+      },
+    });
   });
 
   it("prints a global CLI no-op when the installed CLI is current", async ({ task }) => {

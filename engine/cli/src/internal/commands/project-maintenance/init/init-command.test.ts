@@ -752,6 +752,7 @@ describe("initCommand", () => {
     );
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
+    await mkdir(resolve(cwd, ".claude"), { recursive: true });
     const command = resolveCommand(["init", "--scope", "project"]);
     const confirmPrompts: string[] = [];
     const skillsCalls: Array<{ command: string; args: readonly string[] }> = [];
@@ -805,6 +806,8 @@ describe("initCommand", () => {
     expect(exitCode).toBe(0);
     expect(confirmPrompts).toContain("Install the TrailStep usage and authoring skills?");
     expect(skillsCalls).toHaveLength(2);
+    expect(skillsCalls[0]?.args.slice(3)).toEqual(["--agent", "claude-code", "-y"]);
+    expect(skillsCalls[1]?.args.slice(3)).toEqual(["--agent", "claude-code", "-y"]);
   });
 
   it("skips project skill installation when the global config already tracks the current skill", async ({
@@ -1049,6 +1052,7 @@ describe("initCommand", () => {
     );
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
+    await mkdir(resolve(cwd, ".claude"), { recursive: true });
     const command = resolveCommand(["init", "--scope", "project", "--install-skill"]);
     const lines: string[] = [];
     const skillsCalls: Array<{ command: string; args: readonly string[] }> = [];
@@ -1125,8 +1129,8 @@ describe("initCommand", () => {
       "add",
       expect.stringContaining("trailstep-authoring-skill"),
     ]);
-    expect(skillsCalls[0]?.args.slice(3)).toEqual(["--agent", "*", "-y"]);
-    expect(skillsCalls[1]?.args.slice(3)).toEqual(["--agent", "*", "-y"]);
+    expect(skillsCalls[0]?.args.slice(3)).toEqual(["--agent", "claude-code", "-y"]);
+    expect(skillsCalls[1]?.args.slice(3)).toEqual(["--agent", "claude-code", "-y"]);
     expect(lines).toContain("Installed TrailStep usage and authoring skills.");
     expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
       storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
@@ -1156,6 +1160,7 @@ describe("initCommand", () => {
       "home",
     );
     await seedTestProviderConfig(resolve(homeDir, ".trailstep", "config.json"));
+    await writeFile(resolve(homeDir, ".claude.json"), "{}", "utf8");
     const command = resolveCommand(["init", "--scope", "global", "--install-skill"]);
     const skillsCalls: Array<{ command: string; args: readonly string[] }> = [];
 
@@ -1207,8 +1212,8 @@ describe("initCommand", () => {
 
     expect(exitCode).toBe(0);
     expect(skillsCalls).toHaveLength(2);
-    expect(skillsCalls[0]?.args.slice(-1)).toEqual(["-g"]);
-    expect(skillsCalls[1]?.args.slice(-1)).toEqual(["-g"]);
+    expect(skillsCalls[0]?.args.slice(3)).toEqual(["--agent", "claude-code", "-y", "-g"]);
+    expect(skillsCalls[1]?.args.slice(3)).toEqual(["--agent", "claude-code", "-y", "-g"]);
     expect(await readJson(resolve(homeDir, ".trailstep", "config.json"))).toEqual({
       storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
       agents: { default: [{ provider: "claude", model: "sonnet" }] },
@@ -1216,6 +1221,154 @@ describe("initCommand", () => {
         trailstep: await packagedSkillMarker("user"),
         "trailstep-authoring": await packagedAuthoringSkillMarker("user"),
       },
+    });
+  });
+
+  it("warns and skips skill installation without prompting when requested but only unsupported agents are detected", async ({
+    task,
+  }) => {
+    const cwd = join(
+      "node_modules",
+      ".tmp-trailstep-init-command-tests",
+      `${task.id}-${randomUUID()}`,
+    );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
+    await mkdir(resolve(cwd, ".vscode"), { recursive: true });
+    await writeFile(resolve(cwd, ".vscode", "mcp.json"), "{}", "utf8");
+    await mkdir(resolve(cwd, ".mastracode"), { recursive: true });
+    const command = resolveCommand(["init", "--scope", "project", "--install-skill"]);
+    const confirmPrompts: string[] = [];
+    const errors: string[] = [];
+    const skillsCalls: Array<{ command: string; args: readonly string[] }> = [];
+
+    const exitCode = await command.run(
+      command.parseArgs(["init", "--scope", "project", "--install-skill"]) as never,
+      {
+        cwd,
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+        prompts: {
+          async text(prompt) {
+            if (prompt === "Model") {
+              return "sonnet";
+            }
+            throw new Error(`Unexpected text prompt: ${prompt}`);
+          },
+          async select(prompt) {
+            if (prompt === "Provider") {
+              return "claude";
+            }
+            if (prompt === "Model override") {
+              return "Type manually";
+            }
+            if (prompt === "Reasoning/thinking override") {
+              return "Use provider default";
+            }
+            if (prompt.startsWith("Register the TrailStep MCP server")) {
+              return "no";
+            }
+            throw new Error(`Unexpected select prompt: ${prompt}`);
+          },
+          async confirm(prompt) {
+            confirmPrompts.push(prompt);
+            if (prompt === "Configure another agent?") {
+              return false;
+            }
+            if (prompt.startsWith("Register the TrailStep MCP server")) {
+              return false;
+            }
+            throw new Error(`Unexpected confirm prompt: ${prompt}`);
+          },
+        },
+        skillsCliResolver: async () => "/repo/node_modules/skills/dist/index.js",
+        skillsCliProcessRunner: async (commandName, args) => {
+          skillsCalls.push({ command: commandName, args });
+          return { exitCode: 0 };
+        },
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(confirmPrompts).not.toContain("Install the TrailStep usage and authoring skills?");
+    expect(errors.join("\n")).toContain("no supported coding agents detected");
+    expect(skillsCalls).toHaveLength(0);
+    expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
+      agents: { default: [{ provider: "claude", model: "sonnet" }] },
+    });
+  });
+
+  it("does not warn about missing supported skill agents when the user declines skill installation", async ({
+    task,
+  }) => {
+    const cwd = join(
+      "node_modules",
+      ".tmp-trailstep-init-command-tests",
+      `${task.id}-${randomUUID()}`,
+    );
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
+    await mkdir(resolve(cwd, ".vscode"), { recursive: true });
+    await writeFile(resolve(cwd, ".vscode", "mcp.json"), "{}", "utf8");
+    await mkdir(resolve(cwd, ".mastracode"), { recursive: true });
+    const command = resolveCommand(["init", "--scope", "project"]);
+    const confirmPrompts: string[] = [];
+    const errors: string[] = [];
+    const skillsCalls: Array<{ command: string; args: readonly string[] }> = [];
+
+    const exitCode = await command.run(command.parseArgs(["init", "--scope", "project"]) as never, {
+      cwd,
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+      prompts: {
+        async text(prompt) {
+          if (prompt === "Model") {
+            return "sonnet";
+          }
+          throw new Error(`Unexpected text prompt: ${prompt}`);
+        },
+        async select(prompt) {
+          if (prompt === "Provider") {
+            return "claude";
+          }
+          if (prompt === "Model override") {
+            return "Type manually";
+          }
+          if (prompt === "Reasoning/thinking override") {
+            return "Use provider default";
+          }
+          if (prompt.startsWith("Register the TrailStep MCP server")) {
+            return "no";
+          }
+          throw new Error(`Unexpected select prompt: ${prompt}`);
+        },
+        async confirm(prompt) {
+          confirmPrompts.push(prompt);
+          if (prompt === "Configure another agent?") {
+            return false;
+          }
+          if (prompt === "Install the TrailStep usage and authoring skills?") {
+            return false;
+          }
+          if (prompt.startsWith("Register the TrailStep MCP server")) {
+            return false;
+          }
+          throw new Error(`Unexpected confirm prompt: ${prompt}`);
+        },
+      },
+      skillsCliResolver: async () => "/repo/node_modules/skills/dist/index.js",
+      skillsCliProcessRunner: async (commandName, args) => {
+        skillsCalls.push({ command: commandName, args });
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(confirmPrompts).toContain("Install the TrailStep usage and authoring skills?");
+    expect(errors).toEqual([]);
+    expect(skillsCalls).toHaveLength(0);
+    expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
+      agents: { default: [{ provider: "claude", model: "sonnet" }] },
     });
   });
 
@@ -1227,6 +1380,7 @@ describe("initCommand", () => {
     );
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
+    await mkdir(resolve(cwd, ".claude"), { recursive: true });
     const command = resolveCommand(["init", "--scope", "project", "--install-skill"]);
 
     await expect(

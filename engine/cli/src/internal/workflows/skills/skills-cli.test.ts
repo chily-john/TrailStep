@@ -3,12 +3,13 @@ import { describe, expect, it } from "vitest";
 import { distributeWorkflowSkill } from "./skills-cli.js";
 
 describe("distributeWorkflowSkill", () => {
-  it("spawns skills add for project distribution with --agent * and -y", async () => {
+  it("spawns skills add for project distribution with repeated --agent pairs and -y", async () => {
     const calls: Array<{ command: string; args: readonly string[] }> = [];
 
     await distributeWorkflowSkill({
       skillDirectory: ".trailstep/skills/project-review",
       target: "project",
+      agentTargets: ["claude-code", "cursor"],
       resolver: async () => "/repo/node_modules/skills/dist/index.js",
       runner: async (command, args) => {
         calls.push({ command, args });
@@ -24,7 +25,9 @@ describe("distributeWorkflowSkill", () => {
           "add",
           ".trailstep/skills/project-review",
           "--agent",
-          "*",
+          "claude-code",
+          "--agent",
+          "cursor",
           "-y",
         ],
       },
@@ -37,6 +40,7 @@ describe("distributeWorkflowSkill", () => {
     await distributeWorkflowSkill({
       skillDirectory: ".trailstep/skills/project-review",
       target: "user",
+      agentTargets: ["claude-code"],
       resolver: async () => "/repo/node_modules/skills/dist/index.js",
       runner: async (command, args) => {
         calls.push({ command, args });
@@ -49,10 +53,33 @@ describe("distributeWorkflowSkill", () => {
       "add",
       ".trailstep/skills/project-review",
       "--agent",
-      "*",
+      "claude-code",
       "-y",
       "-g",
     ]);
+  });
+
+  it("rejects empty agent targets before resolving or spawning the skills CLI", async () => {
+    let resolved = false;
+    let spawned = false;
+
+    await expect(
+      distributeWorkflowSkill({
+        skillDirectory: ".trailstep/skills/project-review",
+        target: "project",
+        agentTargets: [],
+        resolver: async () => {
+          resolved = true;
+          return "/repo/node_modules/skills/dist/index.js";
+        },
+        runner: async () => {
+          spawned = true;
+          return { exitCode: 0 };
+        },
+      }),
+    ).rejects.toThrow("at least one agent target");
+    expect(resolved).toBe(false);
+    expect(spawned).toBe(false);
   });
 
   it("rejects when skills CLI cannot be resolved", async () => {
@@ -60,6 +87,7 @@ describe("distributeWorkflowSkill", () => {
       distributeWorkflowSkill({
         skillDirectory: ".trailstep/skills/project-review",
         target: "project",
+        agentTargets: ["claude-code"],
         resolver: async () => {
           throw new Error("Cannot find module 'skills/package.json'");
         },
@@ -73,6 +101,7 @@ describe("distributeWorkflowSkill", () => {
       distributeWorkflowSkill({
         skillDirectory: ".trailstep/skills/project-review",
         target: "project",
+        agentTargets: ["claude-code"],
         resolver: async () => "/repo/node_modules/skills/dist/index.js",
         runner: async () => ({ exitCode: 2 }),
       }),

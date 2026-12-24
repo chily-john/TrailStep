@@ -16,6 +16,9 @@ import {
   writeManualFallbackInstructions,
 } from "../invocation/invocation.js";
 import { detectMcpAgentTargets } from "./agent-targets.js";
+
+export { detectSkillsCliAgentIds } from "./agent-targets.js";
+
 import type { PiMcpWriteResult } from "./pi-registration.js";
 import {
   formatPiManualCommand,

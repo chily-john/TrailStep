@@ -14,11 +14,18 @@ type SkillsCliDistributionTarget = "project" | "user";
 export interface DistributeWorkflowSkillInput {
   readonly skillDirectory: string;
   readonly target: SkillsCliDistributionTarget;
+  readonly agentTargets: readonly string[];
   readonly resolver?: SkillsCliResolver;
   readonly runner?: SkillsCliProcessRunner;
 }
 
 export async function distributeWorkflowSkill(input: DistributeWorkflowSkillInput): Promise<void> {
+  if (input.agentTargets.length === 0) {
+    throw new Error("distributeWorkflowSkill requires at least one agent target.");
+  }
+  if (input.agentTargets.some((agentTarget) => agentTarget.trim().length === 0)) {
+    throw new Error("distributeWorkflowSkill requires non-empty agent targets.");
+  }
   const resolver = input.resolver ?? resolveInstalledSkillsCliPath;
   const runner = input.runner ?? spawnSkillsCliProcess;
   const cliPath = await resolveSkillsCliPath(resolver);
@@ -26,8 +33,7 @@ export async function distributeWorkflowSkill(input: DistributeWorkflowSkillInpu
     cliPath,
     "add",
     input.skillDirectory,
-    "--agent",
-    "*",
+    ...input.agentTargets.flatMap((agentTarget) => ["--agent", agentTarget]),
     "-y",
     ...(input.target === "user" ? ["-g"] : []),
   ];

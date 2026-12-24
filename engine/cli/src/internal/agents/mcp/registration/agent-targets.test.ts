@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { detectMcpAgentTargets } from "./agent-targets.js";
+import { detectMcpAgentTargets, detectSkillsCliAgentIds } from "./agent-targets.js";
 
 describe("detectMcpAgentTargets", () => {
   let projectDir: string;
@@ -209,5 +209,71 @@ describe("detectMcpAgentTargets", () => {
     expect(await detectMcpAgentTargets({ projectDir, scope: "global", homeDir, env: {} })).toEqual([
       "claude-code",
     ]);
+  });
+
+  it("maps project markers to supported skills CLI agent IDs and excludes unsupported agents", async () => {
+    await mkdir(join(projectDir, ".claude"), { recursive: true });
+    await mkdir(join(projectDir, ".github"), { recursive: true });
+    await writeFile(join(projectDir, ".github", "mcp.json"), "{}", "utf8");
+    await mkdir(join(projectDir, ".grok"), { recursive: true });
+    await mkdir(join(projectDir, ".kilo"), { recursive: true });
+    await mkdir(join(projectDir, ".kimi-code"), { recursive: true });
+    await mkdir(join(projectDir, ".vscode"), { recursive: true });
+    await writeFile(join(projectDir, ".vscode", "mcp.json"), "{}", "utf8");
+    await mkdir(join(projectDir, ".mastracode"), { recursive: true });
+
+    expect(await detectSkillsCliAgentIds({ projectDir, scope: "project", env: {} })).toEqual([
+      "claude-code",
+      "github-copilot",
+      "grok",
+      "kilo",
+      "kimi-code-cli",
+    ]);
+  });
+
+  it("maps global user markers to supported skills CLI agent IDs", async () => {
+    await writeFile(join(homeDir, ".claude.json"), "{}", "utf8");
+    await mkdir(join(homeDir, ".cursor"), { recursive: true });
+    await mkdir(join(homeDir, ".pi", "agent"), { recursive: true });
+    await writeFile(join(homeDir, ".pi", "agent", "mcp.json"), "{}", "utf8");
+    await mkdir(join(homeDir, ".vscode"), { recursive: true });
+    await writeFile(join(homeDir, ".vscode", "mcp.json"), "{}", "utf8");
+
+    expect(
+      await detectSkillsCliAgentIds({
+        projectDir,
+        scope: "global",
+        homeDir,
+        env: { PI_CODING_AGENT_DIR: join(homeDir, ".pi", "agent") },
+      }),
+    ).toEqual(["pi", "claude-code", "cursor"]);
+  });
+
+  it("returns no skills CLI agent IDs when only unsupported agents are detected", async () => {
+    await mkdir(join(projectDir, ".vscode"), { recursive: true });
+    await writeFile(join(projectDir, ".vscode", "mcp.json"), "{}", "utf8");
+    await mkdir(join(projectDir, ".mastracode"), { recursive: true });
+
+    expect(await detectMcpAgentTargets({ projectDir, scope: "project", env: {} })).toEqual([
+      "mastracode",
+      "vscode",
+    ]);
+    expect(await detectSkillsCliAgentIds({ projectDir, scope: "project", env: {} })).toEqual([]);
+  });
+
+  it("dedupes skills CLI agent IDs when one agent matches multiple markers", async () => {
+    await mkdir(join(projectDir, ".pi"), { recursive: true });
+    await mkdir(join(projectDir, ".opencode"), { recursive: true });
+    await writeFile(join(projectDir, "opencode.jsonc"), "{}", "utf8");
+    await mkdir(join(homeDir, ".pi", "agent"), { recursive: true });
+    await writeFile(join(homeDir, ".pi", "agent", "mcp.json"), "{}", "utf8");
+
+    expect(
+      await detectSkillsCliAgentIds({
+        projectDir,
+        scope: "project",
+        env: { PI_CODING_AGENT_DIR: join(homeDir, ".pi", "agent") },
+      }),
+    ).toEqual(["pi", "opencode"]);
   });
 });

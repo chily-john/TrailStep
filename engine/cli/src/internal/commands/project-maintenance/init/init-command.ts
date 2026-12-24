@@ -5,7 +5,9 @@ import {
   createPackagedTrailStepSkillInstallationMarkers,
   hasCurrentTrailStepSkillInstallationMarkers,
   installPackagedTrailStepSkills,
+  NO_SUPPORTED_SKILL_AGENTS_WARNING,
   type PackagedTrailStepSkillName,
+  resolveTrailStepSkillAgentTargets,
   setTrailStepSkillInstallationMarkers,
   type TrailStepSkillInstallationMarker,
   trailStepSkillInstallTargetForScope,
@@ -149,9 +151,16 @@ export const initCommand: CliCommand<InitCommandArgs> = {
       if (await hasTrackedTrailStepSkillInstallation(scope, context, skillMarkers)) {
         context.io.writeLine("TrailStep usage and authoring skills are already installed.");
       } else if (await shouldInstallSkill(args.skillInstallMode, context)) {
-        await installTrailStepSkillOrThrow(scope, context);
-        await markTrailStepSkillInstalled(scope, context, skillMarkers);
-        context.io.writeLine("Installed TrailStep usage and authoring skills.");
+        const skillAgentTargets = await resolveTrailStepSkillAgentTargets(scope, context);
+        if (skillAgentTargets.length === 0) {
+          context.io.writeError(NO_SUPPORTED_SKILL_AGENTS_WARNING);
+        } else {
+          const installed = await installTrailStepSkillOrThrow(scope, context, skillAgentTargets);
+          if (installed) {
+            await markTrailStepSkillInstalled(scope, context, skillMarkers);
+            context.io.writeLine("Installed TrailStep usage and authoring skills.");
+          }
+        }
       }
     }
 
@@ -301,9 +310,10 @@ function retargetSkillMarkers(
 async function installTrailStepSkillOrThrow(
   scope: WorkflowRegistryScope,
   context: CliCommandContext,
-): Promise<void> {
+  agentTargets: readonly string[],
+): Promise<boolean> {
   try {
-    await installPackagedTrailStepSkills(scope, context);
+    return await installPackagedTrailStepSkills(scope, context, agentTargets);
   } catch (error) {
     throw new CliUsageError(
       `Failed to install TrailStep usage and authoring skills after writing TrailStep agent config: ${error instanceof Error ? error.message : "unknown error"}`,

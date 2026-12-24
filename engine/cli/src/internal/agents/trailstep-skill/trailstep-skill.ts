@@ -16,6 +16,7 @@ import {
 import { projectScopeLocation } from "../../project/scope/scope.js";
 import type { WorkflowRegistryScope } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { distributeWorkflowSkill } from "../../workflows/skills/skills.js";
+import { detectSkillsCliAgentIds } from "../mcp/registration/registration.js";
 
 const PACKAGED_TRAILSTEP_SKILLS = [
   {
@@ -50,18 +51,44 @@ export interface StaleTrailStepSkillInstallation {
   readonly target: TrailStepSkillInstallTarget;
 }
 
+export const NO_SUPPORTED_SKILL_AGENTS_WARNING =
+  "Warning: no supported coding agents detected; skipped TrailStep skill installation.";
+
+type TrailStepSkillDetectionContext = Pick<CliCommandContext, "cwd" | "homeDir" | "env">;
+
+/** Resolves the installed `skills` CLI agent IDs for agents detected in a scope. */
+export async function resolveTrailStepSkillAgentTargets(
+  scope: "local" | "project" | "global",
+  context: TrailStepSkillDetectionContext,
+): Promise<readonly string[]> {
+  const location = await projectScopeLocation(context);
+  return await detectSkillsCliAgentIds({
+    projectDir: location.projectRoot,
+    scope,
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+    env: context.env ?? {},
+  });
+}
+
 export async function installPackagedTrailStepSkills(
   scope: "local" | "project" | "global",
   context: CliCommandContext,
-): Promise<void> {
+  agentTargets: readonly string[],
+): Promise<boolean> {
+  if (agentTargets.length === 0) {
+    context.io.writeError(NO_SUPPORTED_SKILL_AGENTS_WARNING);
+    return false;
+  }
   for (const skill of PACKAGED_TRAILSTEP_SKILLS) {
     await distributeWorkflowSkill({
       skillDirectory: await resolvePackagedTrailStepSkillDirectory(skill.name),
       target: trailStepSkillInstallTargetForScope(scope),
+      agentTargets,
       resolver: context.skillsCliResolver,
       runner: context.skillsCliProcessRunner,
     });
   }
+  return true;
 }
 
 export function trailStepSkillInstallTargetForScope(
@@ -76,6 +103,7 @@ export async function refreshTrackedPackagedTrailStepSkills(
   const location = await projectScopeLocation(context);
   const refreshed: TrailStepSkillRefreshResult[] = [];
   const refreshedTargets = new Set<TrailStepSkillInstallTarget>();
+  const skippedTargets = new Set<TrailStepSkillInstallTarget>();
   const plans: ConfigScopePlan[] = [];
 
   for (const scope of CONFIG_SCOPES_FOR_SCAN satisfies readonly WorkflowRegistryScope[]) {
@@ -85,9 +113,23 @@ export async function refreshTrackedPackagedTrailStepSkills(
     if (markerTarget === undefined) {
       continue;
     }
+    if (skippedTargets.has(markerTarget)) {
+      continue;
+    }
 
     if (!refreshedTargets.has(markerTarget)) {
-      await installPackagedTrailStepSkills(scopeForSkillInstallTarget(markerTarget), context);
+      const installScope = scopeForSkillInstallTarget(markerTarget);
+      const agentTargets = await resolveTrailStepSkillAgentTargets(installScope, context);
+      if (agentTargets.length === 0) {
+        context.io.writeError(NO_SUPPORTED_SKILL_AGENTS_WARNING);
+        skippedTargets.add(markerTarget);
+        continue;
+      }
+      const installed = await installPackagedTrailStepSkills(installScope, context, agentTargets);
+      if (!installed) {
+        skippedTargets.add(markerTarget);
+        continue;
+      }
       refreshedTargets.add(markerTarget);
     }
 

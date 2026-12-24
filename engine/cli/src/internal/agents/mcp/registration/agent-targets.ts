@@ -6,6 +6,8 @@ import type { McpRegistrationScope } from "./registration.types.js";
 
 interface AgentMarker {
   readonly agent: string;
+  /** Agent ID accepted by the installed `skills` CLI, when supported; omitted for unsupported agents. */
+  readonly skillsAgentId?: string;
   readonly paths: readonly string[];
   /** Env var that overrides this agent's user-level home directory (user-level markers only). */
   readonly homeEnvVar?: string;
@@ -21,21 +23,29 @@ interface AgentMarker {
 }
 
 const AGENT_PROJECT_MARKERS: readonly AgentMarker[] = [
-  { agent: "pi", paths: [".pi"] },
-  { agent: "claude-code", paths: [".claude", ".mcp.json"] },
-  { agent: "cursor", paths: [".cursor"] },
-  { agent: "codex", paths: [".codex"] },
-  { agent: "gemini-cli", paths: [".gemini"] },
-  { agent: "github-copilot-cli", paths: [".github/mcp.json"] },
-  { agent: "goose", paths: [".goose"] },
-  { agent: "grok-build", paths: [".grok"] },
-  { agent: "kilo-code", paths: [".kilo", ".kilocode"] },
-  { agent: "kimi-code", paths: [".kimi-code"] },
-  { agent: "kiro-cli", paths: [".kiro"] },
+  { agent: "pi", skillsAgentId: "pi", paths: [".pi"] },
+  { agent: "claude-code", skillsAgentId: "claude-code", paths: [".claude", ".mcp.json"] },
+  { agent: "cursor", skillsAgentId: "cursor", paths: [".cursor"] },
+  { agent: "codex", skillsAgentId: "codex", paths: [".codex"] },
+  { agent: "gemini-cli", skillsAgentId: "gemini-cli", paths: [".gemini"] },
+  {
+    agent: "github-copilot-cli",
+    skillsAgentId: "github-copilot",
+    paths: [".github/mcp.json"],
+  },
+  { agent: "goose", skillsAgentId: "goose", paths: [".goose"] },
+  { agent: "grok-build", skillsAgentId: "grok", paths: [".grok"] },
+  { agent: "kilo-code", skillsAgentId: "kilo", paths: [".kilo", ".kilocode"] },
+  { agent: "kimi-code", skillsAgentId: "kimi-code-cli", paths: [".kimi-code"] },
+  { agent: "kiro-cli", skillsAgentId: "kiro-cli", paths: [".kiro"] },
   { agent: "mastracode", paths: [".mastracode"] },
-  { agent: "opencode", paths: ["opencode.jsonc", "opencode.json", ".opencode"] },
+  {
+    agent: "opencode",
+    skillsAgentId: "opencode",
+    paths: ["opencode.jsonc", "opencode.json", ".opencode"],
+  },
   { agent: "vscode", paths: [".vscode/mcp.json"] },
-  { agent: "zed", paths: [".zed/settings.json"] },
+  { agent: "zed", skillsAgentId: "zed", paths: [".zed/settings.json"] },
 ];
 
 /**
@@ -53,43 +63,71 @@ const AGENT_PROJECT_MARKERS: readonly AgentMarker[] = [
 const AGENT_USER_MARKERS: readonly AgentMarker[] = [
   {
     agent: "pi",
+    skillsAgentId: "pi",
     homeEnvVar: "PI_CODING_AGENT_DIR",
     homeSegments: [".pi", "agent"],
     paths: ["mcp.json"],
   },
-  { agent: "claude-code", homeSegments: [], paths: [".claude.json"] },
-  { agent: "codex", homeEnvVar: "CODEX_HOME", homeSegments: [".codex"], paths: [""] },
-  { agent: "cursor", homeSegments: [".cursor"], paths: [""] },
-  { agent: "gemini-cli", homeSegments: [".gemini"], paths: [""] },
+  {
+    agent: "claude-code",
+    skillsAgentId: "claude-code",
+    homeSegments: [],
+    paths: [".claude.json"],
+  },
+  {
+    agent: "codex",
+    skillsAgentId: "codex",
+    homeEnvVar: "CODEX_HOME",
+    homeSegments: [".codex"],
+    paths: [""],
+  },
+  { agent: "cursor", skillsAgentId: "cursor", homeSegments: [".cursor"], paths: [""] },
+  {
+    agent: "gemini-cli",
+    skillsAgentId: "gemini-cli",
+    homeSegments: [".gemini"],
+    paths: [""],
+  },
   {
     agent: "github-copilot-cli",
+    skillsAgentId: "github-copilot",
     homeEnvVar: "COPILOT_HOME",
     homeSegments: [".copilot"],
     paths: ["mcp.json"],
   },
   {
     agent: "goose",
+    skillsAgentId: "goose",
     homeSegments: [".config", "goose"],
     xdgConfig: true,
     paths: ["config.yaml"],
   },
-  { agent: "grok-build", homeEnvVar: "GROK_HOME", homeSegments: [".grok"], paths: ["mcp.json"] },
+  {
+    agent: "grok-build",
+    skillsAgentId: "grok",
+    homeEnvVar: "GROK_HOME",
+    homeSegments: [".grok"],
+    paths: ["mcp.json"],
+  },
   {
     agent: "kilo-code",
+    skillsAgentId: "kilo",
     homeSegments: [".config"],
     xdgConfig: true,
     paths: ["kilo/mcp.json"],
   },
   {
     agent: "kimi-code",
+    skillsAgentId: "kimi-code-cli",
     homeEnvVar: "KIMI_CODE_HOME",
     homeSegments: [".kimi-code"],
     paths: ["mcp.json"],
   },
-  { agent: "kiro-cli", homeSegments: [".kiro"], paths: [""] },
+  { agent: "kiro-cli", skillsAgentId: "kiro-cli", homeSegments: [".kiro"], paths: [""] },
   { agent: "mastracode", homeSegments: [".mastracode"], paths: [""] },
   {
     agent: "opencode",
+    skillsAgentId: "opencode",
     homeSegments: [".config"],
     xdgConfig: true,
     paths: ["opencode/opencode.json", "opencode/opencode.jsonc"],
@@ -97,6 +135,7 @@ const AGENT_USER_MARKERS: readonly AgentMarker[] = [
   { agent: "vscode", homeSegments: [".vscode"], paths: ["mcp.json"] },
   {
     agent: "zed",
+    skillsAgentId: "zed",
     homeSegments: [".config"],
     xdgConfig: true,
     paths: ["zed/settings.json", "Zed/settings.json"],
@@ -147,6 +186,26 @@ export async function detectMcpAgentTargets(
     }
   }
   return targets;
+}
+
+/**
+ * Detects configured coding agents for a scope and maps them to the agent IDs
+ * accepted by the installed `skills` CLI. Unsupported agents are omitted and
+ * duplicate IDs are collapsed.
+ */
+export async function detectSkillsCliAgentIds(
+  options: DetectMcpAgentTargetsOptions,
+): Promise<readonly string[]> {
+  const detected = await detectMcpAgentTargets(options);
+  const markers = options.scope === "global" ? AGENT_USER_MARKERS : AGENT_PROJECT_MARKERS;
+  const ids = new Set<string>();
+  for (const target of detected) {
+    const marker = markers.find((candidate) => candidate.agent === target);
+    if (marker?.skillsAgentId !== undefined) {
+      ids.add(marker.skillsAgentId);
+    }
+  }
+  return [...ids];
 }
 
 function userMarkerCandidates(

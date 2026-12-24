@@ -169,3 +169,16 @@ export const DEFAULT_BUDGETS = {
   folderWidth: { owner: { gate: 8 }, bandRoot: { gate: 12 } },
   fileLines: { limit: 600, owner: "biome", biomeRule: "style/noExcessiveLinesPerFile" },
 } as const;
+
+/** Neutral manifest defaults used when a minimal manifest omits optional fields. */
+export const DEFAULT_DOC_URI = "mountain://architecture";
+
+/** Neutral review date for policy tables a minimal manifest does not declare. */
+export const DEFAULT_POLICY_REVIEWED_ON = "2026-01-01";
+
+/** Neutral default placement-counter policy when a manifest does not override it. */
+export const DEFAULT_PLACEMENT_COUNTERS = {
+  exportsDenominator:
+    "named exports each production file declares or lists in an export clause (`export *` not expanded)",
+  omitted: [] as readonly { readonly counter: string; readonly reason: string }[],
+} as const;

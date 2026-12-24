@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BUDGETS,
   DEFAULT_DEMOTION_PROTOCOL,
+  DEFAULT_DOC_URI,
+  DEFAULT_PLACEMENT_COUNTERS,
   DEFAULT_RULE_PACK,
   DEFAULT_TREE_CONVENTIONS,
+  MANIFEST_SCHEMA_VERSION,
   SEVERITY_PRESETS,
+  SUPPORTED_MANIFEST_SCHEMA_VERSIONS,
 } from "../index.js";
 
 describe("generic default rule pack", () => {
@@ -48,6 +52,17 @@ describe("generic default rule pack", () => {
 
   it("ships repository-neutral defaults", () => {
     const serialized = JSON.stringify({ DEFAULT_RULE_PACK, DEFAULT_TREE_CONVENTIONS });
+    expect(serialized.toLowerCase()).not.toContain("trailstep");
+    expect(serialized).not.toContain("engine/");
+    expect(serialized).not.toContain("mountain/");
+  });
+
+  it("publishes neutral minimal-profile defaults and schema version 1", () => {
+    expect(MANIFEST_SCHEMA_VERSION).toBe(1);
+    expect(SUPPORTED_MANIFEST_SCHEMA_VERSIONS).toEqual([1]);
+    expect(DEFAULT_DOC_URI).toBe("mountain://architecture");
+    expect(DEFAULT_PLACEMENT_COUNTERS.omitted).toEqual([]);
+    const serialized = JSON.stringify({ DEFAULT_DOC_URI, DEFAULT_PLACEMENT_COUNTERS });
     expect(serialized.toLowerCase()).not.toContain("trailstep");
     expect(serialized).not.toContain("engine/");
     expect(serialized).not.toContain("mountain/");

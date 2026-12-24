@@ -121,8 +121,11 @@ describe("portable architecture CLI entry", () => {
     // 1168/3545 -> 1170/3553. S1 generic CLI config discovery drops the
     // source-mode workspace-root import from mountain/arch/src/cli/cli.ts:
     // 3553 -> 3552 edges (one production value edge); files stay 1170.
-    expect(written.files.total).toBe(1170);
-    expect(written.edges.total).toBe(3552);
+    // S2 adds the policy manifest-profile module (+1 production file, +4
+    // production value edges) and the minimal-profile checker test (+1 test
+    // file, +1 test edge): 1170/3552 -> 1172/3557.
+    expect(written.files.total).toBe(1172);
+    expect(written.edges.total).toBe(3557);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

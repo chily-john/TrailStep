@@ -55,6 +55,10 @@ function sorted(ids: readonly string[]): string[] {
 }
 
 describe("the architecture manifest", () => {
+  it("declares the supported manifest schemaVersion", () => {
+    expect(manifest.schemaVersion).toBe(1);
+  });
+
   it("validates against the current repository tree", () => {
     expect(manifestProblems(manifest, REPO_ROOT)).toEqual([]);
     expect(() => assertManifestValid(manifest, REPO_ROOT)).not.toThrow();

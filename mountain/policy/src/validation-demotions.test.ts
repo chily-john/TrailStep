@@ -51,6 +51,7 @@ function fixtureRoot(): { root: string; registry: ArchRegistry } {
     G2: DEFAULT_RULE_PACK.G2,
   };
   const registry: ArchRegistry = {
+    schemaVersion: 1,
     treeLayers: ["app"],
     trees: [tree],
     ranks,
@@ -105,6 +106,16 @@ describe("scoped rule specs and demotions", () => {
     } as ArchRegistry;
     const codes = manifestProblems(broken, root).map((problem) => problem.code);
     expect(codes).toContain("rank-invalid");
+  });
+
+  it("rejects a missing or unsupported manifest schemaVersion fail-closed", () => {
+    const { root, registry } = fixtureRoot();
+    expect(
+      manifestProblems({ ...registry, schemaVersion: 2 as never }, root).map((p) => p.code),
+    ).toContain("manifest-version-unsupported");
+    expect(
+      manifestProblems({ ...registry, schemaVersion: undefined as never }, root).map((p) => p.code),
+    ).toContain("manifest-version-missing");
   });
 
   it("accepts consumer-declared rule-home names and vocabulary, rejecting malformed entries", () => {

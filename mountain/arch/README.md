@@ -21,6 +21,19 @@ Generated artifacts default under `<project>/.mountain/arch/` (`architecture-sco
 
 `--ratchet` requires the manifest to live inside the resolved project root (including a root-level manifest selected with `--manifest` or `--config-dir .`) so the base worktree can load the same config; an explicit manifest outside `--root` fails closed with exit 2.
 
+## Minimal manifest
+
+A single-tree TypeScript project can start with the minimal manifest profile: `schemaVersion: 1` and one tree. Omitted ranks, package layers, rosters, folder lexicon, conventions, budgets and rules fall back to neutral generic defaults, while full manifest features remain available when declared.
+
+```json
+{
+  "schemaVersion": 1,
+  "trees": [{ "id": "site", "root": "." }]
+}
+```
+
+`--check` and `--report` validate the manifest against the resolved project root and exit 2 on a missing/unsupported `schemaVersion` or malformed declared fields.
+
 ## Programmatic surface
 
 A consumer configures the checker with a JSON manifest in `<project-root>/.mountain/arch.manifest.json` loaded through `@mountain/policy`. Consumer rule modules are registered either through `runArchCheck({ root, manifest?, rules })` or by declaring project-root-relative paths in the manifest's `ruleModules` array; each module exports a rule-module array (named `rules`, default, or its single exported array), and the generic launcher loads them over the built-ins:

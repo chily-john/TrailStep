@@ -1,6 +1,11 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
-import type { ArchRegistry, RuleId } from "../schema/schema.js";
+import {
+  type ArchRegistry,
+  manifestSchemaVersionProblem,
+  normalizeArchRegistry,
+  type RuleId,
+} from "../schema/schema.js";
 import { registryProblems, treeBodyProblems } from "./manifest-tree-validation.js";
 
 /** One reason a manifest cannot be trusted; the self-tests fail on any entry. */
@@ -116,9 +121,16 @@ export function manifestProblems(
   root: string,
   knownRuleIds?: readonly string[],
 ): readonly ManifestProblem[] {
+  const versionProblem = manifestSchemaVersionProblem(
+    (manifest as unknown as { readonly schemaVersion?: unknown }).schemaVersion,
+  );
+  if (versionProblem !== null) {
+    return [versionProblem];
+  }
+  const normalized = normalizeArchRegistry(manifest);
   const problems: ManifestProblem[] = [
-    ...treeBodyProblems(manifest, root, ""),
-    ...registryProblems(manifest, root),
+    ...treeBodyProblems(normalized, root, ""),
+    ...registryProblems(normalized, root),
   ];
   const add = (code: string, message: string): void => {
     problems.push({ code, message });
@@ -126,7 +138,7 @@ export function manifestProblems(
 
   // Exemptions are documented exceptions; a path that does not resolve is stale
   // or invented, and either way a lie.
-  for (const exemption of manifest.exemptions) {
+  for (const exemption of normalized.exemptions) {
     if (!pathExists(resolve(root, exemption.path))) {
       add(
         "exemption-path-missing",
@@ -144,20 +156,20 @@ export function manifestProblems(
   // The rule table is closed: ruleOrder and the record keys describe the same
   // set, and every rule carries a usable severity/anchor/fix.
   const seenRuleIds = new Set<RuleId>();
-  for (const ruleId of manifest.ruleOrder) {
+  for (const ruleId of normalized.ruleOrder) {
     if (seenRuleIds.has(ruleId)) {
       add("rule-duplicate", `rule "${ruleId}" appears more than once in ruleOrder`);
     }
     seenRuleIds.add(ruleId);
-    if (!Object.hasOwn(manifest.rules, ruleId)) {
+    if (!Object.hasOwn(normalized.rules, ruleId)) {
       add("rule-missing", `ruleOrder lists "${ruleId}", but the rule table does not define it`);
     }
   }
-  for (const ruleId of Object.keys(manifest.rules) as RuleId[]) {
+  for (const ruleId of Object.keys(normalized.rules) as RuleId[]) {
     if (!seenRuleIds.has(ruleId)) {
       add("rule-unlisted", `rule "${ruleId}" is in the rule table but not in ruleOrder`);
     }
-    const rule = manifest.rules[ruleId];
+    const rule = normalized.rules[ruleId];
     if (rule === undefined) {
       continue;
     }
@@ -194,10 +206,10 @@ export function manifestProblems(
   // Conventions are the rule layer's data. A missing or malformed entry would
   // silently disable a rule (an empty banned-name list makes S-5 vacuous), so
   // every list and threshold is checked here.
-  if (manifest.docUri.trim() === "") {
+  if (normalized.docUri.trim() === "") {
     add("doc-uri-missing", "docUri must name the normative architecture document");
   }
-  const conventions = manifest.conventions;
+  const conventions = normalized.conventions;
   const conventionNames: readonly [string, string][] = [
     ["internalFolder", conventions.internalFolder],
     ["publicSurfaceFolder", conventions.publicSurfaceFolder],
@@ -271,33 +283,33 @@ export function manifestProblems(
   // Budgets are consumed by G5/G6 and rendered by `arch:explain`. G5 has two
   // classes, so both gates must be usable and the band root may not be strictly
   // tighter than an owner folder (a group root is the wider §8.1 boundary).
-  if (manifest.budgets.folderWidth.owner.gate <= 0) {
+  if (normalized.budgets.folderWidth.owner.gate <= 0) {
     add("budget-invalid", "folderWidth.owner.gate must be positive");
   }
-  if (manifest.budgets.folderWidth.bandRoot.gate <= 0) {
+  if (normalized.budgets.folderWidth.bandRoot.gate <= 0) {
     add("budget-invalid", "folderWidth.bandRoot.gate must be positive");
   }
-  if (manifest.budgets.folderWidth.bandRoot.gate < manifest.budgets.folderWidth.owner.gate) {
+  if (normalized.budgets.folderWidth.bandRoot.gate < normalized.budgets.folderWidth.owner.gate) {
     add(
       "budget-invalid",
       "folderWidth.bandRoot.gate must be greater than or equal to folderWidth.owner.gate",
     );
   }
-  if (manifest.budgets.fileLines.limit <= 0) {
+  if (normalized.budgets.fileLines.limit <= 0) {
     add("budget-invalid", "fileLines.limit must be positive");
   }
-  if (manifest.budgets.fileLines.owner !== "biome") {
+  if (normalized.budgets.fileLines.owner !== "biome") {
     add("budget-invalid", "fileLines is owned by Biome; the checker only reports it");
   }
 
   // Demotion records must be admissible under the recorded protocol.
-  if (manifest.demotionProtocol.minimumNoiseCount < 1) {
+  if (normalized.demotionProtocol.minimumNoiseCount < 1) {
     add("demotion-protocol-invalid", "demotionProtocol.minimumNoiseCount must be at least 1");
   }
-  if (manifest.demotionProtocol.requiresReviewedCommit !== true) {
+  if (normalized.demotionProtocol.requiresReviewedCommit !== true) {
     add("demotion-protocol-invalid", "a demotion must require a reviewed commit");
   }
-  const reviewedOn = manifest.demotionProtocol.reviewedOn ?? manifest.testQuality.reviewedOn;
+  const reviewedOn = normalized.demotionProtocol.reviewedOn ?? normalized.testQuality.reviewedOn;
   const reviewedDay = isoDateDay(reviewedOn);
   if (Number.isNaN(reviewedDay)) {
     add(
@@ -306,7 +318,7 @@ export function manifestProblems(
     );
   }
   const seenDemotions = new Set<string>();
-  for (const demotion of manifest.demotions) {
+  for (const demotion of normalized.demotions) {
     const label = `demotion of "${demotion.rule}"`;
     if (typeof demotion.rule !== "string" || demotion.rule.trim() === "") {
       add("demotion-rule-missing", "demotion has no rule id");
@@ -315,7 +327,7 @@ export function manifestProblems(
     if (knownRuleIds !== undefined && !knownRuleIds.includes(demotion.rule)) {
       add("demotion-unknown-rule", `${label} names unknown rule "${demotion.rule}"`);
     }
-    if (!Object.hasOwn(manifest.rules, demotion.rule) || !seenRuleIds.has(demotion.rule)) {
+    if (!Object.hasOwn(normalized.rules, demotion.rule) || !seenRuleIds.has(demotion.rule)) {
       add("demotion-unknown-rule", `${label} names unknown rule "${demotion.rule}"`);
     }
     if (demotion.scope === undefined) {
@@ -334,11 +346,11 @@ export function manifestProblems(
     if (
       typeof demotion.noiseCount !== "number" ||
       !Number.isInteger(demotion.noiseCount) ||
-      demotion.noiseCount < manifest.demotionProtocol.minimumNoiseCount
+      demotion.noiseCount < normalized.demotionProtocol.minimumNoiseCount
     ) {
       add(
         "demotion-noise-below-threshold",
-        `${label} cites ${String(demotion.noiseCount)} noise diagnostics; the threshold is ${manifest.demotionProtocol.minimumNoiseCount}`,
+        `${label} cites ${String(demotion.noiseCount)} noise diagnostics; the threshold is ${normalized.demotionProtocol.minimumNoiseCount}`,
       );
     }
     if (typeof demotion.reason !== "string" || demotion.reason.trim() === "") {

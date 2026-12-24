@@ -9,6 +9,7 @@ import {
   assertManifestValid,
   type LoadArchRegistryOptions,
   loadArchRegistry,
+  normalizeArchRegistry,
 } from "@mountain/policy";
 import {
   coverageProblems,
@@ -42,7 +43,10 @@ export function runArchCheck(options: RunArchCheckOptions): ArchCheckResult {
     ...(options.configDirectory === undefined ? {} : { configDirectory: options.configDirectory }),
     ...(options.fileName === undefined ? {} : { fileName: options.fileName }),
   };
-  const manifest = options.manifest ?? loadArchRegistry(options.root, loadOptions);
+  const manifest =
+    options.manifest === undefined
+      ? loadArchRegistry(options.root, loadOptions)
+      : normalizeArchRegistry(options.manifest);
   const ruleRegistry =
     options.ruleRegistry ??
     (options.rules === undefined

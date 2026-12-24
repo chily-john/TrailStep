@@ -3,6 +3,9 @@
 export {
   DEFAULT_BUDGETS,
   DEFAULT_DEMOTION_PROTOCOL,
+  DEFAULT_DOC_URI,
+  DEFAULT_PLACEMENT_COUNTERS,
+  DEFAULT_POLICY_REVIEWED_ON,
   DEFAULT_RULE_PACK,
   DEFAULT_TREE_CONVENTIONS,
   SEVERITY_PRESETS,
@@ -33,6 +36,13 @@ export type {
   TestQualityPolicy,
 } from "./manifest.js";
 export { treeManifest } from "./manifest.js";
+export {
+  MANIFEST_SCHEMA_VERSION,
+  type ManifestSchemaVersionProblem,
+  manifestSchemaVersionProblem,
+  normalizeArchRegistry,
+  SUPPORTED_MANIFEST_SCHEMA_VERSIONS,
+} from "./manifest-profile.js";
 export type {
   ArchConventions,
   ArchTree,

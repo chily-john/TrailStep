@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { ArchRegistry } from "./manifest.js";
+import { manifestSchemaVersionProblem, normalizeArchRegistry } from "./manifest-profile.js";
 
 /** The consumer config directory inside a project root. */
 export const MOUNTAIN_CONFIG_DIRECTORY = ".mountain";
@@ -140,5 +141,9 @@ export function loadArchRegistry(
   if (!isRecord(parsed)) {
     throw new Error(`architecture manifest at ${filePath} must be a JSON object`);
   }
-  return deepFreeze(parsed as unknown as ArchRegistry);
+  const versionProblem = manifestSchemaVersionProblem(parsed.schemaVersion);
+  if (versionProblem !== null) {
+    throw new Error(`architecture manifest at ${filePath} is invalid: ${versionProblem.message}`);
+  }
+  return deepFreeze(normalizeArchRegistry(parsed));
 }

@@ -86,6 +86,7 @@ function manifestRegistry(extraRules: Record<string, RuleSpec> = {}): ArchRegist
     },
   ] as const;
   return {
+    schemaVersion: 1,
     treeLayers: ["fixture"],
     trees: [
       {

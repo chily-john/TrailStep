@@ -102,6 +102,8 @@ export interface DemotionProtocol {
 }
 
 export interface ArchManifest {
+  /** Manifest schema version; only 1 is supported and unsupported versions fail closed. */
+  readonly schemaVersion: 1;
   readonly ranks: readonly import("./manifest-types.js").RankLayer[];
   readonly unrankedGroups: readonly import("./manifest-types.js").UnrankedGroup[];
   readonly dispatchers: readonly string[];
@@ -171,6 +173,7 @@ export function treeManifest(
   tree: import("./manifest-types.js").ArchTree,
 ): ArchManifest {
   return {
+    schemaVersion: manifest.schemaVersion,
     ranks: tree.ranks,
     unrankedGroups: tree.unrankedGroups,
     dispatchers: tree.dispatchers ?? [],

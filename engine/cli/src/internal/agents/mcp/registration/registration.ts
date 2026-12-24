@@ -62,12 +62,14 @@ async function runPiDirectWrite(
     projectDir: options.projectDir,
     scope: scope as PiMcpScope,
     env: options.env ?? {},
+    ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
   });
   options.io.writeLine("Registering the TrailStep MCP server directly with pi:");
   options.io.writeLine(`  ${piConfigPath}`);
   const piResult = await writePiMcpServerEntry({
     projectDir: options.projectDir,
     scope: scope as PiMcpScope,
+    ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
     serverName: piServerName,
     serverCommand,
     ...(options.cliEntryPath === undefined ? {} : { cliEntryPath: options.cliEntryPath }),

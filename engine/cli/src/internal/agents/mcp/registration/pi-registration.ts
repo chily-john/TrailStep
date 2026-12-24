@@ -92,9 +92,11 @@ export function resolvePiMcpConfigPath(options: {
   readonly projectDir: string;
   readonly scope: PiMcpScope;
   readonly env: Readonly<Record<string, string | undefined>>;
+  readonly homeDir?: string;
 }): string {
   const layout = scopeLayout(options.scope, {
     projectRoot: absoluteDir(options.projectDir),
+    ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
   });
   if (options.scope === "global") {
     return join(resolvePiUserAgentDir(options.env, layout.scopeRoot), "mcp.json");
@@ -119,6 +121,7 @@ export type PiMcpWriteStatus = "registered" | "updated" | "existing" | "failed";
 export interface PiMcpWriteRequest {
   readonly projectDir: string;
   readonly scope: PiMcpScope;
+  readonly homeDir?: string;
   /** Server name in pi's `mcpServers` map (`trailstep` / `trailstep-global`). */
   readonly serverName: string;
   readonly serverCommand: PiMcpLaunchSpec;

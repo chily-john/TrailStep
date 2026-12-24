@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 import type {
+  SkillsCliProcessOptions,
   SkillsCliProcessRunner,
   SkillsCliResolver,
   SkillsCliRunResult,
@@ -14,6 +15,8 @@ export interface DistributeWorkflowSkillInput {
   readonly skillDirectory: string;
   readonly target: TrailStepSkillInstallTarget;
   readonly agentTargets: readonly string[];
+  /** Project root the skills CLI runs in so registrations never depend on process cwd. */
+  readonly cwd: string;
   readonly resolver?: SkillsCliResolver;
   readonly runner?: SkillsCliProcessRunner;
 }
@@ -37,7 +40,7 @@ export async function distributeWorkflowSkill(input: DistributeWorkflowSkillInpu
     ...(input.target === "user" ? ["-g"] : []),
   ];
 
-  const result = await runner(process.execPath, args);
+  const result = await runner(process.execPath, args, { cwd: input.cwd });
   if (result.exitCode !== 0) {
     throw new Error(`skills CLI exited with code ${result.exitCode}.`);
   }
@@ -69,9 +72,18 @@ async function resolveSkillsCliPath(resolver: SkillsCliResolver): Promise<string
 async function spawnSkillsCliProcess(
   command: string,
   args: readonly string[],
+  options?: SkillsCliProcessOptions,
 ): Promise<SkillsCliRunResult> {
+  if (options === undefined) {
+    throw new Error("skills CLI spawn requires an explicit cwd.");
+  }
   return await new Promise((resolve, reject) => {
-    const child = spawn(command, args, { shell: false, stdio: "ignore", windowsHide: true });
+    const child = spawn(command, args, {
+      shell: false,
+      stdio: "ignore",
+      windowsHide: true,
+      cwd: options.cwd,
+    });
     child.on("error", reject);
     child.on("close", (code) => resolve({ exitCode: code ?? 1 }));
   });

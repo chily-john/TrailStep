@@ -430,6 +430,64 @@ describe("updateCommand", () => {
     expect(config.skillInstallations["trailstep-authoring"].contentHash).toMatch(/^sha256:/u);
   });
 
+  it("refreshes tracked project TrailStep skills in the project root from a nested directory", async ({
+    task,
+  }) => {
+    const root = resolve(
+      join(
+        "node_modules",
+        ".tmp-trailstep-update-command-tests",
+        `${task.id}-nested-skill-refresh`,
+      ),
+    );
+    const cwd = join(root, "packages", "sub");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    await mkdir(join(root, ".trailstep"), { recursive: true });
+    await mkdir(join(root, ".claude"), { recursive: true });
+    await writeFile(join(root, "package.json"), JSON.stringify({ name: "consumer" }), "utf8");
+    await writeFile(
+      join(root, ".trailstep", "config.json"),
+      JSON.stringify({
+        skillInstallations: {
+          trailstep: {
+            source: "@trailstep/cli/trailstep-skill",
+            target: "project",
+            contentHash: "sha256:old",
+          },
+        },
+      }),
+      "utf8",
+    );
+    const lines: string[] = [];
+    const skillRuns: Array<{
+      command: string;
+      args: readonly string[];
+      options: { cwd: string } | undefined;
+    }> = [];
+
+    const exitCode = await main({
+      argv: ["update", "--project", "--assume-yes"],
+      cwd,
+      homeDir: join(root, "home"),
+      env: {},
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      skillsCliResolver: async () => "skills.js",
+      skillsCliProcessRunner: async (command, args, options) => {
+        skillRuns.push({ command, args, options });
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(lines).toContain("Refreshed tracked TrailStep skill installation(s).");
+    expect(skillRuns).toHaveLength(2);
+    expect(skillRuns.every((run) => resolve(run.options?.cwd ?? "") === root)).toBe(true);
+    expect(skillRuns[0]?.args.slice(3)).toEqual(["--agent", "claude-code", "-y"]);
+    await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("warns and leaves tracked skill markers unchanged when no supported agents are detected", async ({
     task,
   }) => {

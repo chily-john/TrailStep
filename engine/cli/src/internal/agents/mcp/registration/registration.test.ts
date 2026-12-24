@@ -334,6 +334,40 @@ describe("offerMcpRegistration headless", () => {
     expect(parsed.mcpServers.trailstep?.exposure).toBe("codemode");
   });
 
+  it("forwards an injected homeDir to the global pi direct write", async () => {
+    const homeDir = await mkdtemp(join(tmpdir(), "trst-mcp-registration-home-"));
+    try {
+      await mkdir(join(homeDir, ".pi", "agent"), { recursive: true });
+      await writeFile(join(homeDir, ".pi", "agent", "mcp.json"), "{}", "utf8");
+
+      const capture = captureRunner();
+      const { lines, io } = recordingIo();
+      const outcome = await offerMcpRegistration({
+        projectDir,
+        homeDir,
+        io,
+        assumeYes: true,
+        scope: "global",
+        addMcpEntryPath: ADD_MCP_ENTRY,
+        nodeBinaryPath: NODE_BINARY,
+        cliEntryPath: CLI_ENTRY,
+        env: {},
+      });
+
+      const configPath = join(homeDir, ".pi", "agent", "mcp.json");
+      expect(outcome.status).toBe("registered");
+      expect(outcome.piWriteStatus).toBe("registered");
+      expect(capture.requests).toHaveLength(0);
+      expect(lines.some((line) => line.includes(configPath))).toBe(true);
+      const parsed = JSON.parse(await readFile(configPath, "utf8")) as {
+        mcpServers: Record<string, { exposure?: string }>;
+      };
+      expect(parsed.mcpServers["trailstep-global"]?.exposure).toBe("codemode");
+    } finally {
+      await rm(homeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+  });
+
   it("reports failed when the headless pi write cannot complete", async () => {
     await writeFile(join(projectDir, ".pi"), "not a directory", "utf8");
 

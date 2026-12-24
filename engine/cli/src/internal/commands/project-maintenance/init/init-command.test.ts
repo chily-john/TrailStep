@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import { DEFAULT_STORAGE_LIFECYCLE_CONFIG, parseTrailStepConfig } from "@trailstep/core";
@@ -1538,6 +1538,86 @@ describe("initCommand", () => {
     await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
     expect(lines.join("\n")).toContain(`--args=${root}`);
     expect(lines.join("\n")).not.toContain(`--args=${cwd}`);
+  });
+
+  it("runs packaged skill installation in the project root when init --install-skill runs from a nested directory", async ({
+    task,
+  }) => {
+    const root = resolve(
+      join("node_modules", ".tmp-trailstep-init-command-tests", `${task.id}-${randomUUID()}-skill`),
+    );
+    const cwd = join(root, "packages", "sub");
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(root);
+    await seedTestProviderConfig(resolve(root, ".trailstep", "config.json"));
+    await seedTestProviderConfig(resolve(root, ".trailstep", "config-local.json"));
+    await mkdir(resolve(root, ".claude"), { recursive: true });
+    const command = resolveCommand(["init", "--scope", "project", "--install-skill"]);
+    const skillsCalls: Array<{
+      command: string;
+      args: readonly string[];
+      options: { cwd: string } | undefined;
+    }> = [];
+
+    const exitCode = await command.run(
+      command.parseArgs(["init", "--scope", "project", "--install-skill"]) as never,
+      {
+        cwd,
+        homeDir: join(root, "home"),
+        io: { writeLine: () => undefined, writeError: () => undefined },
+        prompts: {
+          async text(prompt) {
+            if (prompt === "Model") {
+              return "sonnet";
+            }
+            throw new Error(`Unexpected text prompt: ${prompt}`);
+          },
+          async select(prompt) {
+            if (prompt === "Provider") {
+              return "claude";
+            }
+            if (prompt === "Model override") {
+              return "Type manually";
+            }
+            if (prompt === "Reasoning/thinking override") {
+              return "Use provider default";
+            }
+            if (prompt.startsWith("Register the TrailStep MCP server")) {
+              return "no";
+            }
+            throw new Error(`Unexpected select prompt: ${prompt}`);
+          },
+          async confirm(prompt) {
+            if (prompt === "Configure another agent?") {
+              return false;
+            }
+            if (prompt.startsWith("Register the TrailStep MCP server")) {
+              return false;
+            }
+            throw new Error(`Unexpected confirm prompt: ${prompt}`);
+          },
+        },
+        skillsCliResolver: async () => "/repo/node_modules/skills/dist/index.js",
+        skillsCliProcessRunner: async (commandName, args, options) => {
+          skillsCalls.push({ command: commandName, args, options });
+          return { exitCode: 0 };
+        },
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(skillsCalls).toHaveLength(2);
+    expect(skillsCalls.every((call) => resolve(call.options?.cwd ?? "") === root)).toBe(true);
+    await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readJson(resolve(root, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
+      agents: { default: [{ provider: "claude", model: "sonnet" }] },
+      skillInstallations: {
+        trailstep: await packagedSkillMarker("project"),
+        "trailstep-authoring": await packagedAuthoringSkillMarker("project"),
+      },
+    });
   });
 
   it("installs the official provider package in the global package store for global-scope init from a nested directory", async ({

@@ -33,6 +33,7 @@ export {
   writeMachineFailure,
 } from "./machine.js";
 export type {
+  SkillsCliProcessOptions,
   SkillsCliProcessRunner,
   SkillsCliResolver,
   SkillsCliRunResult,

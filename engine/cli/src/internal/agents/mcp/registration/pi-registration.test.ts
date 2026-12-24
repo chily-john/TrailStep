@@ -177,6 +177,71 @@ describe("pi mcp registration", () => {
     expect(withoutOverride).toBe(join(homedir(), ".pi", "agent", "mcp.json"));
   });
 
+  it("resolves global pi config under an injected homeDir with env override precedence", () => {
+    const tempHome = join(projectDir, "home");
+    expect(
+      resolvePiMcpConfigPath({ projectDir, scope: "global", homeDir: tempHome, env: {} }),
+    ).toBe(join(tempHome, ".pi", "agent", "mcp.json"));
+    expect(
+      resolvePiMcpConfigPath({
+        projectDir,
+        scope: "global",
+        homeDir: tempHome,
+        env: { PI_CODING_AGENT_DIR: userAgentDir },
+      }),
+    ).toBe(join(userAgentDir, "mcp.json"));
+    expect(
+      resolvePiMcpConfigPath({
+        projectDir,
+        scope: "global",
+        homeDir: tempHome,
+        env: { PI_CODING_AGENT_DIR: "   " },
+      }),
+    ).toBe(join(tempHome, ".pi", "agent", "mcp.json"));
+  });
+
+  it("writes global pi config under an injected homeDir and not the ambient home", async () => {
+    const tempHome = join(projectDir, "home");
+    const result = await writePiMcpServerEntry({
+      projectDir,
+      scope: "global",
+      homeDir: tempHome,
+      serverName: mcpServerNameForScope("global"),
+      serverCommand: { command: NODE_BINARY, args: [CLI_ENTRY, "mcp"] },
+      cliEntryPath: CLI_ENTRY,
+      env: {},
+    });
+
+    expect(result.status).toBe("registered");
+    expect(result.configPath).toBe(join(tempHome, ".pi", "agent", "mcp.json"));
+    const parsed = JSON.parse(await readFile(result.configPath, "utf8")) as {
+      mcpServers: Record<string, { args: string[] }>;
+    };
+    expect(parsed.mcpServers["trailstep-global"]?.args).toEqual([CLI_ENTRY, "mcp"]);
+    await expect(stat(join(homedir(), ".pi", "agent", "mcp.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
+  it("lets PI_CODING_AGENT_DIR win over an injected homeDir for global pi config", async () => {
+    const tempHome = join(projectDir, "home");
+    const result = await writePiMcpServerEntry({
+      projectDir,
+      scope: "global",
+      homeDir: tempHome,
+      serverName: mcpServerNameForScope("global"),
+      serverCommand: { command: NODE_BINARY, args: [CLI_ENTRY, "mcp"] },
+      cliEntryPath: CLI_ENTRY,
+      env: { PI_CODING_AGENT_DIR: userAgentDir },
+    });
+
+    expect(result.status).toBe("registered");
+    expect(result.configPath).toBe(join(userAgentDir, "mcp.json"));
+    await expect(stat(join(tempHome, ".pi", "agent", "mcp.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
   it("preserves other servers and unknown top-level keys", async () => {
     const configPath = join(projectDir, ".pi", "mcp.json");
     await mkdir(join(projectDir, ".pi"), { recursive: true });

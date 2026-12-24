@@ -14,6 +14,7 @@ import {
 } from "../../project/config/config.js";
 import {
   projectScopeLocation,
+  projectWorkspace,
   SCOPES_FOR_SCAN,
   type TrailStepSkillInstallTarget,
   trailStepSkillInstallTargetForScope,
@@ -81,11 +82,13 @@ export async function installPackagedTrailStepSkills(
     context.io.writeError(NO_SUPPORTED_SKILL_AGENTS_WARNING);
     return false;
   }
+  const workspace = await projectWorkspace(context);
   for (const skill of PACKAGED_TRAILSTEP_SKILLS) {
     await distributeWorkflowSkill({
       skillDirectory: await resolvePackagedTrailStepSkillDirectory(skill.name),
       target: trailStepSkillInstallTargetForScope(scope),
       agentTargets,
+      cwd: workspace.projectRoot,
       resolver: context.skillsCliResolver,
       runner: context.skillsCliProcessRunner,
     });

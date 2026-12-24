@@ -11,7 +11,12 @@ export interface SkillsCliRunResult {
   readonly exitCode: number;
 }
 
+export interface SkillsCliProcessOptions {
+  readonly cwd: string;
+}
+
 export type SkillsCliProcessRunner = (
   command: string,
   args: readonly string[],
+  options?: SkillsCliProcessOptions,
 ) => Promise<SkillsCliRunResult>;

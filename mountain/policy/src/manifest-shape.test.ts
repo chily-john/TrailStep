@@ -259,6 +259,29 @@ describe("language adapter declaration validation", () => {
         code: "tree-adapter-role-invalid",
         contains: 'role "shared"',
       },
+      {
+        label: "unknown adapter field",
+        adapters: [
+          {
+            id: "python",
+            extension: ".py",
+            role: "path-only",
+            bogus: 1,
+            unknown: "x",
+          },
+        ],
+        code: "manifest-field-invalid",
+        contains: '"trees[0].adapters[0]"',
+      },
+      {
+        label: "conflicting extension roles",
+        adapters: [
+          { id: "markdown-raw", extension: ".md", query: "?raw", role: "asset" },
+          { id: "markdown", extension: ".md", role: "path-only" },
+        ],
+        code: "tree-adapter-extension-role-conflict",
+        contains: 'extension ".md"',
+      },
     ];
     for (const entry of cases) {
       const fixture = minimalProject({
@@ -293,7 +316,7 @@ describe("language adapter declaration validation", () => {
     ).toEqual([]);
   });
 
-  it("allows a path-only tree without a tsconfig but still rejects a TS-only tree without one", () => {
+  it("allows an omitted tsconfig on a path-only tree but rejects explicit missing or TS-only", () => {
     const pathOnlyRoot = minimalProject({
       trees: [
         {
@@ -306,10 +329,43 @@ describe("language adapter declaration validation", () => {
     rmSync(join(pathOnlyRoot, "tsconfig.json"));
     expect(manifestProblems(loadArchRegistry(pathOnlyRoot), pathOnlyRoot)).toEqual([]);
 
+    const explicitRoot = minimalProject({
+      trees: [
+        {
+          id: "site",
+          root: ".",
+          tsconfig: "service/missing.json",
+          adapters: [{ id: "python", extension: ".py", role: "path-only" }],
+        },
+      ],
+    });
+    rmSync(join(explicitRoot, "tsconfig.json"));
+    expect(
+      manifestProblems(loadArchRegistry(explicitRoot), explicitRoot).map((problem) => problem.code),
+    ).toContain("tree-tsconfig-missing");
+
     const tsRoot = minimalProject();
     rmSync(join(tsRoot, "tsconfig.json"));
     expect(
       manifestProblems(loadArchRegistry(tsRoot), tsRoot).map((problem) => problem.code),
     ).toContain("tree-tsconfig-missing");
+  });
+
+  it("fails non-ENOENT path errors with structured manifest problems, not raw exceptions", () => {
+    const root = minimalProject({
+      trees: [
+        {
+          id: "site",
+          root: ".",
+          tsconfig: "blocker/tsconfig.json",
+        },
+      ],
+    });
+    writeFileSync(join(root, "blocker"), "not a directory\n", "utf8");
+    let problems: readonly { readonly code: string; readonly message: string }[] = [];
+    expect(() => {
+      problems = manifestProblems(loadArchRegistry(root), root);
+    }).not.toThrow();
+    expect(problems.map((problem) => problem.code)).toContain("tree-tsconfig-missing");
   });
 });

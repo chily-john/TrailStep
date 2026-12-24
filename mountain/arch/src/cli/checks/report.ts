@@ -9,8 +9,8 @@ import {
   type ArchRegistry,
   type ArchTree,
   treeAdapters,
+  treeAllowsMissingTsconfig,
   treeExcludeGlobs,
-  treeHasPathOnlyAdapter,
   treeIncludeGlobs,
   treeManifest,
   treeSourceExtensions,
@@ -89,7 +89,7 @@ export function runArchReport(paths: ArchReportPaths): ArchReport {
     const tsconfig = treeTsconfigPath(paths.repoRoot, tree);
     const graph = buildRuleGraph({
       projectRoot: paths.repoRoot,
-      tsconfig: existsSync(tsconfig) || !treeHasPathOnlyAdapter(tree) ? tsconfig : undefined,
+      tsconfig: existsSync(tsconfig) || !treeAllowsMissingTsconfig(tree) ? tsconfig : undefined,
       manifest: treePolicy,
       include: treeIncludeGlobs(tree),
       exclude: treeExcludeGlobs(tree),

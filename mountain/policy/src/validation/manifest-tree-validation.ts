@@ -14,8 +14,8 @@ import {
   coverageExemptionProblem,
   sourceOutOfScopeProblem,
   treeAdapterProblems,
+  treeAllowsMissingTsconfig,
   treeExcludeProblem,
-  treeHasPathOnlyAdapter,
   treeLayerProblems,
   treeManifest,
 } from "../schema/schema.js";
@@ -76,10 +76,18 @@ export function validateRuleModules(rawRuleModules: unknown): RuleModuleValidati
   return { specifiers, problems };
 }
 function isDirectory(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 function isFile(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -474,7 +482,7 @@ export function registryProblems(
       );
     }
     const tsconfig = tree.tsconfig ?? `${tree.root}/tsconfig.json`;
-    if (!isFile(join(root, tsconfig)) && !treeHasPathOnlyAdapter(tree)) {
+    if (!isFile(join(root, tsconfig)) && !treeAllowsMissingTsconfig(tree)) {
       add(
         "tree-tsconfig-missing",
         `no source adapter configured for tree "${tree.id}": "${tsconfig}" does not exist under ${root}`,

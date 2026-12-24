@@ -82,10 +82,16 @@ function _isDeclarative(rule: RuleId, registry: RuleRegistry): boolean {
   return registry.get(rule)?.appliesTo === "declarative";
 }
 
-/** The production read seam for per-tree rules; injected for tests/fixtures. */
+/**
+ * The production read seam for per-tree rules; injected for tests/fixtures.
+ * A graph built with an injected `AdapterRegistry.readSource` carries that
+ * reader, so rules and placement counters honor the same source seam as graph
+ * construction instead of bypassing it with a direct disk read.
+ */
 export function diskRuleContext(graph: ArchGraph): RuleContext {
   return {
-    readSource: (filePath: string) => ts.sys.readFile(path.join(graph.projectRoot, filePath)),
+    readSource: (filePath: string) =>
+      graph.readSource?.(filePath) ?? ts.sys.readFile(path.join(graph.projectRoot, filePath)),
   };
 }
 

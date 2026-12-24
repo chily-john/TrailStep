@@ -15,6 +15,9 @@ import type { ParsedComponent } from "./component-parser.js";
 /** Whether an edge is needed at runtime or only by the type checker (G-2a). */
 export type EdgeKind = "value" | "type";
 
+/** How a graph file entered the analyzed set: TypeScript or path-only inventory. */
+export type GraphFileLanguage = "typescript" | "path-only";
+
 /** What an adapter-resolved target is: leaf data, a parsed code carrier, or path-only source. */
 type EngineAdapterRole = "asset" | "component" | "path-only";
 
@@ -117,6 +120,8 @@ export interface GraphGroup {
 export interface GraphFile {
   /** Project-root-relative, always `/`-separated so serialized output is stable. */
   readonly path: string;
+  /** TypeScript source or path-only inventory; TS content rules read only the former. */
+  readonly language: GraphFileLanguage;
   /** The group whose root contains this file, or `null` for the ungrouped root bucket. */
   readonly group: string | null;
   readonly rank: number | null;
@@ -213,6 +218,12 @@ export interface ArchGraph {
   readonly resolutionErrors: readonly ResolutionError[];
   readonly parseErrors: readonly ParseError[];
   readonly stats: GraphStats;
+  /**
+   * Reads one project-root-relative source path through the registry that built
+   * this graph. Rule contexts use this seam so an injected `readSource` is
+   * honored consistently; absent on hand-built fixture graphs.
+   */
+  readonly readSource?: (filePath: string) => string | undefined;
 }
 
 /** Inputs to a real-tree graph build. */

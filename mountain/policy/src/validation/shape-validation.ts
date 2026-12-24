@@ -23,6 +23,7 @@ const CONVENTION_STRINGS = [
 const CONVENTION_LISTS = ["fixtureFolderNames", "bannedFolderNames", "reservedFilenames"] as const;
 const CONVENTION_NUMBERS = ["repeatedPrefixThreshold", "ncaCandidateDepth"] as const;
 const RULE_SPEC_STRINGS = ["severity", "anchor", "fix"] as const;
+const ADAPTER_FIELDS = new Set(["id", "extension", "role", "query", "parser", "include"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -324,6 +325,14 @@ function checkPlacementCounters(problems: ProblemList, path: string, value: unkn
 
 function checkAdapters(problems: ProblemList, path: string, value: unknown): void {
   checkObjectArray(problems, path, value, (adapter, adapterPath) => {
+    for (const key of Object.keys(adapter)) {
+      if (!ADAPTER_FIELDS.has(key)) {
+        problems.push({
+          code: "manifest-field-invalid",
+          message: `manifest field "${adapterPath}" has unknown key "${key}"`,
+        });
+      }
+    }
     requireString(problems, `${adapterPath}.id`, adapter.id);
     requireString(problems, `${adapterPath}.extension`, adapter.extension);
     requireString(problems, `${adapterPath}.role`, adapter.role);

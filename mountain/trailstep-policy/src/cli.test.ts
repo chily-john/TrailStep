@@ -355,6 +355,7 @@ function realG9Report(
         projectRoot: paths.repoRoot,
         files: files.map((filePath) => ({
           path: filePath,
+          language: "typescript",
           group: null,
           rank: null,
           layerIndex: null,

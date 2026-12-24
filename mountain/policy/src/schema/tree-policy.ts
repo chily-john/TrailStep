@@ -103,6 +103,16 @@ export function treeHasPathOnlyAdapter(tree: ArchTree): boolean {
 }
 
 /**
+ * True only when a tree may omit its tsconfig because it declares a path-only
+ * adapter and does not explicitly name a tsconfig file. An explicitly declared
+ * tsconfig is configuration data: when its path is missing the tree fails
+ * closed even if path-only adapters could inventory other files.
+ */
+export function treeAllowsMissingTsconfig(tree: ArchTree): boolean {
+  return tree.tsconfig === undefined && treeHasPathOnlyAdapter(tree);
+}
+
+/**
  * Every component extension the trees declare. Changed mode treats a touched
  * file with one of these suffixes as source: the adapter resolves and parses
  * it, so a component edit is analyzable instead of silently non-source. Asset
@@ -156,6 +166,7 @@ export function treeAdapterProblems(
   const sourceExtensions = treeSourceExtensions(tree);
   const seenIds = new Set<string>();
   const seenPairs = new Set<string>();
+  const roleByExtension = new Map<string, string>();
 
   for (const adapter of treeAdapters(tree)) {
     const prefix = `tree "${tree.id}" adapter "${adapter.id}"`;
@@ -199,6 +210,16 @@ export function treeAdapterProblems(
         "tree-adapter-role-invalid",
         `${prefix} role "${role}" must be asset, component, or path-only`,
       );
+    } else {
+      const previousRole = roleByExtension.get(adapter.extension);
+      if (previousRole !== undefined && previousRole !== role) {
+        add(
+          "tree-adapter-extension-role-conflict",
+          `${prefix} extension "${adapter.extension}" is already declared with role "${previousRole}"; one extension has one role`,
+        );
+      } else {
+        roleByExtension.set(adapter.extension, role);
+      }
     }
     if (role === "path-only" && query !== undefined) {
       add("tree-adapter-query-forbidden", `${prefix} path-only adapters must not declare a query`);

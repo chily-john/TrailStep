@@ -182,6 +182,7 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
 
     files.push({
       path: filePath,
+      language: "typescript",
       group: group?.name ?? null,
       rank: group?.rank ?? null,
       layerIndex: group?.layerIndex ?? null,
@@ -270,6 +271,7 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
     const group = groupForFile(groupIndex, absoluteFile);
     files.push({
       path: filePath,
+      language: "path-only",
       group: group?.name ?? null,
       rank: group?.rank ?? null,
       layerIndex: group?.layerIndex ?? null,
@@ -403,6 +405,7 @@ export function buildGraph(options: BuildGraphOptions): ArchGraph {
     recordedImports,
     resolutionErrors,
     parseErrors,
+    readSource: (filePath) => adapterRegistry.readSource(path.resolve(projectRoot, filePath)),
     stats: {
       files: files.length,
       edges: edges.length,

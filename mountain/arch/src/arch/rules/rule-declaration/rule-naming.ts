@@ -16,6 +16,11 @@ function productionDirectFiles(index: RuleIndex, folder: string): readonly strin
   );
 }
 
+/** Direct production files that are TypeScript-language graph inputs. */
+function typescriptProductionDirectFiles(index: RuleIndex, folder: string): readonly string[] {
+  return productionDirectFiles(index, folder).filter((file) => index.typescriptPathSet.has(file));
+}
+
 /** A crude singular/stem form: `agents` → `agent`, `policies` → `policy`. */
 function singularStem(name: string): string {
   if (name.endsWith("ies")) {
@@ -101,7 +106,7 @@ export function v6FrontDoorPresence(graph: ArchGraph, manifest: ArchManifest): D
     if (ownerName === conventions.publicSurfaceFolder) {
       continue;
     }
-    const files = productionDirectFiles(index, folder);
+    const files = typescriptProductionDirectFiles(index, folder);
     if (files.length === 0) {
       continue;
     }

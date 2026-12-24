@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildFixtureGraph } from "../../engine/engine.js";
 import { FIXTURE_MANIFEST } from "../shared/shared.js";
 import { measurePlacement } from "./placement-counters.js";
+import { runRules } from "./run-rules.js";
 
 /**
  * The fixture pins both halves of each counter: which folders count as doors
@@ -81,6 +82,61 @@ describe("placement counters", () => {
     });
   });
 
+  it("keeps path-only TS-looking content out of content/front-door/placement/concept rules while width/naming still apply", () => {
+    const TS_LOOKING = [
+      "export interface Owner { readonly id: string; readonly name: string; readonly kind: string; }",
+      "export function createOwner(): Owner { return { id: '1', name: 'owner', kind: 'x' }; }",
+      "const value = process.env.HOME;",
+      "export { value };",
+      "",
+    ].join("\n");
+    const files: Record<string, string> = {
+      // One non-exporting TS input so the fixture tsconfig has an input; the
+      // package root is outside V-6/V-6b's folder loop and adds no export.
+      "src/index.ts": "const rootValue = 1;\n",
+      "src/contracts/owner/owner.py": TS_LOOKING,
+      "src/contracts/other/other.py": TS_LOOKING,
+      "src/internal/helper/helper.py": TS_LOOKING,
+      "src/naming/part-01.py": "value = 1\n",
+      "src/naming/part-02.py": "value = 2\n",
+      "src/naming/part-03.py": "value = 3\n",
+    };
+    for (let index = 1; index <= 9; index += 1) {
+      files[`src/wide/f${index}.py`] = "value = 1\n";
+    }
+    const adapters = [{ id: "python", extension: ".py", role: "path-only" as const }];
+    const manifest: ArchManifest = {
+      ...FIXTURE_MANIFEST,
+      ruleOrder: ["V-6", "V-6b", "M-6", "N-3", "V-4", "G5"],
+      concepts: [],
+      facts: [],
+      ruleHomes: [],
+    };
+    const fixture = buildFixtureGraph({ files, adapters }, FIXTURE_MANIFEST);
+    try {
+      expect(fixture.graph.files.find((file) => file.path === "src/index.ts")?.language).toBe(
+        "typescript",
+      );
+      expect(fixture.graph.files.filter((file) => file.language === "path-only")).toHaveLength(15);
+      const diagnostics = runRules(fixture.graph, manifest);
+      const rules = diagnostics.map((diagnostic) => diagnostic.rule);
+      expect(rules).not.toContain("V-6");
+      expect(rules).not.toContain("V-6b");
+      expect(rules).not.toContain("M-6");
+      expect(rules).not.toContain("N-3");
+      expect(diagnostics).toContainEqual(
+        expect.objectContaining({ rule: "V-4", file: "src/naming" }),
+      );
+      expect(diagnostics).toContainEqual(expect.objectContaining({ rule: "G5", file: "src/wide" }));
+
+      const counters = measurePlacement(fixture.graph, manifest);
+      expect(counters.doors).toBe(0);
+      expect(counters.exports).toBe(0);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
   it("reads source through the injected context instead of the disk", () => {
     const fixture = buildFixtureGraph({ files: FILES }, FIXTURE_MANIFEST);
     try {
@@ -91,6 +147,39 @@ describe("placement counters", () => {
       });
       expect(counters.doors).toBe(5);
       expect(counters.exports).toBe(0);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("honors the graph's injected adapter readSource in the default placement context", () => {
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/json/json.ts": "export const diskOnly = 1;\n",
+        },
+        adapterRegistry: {
+          parserIds: () => ["script-block"],
+          getComponentParser: () => undefined,
+          readSource: (filePath) =>
+            filePath.endsWith("json.ts") ? "export const injected = 1;\n" : undefined,
+        },
+      },
+      FIXTURE_MANIFEST,
+    );
+    try {
+      expect(measurePlacement(fixture.graph, FIXTURE_MANIFEST).exports).toBe(1);
+      expect(
+        measurePlacement(fixture.graph, FIXTURE_MANIFEST, {
+          readSource: (filePath) =>
+            fixture.graph.readSource?.(filePath)?.replace("injected", "renamed"),
+        }).exports,
+      ).toBe(1);
+      expect(
+        measurePlacement(fixture.graph, FIXTURE_MANIFEST, {
+          readSource: () => "export const a = 1;\nexport const b = 2;\n",
+        }).exports,
+      ).toBe(2);
     } finally {
       fixture.cleanup();
     }

@@ -51,6 +51,7 @@ function graphFixture(options: {
     projectRoot: "/repo",
     files: options.files.map((file) => ({
       path: file.path,
+      language: "typescript",
       group: file.group,
       rank: null,
       layerIndex: null,
@@ -125,10 +126,14 @@ describe("changed-file parsing", () => {
     expect(isSourceFile("src/a.mts")).toBe(true);
     expect(isSourceFile("docs/readme.md")).toBe(false);
     expect(isSourceFile("package.json")).toBe(false);
-    // A declared component extension is source; an undeclared one is not.
+    // A declared component extension is source; an undeclared custom one is not.
     expect(isSourceFile("src/App.svelte", [".svelte"])).toBe(true);
     expect(isSourceFile("src/App.svelte")).toBe(false);
-    expect(isSourceFile("src/App.vue", [".svelte"])).toBe(false);
+    expect(isSourceFile("src/App.custom", [".svelte"])).toBe(false);
+    // Source-like web extensions are touched source so coverage fails closed
+    // when no adapter/exclude/out-of-scope record classifies them.
+    expect(isSourceFile("src/App.vue")).toBe(true);
+    expect(isSourceFile("src/App.jsx")).toBe(true);
     // Recognized non-TS source candidates are touched source so an
     // unclassified file fails closed instead of being dropped as non-source.
     expect(isSourceFile("src/tool.py")).toBe(true);
@@ -168,7 +173,7 @@ describe("listChangedFiles", () => {
         return gitResponse(" M src/App.svelte\0");
       }
       if (command === "diff --name-status -z HEAD --") {
-        return gitResponse("M\0src/App.svelte\0M\0src/Other.vue\0");
+        return gitResponse("M\0src/App.svelte\0M\0src/Other.custom\0");
       }
       if (command === "ls-files --others --exclude-standard -z") {
         return gitResponse("");
@@ -178,11 +183,11 @@ describe("listChangedFiles", () => {
 
     expect(listChangedFiles("/repo", git, { sourceExtensions: [".svelte"] })).toMatchObject({
       touched: ["src/App.svelte"],
-      nonSource: ["src/Other.vue"],
+      nonSource: ["src/Other.custom"],
     });
     expect(listChangedFiles("/repo", git)).toMatchObject({
       touched: [],
-      nonSource: ["src/App.svelte", "src/Other.vue"],
+      nonSource: ["src/App.svelte", "src/Other.custom"],
     });
   });
 

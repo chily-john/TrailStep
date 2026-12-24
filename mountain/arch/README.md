@@ -42,16 +42,22 @@ Tree analysis has two adapter kinds, declared per tree in readable JSON under
 `trees[].adapters`:
 
 - **Dependency adapters** (`role: "asset"` or `"component"`) handle non-TypeScript
-  import targets. Built-ins are TypeScript/JavaScript source and the Svelte
-  `.svelte` `<script>` block parser (`parser: "script-block"`). A component
-  declaration needs a registered parser kind; a missing parser fails closed as a
-  parse error. Assets are recorded imports with no node or edge; components are
-  parsed nodes with their own edges and stay outside source rules.
+  import targets. The engine owns specifier extraction and target resolution;
+  TypeScript/JavaScript source extraction is built in, and a component uses a
+  registered parser kind (the built-in kind is `script-block`, which extracts
+  `<script>` blocks). A component declaration needs a registered parser kind; a
+  missing or unknown parser kind fails validation/parse closed. Assets are
+  recorded imports with no node or edge; components are parsed nodes with their
+  own edges and stay outside source rules, while separate component coverage
+  still requires every declared component file to be reachable.
 - **Path-only adapters** (`role: "path-only"`) declare an extension/language as
-  first-class inventory for path, shape, naming and width rules. Matching files
-  appear in the analyzed source set with no specifier extraction, no graph
-  edges, and no unresolved-import diagnostics. A path-only tree may omit a
-  tsconfig when it has no TypeScript inputs.
+  first-class inventory for path, shape, naming and width rules only. Matching
+  files appear in the analyzed graph as `language: "path-only"` entries with no
+  TypeScript content parsing, no specifier extraction, no graph edges, and no
+  unresolved-import diagnostics; TypeScript content/front-door/placement/concept
+  parse rules skip them. A path-only tree may omit its tsconfig (an omitted path
+  is allowed); an explicitly declared tsconfig path that does not exist still
+  fails closed.
 
 ```json
 {
@@ -62,25 +68,40 @@ Tree analysis has two adapter kinds, declared per tree in readable JSON under
 }
 ```
 
-The adapter contract splits language-specific work from the engine: an
-adapter supplies source reading, specifier extraction (written path plus
-value/type kind), component/code parsing, and the target mapping; the engine
-owns target resolution, grouping, and deterministic edge building. The
-adapter registry is open: register a parser kind or source reader with
-`createAdapterRegistry(...)` from `@mountain/arch` and pass it to
-`runArchCheck({ root, adapterRegistry })` or `buildGraph({ adapterRegistry })`.
-The CLI and manifest validation use the built-in registry (`script-block`), so
-custom parser kinds are a programmatic consumer seam; path-only declarations
-need no code registration. Malformed or null declarations fail validation with
-structured manifest problems, and a declared parser kind outside the run's
-registry fails closed.
+The runtime adapter registry is open at two programmatic hooks:
+`createAdapterRegistry({ componentParsers, readSource })` from `@mountain/arch`
+can register or override component parser kinds and replace the source-text
+reader. Pass it to `runArchCheck({ root, adapterRegistry })` or
+`buildGraph({ adapterRegistry })`; the reader is honored by graph construction
+and by per-tree rule/placement contexts. Invalid registrations fail closed at
+construction (a non-function `readSource`, malformed parser object, or empty
+parser id). Parser kinds and reader are the exact injectable contract in this
+slice: dependency specifier extraction and target resolution (TypeScript/
+JavaScript plus relative adapter targets) are engine-internal and closed, so a
+consumer cannot register a new semantic dependency adapter callback through the
+registry; path-only declarations need no code registration. The CLI and
+manifest validation use the built-in registry (`script-block`), so custom
+parser kinds are a programmatic consumer seam.
 
-Unclassified non-TypeScript source files under a tree root (common source
-extensions such as `.py` and `.rs` not covered by a declared adapter) fail
-coverage closed in every mode; declare a path-only adapter, exclude the path
-with a reason, or record it in `sourceOutOfScope`. No Python/Rust dependency
-extraction is implemented. Runtime baseline is Node 24 with TypeScript/JS
-adapter code; built-in parser kinds need no extra runtime dependency.
+Manifest validation fails closed with structured problems for malformed or null
+adapter entries, unknown roles, invalid extensions/queries, duplicate ids or
+`(extension, query)` pairs, one extension declared with two roles, a parser on
+`asset`/`path-only`, a missing component parser, or a component parser kind
+outside the supplied registry vocabulary. A declared dependency adapter that
+matches an import but points at a missing/outside-tree target or a registered
+component parse error also fails closed (resolution or parse diagnostic).
+
+Unclassified source-like files under a tree root (common extensions such as
+`.jsx`, `.vue`, `.astro`, `.mdx`, `.py`, `.rs` and the other declared
+candidates) fail coverage closed in every mode; only a declared path-only
+adapter, a tree exclude with a reason, or a `sourceOutOfScope` record clears
+that check. Asset and component declarations do not clear it; component files
+are verified by the separate component-coverage lane. JavaScript
+`.js`/`.mjs`/`.cjs` and Svelte `.svelte` retain their existing handling
+(scripts/tooling are recorded explicitly and Svelte uses its component
+adapter). No Python/Rust dependency extraction is implemented. Runtime baseline
+is Node 24 with TypeScript/JS adapter code; built-in parser kinds need no extra
+runtime dependency.
 
 ## Programmatic surface
 

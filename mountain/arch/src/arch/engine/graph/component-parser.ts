@@ -140,7 +140,7 @@ function scriptBlocks(sourceText: string): {
  * coordinates. `lang="js"` needs no special case: the TypeScript parser accepts
  * JavaScript, and the file's script kind never changes the specifier visitor.
  */
-export function parseComponentScripts(filePath: string, sourceText: string): ParsedComponent {
+function parseComponentScripts(filePath: string, sourceText: string): ParsedComponent {
   const { blocks, errors } = scriptBlocks(sourceText);
   const specifiers: CollectedSpecifier[] = [];
   const parseErrors: ParseError[] = errors.map((error) =>
@@ -190,6 +190,17 @@ const DEFAULT_READ_SOURCE: AdapterSourceReader = (filePath) => ts.sys.readFile(f
  */
 export function createAdapterRegistry(options: AdapterRegistryOptions = {}): AdapterRegistry {
   const parsers = new Map<string, ComponentParser>([["script-block", BUILTIN_SCRIPT_BLOCK_PARSER]]);
+  if (
+    options.componentParsers !== undefined &&
+    (options.componentParsers === null ||
+      typeof options.componentParsers !== "object" ||
+      Array.isArray(options.componentParsers))
+  ) {
+    throw new Error("adapter registry: componentParsers must be an object map");
+  }
+  if (options.readSource !== undefined && typeof options.readSource !== "function") {
+    throw new Error("adapter registry: readSource must be a function when declared");
+  }
   for (const [id, parser] of Object.entries(options.componentParsers ?? {})) {
     if (id.trim() === "") {
       throw new Error("adapter registry: component parser ids must be non-empty");

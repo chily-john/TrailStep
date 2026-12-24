@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type ArchRegistry,
+  createAdapterRegistry,
   createDiagnostic,
   DEFAULT_BUDGETS,
   DEFAULT_DEMOTION_PROTOCOL,
@@ -214,6 +215,25 @@ describe("consumer-loaded generic checker", () => {
     const result = runArchCheck({ root });
     expect(result.blocking).toBe(true);
     expect(result.report.trees[0]?.diagnostics.some((d) => d.rule === "G8")).toBe(true);
+  });
+
+  it("honors an injected adapter readSource in per-tree rule contexts", () => {
+    const root = writeFixture(
+      { "src/core/internal/read.ts": "export const value = 1;\n" },
+      manifestRegistry({ "M-6": DEFAULT_RULE_PACK["M-6"] }),
+    );
+    const result = runArchCheck({
+      root,
+      adapterRegistry: createAdapterRegistry({
+        readSource: (filePath) =>
+          filePath.endsWith("src/core/internal/read.ts")
+            ? "export const value = process.env.HOME;\n"
+            : undefined,
+      }),
+    });
+    expect(
+      result.report.trees[0]?.diagnostics.some((diagnostic) => diagnostic.rule === "M-6"),
+    ).toBe(true);
   });
 
   it("evaluates RuleSpec.scope centrally from the manifest", () => {

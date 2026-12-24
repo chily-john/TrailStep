@@ -74,6 +74,7 @@ export type {
   GraphComponent,
   GraphEdge,
   GraphFile,
+  GraphFileLanguage,
   ParsedComponent,
   ParseError,
   RecordedImport,

@@ -65,6 +65,7 @@ export {
   type TreePolicyProblem,
   treeAdapterProblems,
   treeAdapters,
+  treeAllowsMissingTsconfig,
   treeComponentExtensions,
   treeExcludeGlobs,
   treeExcludeProblem,

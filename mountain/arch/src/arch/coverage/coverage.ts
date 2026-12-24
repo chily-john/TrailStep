@@ -39,12 +39,13 @@ import {
   packageModelRoots,
   sourceOutOfScopeProblem,
   treeAdapters,
+  treeAllowsMissingTsconfig,
   treeExcludeGlobs,
   treeExcludeProblem,
-  treeHasPathOnlyAdapter,
   treeIncludeGlobs,
   treeLayerProblems,
   treeManifest,
+  treePathOnlyAdapters,
   treeSourceExtensions,
   treeTsconfigPath,
 } from "@mountain/policy";
@@ -148,7 +149,7 @@ function componentCoverageProblems(
   const tsconfig = treeTsconfigPath(root, tree);
   const graph = buildGraph({
     projectRoot: root,
-    tsconfig: existsSync(tsconfig) || !treeHasPathOnlyAdapter(tree) ? tsconfig : undefined,
+    tsconfig: existsSync(tsconfig) || !treeAllowsMissingTsconfig(tree) ? tsconfig : undefined,
     manifest: treeManifest(manifest, tree),
     include: treeIncludeGlobs(tree),
     exclude: treeExcludeGlobs(tree),
@@ -300,7 +301,7 @@ export function coverageProblems(
       continue;
     }
     const tsconfig = treeTsconfigPath(root, tree);
-    if (!existsSync(tsconfig) && !treeHasPathOnlyAdapter(tree)) {
+    if (!existsSync(tsconfig) && !treeAllowsMissingTsconfig(tree)) {
       add(
         "tree-tsconfig-missing",
         `no source adapter configured for tree "${tree.id}": "${tree.tsconfig ?? path.posix.join(tree.root, "tsconfig.json")}" does not exist under ${root}`,
@@ -349,7 +350,11 @@ export function coverageProblems(
     }
 
     const sourceExtensions = treeSourceExtensions(tree);
-    const adapters = treeAdapters(tree);
+    // Only a path-only declaration classifies a source-like file as
+    // inventory. Asset/component adapters are dependency/component surfaces
+    // (component coverage is checked separately) and must never clear an
+    // otherwise-unclassified source extension.
+    const pathOnlyAdapters = treePathOnlyAdapters(tree);
     for (const absolute of walkTreeFiles(treeRoot)) {
       const repoPath = relativePosixPath(root, absolute);
       const extension = path.posix.extname(repoPath).toLowerCase();
@@ -363,7 +368,7 @@ export function coverageProblems(
         continue;
       }
       const treeRelative = treeRelativePath(tree.root, repoPath);
-      const covered = adapters.some(
+      const covered = pathOnlyAdapters.some(
         (adapter) =>
           adapter.extension === extension && adapterSelectsFile(adapter, treeRelative, repoPath),
       );

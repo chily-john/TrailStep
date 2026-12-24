@@ -77,6 +77,7 @@ export {
   sourceOutOfScopeProblem,
   treeAdapterProblems,
   treeAdapters,
+  treeAllowsMissingTsconfig,
   treeComponentExtensions,
   treeExcludeGlobs,
   treeExcludeProblem,

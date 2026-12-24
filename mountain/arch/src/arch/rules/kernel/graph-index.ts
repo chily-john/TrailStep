@@ -18,8 +18,14 @@ export interface RuleIndex {
   readonly manifest: ArchManifest;
   readonly packageRoot: string;
   readonly allFiles: readonly GraphFile[];
+  readonly fileByPath: ReadonlyMap<string, GraphFile>;
   readonly productionFiles: readonly GraphFile[];
   readonly testFiles: readonly GraphFile[];
+  /** TypeScript-language source files only; path-only inventory is excluded. */
+  readonly typescriptFiles: readonly GraphFile[];
+  readonly typescriptProductionFiles: readonly GraphFile[];
+  readonly typescriptTestFiles: readonly GraphFile[];
+  readonly typescriptPathSet: ReadonlySet<string>;
   readonly productionEdges: readonly GraphEdge[];
   readonly folders: readonly string[];
   readonly folderSet: ReadonlySet<string>;
@@ -160,6 +166,11 @@ export function buildRuleIndex(graph: ArchGraph, manifest: ArchManifest): RuleIn
 
   const productionFiles = graph.files.filter((file) => !isTestFile(file.path));
   const testFiles = graph.files.filter((file) => isTestFile(file.path));
+  const typescriptFiles = graph.files.filter((file) => file.language === "typescript");
+  const typescriptProductionFiles = productionFiles.filter(
+    (file) => file.language === "typescript",
+  );
+  const typescriptTestFiles = testFiles.filter((file) => file.language === "typescript");
   const productionEdges = graph.edges.filter(
     (edge) => !isTestFile(edge.from) && !isTestFile(edge.to),
   );
@@ -169,8 +180,13 @@ export function buildRuleIndex(graph: ArchGraph, manifest: ArchManifest): RuleIn
     manifest,
     packageRoot,
     allFiles: graph.files,
+    fileByPath: new Map(graph.files.map((file) => [file.path, file] as const)),
     productionFiles,
     testFiles,
+    typescriptFiles,
+    typescriptProductionFiles,
+    typescriptTestFiles,
+    typescriptPathSet: new Set(typescriptFiles.map((file) => file.path)),
     productionEdges,
     folders: [...folderSet].sort(),
     folderSet,

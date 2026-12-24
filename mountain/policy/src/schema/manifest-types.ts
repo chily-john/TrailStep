@@ -411,9 +411,16 @@ export const DEFAULT_SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"] as cons
  * silently skipped; a path-only adapter, tree exclude, or `sourceOutOfScope`
  * record is the clearing path. JavaScript `.js`/`.mjs`/`.cjs` are deliberately
  * absent because toolchain scripts share those extensions and are recorded
- * explicitly where a project wants them analyzed.
+ * explicitly where a project wants them analyzed; `.jsx`, `.vue`, `.astro` and
+ * `.mdx` are source-like and must be classified, not silently skipped. Svelte
+ * `.svelte` is a component extension owned by the component adapter/coverage
+ * lane, never a path-only source extension.
  */
 export const DEFAULT_UNCLASSIFIED_SOURCE_EXTENSIONS = [
+  ".jsx",
+  ".vue",
+  ".astro",
+  ".mdx",
   ".py",
   ".pyi",
   ".rs",

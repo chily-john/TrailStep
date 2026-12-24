@@ -1097,9 +1097,9 @@ describe("graph building", () => {
 
     try {
       const graph = fixture.graph;
-      expect(graph.files.map((file) => [file.path, file.group])).toEqual([
-        ["src/lower/lower.ts", "lower"],
-        ["src/lower/tool.py", "lower"],
+      expect(graph.files.map((file) => [file.path, file.group, file.language])).toEqual([
+        ["src/lower/lower.ts", "lower", "typescript"],
+        ["src/lower/tool.py", "lower", "path-only"],
       ]);
       expect(graph.stats).toEqual({
         files: 2,
@@ -1192,6 +1192,50 @@ describe("graph building", () => {
       ).toThrow(/must declare a parse/);
     } finally {
       unregistered.cleanup();
+    }
+  });
+
+  it("validates registry options at construction and honors injected readSource in graph and contexts", () => {
+    expect(() => createAdapterRegistry({ readSource: null as never })).toThrow(
+      /readSource must be a function/,
+    );
+    expect(() => createAdapterRegistry({ readSource: 42 as never })).toThrow(
+      /readSource must be a function/,
+    );
+    expect(() => createAdapterRegistry({ componentParsers: null as never })).toThrow(
+      /componentParsers must be an object/,
+    );
+
+    const registry = createAdapterRegistry({
+      readSource: (filePath) =>
+        filePath.endsWith("main.ts")
+          ? 'import { target } from "../target/target.js";\nexport const app = target;\n'
+          : filePath.endsWith("target.ts")
+            ? "export const target = 1;\n"
+            : undefined,
+    });
+    const fixture = buildFixtureGraph(
+      {
+        files: {
+          "src/source/main.ts": "export const diskOnly = 1;\n",
+          "src/target/target.ts": "export const diskTarget = 1;\n",
+        },
+        adapterRegistry: registry,
+      },
+      TWO_GROUP_MANIFEST,
+    );
+    try {
+      expect(fixture.graph.edges).toEqual([
+        expect.objectContaining({
+          from: "src/source/main.ts",
+          to: "src/target/target.ts",
+          kind: "value",
+        }),
+      ]);
+      expect(fixture.graph.readSource?.("src/source/main.ts")).toContain("target");
+      expect(fixture.graph.readSource?.("src/absent.ts")).toBeUndefined();
+    } finally {
+      fixture.cleanup();
     }
   });
 });

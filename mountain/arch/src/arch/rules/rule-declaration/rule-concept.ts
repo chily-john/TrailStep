@@ -99,7 +99,10 @@ function rosterDiagnostics(
 
   const owner = concept.ownerPath;
   const source = context.readSource(owner);
-  const production = source !== undefined && !owner.endsWith(manifest.conventions.testSuffix);
+  const graphFile = index.fileByPath.get(owner);
+  const pathOnly = graphFile !== undefined && graphFile.language !== "typescript";
+  const production =
+    source !== undefined && !pathOnly && !owner.endsWith(manifest.conventions.testSuffix);
   if (!production) {
     return [
       createDiagnostic(manifest, "N-3", {
@@ -144,7 +147,7 @@ function rosterDiagnostics(
 /** Every exported object type in the tree's production files, fixtures excluded. */
 function collectTypeShapes(index: RuleIndex, context: RuleContext): TypeShape[] {
   const shapes: TypeShape[] = [];
-  for (const file of index.productionFiles) {
+  for (const file of index.typescriptProductionFiles) {
     if (isFixturePath(index, file.path)) {
       continue;
     }

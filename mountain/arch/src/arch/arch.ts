@@ -29,6 +29,7 @@ export {
   type GraphComponent,
   type GraphEdge,
   type GraphFile,
+  type GraphFileLanguage,
   isInside,
   loadTsconfig,
   type ParsedComponent,

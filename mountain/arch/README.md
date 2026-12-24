@@ -14,10 +14,12 @@ pnpm exec mountain-arch --check
 By default the CLI starts at the invocation cwd and walks up parent directories until it finds `<project>/.mountain/arch.manifest.json`. It needs no `pnpm-workspace.yaml`, root `package.json`, or git repository for `--report` or `--check`; only `--changed` and `--ratchet` invoke git, against the resolved project root. Project-location overrides:
 
 - `--root <dir>` — explicit project root; skips upward discovery.
-- `--config-dir <name>` — config directory name inside the project root (default `.mountain`), matching `configDirectory` in `@mountain/policy`'s loader.
-- `--manifest <path>` — explicit manifest file path, relative to the invocation cwd.
+- `--config-dir <name>` — config directory name inside the project root (default `.mountain`), matching `configDirectory` in `@mountain/policy`'s loader. It relocates config discovery only; default generated artifacts stay under `<project>/.mountain/arch/` unless the manifest's `scorecardPath` overrides them.
+- `--manifest <path>` — explicit manifest file path. A relative path resolves against `--root` when given, otherwise the invocation cwd.
 
-Generated artifacts default under `<project>/.mountain/arch/` (`architecture-scorecard.json`, `dead-code-backlog.json`) unless the manifest's `scorecardPath` or policy config overrides them.
+Generated artifacts default under `<project>/.mountain/arch/` (`architecture-scorecard.json`, `dead-code-backlog.json`) unless the manifest's `scorecardPath` or policy config overrides them; `--config-dir` does not move this default.
+
+`--ratchet` requires the manifest to live inside the resolved project root (including a root-level manifest selected with `--manifest` or `--config-dir .`) so the base worktree can load the same config; an explicit manifest outside `--root` fails closed with exit 2.
 
 ## Programmatic surface
 

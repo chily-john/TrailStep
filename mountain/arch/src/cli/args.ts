@@ -45,10 +45,14 @@ Project config:
                       <root>/<config-dir>/arch.manifest.json unless --manifest.
   --config-dir <name> Config directory name inside the project root (default
                       .mountain; aligns with configDirectory in the loader).
-  --manifest <path>   Explicit manifest file path, relative to the invocation
-                      cwd. Without --root, the project root is the configured
-                      config directory's parent when the manifest sits there,
-                      otherwise the manifest's directory.
+                      Relocates config discovery only; default generated
+                      artifacts stay under <root>/.mountain/arch/ unless the
+                      manifest scorecardPath overrides them.
+  --manifest <path>   Explicit manifest file path. A relative path resolves
+                      against --root when given, otherwise against the
+                      invocation cwd. Without --root, the project root is the
+                      configured config directory's parent when the manifest
+                      sits there, otherwise the manifest's directory.
   Only --changed and --ratchet invoke git, on the resolved project root.
   A consumer may expose its own package script that forwards to this CLI or
   runs a source-mode launcher; the published contract is the mountain-arch bin.
@@ -130,7 +134,8 @@ Output:
 
 Scorecard artifact:
   Default: .mountain/arch/architecture-scorecard.json (or the manifest scorecardPath;
-  gitignored run output, never a committed path).
+  gitignored run output, never a committed path). --config-dir relocates config
+  discovery only; this default remains under <project>/.mountain/arch/.
 
 Dead-code artifacts:
   Backlog: .mountain/arch/dead-code-backlog.json or the policy-configured path, unless
@@ -185,7 +190,9 @@ Changed-mode scope (new debt only):
   path in sourceOutOfScope with a reason.
 Ratchet rule (--ratchet):
   Both sides are full reports compared by tree id; no rule, budget or gate is
-  consulted beyond the two measured fields, so the comparison is data.
+  consulted beyond the two measured fields, so the comparison is data. The
+  manifest must live inside the resolved project root so the base worktree can
+  load the same config; an explicit manifest outside --root fails closed (exit 2).
     strict rise     head.strictViolations > base.strictViolations fails, naming
                     the tree and both counts.
     gate demotion   base.gate is block and head.gate is report fails.

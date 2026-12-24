@@ -249,6 +249,7 @@ describe("architecture CLI argument parsing", () => {
     expect(help).toContain("--base <ref>");
     expect(help).toContain("never a HEAD-only fallback");
     expect(help).toContain(".mountain/arch/architecture-scorecard.json");
+    expect(help).toContain("this default remains under <project>/.mountain/arch/");
     expect(help).toContain("There are no per-rule flags");
     expect(help).toContain("--check");
     expect(help).toContain("Full-tree blocking gate");
@@ -265,6 +266,8 @@ describe("architecture CLI argument parsing", () => {
     expect(help).toContain("walks up parent");
     expect(help).toContain("pnpm-workspace.yaml, package.json or git repository");
     expect(help).toContain("Only --changed and --ratchet invoke git");
+    expect(help).toContain("against --root when given");
+    expect(help).toContain("Relocates config discovery only");
     expect(help).not.toContain("pnpm arch:check");
   });
 
@@ -277,5 +280,7 @@ describe("architecture CLI argument parsing", () => {
     expect(help).toContain("gate demotion");
     expect(help).toContain("removed tree");
     expect(help).toContain("Ratchet rule");
+    expect(help).toContain("manifest must live inside the resolved project root");
+    expect(help).toContain("explicit manifest outside --root fails closed");
   });
 });

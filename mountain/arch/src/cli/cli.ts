@@ -315,15 +315,9 @@ function ratchetPolicyLoader(location: ArchProjectLocation): (repoRoot: string) 
       `--ratchet requires the manifest (${location.manifestPath}) to live inside the project root (${location.root}) so the base worktree can load it`,
     );
   }
-  const configDirectory = path.dirname(relative);
-  const fileName = path.basename(relative);
+  const manifestPath = relative.split(path.sep).join("/");
   return (repoRoot) => {
-    const registry = loadArchRegistry(repoRoot, {
-      ...(configDirectory === "."
-        ? {}
-        : { configDirectory: configDirectory.split(path.sep).join("/") }),
-      fileName,
-    });
+    const registry = loadArchRegistry(repoRoot, { manifestPath });
     return { trees: registry.trees, registry };
   };
 }

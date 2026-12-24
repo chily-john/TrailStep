@@ -12,7 +12,7 @@ export interface GenerateRunNameOptions {
  * Generate a run name from the parsed workflow reference.
  *
  * The canonical generator lives in `@trailstep/core`
- * (`engine/core/src/runs/generate-run-name.ts`) so the CLI and the MCP
+ * (`engine/core/src/internal/run-store/generate-run-name.ts`) so the CLI and the MCP
  * produce the same run name for the same workflow. The CLI derives the
  * readable name from the parsed workflow export name.
  */

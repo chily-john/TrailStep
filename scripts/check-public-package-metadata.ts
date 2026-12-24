@@ -171,8 +171,8 @@ function verifyPublicPackageMetadata(root: string): void {
 
   // A release root is any top-level workspace directory that holds at least
   // one publishable package. Private packages in that root still carry the
-  // release naming and Changesets-ignore contract; a maintenance-only root
-  // (the private `factory/` packages) is out of scope for publish metadata.
+  // release naming and Changesets-ignore contract; a root with no publishable
+  // packages is out of scope for publish metadata.
   const releaseRoots = new Set(
     publishablePackages.map((pkg) => pkg.path.split("/")[0] ?? pkg.path),
   );

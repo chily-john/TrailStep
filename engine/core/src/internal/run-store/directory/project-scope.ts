@@ -1,7 +1,7 @@
 /**
  * One project/runs-root scope resolver for every TrailStep surface.
  *
- * Root discovery used to live only in the CLI (`project/root/root.ts`), so
+ * Root discovery used to live only in the CLI, so
  * read/control commands, MCP tools and the dashboard each anchored on their
  * invocation directory instead. This module is the single implementation:
  * given an invocation directory and environment it resolves the project root

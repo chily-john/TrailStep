@@ -17,7 +17,7 @@ const stateModuleUrl = pathToFileURL(
 /**
  * Regression test for the real bug: the CLI's direct-file workflow resolver
  * loads a workflow's own TypeScript source through `tsx`'s `tsImport` (see
- * `engine/cli/src/internals/workflow-resolution/direct-file-resolver.ts`).
+ * `engine/cli/src/internal/workflows/resolution/direct-file-resolver.ts`).
  * `tsImport` re-transpiles and re-evaluates every module reachable from that
  * entry point -- including this package's own `run-context-storage.ts` --
  * as a second, independent module instantiation, distinct from the one

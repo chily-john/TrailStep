@@ -5,9 +5,8 @@
  * Same-id waits on different parallel branches are distinct waits, so callers
  * that address a wait must disambiguate by branch instead of picking one.
  *
- * These were duplicated in the CLI (`wait-run-helpers.ts`) and the MCP
- * (`run-wait-files.ts`); the MCP package cannot import from the CLI package,
- * so the shared implementation lives in core.
+ * These were duplicated in the CLI and the MCP; the MCP package cannot import
+ * from the CLI package, so the shared implementation lives in core.
  */
 
 import type { Event } from "../../../contracts/events/events.types.js";

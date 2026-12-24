@@ -2,10 +2,8 @@
  * Shared run-artifact directory helpers.
  *
  * These are the single implementation of "where does a run live" for every
- * TrailStep surface (CLI, MCP). They used to be duplicated in
- * `engine/cli/src/internals/runs-root.ts`,
- * `engine/cli/src/internals/commands/wait-run-helpers.ts` and
- * `engine/mcp/src/tools/run-wait-files.ts`; the MCP package cannot import
+ * TrailStep surface (CLI, MCP). They used to be duplicated across the CLI and
+ * MCP; the MCP package cannot import
  * from the CLI package (the CLI already depends on the MCP package), so the
  * shared primitives live here in core.
  *

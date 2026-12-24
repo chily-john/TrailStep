@@ -1,6 +1,5 @@
 import { fail, state, step } from "@trailstep/authoring";
 import { architectureRefsForStep } from "../../../../shared/architecture-context/architecture-context.js";
-import type { ValidateStoryOutput } from "../../../shared/shared.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,
@@ -10,6 +9,7 @@ import {
 } from "../../../shared/story/story.js";
 import { reviewStoryImplementationStep } from "../../review/review-story-implementation/review-story-implementation.js";
 import type { ValidateStoryInput } from "./prompt.js";
+import { loadReplayValidationOutput } from "./validation-replay.js";
 import { runFocusedStoryValidation } from "./validation-runner.js";
 
 export const validateStoryStep = step({ id: "validate-story" }).do(
@@ -24,11 +24,21 @@ export const validateStoryStep = step({ id: "validate-story" }).do(
       return fail(architecture.failure);
     }
 
-    const promptOutput: ValidateStoryOutput = await runFocusedStoryValidation({
-      validationInput: input,
-      cwd: state.cwd,
-      implementationContext: await loadStoryPhaseContext("validate-story"),
-    });
+    const promptOutput = state.isReplayingCompletedStep
+      ? await loadReplayValidationOutput()
+      : await runFocusedStoryValidation({
+          validationInput: input,
+          cwd: state.cwd,
+          implementationContext: await loadStoryPhaseContext("validate-story"),
+        });
+    if (!promptOutput) {
+      return fail({
+        code: "story_validation_replay_missing_result",
+        message:
+          "Cannot replay completed validate-story step because no valid persisted validation result is available.",
+        details: { stepId: "validate-story" },
+      });
+    }
     await state.set(STORY_STATE_KEYS.latestValidationSummary, promptOutput);
     if (promptOutput.blocked) {
       await state.set(

@@ -134,11 +134,32 @@ export interface ArchManifest {
   readonly demotions: readonly DemotionRecord[];
 }
 
+/**
+ * The optional declarative package/workspace model. A project with no package
+ * layer omits it entirely; package-level rules (the built-in package boundary
+ * rule and consumer repo rules) then skip cleanly. When declared, `packages`
+ * lists project-root-relative package roots; each root is a declared tree (so
+ * its layer and analyzed sources come from that tree) and contains a
+ * `package.json` manifest. No filesystem workspace discovery feeds generic
+ * tree analysis.
+ */
+export interface PackageModel {
+  /** Project-root-relative package roots, unique and '/'-separated. */
+  readonly packages: readonly string[];
+}
+
 export interface ArchRegistry extends ArchManifest {
   readonly treeLayers: readonly string[];
   readonly trees: readonly import("./manifest-types.js").ArchTree[];
   readonly coverageExemptions: readonly import("./manifest-types.js").CoverageExemption[];
   readonly sourceOutOfScope: readonly import("./manifest-types.js").SourceOutOfScope[];
+  /**
+   * Optional declarative package/workspace model for package-level rules
+   * (G9 and consumer repo rules). Absent means a tree-only project whose
+   * package rules skip; generic tree analysis never discovers packages from
+   * pnpm-workspace files or package.json.
+   */
+  readonly packageModel?: PackageModel;
   /** Optional consumer-defined deferral slice vocabulary for coverage exemptions. */
   readonly coverageDeferralSlices?: readonly string[];
   /**

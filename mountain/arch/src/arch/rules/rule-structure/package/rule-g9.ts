@@ -318,6 +318,11 @@ export function runPackageRule(
   repoRoot: string,
   policy: ArchManifest,
 ): readonly Diagnostic[] {
+  // Package rules are opt-in: no declared package model means a tree-only
+  // project, so G9 skips cleanly instead of discovering pnpm/package.json.
+  if (registry.packageModel === undefined) {
+    return [];
+  }
   return evaluatePackageRule(policy, collectPackageInput(registry, repoRoot));
 }
 

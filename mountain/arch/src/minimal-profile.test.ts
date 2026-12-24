@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,27 +32,29 @@ function writeProject(
     schemaVersion: 1,
     trees: [{ id: "site", root: "." }],
   },
+  options: { readonly tsconfigPaths?: readonly string[] } = {},
 ): string {
   const root = mkdtempSync(join(tmpdir(), "arch-minimal-profile-"));
   roots.push(root);
   mkdirSync(join(root, ".mountain"), { recursive: true });
   writeFileSync(join(root, ".mountain", "arch.manifest.json"), JSON.stringify(manifest), "utf8");
-  writeFileSync(
-    join(root, "tsconfig.json"),
-    JSON.stringify({
-      compilerOptions: {
-        target: "ES2022",
-        module: "NodeNext",
-        moduleResolution: "NodeNext",
-        strict: true,
-        noEmit: true,
-        skipLibCheck: true,
-        types: [],
-      },
-      include: ["src/**/*.ts"],
-    }),
-    "utf8",
-  );
+  const tsconfig = JSON.stringify({
+    compilerOptions: {
+      target: "ES2022",
+      module: "NodeNext",
+      moduleResolution: "NodeNext",
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+      types: [],
+    },
+    include: ["src/**/*.ts"],
+  });
+  for (const tsconfigPath of options.tsconfigPaths ?? ["tsconfig.json"]) {
+    const absolute = join(root, tsconfigPath);
+    mkdirSync(dirname(absolute), { recursive: true });
+    writeFileSync(absolute, tsconfig, "utf8");
+  }
   for (const [file, source] of Object.entries(files)) {
     const absolute = join(root, file);
     mkdirSync(dirname(absolute), { recursive: true });
@@ -171,5 +173,192 @@ describe("minimal manifest profile", () => {
     expect(check.status).toBe(1);
     const parsed = JSON.parse(check.stdout) as { diagnostics: { rule: string }[] };
     expect(parsed.diagnostics.some((diagnostic) => diagnostic.rule === "G8")).toBe(true);
+  }, 60_000);
+
+  it("runs a single-tree game rooted in an arbitrary folder with no package assumptions", () => {
+    const root = writeProject(
+      {
+        "game/src/main.ts":
+          'import { renderScene } from "./scene/scene.js";\nexport const game = renderScene();\n',
+        "game/src/scene/scene.ts":
+          'export function renderScene(): string {\n  return "scene";\n}\n',
+      },
+      { schemaVersion: 1, trees: [{ id: "game", root: "game" }] },
+      { tsconfigPaths: ["game/tsconfig.json"] },
+    );
+    expect(existsSync(join(root, "package.json"))).toBe(false);
+    expect(existsSync(join(root, "pnpm-workspace.yaml"))).toBe(false);
+
+    const loaded = loadArchRegistry(root);
+    expect(manifestProblems(loaded, root)).toEqual([]);
+    const result = runArchCheck({ root });
+    expect(result.blocking).toBe(false);
+    expect(result.report.trees[0]?.diagnostics).toEqual([]);
+    expect(result.report.packages.diagnostics).toEqual([]);
+    expect(result.report.scorecard.strictViolations).toBe(0);
+
+    const check = runCli(root, ["--check", "--json"]);
+    expect(check.status).toBe(0);
+    expect(check.stderr).toBe("");
+    expect(
+      (JSON.parse(check.stdout) as { scorecard: { strictViolations: number } }).scorecard
+        .strictViolations,
+    ).toBe(0);
+    const report = runCli(root, ["--report", "--json"]);
+    expect(report.status).toBe(0);
+    expect((JSON.parse(report.stdout) as { strictViolations: number }).strictViolations).toBe(0);
+  }, 60_000);
+
+  it("runs a multi-tree project without a package model or any package.json", () => {
+    const root = writeProject(
+      {
+        "app/src/main.ts":
+          'import { renderScreen } from "./screen/screen.js";\nexport const app = renderScreen();\n',
+        "app/src/screen/screen.ts":
+          'export function renderScreen(): string {\n  return "screen";\n}\n',
+        "library/src/index.ts": "export const library = 1;\n",
+      },
+      {
+        schemaVersion: 1,
+        trees: [
+          { id: "app", root: "app" },
+          { id: "library", root: "library" },
+        ],
+      },
+      { tsconfigPaths: ["app/tsconfig.json", "library/tsconfig.json"] },
+    );
+    expect(existsSync(join(root, "package.json"))).toBe(false);
+
+    const loaded = loadArchRegistry(root);
+    expect(manifestProblems(loaded, root)).toEqual([]);
+    const result = runArchCheck({ root });
+    expect(result.blocking).toBe(false);
+    expect(result.report.trees.map((tree) => tree.tree.id)).toEqual(["app", "library"]);
+    expect(result.report.trees.flatMap((tree) => tree.diagnostics)).toEqual([]);
+    expect(result.report.packages.diagnostics).toEqual([]);
+    expect(result.report.scorecard.strictViolations).toBe(0);
+
+    const check = runCli(root, ["--check", "--json"]);
+    expect(check.status).toBe(0);
+    expect(check.stderr).toBe("");
+  }, 60_000);
+
+  it("skips G9 with no package model and diagnoses the same workspace when declared", () => {
+    const files = {
+      "packages/low/package.json": JSON.stringify({
+        name: "@fixture/low",
+        dependencies: { "@fixture/high": "workspace:*" },
+      }),
+      "packages/high/package.json": JSON.stringify({ name: "@fixture/high" }),
+      "packages/low/src/index.ts": "export const low = 1;\n",
+      "packages/high/src/index.ts": "export const high = 1;\n",
+    };
+    const baseManifest = {
+      schemaVersion: 1,
+      treeLayers: ["low", "high"],
+      trees: [
+        { id: "low", root: "packages/low", layer: "low" },
+        { id: "high", root: "packages/high", layer: "high" },
+      ],
+    };
+    const root = writeProject(files, baseManifest, {
+      tsconfigPaths: ["packages/low/tsconfig.json", "packages/high/tsconfig.json"],
+    });
+
+    const treeOnly = loadArchRegistry(root);
+    expect(manifestProblems(treeOnly, root)).toEqual([]);
+    const skipped = runArchCheck({ root });
+    expect(skipped.blocking).toBe(false);
+    expect(skipped.report.packages.diagnostics).toEqual([]);
+    expect(runCli(root, ["--check", "--json"]).status).toBe(0);
+
+    writeFileSync(
+      join(root, ".mountain", "arch.manifest.json"),
+      JSON.stringify({
+        ...baseManifest,
+        packageModel: { packages: ["packages/low", "packages/high"] },
+      }),
+      "utf8",
+    );
+    const declaredLoaded = loadArchRegistry(root);
+    expect(manifestProblems(declaredLoaded, root)).toEqual([]);
+    const checked = runArchCheck({ root });
+    expect(checked.blocking).toBe(true);
+    expect(checked.report.packages.diagnostics).toHaveLength(1);
+    expect(checked.report.packages.diagnostics[0]).toMatchObject({
+      rule: "G9",
+      message: expect.stringContaining("package-layer-upward"),
+    });
+
+    const cli = runCli(root, ["--check", "--json"]);
+    expect(cli.status).toBe(1);
+    const parsed = JSON.parse(cli.stdout) as { diagnostics: { rule: string }[] };
+    expect(parsed.diagnostics.some((diagnostic) => diagnostic.rule === "G9")).toBe(true);
+  }, 60_000);
+
+  it("fails closed with structured manifest validation for malformed or invalid package models", () => {
+    const base = { schemaVersion: 1, trees: [{ id: "site", root: "." }] };
+    const cases = [
+      {
+        label: "declared null",
+        manifest: { ...base, packageModel: null },
+        code: "manifest-field-invalid",
+        contains: '"packageModel"',
+      },
+      {
+        label: "packages not an array",
+        manifest: { ...base, packageModel: { packages: "nope" } },
+        code: "manifest-field-invalid",
+        contains: '"packageModel.packages"',
+      },
+      {
+        label: "missing root",
+        manifest: { ...base, packageModel: { packages: ["missing"] } },
+        code: "package-model-root-missing",
+        contains: "missing",
+      },
+      {
+        label: "missing package.json",
+        manifest: { ...base, packageModel: { packages: ["."] } },
+        code: "package-model-manifest-missing",
+        contains: '"."',
+      },
+      {
+        label: "duplicate root",
+        manifest: { ...base, packageModel: { packages: [".", "."] } },
+        code: "package-model-root-duplicate",
+        contains: '"."',
+      },
+    ] as const;
+    for (const { label, manifest, code, contains } of cases) {
+      const root = writeProject(CLEAN_FILES, manifest);
+      const loaded = loadArchRegistry(root);
+      const problems = manifestProblems(loaded, root);
+      expect(
+        problems.some((problem) => problem.code === code && problem.message.includes(contains)),
+        `${label}: expected ${code} (${contains}), received ${JSON.stringify(problems)}`,
+      ).toBe(true);
+
+      const check = runCli(root, ["--check", "--json"]);
+      expect(check.status, label).toBe(2);
+      expect(check.stderr, label).toContain(code);
+      expect(check.stderr, label).not.toContain("TypeError");
+      expect(check.stderr, label).not.toContain("Cannot read properties");
+    }
+
+    const invalidManifestRoot = writeProject(
+      {
+        ...CLEAN_FILES,
+        "package.json": "{not-json",
+      },
+      { ...base, packageModel: { packages: ["."] } },
+    );
+    const invalidLoaded = loadArchRegistry(invalidManifestRoot);
+    expect(manifestProblems(invalidLoaded, invalidManifestRoot)).toContainEqual(
+      expect.objectContaining({ code: "package-model-manifest-invalid" }),
+    );
+    const invalidCli = runCli(invalidManifestRoot, ["--check", "--json"]);
+    expect(invalidCli.status).toBe(2);
+    expect(invalidCli.stderr).toContain("package-model-manifest-invalid");
   }, 60_000);
 });

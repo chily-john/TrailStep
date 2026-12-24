@@ -17,6 +17,21 @@ import {
 } from "./manifest-types.js";
 
 /**
+ * The declared package roots, sorted and deduplicated. This is the single
+ * reader for the optional package model: an absent model means no package
+ * rules run, and no generic tree analysis consults pnpm or package.json.
+ */
+export function packageModelRoots(
+  model: { readonly packages: readonly string[] } | undefined,
+): readonly string[] {
+  return model === undefined
+    ? []
+    : [...new Set(model.packages)].sort((left, right) =>
+        left < right ? -1 : left > right ? 1 : 0,
+      );
+}
+
+/**
  * Layer-configuration problems, or an empty list when the ladder is valid data.
  *
  * Shared by registry validation and the fail-closed coverage guard, so the CLI

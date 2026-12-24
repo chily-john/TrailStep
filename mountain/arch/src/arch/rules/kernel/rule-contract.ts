@@ -63,6 +63,7 @@ export interface RepoRuleContext {
   readonly registry: ArchRegistry;
   readonly readText: (repoRelativePath: string) => string | undefined;
   readonly listFiles: (repoRelativeDir: string) => readonly string[];
+  /** Declared package roots from the manifest package model; empty when absent. */
   readonly listWorkspacePackages: () => readonly string[];
 }
 

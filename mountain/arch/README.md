@@ -34,6 +34,8 @@ A single-tree TypeScript project can start with the minimal manifest profile: `s
 
 `--check` and `--report` validate the manifest against the resolved project root and exit 2 on a missing/unsupported `schemaVersion` or malformed declared fields.
 
+Trees can be any project-relative folder root (a single app, game, website or library tree, or a package-free multi-tree hierarchy). Package/workspace rules are opt-in: declare `packageModel: { "packages": ["<root>", ...] }` in the manifest to run the built-in package boundary rule (`G9`) and expose those roots to consumer repo rules. Without `packageModel`, no `pnpm-workspace.yaml`/`package.json` discovery feeds tree analysis and package rules skip cleanly; a malformed declared model fails closed with structured manifest validation.
+
 ## Programmatic surface
 
 A consumer configures the checker with a JSON manifest in `<project-root>/.mountain/arch.manifest.json` loaded through `@mountain/policy`. Consumer rule modules are registered either through `runArchCheck({ root, manifest?, rules })` or by declaring project-root-relative paths in the manifest's `ruleModules` array; each module exports a rule-module array (named `rules`, default, or its single exported array), and the generic launcher loads them over the built-ins:

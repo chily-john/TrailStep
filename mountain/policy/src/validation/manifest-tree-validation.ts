@@ -2,9 +2,8 @@
  * Tree-body and registry validation for `manifestProblems`.
  *
  * Split out of `manifest-validation.ts` to keep both files under the 600-line
- * budget (G6, Biome-owned). The body checks are shared verbatim by every tree;
- * the registry checks are the fail-closed tree/coverage invariants that a new
- * tree or a deferred package must satisfy.
+ * budget (G6, Biome-owned). Body checks are shared; registry checks are the
+ * fail-closed tree/coverage invariants.
  */
 
 import { statSync } from "node:fs";
@@ -22,7 +21,7 @@ import {
 import { ruleHomeVocabularyProblems, treeFactProblems } from "./fact-validation.js";
 import { folderLexiconProblems } from "./lexicon-validation.js";
 import type { ManifestProblem } from "./manifest-validation.js";
-
+import { packageModelProblems } from "./package-model-validation.js";
 export interface RuleModuleProblem {
   readonly code: string;
   readonly message: string;
@@ -425,6 +424,10 @@ export function registryProblems(manifest: ArchRegistry, root: string): readonly
   // malformed id, or a tree naming an undeclared layer is an operational
   // error: the layer rule must never guess an order.
   for (const problem of treeLayerProblems(manifest)) {
+    add(problem.code, problem.message);
+  }
+
+  for (const problem of packageModelProblems(manifest.packageModel, root)) {
     add(problem.code, problem.message);
   }
 

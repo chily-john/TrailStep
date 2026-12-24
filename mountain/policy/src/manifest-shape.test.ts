@@ -73,6 +73,7 @@ describe("declared null fields are not masked by minimal-profile defaults", () =
     "coverageExemptions",
     "sourceOutOfScope",
     "placementCounters",
+    "packageModel",
   ] as const;
 
   it("preserves and rejects declared null optional top-level fields", () => {
@@ -176,6 +177,22 @@ describe("malformed declared shapes fail closed with structured manifest problem
       name: "partial placementCounters",
       overrides: { placementCounters: {} },
       path: '"placementCounters.exportsDenominator"',
+    },
+    { name: "packageModel string", overrides: { packageModel: "nope" }, path: '"packageModel"' },
+    {
+      name: "packageModel packages string",
+      overrides: { packageModel: { packages: "nope" } },
+      path: '"packageModel.packages"',
+    },
+    {
+      name: "packageModel null entry",
+      overrides: { packageModel: { packages: [null] } },
+      path: '"packageModel.packages[0]"',
+    },
+    {
+      name: "packageModel unknown key",
+      overrides: { packageModel: { packages: [], extra: true } },
+      path: '"packageModel"',
     },
   ];
 

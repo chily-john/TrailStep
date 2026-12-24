@@ -100,13 +100,16 @@ function tree(packageRoot: string, id = "a"): ArchTree {
 
 function registry(
   trees: readonly ArchTree[],
-  options: Partial<Pick<ArchRegistry, "coverageExemptions" | "sourceOutOfScope">> = {},
+  options: Partial<
+    Pick<ArchRegistry, "coverageExemptions" | "sourceOutOfScope" | "packageModel">
+  > = {},
 ): ArchRegistry {
   return {
     ...manifest,
     trees,
     coverageExemptions: options.coverageExemptions ?? [],
     sourceOutOfScope: options.sourceOutOfScope ?? [],
+    ...(options.packageModel === undefined ? {} : { packageModel: options.packageModel }),
   };
 }
 
@@ -155,7 +158,7 @@ describe("coverage guard", () => {
     expect(coverageProblems(registry([tree("packages/a")]), root)).toEqual([]);
   });
 
-  it("discovers a package under a new top-level workspace root instead of escaping the gate", () => {
+  it("ignores workspace files for generic coverage and flags declared unlisted packages", () => {
     const root = tempRepo();
     coveredPackage(root);
     writeFileSync(
@@ -167,7 +170,16 @@ describe("coverage guard", () => {
     writeTsconfig(root, "tools/new-package", ["src/**/*.ts"]);
     writeFile(root, "tools/new-package/src/index.ts", "export const fresh = 1;\n");
 
-    const problems = coverageProblems(registry([tree("packages/a")]), root);
+    // pnpm-workspace/package.json discovery must not feed generic coverage:
+    // without a declared package model, only tree roots are checked.
+    expect(coverageProblems(registry([tree("packages/a")]), root)).toEqual([]);
+
+    const problems = coverageProblems(
+      registry([tree("packages/a")], {
+        packageModel: { packages: ["packages/a", "tools/new-package"] },
+      }),
+      root,
+    );
     expect(problems).toContainEqual(
       expect.objectContaining({
         code: "package-unlisted",
@@ -202,12 +214,21 @@ describe("coverage guard", () => {
     ).toEqual([]);
   });
 
-  it("fails closed on an unlisted workspace package", () => {
+  it("fails closed on a declared package that is neither a tree nor an exemption", () => {
     const root = tempRepo();
     coveredPackage(root);
     writePackage(root, "packages/unlisted");
 
-    const problems = coverageProblems(registry([tree("packages/a")]), root);
+    // The same on-disk workspace package is invisible without a package model;
+    // declaring it in the model is what makes the gate fail closed.
+    expect(coverageProblems(registry([tree("packages/a")]), root)).toEqual([]);
+
+    const problems = coverageProblems(
+      registry([tree("packages/a")], {
+        packageModel: { packages: ["packages/a", "packages/unlisted"] },
+      }),
+      root,
+    );
     expect(problems).toContainEqual(
       expect.objectContaining({
         code: "package-unlisted",

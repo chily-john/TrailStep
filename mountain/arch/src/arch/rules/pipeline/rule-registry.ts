@@ -12,8 +12,12 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { type ArchRegistry, type RuleId, validateRuleModules } from "@mountain/policy";
-import { workspacePackageDirectories } from "../../../workspace/workspace.js";
+import {
+  type ArchRegistry,
+  packageModelRoots,
+  type RuleId,
+  validateRuleModules,
+} from "@mountain/policy";
 import type {
   DeclarativeRuleModule,
   RepoRuleContext,
@@ -203,7 +207,9 @@ function loadManifestRuleModules(
   repoRoot: string,
   specifiers: readonly string[],
 ): readonly RuleModule[] {
-  const requireFromRoot = createRequire(path.join(repoRoot, "package.json"));
+  // createRequire only needs an absolute filename to anchor node_modules
+  // resolution; it does not require a package.json in the consumer project.
+  const requireFromRoot = createRequire(path.join(repoRoot, "mountain-arch-rule-loader.cjs"));
   const modules: RuleModule[] = [];
   for (const specifier of specifiers) {
     const resolved = path.resolve(repoRoot, specifier);
@@ -272,6 +278,6 @@ export function createRepoRuleContext(registry: ArchRegistry, repoRoot: string):
     registry,
     readText: tryRead,
     listFiles,
-    listWorkspacePackages: () => workspacePackageDirectories(repoRoot),
+    listWorkspacePackages: () => packageModelRoots(registry.packageModel),
   };
 }

@@ -335,6 +335,20 @@ function checkAdapters(problems: ProblemList, path: string, value: unknown): voi
   });
 }
 
+function checkPackageModel(problems: ProblemList, path: string, value: unknown): void {
+  const record = requireRecord(problems, path, value);
+  if (record === null) return;
+  for (const key of Object.keys(record)) {
+    if (key !== "packages") {
+      problems.push({
+        code: "manifest-field-invalid",
+        message: `manifest field "${path}" has unknown key "${key}"`,
+      });
+    }
+  }
+  requireStringArray(problems, `${path}.packages`, record.packages);
+}
+
 function checkExcludes(problems: ProblemList, path: string, value: unknown): void {
   checkObjectArray(problems, path, value, (entry, entryPath) => {
     requireString(problems, `${entryPath}.glob`, entry.glob);
@@ -416,6 +430,9 @@ export function manifestShapeProblems(manifest: unknown): readonly ManifestProbl
   checkCoverageExemptions(problems, "coverageExemptions", manifest.coverageExemptions);
   checkSourceOutOfScope(problems, "sourceOutOfScope", manifest.sourceOutOfScope);
   checkPlacementCounters(problems, "placementCounters", manifest.placementCounters);
+  if (manifest.packageModel !== undefined) {
+    checkPackageModel(problems, "packageModel", manifest.packageModel);
+  }
   if (manifest.coverageDeferralSlices !== undefined) {
     requireStringArray(problems, "coverageDeferralSlices", manifest.coverageDeferralSlices);
   }

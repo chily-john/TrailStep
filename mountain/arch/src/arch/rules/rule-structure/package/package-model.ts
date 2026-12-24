@@ -1,7 +1,7 @@
 /**
- * Reads the package boundary G9 evaluates: one `package.json` per tree package
- * plus the source specifiers of the files the coverage guard already assigns
- * to that tree.
+ * Reads the package boundary G9 evaluates: one `package.json` per declared
+ * package-model root plus the source specifiers of the files the coverage
+ * guard already assigns to that root's tree.
  *
  * The model is built ONCE per CLI invocation. It never reads the registry from
  * a rule: the evaluator in `rule-g9.ts` receives plain data, so a fixture
@@ -10,7 +10,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { ArchRegistry, ArchTree } from "@mountain/policy";
+import { type ArchRegistry, type ArchTree, packageModelRoots } from "@mountain/policy";
 import { analyzedTreeFiles } from "../../../coverage/coverage.js";
 import { collectSpecifiers } from "../../../engine/engine.js";
 import type { PackageInfo, PackageInput, PackageSourceFile } from "./package-types.js";
@@ -42,8 +42,8 @@ function readPackageManifest(tree: ArchTree, repoRoot: string): PackageManifest 
   const filePath = path.posix.join(tree.root, "package.json");
   const absolute = path.join(repoRoot, ...filePath.split("/"));
   if (!existsSync(absolute)) {
-    // A tree is a source folder, not necessarily a publishable package. Only
-    // tree packages participate in G9.
+    // Declared package roots must carry a manifest; `packageInfo` fails closed
+    // when this returns null.
     return null;
   }
   const parsed: unknown = JSON.parse(readFileSync(absolute, "utf8"));
@@ -73,10 +73,10 @@ function sourceFile(filePath: string, repoRoot: string, testSuffix: string): Pac
   };
 }
 
-function packageInfo(tree: ArchTree, repoRoot: string, testSuffix: string): PackageInfo | null {
+function packageInfo(tree: ArchTree, repoRoot: string, testSuffix: string): PackageInfo {
   const manifest = readPackageManifest(tree, repoRoot);
   if (manifest === null) {
-    return null;
+    throw new Error(`package model: "${tree.root}/package.json" is missing`);
   }
   return {
     id: tree.id,
@@ -90,18 +90,21 @@ function packageInfo(tree: ArchTree, repoRoot: string, testSuffix: string): Pack
 }
 
 /**
- * Builds the repo-level model from the registry. Files come from the coverage
- * guard's `analyzedTreeFiles`, so G9 and the fail-closed guard cannot disagree
- * about which sources belong to a package.
+ * Builds the repo-level model from the registry's declared package model.
+ * Files come from the coverage guard's `analyzedTreeFiles`, so G9 and the
+ * fail-closed guard cannot disagree about which sources belong to a package.
+ * A tree-only registry (no `packageModel`) yields an empty package list.
  */
 export function collectPackageInput(registry: ArchRegistry, repoRoot: string): PackageInput {
   const testSuffix = registry.conventions.testSuffix;
+  const treesByRoot = new Map(registry.trees.map((tree) => [tree.root, tree] as const));
   const packages: PackageInfo[] = [];
-  for (const tree of registry.trees) {
-    const info = packageInfo(tree, repoRoot, testSuffix);
-    if (info !== null) {
-      packages.push(info);
+  for (const packageRoot of packageModelRoots(registry.packageModel)) {
+    const tree = treesByRoot.get(packageRoot);
+    if (tree === undefined) {
+      throw new Error(`package model: declared package root "${packageRoot}" has no matching tree`);
     }
+    packages.push(packageInfo(tree, repoRoot, testSuffix));
   }
   return { treeLayers: registry.treeLayers, packages };
 }

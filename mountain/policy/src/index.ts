@@ -36,6 +36,8 @@ export {
   matchesAnyGlob,
   normalizeArchRegistry,
   type OmittedPlacementCounter,
+  type PackageModel,
+  packageModelRoots,
   type RankGroup,
   type RankLayer,
   type RankLevel,

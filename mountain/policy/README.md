@@ -15,4 +15,19 @@ The minimal profile requires only the schema version, one tree (its kebab-case `
 }
 ```
 
+Package/workspace rules are opt-in through the optional top-level `packageModel`. Each declared root must be a project-relative folder with a `package.json` manifest and a matching tree (the tree supplies its layer and analyzed sources):
+
+```json
+{
+  "schemaVersion": 1,
+  "packageModel": { "packages": ["apps/web", "packages/lib"] },
+  "trees": [
+    { "id": "web", "root": "apps/web" },
+    { "id": "lib", "root": "packages/lib" }
+  ]
+}
+```
+
+When `packageModel` is omitted, generic tree analysis never reads `pnpm-workspace.yaml`, workspace globs or `package.json`, and package-level rules skip cleanly. A declared but malformed model (wrong shape, invalid/missing root, unreadable `package.json`) fails closed with structured manifest problems.
+
 `loadArchRegistry` returns the normalized, deep-frozen registry. Manifest `ruleModules` stay project-root-relative and consumer rules register through the checker's open rule registry.

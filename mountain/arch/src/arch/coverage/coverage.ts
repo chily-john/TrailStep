@@ -6,12 +6,12 @@
  * recorded out of scope with a reason. The tsconfig only decides which files
  * the analyzer *can* see; a file the tsconfig silently omits still fails here.
  *
- * Workspace packages are discovered from the single workspace-layout reader
- * (`pnpm-workspace.yaml` / root `package.json#workspaces`), never from a
- * hardcoded root list. A package is covered when it is exactly one tree root
- * or carries a `coverageExemption` with a reason; an unlisted package is an
- * operational error in every CLI mode (exit 2), so a new package or a new
- * top-level workspace root cannot be silently invisible to the checker.
+ * Packages are declarative: only a manifest `packageModel` lists them. Generic
+ * tree analysis never reads `pnpm-workspace.yaml`, workspace globs or
+ * `package.json`; a tree-only project omits the model and is checked purely by
+ * its tree roots. When a package model is declared, each package root must be
+ * a tree root or carry a `coverageExemption` with a reason; an unlisted
+ * declared package is an operational error in every CLI mode (exit 2).
  *
  * One circular import is deliberate: `coverage.ts` imports the tree helpers,
  * and the registry (`manifest.ts`) imports the tree data, but neither imports
@@ -34,6 +34,7 @@ import type { ArchRegistry, ArchTree } from "@mountain/policy";
 import {
   coverageExemptionProblem,
   matchesAnyGlob,
+  packageModelRoots,
   sourceOutOfScopeProblem,
   treeAdapters,
   treeExcludeGlobs,
@@ -45,7 +46,6 @@ import {
   treeTsconfigPath,
 } from "@mountain/policy";
 import ts from "typescript";
-import { workspacePackageDirectories } from "../../workspace/workspace.js";
 import {
   buildGraph,
   compareStrings,
@@ -126,16 +126,6 @@ function walkFiles(
     }
   }
   return files;
-}
-
-/**
- * The workspace package roots, derived from the single workspace-layout
- * reader (workspace patterns + discovered manifests), sorted and
- * `/`-separated. A directory without a package manifest is not a workspace
- * package and is not the guard's business.
- */
-export function discoverWorkspacePackages(root: string): readonly string[] {
-  return [...workspacePackageDirectories(root)].sort(compareStrings);
 }
 
 /**
@@ -303,13 +293,13 @@ export function coverageProblems(manifest: ArchRegistry, root: string): readonly
     }
   }
 
-  for (const packageRoot of discoverWorkspacePackages(root)) {
+  for (const packageRoot of packageModelRoots(manifest.packageModel)) {
     if (treeRoots.has(packageRoot) || exemptions.has(packageRoot)) {
       continue;
     }
     add(
       "package-unlisted",
-      `workspace package "${packageRoot}" is neither a tree root nor a coverage exemption; declare its tree or record an exemption with a reason`,
+      `declared package "${packageRoot}" is neither a tree root nor a coverage exemption; declare its tree or record an exemption with a reason`,
     );
   }
 

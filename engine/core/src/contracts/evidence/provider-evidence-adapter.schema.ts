@@ -390,7 +390,7 @@ export function parseProviderEvidenceAdapter(value: unknown): ProviderEvidenceAd
       diagnostics: [
         {
           code: "unsupported-version",
-          message: `unsupported provider evidence adapter version ${schemaVersion}`,
+          message: `unsupported provider evidence adapter schemaVersion; expected version ${PROVIDER_EVIDENCE_SCHEMA_VERSION}`,
         },
       ],
     };
@@ -459,7 +459,7 @@ export function parseProviderUsageEvidenceRequest(
       diagnostics: [
         {
           code: "unsupported-version",
-          message: `unsupported provider evidence request kind "${kind.slice(0, 64)}" version ${schemaVersion}`,
+          message: `unsupported provider evidence request kind or schemaVersion; expected kind "${PROVIDER_EVIDENCE_REQUEST_KIND}" version ${PROVIDER_EVIDENCE_SCHEMA_VERSION}`,
         },
       ],
     };
@@ -511,7 +511,7 @@ export function parseProviderUsageEvidence(value: unknown): ProviderUsageEvidenc
       diagnostics: [
         {
           code: "unsupported-version",
-          message: `unsupported provider usage evidence kind "${kind.slice(0, 64)}" version ${schemaVersion}`,
+          message: `unsupported provider usage evidence kind or schemaVersion; expected kind "${PROVIDER_EVIDENCE_RESPONSE_KIND}" version ${PROVIDER_EVIDENCE_SCHEMA_VERSION}`,
         },
       ],
     };

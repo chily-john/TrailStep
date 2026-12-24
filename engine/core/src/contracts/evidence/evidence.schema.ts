@@ -289,7 +289,7 @@ export function parseRunEvidence(value: unknown): RunEvidenceParseResult {
     const diagnostics: readonly EvidenceDiagnostic[] = [
       {
         code: "unsupported-version",
-        message: `unsupported evidence kind "${kind.slice(0, 64)}" version ${schemaVersion}`,
+        message: `unsupported evidence kind or schemaVersion; expected kind "${RUN_EVIDENCE_KIND}" version ${RUN_EVIDENCE_SCHEMA_VERSION}`,
       },
     ];
     return { status: "unsupported-version", kind, schemaVersion, diagnostics };

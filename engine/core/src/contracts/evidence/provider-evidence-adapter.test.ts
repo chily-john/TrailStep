@@ -6,9 +6,12 @@ import {
   parseProviderUsageEvidenceRequest,
   providerUsageEvidenceRequestSchema,
 } from "./provider-evidence-adapter.schema.js";
-import type {
-  ProviderUsageEvidenceRequestV1,
-  ProviderUsageEvidenceV1,
+import {
+  PROVIDER_EVIDENCE_REQUEST_KIND,
+  PROVIDER_EVIDENCE_RESPONSE_KIND,
+  PROVIDER_EVIDENCE_SCHEMA_VERSION,
+  type ProviderUsageEvidenceRequestV1,
+  type ProviderUsageEvidenceV1,
 } from "./provider-evidence-adapter.types.js";
 
 function runRef(): ProviderUsageEvidenceRequestV1["candidates"][number]["run"] {
@@ -89,6 +92,13 @@ function response(overrides: Partial<ProviderUsageEvidenceV1> = {}): Record<stri
   };
 }
 
+function hasControlCharacters(value: string): boolean {
+  return [...value].some((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code <= 0x1f || code === 0x7f;
+  });
+}
+
 describe("provider evidence contract parsing", () => {
   it("parses a V1 request and drops a legacy operation field and unknown keys", () => {
     const input = request() as unknown as Record<string, unknown>;
@@ -131,11 +141,43 @@ describe("provider evidence contract parsing", () => {
     expect(parseProviderUsageEvidenceRequest(missingProvider).status).toBe("malformed");
   });
 
+  it("redacts an untrusted kind and version from unsupported request diagnostics", () => {
+    const maliciousKind = `evil\n\r\t\u0000\u001b[31m"quote"${"x".repeat(100)}`;
+    const result = parseProviderUsageEvidenceRequest({
+      ...request(),
+      kind: maliciousKind,
+      schemaVersion: 7,
+    });
+    expect(result.status).toBe("unsupported-version");
+    if (result.status === "unsupported-version") {
+      expect(result.kind).toBe(maliciousKind);
+      expect(result.schemaVersion).toBe(7);
+      expect(result.diagnostics[0]?.code).toBe("unsupported-version");
+      const message = result.diagnostics[0]?.message ?? "";
+      expect(message.length).toBeGreaterThan(0);
+      expect(message).toContain(PROVIDER_EVIDENCE_REQUEST_KIND);
+      expect(message).toContain(`version ${PROVIDER_EVIDENCE_SCHEMA_VERSION}`);
+      expect(message).not.toContain("evil");
+      expect(message).not.toContain(maliciousKind);
+      expect(message).not.toContain('"quote"');
+      expect(hasControlCharacters(message)).toBe(false);
+    }
+  });
+
   it("requires a callable readUsage and a V1 adapter version", () => {
     expect(parseProviderEvidenceAdapter({ schemaVersion: 1 }).status).toBe("malformed");
-    expect(
-      parseProviderEvidenceAdapter({ schemaVersion: 2, readUsage: () => undefined }).status,
-    ).toBe("unsupported-version");
+    const futureAdapter = parseProviderEvidenceAdapter({
+      schemaVersion: 999,
+      readUsage: () => undefined,
+    });
+    expect(futureAdapter.status).toBe("unsupported-version");
+    if (futureAdapter.status === "unsupported-version") {
+      expect(futureAdapter.schemaVersion).toBe(999);
+      expect(futureAdapter.diagnostics[0]?.message).toContain(
+        `version ${PROVIDER_EVIDENCE_SCHEMA_VERSION}`,
+      );
+      expect(futureAdapter.diagnostics[0]?.message).not.toContain("999");
+    }
 
     const valid = parseProviderEvidenceAdapter({
       schemaVersion: 1,
@@ -199,9 +241,33 @@ describe("provider evidence contract parsing", () => {
   });
 
   it("rejects future versions, malformed V1 responses and invalid counters", () => {
-    expect(parseProviderUsageEvidence({ ...response(), schemaVersion: 2 }).status).toBe(
-      "unsupported-version",
-    );
+    const futureResponse = parseProviderUsageEvidence({ ...response(), schemaVersion: 2 });
+    expect(futureResponse.status).toBe("unsupported-version");
+    if (futureResponse.status === "unsupported-version") {
+      expect(futureResponse.diagnostics[0]?.message).toContain(PROVIDER_EVIDENCE_RESPONSE_KIND);
+      expect(futureResponse.diagnostics[0]?.message).toContain(
+        `version ${PROVIDER_EVIDENCE_SCHEMA_VERSION}`,
+      );
+    }
+    const maliciousKind = `evil\n\r\t\u0000\u001b[31m"quote"${"x".repeat(100)}`;
+    const maliciousResponse = parseProviderUsageEvidence({
+      ...response(),
+      kind: maliciousKind,
+      schemaVersion: 7,
+    });
+    expect(maliciousResponse.status).toBe("unsupported-version");
+    if (maliciousResponse.status === "unsupported-version") {
+      expect(maliciousResponse.kind).toBe(maliciousKind);
+      expect(maliciousResponse.schemaVersion).toBe(7);
+      const message = maliciousResponse.diagnostics[0]?.message ?? "";
+      expect(message.length).toBeGreaterThan(0);
+      expect(message).toContain(PROVIDER_EVIDENCE_RESPONSE_KIND);
+      expect(message).toContain(`version ${PROVIDER_EVIDENCE_SCHEMA_VERSION}`);
+      expect(message).not.toContain("evil");
+      expect(message).not.toContain(maliciousKind);
+      expect(message).not.toContain('"quote"');
+      expect(hasControlCharacters(message)).toBe(false);
+    }
     expect(parseProviderUsageEvidence({ ...response(), status: "partial" }).status).toBe(
       "malformed",
     );

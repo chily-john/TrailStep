@@ -9,6 +9,8 @@ import {
 import {
   EVIDENCE_DIAGNOSTIC_CODES,
   type EvidenceSourceRef,
+  RUN_EVIDENCE_KIND,
+  RUN_EVIDENCE_SCHEMA_VERSION,
   type RunEvidence,
 } from "./evidence.types.js";
 
@@ -37,6 +39,13 @@ function sourceRun(): Record<string, unknown> {
     workflowId: "workflow-a",
     identityQuality: "explicit",
   };
+}
+
+function hasControlCharacters(value: string): boolean {
+  return [...value].some((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code <= 0x1f || code === 0x7f;
+  });
 }
 
 describe("parseRunEvidence", () => {
@@ -84,6 +93,10 @@ describe("parseRunEvidence", () => {
     if (futureResult.status === "unsupported-version") {
       expect(futureResult.schemaVersion).toBe(2);
       expect(futureResult.diagnostics[0]?.code).toBe("unsupported-version");
+      expect(futureResult.diagnostics[0]?.message).toContain(RUN_EVIDENCE_KIND);
+      expect(futureResult.diagnostics[0]?.message).toContain(
+        `version ${RUN_EVIDENCE_SCHEMA_VERSION}`,
+      );
     }
 
     const otherKind = { ...minimalEvidence(), kind: "trailstep.other" };
@@ -99,6 +112,29 @@ describe("parseRunEvidence", () => {
 
     expect(parseRunEvidence(null).status).toBe("malformed");
     expect(parseRunEvidence({ kind: "trailstep.run-evidence" }).status).toBe("malformed");
+  });
+
+  it("redacts an untrusted kind and version from unsupported-version diagnostics", () => {
+    const maliciousKind = `evil\n\r\t\u0000\u001b[31m"quote"${"x".repeat(100)}`;
+    const result = parseRunEvidence({
+      ...minimalEvidence(),
+      kind: maliciousKind,
+      schemaVersion: 7,
+    });
+    expect(result.status).toBe("unsupported-version");
+    if (result.status === "unsupported-version") {
+      expect(result.kind).toBe(maliciousKind);
+      expect(result.schemaVersion).toBe(7);
+      expect(result.diagnostics[0]?.code).toBe("unsupported-version");
+      const message = result.diagnostics[0]?.message ?? "";
+      expect(message.length).toBeGreaterThan(0);
+      expect(message).toContain(RUN_EVIDENCE_KIND);
+      expect(message).toContain(`version ${RUN_EVIDENCE_SCHEMA_VERSION}`);
+      expect(message).not.toContain("evil");
+      expect(message).not.toContain(maliciousKind);
+      expect(message).not.toContain('"quote"');
+      expect(hasControlCharacters(message)).toBe(false);
+    }
   });
 
   it("rejects malformed envelope fields and bad observation values", () => {

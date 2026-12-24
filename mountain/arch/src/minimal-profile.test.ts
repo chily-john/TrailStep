@@ -20,6 +20,17 @@ const CLEAN_FILES: Record<string, string> = {
   "src/pages/pages.ts": 'export function renderHome(): string {\n  return "home";\n}\n',
 };
 
+const INLINE_IMPORT_PARSER: ComponentParser = {
+  parse(_filePath, sourceText) {
+    const match = /from\s+"([^"]+)"/u.exec(sourceText);
+    return {
+      specifiers:
+        match === null ? [] : [{ specifier: match[1] ?? "", kind: "value", line: 1, column: 1 }],
+      parseErrors: [],
+    };
+  },
+};
+
 const REACH_IN_FILES: Record<string, string> = {
   "src/app.ts": 'import { secret } from "./ui/private.js";\nexport const app = secret;\n',
   "src/ui/ui.ts": "export const ui = 1;\n",
@@ -603,5 +614,146 @@ describe("minimal manifest profile", () => {
     expect(graph?.resolutionErrors).toEqual([]);
     expect(graph?.componentEdges).toHaveLength(2);
     expect(result.blocking).toBe(false);
+  }, 60_000);
+
+  it("clears web component adapters through real component coverage with a registered parser", () => {
+    const extensions = [".vue", ".jsx", ".astro", ".mdx"] as const;
+    const adapters = extensions.map((extension, index) => ({
+      id: `web-component-${index + 1}`,
+      extension,
+      role: "component",
+      parser: "inline-import",
+    }));
+    const imports = extensions
+      .map((extension, index) => `import C${index} from "./View${index}${extension}";`)
+      .join("\n");
+    const files: Record<string, string> = {
+      "src/app.ts": `${imports}\nexport const views = [C0, C1, C2, C3];\n`,
+      "src/target.ts": "export const target = 1;\n",
+    };
+    extensions.forEach((extension, index) => {
+      files[`src/View${index}${extension}`] =
+        'import { target } from "./target.js";\nvoid target;\n';
+    });
+    const root = writeProject(files, {
+      schemaVersion: 1,
+      trees: [{ id: "site", root: ".", adapters }],
+    });
+    expect(
+      manifestProblems(loadArchRegistry(root), root, undefined, {
+        componentParsers: ["inline-import"],
+      }),
+    ).toEqual([]);
+
+    const result = runArchCheck({
+      root,
+      adapterRegistry: createAdapterRegistry({
+        componentParsers: { "inline-import": INLINE_IMPORT_PARSER },
+      }),
+    });
+    const graph = result.report.trees[0]?.graph;
+    expect(graph?.components.map((component) => component.path)).toEqual([
+      "src/View0.vue",
+      "src/View1.jsx",
+      "src/View2.astro",
+      "src/View3.mdx",
+    ]);
+    expect(graph?.recordedImports).toHaveLength(4);
+    expect(graph?.componentEdges).toHaveLength(8);
+    expect(graph?.parseErrors).toEqual([]);
+    expect(graph?.resolutionErrors).toEqual([]);
+    expect(result.blocking).toBe(false);
+  }, 60_000);
+
+  it("fails closed for component adapters without a registered parser and for unadapted source-like files", () => {
+    const files = {
+      ...CLEAN_FILES,
+      "src/View.vue": "<template><div /></template>\n",
+      "src/App.svelte": "<template><div /></template>\n",
+    };
+    const missingParserRoot = writeProject(files, {
+      schemaVersion: 1,
+      trees: [
+        {
+          id: "site",
+          root: ".",
+          adapters: [{ id: "vue", extension: ".vue", role: "component" }],
+        },
+      ],
+    });
+    expect(
+      manifestProblems(loadArchRegistry(missingParserRoot), missingParserRoot).map(
+        (problem) => problem.code,
+      ),
+    ).toContain("tree-adapter-parser-missing");
+    expect(() => runArchCheck({ root: missingParserRoot })).toThrow(/tree-adapter-parser-missing/);
+
+    const unknownParserRoot = writeProject(files, {
+      schemaVersion: 1,
+      trees: [
+        {
+          id: "site",
+          root: ".",
+          adapters: [{ id: "vue", extension: ".vue", role: "component", parser: "missing-parser" }],
+        },
+      ],
+    });
+    expect(
+      manifestProblems(loadArchRegistry(unknownParserRoot), unknownParserRoot).map(
+        (problem) => problem.code,
+      ),
+    ).toContain("tree-adapter-parser-unknown");
+    expect(() => runArchCheck({ root: unknownParserRoot })).toThrow(/tree-adapter-parser-unknown/);
+
+    const noAdapterRoot = writeProject(files);
+    expect(manifestProblems(loadArchRegistry(noAdapterRoot), noAdapterRoot)).toEqual([]);
+    let message = "";
+    try {
+      runArchCheck({ root: noAdapterRoot });
+    } catch (error) {
+      message = String(error);
+    }
+    expect(message).toContain("source-file-unclassified");
+    expect(message).toContain('"src/View.vue"');
+    expect(message).toContain('"src/App.svelte"');
+  }, 60_000);
+
+  it("keeps built-in script-block svelte support while failing unimported components closed", () => {
+    const manifest = {
+      schemaVersion: 1,
+      trees: [
+        {
+          id: "site",
+          root: ".",
+          adapters: [
+            { id: "svelte", extension: ".svelte", role: "component", parser: "script-block" },
+          ],
+        },
+      ],
+    };
+    const importedRoot = writeProject(
+      {
+        "src/app.ts": 'import App from "./App.svelte";\nexport const app = App;\n',
+        "src/App.svelte":
+          '<script lang="ts">\nimport { target } from "./target.js";\nexport const value = target;\n</script>\n<main />\n',
+        "src/target.ts": "export const target = 1;\n",
+      },
+      manifest,
+    );
+    const result = runArchCheck({ root: importedRoot });
+    const graph = result.report.trees[0]?.graph;
+    expect(graph?.components.map((component) => component.path)).toEqual(["src/App.svelte"]);
+    expect(graph?.parseErrors).toEqual([]);
+    expect(result.blocking).toBe(false);
+
+    const orphanRoot = writeProject({ ...CLEAN_FILES, "src/App.svelte": "<main />\n" }, manifest);
+    let message = "";
+    try {
+      runArchCheck({ root: orphanRoot });
+    } catch (error) {
+      message = String(error);
+    }
+    expect(message).toContain("component-file-uncovered");
+    expect(message).toContain('"src/App.svelte"');
   }, 60_000);
 });

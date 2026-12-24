@@ -408,19 +408,22 @@ export const DEFAULT_SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"] as cons
  * Source-code extensions the checker recognizes as source candidates even when
  * no tree source extension or adapter covers them. An unclassified file with
  * one of these extensions fails closed as a coverage issue instead of being
- * silently skipped; a path-only adapter, tree exclude, or `sourceOutOfScope`
- * record is the clearing path. JavaScript `.js`/`.mjs`/`.cjs` are deliberately
- * absent because toolchain scripts share those extensions and are recorded
- * explicitly where a project wants them analyzed; `.jsx`, `.vue`, `.astro` and
- * `.mdx` are source-like and must be classified, not silently skipped. Svelte
- * `.svelte` is a component extension owned by the component adapter/coverage
- * lane, never a path-only source extension.
+ * silently skipped; a path-only adapter, a tree exclude, or a `sourceOutOfScope`
+ * record clears it, and a component adapter clears it only through verified
+ * component coverage (a registered parser and an actual component graph node).
+ * JavaScript `.js`/`.mjs`/`.cjs` are deliberately absent because toolchain
+ * scripts share those extensions and are recorded explicitly where a project
+ * wants them analyzed; `.jsx`, `.vue`, `.astro`, `.mdx` and `.svelte` are
+ * source-like and must be classified, not silently skipped. Svelte `.svelte`
+ * stays a component extension owned by the component adapter/coverage lane,
+ * never a path-only source extension.
  */
 export const DEFAULT_UNCLASSIFIED_SOURCE_EXTENSIONS = [
   ".jsx",
   ".vue",
   ".astro",
   ".mdx",
+  ".svelte",
   ".py",
   ".pyi",
   ".rs",

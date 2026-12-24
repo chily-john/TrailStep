@@ -289,8 +289,61 @@ describe("coverage guard", () => {
     const problems = coverageProblems(registry([componentTree]), orphaned);
     expect(problems).toEqual([
       expect.objectContaining({
+        code: "source-file-unclassified",
+        message: expect.stringContaining('"packages/a/src/Orphan.svelte"'),
+      }),
+      expect.objectContaining({
         code: "component-file-uncovered",
         message: expect.stringContaining('"packages/a/src/Orphan.svelte"'),
+      }),
+    ]);
+  });
+
+  it("clears a declared web component adapter only through verified component coverage", () => {
+    const root = tempRepo();
+    coveredPackage(root);
+    writeFile(
+      root,
+      "packages/a/src/main.ts",
+      'import View from "./View.vue";\nexport const view = View;\n',
+    );
+    writeFile(
+      root,
+      "packages/a/src/View.vue",
+      '<script lang="ts">\nconst view = 1;\n</script>\n<template><div /></template>\n',
+    );
+    const componentTree: ArchTree = {
+      ...tree("packages/a"),
+      adapters: [{ id: "vue", extension: ".vue", role: "component", parser: "script-block" }],
+    };
+
+    expect(coverageProblems(registry([componentTree]), root)).toEqual([]);
+
+    // The declaration alone cannot clear the source lane when its parser kind
+    // is not registered in the registry used to validate coverage.
+    const unregisteredTree: ArchTree = {
+      ...componentTree,
+      adapters: [{ id: "vue", extension: ".vue", role: "component", parser: "custom-vue" }],
+    };
+    expect(coverageProblems(registry([unregisteredTree]), root)).toContainEqual(
+      expect.objectContaining({
+        code: "source-file-unclassified",
+        message: expect.stringContaining('"packages/a/src/View.vue"'),
+      }),
+    );
+
+    // An unimported component is not a graph node, so the component lane and
+    // the unclassified-source lane both keep it closed.
+    writeFile(root, "packages/a/src/Other.vue", "<template><div /></template>\n");
+    const orphanProblems = coverageProblems(registry([componentTree]), root);
+    expect(orphanProblems).toEqual([
+      expect.objectContaining({
+        code: "source-file-unclassified",
+        message: expect.stringContaining('"packages/a/src/Other.vue"'),
+      }),
+      expect.objectContaining({
+        code: "component-file-uncovered",
+        message: expect.stringContaining('"packages/a/src/Other.vue"'),
       }),
     ]);
   });
@@ -653,32 +706,32 @@ describe("coverage guard", () => {
     expect(graph.recordedImports).toEqual([]);
   });
 
-  it("fails closed on unclassified .jsx/.vue source unless a path-only adapter classifies them", () => {
+  it("fails closed on unclassified web source unless a path-only adapter classifies it", () => {
     const root = tempRepo();
     coveredPackage(root);
     writeFile(root, "packages/a/src/App.jsx", "export const App = () => null;\n");
     writeFile(root, "packages/a/src/View.vue", "<template><div /></template>\n");
+    writeFile(root, "packages/a/src/Page.astro", "---\nconst page = 1;\n---\n");
+    writeFile(root, "packages/a/src/Doc.mdx", "# doc\n");
     const base = tree("packages/a");
 
     const problems = coverageProblems(registry([base]), root);
-    expect(problems).toContainEqual(
-      expect.objectContaining({
-        code: "source-file-unclassified",
-        message: expect.stringContaining('"packages/a/src/App.jsx"'),
-      }),
-    );
-    expect(problems).toContainEqual(
-      expect.objectContaining({
-        code: "source-file-unclassified",
-        message: expect.stringContaining('"packages/a/src/View.vue"'),
-      }),
-    );
+    for (const file of ["App.jsx", "View.vue", "Page.astro", "Doc.mdx"]) {
+      expect(problems).toContainEqual(
+        expect.objectContaining({
+          code: "source-file-unclassified",
+          message: expect.stringContaining(`"packages/a/src/${file}"`),
+        }),
+      );
+    }
 
     const classified: ArchTree = {
       ...base,
       adapters: [
         { id: "jsx", extension: ".jsx", role: "path-only" },
         { id: "vue", extension: ".vue", role: "path-only" },
+        { id: "astro", extension: ".astro", role: "path-only" },
+        { id: "mdx", extension: ".mdx", role: "path-only" },
       ],
     };
     expect(coverageProblems(registry([classified]), root)).toEqual([]);

@@ -26,7 +26,10 @@
  * by building that tree's graph — the only object that knows which components
  * an import actually reached — and requiring every declared component file to
  * be a `components` node. An unimported component therefore fails coverage
- * (`component-file-uncovered`) instead of becoming a silent blind spot.
+ * (`component-file-uncovered`) instead of becoming a silent blind spot. A
+ * component adapter with a registered parser also satisfies unclassified-source
+ * coverage for its extension only when the file is actually a component node in
+ * that graph; the declaration alone never clears a source candidate.
  */
 
 import { existsSync, statSync } from "node:fs";
@@ -55,6 +58,7 @@ import {
   adapterSelectsFile,
   buildGraph,
   compareStrings,
+  DEFAULT_ADAPTER_REGISTRY,
   isInside,
   loadTsconfig,
   relativePosixPath,
@@ -131,16 +135,23 @@ export function analyzedTreeFiles(tree: ArchTree, root: string): readonly string
  * asset-only tree (`?raw` Markdown) never pays for it, and a TS-only tree keeps
  * today's coverage walk exactly.
  */
-function componentCoverageProblems(
+interface ComponentCoverage {
+  /** Unimported or excluded component files, in sorted path order. */
+  readonly problems: readonly CoverageProblem[];
+  /** Every reached component node, mapped to the adapter that resolved it. */
+  readonly covered: ReadonlyMap<string, string>;
+}
+
+function componentCoverage(
   manifest: ArchRegistry,
   tree: ArchTree,
   root: string,
   outOfScopeGlobs: readonly string[],
   adapterRegistry?: AdapterRegistry,
-): readonly CoverageProblem[] {
+): ComponentCoverage {
   const componentAdapters = treeAdapters(tree).filter((adapter) => adapter.role === "component");
   if (componentAdapters.length === 0) {
-    return [];
+    return { problems: [], covered: new Map() };
   }
 
   // `includeTests: true` mirrors `buildRuleGraph`: the tree's analyzed set
@@ -159,7 +170,9 @@ function componentCoverageProblems(
     treeRoot: tree.root,
     includeTests: true,
   });
-  const covered = new Set(graph.components.map((component) => component.path));
+  const covered = new Map(
+    graph.components.map((component) => [component.path, component.adapterId] as const),
+  );
   const treeRoot = path.join(root, tree.root);
   const excluded = treeExcludeGlobs(tree);
   const problems: CoverageProblem[] = [];
@@ -188,7 +201,7 @@ function componentCoverageProblems(
     });
   }
 
-  return problems;
+  return { problems, covered };
 }
 
 /** Every file under the tree root whose extension makes it source. */
@@ -350,10 +363,31 @@ export function coverageProblems(
     }
 
     const sourceExtensions = treeSourceExtensions(tree);
-    // Only a path-only declaration classifies a source-like file as
-    // inventory. Asset/component adapters are dependency/component surfaces
-    // (component coverage is checked separately) and must never clear an
-    // otherwise-unclassified source extension.
+    const component = componentCoverage(
+      manifest,
+      tree,
+      root,
+      outOfScopeGlobs,
+      options.adapterRegistry,
+    );
+    const parserRegistry = options.adapterRegistry ?? DEFAULT_ADAPTER_REGISTRY;
+    // A component adapter clears unclassified-source coverage only for an
+    // extension whose parser is actually registered and whose file reached the
+    // component lane as a graph node. The declaration alone is not a whitelist.
+    const verifiedComponentAdapters = new Set(
+      treeAdapters(tree)
+        .filter(
+          (adapter) =>
+            adapter.role === "component" &&
+            adapter.parser !== undefined &&
+            parserRegistry.getComponentParser(adapter.parser) !== undefined,
+        )
+        .map((adapter) => adapter.id),
+    );
+    // Only a path-only declaration classifies a source-like file as inventory.
+    // Asset adapters are dependency surfaces and never clear an unclassified
+    // source extension; component adapters clear it only through verified
+    // component coverage above.
     const pathOnlyAdapters = treePathOnlyAdapters(tree);
     for (const absolute of walkTreeFiles(treeRoot)) {
       const repoPath = relativePosixPath(root, absolute);
@@ -368,26 +402,23 @@ export function coverageProblems(
         continue;
       }
       const treeRelative = treeRelativePath(tree.root, repoPath);
-      const covered = pathOnlyAdapters.some(
+      const coveredByPathOnly = pathOnlyAdapters.some(
         (adapter) =>
           adapter.extension === extension && adapterSelectsFile(adapter, treeRelative, repoPath),
       );
-      if (covered) {
+      const componentAdapterId = component.covered.get(repoPath);
+      const coveredByComponent =
+        componentAdapterId !== undefined && verifiedComponentAdapters.has(componentAdapterId);
+      if (coveredByPathOnly || coveredByComponent) {
         continue;
       }
       add(
         "source-file-unclassified",
-        `tree "${tree.id}": "${repoPath}" is a source file with extension "${extension}" not covered by a declared adapter; declare a path-only adapter for "${extension}", exclude it with a reason, or record it in sourceOutOfScope`,
+        `tree "${tree.id}": "${repoPath}" is a source file with extension "${extension}" not covered by a declared adapter; declare a path-only or component adapter for "${extension}", exclude it with a reason, or record it in sourceOutOfScope`,
       );
     }
 
-    for (const problem of componentCoverageProblems(
-      manifest,
-      tree,
-      root,
-      outOfScopeGlobs,
-      options.adapterRegistry,
-    )) {
+    for (const problem of component.problems) {
       add(problem.code, problem.message);
     }
   }

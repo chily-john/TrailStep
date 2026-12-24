@@ -92,16 +92,19 @@ matches an import but points at a missing/outside-tree target or a registered
 component parse error also fails closed (resolution or parse diagnostic).
 
 Unclassified source-like files under a tree root (common extensions such as
-`.jsx`, `.vue`, `.astro`, `.mdx`, `.py`, `.rs` and the other declared
-candidates) fail coverage closed in every mode; only a declared path-only
-adapter, a tree exclude with a reason, or a `sourceOutOfScope` record clears
-that check. Asset and component declarations do not clear it; component files
-are verified by the separate component-coverage lane. JavaScript
-`.js`/`.mjs`/`.cjs` and Svelte `.svelte` retain their existing handling
-(scripts/tooling are recorded explicitly and Svelte uses its component
-adapter). No Python/Rust dependency extraction is implemented. Runtime baseline
-is Node 24 with TypeScript/JS adapter code; built-in parser kinds need no extra
-runtime dependency.
+`.jsx`, `.vue`, `.astro`, `.mdx`, `.svelte`, `.py`, `.rs` and the other declared
+candidates) fail coverage closed in every mode. A declared path-only adapter, a
+tree exclude with a reason, or a `sourceOutOfScope` record clears that check. A
+declared component adapter clears it only through the component-coverage lane:
+its parser kind must be registered and the file must be an actual component node
+in the tree graph (imported from analyzed source or another covered component),
+so the declaration alone never whitelists an extension. Asset declarations never
+clear it, and an unimported component stays closed in both the component and
+source lanes. JavaScript `.js`/`.mjs`/`.cjs` retain their existing handling
+(scripts/tooling are recorded explicitly where a project wants them analyzed).
+No Python/Rust dependency extraction is implemented. Runtime baseline is Node 24
+with TypeScript/JS adapter code; built-in parser kinds need no extra runtime
+dependency.
 
 ## Programmatic surface
 

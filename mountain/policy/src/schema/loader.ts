@@ -9,7 +9,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { ArchRegistry } from "./manifest.js";
-import { manifestSchemaVersionProblem, normalizeArchRegistry } from "./manifest-profile.js";
+import { ManifestError } from "./manifest-error.js";
+import { manifestSchemaVersionProblem, normalizeArchRegistry } from "./profile.js";
 
 /** The consumer config directory inside a project root. */
 export const MOUNTAIN_CONFIG_DIRECTORY = ".mountain";
@@ -101,8 +102,10 @@ export function resolveArchProjectLocation(
     }
     current = parent;
   }
-  throw new Error(
+  throw new ManifestError(
+    "manifest-not-found",
     `architecture manifest not found walking up from ${origin}; searched: ${searched.join(", ")}`,
+    { origin, searchedPaths: searched },
   );
 }
 
@@ -127,8 +130,10 @@ export function loadArchRegistry(
 ): ArchRegistry {
   const filePath = archManifestPath(root, options);
   if (!existsSync(filePath)) {
-    throw new Error(
+    throw new ManifestError(
+      "manifest-not-found",
       `architecture manifest not found at ${filePath}; create ${MOUNTAIN_CONFIG_DIRECTORY}/${ARCH_MANIFEST_FILE} with the project's architecture manifest data`,
+      { manifestPath: filePath, searchedPaths: [filePath] },
     );
   }
   let parsed: unknown;
@@ -136,14 +141,26 @@ export function loadArchRegistry(
     parsed = JSON.parse(readFileSync(filePath, "utf8"));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`architecture manifest at ${filePath} is not valid JSON: ${message}`);
+    throw new ManifestError(
+      "manifest-invalid-json",
+      `architecture manifest at ${filePath} is not valid JSON: ${message}`,
+      { manifestPath: filePath },
+    );
   }
   if (!isRecord(parsed)) {
-    throw new Error(`architecture manifest at ${filePath} must be a JSON object`);
+    throw new ManifestError(
+      "manifest-invalid",
+      `architecture manifest at ${filePath} must be a JSON object`,
+      { manifestPath: filePath },
+    );
   }
   const versionProblem = manifestSchemaVersionProblem(parsed.schemaVersion);
   if (versionProblem !== null) {
-    throw new Error(`architecture manifest at ${filePath} is invalid: ${versionProblem.message}`);
+    throw new ManifestError(
+      "manifest-validation-failed",
+      `architecture manifest at ${filePath} is invalid: ${versionProblem.message}`,
+      { manifestPath: filePath, problems: [versionProblem] },
+    );
   }
   return deepFreeze(normalizeArchRegistry(parsed));
 }

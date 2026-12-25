@@ -39,12 +39,9 @@ export type {
 } from "./manifest.js";
 export { treeManifest } from "./manifest.js";
 export {
-  MANIFEST_SCHEMA_VERSION,
-  type ManifestSchemaVersionProblem,
-  manifestSchemaVersionProblem,
-  normalizeArchRegistry,
-  SUPPORTED_MANIFEST_SCHEMA_VERSIONS,
-} from "./manifest-profile.js";
+  ManifestError,
+  type ManifestErrorDetails,
+} from "./manifest-error.js";
 export type {
   ArchConventions,
   ArchTree,
@@ -70,11 +67,21 @@ export {
   DEFAULT_SOURCE_EXTENSIONS,
   DEFAULT_UNCLASSIFIED_SOURCE_EXTENSIONS,
 } from "./manifest-types.js";
-export { compareStrings, isInside, matchesAnyGlob, relativePosixPath } from "./path-utils.js";
 export {
+  MANIFEST_SCHEMA_VERSION,
+  type ManifestSchemaVersionProblem,
+  manifestSchemaVersionProblem,
+  normalizeArchRegistry,
+  SUPPORTED_MANIFEST_SCHEMA_VERSIONS,
+} from "./profile.js";
+export {
+  compareStrings,
   coverageExemptionProblem,
   DEFAULT_COMPONENT_PARSERS,
+  isInside,
+  matchesAnyGlob,
   packageModelRoots,
+  relativePosixPath,
   sourceOutOfScopeProblem,
   treeAdapterProblems,
   treeAdapters,

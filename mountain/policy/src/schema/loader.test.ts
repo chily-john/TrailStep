@@ -5,12 +5,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   ARCH_MANIFEST_FILE,
   archManifestPath,
+  assertManifestValid,
   DEFAULT_BUDGETS,
   DEFAULT_DOC_URI,
   DEFAULT_RULE_PACK,
   DEFAULT_TREE_CONVENTIONS,
   loadArchRegistry,
   MANIFEST_SCHEMA_VERSION,
+  ManifestError,
   MOUNTAIN_CONFIG_DIRECTORY,
   resolveArchProjectLocation,
 } from "../index.js";
@@ -199,6 +201,122 @@ describe("consumer manifest loader", () => {
     expect(resolveArchProjectLocation("/", { root, manifestPath: manifest })).toEqual({
       root,
       manifestPath: manifest,
+    });
+  });
+
+  it("throws structured ManifestError codes and details while preserving messages", () => {
+    const empty = mkdtempSync(join(tmpdir(), "arch-policy-structured-"));
+    roots.push(empty);
+    let missingError: unknown;
+    try {
+      loadArchRegistry(empty);
+    } catch (error) {
+      missingError = error;
+    }
+    expect(missingError).toBeInstanceOf(ManifestError);
+    const missing = missingError as ManifestError;
+    expect(missing.code).toBe("manifest-not-found");
+    expect(missing.message).toContain("architecture manifest not found at");
+    expect(missing.message).toContain(join(empty, ".mountain", "arch.manifest.json"));
+    expect(missing.details).toMatchObject({
+      manifestPath: join(empty, ".mountain", "arch.manifest.json"),
+      searchedPaths: [join(empty, ".mountain", "arch.manifest.json")],
+    });
+
+    const notJson = tempProject({ schemaVersion: 1 });
+    writeFileSync(join(notJson, ".mountain", "arch.manifest.json"), "{not-json", "utf8");
+    let jsonError: unknown;
+    try {
+      loadArchRegistry(notJson);
+    } catch (error) {
+      jsonError = error;
+    }
+    expect(jsonError).toBeInstanceOf(ManifestError);
+    expect((jsonError as ManifestError).code).toBe("manifest-invalid-json");
+    expect((jsonError as ManifestError).message).toMatch(/not valid JSON/);
+    expect((jsonError as ManifestError).details).toMatchObject({
+      manifestPath: join(notJson, ".mountain", "arch.manifest.json"),
+    });
+
+    const nonObject = tempProject(null);
+    let shapeError: unknown;
+    try {
+      loadArchRegistry(nonObject);
+    } catch (error) {
+      shapeError = error;
+    }
+    expect(shapeError).toBeInstanceOf(ManifestError);
+    expect((shapeError as ManifestError).code).toBe("manifest-invalid");
+    expect((shapeError as ManifestError).message).toContain("must be a JSON object");
+    expect((shapeError as ManifestError).details).toMatchObject({
+      manifestPath: join(nonObject, ".mountain", "arch.manifest.json"),
+    });
+
+    for (const [manifest, problemCode] of [
+      [{ trees: [] }, "manifest-version-missing"],
+      [{ schemaVersion: 2, trees: [] }, "manifest-version-unsupported"],
+    ] as const) {
+      const root = tempProject(manifest);
+      let versionError: unknown;
+      try {
+        loadArchRegistry(root);
+      } catch (error) {
+        versionError = error;
+      }
+      expect(versionError).toBeInstanceOf(ManifestError);
+      const structured = versionError as ManifestError;
+      expect(structured.code).toBe("manifest-validation-failed");
+      expect(structured.message).toContain("is invalid:");
+      expect(structured.details).toMatchObject({
+        manifestPath: join(root, ".mountain", "arch.manifest.json"),
+        problems: [expect.objectContaining({ code: problemCode })],
+      });
+    }
+  });
+
+  it("throws structured manifest-validation-failed details from assertManifestValid", () => {
+    const root = tempProject({ schemaVersion: 1, ranks: null, trees: [] });
+    const loaded = loadArchRegistry(root);
+    let error: unknown;
+    try {
+      assertManifestValid(loaded, root);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ManifestError);
+    const structured = error as ManifestError;
+    expect(structured.code).toBe("manifest-validation-failed");
+    expect(structured.message).toContain(`Architecture manifest is invalid`);
+    expect(structured.message).toContain(`against ${root}`);
+    expect(structured.details).toMatchObject({
+      root,
+      problems: expect.arrayContaining([
+        expect.objectContaining({ code: "manifest-field-invalid" }),
+      ]),
+    });
+  });
+
+  it("throws structured manifest-not-found details from resolveArchProjectLocation", () => {
+    const empty = mkdtempSync(join(tmpdir(), "arch-policy-location-"));
+    roots.push(empty);
+    const nested = join(empty, "a", "b");
+    mkdirSync(nested, { recursive: true });
+    let error: unknown;
+    try {
+      resolveArchProjectLocation(nested);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ManifestError);
+    const structured = error as ManifestError;
+    expect(structured.code).toBe("manifest-not-found");
+    expect(structured.message).toContain("architecture manifest not found walking up");
+    expect(structured.details).toMatchObject({
+      origin: nested,
+      searchedPaths: expect.arrayContaining([
+        join(nested, ".mountain", "arch.manifest.json"),
+        join(empty, ".mountain", "arch.manifest.json"),
+      ]),
     });
   });
 });

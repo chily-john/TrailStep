@@ -34,6 +34,8 @@ export {
   type LoadArchRegistryOptions,
   loadArchRegistry,
   MANIFEST_SCHEMA_VERSION,
+  ManifestError,
+  type ManifestErrorDetails,
   type ManifestSchemaVersionProblem,
   MOUNTAIN_CONFIG_DIRECTORY,
   manifestSchemaVersionProblem,

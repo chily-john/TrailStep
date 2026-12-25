@@ -39,7 +39,18 @@ Omitted optional fields receive neutral generic defaults: empty ranks/unranked g
 
 `resolveArchProjectLocation(start, options)` walks up from `start` until `<ancestor>/.mountain/arch.manifest.json` exists and throws with every searched path when absent. Explicit overrides: `root` (skips the walk), `configDirectory`, `fileName`, and `manifestPath` (a relative `manifestPath` resolves against an explicit `root` when given, otherwise `start`). No `pnpm-workspace.yaml`, `package.json` or git repository is required for config discovery.
 
-Exports include `MOUNTAIN_CONFIG_DIRECTORY`, `ARCH_MANIFEST_FILE`, `archManifestPath`, `resolveArchProjectLocation`, `loadArchRegistry`, `MANIFEST_SCHEMA_VERSION`, `SUPPORTED_MANIFEST_SCHEMA_VERSIONS`, `manifestSchemaVersionProblem`, `normalizeArchRegistry`, `manifestProblems`, `assertManifestValid`, `registryProblems`, `treeBodyProblems` and `validateRuleModules`.
+Exports include `MOUNTAIN_CONFIG_DIRECTORY`, `ARCH_MANIFEST_FILE`, `archManifestPath`, `resolveArchProjectLocation`, `loadArchRegistry`, `ManifestError`, `ManifestErrorDetails`, `MANIFEST_SCHEMA_VERSION`, `SUPPORTED_MANIFEST_SCHEMA_VERSIONS`, `manifestSchemaVersionProblem`, `normalizeArchRegistry`, `manifestProblems`, `assertManifestValid`, `registryProblems`, `treeBodyProblems` and `validateRuleModules`.
+
+### Structured load and validation errors
+
+`loadArchRegistry`, `resolveArchProjectLocation` and `assertManifestValid` throw `ManifestError` with a stable kebab-case `code`, the unchanged human `message`, and a `details` object (never undefined). `manifestProblems` is unchanged and still returns the problem list.
+
+- `manifest-not-found` — `details.searchedPaths` for the upward walk; `details.manifestPath` and `details.searchedPaths` for an explicit root.
+- `manifest-invalid-json` — `details.manifestPath`.
+- `manifest-invalid` — non-object JSON, with `details.manifestPath`.
+- `manifest-validation-failed` — loader schema-version failures carry `details.manifestPath` and `details.problems` with `manifest-version-missing` / `manifest-version-unsupported`; `assertManifestValid` carries `details.root` and `details.problems`.
+
+The CLI enriches `details.manifestPath` from the resolved manifest location when available. See `@mountain/arch`'s README for the `--json` error envelope and for `.ts` rule-module module-type requirements (nearest package.json `"type"` or `.mts`/`.mjs`).
 
 ## Project shape model
 

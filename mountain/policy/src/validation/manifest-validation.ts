@@ -2,6 +2,7 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   type ArchRegistry,
+  ManifestError,
   manifestSchemaVersionProblem,
   normalizeArchRegistry,
   type RuleId,
@@ -422,7 +423,9 @@ export function assertManifestValid(
   const header = `Architecture manifest is invalid (${problems.length} problem${
     problems.length === 1 ? "" : "s"
   }) against ${root}:`;
-  throw new Error(
+  throw new ManifestError(
+    "manifest-validation-failed",
     [header, ...problems.map((problem) => `  - [${problem.code}] ${problem.message}`)].join("\n"),
+    { root, problems },
   );
 }

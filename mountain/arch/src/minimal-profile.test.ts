@@ -95,6 +95,22 @@ function runCli(
   }
 }
 
+interface CliErrorEnvelope {
+  readonly error: {
+    readonly code: string;
+    readonly message: string;
+    readonly details: {
+      readonly root?: string;
+      readonly manifestPath?: string;
+      readonly problems?: readonly { readonly code: string; readonly message: string }[];
+    };
+  };
+}
+
+function parseErrorEnvelope(stderr: string): CliErrorEnvelope {
+  return JSON.parse(stderr) as CliErrorEnvelope;
+}
+
 describe("minimal manifest profile", () => {
   it("validates a single-tree TS project with no ranks, layers, rosters or conventions", () => {
     const root = writeProject(CLEAN_FILES);
@@ -162,10 +178,20 @@ describe("minimal manifest profile", () => {
 
       const check = runCli(root, ["--check", "--json"]);
       expect(check.status, label).toBe(2);
-      expect(check.stderr, label).toContain("manifest-field-invalid");
-      expect(check.stderr, label).toContain(field);
+      expect(check.stdout, label).toBe("");
       expect(check.stderr, label).not.toContain("TypeError");
       expect(check.stderr, label).not.toContain("Cannot read properties");
+      const envelope = parseErrorEnvelope(check.stderr);
+      expect(envelope.error.code, label).toBe("manifest-validation-failed");
+      expect(envelope.error.details.manifestPath, label).toBe(
+        join(root, ".mountain", "arch.manifest.json"),
+      );
+      expect(
+        envelope.error.details.problems?.some(
+          (problem) => problem.code === "manifest-field-invalid" && problem.message.includes(field),
+        ),
+        label,
+      ).toBe(true);
     }
   }, 60_000);
 
@@ -365,9 +391,17 @@ describe("minimal manifest profile", () => {
 
       const check = runCli(root, ["--check", "--json"]);
       expect(check.status, label).toBe(2);
-      expect(check.stderr, label).toContain(code);
+      expect(check.stdout, label).toBe("");
       expect(check.stderr, label).not.toContain("TypeError");
       expect(check.stderr, label).not.toContain("Cannot read properties");
+      const envelope = parseErrorEnvelope(check.stderr);
+      expect(envelope.error.code, label).toBe("manifest-validation-failed");
+      expect(
+        envelope.error.details.problems?.some(
+          (problem) => problem.code === code && problem.message.includes(contains),
+        ),
+        label,
+      ).toBe(true);
     }
 
     const invalidManifestRoot = writeProject(
@@ -383,7 +417,13 @@ describe("minimal manifest profile", () => {
     );
     const invalidCli = runCli(invalidManifestRoot, ["--check", "--json"]);
     expect(invalidCli.status).toBe(2);
-    expect(invalidCli.stderr).toContain("package-model-manifest-invalid");
+    const invalidEnvelope = parseErrorEnvelope(invalidCli.stderr);
+    expect(invalidEnvelope.error.code).toBe("manifest-validation-failed");
+    expect(
+      invalidEnvelope.error.details.problems?.some(
+        (problem) => problem.code === "package-model-manifest-invalid",
+      ),
+    ).toBe(true);
   }, 60_000);
 
   it("fails closed with structured manifest problems when package roots lack a tree", () => {
@@ -414,10 +454,17 @@ describe("minimal manifest profile", () => {
     ).toBe(true);
     const exemptCli = runCli(exemptRoot, ["--check", "--json"]);
     expect(exemptCli.status).toBe(2);
-    expect(exemptCli.stderr).toContain("package-model-root-unlisted");
-    expect(exemptCli.stderr).toContain("packageModel.packages[0]");
     expect(exemptCli.stderr).not.toContain("package model: declared package root");
     expect(exemptCli.stderr).not.toContain("TypeError");
+    const exemptEnvelope = parseErrorEnvelope(exemptCli.stderr);
+    expect(exemptEnvelope.error.code).toBe("manifest-validation-failed");
+    expect(
+      exemptEnvelope.error.details.problems?.some(
+        (problem) =>
+          problem.code === "package-model-root-unlisted" &&
+          problem.message.includes("packageModel.packages[0]"),
+      ),
+    ).toBe(true);
 
     const rootPackage = writeProject(
       {
@@ -443,9 +490,17 @@ describe("minimal manifest profile", () => {
     ).toBe(true);
     const rootCli = runCli(rootPackage, ["--check", "--json"]);
     expect(rootCli.status).toBe(2);
-    expect(rootCli.stderr).toContain("package-model-root-unlisted");
     expect(rootCli.stderr).not.toContain("package-unlisted");
     expect(rootCli.stderr).not.toContain("package model: declared package root");
+    const rootEnvelope = parseErrorEnvelope(rootCli.stderr);
+    expect(rootEnvelope.error.code).toBe("manifest-validation-failed");
+    expect(
+      rootEnvelope.error.details.problems?.some(
+        (problem) =>
+          problem.code === "package-model-root-unlisted" &&
+          problem.message.includes("packageModel.packages[0]"),
+      ),
+    ).toBe(true);
   }, 60_000);
 
   it("rejects non-canonical package-root aliases and alias duplicates", () => {
@@ -475,7 +530,13 @@ describe("minimal manifest profile", () => {
     ).toBe(true);
     const aliasCli = runCli(aliasRoot, ["--check", "--json"]);
     expect(aliasCli.status).toBe(2);
-    expect(aliasCli.stderr).toContain("package-model-root-invalid");
+    const aliasEnvelope = parseErrorEnvelope(aliasCli.stderr);
+    expect(aliasEnvelope.error.code).toBe("manifest-validation-failed");
+    expect(
+      aliasEnvelope.error.details.problems?.some(
+        (problem) => problem.code === "package-model-root-invalid",
+      ),
+    ).toBe(true);
 
     const duplicateRoot = writeProject(files, manifestFor(["packages/a", "packages/a/"]), {
       tsconfigPaths: ["packages/a/tsconfig.json"],
@@ -491,7 +552,13 @@ describe("minimal manifest profile", () => {
     ).toBe(true);
     const duplicateCli = runCli(duplicateRoot, ["--check", "--json"]);
     expect(duplicateCli.status).toBe(2);
-    expect(duplicateCli.stderr).toContain("package-model-root-duplicate");
+    const duplicateEnvelope = parseErrorEnvelope(duplicateCli.stderr);
+    expect(duplicateEnvelope.error.code).toBe("manifest-validation-failed");
+    expect(
+      duplicateEnvelope.error.details.problems?.some(
+        (problem) => problem.code === "package-model-root-duplicate",
+      ),
+    ).toBe(true);
   }, 60_000);
 
   it("runs a path-only tree without a tsconfig and counts its files in width rules", () => {
@@ -554,8 +621,17 @@ describe("minimal manifest profile", () => {
 
     const check = runCli(root, ["--check", "--json"]);
     expect(check.status).toBe(2);
-    expect(check.stderr).toContain("source-file-unclassified");
-    expect(check.stderr).toContain('"service/src/tool.py"');
+    expect(check.stdout).toBe("");
+    const coverageEnvelope = parseErrorEnvelope(check.stderr);
+    expect(coverageEnvelope.error.code).toBe("coverage-incomplete");
+    expect(coverageEnvelope.error.details.root).toBe(root);
+    expect(
+      coverageEnvelope.error.details.problems?.some(
+        (problem) =>
+          problem.code === "source-file-unclassified" &&
+          problem.message.includes('"service/src/tool.py"'),
+      ),
+    ).toBe(true);
 
     writeFileSync(
       join(root, ".mountain", "arch.manifest.json"),

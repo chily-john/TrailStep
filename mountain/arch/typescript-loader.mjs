@@ -7,6 +7,15 @@
  * TypeScript sibling; in source mode (ARCH_SOURCE_MODE=1) a workspace package
  * root import resolves to `src/index.ts` when present, so an ignored stale
  * `dist/` build cannot silently run old code during development.
+ *
+ * This is the existing redirect home for the repository's unpublished
+ * source-mode launcher. The published CLI's manifest rule-module loader owns a
+ * deliberately narrower redirect in
+ * `src/arch/rules/pipeline/rule-registry.ts`: only project-root-contained
+ * relative `.js`/`.jsx`/`.mjs`/`.cjs` sibling fallbacks, registered only for
+ * one synchronous rule-module load and always deregistered. Neither hook is a
+ * silent duplicate: this one is process-wide source-mode tooling
+ * (ARCH_SOURCE_MODE plus workspace-root redirects), not shipped in the package.
  */
 
 import { existsSync, realpathSync } from "node:fs";

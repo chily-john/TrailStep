@@ -1,0 +1,11 @@
+---
+"@mountain/arch": minor
+"@mountain/policy": minor
+---
+
+Fix published `mountain-arch` manifest rule-module loading, structured `--json` failures, and `.ts` module-type guidance.
+
+- Manifest rule modules (for example a `.ts` module importing a sibling via a `.js` specifier) now load in the published built CLI through a narrow synchronous Node resolve hook scoped to the canonical project root, active only for that load and always deregistered. Missing or non-file declared modules classify as `rule-module-missing`; existing modules with a nested missing import or load failure classify as `rule-module-load-failed` with the missing specifier preserved; unsupported TypeScript syntax stays `rule-module-unsupported-syntax`. The packed-consumer check now proves a `.ts` rule module importing a sibling `.ts` via `.js` in the installed bin.
+- `@mountain/policy` exports `ManifestError` / `ManifestErrorDetails`; `loadArchRegistry`, `resolveArchProjectLocation` and `assertManifestValid` throw structured `code`/`message`/`details` while preserving existing messages. Schema-version failures carry `manifest-validation-failed` with `details.problems` codes `manifest-version-missing` / `manifest-version-unsupported`; missing manifests carry `details.searchedPaths`; `assertManifestValid` carries `details.root` and `details.problems`.
+- `@mountain/arch` `--json` now writes one compact `{"error":{"code","message","details"}}` line to stderr with stdout empty and exit 2 for all post-parse failures: manifest load/validation, rule modules, full and changed coverage, dead-code operational errors and unexpected caught errors. Details are normalized (never undefined) and enriched with `manifestPath` when resolved. Human/SARIF error output and success JSON are unchanged; usage errors parsed before format validation, SARIF failures and `--explain` unknown-rule text remain text-only exclusions.
+- Documented Node's nearest-package.json module-type behavior for `.ts` rule modules: `type: "module"`, `.mts`/`.mjs` and no-package syntax detection load ESM syntax, while `type: "commonjs"` fails import-led/export-only `.ts` with Node's warning and `Cannot use import statement outside a module` / `Unexpected token 'export'`. Those two ESM-in-CJS failures stay `rule-module-load-failed` and append a scoped fix hint; other syntax/load errors never get the hint.

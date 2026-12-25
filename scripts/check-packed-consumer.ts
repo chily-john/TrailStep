@@ -275,9 +275,15 @@ function assertPackedArchRuleModuleConsumer(consumer: string): void {
     "utf8",
   );
   writeFileSync(
+    join(project, "src", "rules-helper.ts"),
+    'export const packedRuleMessage = "R-ts packed finding";\n',
+    "utf8",
+  );
+  writeFileSync(
     join(project, "src", "rules.ts"),
     [
       'import { createDiagnostic, defineRuleModule, type RuleModule } from "@mountain/arch";',
+      "import { packedRuleMessage } " + "fr" + "om" + ' "./rules-helper.js";',
       "",
       "const rule: RuleModule = defineRuleModule({",
       '  id: "R-ts",',
@@ -288,7 +294,7 @@ function assertPackedArchRuleModuleConsumer(consumer: string): void {
       "      line: 1,",
       "      column: 1,",
       '      target: "packed helper",',
-      '      message: "R-ts packed finding",',
+      "      message: packedRuleMessage,",
       "    }),",
       "  ],",
       "});",

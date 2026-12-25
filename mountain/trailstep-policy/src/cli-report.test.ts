@@ -298,19 +298,19 @@ describe("real registry", () => {
       layer: "checker",
       gate: "block",
       files: {
-        total: 111,
-        production: 84,
-        tests: 27,
+        total: 114,
+        production: 86,
+        tests: 28,
         components: 0,
       },
       edges: {
-        total: 288,
+        total: 292,
         production: {
-          total: 230,
-          value: 157,
+          total: 232,
+          value: 159,
           type: 73,
         },
-        test: 58,
+        test: 60,
         component: {
           total: 0,
           value: 0,
@@ -684,10 +684,10 @@ describe("real registry", () => {
         components: 0,
       },
       edges: {
-        total: 49,
+        total: 50,
         production: {
-          total: 44,
-          value: 21,
+          total: 45,
+          value: 22,
           type: 23,
         },
         test: 5,
@@ -753,16 +753,22 @@ describe("real registry", () => {
 
   it("pins the aggregate scorecard shape and a clean blocking verdict", () => {
     expect(report.scorecard.schemaVersion).toBe(3);
+    // Structured --json errors + .ts rule-module loading re-anchor: arch adds
+    // errors.ts/help.ts (+2 production files, +2 value edges) and
+    // errors.test.ts (+1 test file, +2 test edges); policy renames the schema
+    // profile helper and folds path helpers into tree-policy with manifest-error
+    // (+1 production value edge, no net file count). Files 1183 -> 1186,
+    // edges 3625 -> 3630 (value 1779 -> 1782, test 892 -> 894).
     expect(report.scorecard.files).toEqual({
-      total: 1183,
-      production: 812,
-      tests: 370,
+      total: 1186,
+      production: 814,
+      tests: 371,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3625,
-      production: { total: 2730, value: 1779, type: 951 },
-      test: 892,
+      total: 3630,
+      production: { total: 2733, value: 1782, type: 951 },
+      test: 894,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

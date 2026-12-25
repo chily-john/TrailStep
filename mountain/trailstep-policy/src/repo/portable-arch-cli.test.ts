@@ -162,8 +162,12 @@ describe("portable architecture CLI entry", () => {
     // Merging main's S1-S5 architecture/policy graph with the branch's
     // HS8-1/HS3-4/OI-010/OI-017 graph re-anchors the combined measured graph
     // to 1183 files / 3625 edges.
-    expect(written.files.total).toBe(1183);
-    expect(written.edges.total).toBe(3625);
+    // Structured --json errors + .ts rule-module loading add arch
+    // errors.ts/help.ts and errors.test.ts plus policy manifest-error (with
+    // path-utils folded into tree-policy and manifest-profile renamed to
+    // profile), re-anchoring to 1186 files / 3630 edges.
+    expect(written.files.total).toBe(1186);
+    expect(written.edges.total).toBe(3630);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

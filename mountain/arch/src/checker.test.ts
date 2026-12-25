@@ -73,6 +73,18 @@ function runCliLauncherArgs(
   }
 }
 
+interface ErrorEnvelope {
+  readonly error: {
+    readonly code: string;
+    readonly message: string;
+    readonly details: Readonly<Record<string, unknown>>;
+  };
+}
+
+function errorEnvelope(stderr: string): ErrorEnvelope {
+  return JSON.parse(stderr) as ErrorEnvelope;
+}
+
 const CLEAN_FILES: Record<string, string> = {
   "src/core/owner/owner.ts": "export const owner = 1;\n",
   "src/core/owner/private.ts": "export const privateValue = 1;\n",
@@ -365,7 +377,11 @@ describe("consumer-loaded generic checker", () => {
     } as ArchRegistry);
     const missing = runCliLauncher(missingRoot);
     expect(missing.status).toBe(2);
-    expect(missing.stderr).toContain("missing-rules.mjs");
+    expect(missing.stdout).toBe("");
+    const missingError = errorEnvelope(missing.stderr);
+    expect(missingError.error.code).toBe("rule-module-missing");
+    expect(missingError.error.message).toContain("missing-rules.mjs");
+    expect(missingError.error.details.module).toBe("missing-rules.mjs");
 
     const invalidRoot = writeFixture(CLEAN_FILES, withModule);
     writeFileSync(
@@ -375,7 +391,10 @@ describe("consumer-loaded generic checker", () => {
     );
     const invalid = runCliLauncher(invalidRoot);
     expect(invalid.status).toBe(2);
-    expect(invalid.stderr).toContain("appliesTo");
+    const invalidError = errorEnvelope(invalid.stderr);
+    expect(invalidError.error.code).toBe("rule-module-malformed");
+    expect(invalidError.error.message).toContain("appliesTo");
+    expect(invalidError.error.details.module).toBe("rules.mjs");
   }, 120_000);
 
   it("runs the generic CLI from nested cwd without package.json, workspace or git", () => {
@@ -414,8 +433,13 @@ describe("consumer-loaded generic checker", () => {
     mkdirSync(nested, { recursive: true });
     const result = runCliLauncher(nested);
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain("architecture manifest not found walking up");
-    expect(result.stderr).toContain(join(nested, ".mountain", "arch.manifest.json"));
+    expect(result.stdout).toBe("");
+    const envelope = errorEnvelope(result.stderr);
+    expect(envelope.error.code).toBe("manifest-not-found");
+    expect(envelope.error.message).toContain("architecture manifest not found walking up");
+    expect(envelope.error.details.searchedPaths).toEqual(
+      expect.arrayContaining([join(nested, ".mountain", "arch.manifest.json")]),
+    );
   }, 30_000);
 
   it("honors explicit --root, --config-dir and --manifest overrides", () => {
@@ -574,7 +598,10 @@ describe("consumer-loaded generic checker", () => {
       "--json",
     ]);
     expect(escaped.status).toBe(2);
-    expect(escaped.stderr).toContain("live inside the project root");
+    const escapedEnvelope = errorEnvelope(escaped.stderr);
+    expect(escapedEnvelope.error.code).toBe("operational-error");
+    expect(escapedEnvelope.error.message).toContain("live inside the project root");
+    expect(escapedEnvelope.error.details.manifestPath).toContain("escape-link");
   }, 120_000);
 
   it("runs the generic CLI from a non-TrailStep fixture working directory", () => {

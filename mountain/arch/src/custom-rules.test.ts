@@ -1,9 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { loadArchRegistry, ManifestError } from "@mountain/policy";
 import { afterEach, describe, expect, it } from "vitest";
+import { ruleRegistryForManifest } from "./arch/arch.js";
 import {
   type ArchRegistry,
   createRuleRegistry,
@@ -521,4 +524,258 @@ export const rules: readonly RuleModule[] = [rule];
     expect(missingResult.stderr).toContain("rule-module-missing");
     expect(missingResult.stderr).toContain('rule module "missing-rules.mjs"');
   }, 120_000);
+
+  it("loads a .ts manifest rule module importing a sibling .ts via .js without any source loader", () => {
+    const manifest = manifestWithRules(
+      ["rules.ts"],
+      {
+        "R-helper": {
+          severity: "report",
+          anchor: "R-helper | sibling .js import",
+          fix: "Keep the sibling helper.",
+        },
+      },
+      ["R-helper"],
+    );
+    const root = writeProject(
+      {
+        "package.json": JSON.stringify({ type: "module" }),
+        "helper.ts": `export const helperRule = {
+  id: "R-helper",
+  appliesTo: "per-tree",
+  run: () => [],
+};
+`,
+        "rules.ts": `import { helperRule } from "./helper.js";
+
+export const rules = [helperRule];
+`,
+      },
+      manifest,
+    );
+    // This test runs inside Vitest with no launch.mjs or typescript-loader.mjs
+    // registered: the registry must redirect only its own manifest load.
+    const registry = ruleRegistryForManifest(loadArchRegistry(root), root);
+    expect(registry.has("R-helper")).toBe(true);
+
+    // The hook must be gone after a successful load: a fresh .js require whose
+    // target exists only as .ts must fail rather than silently redirect.
+    writeFileSync(join(root, "leak-after-success.ts"), "export const leaked = 1;\n", "utf8");
+    const requireFromRoot = createRequire(join(root, "anchor.cjs"));
+    expect(() => requireFromRoot(join(root, "leak-after-success.js"))).toThrow();
+
+    // Symlinked project roots resolve through their canonical path too.
+    const linkRoot = `${root}-link`;
+    symlinkSync(root, linkRoot, "dir");
+    try {
+      expect(ruleRegistryForManifest(loadArchRegistry(linkRoot), linkRoot).has("R-helper")).toBe(
+        true,
+      );
+    } finally {
+      rmSync(linkRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("deregisters the manifest redirect hook after failed and unsupported loads", () => {
+    const rules = {
+      "R-helper": {
+        severity: "report",
+        anchor: "R-helper | failed load",
+        fix: "Keep the module valid.",
+      },
+    };
+    const unsupportedRoot = writeProject(
+      {
+        "package.json": JSON.stringify({ type: "module" }),
+        "rules.ts": "export enum Color { Red = 1 }\nexport const rules = [];\n",
+      },
+      manifestWithRules(["rules.ts"], rules, ["R-helper"]),
+    );
+    expect(() =>
+      ruleRegistryForManifest(loadArchRegistry(unsupportedRoot), unsupportedRoot),
+    ).toThrow(ManifestError);
+    writeFileSync(join(unsupportedRoot, "leak-after-failure.ts"), "export const leaked = 1;\n");
+    expect(() =>
+      createRequire(join(unsupportedRoot, "anchor.cjs"))(
+        join(unsupportedRoot, "leak-after-failure.js"),
+      ),
+    ).toThrow();
+
+    const missingNestedRoot = writeProject(
+      {
+        "package.json": JSON.stringify({ type: "module" }),
+        "rules.ts": 'import { missing } from "./missing-helper.js";\nexport const rules = [];\n',
+      },
+      manifestWithRules(["rules.ts"], rules, ["R-helper"]),
+    );
+    expect(() =>
+      ruleRegistryForManifest(loadArchRegistry(missingNestedRoot), missingNestedRoot),
+    ).toThrow(ManifestError);
+    writeFileSync(join(missingNestedRoot, "leak-after-nested.ts"), "export const leaked = 1;\n");
+    expect(() =>
+      createRequire(join(missingNestedRoot, "anchor.cjs"))(
+        join(missingNestedRoot, "leak-after-nested.js"),
+      ),
+    ).toThrow();
+  });
+
+  it("classifies missing declared modules and nested missing imports distinctly", () => {
+    const rules = {
+      "R-helper": {
+        severity: "report",
+        anchor: "R-helper | classification",
+        fix: "Point at a real module.",
+      },
+    };
+    const topMissingRoot = writeProject(
+      CLEAN_FILES,
+      manifestWithRules(["missing-rules.mjs"], rules, ["R-helper"]),
+    );
+    let topMissing: unknown;
+    try {
+      ruleRegistryForManifest(loadArchRegistry(topMissingRoot), topMissingRoot);
+    } catch (error) {
+      topMissing = error;
+    }
+    expect(topMissing).toBeInstanceOf(ManifestError);
+    expect((topMissing as ManifestError).code).toBe("rule-module-missing");
+    expect((topMissing as ManifestError).message).toContain("missing-rules.mjs");
+
+    const nonFileRoot = writeProject(
+      CLEAN_FILES,
+      manifestWithRules(["rules.mjs"], rules, ["R-helper"]),
+    );
+    mkdirSync(join(nonFileRoot, "rules.mjs"));
+    let nonFile: unknown;
+    try {
+      ruleRegistryForManifest(loadArchRegistry(nonFileRoot), nonFileRoot);
+    } catch (error) {
+      nonFile = error;
+    }
+    expect(nonFile).toBeInstanceOf(ManifestError);
+    expect((nonFile as ManifestError).code).toBe("rule-module-missing");
+
+    const nestedRoot = writeProject(
+      {
+        "package.json": JSON.stringify({ type: "module" }),
+        "rules.ts": 'import { missing } from "./missing-helper.js";\nexport const rules = [];\n',
+      },
+      manifestWithRules(["rules.ts"], rules, ["R-helper"]),
+    );
+    let nested: unknown;
+    try {
+      ruleRegistryForManifest(loadArchRegistry(nestedRoot), nestedRoot);
+    } catch (error) {
+      nested = error;
+    }
+    expect(nested).toBeInstanceOf(ManifestError);
+    const structured = nested as ManifestError;
+    expect(structured.code).toBe("rule-module-load-failed");
+    expect(structured.message).toContain("missing-helper.js");
+    expect(structured.details.module).toBe("rules.ts");
+  });
+
+  it("documents ESM-in-CJS .ts rule module failures with a safe module-type hint", () => {
+    const rules = {
+      "R-helper": {
+        severity: "report",
+        anchor: "R-helper | esm hint",
+        fix: "Use an ES module package or .mts.",
+      },
+    };
+    const cases = [
+      {
+        label: "import-led",
+        source: 'import { helperRule } from "./helper.js";\nexport const rules = [helperRule];\n',
+        syntax: "Cannot use import statement outside a module",
+      },
+      {
+        label: "export-led",
+        source: `export const rules = [{ id: "R-helper", appliesTo: "per-tree", run: () => [] }];\n`,
+        syntax: "Unexpected token 'export'",
+      },
+    ] as const;
+    for (const { label, source, syntax } of cases) {
+      const root = writeProject(
+        {
+          "package.json": JSON.stringify({ type: "commonjs" }),
+          "helper.ts": `export const helperRule = { id: "R-helper", appliesTo: "per-tree", run: () => [] };\n`,
+          "rules.ts": source,
+        },
+        manifestWithRules(["rules.ts"], rules, ["R-helper"]),
+      );
+      const result = runCli(root, ["--root", root, "--check", "--json"]);
+      expect(result.status, label).toBe(2);
+      expect(result.stdout, label).toBe("");
+      const lines = result.stderr.trim().split("\n");
+      const envelope = JSON.parse(lines.at(-1) ?? "") as {
+        error: { code: string; message: string; details: Record<string, unknown> };
+      };
+      expect(envelope.error.code, label).toBe("rule-module-load-failed");
+      expect(envelope.error.message, label).toContain(syntax);
+      expect(envelope.error.message, label).toContain('"type": "module"');
+      expect(envelope.error.message, label).toContain(".mts/.mjs");
+      expect(envelope.error.details.module, label).toBe("rules.ts");
+    }
+
+    for (const type of ["module", undefined] as const) {
+      const root = writeProject(
+        {
+          ...CLEAN_FILES,
+          ...(type === undefined ? {} : { "package.json": JSON.stringify({ type }) }),
+          "src/helper.ts": `export const helperRule = { id: "R-helper", appliesTo: "per-tree", run: () => [] };\n`,
+          "src/rules.ts":
+            'import { helperRule } from "./helper.js";\nexport const rules = [helperRule];\n',
+        },
+        manifestWithRules(["src/rules.ts"], rules, ["R-helper"]),
+      );
+      const result = runCli(root, ["--root", root, "--check"]);
+      expect(result.status, String(type)).toBe(0);
+      expect(result.stderr, String(type)).toBe("");
+    }
+
+    const arbitraryRoot = writeProject(
+      {
+        "package.json": JSON.stringify({ type: "module" }),
+        "rules.ts": 'JSON.parse("{");\nexport const rules = [];\n',
+      },
+      manifestWithRules(["rules.ts"], rules, ["R-helper"]),
+    );
+    const arbitrary = runCli(arbitraryRoot, ["--root", arbitraryRoot, "--check", "--json"]);
+    expect(arbitrary.status).toBe(2);
+    const arbitraryEnvelope = JSON.parse(arbitrary.stderr.trim().split("\n").at(-1) ?? "") as {
+      error: { code: string; message: string };
+    };
+    expect(arbitraryEnvelope.error.code).toBe("rule-module-load-failed");
+    expect(arbitraryEnvelope.error.message).not.toContain(
+      "Hint: Node loaded this module as CommonJS",
+    );
+    expect(arbitraryEnvelope.error.message).not.toContain('"type": "module"');
+  });
+
+  it("loads commonjs-syntax .ts rule modules under type commonjs", () => {
+    const root = writeProject(
+      {
+        ...CLEAN_FILES,
+        "package.json": JSON.stringify({ type: "commonjs" }),
+        "src/rules.ts": `const rule = { id: "R-helper", appliesTo: "per-tree", run: () => [] };
+module.exports = [rule];
+`,
+      },
+      manifestWithRules(
+        ["src/rules.ts"],
+        {
+          "R-helper": {
+            severity: "report",
+            anchor: "R-helper | commonjs ts",
+            fix: "Keep CJS syntax in CJS packages.",
+          },
+        },
+        ["R-helper"],
+      ),
+    );
+    const result = runCli(root, ["--root", root, "--check"]);
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("");
+  });
 });

@@ -257,6 +257,23 @@ describe("architecture CLI argument parsing", () => {
     expect(help).toContain("Regenerates the mechanical-rule prompt snippet");
   });
 
+  it("documents the structured --json error envelope and .ts module-type rules", () => {
+    const help = helpText();
+    expect(help).toContain(`{"error":{"code":"manifest-not-found"`);
+    expect(help).toContain("details.problems");
+    expect(help).toContain("ONE compact JSON line");
+    expect(help).toContain("leaves stdout empty");
+    expect(help).toContain("changed-coverage-incomplete");
+    expect(help).toContain("dead-code-operational-error");
+    expect(help).toContain("Node may precede the envelope");
+    expect(help).toContain("Rule-module .ts loading");
+    expect(help).toContain("nearest package.json");
+    expect(help).toContain("Cannot use import statement outside a module");
+    expect(help).toContain("Unexpected token 'export'");
+    expect(help).toContain('"type": "module"');
+    expect(help).toContain(".mts/.mjs");
+  });
+
   it("documents the published CLI invocation and config overrides", () => {
     const help = helpText();
     expect(help).toContain("mountain-arch --check");

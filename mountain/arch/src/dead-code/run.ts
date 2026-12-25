@@ -110,6 +110,17 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Operational dead-code failure; the CLI renders its code/details in --json. */
+class DeadCodeOperationalError extends Error {
+  readonly code = "dead-code-operational-error";
+  readonly details: Readonly<Record<string, unknown>> = {};
+
+  constructor(message: string) {
+    super(message);
+    this.name = "DeadCodeOperationalError";
+  }
+}
+
 function count(noun: string, value: number): string {
   const plural = noun.endsWith("y") ? `${noun.slice(0, -1)}ies` : `${noun}s`;
   return `${value} ${value === 1 ? noun : plural}`;
@@ -520,6 +531,9 @@ function runDeadCode(
 
     return report(options, io, backlog, measurement.allowlist.problems);
   } catch (error) {
+    if (options.json) {
+      throw new DeadCodeOperationalError(messageOf(error));
+    }
     io.stderr(`dead-code: ${messageOf(error)}\n`);
     return 2;
   }

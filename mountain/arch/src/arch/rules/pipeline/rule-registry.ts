@@ -9,12 +9,14 @@
  * an error rather than a silently skipped diagnostic.
  */
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createRequire, registerHooks } from "node:module";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   type ArchRegistry,
   isInside,
+  ManifestError,
   packageModelRoots,
   type RuleId,
   validateRuleModules,
@@ -161,13 +163,21 @@ function ruleSpecifiersFromManifest(manifest: ArchRegistry): readonly string[] {
   const result = validateRuleModules(manifest.ruleModules);
   const problem = result.problems[0];
   if (problem !== undefined) {
-    throw new Error(`architecture manifest [${problem.code}] ${problem.message}`);
+    throw new ManifestError(
+      problem.code,
+      `architecture manifest [${problem.code}] ${problem.message}`,
+      { problems: result.problems },
+    );
   }
   return result.specifiers;
 }
 
-function ruleModuleError(code: string, message: string): Error {
-  return new Error(`[${code}] ${message}`);
+function ruleModuleError(
+  code: string,
+  message: string,
+  details: Readonly<Record<string, unknown>>,
+): ManifestError {
+  return new ManifestError(code, `[${code}] ${message}`, details);
 }
 
 function ruleModuleLoadCode(error: unknown): string {
@@ -175,13 +185,115 @@ function ruleModuleLoadCode(error: unknown): string {
     error !== null && typeof error === "object" && "code" in error
       ? (error as { readonly code?: unknown }).code
       : undefined;
-  if (code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND") {
-    return "rule-module-missing";
-  }
   if (code === "ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX" || code === "ERR_INVALID_TYPESCRIPT_SYNTAX") {
     return "rule-module-unsupported-syntax";
   }
   return "rule-module-load-failed";
+}
+
+const ESM_IN_CJS_SYNTAX =
+  /Cannot use import statement outside a module|Unexpected token ['"](?:export|import)['"]/u;
+
+/** A narrow hint for Node's ESM-in-CJS SyntaxError; never a generic syntax hint. */
+function esmModuleTypeHint(message: string): string {
+  if (!ESM_IN_CJS_SYNTAX.test(message)) {
+    return "";
+  }
+  return ' Hint: Node loaded this module as CommonJS; set "type": "module" in the nearest package.json or use a .mts/.mjs module.';
+}
+
+/*
+ * Node strips TypeScript types but does not rewrite `.js` import specifiers.
+ * Source mode has one redirect home in the repository's package-root
+ * `typescript-loader.mjs`: that unpublished launcher hook runs for the repo's own source-mode
+ * dev flow, stays registered for the whole process under ARCH_SOURCE_MODE, and
+ * also redirects workspace package roots to `src/index.ts`. Manifest rule
+ * modules loaded by the published CLI need a much narrower hook: only relative
+ * `.js`/`.jsx`/`.mjs`/`.cjs` specifiers inside the resolved project root, only
+ * when the literal target is absent and a TypeScript sibling exists, and only
+ * for the duration of one synchronous rule-module load. The hook is
+ * intentionally not shared with the source-mode loader because the loader is
+ * unpublished and its lifetime/scope is process-wide by design; this function
+ * is the single home for the published-loader redirect.
+ */
+const TYPESCRIPT_SIBLING_EXTENSION = new Map<string, string>([
+  [".js", ".ts"],
+  [".jsx", ".tsx"],
+  [".mjs", ".mts"],
+  [".cjs", ".cts"],
+]);
+
+function pathContained(root: string, candidate: string): boolean {
+  const relative = path.relative(root, candidate);
+  return (
+    relative !== "" &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
+}
+
+function registerManifestTypescriptRedirect(projectRoot: string): (() => void) | undefined {
+  let canonicalRoot: string;
+  try {
+    canonicalRoot = realpathSync(projectRoot);
+  } catch {
+    return undefined;
+  }
+  // A filesystem root would contain everything; never install a global hook
+  // for it. This also guards `/` when a temp directory is deleted early.
+  if (canonicalRoot === path.parse(canonicalRoot).root) {
+    return undefined;
+  }
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (!specifier.startsWith("./") && !specifier.startsWith("../")) {
+        return nextResolve(specifier, context);
+      }
+      const replacement = TYPESCRIPT_SIBLING_EXTENSION.get(path.extname(specifier));
+      if (replacement === undefined || !context.parentURL?.startsWith("file:")) {
+        return nextResolve(specifier, context);
+      }
+      let parentFile: string;
+      try {
+        parentFile = realpathSync(fileURLToPath(context.parentURL));
+      } catch {
+        return nextResolve(specifier, context);
+      }
+      if (!pathContained(canonicalRoot, parentFile)) {
+        return nextResolve(specifier, context);
+      }
+      const literal = path.resolve(path.dirname(parentFile), specifier);
+      if (!pathContained(canonicalRoot, literal)) {
+        return nextResolve(specifier, context);
+      }
+      let literalExists = false;
+      try {
+        statSync(literal);
+        literalExists = true;
+      } catch {
+        literalExists = false;
+      }
+      if (literalExists) {
+        return nextResolve(specifier, context);
+      }
+      const sibling = `${literal.slice(0, -path.extname(literal).length)}${replacement}`;
+      let siblingFile: string;
+      try {
+        if (!statSync(sibling).isFile()) {
+          return nextResolve(specifier, context);
+        }
+        siblingFile = realpathSync(sibling);
+      } catch {
+        return nextResolve(specifier, context);
+      }
+      if (!pathContained(canonicalRoot, siblingFile)) {
+        return nextResolve(specifier, context);
+      }
+      return { url: pathToFileURL(siblingFile).href, shortCircuit: true };
+    },
+  });
+  return () => hook.deregister();
 }
 
 function validateRuleModuleExport(value: unknown, specifier: string): readonly RuleModule[] {
@@ -189,6 +301,7 @@ function validateRuleModuleExport(value: unknown, specifier: string): readonly R
     throw ruleModuleError(
       "rule-module-malformed",
       `rule module "${specifier}" must export a rule-module array (named export "rules", default export, CommonJS module.exports array, or its single exported array)`,
+      { module: specifier },
     );
   }
   return value.map((entry, index) => {
@@ -196,6 +309,7 @@ function validateRuleModuleExport(value: unknown, specifier: string): readonly R
       throw ruleModuleError(
         "rule-module-malformed",
         `rule module "${specifier}" entry ${index} must be a rule module object`,
+        { module: specifier },
       );
     }
     const record = entry as Record<string, unknown>;
@@ -203,18 +317,21 @@ function validateRuleModuleExport(value: unknown, specifier: string): readonly R
       throw ruleModuleError(
         "rule-module-malformed",
         `rule module "${specifier}" entry ${index} must declare a non-empty string id`,
+        { module: specifier },
       );
     }
     if (typeof record.appliesTo !== "string" || !VALID_APPLIES_TO.has(record.appliesTo)) {
       throw ruleModuleError(
         "rule-module-malformed",
         `rule module "${specifier}" entry "${record.id}" has invalid appliesTo "${String(record.appliesTo)}"`,
+        { module: specifier },
       );
     }
     if (record.appliesTo !== "declarative" && typeof record.run !== "function") {
       throw ruleModuleError(
         "rule-module-malformed",
         `rule module "${specifier}" entry "${record.id}" must declare a run function`,
+        { module: specifier },
       );
     }
     return entry as RuleModule;
@@ -240,34 +357,56 @@ function loadManifestRuleModules(
   const projectRoot = path.resolve(repoRoot);
   const requireFromRoot = createRequire(path.join(projectRoot, "mountain-arch-rule-loader.cjs"));
   const modules: RuleModule[] = [];
-  for (const specifier of specifiers) {
-    const resolved = path.resolve(projectRoot, specifier);
-    if (!isInside(projectRoot, resolved)) {
-      throw ruleModuleError(
-        "rule-module-path-invalid",
-        `rule module "${specifier}" resolves outside the project root ${projectRoot}; ruleModules paths must stay inside the project`,
-      );
+  const deregister = registerManifestTypescriptRedirect(projectRoot);
+  try {
+    for (const specifier of specifiers) {
+      const resolved = path.resolve(projectRoot, specifier);
+      if (!isInside(projectRoot, resolved)) {
+        throw ruleModuleError(
+          "rule-module-path-invalid",
+          `rule module "${specifier}" resolves outside the project root ${projectRoot}; ruleModules paths must stay inside the project`,
+          { module: specifier, resolved },
+        );
+      }
+      let moduleIsFile = false;
+      try {
+        moduleIsFile = statSync(resolved).isFile();
+      } catch {
+        moduleIsFile = false;
+      }
+      if (!moduleIsFile) {
+        throw ruleModuleError(
+          "rule-module-missing",
+          `rule module "${specifier}" is missing or not a file at ${resolved}`,
+          { module: specifier },
+        );
+      }
+      let loaded: unknown;
+      try {
+        loaded = requireFromRoot(resolved);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const code = ruleModuleLoadCode(error);
+        const hint = code === "rule-module-load-failed" ? esmModuleTypeHint(message) : "";
+        throw ruleModuleError(
+          code,
+          `rule module "${specifier}" could not be loaded from ${repoRoot}: ${message}${hint}`,
+          { module: specifier },
+        );
+      }
+      const record =
+        loaded !== null && typeof loaded === "object" && !Array.isArray(loaded)
+          ? (loaded as Record<string, unknown>)
+          : undefined;
+      const exported = Array.isArray(loaded)
+        ? loaded
+        : record === undefined
+          ? undefined
+          : (record.rules ?? record.default ?? singleArrayExport(record));
+      modules.push(...validateRuleModuleExport(exported, specifier));
     }
-    let loaded: unknown;
-    try {
-      loaded = requireFromRoot(resolved);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw ruleModuleError(
-        ruleModuleLoadCode(error),
-        `rule module "${specifier}" could not be loaded from ${repoRoot}: ${message}`,
-      );
-    }
-    const record =
-      loaded !== null && typeof loaded === "object" && !Array.isArray(loaded)
-        ? (loaded as Record<string, unknown>)
-        : undefined;
-    const exported = Array.isArray(loaded)
-      ? loaded
-      : record === undefined
-        ? undefined
-        : (record.rules ?? record.default ?? singleArrayExport(record));
-    modules.push(...validateRuleModuleExport(exported, specifier));
+  } finally {
+    deregister?.();
   }
   return modules;
 }

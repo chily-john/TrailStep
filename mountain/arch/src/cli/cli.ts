@@ -65,6 +65,7 @@ import {
   scopeDiagnosticsToTouched,
   type TreeReport,
 } from "./checks/checks.js";
+import { problemListManifestError, reportCliFailure } from "./errors.js";
 import { type ExplainExample, isKnownRule, knownRuleIds, renderExplain } from "./explain.js";
 import { executeRatchet } from "./ratchet.js";
 
@@ -160,12 +161,12 @@ function runChangedMode(
 
   const mapping = mapTouchedToTrees(registry, changed.touched);
   if (mapping.problems.length > 0) {
-    deps.io.stderr(
-      `arch:check: changed-file coverage is incomplete (${mapping.problems.length} problem${
-        mapping.problems.length === 1 ? "" : "s"
-      }):\n${mapping.problems.map((problem) => `  - [${problem.code}] ${problem.message}`).join("\n")}\n`,
+    throw problemListManifestError(
+      "changed-coverage-incomplete",
+      "changed-file coverage is incomplete",
+      mapping.problems,
+      deps.repoRoot,
     );
-    return 2;
   }
   const exemptLines = exemptSummaryLines(mapping);
   if (options.format !== "human") {
@@ -224,12 +225,12 @@ function runChangedMode(
     });
   }
   if (uncovered.length > 0) {
-    deps.io.stderr(
-      `arch:check: changed-file coverage is incomplete (${uncovered.length} problem${
-        uncovered.length === 1 ? "" : "s"
-      }):\n${uncovered.map((problem) => `  - [${problem.code}] ${problem.message}`).join("\n")}\n`,
+    throw problemListManifestError(
+      "changed-coverage-incomplete",
+      "changed-file coverage is incomplete",
+      uncovered,
+      deps.repoRoot,
     );
-    return 2;
   }
 
   const packageFindings = scopePackageDiagnostics(report.packages.diagnostics, changed.touched);
@@ -438,8 +439,9 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
     return 0;
   }
 
+  let location: ArchProjectLocation | undefined;
   try {
-    const location = resolveLocation(options, deps);
+    location = resolveLocation(options, deps);
     const effectiveDeps: CliDeps = { ...deps, repoRoot: location.root };
     const loadOptions: LoadArchRegistryOptions = { manifestPath: location.manifestPath };
     const registry = deps.registry ?? loadArchRegistry(effectiveDeps.repoRoot, loadOptions);
@@ -452,14 +454,13 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
     );
     const coverage = (deps.coverage ?? coverageProblems)(registry, effectiveDeps.repoRoot);
     if (coverage.length > 0) {
-      deps.io.stderr(
-        `arch:check: architecture coverage is incomplete (${coverage.length} problem${
-          coverage.length === 1 ? "" : "s"
-        }) against ${effectiveDeps.repoRoot}:\n${coverage
-          .map((problem) => `  - [${problem.code}] ${problem.message}`)
-          .join("\n")}\n`,
+      throw problemListManifestError(
+        "coverage-incomplete",
+        "architecture coverage is incomplete",
+        coverage,
+        effectiveDeps.repoRoot,
+        ` against ${effectiveDeps.repoRoot}`,
       );
-      return 2;
     }
 
     if (options.mode === "explain") {
@@ -489,8 +490,7 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
         ? runCheckMode(options, effectiveDeps, paths, ruleRegistry)
         : runReportMode(options, effectiveDeps, paths, ruleRegistry);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    deps.io.stderr(`arch:check: ${message}\n`);
+    reportCliFailure(options.format, deps.io.stderr, error, location?.manifestPath);
     return 2;
   }
 }

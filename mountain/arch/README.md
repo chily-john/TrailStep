@@ -103,7 +103,35 @@ A consumer configures the checker with a JSON manifest in `<project-root>/.mount
 mountain-arch --check
 ```
 
-Manifest `ruleModules` paths are validated fail-closed (non-empty, project-root-relative, `/`-separated, no traversal or escape from the project root) and loader errors name the offending module with a structured problem code (`rule-module-path-invalid`, `rule-module-missing`, `rule-module-malformed`, `rule-module-unsupported-syntax`, `rule-module-load-failed`). A consumer rule module may be a compiled JS module (`.mjs`, `.cjs`, or `.js` under a package with the matching module type) or an erasable TypeScript module (`.ts`, runnable directly on Node 24's built-in type stripping). Erasable TS means type annotations, interfaces, type aliases and `import type`/`export type` work; enums, namespaces, parameter properties, decorators, JSX and tsconfig path mappings are unsupported without a bundler (unsupported TypeScript syntax fails closed as `rule-module-unsupported-syntax`), so compile complex modules to JS first. The manifest's `rules` record supplies each rule's severity, anchor, fix and optional scope; a module may add a new rule id or override a built-in id (for example replacing `G8` with a consumer implementation).
+Manifest `ruleModules` paths are validated fail-closed (non-empty, project-root-relative, `/`-separated, no traversal or escape from the project root) and loader errors name the offending module with a structured problem code (`rule-modules-invalid`, `rule-module-path-invalid`, `rule-module-duplicate`, `rule-module-missing`, `rule-module-malformed`, `rule-module-unsupported-syntax`, `rule-module-load-failed`). A declared path that is missing or not a file is `rule-module-missing`; a declared module that exists but fails while loading a nested import or executing is `rule-module-load-failed` with the missing specifier preserved in the message; unsupported TypeScript syntax is `rule-module-unsupported-syntax`. A consumer rule module may be a compiled JS module (`.mjs`, `.cjs`, or `.js` under a package with the matching module type) or an erasable TypeScript module (`.ts`, runnable directly on Node 24's built-in type stripping). Erasable TS means type annotations, interfaces, type aliases and `import type`/`export type` work; enums, namespaces, parameter properties, decorators, JSX and tsconfig path mappings are unsupported without a bundler (unsupported TypeScript syntax fails closed as `rule-module-unsupported-syntax`), so compile complex modules to JS first. The manifest's `rules` record supplies each rule's severity, anchor, fix and optional scope; a module may add a new rule id or override a built-in id (for example replacing `G8` with a consumer implementation).
+
+While manifest rule modules load synchronously, the loader registers a narrow Node resolve hook scoped to the canonical project root: a relative `.js`/`.jsx`/`.mjs`/`.cjs` specifier whose literal target does not exist and whose `.ts`/`.tsx`/`.mts`/`.cts` sibling exists resolves to that sibling. The hook is deregistered in a `finally` on success, failure and unsupported syntax, so it never affects later imports. The repository source launcher's process-wide `typescript-loader.mjs` hook remains the unpublished source-mode tool (`ARCH_SOURCE_MODE` plus workspace-root redirects); it is not the published manifest-loader mechanism.
+
+### `.ts` rule modules and Node's package module type
+
+Node's nearest package.json `"type"` governs how a `.ts` rule module is interpreted under Node's type stripping:
+
+- `"type": "module"` (or a `.mts` file, which is always ESM, or an `.mjs` wrapper) loads ESM syntax (`import`/`export`).
+- No nearest package.json uses Node's syntax detection, so import/export syntax is loaded as ESM.
+- `"type": "commonjs"` (or `.cts`) treats `.ts` as CommonJS. An import-led `.ts` emits Node's `Failed to load the ES module ...` warning plus `SyntaxError: Cannot use import statement outside a module`; an export-only `.ts` emits the warning plus `SyntaxError: Unexpected token 'export'`. CommonJS-syntax `.ts` (`require`/`module.exports`) works there.
+
+For an ESM-syntax `.ts` rule module, set `"type": "module"` in the nearest package.json or use `.mts`/`.mjs`. Those two ESM-in-CJS syntax failures stay `rule-module-load-failed` and append a hint naming those fixes; the checker never forces ESM or transpiles. Other syntax/load errors never get that hint. Node may print its own warning lines to stderr before the CLI's error output; with `--json`, the final stderr line is the JSON envelope.
+
+### Machine-readable `--json` failures
+
+Every post-parse failure writes one compact JSON line to stderr, leaves stdout empty and exits 2:
+
+```json
+{"error":{"code":"manifest-not-found","message":"...","details":{"searchedPaths":["..."]}}}
+```
+
+`details` is always an object. Standard codes are kebab-case, aligned with manifest/problem codes:
+
+- Manifest loader/validation: `manifest-not-found` (`details.searchedPaths` plus `manifestPath`), `manifest-invalid-json`, `manifest-invalid`, `manifest-validation-failed` (`details.root`, `details.problems` with codes such as `manifest-version-missing`, `manifest-version-unsupported` and `manifest-field-invalid`). The CLI enriches `details.manifestPath` from the resolved manifest location when available.
+- Rule modules: `rule-modules-invalid`, `rule-module-path-invalid`, `rule-module-duplicate`, `rule-module-missing`, `rule-module-malformed`, `rule-module-unsupported-syntax`, `rule-module-load-failed`.
+- Mode/operational: `coverage-incomplete`, `changed-coverage-incomplete` (`details.problems`), `dead-code-operational-error`, and the fallback `operational-error`.
+
+Human and SARIF error output remains text stderr byte-for-byte, and success JSON is unchanged. Text-only exclusions: `parseCliArgs` usage errors (parsed before the format is complete, including `--json` with invalid `--emit-skill`/`--emit-prompt`/`--explain` combinations), SARIF failures, and `--explain` unknown-rule exit 1. `@mountain/arch` uses kebab-case codes; TrailStep CLI command errors keep their own snake_case codes and do not share this envelope.
 
 The package exports typed authoring helpers and rule-module types for consumers: `defineRuleModule`, `defineRuleModules`, `RuleModule`, `TreeRuleModule`, `RepoRuleModule`, `DeclarativeRuleModule`, `RuleFunction`, `RepoRuleFunction`, `RuleContext`, `RepoRuleContext` and `createDiagnostic`. A declared rule module may import these helpers from `@mountain/arch` (for example `import { createDiagnostic, defineRuleModule } from "@mountain/arch"`); the built CLI finishes its own module evaluation before running, so that package-root import resolves without a module cycle. The launcher fails closed when a declared module is missing or malformed. The package contains no repository-specific paths or policy.
 

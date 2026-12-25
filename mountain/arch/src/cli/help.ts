@@ -124,9 +124,11 @@ Rule-module .ts loading:
   - No package.json lets Node syntax detection treat import/export as ESM
     without a typeless warning.
   - A nearest package.json present without "type" also uses Node syntax
-    detection to load import/export as ESM, but Node emits a
-    MODULE_TYPELESS_PACKAGE_JSON warning on stderr even when the check
-    succeeds.
+    detection: an ESM-syntax .ts rule module (import/export) is loaded as
+    ESM, but Node emits a MODULE_TYPELESS_PACKAGE_JSON warning on stderr
+    even when the check succeeds; a CommonJS-syntax .ts module
+    (require/module.exports) loads as CommonJS and can succeed with empty
+    stderr.
   - "type": "commonjs" makes an import-led .ts emit a Node warning
     "Failed to load the ES module ..." plus SyntaxError
     "Cannot use import statement outside a module"; an export-only .ts emits
@@ -165,8 +167,12 @@ Rule-module .ts loading:
                   --explain unknown-rule exit-1 text are text-only exclusions.
                   Node may precede the envelope with its own ESM/CJS Warning
                   lines for a .ts module-type failure; the last line is JSON.
-                  A typeless nearest package.json also emits a
-                  MODULE_TYPELESS_PACKAGE_JSON warning on stderr on success.
+                  On success there is no envelope: --json output goes to
+                  stdout, and stderr carries only Node warnings when present
+                  (an ESM-syntax .ts rule module under a typeless nearest
+                  package.json emits a MODULE_TYPELESS_PACKAGE_JSON warning;
+                  a CommonJS-syntax .ts module there can succeed with empty
+                  stderr).
 
 Scorecard artifact:
   Default: .mountain/arch/architecture-scorecard.json (or the manifest scorecardPath;

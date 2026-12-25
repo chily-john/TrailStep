@@ -50,7 +50,7 @@ Exports include `MOUNTAIN_CONFIG_DIRECTORY`, `ARCH_MANIFEST_FILE`, `archManifest
 - `manifest-invalid` — non-object JSON, with `details.manifestPath`.
 - `manifest-validation-failed` — loader schema-version failures carry `details.manifestPath` and `details.problems` with `manifest-version-missing` / `manifest-version-unsupported`; `assertManifestValid` carries `details.root` and `details.problems`.
 
-The CLI enriches `details.manifestPath` from the resolved manifest location when available. See `@mountain/arch`'s README for the `--json` error envelope and for `.ts` rule-module module-type requirements (nearest package.json `"type"`, `.mts`/`.mjs`, or Node syntax detection — a nearest package.json present without `"type"` emits a `MODULE_TYPELESS_PACKAGE_JSON` warning on stderr even on success).
+The CLI enriches `details.manifestPath` from the resolved manifest location when available. See `@mountain/arch`'s README for the `--json` error envelope and for `.ts` rule-module module-type requirements (nearest package.json `"type"`, `.mts`/`.mjs`, or Node syntax detection — an ESM-syntax `.ts` rule module loaded as ESM under a nearest package.json present without `"type"` emits a `MODULE_TYPELESS_PACKAGE_JSON` warning on stderr even on success, while a CommonJS-syntax `.ts` module there can succeed with empty stderr).
 
 ## Project shape model
 

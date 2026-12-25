@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-
+import * as clackPrompts from "@clack/prompts";
 import { DEFAULT_STORAGE_LIFECYCLE_CONFIG, parseTrailStepConfig } from "@trailstep/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { main } from "../../../../invocation/invocation.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import {
   TEST_CUSTOM_PROVIDERS,
@@ -11,6 +12,90 @@ import {
 } from "../../../../test-support/provider-fixtures.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
 import { resolveCommand } from "../../registry/command-registry.js";
+
+vi.mock("@clack/prompts", () => ({
+  text: vi.fn(),
+  select: vi.fn(),
+  multiselect: vi.fn(),
+  confirm: vi.fn(),
+  isCancel: vi.fn(() => false),
+}));
+
+const CLAUDE_PROVIDER_MANIFEST = {
+  schemaVersion: 1,
+  id: "claude",
+  displayName: "Claude",
+  working: {
+    supported: true,
+    command: "claude",
+    args: ["-p", "--output-format", "json", "@{{promptFile}}"],
+    prompt: { kind: "prompt-file" },
+    output: { style: "stdout-json-envelope", parsing: { resultField: "result" } },
+  },
+  interactive: { supported: false, reason: "Working-agent only." },
+  model: { supported: true, flag: "--model" },
+  thinking: {
+    supported: true,
+    flag: "--effort",
+    levels: ["low", "medium", "high", "xhigh", "max"],
+  },
+} as const;
+
+const INIT_REQUIRES_YES_MESSAGE =
+  "trailstep init requires --yes when prompts are unavailable. Use --yes for non-interactive setup.";
+
+function stubClaudeProviderPackage(
+  packageCommands: Array<{ command: string; args: readonly string[]; cwd: string }>,
+): NonNullable<Parameters<typeof main>[0]>["packageCommandRunner"] {
+  return async (request) => {
+    packageCommands.push(request);
+    await writeProviderPackage(
+      resolve(request.cwd, "node_modules", "@trailstep", "provider-claude"),
+      {
+        packageName: "@trailstep/provider-claude",
+        version: "1.0.0",
+        manifest: CLAUDE_PROVIDER_MANIFEST,
+      },
+    );
+    return { exitCode: 0, stdout: "added @trailstep/provider-claude@1.0.0" };
+  };
+}
+
+function expectedClaudeProviderConfig(): Record<string, unknown> {
+  return {
+    claude: {
+      source: {
+        type: "npm",
+        packageName: "@trailstep/provider-claude",
+        spec: "@trailstep/provider-claude",
+        resolvedVersion: "1.0.0",
+      },
+      manifest: CLAUDE_PROVIDER_MANIFEST,
+    },
+  };
+}
+
+function throwingPrompts(): {
+  text: () => Promise<never>;
+  select: () => Promise<never>;
+  multiSelect: () => Promise<never>;
+  confirm: () => Promise<never>;
+} {
+  return {
+    async text() {
+      throw new Error("Unexpected prompt: text");
+    },
+    async select() {
+      throw new Error("Unexpected prompt: select");
+    },
+    async multiSelect() {
+      throw new Error("Unexpected prompt: multiSelect");
+    },
+    async confirm() {
+      throw new Error("Unexpected prompt: confirm");
+    },
+  };
+}
 
 async function readJson(path: string): Promise<unknown> {
   const parsed = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
@@ -1038,7 +1123,7 @@ describe("initCommand", () => {
           return { exitCode: 0 };
         },
       }),
-    ).rejects.toBeInstanceOf(CliUsageError);
+    ).rejects.toThrow(INIT_REQUIRES_YES_MESSAGE);
     expect(skillsCalls).toHaveLength(0);
   });
 
@@ -1919,6 +2004,371 @@ describe("initCommand", () => {
         cwd: ".",
         io: { writeLine: () => undefined, writeError: () => undefined },
       }),
-    ).rejects.toBeInstanceOf(CliUsageError);
+    ).rejects.toThrow(INIT_REQUIRES_YES_MESSAGE);
+  });
+
+  it("init --yes writes local config without prompts and registers the official claude provider", async ({
+    task,
+  }) => {
+    const cwd = join(
+      "node_modules",
+      ".tmp-trailstep-init-command-tests",
+      `${task.id}-${randomUUID()}`,
+    );
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(cwd);
+    const command = resolveCommand(["init", "--yes"]);
+    const packageCommands: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+    const lines: string[] = [];
+    const errors: string[] = [];
+    const skillsCalls: Array<{ command: string; args: readonly string[] }> = [];
+
+    const exitCode = await command.run(command.parseArgs(["init", "--yes"]) as never, {
+      cwd,
+      homeDir: join(cwd, "home"),
+      io: {
+        writeLine: (line) => lines.push(line),
+        writeError: (line) => errors.push(line),
+      },
+      packageCommandRunner: stubClaudeProviderPackage(packageCommands),
+      skillsCliResolver: async () => "/repo/node_modules/skills/dist/index.js",
+      skillsCliProcessRunner: async (commandName, args) => {
+        skillsCalls.push({ command: commandName, args });
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(errors).toEqual([]);
+    expect(skillsCalls).toHaveLength(0);
+    expect(packageCommands).toHaveLength(1);
+    expect(packageCommands[0]?.args).toContain("@trailstep/provider-claude");
+    expect(await readJson(resolve(cwd, ".trailstep", "config-local.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
+      providers: expectedClaudeProviderConfig(),
+      agents: { default: [{ provider: "claude" }] },
+    });
+    await expect(stat(resolve(cwd, ".trailstep", "config.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(lines).toContain(
+      "Register the TrailStep MCP server manually by running this command in a terminal:",
+    );
+    expect(lines.some((line) => line.startsWith("npx add-mcp"))).toBe(true);
+  });
+
+  it("init --yes --scope project writes project config and succeeds with a throwing prompts stub", async ({
+    task,
+  }) => {
+    const cwd = join(
+      "node_modules",
+      ".tmp-trailstep-init-command-tests",
+      `${task.id}-${randomUUID()}`,
+    );
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(cwd);
+    const command = resolveCommand(["init", "--yes", "--scope", "project"]);
+    const packageCommands: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+    const lines: string[] = [];
+
+    const exitCode = await command.run(
+      command.parseArgs(["init", "--yes", "--scope", "project"]) as never,
+      {
+        cwd,
+        homeDir: join(cwd, "home"),
+        io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+        prompts: throwingPrompts(),
+        packageCommandRunner: stubClaudeProviderPackage(packageCommands),
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(packageCommands).toHaveLength(1);
+    expect(packageCommands[0]?.args).toContain("@trailstep/provider-claude");
+    expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
+      providers: expectedClaudeProviderConfig(),
+      agents: { default: [{ provider: "claude" }] },
+    });
+    await expect(stat(resolve(cwd, ".trailstep", "config-local.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(lines).toContain(
+      "Register the TrailStep MCP server manually by running this command in a terminal:",
+    );
+    expect(lines.some((line) => line.startsWith("npx add-mcp"))).toBe(true);
+    expect(lines.some((line) => line.includes("--global") || line.includes(" -g"))).toBe(false);
+  });
+
+  it("init --yes installs skills only with --install-skill", async ({ task }) => {
+    const cwd = join(
+      "node_modules",
+      ".tmp-trailstep-init-command-tests",
+      `${task.id}-${randomUUID()}`,
+    );
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(cwd);
+    await mkdir(resolve(cwd, ".claude"), { recursive: true });
+    const command = resolveCommand(["init", "--yes", "--scope", "project", "--install-skill"]);
+    const packageCommands: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+    const skillsCalls: Array<{ command: string; args: readonly string[] }> = [];
+
+    const exitCode = await command.run(
+      command.parseArgs(["init", "--yes", "--scope", "project", "--install-skill"]) as never,
+      {
+        cwd,
+        homeDir: join(cwd, "home"),
+        io: { writeLine: () => undefined, writeError: () => undefined },
+        prompts: throwingPrompts(),
+        packageCommandRunner: stubClaudeProviderPackage(packageCommands),
+        skillsCliResolver: async () => "/repo/node_modules/skills/dist/index.js",
+        skillsCliProcessRunner: async (commandName, args) => {
+          skillsCalls.push({ command: commandName, args });
+          return { exitCode: 0 };
+        },
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(skillsCalls).toHaveLength(2);
+    expect(
+      skillsCalls.every(
+        (call) => call.args.includes("--agent") && call.args.includes("claude-code"),
+      ),
+    ).toBe(true);
+    expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toMatchObject({
+      skillInstallations: {
+        trailstep: await packagedSkillMarker("project"),
+        "trailstep-authoring": await packagedAuthoringSkillMarker("project"),
+      },
+    });
+  });
+
+  it("main rejects init without --yes on a non-TTY before any prompts or writes", async ({
+    task,
+  }) => {
+    for (const argv of [["init"], ["init", "--scope", "project"]]) {
+      const cwd = join(
+        "node_modules",
+        ".tmp-trailstep-init-command-tests",
+        `${task.id}-${randomUUID()}`,
+      );
+      await mkdir(cwd, { recursive: true });
+      await markProjectRoot(cwd);
+      const lines: string[] = [];
+      const errors: string[] = [];
+      vi.mocked(clackPrompts.select).mockClear();
+      vi.mocked(clackPrompts.confirm).mockClear();
+
+      const exitCode = await main({
+        argv,
+        stdin: { isTTY: false },
+        cwd,
+        homeDir: join(cwd, "home"),
+        env: {},
+        io: {
+          writeLine: (line) => lines.push(line),
+          writeError: (line) => errors.push(line),
+        },
+      });
+
+      expect(exitCode).toBe(1);
+      expect(errors.join("\n")).toContain(INIT_REQUIRES_YES_MESSAGE);
+      expect(lines).toEqual([]);
+      await expect(stat(resolve(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(clackPrompts.select).not.toHaveBeenCalled();
+      expect(clackPrompts.confirm).not.toHaveBeenCalled();
+    }
+  });
+
+  it("main uses terminal prompts only when stdin is a TTY", async ({ task }) => {
+    const cwd = join(
+      "node_modules",
+      ".tmp-trailstep-init-command-tests",
+      `${task.id}-${randomUUID()}`,
+    );
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(cwd);
+    await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
+    vi.mocked(clackPrompts.select).mockReset();
+    vi.mocked(clackPrompts.confirm).mockReset();
+    vi.mocked(clackPrompts.select).mockImplementation(async (request) => {
+      switch (request.message) {
+        case "Provider":
+          return "claude";
+        case "Model override":
+          return "Use provider default";
+        case "Reasoning/thinking override":
+          return "Use provider default";
+        default:
+          if (request.message.startsWith("Register the TrailStep MCP server")) {
+            return "no";
+          }
+          throw new Error(`Unexpected select prompt: ${request.message}`);
+      }
+    });
+    vi.mocked(clackPrompts.confirm).mockImplementation(async (request) => {
+      switch (request.message) {
+        case "Configure another agent?":
+          return false;
+        case "Install the TrailStep usage and authoring skills?":
+          return false;
+        default:
+          if (request.message.startsWith("Register the TrailStep MCP server")) {
+            return false;
+          }
+          throw new Error(`Unexpected confirm prompt: ${request.message}`);
+      }
+    });
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["init", "--scope", "project"],
+      stdin: { isTTY: true },
+      cwd,
+      homeDir: join(cwd, "home"),
+      env: {},
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(errors).toEqual([]);
+    expect(clackPrompts.select).toHaveBeenCalled();
+    expect(clackPrompts.confirm).toHaveBeenCalled();
+    expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
+      agents: { default: [{ provider: "claude" }] },
+    });
+  });
+
+  it("main non-TTY ignores clack prompts and explicit prompts injection still drives interactive init", async ({
+    task,
+  }) => {
+    const nonTtyCwd = join(
+      "node_modules",
+      ".tmp-trailstep-init-command-tests",
+      `${task.id}-${randomUUID()}-non-tty`,
+    );
+    await mkdir(nonTtyCwd, { recursive: true });
+    await markProjectRoot(nonTtyCwd);
+    vi.mocked(clackPrompts.select).mockReset();
+    vi.mocked(clackPrompts.confirm).mockReset();
+    const errors: string[] = [];
+
+    const headlessExit = await main({
+      argv: ["init", "--yes", "--scope", "project"],
+      stdin: { isTTY: false },
+      cwd: nonTtyCwd,
+      homeDir: join(nonTtyCwd, "home"),
+      env: {},
+      prompts: undefined,
+      io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+      packageCommandRunner: stubClaudeProviderPackage([]),
+    });
+
+    expect(headlessExit).toBe(0);
+    expect(errors).toEqual([]);
+    expect(clackPrompts.select).not.toHaveBeenCalled();
+    expect(clackPrompts.confirm).not.toHaveBeenCalled();
+
+    const injectedCwd = join(
+      "node_modules",
+      ".tmp-trailstep-init-command-tests",
+      `${task.id}-${randomUUID()}-injected`,
+    );
+    await mkdir(injectedCwd, { recursive: true });
+    await markProjectRoot(injectedCwd);
+    await seedTestProviderConfig(resolve(injectedCwd, ".trailstep", "config.json"));
+    const promptCalls: string[] = [];
+    const injectedExit = await main({
+      argv: ["init", "--scope", "project"],
+      stdin: { isTTY: false },
+      cwd: injectedCwd,
+      homeDir: join(injectedCwd, "home"),
+      env: {},
+      prompts: {
+        async text(prompt) {
+          promptCalls.push(`text:${prompt}`);
+          throw new Error(`Unexpected text prompt: ${prompt}`);
+        },
+        async select(prompt) {
+          promptCalls.push(`select:${prompt}`);
+          if (prompt === "Provider") {
+            return "claude";
+          }
+          if (prompt === "Model override") {
+            return "Use provider default";
+          }
+          if (prompt === "Reasoning/thinking override") {
+            return "Use provider default";
+          }
+          if (prompt.startsWith("Register the TrailStep MCP server")) {
+            return "no";
+          }
+          throw new Error(`Unexpected select prompt: ${prompt}`);
+        },
+        async confirm(prompt) {
+          promptCalls.push(`confirm:${prompt}`);
+          if (
+            prompt === "Configure another agent?" ||
+            prompt === "Install the TrailStep usage and authoring skills?" ||
+            prompt.startsWith("Register the TrailStep MCP server")
+          ) {
+            return false;
+          }
+          throw new Error(`Unexpected confirm prompt: ${prompt}`);
+        },
+      },
+      io: { writeLine: () => undefined, writeError: () => undefined },
+    });
+
+    expect(injectedExit).toBe(0);
+    expect(promptCalls).toContain("select:Provider");
+    expect(await readJson(resolve(injectedCwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
+      agents: { default: [{ provider: "claude" }] },
+    });
+  });
+
+  it("main end-to-end init --yes --scope project on non-TTY writes config and exits 0", async ({
+    task,
+  }) => {
+    const cwd = join(
+      "node_modules",
+      ".tmp-trailstep-init-command-tests",
+      `${task.id}-${randomUUID()}`,
+    );
+    await mkdir(cwd, { recursive: true });
+    await markProjectRoot(cwd);
+    const files: string[] = [];
+    const errors: string[] = [];
+    vi.mocked(clackPrompts.select).mockClear();
+    vi.mocked(clackPrompts.confirm).mockClear();
+
+    const exitCode = await main({
+      argv: ["init", "--yes", "--scope", "project"],
+      stdin: { isTTY: false },
+      cwd,
+      homeDir: join(cwd, "home"),
+      env: {},
+      io: {
+        writeLine: (line) => files.push(line),
+        writeError: (line) => errors.push(line),
+      },
+      packageCommandRunner: stubClaudeProviderPackage([]),
+    });
+
+    expect(exitCode).toBe(0);
+    expect(errors).toEqual([]);
+    expect(files).toContain(
+      "Register the TrailStep MCP server manually by running this command in a terminal:",
+    );
+    expect(await readJson(resolve(cwd, ".trailstep", "config.json"))).toEqual({
+      storage: { lifecycle: DEFAULT_STORAGE_LIFECYCLE_CONFIG },
+      providers: expectedClaudeProviderConfig(),
+      agents: { default: [{ provider: "claude" }] },
+    });
+    expect(clackPrompts.select).not.toHaveBeenCalled();
+    expect(clackPrompts.confirm).not.toHaveBeenCalled();
   });
 });

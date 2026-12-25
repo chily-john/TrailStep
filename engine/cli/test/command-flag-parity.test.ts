@@ -99,11 +99,31 @@ describe("command flag parsing parity", () => {
       expect(initCommand.parseArgs(["init", "--scope", "project", "--install-skill"])).toEqual({
         scope: "project",
         skillInstallMode: "install",
+        yes: false,
       });
       expect(initCommand.parseArgs(["init", "--no-install-skill"])).toEqual({
         skillInstallMode: "skip",
+        yes: false,
       });
-      expect(initCommand.parseArgs(["init"])).toEqual({ skillInstallMode: "prompt" });
+      expect(initCommand.parseArgs(["init"])).toEqual({ skillInstallMode: "prompt", yes: false });
+    });
+
+    it("parses --yes alone and with scope and skill flags", () => {
+      expect(initCommand.parseArgs(["init", "--yes"])).toEqual({
+        skillInstallMode: "prompt",
+        yes: true,
+      });
+      expect(
+        initCommand.parseArgs(["init", "--scope", "project", "--install-skill", "--yes"]),
+      ).toEqual({
+        scope: "project",
+        skillInstallMode: "install",
+        yes: true,
+      });
+      expect(initCommand.parseArgs(["init", "--yes", "--no-install-skill"])).toEqual({
+        skillInstallMode: "skip",
+        yes: true,
+      });
     });
 
     it("rejects both skill install flags at once", () => {

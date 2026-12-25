@@ -22,7 +22,7 @@ import {
   resolveWorkflowReference,
   WorkflowResolutionError,
 } from "../internal/workflows/resolution/resolution.js";
-import { ambientArgv, ambientCwd, ambientEnv } from "./ambient.js";
+import { ambientArgv, ambientCwd, ambientEnv, ambientStdinIsTty } from "./ambient.js";
 import type { TrailStepCliIo, TrailStepMainOptions } from "./invocation.types.js";
 
 export { runIfMain } from "./entry.js";
@@ -37,12 +37,15 @@ export async function main(options: TrailStepMainOptions = {}): Promise<number> 
   };
   const cwd = options.cwd ?? ambientCwd();
   const machineJson = argvRequestsMachineJson(argv);
+  const interactive =
+    options.stdin !== undefined ? options.stdin.isTTY === true : ambientStdinIsTty();
 
   const context: CliCommandContext = {
     cwd,
     homeDir: options.homeDir,
     io,
-    prompts: "prompts" in options ? options.prompts : createTerminalPrompts(),
+    prompts:
+      "prompts" in options ? options.prompts : interactive ? createTerminalPrompts() : undefined,
     eventSink: options.eventSink,
     env: options.env ?? ambientEnv(),
     signal: options.signal,

@@ -32,13 +32,13 @@ trailstep workflows
 trailstep project/grill-it-away
 ```
 
-Use the interactive prompts to choose project scope, configure your agent/provider, install the TrailStep usage skill, and select workflows. Registered workflows let supported coding agents discover and invoke workflows from the agent UI through the installed skills and MCP integrations. `trailstep init` always writes the explicit default `storage.lifecycle` block (`enabled: true`, `archiveAfter: "7d"`, `deleteAfter: "30d"`, `tmp: { archiveAfter: "1d", deleteAfter: "2d" }`, `runOn: ["run", "open", "runs"]`, `throttle: "1h"`) into the chosen scope without prompting for a storage opt-in question, filling missing defaults without overwriting existing lifecycle values.
+Use the interactive prompts to choose project scope, configure your agent/provider, install the TrailStep usage skill, and select workflows. Registered workflows let supported coding agents discover and invoke workflows from the agent UI through the installed skills and MCP integrations. `trailstep init` always writes the explicit default `storage.lifecycle` block (`enabled: true`, `archiveAfter: "7d"`, `deleteAfter: "30d"`, `tmp: { archiveAfter: "1d", deleteAfter: "2d" }`, `runOn: ["run", "open", "runs"]`, `throttle: "1h"`) into the chosen scope without prompting for a storage opt-in question, filling missing defaults without overwriting existing lifecycle values. For scriptable or non-TTY runs, `trailstep init --yes` defaults scope to `local`, configures one default agent from the official `@trailstep/provider-claude` package with provider-default model and thinking, skips skill installation unless `--install-skill` is passed, prints the manual MCP registration command without prompting, and appends a default agent target on each run; without `--yes`, `trailstep init` requires an interactive terminal.
 
 <details>
 <summary>Scriptable setup</summary>
 
 ```bash
-trailstep init --scope project --install-skill
+trailstep init --scope project --install-skill --yes
 trailstep add @mountain/flows@latest --scope project --workflow "*" --yes
 trailstep workflows
 ```
@@ -123,7 +123,7 @@ trailstep <agent-or-provider>
 trailstep open [agent-or-provider]
 trailstep add <workflow-file-bundle-or-package> [--scope <local|project|global>] [--namespace <namespace>] [--name <name>] [--workflow <workflow>] [--force] [--yes] [--dry-run]
 trailstep remove <namespace>/<name> [--scope <local|project|global>]
-trailstep init [--scope <local|project|global>] [--install-skill | --no-install-skill]
+trailstep init [--scope <local|project|global>] [--install-skill | --no-install-skill] [--yes]
 trailstep agents
 trailstep agents set <name> --provider <provider> [--model <model>] [--thinking <low|medium|high|xhigh|max>] --scope <local|project|global>
 trailstep agents delete <name> --scope <local|project|global>

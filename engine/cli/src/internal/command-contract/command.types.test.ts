@@ -115,6 +115,7 @@ describe("usageText", () => {
     expect(lineFor("remove")).toMatch(/--scope/);
     expect(lineFor("init")).toMatch(/--install-skill/);
     expect(lineFor("init")).toMatch(/--no-install-skill/);
+    expect(lineFor("init")).toMatch(/--yes/);
     expect(lineFor("agents delete")).toMatch(/--scope/);
     expect(lineFor("agents rename")).toMatch(/--scope/);
     expect(lineFor("doctor")).toBeTruthy();
@@ -124,6 +125,15 @@ describe("usageText", () => {
     expect(lineFor("update")).toMatch(/--workflow <name>/);
     expect(lineFor("update")).toMatch(/--force/);
     expect(lineFor("update")).toMatch(/--yes \| --assume-yes/);
+  });
+
+  it("documents init --yes defaults and non-TTY behavior", () => {
+    expect(usageText).toContain("trailstep init defaults:");
+    expect(usageText).toContain("uses local with --yes");
+    expect(usageText).toContain("@trailstep/provider-claude");
+    expect(usageText).toContain("skips skill installation unless --install-skill is passed");
+    expect(usageText).toContain("prints the manual MCP registration command without prompting");
+    expect(usageText).toContain("trailstep init requires --yes");
   });
 
   it("documents storage lifecycle commands and safety behavior", () => {

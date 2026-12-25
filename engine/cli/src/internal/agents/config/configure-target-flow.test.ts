@@ -108,7 +108,10 @@ describe("configureLiteralAgentTarget", () => {
         ]),
         providerChoices: ["@trailstep/provider-claude"],
       }),
-    ).resolves.toEqual({ target: { provider: "claude" } });
+    ).resolves.toEqual({
+      target: { provider: "claude" },
+      providerSelection: "@trailstep/provider-claude",
+    });
   });
 
   it("omits model and thinking overrides when provider defaults are selected", async () => {
@@ -130,7 +133,7 @@ describe("configureLiteralAgentTarget", () => {
         ]),
         providerChoices: ["claude"],
       }),
-    ).resolves.toEqual({ target: { provider: "claude" } });
+    ).resolves.toEqual({ target: { provider: "claude" }, providerSelection: "claude" });
   });
 
   it("prompts for a built-in provider, model, and thinking level", async () => {
@@ -153,7 +156,10 @@ describe("configureLiteralAgentTarget", () => {
         ]),
         providerChoices: ["claude", "codex"],
       }),
-    ).resolves.toEqual({ target: { provider: "claude", model: "sonnet", thinking: "high" } });
+    ).resolves.toEqual({
+      target: { provider: "claude", model: "sonnet", thinking: "high" },
+      providerSelection: "claude",
+    });
   });
 
   it("filters thinking override choices by provider spec", async () => {
@@ -175,7 +181,10 @@ describe("configureLiteralAgentTarget", () => {
         ]),
         providerChoices: ["codex"],
       }),
-    ).resolves.toEqual({ target: { provider: "codex", thinking: "xhigh" } });
+    ).resolves.toEqual({
+      target: { provider: "codex", thinking: "xhigh" },
+      providerSelection: "codex",
+    });
   });
 
   it("skips thinking override for Gemini", async () => {
@@ -192,7 +201,7 @@ describe("configureLiteralAgentTarget", () => {
         ]),
         providerChoices: ["gemini"],
       }),
-    ).resolves.toEqual({ target: { provider: "gemini" } });
+    ).resolves.toEqual({ target: { provider: "gemini" }, providerSelection: "gemini" });
   });
 
   it("offers discovered Pi models in the model override prompt", async () => {
@@ -232,7 +241,10 @@ describe("configureLiteralAgentTarget", () => {
           };
         },
       }),
-    ).resolves.toEqual({ target: { provider: "pi", model: "anthropic/claude-sonnet-4-5" } });
+    ).resolves.toEqual({
+      target: { provider: "pi", model: "anthropic/claude-sonnet-4-5" },
+      providerSelection: "pi",
+    });
     expect(packageCommands).toEqual([{ command: "pi", args: ["--list-models"], cwd: "/project" }]);
   });
 
@@ -263,7 +275,7 @@ describe("configureLiteralAgentTarget", () => {
           stderr: "pi unavailable",
         }),
       }),
-    ).resolves.toEqual({ target: { provider: "pi" } });
+    ).resolves.toEqual({ target: { provider: "pi" }, providerSelection: "pi" });
     expect(writeError).toHaveBeenCalledWith(
       "Warning: Could not discover Pi models; continuing with manual model entry.",
     );
@@ -439,6 +451,7 @@ describe("configureLiteralAgentTarget", () => {
         },
       },
       target: { provider: "local-agent" },
+      providerSelection: "custom",
     });
   });
 
@@ -507,6 +520,7 @@ describe("configureLiteralAgentTarget", () => {
         },
       },
       target: { provider: "local-agent" },
+      providerSelection: "custom",
     });
   });
 });

@@ -39,8 +39,16 @@ const INTERACTIVE_ARGS_PROMPT =
 const SUPPORTED_THINKING_LEVELS_TEXT_PROMPT =
   "Supported thinking levels (comma-separated: low, medium, high, xhigh, max)";
 
+export interface ConfigureLiteralAgentTargetDefaults {
+  readonly providerSelection: string;
+  readonly model?: string;
+  readonly thinking?: TrailStepAgentTarget["thinking"];
+}
+
 export interface ConfigureLiteralAgentTargetOptions {
-  readonly prompts: TrailStepCliPrompts;
+  readonly prompts?: TrailStepCliPrompts;
+  /** Headless target defaults; takes precedence over prompts when both are supplied. */
+  readonly defaults?: ConfigureLiteralAgentTargetDefaults;
   readonly providerChoices: readonly string[];
   readonly cwd?: string;
   readonly io?: TrailStepCliIo;
@@ -56,42 +64,61 @@ export interface ConfiguredCustomProvider {
 
 export interface ConfigureLiteralAgentTargetResult {
   readonly target: TrailStepAgentTarget;
+  /** The raw provider selection (official package/id, provider id, or `custom`). */
+  readonly providerSelection: string;
   readonly customProvider?: ConfiguredCustomProvider;
 }
 
 export async function configureLiteralAgentTarget(
   options: ConfigureLiteralAgentTargetOptions,
 ): Promise<ConfigureLiteralAgentTargetResult> {
-  const providerSelection = await options.prompts.select("Provider", [
-    ...options.providerChoices,
-    "custom",
-  ]);
-  const customProvider =
-    providerSelection === "custom" ? await promptCustomProvider(options.prompts) : undefined;
+  let providerSelection: string;
+  let customProvider: ConfiguredCustomProvider | undefined;
+  let model: string;
+  let thinking: TrailStepAgentTarget["thinking"] | undefined;
+
+  if (options.defaults !== undefined) {
+    providerSelection = options.defaults.providerSelection;
+    model = (options.defaults.model ?? "").trim();
+    thinking = options.defaults.thinking;
+  } else {
+    if (options.prompts === undefined) {
+      throw new CliUsageError(
+        "Configure an agent target with provider prompts or headless defaults.",
+      );
+    }
+    const prompts = options.prompts;
+    providerSelection = await prompts.select("Provider", [...options.providerChoices, "custom"]);
+    customProvider =
+      providerSelection === "custom" ? await promptCustomProvider(prompts) : undefined;
+    const modelChoices = await modelOverrideChoicesForProvider({
+      providerSelection,
+      customProvider,
+      cwd: options.cwd,
+      io: options.io,
+      packageCommandRunner: options.packageCommandRunner,
+      env: options.env,
+    });
+    model = await promptModelOverride(modelChoices, prompts);
+
+    const thinkingChoices = thinkingOverrideChoicesForProvider(providerSelection, customProvider);
+    const thinkingSelection = await promptThinkingOverride(thinkingChoices, prompts);
+    thinking =
+      thinkingSelection === PROVIDER_DEFAULT_CHOICE
+        ? undefined
+        : (thinkingSelection as TrailStepAgentTarget["thinking"]);
+  }
+
   const provider = customProvider?.name ?? officialProviderIdForSelection(providerSelection);
-  const modelChoices = await modelOverrideChoicesForProvider({
-    providerSelection,
-    customProvider,
-    cwd: options.cwd,
-    io: options.io,
-    packageCommandRunner: options.packageCommandRunner,
-    env: options.env,
-  });
-  const model = await promptModelOverride(modelChoices, options.prompts);
-
-  const thinkingChoices = thinkingOverrideChoicesForProvider(providerSelection, customProvider);
-  const thinkingSelection = await promptThinkingOverride(thinkingChoices, options.prompts);
-
   const target: TrailStepAgentTarget = {
     provider,
     ...(model.length === 0 ? {} : { model }),
-    ...(thinkingSelection === PROVIDER_DEFAULT_CHOICE
-      ? {}
-      : { thinking: thinkingSelection as TrailStepAgentTarget["thinking"] }),
+    ...(thinking === undefined ? {} : { thinking }),
   };
 
   return {
     target,
+    providerSelection,
     ...(customProvider === undefined ? {} : { customProvider }),
   };
 }

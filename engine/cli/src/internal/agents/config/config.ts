@@ -1,4 +1,7 @@
-export type { ConfiguredCustomProvider } from "./configure-target-flow.js";
+export type {
+  ConfiguredCustomProvider,
+  ConfigureLiteralAgentTargetDefaults,
+} from "./configure-target-flow.js";
 export { configureLiteralAgentTarget } from "./configure-target-flow.js";
 export {
   addAgentEntryItem,
@@ -14,5 +17,9 @@ export {
 } from "./referrers.js";
 export type { AgentConfigSaveContext } from "./save-confirm-flow.js";
 export { confirmAgentConfigSave } from "./save-confirm-flow.js";
-export { hasConfiguredAgentEntries, runAgentSetupWizard } from "./setup-wizard.js";
+export {
+  type AgentSetupWizardResult,
+  hasConfiguredAgentEntries,
+  runAgentSetupWizard,
+} from "./setup-wizard.js";
 export { isAgentTargetsUnavailableError } from "./targets-error.js";

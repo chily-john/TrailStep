@@ -42,6 +42,14 @@ export const SCOPES_FOR_SCAN: readonly TrailStepScope[] = ["local", "project", "
 /** Interactive prompt and namespace-preset choices. */
 export const SCOPE_CHOICES: readonly TrailStepScope[] = ["local", "project", "global"];
 
+/**
+ * Default scope for headless (`--yes`) commands: `local`.
+ *
+ * One answer for every non-interactive setup path so an automated invocation
+ * never silently writes the team-shared `project` config.
+ */
+export const DEFAULT_HEADLESS_SCOPE: TrailStepScope = "local";
+
 /** Explicit source-report order used by the agent explain view. */
 export const SCOPE_SOURCE_REPORT_ORDER: readonly TrailStepScope[] = ["project", "local", "global"];
 

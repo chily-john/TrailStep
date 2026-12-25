@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -752,6 +752,37 @@ export const rules = [helperRule];
     );
     expect(arbitraryEnvelope.error.message).not.toContain('"type": "module"');
   });
+
+  it("warns on stderr for a typeless nearest package.json while still succeeding", () => {
+    const root = writeProject(
+      {
+        ...CLEAN_FILES,
+        "package.json": JSON.stringify({ name: "typeless", private: true }),
+        "src/helper.ts":
+          'export const helperRule = { id: "R-helper", appliesTo: "per-tree", run: () => [] };\n',
+        "src/rules.ts":
+          'import { helperRule } from "./helper.js";\nexport const rules = [helperRule];\n',
+      },
+      manifestWithRules(
+        ["src/rules.ts"],
+        {
+          "R-helper": {
+            severity: "report",
+            anchor: "R-helper | typeless package",
+            fix: "Keep the helper import.",
+          },
+        },
+        ["R-helper"],
+      ),
+    );
+    const result = spawnSync(process.execPath, [LAUNCHER, "--root", root, "--check"], {
+      cwd: root,
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain("MODULE_TYPELESS_PACKAGE_JSON");
+  }, 120_000);
 
   it("loads commonjs-syntax .ts rule modules under type commonjs", () => {
     const root = writeProject(

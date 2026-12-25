@@ -279,11 +279,15 @@ function assertPackedArchRuleModuleConsumer(consumer: string): void {
     'export const packedRuleMessage = "R-ts packed finding";\n',
     "utf8",
   );
+  const packedHelperSpecifier = "./rules-helper.js";
+  // Fixture import for the packed TS rule module, composed at runtime so the
+  // pre-install scanner does not read this fixture as an import of this script.
+  const packedHelperImport = `import { packedRuleMessage } from ${JSON.stringify(packedHelperSpecifier)};`;
   writeFileSync(
     join(project, "src", "rules.ts"),
     [
       'import { createDiagnostic, defineRuleModule, type RuleModule } from "@mountain/arch";',
-      "import { packedRuleMessage } " + "fr" + "om" + ' "./rules-helper.js";',
+      packedHelperImport,
       "",
       "const rule: RuleModule = defineRuleModule({",
       '  id: "R-ts",',

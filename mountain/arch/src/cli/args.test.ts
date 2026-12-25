@@ -268,6 +268,9 @@ describe("architecture CLI argument parsing", () => {
     expect(help).toContain("Node may precede the envelope");
     expect(help).toContain("Rule-module .ts loading");
     expect(help).toContain("nearest package.json");
+    expect(help).toContain("MODULE_TYPELESS_PACKAGE_JSON");
+    expect(help).toContain("upward-walk discovery carries origin and");
+    expect(help).toContain("explicit-root/load");
     expect(help).toContain("Cannot use import statement outside a module");
     expect(help).toContain("Unexpected token 'export'");
     expect(help).toContain('"type": "module"');

@@ -45,12 +45,12 @@ Exports include `MOUNTAIN_CONFIG_DIRECTORY`, `ARCH_MANIFEST_FILE`, `archManifest
 
 `loadArchRegistry`, `resolveArchProjectLocation` and `assertManifestValid` throw `ManifestError` with a stable kebab-case `code`, the unchanged human `message`, and a `details` object (never undefined). `manifestProblems` is unchanged and still returns the problem list.
 
-- `manifest-not-found` — `details.searchedPaths` for the upward walk; `details.manifestPath` and `details.searchedPaths` for an explicit root.
+- `manifest-not-found` — upward-walk discovery carries `details.origin` and `details.searchedPaths` (no `details.manifestPath`); explicit-root/load lookups carry `details.manifestPath` (plus `details.searchedPaths` where applicable).
 - `manifest-invalid-json` — `details.manifestPath`.
 - `manifest-invalid` — non-object JSON, with `details.manifestPath`.
 - `manifest-validation-failed` — loader schema-version failures carry `details.manifestPath` and `details.problems` with `manifest-version-missing` / `manifest-version-unsupported`; `assertManifestValid` carries `details.root` and `details.problems`.
 
-The CLI enriches `details.manifestPath` from the resolved manifest location when available. See `@mountain/arch`'s README for the `--json` error envelope and for `.ts` rule-module module-type requirements (nearest package.json `"type"` or `.mts`/`.mjs`).
+The CLI enriches `details.manifestPath` from the resolved manifest location when available. See `@mountain/arch`'s README for the `--json` error envelope and for `.ts` rule-module module-type requirements (nearest package.json `"type"`, `.mts`/`.mjs`, or Node syntax detection — a nearest package.json present without `"type"` emits a `MODULE_TYPELESS_PACKAGE_JSON` warning on stderr even on success).
 
 ## Project shape model
 

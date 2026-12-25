@@ -440,6 +440,8 @@ describe("consumer-loaded generic checker", () => {
     expect(envelope.error.details.searchedPaths).toEqual(
       expect.arrayContaining([join(nested, ".mountain", "arch.manifest.json")]),
     );
+    expect(envelope.error.details.origin).toBe(nested);
+    expect(envelope.error.details).not.toHaveProperty("manifestPath");
   }, 30_000);
 
   it("honors explicit --root, --config-dir and --manifest overrides", () => {

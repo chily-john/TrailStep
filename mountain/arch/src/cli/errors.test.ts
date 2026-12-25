@@ -94,6 +94,22 @@ function dirtyGit(filePath: string): GitRunner {
 }
 
 describe("structured --json CLI failures", () => {
+  it("renders explicit-root manifest-not-found details with manifestPath and searchedPaths", () => {
+    const root = mkdtempSync(join(tmpdir(), "arch-cli-missing-"));
+    roots.push(root);
+    const result = run(root, ["--check", "--json"]);
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe("");
+    const parsed = envelope(result.stderr);
+    expect(parsed.error.code).toBe("manifest-not-found");
+    const missingPath = join(root, ".mountain", "arch.manifest.json");
+    expect(parsed.error.details).toMatchObject({
+      manifestPath: missingPath,
+      searchedPaths: [missingPath],
+    });
+    expect(parsed.error.details).not.toHaveProperty("origin");
+  });
+
   it("renders manifest-invalid-json on stderr with empty stdout and unchanged text mode", () => {
     const root = fixture();
     const manifestPath = join(root, ".mountain", "arch.manifest.json");

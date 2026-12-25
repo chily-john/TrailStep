@@ -318,6 +318,7 @@ describe("consumer manifest loader", () => {
         join(empty, ".mountain", "arch.manifest.json"),
       ]),
     });
+    expect(structured.details).not.toHaveProperty("manifestPath");
   });
 });
 

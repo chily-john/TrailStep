@@ -214,7 +214,10 @@ function esmModuleTypeHint(message: string): string {
  * for the duration of one synchronous rule-module load. The hook is
  * intentionally not shared with the source-mode loader because the loader is
  * unpublished and its lifetime/scope is process-wide by design; this function
- * is the single home for the published-loader redirect.
+ * is the single home for the published-loader redirect. The JavaScript-to-
+ * TypeScript extension map is duplicated in `typescript-loader.mjs` because
+ * the published package cannot import the repo-local loader; keep both maps in
+ * sync.
  */
 const TYPESCRIPT_SIBLING_EXTENSION = new Map<string, string>([
   [".js", ".ts"],
@@ -222,16 +225,6 @@ const TYPESCRIPT_SIBLING_EXTENSION = new Map<string, string>([
   [".mjs", ".mts"],
   [".cjs", ".cts"],
 ]);
-
-function pathContained(root: string, candidate: string): boolean {
-  const relative = path.relative(root, candidate);
-  return (
-    relative !== "" &&
-    relative !== ".." &&
-    !relative.startsWith(`..${path.sep}`) &&
-    !path.isAbsolute(relative)
-  );
-}
 
 function registerManifestTypescriptRedirect(projectRoot: string): (() => void) | undefined {
   let canonicalRoot: string;
@@ -260,11 +253,11 @@ function registerManifestTypescriptRedirect(projectRoot: string): (() => void) |
       } catch {
         return nextResolve(specifier, context);
       }
-      if (!pathContained(canonicalRoot, parentFile)) {
+      if (!isInside(canonicalRoot, parentFile)) {
         return nextResolve(specifier, context);
       }
       const literal = path.resolve(path.dirname(parentFile), specifier);
-      if (!pathContained(canonicalRoot, literal)) {
+      if (!isInside(canonicalRoot, literal)) {
         return nextResolve(specifier, context);
       }
       let literalExists = false;
@@ -287,7 +280,7 @@ function registerManifestTypescriptRedirect(projectRoot: string): (() => void) |
       } catch {
         return nextResolve(specifier, context);
       }
-      if (!pathContained(canonicalRoot, siblingFile)) {
+      if (!isInside(canonicalRoot, siblingFile)) {
         return nextResolve(specifier, context);
       }
       return { url: pathToFileURL(siblingFile).href, shortCircuit: true };

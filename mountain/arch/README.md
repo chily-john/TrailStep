@@ -112,22 +112,23 @@ While manifest rule modules load synchronously, the loader registers a narrow No
 Node's nearest package.json `"type"` governs how a `.ts` rule module is interpreted under Node's type stripping:
 
 - `"type": "module"` (or a `.mts` file, which is always ESM, or an `.mjs` wrapper) loads ESM syntax (`import`/`export`).
-- No nearest package.json uses Node's syntax detection, so import/export syntax is loaded as ESM.
+- No nearest package.json uses Node's syntax detection, so import/export syntax is loaded as ESM without a typeless warning.
+- A nearest package.json present without `"type"` also uses Node's syntax detection, so import/export syntax is loaded as ESM, but Node emits a `MODULE_TYPELESS_PACKAGE_JSON` warning on stderr even when the check succeeds.
 - `"type": "commonjs"` (or `.cts`) treats `.ts` as CommonJS. An import-led `.ts` emits Node's `Failed to load the ES module ...` warning plus `SyntaxError: Cannot use import statement outside a module`; an export-only `.ts` emits the warning plus `SyntaxError: Unexpected token 'export'`. CommonJS-syntax `.ts` (`require`/`module.exports`) works there.
 
-For an ESM-syntax `.ts` rule module, set `"type": "module"` in the nearest package.json or use `.mts`/`.mjs`. Those two ESM-in-CJS syntax failures stay `rule-module-load-failed` and append a hint naming those fixes; the checker never forces ESM or transpiles. Other syntax/load errors never get that hint. Node may print its own warning lines to stderr before the CLI's error output; with `--json`, the final stderr line is the JSON envelope.
+For an ESM-syntax `.ts` rule module, set `"type": "module"` in the nearest package.json or use `.mts`/`.mjs`. Those two ESM-in-CJS syntax failures stay `rule-module-load-failed` and append a hint naming those fixes; the checker never forces ESM or transpiles. Other syntax/load errors never get that hint. Node may print its own warning lines to stderr — including a `MODULE_TYPELESS_PACKAGE_JSON` warning from a nearest package.json present without `"type"` even when the check succeeds — before the CLI's output or error; with `--json`, the final stderr line is the JSON envelope.
 
 ### Machine-readable `--json` failures
 
 Every post-parse failure writes one compact JSON line to stderr, leaves stdout empty and exits 2:
 
 ```json
-{"error":{"code":"manifest-not-found","message":"...","details":{"searchedPaths":["..."]}}}
+{"error":{"code":"manifest-not-found","message":"...","details":{"origin":"/project/sub","searchedPaths":["..."]}}}
 ```
 
 `details` is always an object. Standard codes are kebab-case, aligned with manifest/problem codes:
 
-- Manifest loader/validation: `manifest-not-found` (`details.searchedPaths` plus `manifestPath`), `manifest-invalid-json`, `manifest-invalid`, `manifest-validation-failed` (`details.root`, `details.problems` with codes such as `manifest-version-missing`, `manifest-version-unsupported` and `manifest-field-invalid`). The CLI enriches `details.manifestPath` from the resolved manifest location when available.
+- Manifest loader/validation: `manifest-not-found` — upward-walk discovery carries `details.origin` and `details.searchedPaths` (no `details.manifestPath`), while explicit-root or load failures carry `details.manifestPath` (plus `details.searchedPaths` where applicable); also `manifest-invalid-json`, `manifest-invalid`, `manifest-validation-failed` (`details.root`, `details.problems` with codes such as `manifest-version-missing`, `manifest-version-unsupported` and `manifest-field-invalid`). The CLI enriches `details.manifestPath` from the resolved manifest location when available.
 - Rule modules: `rule-modules-invalid`, `rule-module-path-invalid`, `rule-module-duplicate`, `rule-module-missing`, `rule-module-malformed`, `rule-module-unsupported-syntax`, `rule-module-load-failed`.
 - Mode/operational: `coverage-incomplete`, `changed-coverage-incomplete` (`details.problems`), `dead-code-operational-error`, and the fallback `operational-error`.
 

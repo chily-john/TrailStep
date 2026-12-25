@@ -121,7 +121,12 @@ Output:
 Rule-module .ts loading:
   The nearest package.json "type" governs a .ts manifest rule module:
   - "type": "module" loads ESM syntax (import/export) directly.
-  - No package.json lets Node syntax detection treat import/export as ESM.
+  - No package.json lets Node syntax detection treat import/export as ESM
+    without a typeless warning.
+  - A nearest package.json present without "type" also uses Node syntax
+    detection to load import/export as ESM, but Node emits a
+    MODULE_TYPELESS_PACKAGE_JSON warning on stderr even when the check
+    succeeds.
   - "type": "commonjs" makes an import-led .ts emit a Node warning
     "Failed to load the ES module ..." plus SyntaxError
     "Cannot use import statement outside a module"; an export-only .ts emits
@@ -148,7 +153,11 @@ Rule-module .ts loading:
                   rule-module-missing, rule-module-load-failed,
                   rule-module-unsupported-syntax, coverage-incomplete,
                   changed-coverage-incomplete, dead-code-operational-error, and
-                  operational-error. details is always an object and includes
+                  operational-error. details is always an object. For
+                  manifest-not-found, upward-walk discovery carries origin and
+                  searchedPaths (no manifestPath), while explicit-root/load
+                  failures carry manifestPath (plus searchedPaths where
+                  applicable); other post-resolution failures include
                   manifestPath when a manifest location was resolved.
                   Text/human and SARIF error output stay text. Usage errors
                   parsed before format validation (including --json with
@@ -156,6 +165,8 @@ Rule-module .ts loading:
                   --explain unknown-rule exit-1 text are text-only exclusions.
                   Node may precede the envelope with its own ESM/CJS Warning
                   lines for a .ts module-type failure; the last line is JSON.
+                  A typeless nearest package.json also emits a
+                  MODULE_TYPELESS_PACKAGE_JSON warning on stderr on success.
 
 Scorecard artifact:
   Default: .mountain/arch/architecture-scorecard.json (or the manifest scorecardPath;

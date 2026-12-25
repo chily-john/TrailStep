@@ -16,6 +16,9 @@
  * one synchronous rule-module load and always deregistered. Neither hook is a
  * silent duplicate: this one is process-wide source-mode tooling
  * (ARCH_SOURCE_MODE plus workspace-root redirects), not shipped in the package.
+ * Its `.js`/`.jsx`/`.mjs`/`.cjs` extension map is duplicated in
+ * `src/arch/rules/pipeline/rule-registry.ts` because the published CLI cannot
+ * import this repo-local loader; keep both maps in sync.
  */
 
 import { existsSync, realpathSync } from "node:fs";

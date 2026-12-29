@@ -1,0 +1,645 @@
+import { cp, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { initGitRepoInto, runWorkflow, tmpProject } from "@trailstep/trailtest";
+import { describe, expect, it } from "vitest";
+
+import {
+  architectureSection,
+  loadArchitectureContext,
+  ORCHESTRATOR_ARCHITECTURE_REFS,
+} from "../shared/architecture-context/architecture-context.js";
+import { workflows } from "../workflows.js";
+import { orchestrator } from "./orchestrator.js";
+import {
+  ORCHESTRATOR_FAILURE_CODES,
+  ORCHESTRATOR_WAIT_ID,
+  type OrchestratorAction,
+} from "./schema.js";
+
+const ACCEPTED_PROJECT = fileURLToPath(
+  new URL("../shared/architecture-context/fixtures/accepted", import.meta.url),
+);
+const ACCEPTED_MOUNTAIN = join(ACCEPTED_PROJECT, ".mountain");
+
+const trailstepConfig = {
+  version: 1,
+  customProviders: { local: { binary: "local-agent" } },
+  agents: { default: [{ provider: "local" }] },
+} as const;
+
+type RunnerRequest = {
+  readonly promptFile: string;
+  readonly outputFile: string;
+  readonly cwd: string;
+};
+
+interface StubController {
+  readonly actions: readonly OrchestratorAction[];
+  decideCalls: number;
+  readonly decidePrompts: string[];
+  readonly cellPrompts: string[];
+  readonly runner: (request: RunnerRequest) => Promise<{ readonly exitCode: number }>;
+}
+
+async function acceptedArchitecture(): Promise<string> {
+  const loaded = await loadArchitectureContext({
+    projectDirectory: ACCEPTED_PROJECT,
+    stepId: "load-charter",
+    refs: ORCHESTRATOR_ARCHITECTURE_REFS,
+  });
+  if (!loaded.ok) {
+    throw new Error(loaded.failure.message);
+  }
+  return architectureSection(ORCHESTRATOR_ARCHITECTURE_REFS, loaded.context);
+}
+
+async function projectWithAcceptedCharter(
+  prefix: string,
+  options: { readonly git?: boolean } = {},
+): Promise<{ readonly cwd: string; readonly architecture: string }> {
+  const cwd = tmpProject(prefix);
+  await cp(ACCEPTED_MOUNTAIN, join(cwd, ".mountain"), { recursive: true });
+  if (options.git === true) {
+    initGitRepoInto(cwd, {
+      initialBranch: "main",
+      gitignore: true,
+      readme: false,
+      commitMessage: "initial",
+    });
+  }
+  return { cwd, architecture: await acceptedArchitecture() };
+}
+
+function orchestratorOwnStepIds(): ReadonlySet<string> {
+  return new Set(Object.values(workflows.orchestrator).flatMap((route) => [...route]));
+}
+
+function orchestratorVisitedStepIds(
+  events: readonly { readonly type: string; readonly stepId?: string }[],
+): string[] {
+  const own = orchestratorOwnStepIds();
+  return events.flatMap((event) =>
+    event.type === "step.started" && event.stepId !== undefined && own.has(event.stepId)
+      ? [event.stepId]
+      : [],
+  );
+}
+
+function createController(
+  actions: readonly OrchestratorAction[],
+  cellRespond: (prompt: string, request: RunnerRequest) => Promise<void> | void,
+): StubController {
+  const controller: StubController = {
+    actions,
+    decideCalls: 0,
+    decidePrompts: [],
+    cellPrompts: [],
+    async runner(request: RunnerRequest) {
+      const prompt = await readFile(request.promptFile, "utf8");
+      if (prompt.includes("You are the orchestrator conductor")) {
+        controller.decidePrompts.push(prompt);
+        const action = controller.actions[controller.decideCalls];
+        controller.decideCalls += 1;
+        if (action === undefined) {
+          throw new Error(`Unexpected orchestrator decision call ${controller.decideCalls}.`);
+        }
+        await writeFile(request.outputFile, JSON.stringify(action), "utf8");
+        return { exitCode: 0 };
+      }
+      if (prompt.includes("You are a continued agent cell")) {
+        controller.cellPrompts.push(prompt);
+        await cellRespond(prompt, request);
+        return { exitCode: 0 };
+      }
+      throw new Error(`Unexpected prompt in ${request.promptFile}`);
+    },
+  };
+  return controller;
+}
+
+async function writeCellOutput(request: RunnerRequest, output: unknown): Promise<void> {
+  await writeFile(request.outputFile, JSON.stringify(output), "utf8");
+}
+
+const completedCellOutput = {
+  status: "completed" as const,
+  summary: "Implemented CSV export.",
+  result: "Added exporter and tests.",
+  changedFiles: ["src/export.ts"],
+  artifacts: [
+    {
+      name: "Report",
+      path: "artifacts/report.md",
+      mediaType: "text/markdown",
+    },
+  ],
+};
+
+describe("orchestrator S0 conductor", () => {
+  it("runs load charter -> dispatch cell -> ask owner wait -> answer -> done with typed output", async () => {
+    const { cwd, architecture } = await projectWithAcceptedCharter("trailstep-orchestrator-e2e-");
+    const question = "Which output format should CSV export use?";
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [
+            {
+              id: "implement-csv",
+              profile: "implementer",
+              task: "Implement CSV export for reports.",
+              context: "Touch only the reporting module and tests.",
+            },
+          ],
+        },
+        { type: "ask_human", question },
+        {
+          type: "done",
+          status: "completed",
+          summary: "CSV export implemented and ready for owner use.",
+          result: "CSV exporter and tests landed.",
+        },
+      ],
+      async (prompt, request) => {
+        expect(prompt).toContain(architecture);
+        await writeCellOutput(request, completedCellOutput);
+      },
+    );
+
+    const runName = "orchestrator-e2e-run";
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: {
+        request: "Owner request: add CSV export to report output.",
+        context: "Owner context: keep the change small.",
+      },
+      runName,
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the orchestrator run to park on the owner wait.");
+    }
+    expect(result.wait).toMatchObject({
+      stepId: "ask-human",
+      waitId: ORCHESTRATOR_WAIT_ID,
+      message: question,
+    });
+    expect(
+      result.events.some(
+        (event) =>
+          event.type === "wait.started" &&
+          event.stepId === "ask-human" &&
+          event.payload.waitId === ORCHESTRATOR_WAIT_ID,
+      ),
+    ).toBe(true);
+
+    expect(controller.decideCalls).toBe(2);
+    expect(controller.decidePrompts).toHaveLength(2);
+    expect(controller.cellPrompts).toHaveLength(1);
+    expect(controller.decidePrompts[0]).toContain(
+      "Owner request: add CSV export to report output.",
+    );
+    expect(controller.decidePrompts[0]).toContain("Owner context: keep the change small.");
+    expect(controller.decidePrompts[0]).toContain(architecture);
+    expect(controller.decidePrompts[1]).toContain("Implemented CSV export.");
+    expect(controller.decidePrompts[1]).toContain("src/export.ts");
+    expect(controller.cellPrompts[0]).toContain(architecture);
+
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Comma-separated with a header row." }),
+      "utf8",
+    );
+
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({
+      status: "completed",
+      summary: "CSV export implemented and ready for owner use.",
+      result: "CSV exporter and tests landed.",
+      actionsTaken: 3,
+      dispatchRounds: 1,
+      dispatchedCells: 1,
+    });
+    expect(controller.cellPrompts).toHaveLength(1);
+    expect(controller.decideCalls).toBe(3);
+    expect(controller.decidePrompts[2]).toContain(architecture);
+    expect(controller.decidePrompts[2]).toContain(question);
+    expect(controller.decidePrompts[2]).toContain("Comma-separated with a header row.");
+
+    expect(orchestratorVisitedStepIds(result.events)).toEqual([
+      "load-charter",
+      "decide",
+      "dispatch",
+      "decide",
+      "ask-human",
+      "decide",
+    ]);
+    const completed = result.events.find((event) => event.type === "workflow.completed");
+    expect(completed?.payload).toMatchObject({
+      message: expect.stringContaining(
+        "Orchestrator completed: CSV export implemented and ready for owner use.",
+      ),
+    });
+    expect(completed?.payload).toMatchObject({
+      message: expect.stringContaining("CSV exporter and tests landed."),
+    });
+  });
+
+  it("fails closed with the loader failure when .mountain is missing", async () => {
+    const cwd = tmpProject("trailstep-orchestrator-missing-charter-");
+    let cellCalled = false;
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Implement the feature." },
+      runName: "orchestrator-missing-charter-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async () => {
+        cellCalled = true;
+        throw new Error("no agent should run when the charter is missing");
+      },
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      return;
+    }
+    expect(cellCalled).toBe(false);
+    expect(result.failure.code).toBe("architecture_context_missing");
+    expect(result.failure.message).toContain(".mountain/README.md");
+    expect(result.failure.message).toContain("architecture-charter");
+    expect(result.failure.details).toMatchObject({ stepId: "load-charter" });
+  });
+
+  it("does not re-read .mountain on resume/replay", async () => {
+    const { cwd, architecture } = await projectWithAcceptedCharter(
+      "trailstep-orchestrator-replay-",
+    );
+    const question = "Use strict or lenient parsing?";
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "explore", profile: "explorer", task: "Map the parser entry points." }],
+        },
+        { type: "ask_human", question },
+        {
+          type: "done",
+          status: "completed",
+          summary: "Parser question answered and work complete.",
+        },
+      ],
+      async (_prompt, request) => {
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Mapped parser entry points.",
+        });
+      },
+    );
+
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Inspect parser entry points." },
+      runName: "orchestrator-replay-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the orchestrator run to park on the owner wait.");
+    }
+
+    // If replay re-read the project architecture this would fail or observe
+    // the changed tree; the persisted context must win.
+    await rm(join(cwd, ".mountain"), { recursive: true, force: true });
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Strict." }),
+      "utf8",
+    );
+
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toMatchObject({
+      status: "completed",
+      actionsTaken: 3,
+      dispatchRounds: 1,
+      dispatchedCells: 1,
+    });
+    expect(controller.cellPrompts).toHaveLength(1);
+    expect(controller.decidePrompts[2]).toContain(architecture);
+  });
+
+  it("fails fast with orchestrator_action_budget_exhausted instead of looping", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-budget-");
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "implement", profile: "implementer", task: "Implement the change." }],
+        },
+      ],
+      async (_prompt, request) => {
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Implemented the change.",
+        });
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Implement the change.", maxActions: 1 },
+      runName: "orchestrator-budget-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      return;
+    }
+    expect(result.failure.code).toBe(ORCHESTRATOR_FAILURE_CODES.actionBudgetExhausted);
+    expect(result.failure.details).toMatchObject({
+      maxActions: 1,
+      actionsTaken: 1,
+      attemptedAction: "dispatch",
+    });
+    expect(controller.decideCalls).toBe(1);
+    expect(controller.cellPrompts).toHaveLength(1);
+  });
+
+  it("uses all-settled parallel dispatch and feeds completed, blocked and failed cells back to decide", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-parallel-");
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [
+            { id: "task-a", profile: "implementer", task: "TASK_A implement part A." },
+            { id: "task-b", profile: "reviewer", task: "TASK_B review part B." },
+            { id: "task-c", profile: "validator", task: "TASK_C validate part C." },
+          ],
+        },
+        {
+          type: "done",
+          status: "blocked",
+          summary: "Part B is blocked and validation failed; owner attention needed.",
+          result: "A completed; B blocked; C failed validation output.",
+        },
+      ],
+      async (prompt, request) => {
+        if (prompt.includes("TASK_A")) {
+          await writeCellOutput(request, {
+            status: "completed",
+            summary: "A completed.",
+            result: "A evidence.",
+          });
+          return;
+        }
+        if (prompt.includes("TASK_B")) {
+          await writeCellOutput(request, {
+            status: "blocked",
+            summary: "B blocked on the missing fixture.",
+          });
+          return;
+        }
+        if (prompt.includes("TASK_C")) {
+          await writeCellOutput(request, { status: "not-a-valid-status", summary: "bad" });
+          return;
+        }
+        throw new Error("Unexpected cell task");
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Run three independent tasks." },
+      runName: "orchestrator-parallel-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({
+      status: "blocked",
+      summary: "Part B is blocked and validation failed; owner attention needed.",
+      result: "A completed; B blocked; C failed validation output.",
+      actionsTaken: 2,
+      dispatchRounds: 1,
+      dispatchedCells: 3,
+    });
+    expect(controller.decideCalls).toBe(2);
+    expect(controller.cellPrompts.some((prompt) => prompt.includes("TASK_A"))).toBe(true);
+    expect(controller.cellPrompts.some((prompt) => prompt.includes("TASK_B"))).toBe(true);
+    expect(controller.cellPrompts.some((prompt) => prompt.includes("TASK_C"))).toBe(true);
+
+    const decidePrompt = controller.decidePrompts[1] ?? "";
+    expect(decidePrompt).toContain("status completed: A completed.");
+    expect(decidePrompt).toContain("status blocked: B blocked on the missing fixture.");
+    expect(decidePrompt).toContain("status failed:");
+    expect(decidePrompt).toContain("Failure:");
+  });
+
+  it("isolates repeated cell invocations and assigns unique worktree paths/branches per dispatch+task", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-worktrees-", {
+      git: true,
+    });
+    const turnCounts = new Map<string, number>();
+    const firstTurnPrompts = new Map<string, string>();
+    const secondTurnPrompts = new Map<string, string>();
+    const markers = ["TASKID_ONE", "TASKID_TWO", "TASKID_THREE"] as const;
+
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [
+            {
+              id: "task-one",
+              profile: "implementer",
+              task: "TASKID_ONE make change one.",
+              worktree: true,
+            },
+            {
+              id: "task-two",
+              profile: "implementer",
+              task: "TASKID_TWO make change two.",
+              worktree: true,
+            },
+          ],
+        },
+        {
+          type: "dispatch",
+          tasks: [
+            {
+              id: "task-one",
+              profile: "implementer",
+              task: "TASKID_THREE make change three.",
+              worktree: true,
+            },
+          ],
+        },
+        {
+          type: "done",
+          status: "completed",
+          summary: "All three isolated cells completed.",
+        },
+      ],
+      async (prompt, request) => {
+        const marker = markers.find((candidate) => prompt.includes(candidate));
+        if (marker === undefined) {
+          throw new Error("Cell prompt did not include a task marker");
+        }
+        const count = (turnCounts.get(marker) ?? 0) + 1;
+        turnCounts.set(marker, count);
+        if (prompt.includes("Turn: 1 of")) {
+          firstTurnPrompts.set(marker, prompt);
+          await writeCellOutput(request, {
+            status: "continue",
+            summary: `First turn for ${marker}.`,
+            memoryPatch: `MEMORY_${marker}`,
+          });
+          return;
+        }
+        secondTurnPrompts.set(marker, prompt);
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: `DONE_${marker}`,
+        });
+      },
+    );
+
+    const runName = "orchestrator-worktrees-run";
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Make three changes in isolated worktrees." },
+      runName,
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toMatchObject({
+      status: "completed",
+      actionsTaken: 3,
+      dispatchRounds: 2,
+      dispatchedCells: 3,
+    });
+    expect(turnCounts.get("TASKID_ONE")).toBe(2);
+    expect(turnCounts.get("TASKID_TWO")).toBe(2);
+    expect(turnCounts.get("TASKID_THREE")).toBe(2);
+
+    const secondOne = secondTurnPrompts.get("TASKID_ONE") ?? "";
+    const secondTwo = secondTurnPrompts.get("TASKID_TWO") ?? "";
+    const secondThree = secondTurnPrompts.get("TASKID_THREE") ?? "";
+    expect(secondOne).toContain("MEMORY_TASKID_ONE");
+    expect(secondOne).not.toContain("MEMORY_TASKID_TWO");
+    expect(secondOne).not.toContain("MEMORY_TASKID_THREE");
+    expect(secondTwo).toContain("MEMORY_TASKID_TWO");
+    expect(secondTwo).not.toContain("MEMORY_TASKID_ONE");
+    expect(secondTwo).not.toContain("MEMORY_TASKID_THREE");
+    expect(secondThree).toContain("MEMORY_TASKID_THREE");
+    expect(secondThree).not.toContain("MEMORY_TASKID_ONE");
+    expect(secondThree).not.toContain("MEMORY_TASKID_TWO");
+    expect(firstTurnPrompts.get("TASKID_THREE")).toContain("No prior agent cell memory.");
+
+    const executionPaths = [...firstTurnPrompts.values()].map((prompt) => {
+      const match = /CWD\/worktree path: (.+)/u.exec(prompt);
+      if (match?.[1] === undefined) {
+        throw new Error("Cell prompt did not include an execution worktree path");
+      }
+      return match[1].trim();
+    });
+    expect(executionPaths).toHaveLength(3);
+    expect(new Set(executionPaths).size).toBe(3);
+
+    const finalDecidePrompt = controller.decidePrompts[2] ?? "";
+    const worktrees = Array.from(
+      finalDecidePrompt.matchAll(/Worktree: (\S+) \(branch ([^)]+)\)/gu),
+    ).map((match) => ({ path: String(match[1]), branch: String(match[2]) }));
+    expect(worktrees).toHaveLength(3);
+    expect(new Set(worktrees.map((entry) => entry.path)).size).toBe(3);
+    expect(new Set(worktrees.map((entry) => entry.branch)).size).toBe(3);
+    for (const worktree of worktrees) {
+      expect(worktree.path).toContain(`.trailstep/worktrees/${runName}/dispatch-`);
+      expect(worktree.branch).toContain(`trailstep/orchestrator/${runName}/dispatch-`);
+    }
+    expect(finalDecidePrompt).toContain("cleanup removed (auto)");
+  });
+
+  it("rejects a semantically invalid dispatch action without invoking cells", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-invalid-");
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [
+            { id: "same-id", profile: "implementer", task: "First task." },
+            { id: "same-id", profile: "reviewer", task: "Second task." },
+          ],
+        },
+      ],
+      async () => {
+        throw new Error("Cells must not run for an invalid dispatch action.");
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Do two tasks." },
+      runName: "orchestrator-invalid-action-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      return;
+    }
+    expect(result.failure.code).toBe(ORCHESTRATOR_FAILURE_CODES.actionInvalid);
+    expect(result.failure.message).toContain("duplicated");
+    expect(controller.cellPrompts).toHaveLength(0);
+    expect(controller.decideCalls).toBe(1);
+  });
+});

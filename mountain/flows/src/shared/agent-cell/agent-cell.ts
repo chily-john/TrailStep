@@ -9,7 +9,14 @@
  * file.
  */
 
+export {
+  AGENT_CELL_PROFILES,
+  type AgentCellProfile,
+  isAgentCellProfileId,
+  normalizeAgentCellInput,
+} from "./profiles.js";
 export type {
+  AgentCellArtifact,
   AgentCellInput,
   AgentCellMode,
   AgentCellOutput,

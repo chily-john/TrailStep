@@ -1,5 +1,7 @@
 export { architectureCharter } from "./architecture-charter/architecture-charter.js";
 export { grillItAway } from "./grill-it-away/grill-it-away.js";
+export type { OrchestratorInput, OrchestratorOutput } from "./orchestrator/orchestrator.js";
+export { orchestrator } from "./orchestrator/orchestrator.js";
 export type {
   AgentCellInput,
   AgentCellMode,

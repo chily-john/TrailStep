@@ -1,0 +1,359 @@
+import {
+  type ContinuationResult,
+  done,
+  fail,
+  globalState,
+  parallel,
+  type StepFactory,
+  state,
+  step,
+} from "@trailstep/authoring";
+import { agentCell } from "../shared/agent-cell/agent-cell.js";
+import {
+  architectureContextIncompleteFailure,
+  architectureContextStateMissingFailure,
+  architectureSection,
+  loadArchitectureContext,
+  ORCHESTRATOR_ARCHITECTURE_REFS,
+  type ResolvedArchitectureContext,
+} from "../shared/architecture-context/architecture-context.js";
+import {
+  actionBudgetExhaustedFailure,
+  asRecord,
+  boundActionForHistory,
+  buildCellInput,
+  describeAction,
+  mapCellResult,
+  orchestratorTerminalMessage,
+  prepareDispatchTasks,
+} from "./cell-mapping.js";
+import { orchestratorDecisionPrompt } from "./prompts.js";
+import {
+  appendOrchestratorHistory,
+  buildOrchestratorDecisionInput,
+  clipOrchestratorText,
+  normalizeOrchestratorInput,
+  ORCHESTRATOR_FAILURE_CODES,
+  ORCHESTRATOR_STATE_KEYS,
+  ORCHESTRATOR_WAIT_ID,
+  type OrchestratorAction,
+  type OrchestratorActionHistoryEntry,
+  type OrchestratorAskHumanStepInput,
+  type OrchestratorDecisionInput,
+  type OrchestratorDispatchStepInput,
+  type OrchestratorInput,
+  type OrchestratorOutput,
+  type OrchestratorOwnerAnswerHistoryEntry,
+  type OrchestratorProgress,
+  type OrchestratorRunConfig,
+  orchestratorActionShape,
+  orchestratorOwnerAnswerShape,
+  validateOrchestratorAction,
+} from "./schema.js";
+
+export function loadCharterStep(
+  input: OrchestratorInput,
+): ReturnType<typeof loadCharterStepFactory> {
+  return loadCharterStepFactory(input);
+}
+
+const loadCharterStepFactory = step({
+  id: "load-charter",
+  title: "Load project architecture charter",
+})
+  .display(
+    ({ input }) =>
+      `Loading project architecture charter for orchestrator request: ${clipOrchestratorText(
+        (input as OrchestratorInput).request ?? "",
+        120,
+      )}`,
+  )
+  .do(async (input: OrchestratorInput): Promise<ContinuationResult> => {
+    const normalized = normalizeOrchestratorInput(input);
+    if (!normalized.ok) {
+      return fail(normalized.failure);
+    }
+
+    const persisted = await readResolvedArchitecture();
+    if (!persisted.ok) {
+      return fail(persisted.failure);
+    }
+
+    const run: OrchestratorRunConfig = {
+      request: normalized.run.request,
+      ...(normalized.run.context === undefined ? {} : { context: normalized.run.context }),
+      maxActions: normalized.run.maxActions,
+      architecture: architectureSection(ORCHESTRATOR_ARCHITECTURE_REFS, persisted.context),
+    };
+    const progress: OrchestratorProgress = {
+      actionsTaken: 0,
+      dispatchRounds: 0,
+      dispatchedCells: 0,
+      history: [],
+    };
+    return decideStep(buildOrchestratorDecisionInput(run, progress));
+  });
+
+interface ResolvedArchitectureRead {
+  readonly ok: true;
+  readonly context: ResolvedArchitectureContext;
+}
+
+async function readResolvedArchitecture(): Promise<
+  | ResolvedArchitectureRead
+  | {
+      readonly ok: false;
+      readonly failure: {
+        readonly code: string;
+        readonly message: string;
+        readonly details?: Readonly<Record<string, unknown>>;
+      };
+    }
+> {
+  // A completed-step replay must use the context the original live run
+  // persisted, never re-read `.mountain/`: re-resolving against a changed tree
+  // would silently re-plan a resumed run or fail after the project moved.
+  if (state.isReplayingCompletedStep) {
+    const persistedContext = await globalState.get<ResolvedArchitectureContext>(
+      ORCHESTRATOR_STATE_KEYS.architectureContext,
+    );
+    if (persistedContext === undefined) {
+      return {
+        ok: false,
+        failure: architectureContextStateMissingFailure("load-charter", "load-charter"),
+      };
+    }
+    const persistedRefs =
+      (await globalState.get<readonly string[]>(ORCHESTRATOR_STATE_KEYS.architectureRefs)) ?? [];
+    const missingFromLoad = ORCHESTRATOR_ARCHITECTURE_REFS.filter(
+      (ref) => !persistedRefs.includes(ref),
+    );
+    const resolvedRefs = new Set(persistedContext.refs.map((entry) => entry.ref));
+    const missingFromContext = ORCHESTRATOR_ARCHITECTURE_REFS.filter(
+      (ref) => !resolvedRefs.has(ref),
+    );
+    if (missingFromLoad.length > 0 || missingFromContext.length > 0) {
+      return {
+        ok: false,
+        failure: architectureContextIncompleteFailure({
+          stepId: "load-charter",
+          refs: ORCHESTRATOR_ARCHITECTURE_REFS,
+          missingFromLoad,
+          missingFromContext,
+          refMapName: "ORCHESTRATOR_ARCHITECTURE_REFS_BY_STEP",
+        }),
+      };
+    }
+    return { ok: true, context: persistedContext };
+  }
+
+  const result = await loadArchitectureContext({
+    projectDirectory: state.projectCwd ?? state.executionCwd,
+    stepId: "load-charter",
+    refs: ORCHESTRATOR_ARCHITECTURE_REFS,
+  });
+  if (!result.ok) {
+    return { ok: false, failure: result.failure };
+  }
+  await globalState.set(ORCHESTRATOR_STATE_KEYS.architectureContext, result.context);
+  await globalState.set(ORCHESTRATOR_STATE_KEYS.architectureRefs, [
+    ...ORCHESTRATOR_ARCHITECTURE_REFS,
+  ]);
+  return { ok: true, context: result.context };
+}
+
+const decideStep: StepFactory<OrchestratorDecisionInput, OrchestratorAction> = step({
+  id: "decide",
+  title: "Decide next orchestration action",
+})
+  .display(({ input }) => {
+    const decisionInput = input as OrchestratorDecisionInput;
+    return `Deciding orchestrator action (${decisionInput.remainingActions} of ${decisionInput.maxActions} action(s) remaining)`;
+  })
+  .prompt<OrchestratorDecisionInput, OrchestratorAction>(orchestratorDecisionPrompt, {
+    agent: "orchestrator",
+    mode: "working",
+    output: orchestratorActionShape,
+  })
+  .display(({ output }) => describeAction(output as OrchestratorAction))
+  .do(async (rawAction, input): Promise<ContinuationResult> => {
+    const decisionInput = input as OrchestratorDecisionInput;
+    const actionSequence = decisionInput.actionsTaken + 1;
+    if (actionSequence > decisionInput.maxActions) {
+      return fail(
+        actionBudgetExhaustedFailure(
+          decisionInput.maxActions,
+          decisionInput.actionsTaken,
+          (rawAction as OrchestratorAction).type,
+        ),
+      );
+    }
+
+    const validated = validateOrchestratorAction(rawAction as OrchestratorAction);
+    if (!validated.ok) {
+      return fail({
+        ...validated.failure,
+        details: { ...validated.failure.details, actionSequence },
+      });
+    }
+    const action = validated.action;
+    const run = runConfigFromDecision(decisionInput);
+    const actionEntry: OrchestratorActionHistoryEntry = {
+      kind: "action",
+      actionSequence,
+      action: boundActionForHistory(action),
+    };
+    const progress: OrchestratorProgress = {
+      actionsTaken: actionSequence,
+      dispatchRounds: decisionInput.dispatchRounds,
+      dispatchedCells: decisionInput.dispatchedCells,
+      history: appendOrchestratorHistory(decisionInput.history, actionEntry),
+    };
+
+    if (action.type === "dispatch") {
+      const dispatchSequence = decisionInput.dispatchRounds + 1;
+      return dispatchStep({
+        run,
+        progress,
+        actionSequence,
+        dispatchSequence,
+        tasks: prepareDispatchTasks(action.tasks, dispatchSequence, state.name),
+      });
+    }
+
+    if (action.type === "ask_human") {
+      return askHumanStep({
+        run,
+        progress,
+        actionSequence,
+        question: action.question,
+      });
+    }
+
+    const output: OrchestratorOutput = {
+      status: action.status,
+      summary: action.summary,
+      ...(action.result === undefined ? {} : { result: action.result }),
+      actionsTaken: actionSequence,
+      dispatchRounds: decisionInput.dispatchRounds,
+      dispatchedCells: decisionInput.dispatchedCells,
+    };
+    return done(output, { message: orchestratorTerminalMessage(output) });
+  });
+
+const dispatchStep: StepFactory<OrchestratorDispatchStepInput, OrchestratorDispatchStepInput> =
+  step({
+    id: "dispatch",
+    title: "Dispatch agent cells",
+  })
+    .display(({ input }) => {
+      const dispatchInput = input as OrchestratorDispatchStepInput;
+      return `Dispatching ${dispatchInput.tasks.length} agent cell(s) for dispatch round ${dispatchInput.dispatchSequence}`;
+    })
+    .do(async (input: OrchestratorDispatchStepInput): Promise<ContinuationResult> => {
+      const nodes = input.tasks.map((task) =>
+        agentCell(buildCellInput(input.run.architecture, task), { branchId: task.branchId }),
+      );
+
+      const recordAndContinue = async (
+        settlements: ReadonlyMap<string, unknown>,
+      ): Promise<ContinuationResult> => {
+        const results = input.tasks.map((task) =>
+          mapCellResult(task, settlements.get(task.branchId)),
+        );
+        const progress: OrchestratorProgress = {
+          actionsTaken: input.progress.actionsTaken,
+          dispatchRounds: input.dispatchSequence,
+          dispatchedCells: input.progress.dispatchedCells + input.tasks.length,
+          history: appendOrchestratorHistory(input.progress.history, {
+            kind: "dispatch_result",
+            actionSequence: input.actionSequence,
+            dispatchSequence: input.dispatchSequence,
+            results,
+          }),
+        };
+        if (progress.actionsTaken >= input.run.maxActions) {
+          return fail(
+            actionBudgetExhaustedFailure(input.run.maxActions, progress.actionsTaken, "dispatch"),
+          );
+        }
+        return decideStep(buildOrchestratorDecisionInput(input.run, progress));
+      };
+
+      // A single task is still one agentCell invocation; it stays inside a
+      // one-branch `parallel` with `all-settled` so its explicit `branchId` gives
+      // the cell an isolated branch and the join survives resume replay (a bare
+      // workflow invocation node returned from a step is not reconstructable by
+      // completed-history replay).
+      return parallel(nodes, { failurePolicy: "all-settled" }).post(async (joined) => {
+        const branches = asRecord(asRecord(joined)?.branches) ?? {};
+        const settlements = new Map(
+          input.tasks.map((task) => [task.branchId, branches[task.branchId]]),
+        );
+        return await recordAndContinue(settlements);
+      });
+    });
+
+const askHumanStep: StepFactory<OrchestratorAskHumanStepInput, OrchestratorAskHumanStepInput> =
+  step({
+    id: "ask-human",
+    title: "Ask the owner",
+  })
+    .display(
+      ({ input }) => `Waiting for owner: ${(input as OrchestratorAskHumanStepInput).question}`,
+    )
+    .wait(({ input }) => ({
+      id: ORCHESTRATOR_WAIT_ID,
+      kind: "input" as const,
+      message: (input as OrchestratorAskHumanStepInput).question,
+      output: orchestratorOwnerAnswerShape,
+    }))
+    .do(async (context, input): Promise<ContinuationResult> => {
+      const waitContext = context as unknown as OrchestratorAskHumanStepInput & {
+        readonly waits?: Readonly<Record<string, unknown>>;
+      };
+      const rawAnswer = waitContext.waits?.[ORCHESTRATOR_WAIT_ID];
+      const answerRecord = asRecord(rawAnswer);
+      const answer =
+        typeof answerRecord?.answer === "string" ? answerRecord.answer.trim() : undefined;
+      if (answer === undefined || answer.length === 0) {
+        return fail({
+          code: ORCHESTRATOR_FAILURE_CODES.ownerAnswerMissing,
+          message:
+            "The orchestrator owner wait resumed without a non-empty { answer: string } response.",
+          details: {
+            actionSequence: input.actionSequence,
+            question: input.question,
+            received: rawAnswer ?? null,
+          },
+        });
+      }
+
+      const answerEntry: OrchestratorOwnerAnswerHistoryEntry = {
+        kind: "owner_answer",
+        actionSequence: input.actionSequence,
+        question: clipOrchestratorText(input.question),
+        answer: clipOrchestratorText(answer),
+      };
+      const progress: OrchestratorProgress = {
+        actionsTaken: input.progress.actionsTaken,
+        dispatchRounds: input.progress.dispatchRounds,
+        dispatchedCells: input.progress.dispatchedCells,
+        history: appendOrchestratorHistory(input.progress.history, answerEntry),
+      };
+      if (progress.actionsTaken >= input.run.maxActions) {
+        return fail(
+          actionBudgetExhaustedFailure(input.run.maxActions, progress.actionsTaken, "ask_human"),
+        );
+      }
+      return decideStep(buildOrchestratorDecisionInput(input.run, progress));
+    });
+
+function runConfigFromDecision(input: OrchestratorDecisionInput): OrchestratorRunConfig {
+  return {
+    request: input.request,
+    ...(input.context === undefined ? {} : { context: input.context }),
+    maxActions: input.maxActions,
+    architecture: input.architecture,
+  };
+}

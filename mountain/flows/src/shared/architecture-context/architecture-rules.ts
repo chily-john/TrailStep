@@ -1,6 +1,6 @@
 import type { ResolvedArchitectureContext } from "./architecture-context.types.js";
+import type { FeatureImplementationArchitectureStepId } from "./architecture-refs.js";
 import architectureRulesFragment from "./architecture-rules.md?raw";
-import type { FeatureImplementationArchitectureStepId } from "./feature-implementation-refs.js";
 
 /**
  * The generated mechanical-rule section (W2).

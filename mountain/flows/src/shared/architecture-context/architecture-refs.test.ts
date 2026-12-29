@@ -11,12 +11,12 @@ import { createOrImproveImplementationStrategyPrompt } from "../../feature-imple
 import { reviewImplementationStrategyPrompt } from "../../feature-implementation/steps/strategy/review-implementation-strategy/prompt.js";
 import { sliceImplementationStoriesPrompt } from "../../feature-implementation/steps/strategy/slice-implementation-stories/prompt.js";
 import type { ArchitectureRef, ResolvedArchitectureContext } from "./architecture-context.types.js";
-import { declaresArchitectureRules } from "./architecture-rules.js";
 import {
   FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS,
   FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS_BY_STEP,
   type FeatureImplementationArchitectureStepId,
-} from "./feature-implementation-refs.js";
+} from "./architecture-refs.js";
+import { declaresArchitectureRules } from "./architecture-rules.js";
 import { resolveArchitectureContext } from "./resolve.js";
 
 async function acceptedCharter(): Promise<string> {

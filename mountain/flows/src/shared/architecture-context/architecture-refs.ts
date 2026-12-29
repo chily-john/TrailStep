@@ -78,3 +78,52 @@ export const FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS: readonly ArchitectureRef[
     ),
   ),
 );
+
+/**
+ * Every architecture ref the orchestrator flow injects, keyed by the step that
+ * declares it.
+ *
+ * `load-charter` resolves the union of this map once per run and persists it;
+ * the conductor decision prompt renders exactly the refs its step declares. A
+ * deterministic step declares no refs because no ruling can change its route.
+ */
+export const ORCHESTRATOR_ARCHITECTURE_REFS_BY_STEP = {
+  // The conductor decides sequencing, delegation, owner gates and the final
+  // honest status, so every charter ruling that can change those decisions is
+  // rendered with the request.
+  decide: [
+    "charter#product-purpose",
+    "charter#important-non-goals",
+    "charter#critical-product-guarantees",
+    "charter#named-replaceable-boundaries",
+    "charter#determinism-and-durability-expectations",
+    "charter#credible-near-term-axes-of-variation",
+  ],
+  // Deterministic loader: resolves the union above before any agent prompt and
+  // makes no product decision of its own.
+  "load-charter": [],
+  // Deterministic dispatch plumbing: maps the conductor's action to cell
+  // inputs; no prompt is built here.
+  dispatch: [],
+  // Deterministic durable owner wait: carries the question and answer; no
+  // ruling changes its behavior.
+  "ask-human": [],
+} as const satisfies Readonly<Record<string, readonly ArchitectureRef[]>>;
+
+export type OrchestratorArchitectureStepId = keyof typeof ORCHESTRATOR_ARCHITECTURE_REFS_BY_STEP;
+
+/** The refs one orchestrator step declares and renders. */
+export function orchestratorArchitectureRefsForStep(
+  stepId: OrchestratorArchitectureStepId,
+): readonly ArchitectureRef[] {
+  return ORCHESTRATOR_ARCHITECTURE_REFS_BY_STEP[stepId];
+}
+
+/** The union `load-charter` resolves for the whole orchestrator run. */
+export const ORCHESTRATOR_ARCHITECTURE_REFS: readonly ArchitectureRef[] = Array.from(
+  new Set(
+    Object.values(ORCHESTRATOR_ARCHITECTURE_REFS_BY_STEP).flatMap(
+      (refs) => refs as readonly ArchitectureRef[],
+    ),
+  ),
+);

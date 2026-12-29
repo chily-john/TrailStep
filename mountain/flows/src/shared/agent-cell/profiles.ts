@@ -115,6 +115,11 @@ export function agentCellProfile(profileId: AgentCellProfileId): AgentCellProfil
   return profile ?? AGENT_CELL_PROFILES[DEFAULT_AGENT_CELL_PROFILE];
 }
 
+/** True only when `value` names a profile in the single agent-cell catalog. */
+export function isAgentCellProfileId(value: unknown): value is AgentCellProfileId {
+  return typeof value === "string" && Object.hasOwn(AGENT_CELL_PROFILES, value);
+}
+
 export function normalizeAgentCellInput(input: AgentCellInput): NormalizedAgentCellInput {
   const profile = agentCellProfile(input.profile ?? DEFAULT_AGENT_CELL_PROFILE);
   const mode = input.mode ?? profile.defaultMode;

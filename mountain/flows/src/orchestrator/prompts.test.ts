@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+
+import { AGENT_CELL_PROFILES } from "../shared/agent-cell/agent-cell.js";
+import { orchestratorDecisionPrompt } from "./prompts.js";
+import {
+  buildOrchestratorDecisionInput,
+  type OrchestratorRunConfig,
+  orchestratorProfileCatalog,
+} from "./schema.js";
+
+const architecture = `## Project architecture
+
+### Critical product guarantees (.mountain/charter.md)
+
+ARCH_TOKEN: Run continuity is a disk read.
+### Named replaceable boundaries (.mountain/charter.md)
+
+BOUNDARY_TOKEN: The provider seam is replaceable.`;
+
+const run: OrchestratorRunConfig = {
+  request: "REQUEST_TOKEN: Add CSV export.",
+  context: "CONTEXT_TOKEN: Keep changes small.",
+  maxActions: 4,
+  architecture,
+};
+
+describe("orchestratorDecisionPrompt", () => {
+  it("renders the request, context, architecture verbatim, budget, profile catalog and conductor rules", () => {
+    const input = buildOrchestratorDecisionInput(run, {
+      actionsTaken: 1,
+      dispatchRounds: 1,
+      dispatchedCells: 2,
+      history: [],
+    });
+    const prompt = orchestratorDecisionPrompt({ input });
+
+    expect(prompt).toContain(run.request);
+    expect(prompt).toContain(run.context);
+    expect(prompt).toContain(architecture);
+    expect(prompt.indexOf(architecture)).toBeLessThan(prompt.indexOf("## Budget"));
+    expect(prompt).toContain("Actions taken: 1 of maxActions 4. Remaining actions");
+    expect(prompt).toContain("Remaining actions (including this decision): 3");
+    expect(prompt).toContain("Dispatch rounds so far: 1; cells dispatched so far: 2");
+
+    const catalog = orchestratorProfileCatalog();
+    // The catalog is derived from the agent-cell profile map; asserting the
+    // full catalog reaches the prompt catches a dropped profile.
+    expect(catalog.map((profile) => profile.id).sort()).toEqual(
+      Object.keys(AGENT_CELL_PROFILES).sort(),
+    );
+    for (const profile of catalog) {
+      expect(prompt).toContain(profile.id);
+      expect(prompt).toContain(profile.focus);
+      expect(prompt).toContain(profile.description);
+    }
+
+    for (const phrase of [
+      "never edit files",
+      "never review code yourself",
+      "dispatch",
+      "ask_human",
+      "done",
+      "orchestrator_action_budget_exhausted",
+      "No unsupported actions",
+      "genuinely direction-changing decisions",
+      "charter as normative",
+    ]) {
+      expect(prompt).toContain(phrase);
+    }
+    expect(prompt).toContain("No prior actions, dispatch results or owner answers.");
+  });
+
+  it("renders bounded action, dispatch result and owner answer history", () => {
+    const input = buildOrchestratorDecisionInput(run, {
+      actionsTaken: 3,
+      dispatchRounds: 1,
+      dispatchedCells: 2,
+      history: [
+        {
+          kind: "action",
+          actionSequence: 1,
+          action: {
+            type: "dispatch",
+            tasks: [
+              { id: "implement", profile: "implementer", task: "Implement CSV export" },
+              { id: "review", profile: "reviewer", task: "Review CSV export", worktree: true },
+            ],
+          },
+        },
+        {
+          kind: "dispatch_result",
+          actionSequence: 1,
+          dispatchSequence: 1,
+          results: [
+            {
+              taskId: "implement",
+              profile: "implementer",
+              branchId: "branch-implement",
+              outcome: "completed",
+              output: {
+                status: "completed",
+                summary: "Implemented CSV export.",
+                result: "Added exporter and tests.",
+                changedFiles: ["src/export.ts"],
+                artifacts: [{ name: "Report", path: "artifacts/report.md" }],
+                worktreePath: ".trailstep/worktrees/run/dispatch-1/1-implement",
+                worktreeBranch: "trailstep/orchestrator/run/dispatch-1/1-implement",
+                worktreeCleanup: { requested: "auto", status: "removed" },
+                turns: 2,
+                questionsAsked: 0,
+              },
+            },
+            {
+              taskId: "review",
+              profile: "reviewer",
+              branchId: "branch-review",
+              outcome: "failed",
+              failure: { code: "provider_error", message: "Review runner failed." },
+            },
+          ],
+        },
+        {
+          kind: "owner_answer",
+          actionSequence: 2,
+          question: "Which delimiter should CSV use?",
+          answer: "Comma.",
+        },
+      ],
+    });
+    const prompt = orchestratorDecisionPrompt({ input });
+
+    expect(prompt).toContain("Action 1: dispatch");
+    expect(prompt).toContain("task implement [profile implementer]");
+    expect(prompt).toContain("Dispatch 1 results (2 cell(s))");
+    expect(prompt).toContain(
+      "task implement [profile implementer, branch branch-implement] status completed",
+    );
+    expect(prompt).toContain("Result: Added exporter and tests.");
+    expect(prompt).toContain("Changed files: src/export.ts");
+    expect(prompt).toContain("Artifacts: Report (artifacts/report.md)");
+    expect(prompt).toContain("Worktree: .trailstep/worktrees/run/dispatch-1/1-implement");
+    expect(prompt).toContain("branch trailstep/orchestrator/run/dispatch-1/1-implement");
+    expect(prompt).toContain("cleanup removed (auto)");
+    expect(prompt).toContain("task review [profile reviewer, branch branch-review] status failed");
+    expect(prompt).toContain("Failure: provider_error: Review runner failed.");
+    expect(prompt).toContain(
+      'Owner answer after action 2: question "Which delimiter should CSV use?" -> answer "Comma."',
+    );
+  });
+
+  it("warns the conductor when only the current action remains", () => {
+    const input = buildOrchestratorDecisionInput(
+      { ...run, maxActions: 2 },
+      { actionsTaken: 1, dispatchRounds: 0, dispatchedCells: 0, history: [] },
+    );
+    const prompt = orchestratorDecisionPrompt({ input });
+
+    expect(prompt).toContain("Only the current action remains in the budget");
+  });
+});

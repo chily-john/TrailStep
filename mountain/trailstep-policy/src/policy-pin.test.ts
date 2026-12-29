@@ -935,6 +935,11 @@ const _PINNED_CREATE_FLOWS_RANKS = [
         targetGroup: "systems",
       },
       {
+        name: "orchestrator",
+        root: "mountain/flows/src/orchestrator",
+        targetGroup: "systems",
+      },
+      {
         name: "take-it-away",
         root: "mountain/flows/src/take-it-away",
         targetGroup: "systems",
@@ -1983,6 +1988,11 @@ const PINNED_TREES = [
           {
             name: "grill-it-away",
             root: "mountain/flows/src/grill-it-away",
+            targetGroup: "systems",
+          },
+          {
+            name: "orchestrator",
+            root: "mountain/flows/src/orchestrator",
             targetGroup: "systems",
           },
           {

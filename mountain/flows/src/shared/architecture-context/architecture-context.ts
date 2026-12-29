@@ -3,12 +3,14 @@ export type {
   ArchitectureRef,
   ResolvedArchitectureContext,
 } from "./architecture-context.types.js";
-export { architectureRulesSectionForStep } from "./architecture-rules.js";
 export {
   architectureRefsForStep,
   FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS,
   FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS_BY_STEP,
-} from "./feature-implementation-refs.js";
+  type FeatureImplementationArchitectureStepId,
+  ORCHESTRATOR_ARCHITECTURE_REFS,
+} from "./architecture-refs.js";
+export { architectureRulesSectionForStep } from "./architecture-rules.js";
 export {
   architectureContextIncompleteFailure,
   architectureContextStateMissingFailure,

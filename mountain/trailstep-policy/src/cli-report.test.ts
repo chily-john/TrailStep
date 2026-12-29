@@ -385,19 +385,19 @@ describe("real registry", () => {
       layer: "mountain",
       gate: "block",
       files: {
-        total: 170,
-        production: 127,
-        tests: 43,
+        total: 190,
+        production: 139,
+        tests: 51,
         components: 0,
       },
       edges: {
-        total: 455,
+        total: 506,
         production: {
-          total: 316,
-          value: 225,
-          type: 91,
+          total: 346,
+          value: 247,
+          type: 99,
         },
-        test: 139,
+        test: 160,
         component: {
           total: 0,
           value: 0,
@@ -759,16 +759,20 @@ describe("real registry", () => {
     // profile helper and folds path helpers into tree-policy with manifest-error
     // (+1 production value edge, no net file count). Files 1183 -> 1186,
     // edges 3625 -> 3630 (value 1779 -> 1782, test 892 -> 894).
+    // Slice 2 orchestrator adds the orchestrator workflow modules and tests
+    // (plus the orchestrator refs/test files and markdown declaration move):
+    // files 1186 -> 1206, edges 3630 -> 3681 (production 2733 -> 2763,
+    // value 1782 -> 1804, type 951 -> 959; test 894 -> 915).
     expect(report.scorecard.files).toEqual({
-      total: 1186,
-      production: 814,
-      tests: 371,
+      total: 1206,
+      production: 826,
+      tests: 379,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3630,
-      production: { total: 2733, value: 1782, type: 951 },
-      test: 894,
+      total: 3681,
+      production: { total: 2763, value: 1804, type: 959 },
+      test: 915,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

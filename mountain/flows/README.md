@@ -5,17 +5,18 @@
 ## Workflows
 
 - `agentCell`: default registered id `agent-cell`; the generic bounded-agent cell workflow. It runs one focused working-agent loop with run-local rolling memory, typed structured output, optional parent/human questions, changed-file/artifact collection, notifications, and managed-worktree cleanup. A single `agentCell` workflow covers the `general`, `explorer`, `planner`, `plan-reviewer`, `implementer`, `reviewer`, and `validator` profiles; there are no per-profile preset workflows. It is the cell primitive an orchestrator fans out with core `parallel()` and distinct explicit `branchId` invocation options.
+- `orchestrator`: default registered id `orchestrator`; the S0 durable conductor. It loads the target project's accepted `.mountain/` architecture once (failing closed with `architecture_context_missing` when it is missing), then loops over a typed conductor action: `dispatch` fans out one or more bounded `agentCell` profile tasks in parallel with explicit unique branch ids and deterministic worktree paths/branches, `ask_human` opens a durable owner wait, and `done` ends with a typed completed/blocked output. The conductor decides intent and sequencing but never edits files or reviews code itself; every implementation, review and validation goes through cells. A finite durable action budget (`maxActions`, default 16) fails fast with `orchestrator_action_budget_exhausted`. S0 does not auto-merge, commit or open pull requests, and it uses the same profile catalog as `agentCell`.
 - `architectureCharter`: default registered id `architecture-charter`; runs a non-interactive evidence reconnaissance first, researches only blocking evidence-answerable questions in parallel, and opens the interactive product session only when human-only questions, missing product context, or an incomplete evidence ledger require it. It derives internal seams and produces a compact, evidence-linked architecture charter — purpose, patterns, and intended future expansion — through independent review and one human checkpoint. A deterministic inventory step gives brownfield runs a coverage denominator of packages, manifest groups, rules, durable artifacts and doc anchors. Agents write only run artifacts; acceptance publishes the accepted set into `.mountain/` at the target project's root and touches nothing else.
 - `grillItAway`: default registered id `grill-it-away`; starts interactively by asking clarifying questions, then runs the implementation pipeline.
 - `takeItAway`: default registered id `take-it-away`; starts from an already-organic conversation, ticket, or feature request, then runs the implementation pipeline.
 
-`grillItAway` and `takeItAway` end with a typed output containing implementation status, feature/implementation document paths, completed story count, completed story titles, and a summary. `architectureCharter` ends with a typed acceptance output containing the accepted charter, open-questions, discovery, transcript, and decision-document paths plus its discovery/review/human-revision counters. `agentCell` ends with completed/blocked/cancelled status, summary/result text, changed files/artifacts, turn/question counts, optional worktree lifecycle details, and a terminal message readable with `trailstep output <runName> --message`.
+`grillItAway` and `takeItAway` end with a typed output containing implementation status, feature/implementation document paths, completed story count, completed story titles, and a summary. `architectureCharter` ends with a typed acceptance output containing the accepted charter, open-questions, discovery, transcript, and decision-document paths plus its discovery/review/human-revision counters. `agentCell` ends with completed/blocked/cancelled status, summary/result text, changed files/artifacts, turn/question counts, optional worktree lifecycle details, and a terminal message readable with `trailstep output <runName> --message`. `orchestrator` ends with completed/blocked status, summary/result text, action/dispatch counts (`actionsTaken`, `dispatchRounds`, `dispatchedCells`), and a terminal message readable with `trailstep output <runName> --message`.
 
 ## Declared routing
 
 `workflows` is the package's declared routing manifest: per registered workflow, the step ids a run visits in order — a flat list for a workflow with one terminal route, one route per scenario when the workflow branches. It is data, not a runner: import it to answer "is this step reachable?" without tracing `do()` bodies.
 
-`workflow-routing.test.ts` keeps the declaration honest: every `step({ id })` string literal under `src/` must appear in the manifest and every declared id must exist in `src/`, the manifest keys must equal `package.json#trailstep.workflows`, and stubbed in-process dry runs of a greenfield `architectureCharter` and `agentCell` (completed and question scenarios) must visit exactly the declared ids in the declared order.
+`workflow-routing.test.ts` keeps the declaration honest: every `step({ id })` string literal under `src/` must appear in the manifest and every declared id must exist in `src/`, the manifest keys must equal `package.json#trailstep.workflows`, and stubbed in-process dry runs of a greenfield `architectureCharter` and `agentCell` (completed and question scenarios) must visit exactly the declared ids in the declared order. `orchestrator` declares the `done`, `dispatch`, `ask-human` and `dispatch-and-ask-human` scenarios; its dispatched `agentCell` ids stay declared on the `agentCell` route.
 
 ## Recommended setup
 
@@ -52,6 +53,7 @@ trailstep project/grill-it-away
 trailstep project/take-it-away --input-file feature-request.json
 trailstep project/architecture-charter --input-file architecture-charter.json
 trailstep project/agent-cell --input-file agent-cell-input.json
+trailstep project/orchestrator --input-file orchestrator-input.json
 trailstep retry project/take-it-away <runName>
 ```
 
@@ -164,6 +166,42 @@ State keys are branch-local. Invoke `agentCell` more than once in one run only a
 
 `cwd` and `worktree.enabled` are mutually exclusive. When a managed worktree is enabled, the caller may supply explicit `worktree.path` and `worktree.branch` per dispatch; without them the cell derives a unique per-invocation identity from the run name plus a short invocation token, defaulting to `.trailstep/worktrees/<runName>-<token>` and branch `trailstep/cell/<runName>-<token>`. Cleanup keeps the existing delegate semantics: `auto` removes only clean completed worktrees and keeps dirty/blocked/unsafe ones with a reported reason, `never` keeps, and `always` removes clean worktrees (dirty requires `forceCleanup: true`). Run-created branches with unmerged commits are retained and reported instead of failing cleanup; caller-supplied branches are retained.
 
+### `orchestrator`
+
+Use this when the owner asks for a feature or change in a Mountain project and wants it implemented, reviewed and validated through bounded delegated cells. The workflow requires the target project's accepted architecture: it resolves `.mountain/` once at run start and fails closed with `architecture_context_missing` when `.mountain/README.md` is absent (run `architecture-charter` first). The resolved charter is rendered into the conductor prompt, passed verbatim as `architecture` to every dispatched cell, and persisted so resume/replay never re-reads `.mountain/`.
+
+Input is a JSON object. `request` is required and must be the owner's full request or conversation (not a summary); `context` is optional supporting context; `maxActions` is an optional positive integer (default `16`) bounding durable conductor actions. `message`/`result` text is readable with `trailstep output <runName> --message`.
+
+```json
+{
+  "request": "Add CSV export to the reporting CLI and update its tests.",
+  "context": "Owner prefers a small, focused change.",
+  "maxActions": 16
+}
+```
+
+The durable conductor loop is a graph, not a fixed pipeline:
+
+```text
+load-charter -> decide -> dispatch (1+ agentCell tasks, parallel join) -> decide
+                       -> ask-human (durable wait) -> decide
+                       -> done
+```
+
+At each `decide`, the conductor sees the request, context, rendered charter, a bounded history of prior actions/results/owner answers, the remaining budget and the agent-cell profile catalog. It returns one typed action: `dispatch` with 1+ tasks `{ id, profile, task, context?, worktree?, cwd? }` (unique ids, bounded fan-out, profiles validated against the catalog), `ask_human` with `{ question }`, or `done` with `{ status: "completed" | "blocked", summary, result? }`. The conductor never edits files or reviews code itself; it delegates every implementation, review and validation to cells (for example planning -> plan-reviewer -> implementer -> reviewer -> validator) and applies the charter as normative. It uses the same profile catalog as `agentCell` — `general`, `explorer`, `planner`, `plan-reviewer`, `implementer`, `reviewer`, and `validator` (see the table under [`agentCell`](#agentcell)); read-only profiles default to no managed worktree.
+
+Each dispatch invokes `agentCell` with deterministic unique `branchId`s and, when `worktree` is requested, deterministic unique `worktree.path` and `worktree.branch` per dispatch and task. Multiple tasks fan out with core `parallel([...], { failurePolicy: "all-settled" })` (single-task dispatch still runs one isolated invocation), so one blocked, cancelled or failed cell does not kill the round; every result/failure is fed back to the conductor as bounded history. Blocked/cancelled/failed cell statuses are information for the conductor, never silent success. Worktree paths/branches and cleanup results are reported in that history and in cell output.
+
+#### Answering orchestrator and cell waits
+
+`ask_human` creates a durable wait with wait id `owner-answer` and answer shape `{"answer":"..."}`. Cell questions use the cell's own `parent-answer` wait id (and each cell runs on its own branch), so wait ids plus branch ids disambiguate pending waits within a run. The conductor's owner wait and a cell's parent question are both answerable the same way:
+
+- Watch the run with `trst_watch` (or `trailstep watch <runName>`); each pending wait reports its step, wait id, branch when applicable, message and `artifactPaths`.
+- Answer the wait with `trst_answer` (pass `branchId` when the wait is on a parallel/task branch; `continueAfterAnswer: true` resumes in one call) or with `trailstep answer <runName> <waitId> --json '{"answer":"..."}' [--branch <branchId>] --continue`.
+- Without MCP, write the answer JSON to the wait's `artifactPaths.answerFile` and run `trailstep continue <runName>`. `trst_resume` is the MCP equivalent of a background continue.
+
+Answers and dispatch results are appended to the bounded conductor history (last 12 entries, long text clipped), and the loop returns to `decide`. The resolved charter and action budget survive resume; completed cells are replayed from persisted output, not re-run. Exhausting `maxActions` fails fast with `orchestrator_action_budget_exhausted` instead of looping.
+
 ## Step architecture
 
 `grill-it-away` and `take-it-away` share the same implementation pipeline after initial intake:
@@ -237,6 +275,7 @@ The `pullRequest` input option controls the final code-only PR step and defaults
 The workflows declare role defaults so TrailStep can target different kinds of agent work:
 
 - **cellAgent**: runs one bounded agent-cell profile turn loop with run-local memory, typed output, questions, and worktree lifecycle.
+- **orchestrator**: decides the next orchestration action from the owner request, charter, bounded history and remaining budget without editing or reviewing code itself.
 - **architect**: interactively discovers product direction and drafts the structured architecture charter proposal.
 - **architectureReviewer**: independently reviews the charter proposal without editing it or approving product tradeoffs.
 - **grillingAgent**: clarifies vague requests interactively.
@@ -254,6 +293,8 @@ The workflows declare role defaults so TrailStep can target different kinds of a
 ## Safety notes
 
 `grillItAway` and `takeItAway` are intended to change the current project when they reach implementation steps. Review your working tree before and after runs. `architectureCharter` agents write only run artifacts, and acceptance adds one directory: the accepted architecture under `.mountain/` at the project root. It never changes project source, configuration or Git state.
+
+`orchestrator` is a decision-only conductor, but it dispatches editing `agentCell` cells (for example `implementer` and `validator`) and therefore can change the current project. Decision-only behavior is enforced by workflow design and prompt, not by an operating-system sandbox. The conductor itself never edits files or reviews code; every implementation, review and validation goes through cells. S0 does not auto-merge, commit or open pull requests; managed worktree paths/branches, cleanup outcomes and cell results are reported back to the conductor and in the run artifacts.
 
 By default, `commit-reviewed-story` creates reviewed story commits and the final `open-pull-request` step opens a PR with the GitHub CLI. Set `autoCommit` or `pullRequest.enabled` to `false` in workflow input when you want to manage those actions manually.
 
@@ -273,6 +314,7 @@ Then direct bundle refs use manifest names:
 trailstep @mountain/flows#takeItAway --input-file feature-request.json
 trailstep @mountain/flows#grillItAway
 trailstep @mountain/flows#agentCell --input-file agent-cell-input.json
+trailstep @mountain/flows#orchestrator --input-file orchestrator-input.json
 trailstep @mountain/flows#architectureCharter --input-file architecture-charter.json
 ```
 

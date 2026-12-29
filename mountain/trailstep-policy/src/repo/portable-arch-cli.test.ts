@@ -165,9 +165,10 @@ describe("portable architecture CLI entry", () => {
     // Structured --json errors + .ts rule-module loading add arch
     // errors.ts/help.ts and errors.test.ts plus policy manifest-error (with
     // path-utils folded into tree-policy and manifest-profile renamed to
-    // profile), re-anchoring to 1186 files / 3630 edges.
-    expect(written.files.total).toBe(1186);
-    expect(written.edges.total).toBe(3630);
+    // profile), re-anchoring to 1186 files / 3630 edges. Slice 2 orchestrator
+    // adds workflow modules/tests and ref helpers: 1206 files / 3681 edges.
+    expect(written.files.total).toBe(1206);
+    expect(written.edges.total).toBe(3681);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

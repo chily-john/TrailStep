@@ -40,10 +40,13 @@ function architectureContextMissingFailure(
  * problem from a missing `.mountain/` tree: init may already have run, so the
  * message asks for a fresh run instead of sending the operator back to init.
  */
-export function architectureContextStateMissingFailure(stepId: string): ArchitectureContextFailure {
+export function architectureContextStateMissingFailure(
+  stepId: string,
+  persistedBy = "load-architecture-context",
+): ArchitectureContextFailure {
   return {
     code: ARCHITECTURE_CONTEXT_FAILURE_CODES.missingState,
-    message: `Step "${stepId}" requires the architecture context persisted by load-architecture-context, but this run has none. Start a fresh run so load-architecture-context can resolve the project architecture.`,
+    message: `Step "${stepId}" requires the architecture context persisted by ${persistedBy}, but this run has none. Start a fresh run so ${persistedBy} can resolve the project architecture.`,
     details: { stepId },
   };
 }
@@ -58,12 +61,16 @@ export function architectureContextIncompleteFailure(options: {
   readonly refs: readonly ArchitectureRef[];
   readonly missingFromLoad: readonly ArchitectureRef[];
   readonly missingFromContext: readonly ArchitectureRef[];
+  readonly refMapName?: string;
 }): ArchitectureContextFailure {
   const renderedRefs = options.refs.map((ref) => `"${ref}"`).join(", ");
+  const persistedBy =
+    options.refMapName === undefined ? "load-architecture-context" : "load-charter";
+  const refMapName = options.refMapName ?? "FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS_BY_STEP";
   const remedy =
     options.missingFromLoad.length > 0
-      ? "This run was created before the ref existed; start a fresh run so load-architecture-context resolves it."
-      : "load-architecture-context recorded the ref but the persisted context does not contain its ruling; add the ref to FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS_BY_STEP so it resolves before this step runs.";
+      ? `This run was created before the ref existed; start a fresh run so ${persistedBy} resolves it.`
+      : `${persistedBy} recorded the ref but the persisted context does not contain its ruling; add the ref to ${refMapName} so it resolves before this step runs.`;
   return {
     code: ARCHITECTURE_CONTEXT_FAILURE_CODES.incomplete,
     message: `Step "${options.stepId}" forwards architecture refs the persisted context does not cover: ${renderedRefs}. ${remedy}`,

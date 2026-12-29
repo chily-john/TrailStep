@@ -38,6 +38,7 @@ describe("public package positioning", () => {
     expect(packageJson.files).not.toContain("shared");
     expect(packageJson.keywords).toContain("trailstep-workflow");
     expect(packageJson.trailstep?.workflows).toEqual({
+      agentCell: "./dist/index.js#agentCell",
       takeItAway: "./dist/index.js#takeItAway",
       grillItAway: "./dist/index.js#grillItAway",
       architectureCharter: "./dist/index.js#architectureCharter",
@@ -45,6 +46,7 @@ describe("public package positioning", () => {
     expect(readme).toMatch(/public/i);
     expect(readme).toMatch(/reusable/i);
     expect(readme).toMatch(/general-purpose/i);
+    expect(readme).toContain("@mountain/flows#agentCell");
     expect(readme).toContain("@mountain/flows#takeItAway");
     expect(readme).toContain("@mountain/flows#grillItAway");
     expect(readme).not.toContain("@mountain/flows#delegate");

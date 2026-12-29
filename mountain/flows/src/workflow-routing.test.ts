@@ -6,6 +6,7 @@ import {
   discoverStepIds,
   fakeOutputFileHandler,
   runWorkflow,
+  runWorkflowWithStubs,
   tmpProject,
   type UnreadableStepId,
 } from "@trailstep/trailtest";
@@ -367,6 +368,50 @@ describe("declared workflow routing", () => {
       registeredIds.push(workflowId ?? "");
     }
     expect(sorted(registeredIds)).toHaveLength(registeredIds.length);
+  });
+
+  it("visits exactly the declared agentCell step ids in stubbed dry runs", async () => {
+    const cwd = tmpProject("trailstep-flows-agent-cell-routing-");
+
+    const completed = await runWorkflowWithStubs(
+      createFlows.agentCell,
+      { task: "Route one completed turn", profile: "general" },
+      {
+        cwd,
+        runName: "routing-agent-cell-completed",
+        stubs: {
+          "cell-turn": {
+            output: {
+              status: "completed",
+              summary: "Stubbed cell turn completed.",
+              result: "routed",
+            },
+          },
+        },
+      },
+    );
+    expect(completed.status).toBe("success");
+    expect(startedStepIds(completed)).toEqual(workflows.agentCell.completed);
+
+    const question = await runWorkflowWithStubs(
+      createFlows.agentCell,
+      { task: "Route one question turn", profile: "general" },
+      {
+        cwd,
+        runName: "routing-agent-cell-question",
+        stubs: {
+          "cell-turn": {
+            output: {
+              status: "question",
+              question: "Should the route change?",
+              summary: "Blocked on a decision.",
+            },
+          },
+        },
+      },
+    );
+    expect(question.status).toBe("waiting");
+    expect(startedStepIds(question)).toEqual(workflows.agentCell.question);
   });
 
   it("visits exactly the declared greenfield step ids in a stubbed dry run", async () => {

@@ -1,5 +1,13 @@
 export { architectureCharter } from "./architecture-charter/architecture-charter.js";
 export { grillItAway } from "./grill-it-away/grill-it-away.js";
+export type {
+  AgentCellInput,
+  AgentCellMode,
+  AgentCellOutput,
+  AgentCellProfileId,
+  AgentCellWorktreeInput,
+} from "./shared/agent-cell/agent-cell.js";
+export { agentCell } from "./shared/agent-cell/agent-cell.js";
 export { takeItAway } from "./take-it-away/take-it-away.js";
 export type {
   CreateFlowsWorkflowId,

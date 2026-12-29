@@ -4,17 +4,18 @@
 
 ## Workflows
 
+- `agentCell`: default registered id `agent-cell`; the generic bounded-agent cell workflow. It runs one focused working-agent loop with run-local rolling memory, typed structured output, optional parent/human questions, changed-file/artifact collection, notifications, and managed-worktree cleanup. A single `agentCell` workflow covers the `general`, `explorer`, `planner`, `plan-reviewer`, `implementer`, `reviewer`, and `validator` profiles; there are no per-profile preset workflows. It is the cell primitive an orchestrator fans out with core `parallel()` and distinct explicit `branchId` invocation options.
 - `architectureCharter`: default registered id `architecture-charter`; runs a non-interactive evidence reconnaissance first, researches only blocking evidence-answerable questions in parallel, and opens the interactive product session only when human-only questions, missing product context, or an incomplete evidence ledger require it. It derives internal seams and produces a compact, evidence-linked architecture charter — purpose, patterns, and intended future expansion — through independent review and one human checkpoint. A deterministic inventory step gives brownfield runs a coverage denominator of packages, manifest groups, rules, durable artifacts and doc anchors. Agents write only run artifacts; acceptance publishes the accepted set into `.mountain/` at the target project's root and touches nothing else.
 - `grillItAway`: default registered id `grill-it-away`; starts interactively by asking clarifying questions, then runs the implementation pipeline.
 - `takeItAway`: default registered id `take-it-away`; starts from an already-organic conversation, ticket, or feature request, then runs the implementation pipeline.
 
-`grillItAway` and `takeItAway` end with a typed output containing implementation status, feature/implementation document paths, completed story count, completed story titles, and a summary. `architectureCharter` ends with a typed acceptance output containing the accepted charter, open-questions, discovery, transcript, and decision-document paths plus its discovery/review/human-revision counters.
+`grillItAway` and `takeItAway` end with a typed output containing implementation status, feature/implementation document paths, completed story count, completed story titles, and a summary. `architectureCharter` ends with a typed acceptance output containing the accepted charter, open-questions, discovery, transcript, and decision-document paths plus its discovery/review/human-revision counters. `agentCell` ends with completed/blocked/cancelled status, summary/result text, changed files/artifacts, turn/question counts, optional worktree lifecycle details, and a terminal message readable with `trailstep output <runName> --message`.
 
 ## Declared routing
 
 `workflows` is the package's declared routing manifest: per registered workflow, the step ids a run visits in order — a flat list for a workflow with one terminal route, one route per scenario when the workflow branches. It is data, not a runner: import it to answer "is this step reachable?" without tracing `do()` bodies.
 
-`workflow-routing.test.ts` keeps the declaration honest: every `step({ id })` string literal under `src/` must appear in the manifest and every declared id must exist in `src/`, the manifest keys must equal `package.json#trailstep.workflows`, and a stubbed in-process greenfield `architectureCharter` dry run must visit exactly the declared ids in the declared order.
+`workflow-routing.test.ts` keeps the declaration honest: every `step({ id })` string literal under `src/` must appear in the manifest and every declared id must exist in `src/`, the manifest keys must equal `package.json#trailstep.workflows`, and stubbed in-process dry runs of a greenfield `architectureCharter` and `agentCell` (completed and question scenarios) must visit exactly the declared ids in the declared order.
 
 ## Recommended setup
 
@@ -50,6 +51,7 @@ Run registered workflows directly if you prefer the CLI:
 trailstep project/grill-it-away
 trailstep project/take-it-away --input-file feature-request.json
 trailstep project/architecture-charter --input-file architecture-charter.json
+trailstep project/agent-cell --input-file agent-cell-input.json
 trailstep retry project/take-it-away <runName>
 ```
 
@@ -125,6 +127,43 @@ Input is a JSON object. `autoCommit` and `pullRequest.enabled` both default to `
 }
 ```
 
+### `agentCell`
+
+Use this when an orchestrator or caller needs one bounded agent cell rather than a full feature pipeline. The cell keeps continuity only inside one TrailStep branch with a rolling run-local memory summary, and it returns the structured output contract described under `## Workflows`.
+
+Input is a JSON object. `task` is required. Optional fields are `profile`, `context`, `architecture`, `mode`, `cwd`, `maxTurns`, `summarize`, and `worktree`. Explicit `mode`, `maxTurns`, and `summarize` values override profile defaults.
+
+Profiles are a single catalog inside the cell module; no per-profile preset workflows ship and no agent presets ship with the package. `general` is the default fallback.
+
+| Profile | Default mode | Default maxTurns | Default summarize | Focus |
+| --- | --- | --- | --- | --- |
+| `general` | `general` | 10 | `true` | Balanced fallback with focused, bounded work. |
+| `explorer` | `explore` | 6 | `true` | Read-only map of files, behavior, and constraints; no edits. |
+| `planner` | `explore` | 8 | `true` | Read-only concrete plan with ownership, steps, risks, and tests. |
+| `plan-reviewer` | `review` | 6 | `false` | Independent read-only plan review with blocking/advisory findings. |
+| `implementer` | `implement` | 12 | `false` | Bounded implementation in `cwd`/worktree, focused verification, changed files and exact evidence. |
+| `reviewer` | `review` | 6 | `false` | Independent edit-avoidant review of implementation/diff against task, charter, and tests. |
+| `validator` | `implement` | 12 | `false` | Use-and-break validation through real CLI/API/tests/UI with reproducible findings/artifacts, avoiding unrelated product edits. |
+
+Read-only profiles (`explorer`, `planner`, `plan-reviewer`, `reviewer`) default to no managed worktree. The cell uses one declared workflow role, `cellAgent`.
+
+```json
+{
+  "task": "Map the parser failure area",
+  "profile": "explorer",
+  "context": "Parser fixtures fail only on Windows paths.",
+  "architecture": "## Project architecture\n\n..."
+}
+```
+
+#### Invocation isolation and branch contract
+
+State keys are branch-local. Invoke `agentCell` more than once in one run only as distinct branches with explicit unique `branchId` invocation options, for example sibling entries in core `parallel()` or a continuation array: `agentCell(input, { branchId: "cell-map-parser" })`. Two invocations with distinct branch ids keep separate `cell.*` state and memory; reusing a branch id or invoking sequentially on the same branch shares branch-local state and is not supported.
+
+#### Managed worktrees
+
+`cwd` and `worktree.enabled` are mutually exclusive. When a managed worktree is enabled, the caller may supply explicit `worktree.path` and `worktree.branch` per dispatch; without them the cell derives a unique per-invocation identity from the run name plus a short invocation token, defaulting to `.trailstep/worktrees/<runName>-<token>` and branch `trailstep/cell/<runName>-<token>`. Cleanup keeps the existing delegate semantics: `auto` removes only clean completed worktrees and keeps dirty/blocked/unsafe ones with a reported reason, `never` keeps, and `always` removes clean worktrees (dirty requires `forceCleanup: true`). Run-created branches with unmerged commits are retained and reported instead of failing cleanup; caller-supplied branches are retained.
+
 ## Step architecture
 
 `grill-it-away` and `take-it-away` share the same implementation pipeline after initial intake:
@@ -197,6 +236,7 @@ The `pullRequest` input option controls the final code-only PR step and defaults
 
 The workflows declare role defaults so TrailStep can target different kinds of agent work:
 
+- **cellAgent**: runs one bounded agent-cell profile turn loop with run-local memory, typed output, questions, and worktree lifecycle.
 - **architect**: interactively discovers product direction and drafts the structured architecture charter proposal.
 - **architectureReviewer**: independently reviews the charter proposal without editing it or approving product tradeoffs.
 - **grillingAgent**: clarifies vague requests interactively.
@@ -232,6 +272,7 @@ Then direct bundle refs use manifest names:
 ```bash
 trailstep @mountain/flows#takeItAway --input-file feature-request.json
 trailstep @mountain/flows#grillItAway
+trailstep @mountain/flows#agentCell --input-file agent-cell-input.json
 trailstep @mountain/flows#architectureCharter --input-file architecture-charter.json
 ```
 

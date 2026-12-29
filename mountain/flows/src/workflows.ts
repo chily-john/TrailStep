@@ -30,7 +30,11 @@
  */
 
 /** The workflow ids this package registers, as fixed by `package.json#trailstep.workflows`. */
-export type CreateFlowsWorkflowId = "architectureCharter" | "grillItAway" | "takeItAway";
+export type CreateFlowsWorkflowId =
+  | "agentCell"
+  | "architectureCharter"
+  | "grillItAway"
+  | "takeItAway";
 
 /** The ordered step ids one terminal scenario visits. */
 export type WorkflowRoute = readonly string[];
@@ -189,7 +193,20 @@ const takeItAwayRoutes = {
 /** `grillItAway` only adds the interactive grilling step before the shared route. */
 const grillItAwayRoute = ["grill", ...featureCompleted] as const satisfies WorkflowRoute;
 
+/**
+ * `agentCell` runs one bounded cell loop: initialize once, prepare each turn,
+ * then run `cell-turn` until it completes/blocks or asks its parent. A
+ * `continue` result revisits `cell-turn` without adding a declared id, and a
+ * `question` result visits `ask-parent` before returning to `cell-turn`.
+ */
+const agentCellRoute = ["initialize-cell", "prepare-cell-turn", "cell-turn"] as const;
+const agentCellRoutes = {
+  completed: agentCellRoute,
+  question: [...agentCellRoute, "ask-parent"],
+} as const satisfies WorkflowRoutes;
+
 export const workflows = {
+  agentCell: agentCellRoutes,
   architectureCharter: architectureCharterRoutes,
   grillItAway: grillItAwayRoute,
   takeItAway: takeItAwayRoutes,

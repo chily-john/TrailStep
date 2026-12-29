@@ -4,15 +4,25 @@ import type { RunStateBranch } from "../../../../contracts/run-state/run-state.t
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult, ParallelFailurePolicy } from "../../../authoring/step/step.js";
 import { isParallelNode } from "../../../authoring/step/step.js";
+import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
 import {
   deriveRunState,
   isWaitAnswered,
   matchPlannedBranch,
 } from "../../../run-store/run-state/run-state.js";
 import type { RunContinuationResult } from "../../continuation/continuation.js";
-import { resolveBranchNodeFromHistory } from "../../resume/resume.js";
+import {
+  resolveBranchNodeFromHistory,
+  resolveParallelSplitNodeFromHistory,
+} from "../../resume/resume.js";
 import { invalidArrayCandidateFailure, isRunnableBranchCandidate } from "./branch-identity.js";
-import type { BranchState, QueuedBranch, RunWorkflowTrackRetryOptions } from "./scheduler.types.js";
+import type {
+  BranchState,
+  PendingJoin,
+  QueuedBranch,
+  RunWorkflowTrackRetryOptions,
+} from "./scheduler.types.js";
+import { branchSettlementForJoin } from "./track-state.js";
 
 export async function createPersistedTrackRetryPlan(input: {
   readonly nodes: readonly ContinuationResult[];
@@ -27,6 +37,7 @@ export async function createPersistedTrackRetryPlan(input: {
       readonly status: "success";
       readonly branches: readonly BranchState[];
       readonly queue: readonly QueuedBranch[];
+      readonly pendingJoins: readonly PendingJoin[];
       readonly splitOccurred: boolean;
     }
   | { readonly status: "failure"; readonly failure: RunContinuationResult }
@@ -53,9 +64,11 @@ export async function createPersistedTrackRetryPlan(input: {
     return { status: "failure", failure: invalidArrayCandidateFailure(input.initialSource) };
   }
 
-  if (
-    branches.some((branch) => branch.joinContinuation === true || branch.pendingPostJoin === true)
-  ) {
+  const waitAnsweredContinue = input.track?.mode === "wait-answered";
+  if (branches.some((branch) => branch.joinContinuation === true)) {
+    return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
+  }
+  if (!waitAnsweredContinue && branches.some((branch) => branch.pendingPostJoin === true)) {
     return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
   }
 
@@ -81,6 +94,66 @@ export async function createPersistedTrackRetryPlan(input: {
   const selection = await selectPersistedBranchesForRetry(branches, input.track, input.runDir);
   if (selection.status === "failure") {
     return selection;
+  }
+
+  const pendingJoins: PendingJoin[] = [];
+  if (waitAnsweredContinue) {
+    for (const parent of branches.filter((branch) => branch.pendingPostJoin === true)) {
+      const children = branches.filter((branch) => branch.parentBranchId === parent.branchId);
+      if (children.length === 0) {
+        return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
+      }
+      const splitNode = await resolveParallelSplitNodeFromHistory({
+        startNode: plannedStart,
+        events,
+        runDir: input.runDir,
+        branchId: parent.branchId,
+      });
+      if (splitNode.status === "failure") {
+        return {
+          status: "failure",
+          failure: { status: "failure", failure: splitNode.failure },
+        };
+      }
+      if (!isParallelNode(splitNode.node) || splitNode.node.postContinuation === undefined) {
+        return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
+      }
+      // Direct step branches inside a pending .post split remain unsupported:
+      // only a waiting workflow-invocation branch has its resume target
+      // reconstructed from completed history without replaying the parent
+      // workflow from its declarative start tree.
+      for (const child of children) {
+        if (!selection.branchIds.has(child.branchId)) {
+          continue;
+        }
+        const branchKey = branchKeyByBranchId.get(child.branchId);
+        const match =
+          branchKey === undefined ? undefined : matchPlannedBranch(splitNode.node, branchKey);
+        if (match === undefined || !isWorkflowInvocationNode(match.node)) {
+          return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
+        }
+      }
+      const failurePolicy =
+        children[0]?.failurePolicy ?? parent.failurePolicy ?? ("fail-fast" as const);
+      const completed: Record<string, PlainObject> = {};
+      for (const child of children) {
+        if (child.status === "done" || child.status === "failed" || child.status === "cancelled") {
+          const settlement = branchSettlementForJoin(child, failurePolicy);
+          if (settlement === undefined) {
+            return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
+          }
+          completed[child.branchId] = settlement;
+        }
+      }
+      pendingJoins.push({
+        parentBranchId: parent.branchId,
+        childBranchIds: children.map((child) => child.branchId),
+        source: parent.splitSource ?? parent.source,
+        failurePolicy,
+        postContinuation: splitNode.node.postContinuation,
+        completed,
+      });
+    }
   }
 
   const queue: QueuedBranch[] = [];
@@ -176,6 +249,7 @@ export async function createPersistedTrackRetryPlan(input: {
     status: "success",
     branches,
     queue,
+    pendingJoins,
     splitOccurred,
   };
 }

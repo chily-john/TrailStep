@@ -6,6 +6,7 @@ import {
 } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult } from "../../../authoring/step/step.js";
+import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
 import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import {
@@ -202,6 +203,14 @@ export async function runBranch(
 
   const resumeWait = options.waitResumeBranches?.[branch.branchId];
   const resumeNode = resumeWait?.startNode ?? node;
+  // A workflow-invocation branch resumed from an inner waiting step must keep
+  // its invoked workflow frame (id, agents, output schema and validation) even
+  // though the continuation starts at the resolved inner step instead of the
+  // invocation's declarative start.
+  const executionNode =
+    resumeWait !== undefined && resumeWait.startNode !== undefined && isWorkflowInvocationNode(node)
+      ? { ...node, workflow: { ...node.workflow, start: () => resumeNode } }
+      : resumeNode;
   if (resumeWait !== undefined) {
     runtime.acceptedStartedStepIdByBranch.set(branch.branchId, resumeWait.stepId);
   }
@@ -209,7 +218,7 @@ export async function runBranch(
   const branchResult = await runWithBranchState(runtime, branch.branchId, async () =>
     runContinuation({
       ...forwardRuntimeOptions(options),
-      node: resumeNode,
+      node: executionNode,
       workflowId: options.workflowId,
       executionSignal: runtime.trackAbort.signal,
       emit: async (event) => {

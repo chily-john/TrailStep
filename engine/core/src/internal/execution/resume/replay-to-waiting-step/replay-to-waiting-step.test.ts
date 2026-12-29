@@ -568,3 +568,132 @@ describe("replayToWaitingStep same-id parallel children", () => {
     }
   });
 });
+
+describe("replayToWaitingStep dynamic parallel branch history", () => {
+  async function runDynamicBranchWait(): Promise<{
+    readonly workflow: Workflow<Record<string, never>, PlainObject>;
+    readonly runDir: string;
+    readonly events: readonly Event[];
+    readonly branchId: string;
+  }> {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-dynamic-parallel-wait-"));
+    const waitingStep = step({ id: "dynamic-cell-wait" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve dynamic branch wait?",
+        output: { approved: "boolean" },
+      })
+      .do((input: PlainObject) => {
+        const waits = (input as { readonly waits?: Record<string, PlainObject> }).waits;
+        return done({ approved: waits?.approval?.approved === true });
+      });
+    const prepareStep = step({ id: "dynamic-cell-prepare" }).do(() => waitingStep({}));
+    const DynamicCellWorkflow = defineWorkflow<Record<string, never>, PlainObject>({
+      id: "dynamic-cell-workflow",
+      start() {
+        return prepareStep({});
+      },
+    });
+    const siblingStep = step({ id: "dynamic-sibling" }).do(() => done({ sibling: true }));
+    const afterJoin = step({ id: "dynamic-after-join" }).do((input: PlainObject) =>
+      done({ joinedKeys: Object.keys((input as { branches?: object }).branches ?? {}).sort() }),
+    );
+    const starterStep = step({ id: "dynamic-starter" }).do(() =>
+      parallel(
+        [
+          DynamicCellWorkflow({}, { branchId: "dynamic-cell-branch" }),
+          siblingStep({}, { branchId: "dynamic-sibling-branch" }),
+        ],
+        { failurePolicy: "all-settled" },
+      ).post(() => afterJoin({})),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "dynamic-parallel-branch-wait-workflow",
+      start() {
+        return starterStep({});
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "dynamic-parallel-branch-wait",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error(`expected dynamic branch wait, received ${waiting.status}`);
+    }
+    expect(waiting.wait).toMatchObject({
+      stepId: "dynamic-cell-wait",
+      waitId: "approval",
+    });
+    return {
+      workflow,
+      runDir: waiting.runDir,
+      events: await readRunEvents(waiting.runDir),
+      branchId: "dynamic-cell-branch",
+    };
+  }
+
+  it("answers and resumes a wait inside a dynamic parallel workflow-invocation branch", async () => {
+    const fixture = await runDynamicBranchWait();
+
+    const result = await replayToWaitingStep({
+      workflow: fixture.workflow,
+      events: fixture.events,
+      runDir: fixture.runDir,
+      branchId: fixture.branchId,
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(`${result.failure.code}: ${result.failure.message}`);
+    }
+    expect(result.branchId).toBe("dynamic-cell-branch");
+    expect(result.resumedStepId).toBe("dynamic-cell-wait");
+    expect(result.node.config.id).toBe("dynamic-cell-wait");
+    expect(result.wait.waitId).toBe("approval");
+  });
+
+  it("keeps continue_target_not_waiting for a missing dynamic branch target", async () => {
+    const fixture = await runDynamicBranchWait();
+
+    const result = await replayToWaitingStep({
+      workflow: fixture.workflow,
+      events: fixture.events,
+      runDir: fixture.runDir,
+      branchId: "missing-dynamic-branch",
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("expected missing dynamic branch target to fail");
+    }
+    expect(result.failure.code).toBe("continue_target_not_waiting");
+  });
+
+  it("keeps resume_step_id_drift when the dynamic branch key no longer resolves", async () => {
+    const fixture = await runDynamicBranchWait();
+    const mutated = fixture.events.map((event) =>
+      event.type === "branch.created" && event.payload.branchId === fixture.branchId
+        ? { ...event, payload: { ...event.payload, branchKey: "stale-branch-key" } }
+        : event,
+    );
+
+    const result = await replayToWaitingStep({
+      workflow: fixture.workflow,
+      events: mutated,
+      runDir: fixture.runDir,
+      branchId: fixture.branchId,
+    });
+
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      throw new Error("expected stale dynamic branch key to fail");
+    }
+    expect(result.failure.code).toBe("resume_step_id_drift");
+  });
+});

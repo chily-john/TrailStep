@@ -82,6 +82,7 @@ export async function runRootContinuationArrayScheduler(
     }
     branches.push(...retryPlan.branches);
     queue.push(...retryPlan.queue);
+    runtime.pendingJoins.push(...retryPlan.pendingJoins);
     runtime.splitOccurred = retryPlan.splitOccurred;
   } else if (options.rootIsArray === true) {
     if (!options.nodes.every(isRunnableBranchCandidate)) {

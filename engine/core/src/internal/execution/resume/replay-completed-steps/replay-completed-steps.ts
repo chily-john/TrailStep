@@ -7,6 +7,7 @@ import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { runContextStorage } from "../../../run-store/run-context/run-context.js";
 import { matchPlannedBranch } from "../../../run-store/run-state/run-state.js";
 import {
+  branchScopedReplayEvents,
   type PairedStepAttempt,
   pairStepAttempts,
   readBranchKeys,
@@ -19,6 +20,7 @@ import {
   walkCompletedHistory,
 } from "./completed-history-walk.js";
 
+export { branchScopedReplayEvents } from "./completed-history-support.js";
 export {
   nonIdempotentReplayRefusal,
   readAttemptBranchId,
@@ -150,15 +152,7 @@ export async function resolveBranchNodeFromHistory(options: {
   if (walked.status === "failure") {
     return walked;
   }
-  // Branch resolution replays completed ancestor `do` phases to rebuild a
-  // dynamic parallel node. Replay mutations are never persisted, and the live
-  // branches that run next must see the durable state rather than replay-left
-  // in-memory mutations.
-  const runContext = runContextStorage.getStore();
-  if (runContext !== undefined) {
-    await runContext.state.hydratePersisted();
-    await runContext.globalState.hydratePersisted();
-  }
+  await hydrateAfterHistoryReplay();
   const registeredNode = walked.branchNodes.get(options.branchKey);
   if (registeredNode !== undefined) {
     return { status: "success", node: registeredNode };
@@ -169,6 +163,49 @@ export async function resolveBranchNodeFromHistory(options: {
     plannedBranchBasePath(options.branchKey),
   );
   return { status: "success", node: match?.node };
+}
+
+/**
+ * Resolves the continuation node a completed step produced for `branchId`'s
+ * own history — for example the dynamic `parallel(...).post(...)` node a
+ * branch split from — by replaying only that branch's completed steps from
+ * `startNode`. Sibling and descendant branch events are filtered out so the
+ * split node is reconstructed with its post continuation intact instead of
+ * being joined or consumed by child attempts.
+ */
+export async function resolveParallelSplitNodeFromHistory(options: {
+  readonly startNode: ContinuationResult;
+  readonly events: readonly Event[];
+  readonly runDir: string;
+  readonly branchId: string;
+}): Promise<
+  | { readonly status: "success"; readonly node: ContinuationResult }
+  | { readonly status: "failure"; readonly failure: Failure }
+> {
+  const walked = await walkCompletedHistory({
+    startNode: options.startNode,
+    events: branchScopedReplayEvents(options.events, options.branchId, {
+      includeAncestorBranches: false,
+    }),
+    runDir: options.runDir,
+  });
+  if (walked.status === "failure") {
+    return walked;
+  }
+  await hydrateAfterHistoryReplay();
+  return { status: "success", node: walked.node };
+}
+
+async function hydrateAfterHistoryReplay(): Promise<void> {
+  // Branch resolution replays completed ancestor `do` phases to rebuild a
+  // dynamic parallel node. Replay mutations are never persisted, and the live
+  // branches that run next must see the durable state rather than replay-left
+  // in-memory mutations.
+  const runContext = runContextStorage.getStore();
+  if (runContext !== undefined) {
+    await runContext.state.hydratePersisted();
+    await runContext.globalState.hydratePersisted();
+  }
 }
 
 /** Persisted branch identity of a recorded attempt, when one exists. */

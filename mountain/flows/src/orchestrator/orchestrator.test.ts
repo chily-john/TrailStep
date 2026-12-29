@@ -684,6 +684,105 @@ describe("orchestrator S0 conductor", () => {
     expect(second.controller.decidePrompts[1]).toContain("status completed");
   });
 
+  it("resumes a dispatched cell after it asks its parent a question and finishes the conductor loop", async () => {
+    const { cwd, architecture } = await projectWithAcceptedCharter(
+      "trailstep-orchestrator-cell-question-",
+    );
+    const cellQuestion = "Should the exporter use RFC 4180 quoting?";
+    const parentAnswer = "Yes, use RFC 4180 quoting.";
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [
+            {
+              id: "implement-csv",
+              profile: "implementer",
+              task: "CELL_TASK implement CSV export and ask before changing quoting.",
+            },
+          ],
+        },
+        {
+          type: "done",
+          status: "completed",
+          summary: "Cell answered and CSV export finished.",
+          result: "Exporter completed after the parent answer.",
+        },
+      ],
+      async (prompt, request) => {
+        expect(prompt).toContain(architecture);
+        if (!prompt.includes(parentAnswer)) {
+          await writeCellOutput(request, {
+            status: "question",
+            question: cellQuestion,
+            summary: "Need the parent's quoting decision.",
+          });
+          return;
+        }
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Implemented CSV export with RFC 4180 quoting.",
+          result: "Exporter and tests landed.",
+        });
+      },
+    );
+
+    const first = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Add CSV export." },
+      runName: "orchestrator-cell-question-run",
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(first.status).toBe("waiting");
+    if (first.status !== "waiting") {
+      throw new Error(`expected the cell question wait, received ${first.status}`);
+    }
+    expect(first.wait).toMatchObject({
+      stepId: "ask-parent",
+      waitId: "parent-answer",
+      message: cellQuestion,
+    });
+    expect(controller.cellPrompts).toHaveLength(1);
+    expect(controller.decideCalls).toBe(1);
+
+    await writeFile(
+      join(first.runDir, first.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: parentAnswer }),
+      "utf8",
+    );
+
+    const second = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: first.runDir },
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(second.status).toBe("success");
+    if (second.status !== "success") {
+      throw new Error(`${second.failure.code}: ${second.failure.message}`);
+    }
+    expect(second.output).toEqual({
+      status: "completed",
+      summary: "Cell answered and CSV export finished.",
+      result: "Exporter completed after the parent answer.",
+      actionsTaken: 2,
+      dispatchRounds: 1,
+      dispatchedCells: 1,
+    });
+    expect(controller.cellPrompts).toHaveLength(2);
+    expect(controller.cellPrompts[1]).toContain(cellQuestion);
+    expect(controller.cellPrompts[1]).toContain(parentAnswer);
+    expect(controller.decideCalls).toBe(2);
+    expect(controller.decidePrompts[1]).toContain("Implemented CSV export with RFC 4180 quoting.");
+  });
+
   it("rejects a semantically invalid dispatch action without invoking cells", async () => {
     const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-invalid-");
     const controller = createController(

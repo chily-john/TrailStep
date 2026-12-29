@@ -91,7 +91,7 @@ export interface BranchState {
   lastEmittedSnapshot?: string;
 }
 
-interface PendingJoin {
+export interface PendingJoin {
   readonly parentBranchId: string;
   readonly childBranchIds: readonly string[];
   readonly source: string;

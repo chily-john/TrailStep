@@ -10,6 +10,7 @@ export {
   recordedBranchIdentityForAttempt,
   replayCompletedSteps,
   resolveBranchNodeFromHistory,
+  resolveParallelSplitNodeFromHistory,
 } from "./replay-completed-steps/replay-completed-steps.js";
 export { replayToFailedStep } from "./replay-to-failed-step/replay-to-failed-step.js";
 export {

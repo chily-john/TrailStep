@@ -30,10 +30,22 @@ export function resolveBranchNode<
   if (match === undefined) {
     return undefined;
   }
-  if (isWorkflowInvocationNode(match.node)) {
-    return resolveBranchEntry(match.node.workflow.start(match.node.input)) ?? match.node;
+  return branchEntryNode(match.node);
+}
+
+/**
+ * Branch entry continuation for a resolved branch node: a workflow invocation
+ * branch descends into the invoked workflow's start continuation so replay
+ * begins at the branch's first step; a step branch is itself the entry.
+ */
+export function branchEntryNode(node: ContinuationResult): ContinuationResult {
+  if (isWorkflowInvocationNode(node)) {
+    return resolveBranchEntry(node.workflow.start(node.input)) ?? node;
   }
-  return match.node;
+  if (isStepNode(node)) {
+    return node;
+  }
+  return resolveBranchEntry(node) ?? node;
 }
 
 /**

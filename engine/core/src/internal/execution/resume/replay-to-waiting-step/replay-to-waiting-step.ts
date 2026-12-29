@@ -13,12 +13,13 @@ import {
 import { withStepContext } from "../../../run-store/run-context/run-context.js";
 import { deriveRunState } from "../../../run-store/run-state/run-state.js";
 import {
+  branchScopedReplayEvents,
   recordedBranchIdentityForAttempt,
   recordedBranchKeyForBranchId,
   replayCompletedSteps,
+  resolveBranchNodeFromHistory,
 } from "../replay-completed-steps/replay-completed-steps.js";
 import {
-  branchScopedReplayEvents,
   findLatestPendingWait,
   findStepStartedIndex,
   readStepIndex,
@@ -29,7 +30,7 @@ import {
   stepStartedOrdinalBefore,
 } from "./replay-wait-events.js";
 import { replayWaitingStepPrefix } from "./replay-waiting-step-prefix.js";
-import { resolveBranchNode } from "./resolve-branch-node.js";
+import { branchEntryNode, resolveBranchNode } from "./resolve-branch-node.js";
 
 export interface ReplayToWaitingStepResult {
   readonly status: "success";
@@ -211,7 +212,10 @@ export async function replayToWaitingStep<
       ? waitIdentity.branchKey
       : (recordedBranchKeyForBranchId(options.events, scopeBranchId) ?? waitIdentity.branchKey);
   const targetBranchId = scopeBranchId ?? waitIdentity.branchId;
-  const resolvedBranchNode =
+  const joinsPostContinuation =
+    scopeBranchId !== undefined &&
+    (await branchJoinsPostContinuation(options.events, scopeBranchId));
+  let resolvedBranchNode =
     scopeBranchId === undefined
       ? undefined
       : resolveBranchNode({
@@ -220,20 +224,44 @@ export async function replayToWaitingStep<
           branchId: scopeBranchId,
           ...(recordedBranchKey === undefined ? {} : { branchKey: recordedBranchKey }),
         });
+  let branchEntryFromHistory = false;
+  if (
+    scopeBranchId !== undefined &&
+    resolvedBranchNode === undefined &&
+    !joinsPostContinuation &&
+    recordedBranchKey !== undefined
+  ) {
+    // A branch created dynamically by a completed step's `do` returning
+    // `parallel(...)` is absent from the declarative start tree. Resolve its
+    // entry continuation from completed history instead of walking the whole
+    // workflow from `start(...)`, which would mispair the branch's internal
+    // completed steps with the branch boundary.
+    const historyResolution = await resolveBranchNodeFromHistory({
+      startNode: options.workflow.start(input as TInput),
+      events: options.events,
+      runDir: options.runDir,
+      branchKey: recordedBranchKey,
+    });
+    if (historyResolution.status === "success" && historyResolution.node !== undefined) {
+      resolvedBranchNode = branchEntryNode(historyResolution.node);
+      branchEntryFromHistory = true;
+    }
+  }
   const replaySourceEvents = options.events.slice(0, targetStepStartedIndex);
   // A wait on a post-join branch cannot be resolved from the workflow's
   // start tree: the branch was created by a parallel post continuation, not
   // declared in `start(...)`. Replay the whole completed history and let the
   // replay walk reconstruct the post join from the branch events. Ordinary
-  // branch scopes keep the sibling-filtered walk even when the narrowed start
-  // tree cannot name the branch.
-  const scopeReplay =
-    scopeBranchId !== undefined &&
-    !(await branchJoinsPostContinuation(options.events, scopeBranchId));
+  // branch scopes keep the sibling-filtered walk; a branch entry resolved from
+  // completed history starts inside that branch and must not replay ancestor
+  // branch steps.
+  const scopeReplay = scopeBranchId !== undefined && !joinsPostContinuation;
   const replay = await replayCompletedSteps({
     workflow: options.workflow,
     events: scopeReplay
-      ? branchScopedReplayEvents(replaySourceEvents, scopeBranchId)
+      ? branchScopedReplayEvents(replaySourceEvents, scopeBranchId, {
+          includeAncestorBranches: !branchEntryFromHistory,
+        })
       : replaySourceEvents,
     input,
     targetStepId: pendingWait.stepId,

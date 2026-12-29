@@ -55,8 +55,9 @@ export const orchestratorInputShape = jsonSchema<OrchestratorInput>({
       description: "Optional supporting context supplied alongside the request.",
     },
     maxActions: {
-      type: "number",
+      type: "integer",
       minimum: 1,
+      default: DEFAULT_ORCHESTRATOR_MAX_ACTIONS,
       description:
         "Durable conductor action budget: a positive integer counting decisions/actions before the run fails with orchestrator_action_budget_exhausted. Defaults to 16.",
     },

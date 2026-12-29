@@ -5,7 +5,7 @@ import {
   ORCHESTRATOR_ARCHITECTURE_REFS,
   ORCHESTRATOR_ARCHITECTURE_REFS_BY_STEP,
   orchestratorArchitectureRefsForStep,
-} from "./architecture-refs.js";
+} from "./architecture-context.js";
 import { loadArchitectureContext } from "./load.js";
 
 const acceptedProject = fileURLToPath(new URL("./fixtures/accepted", import.meta.url));

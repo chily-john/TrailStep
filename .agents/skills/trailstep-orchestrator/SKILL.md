@@ -13,8 +13,8 @@ discussed.
 
 1. Start the `orchestrator` workflow with the owner's full request or
    conversation (not a summary) via the TrailStep CLI or MCP:
-   - CLI: `trailstep workflows describe orchestrator` then
-     `trailstep <registered-orchestrator-ref> --input-file orchestrator-input.json`
+   - CLI: `trailstep workflows describe @mountain/flows#orchestrator` then
+     `trailstep @mountain/flows#orchestrator --input-file orchestrator-input.json`
    - MCP: `trst_describe_workflow` for the input schema and example, then
      `trst_run_workflow` with `{ request, context?, maxActions? }`.
 2. Watch the run with `trailstep watch <runName>` or `trst_watch`.
@@ -29,7 +29,7 @@ discussed.
    `trailstep output <runName> --message`.
 
 The workflow's description (visible through `trailstep workflows describe
-orchestrator` and `trst_describe_workflow`) carries the full input, charter,
+@mountain/flows#orchestrator` and `trst_describe_workflow`) carries the full input, charter,
 dispatch, wait and budget contract; do not restate or replace it here.
 
 ## Invariants

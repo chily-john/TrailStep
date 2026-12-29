@@ -9,6 +9,9 @@ export {
   FEATURE_IMPLEMENTATION_ARCHITECTURE_REFS_BY_STEP,
   type FeatureImplementationArchitectureStepId,
   ORCHESTRATOR_ARCHITECTURE_REFS,
+  ORCHESTRATOR_ARCHITECTURE_REFS_BY_STEP,
+  type OrchestratorArchitectureStepId,
+  orchestratorArchitectureRefsForStep,
 } from "./architecture-refs.js";
 export { architectureRulesSectionForStep } from "./architecture-rules.js";
 export {

@@ -35,6 +35,9 @@ describe("orchestrator input contract", () => {
     expect(orchestratorInputShape.diagnostics({ request: "Do work", maxActions: 0 })).not.toEqual(
       [],
     );
+    expect(orchestratorInputShape.diagnostics({ request: "Do work", maxActions: 1.5 })).not.toEqual(
+      [],
+    );
   });
 
   it("normalizes the default budget and rejects invalid request/budget explicitly", () => {

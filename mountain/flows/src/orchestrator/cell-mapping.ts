@@ -17,9 +17,12 @@ import {
 export function prepareDispatchTasks(
   tasks: readonly OrchestratorDispatchTask[],
   dispatchSequence: number,
-  runName: string,
+  runId: string,
 ): readonly OrchestratorPreparedTask[] {
-  const safeRunName = sanitizeRefSegment(runName, "run");
+  // Deterministic identities carry the durable run id, not the requested
+  // runName: reusing a requested name creates a distinct run directory (for
+  // example `<name>-2`) whose branch/worktree identity must not collide.
+  const safeRunId = sanitizeRefSegment(runId, "run");
   return tasks.map((task, index) => {
     const slug = `${index + 1}-${sanitizeRefSegment(task.id, "task")}`;
     const worktree = task.worktree === true;
@@ -30,11 +33,11 @@ export function prepareDispatchTasks(
       ...(task.context === undefined ? {} : { context: task.context }),
       ...(task.cwd === undefined ? {} : { cwd: task.cwd }),
       worktree,
-      branchId: `orchestrator-${safeRunName}-dispatch-${dispatchSequence}-${slug}`,
+      branchId: `orchestrator-${safeRunId}-dispatch-${dispatchSequence}-${slug}`,
       ...(worktree
         ? {
-            worktreePath: `.trailstep/worktrees/${safeRunName}/dispatch-${dispatchSequence}/${slug}`,
-            worktreeBranch: `trailstep/orchestrator/${safeRunName}/dispatch-${dispatchSequence}/${slug}`,
+            worktreePath: `.trailstep/worktrees/${safeRunId}/dispatch-${dispatchSequence}/${slug}`,
+            worktreeBranch: `trailstep/orchestrator/${safeRunId}/dispatch-${dispatchSequence}/${slug}`,
           }
         : {}),
     };

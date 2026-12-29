@@ -15,6 +15,7 @@ import {
   architectureSection,
   loadArchitectureContext,
   ORCHESTRATOR_ARCHITECTURE_REFS,
+  orchestratorArchitectureRefsForStep,
   type ResolvedArchitectureContext,
 } from "../shared/architecture-context/architecture-context.js";
 import {
@@ -83,7 +84,10 @@ const loadCharterStepFactory = step({
       request: normalized.run.request,
       ...(normalized.run.context === undefined ? {} : { context: normalized.run.context }),
       maxActions: normalized.run.maxActions,
-      architecture: architectureSection(ORCHESTRATOR_ARCHITECTURE_REFS, persisted.context),
+      architecture: architectureSection(
+        orchestratorArchitectureRefsForStep("decide"),
+        persisted.context,
+      ),
     };
     const progress: OrchestratorProgress = {
       actionsTaken: 0,
@@ -217,7 +221,7 @@ const decideStep: StepFactory<OrchestratorDecisionInput, OrchestratorAction> = s
         progress,
         actionSequence,
         dispatchSequence,
-        tasks: prepareDispatchTasks(action.tasks, dispatchSequence, state.name),
+        tasks: prepareDispatchTasks(action.tasks, dispatchSequence, state.id),
       });
     }
 

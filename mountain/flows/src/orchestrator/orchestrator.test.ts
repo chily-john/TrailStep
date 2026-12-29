@@ -9,6 +9,7 @@ import {
   architectureSection,
   loadArchitectureContext,
   ORCHESTRATOR_ARCHITECTURE_REFS,
+  orchestratorArchitectureRefsForStep,
 } from "../shared/architecture-context/architecture-context.js";
 import { workflows } from "../workflows.js";
 import { orchestrator } from "./orchestrator.js";
@@ -52,7 +53,7 @@ async function acceptedArchitecture(): Promise<string> {
   if (!loaded.ok) {
     throw new Error(loaded.failure.message);
   }
-  return architectureSection(ORCHESTRATOR_ARCHITECTURE_REFS, loaded.context);
+  return architectureSection(orchestratorArchitectureRefsForStep("decide"), loaded.context);
 }
 
 async function projectWithAcceptedCharter(
@@ -605,6 +606,82 @@ describe("orchestrator S0 conductor", () => {
       expect(worktree.branch).toContain(`trailstep/orchestrator/${runName}/dispatch-`);
     }
     expect(finalDecidePrompt).toContain("cleanup removed (auto)");
+  });
+
+  it("uses the durable run id so two runs with the same requested runName get distinct worktree identities", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-duplicate-run-name-", {
+      git: true,
+    });
+    const requestedRunName = "orchestrator-duplicate-run-name";
+
+    const runOnce = async () => {
+      const controller = createController(
+        [
+          {
+            type: "dispatch",
+            tasks: [
+              {
+                id: "task-one",
+                profile: "implementer",
+                task: "Make a change in an isolated worktree.",
+                worktree: true,
+              },
+            ],
+          },
+          { type: "done", status: "completed", summary: "Worktree cell completed." },
+        ],
+        async (_prompt, request) => {
+          // A dirty worktree is kept on completion, so its branch remains in git
+          // for the next run with the same requested run name.
+          await writeFile(join(request.cwd, "dirty.txt"), "keep this worktree\n", "utf8");
+          await writeCellOutput(request, {
+            status: "completed",
+            summary: "Worktree cell completed.",
+          });
+        },
+      );
+      const result = await runWorkflow({
+        workflow: orchestrator,
+        input: { request: "Make a change in an isolated worktree." },
+        runName: requestedRunName,
+        cwd,
+        trailstepConfig,
+        scheduler: { workers: 1 },
+        workingAgentProcessRunner: controller.runner,
+      });
+      return { result, controller };
+    };
+
+    const first = await runOnce();
+    expect(first.result.status).toBe("success");
+    expect(first.result.runId).toBe(requestedRunName);
+
+    const second = await runOnce();
+    expect(second.result.status).toBe("success");
+    expect(second.result.runId).toBe(`${requestedRunName}-2`);
+
+    const worktrees = (controller: StubController) => {
+      const decidePrompt = controller.decidePrompts[1] ?? "";
+      return Array.from(decidePrompt.matchAll(/Worktree: (\S+) \(branch ([^)]+)\)/gu)).map(
+        (match) => ({ path: String(match[1]), branch: String(match[2]) }),
+      );
+    };
+    const firstWorktrees = worktrees(first.controller);
+    const secondWorktrees = worktrees(second.controller);
+    expect(firstWorktrees).toHaveLength(1);
+    expect(secondWorktrees).toHaveLength(1);
+    expect(firstWorktrees[0]?.path).not.toBe(secondWorktrees[0]?.path);
+    expect(firstWorktrees[0]?.branch).not.toBe(secondWorktrees[0]?.branch);
+    expect(firstWorktrees[0]?.path).toContain(`.trailstep/worktrees/${requestedRunName}/`);
+    expect(firstWorktrees[0]?.branch).toContain(
+      `trailstep/orchestrator/${requestedRunName}/dispatch-1/1-task-one`,
+    );
+    expect(secondWorktrees[0]?.path).toContain(`.trailstep/worktrees/${requestedRunName}-2/`);
+    expect(secondWorktrees[0]?.branch).toContain(
+      `trailstep/orchestrator/${requestedRunName}-2/dispatch-1/1-task-one`,
+    );
+    expect(first.controller.decidePrompts[1]).toContain("status completed");
+    expect(second.controller.decidePrompts[1]).toContain("status completed");
   });
 
   it("rejects a semantically invalid dispatch action without invoking cells", async () => {

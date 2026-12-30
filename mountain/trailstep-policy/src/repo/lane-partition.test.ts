@@ -155,8 +155,13 @@ function parseLaneArgs(args: readonly string[]): ParsedLane {
       continue;
     }
     if (argument.startsWith("-")) {
-      if (argument.includes("=")) {
-        continue;
+      const equalsIndex = argument.indexOf("=");
+      if (equalsIndex > 0) {
+        const flag = argument.slice(0, equalsIndex);
+        if (VALUE_FLAGS.has(flag)) {
+          continue;
+        }
+        return { ok: false, error: `unsupported test flag ${flag}` };
       }
       if (VALUE_FLAGS.has(argument)) {
         const value = args[index + 1];
@@ -613,6 +618,14 @@ describe("test lane partition guard", () => {
         },
         testFiles: ["src/a.test.ts", "src/e2e.test.ts"],
       },
+      {
+        directory: "packages/unknown-equals-flag",
+        scripts: {
+          "test:fast": "vitest run --mystery=value src/a.test.ts",
+          "test:e2e": "vitest run src/e2e.test.ts",
+        },
+        testFiles: ["src/a.test.ts", "src/e2e.test.ts"],
+      },
     ]);
 
     expect(violations).toContainEqual(
@@ -629,5 +642,27 @@ describe("test lane partition guard", () => {
         lane: "test:fast",
       }),
     );
+    expect(violations).toContainEqual(
+      expect.objectContaining({
+        directory: "packages/unknown-equals-flag",
+        kind: "invalid-script",
+        lane: "test:fast",
+      }),
+    );
+  });
+
+  it("accepts a known value flag in --flag=value form", () => {
+    const violations = lanePartitionViolations([
+      {
+        directory: "packages/known-equals-flag",
+        scripts: {
+          "test:fast": "vitest run --reporter=dot --exclude src/e2e.test.ts",
+          "test:e2e": "vitest run src/e2e.test.ts",
+        },
+        testFiles: ["src/a.test.ts", "src/e2e.test.ts"],
+      },
+    ]);
+
+    expect(violations).toEqual([]);
   });
 });

@@ -283,8 +283,13 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: E2E tests
-        # PRs run only e2e for packages affected since the merge base; push to
-        # main runs the full suite. A missing base ref or merge base fails
+        # PRs run the bounded changed-package lane only when every changed path
+        # is inside a workspace package. Root/global inputs (root package.json,
+        # pnpm-lock.yaml, tsconfig.base.json, vitest.shared.ts, scripts/,
+        # .github/, ...) select no package under turbo's
+        # `--filter=...[<merge-base>]`, so they fall back to the full suite
+        # instead of exiting green with zero tasks. Push to main runs the full
+        # suite. A missing base ref, merge base or workspace package list fails
         # closed instead of silently running a HEAD-only or empty lane.
         run: |
           if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
@@ -297,9 +302,39 @@ jobs:
               echo "::error::no merge base with ${base_ref}; refusing a HEAD-only e2e diff (false green)"
               exit 1
             fi
-            echo "e2e: bounded to packages affected since merge-base HEAD ${base_ref} (${merge_base:0:12})"
-            git diff --name-only "$merge_base" HEAD | sed 's/^/  changed: /'
-            pnpm exec turbo run test:e2e --filter="...[${merge_base}]" --output-logs=errors-only
+            changed_files="$(git diff --name-only "$merge_base" HEAD)"
+            printf '%s\n' "$changed_files" | sed 's/^/  changed: /'
+            if ! package_dirs="$(node --input-type=module -e 'import { workspacePackageDirectories } from "./mountain/arch/src/workspace/root.ts"; for (const directory of workspacePackageDirectories(process.cwd())) console.log(directory);')"; then
+              echo "::error::could not read workspace package directories; refusing to guess the e2e lane"
+              exit 1
+            fi
+            needs_full_suite=false
+            if [ -z "$changed_files" ]; then
+              needs_full_suite=true
+            fi
+            while IFS= read -r changed_file; do
+              if [ -z "$changed_file" ]; then
+                continue
+              fi
+              in_workspace_package=false
+              while IFS= read -r package_dir; do
+                if [ -n "$package_dir" ] && [[ "$changed_file" == "$package_dir"/* ]]; then
+                  in_workspace_package=true
+                  break
+                fi
+              done <<< "$package_dirs"
+              if [ "$in_workspace_package" != "true" ]; then
+                needs_full_suite=true
+                echo "e2e: root/global change outside workspace packages: $changed_file"
+              fi
+            done <<< "$changed_files"
+            if [ "$needs_full_suite" = "true" ]; then
+              echo "e2e: root/global or outside-package change since merge-base HEAD ${base_ref} (${merge_base:0:12}); running the full suite"
+              pnpm exec turbo run test:e2e
+            else
+              echo "e2e: bounded to workspace packages changed since merge-base HEAD ${base_ref} (${merge_base:0:12})"
+              pnpm exec turbo run test:e2e --filter="...[${merge_base}]" --output-logs=errors-only
+            fi
           else
             echo "e2e: full suite on ${GITHUB_EVENT_NAME:-non-pull_request}"
             pnpm exec turbo run test:e2e

@@ -1,8 +1,11 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { tmpProject } from "../../../test-support/isolated.js";
 import { resolveWorkflowReference, suggestWorkflowReferences } from "./resolution.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
+
+const TEST_ROOT = tmpProject("trailstep-registered-resolver-tests-");
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
@@ -110,19 +113,9 @@ describe("registered workflow resolver", () => {
   it("resolves project/name from .trailstep/config.json to a direct workflow file relative to cwd", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "project",
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "home",
-    );
-    await rm(join("node_modules", ".tmp-trailstep-registered-resolver-tests", task.id), {
+    const cwd = join(TEST_ROOT, task.id, "project");
+    const homeDir = join(TEST_ROOT, task.id, "home");
+    await rm(join(TEST_ROOT, task.id), {
       recursive: true,
       force: true,
     });
@@ -150,19 +143,9 @@ describe("registered workflow resolver", () => {
   it("dispatches direct-looking hash refs to the direct resolver before bundle parsing", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "project",
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "home",
-    );
-    await rm(join("node_modules", ".tmp-trailstep-registered-resolver-tests", task.id), {
+    const cwd = join(TEST_ROOT, task.id, "project");
+    const homeDir = join(TEST_ROOT, task.id, "home");
+    await rm(join(TEST_ROOT, task.id), {
       recursive: true,
       force: true,
     });
@@ -177,19 +160,9 @@ describe("registered workflow resolver", () => {
   });
 
   it("preserves clean metadata for direct named exports", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "project",
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "home",
-    );
-    await rm(join("node_modules", ".tmp-trailstep-registered-resolver-tests", task.id), {
+    const cwd = join(TEST_ROOT, task.id, "project");
+    const homeDir = join(TEST_ROOT, task.id, "home");
+    await rm(join(TEST_ROOT, task.id), {
       recursive: true,
       force: true,
     });
@@ -213,19 +186,9 @@ describe("registered workflow resolver", () => {
   });
 
   it("keeps bare package hash refs in bundle mode", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "project",
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "home",
-    );
-    await rm(join("node_modules", ".tmp-trailstep-registered-resolver-tests", task.id), {
+    const cwd = join(TEST_ROOT, task.id, "project");
+    const homeDir = join(TEST_ROOT, task.id, "home");
+    await rm(join(TEST_ROOT, task.id), {
       recursive: true,
       force: true,
     });
@@ -251,19 +214,9 @@ describe("registered workflow resolver", () => {
   it("keeps direct-looking package refs with bundle workflow manifests in bundle resolution", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "project",
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "home",
-    );
-    await rm(join("node_modules", ".tmp-trailstep-registered-resolver-tests", task.id), {
+    const cwd = join(TEST_ROOT, task.id, "project");
+    const homeDir = join(TEST_ROOT, task.id, "home");
+    await rm(join(TEST_ROOT, task.id), {
       recursive: true,
       force: true,
     });
@@ -284,19 +237,9 @@ describe("registered workflow resolver", () => {
   });
 
   it("resolves an unqualified name from the project namespace when present", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "project",
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "home",
-    );
-    await rm(join("node_modules", ".tmp-trailstep-registered-resolver-tests", task.id), {
+    const cwd = join(TEST_ROOT, task.id, "project");
+    const homeDir = join(TEST_ROOT, task.id, "home");
+    await rm(join(TEST_ROOT, task.id), {
       recursive: true,
       force: true,
     });
@@ -320,19 +263,9 @@ describe("registered workflow resolver", () => {
   it("resolves global/name from an injected home directory and expands ~ targets", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "project",
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "home",
-    );
-    await rm(join("node_modules", ".tmp-trailstep-registered-resolver-tests", task.id), {
+    const cwd = join(TEST_ROOT, task.id, "project");
+    const homeDir = join(TEST_ROOT, task.id, "home");
+    await rm(join(TEST_ROOT, task.id), {
       recursive: true,
       force: true,
     });
@@ -359,19 +292,9 @@ describe("registered workflow resolver", () => {
   });
 
   it("names the requested registered ref when the namespace is missing", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "project",
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "home",
-    );
-    await rm(join("node_modules", ".tmp-trailstep-registered-resolver-tests", task.id), {
+    const cwd = join(TEST_ROOT, task.id, "project");
+    const homeDir = join(TEST_ROOT, task.id, "home");
+    await rm(join(TEST_ROOT, task.id), {
       recursive: true,
       force: true,
     });
@@ -390,11 +313,7 @@ describe("project-root package resolution from nested cwd", () => {
   it("resolves package bundle refs from projectRoot and local bundle paths from invocation cwd", async ({
     task,
   }) => {
-    const base = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      `${task.id}-nested-bundle`,
-    );
+    const base = join(TEST_ROOT, `${task.id}-nested-bundle`);
     const projectRoot = join(base, "project");
     const cwd = join(projectRoot, "nested");
     const homeDir = join(base, "home");
@@ -425,11 +344,7 @@ describe("project-root package resolution from nested cwd", () => {
   it("resolves legacy discovered package refs from projectRoot when invoked from a nested cwd", async ({
     task,
   }) => {
-    const base = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      `${task.id}-nested-discovery`,
-    );
+    const base = join(TEST_ROOT, `${task.id}-nested-discovery`);
     const projectRoot = join(base, "project");
     const cwd = join(projectRoot, "nested");
     const homeDir = join(base, "home");
@@ -460,11 +375,7 @@ describe("project-root package resolution from nested cwd", () => {
   it("resolves global package metadata from the package install root when invoked from nested cwd", async ({
     task,
   }) => {
-    const base = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      `${task.id}-nested-global-metadata`,
-    );
+    const base = join(TEST_ROOT, `${task.id}-nested-global-metadata`);
     const projectRoot = join(base, "project");
     const cwd = join(projectRoot, "nested");
     const homeDir = join(base, "home");
@@ -510,12 +421,7 @@ describe("workflow reference suggestions", () => {
   it("keeps only close matches and discovers from the resolution project root", async ({
     task,
   }) => {
-    const base = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "suggest",
-    );
+    const base = join(TEST_ROOT, task.id, "suggest");
     const projectRoot = join(base, "project");
     const cwd = join(projectRoot, "nested");
     const homeDir = join(base, "home");
@@ -685,12 +591,7 @@ describe("workflow reference suggestions", () => {
   it("excludes registered entries whose target fails resolution from suggestions", async ({
     task,
   }) => {
-    const projectRoot = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      task.id,
-      "unresolved-suggestions",
-    );
+    const projectRoot = join(TEST_ROOT, task.id, "unresolved-suggestions");
     const homeDir = join(projectRoot, "home");
     await rm(projectRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeProjectWorkflow(projectRoot);

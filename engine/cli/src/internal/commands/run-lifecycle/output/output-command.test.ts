@@ -2,7 +2,10 @@ import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "../../../../index.js";
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
+
+const TEST_ROOT = tmpProject("trailstep-output-tests-");
 
 async function writeEvents(
   cwd: string,
@@ -53,7 +56,7 @@ async function runCli(
 
 describe("output command", () => {
   it("prints a selected final output field", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "complete-run", [
       event("workflow.completed", { output: { summary: "completed tests" } }),
@@ -72,7 +75,7 @@ describe("output command", () => {
   });
 
   it("prints the persisted terminal message", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "complete-run", [
       event("workflow.completed", {
@@ -94,7 +97,7 @@ describe("output command", () => {
   });
 
   it("prints the persisted terminal message for failed runs", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "failed-run", [
       event("workflow.failed", {
@@ -116,7 +119,7 @@ describe("output command", () => {
   });
 
   it("does not print an earlier cycle's output after a resume", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "reopened-running-run", [
       event("workflow.completed", { output: "old result" }),
@@ -135,7 +138,7 @@ describe("output command", () => {
   });
 
   it("does not print an earlier cycle's failure message after a resume", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "reopened-failed-run", [
       event("workflow.failed", {
@@ -158,7 +161,7 @@ describe("output command", () => {
   it("reports waiting for the current cycle after a retry, not the earlier completion", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "retried-waiting-run", [
       event("workflow.completed", { output: "old result" }),
@@ -177,7 +180,7 @@ describe("output command", () => {
   });
 
   it("prints only the current cycle's completion after an earlier failure", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "resumed-completed-run", [
       event("workflow.failed", {
@@ -198,7 +201,7 @@ describe("output command", () => {
   it("prints only the current cycle's failure message after an earlier completion", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "resumed-failed-run", [
       event("workflow.completed", {
@@ -222,7 +225,7 @@ describe("output command", () => {
   it("does not describe a current-cycle cancellation with an earlier wait or result", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "cancelled-after-reopen-run", [
       event("workflow.completed", {
@@ -254,7 +257,7 @@ describe("output command", () => {
   it("describes a current-cycle cancellation instead of an earlier pending wait", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "cancelled-waiting-run", [
       event("wait.started", { waitId: "approval", message: "Approve" }),
@@ -272,7 +275,7 @@ describe("output command", () => {
   });
 
   it("describes a current-cycle completion when there is no final output", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "completed-without-output-run", [
       event("workflow.completed", { message: "Finished without output" }),
@@ -285,7 +288,7 @@ describe("output command", () => {
   });
 
   it("describes a current-cycle failure when there is no final output", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "failed-without-output-run", [
       event("workflow.failed", {
@@ -301,7 +304,7 @@ describe("output command", () => {
   });
 
   it("keeps ordinary single-cycle output and --json formatting", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "single-cycle-run", [
       event("workflow.completed", { output: "plain result" }),
@@ -319,7 +322,7 @@ describe("output command", () => {
   });
 
   it("tells users to restore archived runs before reading output", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(join(cwd, ".trailstep", "runs", ".archive"), { recursive: true });
     await writeFile(
@@ -342,7 +345,7 @@ describe("output command", () => {
   });
 
   it("reports no final output for a waiting run", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-output-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeEvents(cwd, "waiting-run", [event("wait.started", { waitId: "approval" })]);
     const errors: string[] = [];
@@ -362,7 +365,7 @@ describe("output command", () => {
 
 describe("output command project scope", () => {
   it("reads a run at the project root from a nested directory (AS5-1)", async ({ task }) => {
-    const root = join("node_modules", ".tmp-trailstep-output-tests", `${task.id}-project-scope`);
+    const root = join(TEST_ROOT, `${task.id}-project-scope`);
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });

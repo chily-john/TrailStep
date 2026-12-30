@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ViteDevServer } from "vite";
 import { describe, expect, vi } from "vitest";
 
-import { it } from "../../test/fixtures/dashboard-test-fixtures";
+import { it, withEnv } from "../../test/fixtures/dashboard-test-fixtures";
 import { trailstepDashboardPlugin } from "./vite-plugin";
 
 const workflowStartedEvent = {
@@ -76,39 +76,34 @@ describe("TrailStep dashboard Vite plugin", () => {
       `${JSON.stringify(workflowStartedEvent)}\n`,
       "utf8",
     );
-    const previous = process.env.TRAILSTEP_RUNS_ROOT;
-    process.env.TRAILSTEP_RUNS_ROOT = "elsewhere/runs";
     vi.useFakeTimers();
     try {
-      const middleware = installMiddleware(cwd);
-      const response = createResponse();
-      await middleware({ method: "GET", url: "/api/trailstep/runs" }, response, vi.fn());
-      expect(response.statusCode).toBe(200);
-      expect(JSON.parse(response.body)).toMatchObject({ runs: [{ runId: "run-a" }] });
+      await withEnv({ TRAILSTEP_RUNS_ROOT: "elsewhere/runs" }, async () => {
+        const middleware = installMiddleware(cwd);
+        const response = createResponse();
+        await middleware({ method: "GET", url: "/api/trailstep/runs" }, response, vi.fn());
+        expect(response.statusCode).toBe(200);
+        expect(JSON.parse(response.body)).toMatchObject({ runs: [{ runId: "run-a" }] });
 
-      const streamResponse = createResponse();
-      const closeHandlers: Array<() => void> = [];
-      const request = {
-        method: "GET",
-        url: "/api/trailstep/runs/run-a/events/stream",
-        on(event: string, handler: () => void) {
-          if (event === "close") {
-            closeHandlers.push(handler);
-          }
-        },
-      };
-      await middleware(request, streamResponse, vi.fn());
-      expect(streamResponse.statusCode).toBe(200);
-      for (const handler of closeHandlers) {
-        handler();
-      }
+        const streamResponse = createResponse();
+        const closeHandlers: Array<() => void> = [];
+        const request = {
+          method: "GET",
+          url: "/api/trailstep/runs/run-a/events/stream",
+          on(event: string, handler: () => void) {
+            if (event === "close") {
+              closeHandlers.push(handler);
+            }
+          },
+        };
+        await middleware(request, streamResponse, vi.fn());
+        expect(streamResponse.statusCode).toBe(200);
+        for (const handler of closeHandlers) {
+          handler();
+        }
+      });
     } finally {
       vi.useRealTimers();
-      if (previous === undefined) {
-        delete process.env.TRAILSTEP_RUNS_ROOT;
-      } else {
-        process.env.TRAILSTEP_RUNS_ROOT = previous;
-      }
     }
   });
   it("handles the TrailStep runs API route without retaining the old product route", async ({

@@ -3,7 +3,10 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { main } from "./index.js";
+import { tmpProject } from "./test-support/isolated.js";
 import { markProjectRoot } from "./test-support/project-root-fixture.js";
+
+const TEST_ROOT = tmpProject("trailstep-e2e-continuation-tests-");
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
@@ -88,7 +91,7 @@ describe("continuation workflow CLI e2e", () => {
   it("runs a direct workflow through the TrailStep CLI surface and persists under .trailstep/runs", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-e2e-continuation-tests", `${task.id}-direct`);
+    const cwd = join(TEST_ROOT, `${task.id}-direct`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeDirectWorkflowFile(cwd);
 
@@ -116,7 +119,7 @@ describe("continuation workflow CLI e2e", () => {
   });
 
   it("lists and runs a local continuation workflow package through the CLI", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-e2e-continuation-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeContinuationWorkflowPackage(cwd);
 

@@ -2,13 +2,15 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject } from "../../../test-support/isolated.js";
 import {
   listBundleWorkflowNames,
   loadBundleWorkflow,
   parseManifestTarget,
   readBundleWorkflowManifest,
 } from "./bundle-resolver.js";
+
+const TEST_ROOT = tmpProject("trailstep-bundle-resolver-tests-");
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
@@ -48,7 +50,7 @@ describe("loadBundleWorkflow", () => {
   });
 
   it("resolves a scoped package manifest workflow to the named export", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(cwd, "package.json"), {
@@ -82,7 +84,7 @@ describe("loadBundleWorkflow", () => {
   it("resolves a package manifest even when package exports hide package.json", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(cwd, "package.json"), {
@@ -111,7 +113,7 @@ describe("loadBundleWorkflow", () => {
   it("discovers package root workflow exports when bundle manifest metadata is absent", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(cwd, "package.json"), {
@@ -143,7 +145,7 @@ describe("loadBundleWorkflow", () => {
   it("statically discovers package root export names when importing the entrypoint fails", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(cwd, "package.json"), {
@@ -167,7 +169,7 @@ describe("loadBundleWorkflow", () => {
   });
 
   it("resolves a local package manifest workflow to the named export", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const packageDir = join(cwd, "local-workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(packageDir, "package.json"), {
@@ -190,7 +192,7 @@ describe("loadBundleWorkflow", () => {
   });
 
   it("fails clearly when the package is missing", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await mkdir(cwd, { recursive: true });
     await writeJson(join(cwd, "package.json"), { name: "consumer" });
 
@@ -203,7 +205,7 @@ describe("loadBundleWorkflow", () => {
   });
 
   it("resolves package root workflows through the shared module fallback", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", `${task.id}-module`);
+    const cwd = join(TEST_ROOT, `${task.id}-module`);
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(cwd, "package.json"), {
@@ -229,7 +231,7 @@ describe("loadBundleWorkflow", () => {
   });
 
   it("resolves package root workflows through the shared index.js fallback", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", `${task.id}-index`);
+    const cwd = join(TEST_ROOT, `${task.id}-index`);
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(cwd, "package.json"), {
@@ -254,7 +256,7 @@ describe("loadBundleWorkflow", () => {
   });
 
   it("fails clearly when the manifest metadata is missing", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const packageDir = join(cwd, "local-workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(packageDir, "package.json"), {
@@ -271,7 +273,7 @@ describe("loadBundleWorkflow", () => {
   });
 
   it("fails clearly when the manifest module is missing", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const packageDir = join(cwd, "local-workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(packageDir, "package.json"), {
@@ -289,7 +291,7 @@ describe("loadBundleWorkflow", () => {
   });
 
   it("fails clearly when the manifest workflow key is missing", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(cwd, "package.json"), { name: "consumer" });
@@ -308,7 +310,7 @@ describe("loadBundleWorkflow", () => {
   });
 
   it("fails clearly when the manifest export is not a workflow", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const packageDir = join(cwd, "local-workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(packageDir, "package.json"), {
@@ -327,7 +329,7 @@ describe("loadBundleWorkflow", () => {
   });
 
   it("fails clearly when the manifest target is malformed", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const packageDir = resolve(cwd, "local-workflows");
     await mkdir(packageDir, { recursive: true });
     await writeJson(join(packageDir, "package.json"), {
@@ -345,7 +347,7 @@ describe("loadBundleWorkflow", () => {
   });
 
   it("resolves package refs from packageRoot and local paths from cwd", async ({ task }) => {
-    const base = join("node_modules", ".tmp-trailstep-bundle-resolver-tests", `${task.id}-split`);
+    const base = join(TEST_ROOT, `${task.id}-split`);
     const cwd = join(base, "invocation");
     const packageRoot = join(base, "project");
     const localPackageDir = join(cwd, "local-workflows");

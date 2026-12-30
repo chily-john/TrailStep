@@ -4,13 +4,13 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject as createTmpDir } from "../../../../test-support/isolated.js";
 import { resolveCommand } from "../../registry/command-registry.js";
 
+const TEST_ROOT = createTmpDir("trailstep-remove-command-tests-");
+
 function tmpDir(task: { readonly id: string }): string {
-  const dir = resolve(
-    join("node_modules", ".tmp-trailstep-remove-command-tests", `${task.id}-${randomUUID()}`),
-  );
+  const dir = resolve(join(TEST_ROOT, `${task.id}-${randomUUID()}`));
   mkdirSync(join(dir, ".git"), { recursive: true });
   return dir;
 }

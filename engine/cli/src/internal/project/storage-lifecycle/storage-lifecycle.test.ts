@@ -15,12 +15,14 @@ import {
   writeStorageLifecycleState,
 } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
-
+import { tmpProject } from "../../../test-support/isolated.js";
 import {
   releaseStorageLifecycleLockHandle,
   runStorageLifecycleIfDue,
   tryAcquireStorageLifecycleLock,
 } from "./storage-lifecycle.js";
+
+const TEST_ROOT = tmpProject("trailstep-auto-storage-tests-");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-02-01T00:00:00.000Z");
@@ -63,9 +65,7 @@ function startProbeProcess(
 }
 
 async function setupProject(task: { readonly id: string }, variant: string): Promise<string> {
-  const cwd = resolve(
-    join("node_modules", ".tmp-trailstep-auto-storage-tests", `${task.id}-${variant}`),
-  );
+  const cwd = resolve(join(TEST_ROOT, `${task.id}-${variant}`));
   await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   await mkdir(join(cwd, ".git"), { recursive: true });
   await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -524,10 +524,8 @@ describe("automatic storage lifecycle trigger", () => {
     const moduleUrl = pathToFileURL(
       resolve(import.meta.dirname, "../../../../../core/src/internal/run-store/lifecycle/state.ts"),
     ).href;
-    const workerPath = resolve(
-      join("node_modules", ".tmp-trailstep-auto-storage-tests", `${task.id}-worker.mjs`),
-    );
-    await mkdir(resolve(join("node_modules", ".tmp-trailstep-auto-storage-tests")), {
+    const workerPath = resolve(join(TEST_ROOT, `${task.id}-worker.mjs`));
+    await mkdir(resolve(TEST_ROOT), {
       recursive: true,
     });
     await writeFile(

@@ -1,19 +1,15 @@
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { beforeEach, describe, expect, it } from "vitest";
-
+import { describe, expect, it } from "vitest";
+import { tmpProject } from "../../../test-support/isolated.js";
 import {
   type AgentSessionRecord,
   createAgentSessionArtifacts,
   writeAgentSessionRecord,
 } from "./agent-session-artifacts.js";
 
-const ARTIFACT_TEST_ROOT = join("node_modules", ".tmp-trailstep-agent-session-artifacts-tests");
-
-beforeEach(async () => {
-  await rm(ARTIFACT_TEST_ROOT, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-});
+const ARTIFACT_TEST_ROOT = tmpProject("trailstep-agent-session-artifacts-tests-");
 
 describe("createAgentSessionArtifacts", () => {
   it("generates collision-safe session directories", async () => {

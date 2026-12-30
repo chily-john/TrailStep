@@ -2,12 +2,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { findActiveInteractiveSessions } from "./active-interactive-sessions.js";
+
+const TEST_ROOT = tmpProject("trailstep-active-interactive-tests-");
 
 describe("active interactive sessions", () => {
   it("does not scan active markers under staging infrastructure", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-active-interactive-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsDir = join(cwd, ".trailstep", "runs");
     await writeInteractiveSession(runsDir, "real-run");
     await writeInteractiveSession(runsDir, join(".staging", "phantom-run"));

@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { isRecord } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import { loadTrailStepProjectConfig } from "../src/internal/project/config/config.js";
+import { tmpProject } from "../src/test-support/isolated.js";
 import { withTestCustomProviders } from "../src/test-support/provider-fixtures.js";
+
+const TEST_ROOT = tmpProject("trailstep-workflow-registry-config-tests-");
 
 async function writeConfig(cwd: string, value: unknown): Promise<void> {
   await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -59,7 +62,7 @@ describe("workflow registry project config", () => {
   it("parses string-valued project workflow registrations without losing agent config", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-registry-config-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeConfig(cwd, {
       version: 1,
@@ -100,7 +103,7 @@ describe("workflow registry project config", () => {
   });
 
   it("ignores registry metadata while parsing core agent config", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-registry-config-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeConfig(cwd, {
       version: 1,
@@ -146,7 +149,7 @@ describe("workflow registry project config", () => {
   it("merges global, project, and local run config with agents replaced by entry name", async ({
     task,
   }) => {
-    const root = join("node_modules", ".tmp-trailstep-workflow-registry-config-tests", task.id);
+    const root = join(TEST_ROOT, task.id);
     const cwd = join(root, "project");
     const homeDir = join(root, "home");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -198,7 +201,7 @@ describe("workflow registry project config", () => {
   it("deep-merges run config workflows across scopes while keeping registry scopes merged", async ({
     task,
   }) => {
-    const root = join("node_modules", ".tmp-trailstep-workflow-registry-config-tests", task.id);
+    const root = join(TEST_ROOT, task.id);
     const cwd = join(root, "project");
     const homeDir = join(root, "home");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -264,7 +267,7 @@ describe("workflow registry project config", () => {
   it("merges config-local.json over config.json, with local winning per top-level key", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-registry-config-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeConfig(cwd, {
       version: 1,
@@ -298,7 +301,7 @@ describe("workflow registry project config", () => {
   it("merges workflows per-namespace instead of replacing the shared registry wholesale", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-registry-config-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeConfig(cwd, {
       workflows: {
@@ -328,7 +331,7 @@ describe("workflow registry project config", () => {
   it("lets config-local.json win on a same-name workflow registration conflict", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-registry-config-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeConfig(cwd, {
       workflows: {
@@ -355,7 +358,7 @@ describe("workflow registry project config", () => {
   });
 
   it("loads config-local.json alone when config.json is absent", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-registry-config-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeLocalConfig(cwd, {
       customProviders: {

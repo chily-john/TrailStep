@@ -3,9 +3,10 @@ import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import { main } from "../../../index.js";
+import { tmpProject } from "../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../test-support/project-root-fixture.js";
 
-const testRoot = join("node_modules", ".tmp-trailstep-workflow-catalog-tests");
+const testRoot = tmpProject("trailstep-workflow-catalog-tests-");
 
 interface CliResult {
   readonly code: number;

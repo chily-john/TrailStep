@@ -2,9 +2,10 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import { isRecord } from "@trailstep/core";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { main } from "./index.js";
+import { tmpProject } from "./test-support/isolated.js";
 import { markProjectRoot } from "./test-support/project-root-fixture.js";
 import { withTestCustomProviders } from "./test-support/provider-fixtures.js";
 
@@ -17,7 +18,7 @@ async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(valueToWrite, null, 2)}\n`, "utf8");
 }
 
-const MAIN_TEST_ROOT = join("node_modules", ".tmp-trailstep-main-tests");
+const MAIN_TEST_ROOT = tmpProject("trailstep-main-tests-");
 
 describe("main", () => {
   it("does not import the core provider registry from CLI source files", async () => {
@@ -35,10 +36,6 @@ describe("main", () => {
         expect(contents, file).not.toMatch(providersPathPattern);
       }),
     );
-  });
-
-  beforeAll(async () => {
-    await rm(MAIN_TEST_ROOT, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
 
   it("handles help spellings as a successful help request (AS5-13)", async () => {
@@ -1215,7 +1212,7 @@ describe("main", () => {
     expect(errors.join("\n")).toMatch(/no openable agent or provider/i);
   });
   it("prints discovered workflow ids for the workflows command", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", task.id);
+    const cwd = join(MAIN_TEST_ROOT, task.id);
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     // Own project root: an empty .trailstep dir stops the project-root walk here so the
     // repository's local config is not discovered from a nested fixture directory.
@@ -1256,7 +1253,7 @@ describe("main", () => {
   });
 
   it("runs a discovered continuation workflow", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-run`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-run`);
     // Project-root discovery walks up to the nearest `.git`; without a marker this sandbox would
     // resolve to the TrailStep repo root and write its run artifacts there.
     await mkdir(join(cwd, ".git"), { recursive: true });
@@ -1308,7 +1305,7 @@ describe("main", () => {
   });
 
   it("run loads .trailstep/config.json and passes it to runWorkflow", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-config-run`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-config-run`);
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(packageDir, { recursive: true });
@@ -1372,11 +1369,7 @@ describe("main", () => {
   it("run fails clearly when a configured working agent is needed but .trailstep/config.json is missing", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-main-tests",
-      `${task.id}-missing-config-agent-run`,
-    );
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-missing-config-agent-run`);
     // Project-root discovery walks up to the nearest `.git`; without this marker the sandbox
     // would inherit the TrailStep repo config instead of reporting the missing project config.
     await mkdir(join(cwd, ".git"), { recursive: true });
@@ -1430,7 +1423,7 @@ describe("main", () => {
   });
 
   it("malformed .trailstep/config.json reports a CLI input error", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-malformed-config`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-malformed-config`);
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await writeFile(join(cwd, ".trailstep", "config.json"), "{", "utf8");
     const errors: string[] = [];
@@ -1448,11 +1441,7 @@ describe("main", () => {
   });
 
   it("invalid .trailstep/config.json schema reports a CLI input error", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-main-tests",
-      `${task.id}-invalid-config-schema`,
-    );
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-invalid-config-schema`);
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
       version: 1,
@@ -1474,7 +1463,7 @@ describe("main", () => {
   });
 
   it("workflows does not require .trailstep/config.json", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-list-without-config`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-list-without-config`);
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     // Own project root: an empty .trailstep dir (no config.json) stops the project-root walk.
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -1507,7 +1496,7 @@ describe("main", () => {
   });
 
   it("runs representative README-compatible workflow refs", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-readme-flows`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-readme-flows`);
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
@@ -1586,7 +1575,7 @@ describe("main", () => {
   it("prints the full error.cause chain when a direct workflow file fails to import", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-direct-import-cause`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-direct-import-cause`);
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(
       join(cwd, "workflows", "broken.mjs"),
@@ -1612,7 +1601,7 @@ describe("main", () => {
   it("doctor reports a clean deprecation scan for registered workflow packages", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-doctor-clean`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-doctor-clean`);
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     await mkdir(packageDir, { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -1651,7 +1640,7 @@ describe("main", () => {
   it("doctor includes direct-file registered workflows in the deprecation scan", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-doctor-direct-file`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-doctor-direct-file`);
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await writeJson(join(cwd, "package.json"), {
@@ -1687,7 +1676,7 @@ describe("main", () => {
   });
 
   it("doctor reports warning deprecations without blocking", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-doctor-warning`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-doctor-warning`);
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     await mkdir(packageDir, { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -1728,7 +1717,7 @@ describe("main", () => {
   });
 
   it("doctor returns a blocking result for removed symbols", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-doctor-blocking`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-doctor-blocking`);
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     await mkdir(packageDir, { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -1769,7 +1758,7 @@ describe("main", () => {
   });
 
   it("doctor does not detect aliased imports (known limitation)", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-doctor-aliased`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-doctor-aliased`);
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     await mkdir(packageDir, { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -1809,7 +1798,7 @@ describe("main", () => {
   });
 
   it("update workflows-only leaves TrailStep package entries unchanged", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-update-workflows`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-update-workflows`);
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     const packageJsonPath = join(cwd, "package.json");
     await writeJson(packageJsonPath, {
@@ -1837,7 +1826,7 @@ describe("main", () => {
   it("update --all prints direct-file skips and excludes that file from the deprecation scan", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-update-all-direct`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-update-all-direct`);
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await writeJson(join(cwd, "package.json"), {
@@ -1874,7 +1863,7 @@ describe("main", () => {
   });
 
   it("update self-update uses the detected package manager from main()", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-main-tests", `${task.id}-update-pm`);
+    const cwd = join(MAIN_TEST_ROOT, `${task.id}-update-pm`);
     await mkdir(cwd, { recursive: true });
     await markProjectRoot(cwd);
     await writeFile(join(cwd, "yarn.lock"), "", "utf8");

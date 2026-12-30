@@ -4,14 +4,15 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { main } from "../../../../../invocation/invocation.js";
+import { tmpProject as createTmpDir } from "../../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../../test-support/project-root-fixture.js";
 import { resolveCommand } from "../../../registry/command-registry.js";
 import { readRegistration } from "../package/package.js";
 
+const TEST_ROOT = createTmpDir("trailstep-providers-command-tests-");
+
 function tmpDir(task: { readonly id: string }): string {
-  const dir = resolve(
-    join("node_modules", ".tmp-trailstep-providers-command-tests", `${task.id}-${randomUUID()}`),
-  );
+  const dir = resolve(join(TEST_ROOT, `${task.id}-${randomUUID()}`));
   mkdirSync(join(dir, ".git"), { recursive: true });
   return dir;
 }
@@ -1249,11 +1250,7 @@ describe("providersCommand project scope", () => {
   it("stores a relative source as an absolute project path and writes config at the project root from a nested directory (AS6-1, AS6-10)", async ({
     task,
   }) => {
-    const root = join(
-      "node_modules",
-      ".tmp-trailstep-providers-command-tests",
-      `${task.id}-project-scope`,
-    );
+    const root = join(TEST_ROOT, `${task.id}-project-scope`);
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
@@ -1280,9 +1277,7 @@ describe("providersCommand project scope", () => {
   it("installs a package provider at the project root from a nested directory", async ({
     task,
   }) => {
-    const root = resolve(
-      join("node_modules", ".tmp-trailstep-providers-command-tests", `${task.id}-nested-install`),
-    );
+    const root = resolve(join(TEST_ROOT, `${task.id}-nested-install`));
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
@@ -1341,9 +1336,7 @@ describe("providersCommand project scope", () => {
   });
 
   it("installs a global package provider in the global package store", async ({ task }) => {
-    const root = resolve(
-      join("node_modules", ".tmp-trailstep-providers-command-tests", `${task.id}-global-install`),
-    );
+    const root = resolve(join(TEST_ROOT, `${task.id}-global-install`));
     const cwd = join(root, "packages", "sub");
     const homeDir = join(root, "home");
     const packageStore = join(homeDir, ".trailstep", "packages");

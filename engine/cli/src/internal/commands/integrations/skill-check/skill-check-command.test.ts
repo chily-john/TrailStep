@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
+
+const TEST_ROOT = tmpProject("trailstep-skill-check-tests-");
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
@@ -35,7 +38,7 @@ async function createConsumer(cwd: string): Promise<string> {
 
 describe("skill-check command", () => {
   it("prints packages missing SKILL.md with workflow ids and exits zero", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-skill-check-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await mkdir(cwd, { recursive: true });
     await createConsumer(cwd);
     const lines: string[] = [];
@@ -55,7 +58,7 @@ describe("skill-check command", () => {
   });
 
   it("prints nothing when every workflow package has SKILL.md", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-skill-check-tests", `${task.id}-present`);
+    const cwd = join(TEST_ROOT, `${task.id}-present`);
     await mkdir(cwd, { recursive: true });
     const packageDir = await createConsumer(cwd);
     await writeFile(join(packageDir, "SKILL.md"), "# Workflow skill\n", "utf8");
@@ -72,7 +75,7 @@ describe("skill-check command", () => {
   });
 
   it("anchors workflow discovery at the project root from a nested directory", async ({ task }) => {
-    const root = join("node_modules", ".tmp-trailstep-skill-check-tests", `${task.id}-nested-cwd`);
+    const root = join(TEST_ROOT, `${task.id}-nested-cwd`);
     const cwd = join(root, "packages", "sub");
     await mkdir(cwd, { recursive: true });
     await markProjectRoot(root);

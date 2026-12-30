@@ -3,10 +3,13 @@ import { join, resolve } from "node:path";
 import { listRunSummaries, type WorkingAgentProcessRunner } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import { main } from "../../../../index.js";
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import { type TrailStepCliPrompts, usageText } from "../../../command-contract/command-contract.js";
 import { continueCommand } from "./continue-command.js";
 import { parseContinueInvocation } from "./parse-continue-invocation.js";
+
+const TEST_ROOT = tmpProject("trailstep-continue-tests-");
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
@@ -18,7 +21,7 @@ async function readRunBranches(cwd: string, runId: string) {
 }
 
 function nodeTmpContinueTestsDir(name: string): string {
-  return join("node_modules", ".tmp-trailstep-continue-tests", name);
+  return join(TEST_ROOT, name);
 }
 
 async function writeWaitingWorkflowFile(
@@ -832,7 +835,7 @@ describe("continue command", () => {
   it("rejects zero human turns on a required interactive step without writing output", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-zero-turns`);
+    const cwd = join(TEST_ROOT, `${task.id}-zero-turns`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -868,7 +871,7 @@ describe("continue command", () => {
   });
 
   it("treats an absent --human-turns as zero on a required interactive step", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-absent-turns`);
+    const cwd = join(TEST_ROOT, `${task.id}-absent-turns`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -900,7 +903,7 @@ describe("continue command", () => {
   it("completes a required interactive step with one human turn and persists the count", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-one-turn`);
+    const cwd = join(TEST_ROOT, `${task.id}-one-turn`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -939,7 +942,7 @@ describe("continue command", () => {
   });
 
   it("rejects a required interactive step whose session has no attached TTY", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-unattached`);
+    const cwd = join(TEST_ROOT, `${task.id}-unattached`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -975,7 +978,7 @@ describe("continue command", () => {
   });
 
   it("continues from inline JSON when it matches the stored schema", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-json`);
+    const cwd = join(TEST_ROOT, `${task.id}-json`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -1000,7 +1003,7 @@ describe("continue command", () => {
   });
 
   it("continues from a JSON file when it matches the stored schema", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-json-file`);
+    const cwd = join(TEST_ROOT, `${task.id}-json-file`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -1025,7 +1028,7 @@ describe("continue command", () => {
   });
 
   it("rejects an already completed session", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-completed`);
+    const cwd = join(TEST_ROOT, `${task.id}-completed`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -1050,7 +1053,7 @@ describe("continue command", () => {
   });
 
   it("leaves the session active when submitted JSON fails schema validation", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-invalid-json`);
+    const cwd = join(TEST_ROOT, `${task.id}-invalid-json`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -1073,7 +1076,7 @@ describe("continue command", () => {
   it("rejects an interactive protocol that would write output outside the step directory", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-unsafe-path`);
+    const cwd = join(TEST_ROOT, `${task.id}-unsafe-path`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -1098,7 +1101,7 @@ describe("continue command", () => {
   });
 
   it("does not replace output.json when validation fails", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-no-replace`);
+    const cwd = join(TEST_ROOT, `${task.id}-no-replace`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -1120,7 +1123,7 @@ describe("continue command", () => {
   });
 
   it("continues an active interactive session from a non-empty session file", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-discuss-feature");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -1320,7 +1323,7 @@ describe("continue command", () => {
   });
 
   it("leaves the session active when the session file is empty", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-empty`);
+    const cwd = join(TEST_ROOT, `${task.id}-empty`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-discuss-feature");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -1431,7 +1434,7 @@ describe("continue no-arg session discovery project scope", () => {
   it("discovers active interactive sessions under TRAILSTEP_RUNS_ROOT from a nested directory (AS5-9)", async ({
     task,
   }) => {
-    const root = join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-project-scope`);
+    const root = join(TEST_ROOT, `${task.id}-project-scope`);
     const cwd = join(root, "packages", "sub");
     const runsRoot = join(root, "custom-runs");
     const runDir = join(runsRoot, "alpha-run");
@@ -1484,12 +1487,7 @@ describe("continue --background/--machine-json contract", () => {
   });
 
   it("emits a bare background continue payload derived from the run trail", async ({ task }) => {
-    const root = join(
-      process.cwd(),
-      "node_modules",
-      ".tmp-trailstep-continue-tests",
-      `${task.id}-machine-bg`,
-    );
+    const root = join(TEST_ROOT, `${task.id}-machine-bg`);
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(join(root, ".trailstep", "runs", "run-1"), { recursive: true });
     await markProjectRoot(root);
@@ -1532,12 +1530,7 @@ describe("continue --background/--machine-json contract", () => {
   it("keeps the continue_failed machine code for a continue workflow mismatch refusal", async ({
     task,
   }) => {
-    const root = join(
-      process.cwd(),
-      "node_modules",
-      ".tmp-trailstep-continue-tests",
-      `${task.id}-machine-mismatch`,
-    );
+    const root = join(TEST_ROOT, `${task.id}-machine-mismatch`);
     await writeMismatchedContinueRun(root);
     const errors: string[] = [];
 
@@ -1601,12 +1594,7 @@ describe("continue --background/--machine-json contract", () => {
   });
 
   it("emits one JSON error envelope on stderr for an unresolved run", async ({ task }) => {
-    const root = join(
-      process.cwd(),
-      "node_modules",
-      ".tmp-trailstep-continue-tests",
-      `${task.id}-machine-miss`,
-    );
+    const root = join(TEST_ROOT, `${task.id}-machine-miss`);
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(root, { recursive: true });
     await markProjectRoot(root);

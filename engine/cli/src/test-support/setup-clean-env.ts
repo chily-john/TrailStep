@@ -1,5 +1,4 @@
-import { rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { tmpDir } from "./isolated.js";
 
 for (const key of Object.keys(process.env)) {
   if (key.startsWith("TRAILSTEP_")) {
@@ -7,11 +6,8 @@ for (const key of Object.keys(process.env)) {
   }
 }
 
-const testHome = resolve(
-  "node_modules",
-  ".tmp-trailstep-vitest-home",
-  process.env.VITEST_WORKER_ID ?? "0",
-);
-rmSync(testHome, { recursive: true, force: true });
+// Unique OS temp home per worker process; cleaned up on process exit by the
+// isolated helper registry.
+const testHome = tmpDir("trailstep-vitest-home-");
 process.env.HOME = testHome;
 process.env.USERPROFILE = testHome;

@@ -2,9 +2,11 @@ import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject } from "../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../test-support/project-root-fixture.js";
 import { projectScopeLocation, projectWorkspace } from "./scope.js";
+
+const TEST_ROOT = tmpProject("trailstep-project-scope-tests-");
 
 const PRODUCTION_ROOT = join(process.cwd(), "src");
 
@@ -114,7 +116,7 @@ describe("projectScopeLocation", () => {
   it("builds the config scope location from the resolved project root and invocation homeDir", async ({
     task,
   }) => {
-    const root = resolve(join("node_modules", ".tmp-trailstep-project-scope-tests", task.id));
+    const root = resolve(join(TEST_ROOT, task.id));
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
@@ -131,7 +133,7 @@ describe("projectScopeLocation", () => {
   it("exposes one memoized project workspace with explicit roots and resolves homeDir", async ({
     task,
   }) => {
-    const root = resolve(join("node_modules", ".tmp-trailstep-project-scope-tests", task.id));
+    const root = resolve(join(TEST_ROOT, task.id));
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });

@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "./index.js";
+import { tmpProject } from "./test-support/isolated.js";
 
-const TEST_ROOT = join("node_modules", ".tmp-trailstep-reserved-run-error-tests");
+const TEST_ROOT = tmpProject("trailstep-reserved-run-error-tests-");
 
 async function makeProject(testId: string): Promise<string> {
   const cwd = join(TEST_ROOT, testId);

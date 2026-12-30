@@ -4,8 +4,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import { cancelCommand } from "./cancel-command.js";
+
+const TEST_ROOT = tmpProject("trailstep-cancel-tests-");
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
@@ -66,7 +69,7 @@ function interactiveProtocol(options: { runDir: string; stepDir: string }) {
 
 describe("cancel command", () => {
   it("cancels an active interactive session", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-active`);
+    const cwd = join(TEST_ROOT, `${task.id}-active`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -88,7 +91,7 @@ describe("cancel command", () => {
   });
 
   it("records an optional cancellation reason", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-reason`);
+    const cwd = join(TEST_ROOT, `${task.id}-reason`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -111,7 +114,7 @@ describe("cancel command", () => {
   it("requests cancellation for a waiting workflow run and records durable events", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-waiting-run`);
+    const cwd = join(TEST_ROOT, `${task.id}-waiting-run`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const runDir = join(cwd, ".trailstep", "runs", "delegate-run");
     await mkdir(runDir, { recursive: true });
@@ -153,7 +156,7 @@ describe("cancel command", () => {
   it("cancels every pending parallel branch wait with its own branch identity", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-parallel-waits`);
+    const cwd = join(TEST_ROOT, `${task.id}-parallel-waits`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const runDir = join(cwd, ".trailstep", "runs", "delegate-run");
     await mkdir(runDir, { recursive: true });
@@ -210,7 +213,7 @@ describe("cancel command", () => {
   });
 
   it("writes conforming evt_ ids for cancellation events", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-evt-ids`);
+    const cwd = join(TEST_ROOT, `${task.id}-evt-ids`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const runDir = join(cwd, ".trailstep", "runs", "delegate-run");
     await mkdir(runDir, { recursive: true });
@@ -254,7 +257,7 @@ describe("cancel command", () => {
   it("emits the terminal workflow.cancelled event even without a pending wait", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-no-wait`);
+    const cwd = join(TEST_ROOT, `${task.id}-no-wait`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const runDir = join(cwd, ".trailstep", "runs", "delegate-run");
     await mkdir(runDir, { recursive: true });
@@ -279,7 +282,7 @@ describe("cancel command", () => {
   });
 
   it("cancelling twice is safe and records a single cancellation cycle", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-twice`);
+    const cwd = join(TEST_ROOT, `${task.id}-twice`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const runDir = join(cwd, ".trailstep", "runs", "delegate-run");
     await mkdir(runDir, { recursive: true });
@@ -314,7 +317,7 @@ describe("cancel command", () => {
   it("cancels a resumed run again instead of reusing the superseded cycle's cancellation", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-resumed-cycle`);
+    const cwd = join(TEST_ROOT, `${task.id}-resumed-cycle`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const runDir = join(cwd, ".trailstep", "runs", "delegate-run");
     await mkdir(runDir, { recursive: true });
@@ -343,7 +346,7 @@ describe("cancel command", () => {
   });
 
   it("ignores a cancelled event from a cycle superseded by a retry", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-retried-cycle`);
+    const cwd = join(TEST_ROOT, `${task.id}-retried-cycle`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const runDir = join(cwd, ".trailstep", "runs", "delegate-run");
     await mkdir(runDir, { recursive: true });
@@ -370,7 +373,7 @@ describe("cancel command", () => {
   });
 
   it("clears a pending cancellation marker without starting a run", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-clear`);
+    const cwd = join(TEST_ROOT, `${task.id}-clear`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const runDir = join(cwd, ".trailstep", "runs", "delegate-run");
     await mkdir(runDir, { recursive: true });
@@ -431,7 +434,7 @@ describe("cancel command", () => {
   });
 
   it("reports an already completed workflow run", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-completed-run`);
+    const cwd = join(TEST_ROOT, `${task.id}-completed-run`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const runDir = join(cwd, ".trailstep", "runs", "delegate-run");
     await mkdir(runDir, { recursive: true });
@@ -454,7 +457,7 @@ describe("cancel command", () => {
   it("is idempotent for an already cancelled workflow run and repairs its terminal event", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-cancelled-run`);
+    const cwd = join(TEST_ROOT, `${task.id}-cancelled-run`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const runDir = join(cwd, ".trailstep", "runs", "delegate-run");
     await mkdir(runDir, { recursive: true });
@@ -481,7 +484,7 @@ describe("cancel command", () => {
   });
 
   it("reports an already failed workflow run", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-failed-run`);
+    const cwd = join(TEST_ROOT, `${task.id}-failed-run`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const runDir = join(cwd, ".trailstep", "runs", "delegate-run");
     await mkdir(runDir, { recursive: true });
@@ -504,7 +507,7 @@ describe("cancel command", () => {
   it("reports the true terminal state of an already cancelled run with a stale marker", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-stale-marker`);
+    const cwd = join(TEST_ROOT, `${task.id}-stale-marker`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const runDir = join(cwd, ".trailstep", "runs", "delegate-run");
     await mkdir(runDir, { recursive: true });
@@ -537,7 +540,7 @@ describe("cancel command", () => {
   it("rejects a session file outside the run directory through the shared reader", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-outside-run`);
+    const cwd = join(TEST_ROOT, `${task.id}-outside-run`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const outsideStepDir = join(cwd, "outside-step");
     const interactiveFile = join(outsideStepDir, "interactive.json");
@@ -557,7 +560,7 @@ describe("cancel command", () => {
   });
 
   it("rejects an already completed session", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-completed`);
+    const cwd = join(TEST_ROOT, `${task.id}-completed`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -580,7 +583,7 @@ describe("cancel command", () => {
   });
 
   it("rejects an already cancelled session", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-cancelled`);
+    const cwd = join(TEST_ROOT, `${task.id}-cancelled`);
     const runDir = join(cwd, ".trailstep", "runs", "interactive-run");
     const stepDir = join(runDir, "steps", "0001-approve-plan");
     const interactiveFile = join(stepDir, "interactive.json");
@@ -622,7 +625,7 @@ describe("cancel command", () => {
 
 describe("cancel command project scope", () => {
   it("cancels a run at the project root from a nested directory (AS5-1)", async ({ task }) => {
-    const root = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-project-scope`);
+    const root = join(TEST_ROOT, `${task.id}-project-scope`);
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
@@ -662,7 +665,7 @@ describe("cancel command project scope", () => {
   });
 
   it("errors for --clear on a missing run (AS5-5)", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-cancel-tests", `${task.id}-missing-clear`);
+    const cwd = join(TEST_ROOT, `${task.id}-missing-clear`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await markProjectRoot(cwd);
     const errors: string[] = [];

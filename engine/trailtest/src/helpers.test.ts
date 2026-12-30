@@ -11,8 +11,10 @@ import {
   fakeOutputFileHandler,
   runWorkflowWithStubs,
   stubSubWorkflow,
+  tmpDir,
   tmpGitRepo,
   tmpProject,
+  withEnv,
 } from "./index.js";
 
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
@@ -57,6 +59,14 @@ const agentWorkflow: Workflow<{ task: string }, { answer: string }> = {
 };
 
 describe("sandbox helpers", () => {
+  it("tmpDir creates unique auto-cleaned directories", () => {
+    const first = tmpDir("trailtest-dir-check-");
+    const second = tmpDir("trailtest-dir-check-");
+    expect(first).not.toBe(second);
+    expect(existsSync(first)).toBe(true);
+    expect(existsSync(second)).toBe(true);
+  });
+
   it("tmpProject creates unique sandbox directories", () => {
     const first = tmpProject("trailtest-check-");
     const second = tmpProject("trailtest-check-");
@@ -75,6 +85,56 @@ describe("sandbox helpers", () => {
     expect(status.trim()).toBe("");
     const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" });
     expect(head.trim()).toMatch(/^[0-9a-f]{40}$/);
+  });
+});
+
+describe("withEnv", () => {
+  it("applies overrides and restores existing and absent keys", () => {
+    const key = "TRAILSTEP_TEST_WITH_ENV_KEY";
+    const absentKey = "TRAILSTEP_TEST_WITH_ENV_ABSENT";
+    withEnv({ [key]: "before", [absentKey]: undefined }, () => {
+      const observed = withEnv({ [key]: "during", [absentKey]: "set" }, () => {
+        expect(process.env[key]).toBe("during");
+        expect(process.env[absentKey]).toBe("set");
+        return "value";
+      });
+      expect(observed).toBe("value");
+      expect(process.env[key]).toBe("before");
+      expect(process.env[absentKey]).toBeUndefined();
+    });
+    expect(process.env[key]).toBeUndefined();
+    expect(process.env[absentKey]).toBeUndefined();
+  });
+
+  it("restores after synchronous throws and rejected async work", async () => {
+    const key = "TRAILSTEP_TEST_WITH_ENV_RESTORE";
+    await withEnv({ [key]: "original" }, async () => {
+      expect(() =>
+        withEnv({ [key]: "sync" }, () => {
+          throw new Error("sync failure");
+        }),
+      ).toThrow("sync failure");
+      expect(process.env[key]).toBe("original");
+
+      await expect(
+        withEnv({ [key]: "async" }, async () => {
+          expect(process.env[key]).toBe("async");
+          throw new Error("async failure");
+        }),
+      ).rejects.toThrow("async failure");
+      expect(process.env[key]).toBe("original");
+    });
+  });
+
+  it("deletes keys overridden with undefined and restores them", () => {
+    const key = "TRAILSTEP_TEST_WITH_ENV_DELETE";
+    withEnv({ [key]: "present" }, () => {
+      withEnv({ [key]: undefined }, () => {
+        expect(process.env[key]).toBeUndefined();
+      });
+      expect(process.env[key]).toBe("present");
+    });
+    expect(process.env[key]).toBeUndefined();
   });
 });
 

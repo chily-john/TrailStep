@@ -5,8 +5,11 @@ import { resolveAgentTargets } from "@trailstep/core";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { main } from "../../../../../index.js";
+import { tmpProject } from "../../../../../test-support/isolated.js";
 import { withTestCustomProviders } from "../../../../../test-support/provider-fixtures.js";
 import { loadTrailStepProjectConfig } from "../../../../project/config/config.js";
+
+const TEST_ROOT = tmpProject("trailstep-agents-listing-tests-");
 
 const createdRoots: string[] = [];
 
@@ -18,7 +21,7 @@ interface Sandbox {
 async function sandbox(task: { readonly id: string }): Promise<Sandbox> {
   // Sandboxes live inside the package's node_modules so the workflow files they import can
   // resolve `@trailstep/core` from this repository.
-  const root = join("node_modules", ".tmp-trailstep-agents-listing-tests", task.id);
+  const root = join(TEST_ROOT, task.id);
   createdRoots.push(root);
   await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   const projectDir = join(root, "project");

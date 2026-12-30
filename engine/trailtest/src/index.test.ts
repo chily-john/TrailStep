@@ -19,9 +19,11 @@ describe("@trailstep/trailtest exports", () => {
       "runWorkflow",
       "runWorkflowWithStubs",
       "stubSubWorkflow",
+      "tmpDir",
       "tmpGitRepo",
       "tmpProject",
       "trailtestPackageMarker",
+      "withEnv",
     ]);
     expect(trailtest.assertProviderManifestContract).toBeTypeOf("function");
     expect(trailtest.cleanupTmpProjects).toBeTypeOf("function");
@@ -32,7 +34,9 @@ describe("@trailstep/trailtest exports", () => {
     expect(trailtest.runWorkflow).toBeTypeOf("function");
     expect(trailtest.runWorkflowWithStubs).toBeTypeOf("function");
     expect(trailtest.stubSubWorkflow).toBeTypeOf("function");
+    expect(trailtest.tmpDir).toBeTypeOf("function");
     expect(trailtest.tmpGitRepo).toBeTypeOf("function");
     expect(trailtest.tmpProject).toBeTypeOf("function");
+    expect(trailtest.withEnv).toBeTypeOf("function");
   });
 });

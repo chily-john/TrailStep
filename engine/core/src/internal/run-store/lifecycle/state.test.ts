@@ -3,6 +3,7 @@ import { mkdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { tmpDir } from "../../../../test/fixtures/isolated.test-support.js";
 import {
   acquireStorageLifecycleLock,
   readStorageLifecycleLock,
@@ -15,9 +16,11 @@ import {
   writeStorageLifecycleState,
 } from "./lifecycle.js";
 
+const TEST_ROOT = tmpDir("trailstep-storage-lifecycle-tests-");
+
 describe("storage lifecycle machine-local state and lock", () => {
   it("resolves registered paths under .trailstep", async ({ task }) => {
-    const projectRoot = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const projectRoot = join(TEST_ROOT, task.id);
     await rm(projectRoot, { recursive: true, force: true });
 
     expect(storageLifecycleStatePath(projectRoot)).toBe(
@@ -29,7 +32,7 @@ describe("storage lifecycle machine-local state and lock", () => {
   });
 
   it("round-trips lifecycle state and treats malformed state as absent", async ({ task }) => {
-    const projectRoot = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const projectRoot = join(TEST_ROOT, task.id);
     await rm(projectRoot, { recursive: true, force: true });
 
     await expect(readStorageLifecycleState(projectRoot)).resolves.toBeUndefined();
@@ -49,7 +52,7 @@ describe("storage lifecycle machine-local state and lock", () => {
   });
 
   it("acquires the lifecycle lock exclusively, reads it, and releases it", async ({ task }) => {
-    const projectRoot = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const projectRoot = join(TEST_ROOT, task.id);
     await rm(projectRoot, { recursive: true, force: true });
     const owner = {
       pid: 1234,
@@ -78,7 +81,7 @@ describe("storage lifecycle machine-local state and lock", () => {
   it("publishes complete owner JSON atomically so concurrent writers get exactly one winner", async ({
     task,
   }) => {
-    const projectRoot = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const projectRoot = join(TEST_ROOT, task.id);
     await rm(projectRoot, { recursive: true, force: true });
     const owners = Array.from({ length: 6 }, (_, index) => ({
       pid: 1000 + index,
@@ -103,7 +106,7 @@ describe("storage lifecycle machine-local state and lock", () => {
   });
 
   it("reclaims a dead or age-stale lock and skips a live fresh lock", async ({ task }) => {
-    const projectRoot = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const projectRoot = join(TEST_ROOT, task.id);
     await rm(projectRoot, { recursive: true, force: true });
     const now = new Date("2026-02-01T00:00:00.000Z");
 
@@ -153,7 +156,7 @@ describe("storage lifecycle machine-local state and lock", () => {
   });
 
   it("allows at most one concurrent winner when reclaiming one stale lock", async ({ task }) => {
-    const projectRoot = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const projectRoot = join(TEST_ROOT, task.id);
     await rm(projectRoot, { recursive: true, force: true });
     const now = new Date("2026-02-01T00:00:00.000Z");
     await writeStorageLifecycleLock(projectRoot, {
@@ -182,7 +185,7 @@ describe("storage lifecycle machine-local state and lock", () => {
   it("reclaims a stale lock through a dead-claim check that uses the injected pidIsAlive", async ({
     task,
   }) => {
-    const projectRoot = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const projectRoot = join(TEST_ROOT, task.id);
     await rm(projectRoot, { recursive: true, force: true });
     const now = new Date("2026-02-01T00:00:00.000Z");
     const token = "dead-claim-owner";
@@ -209,7 +212,7 @@ describe("storage lifecycle machine-local state and lock", () => {
   it("keeps a lifecycle lock claim when the injected pidIsAlive reports its pid alive", async ({
     task,
   }) => {
-    const projectRoot = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const projectRoot = join(TEST_ROOT, task.id);
     await rm(projectRoot, { recursive: true, force: true });
     const now = new Date("2026-02-01T00:00:00.000Z");
     const token = "live-claim-owner";

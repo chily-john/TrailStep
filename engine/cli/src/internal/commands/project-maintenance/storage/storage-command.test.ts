@@ -21,6 +21,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import {
   type CliCommandContext,
@@ -28,12 +29,14 @@ import {
 } from "../../../command-contract/command-contract.js";
 import { storageCommand } from "./storage.js";
 
+const TEST_ROOT = tmpProject("trailstep-storage-command-tests-");
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
 describe("storage command", () => {
   it("prints usage for bare storage when prompts are unavailable", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-storage-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     const lines: string[] = [];
 
@@ -50,7 +53,7 @@ describe("storage command", () => {
   });
 
   it("honors TRAILSTEP_RUNS_ROOT for status", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-storage-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     const runsRoot = join(cwd, "custom-runs");
     await writeTerminalRun(runsRoot, "custom-root-run", "2026-01-01T00:00:00.000Z");
@@ -101,9 +104,7 @@ function eventLine(options: {
 
 describe("storage command project scope", () => {
   it("reports the project-root runs root from a nested directory (AS5-1)", async ({ task }) => {
-    const root = resolve(
-      join("node_modules", ".tmp-trailstep-storage-command-tests", `${task.id}-project-scope`),
-    );
+    const root = resolve(join(TEST_ROOT, `${task.id}-project-scope`));
     const cwd = join(root, "packages", "sub");
     const runsRoot = join(root, ".trailstep", "runs");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -675,9 +676,7 @@ async function setupStorageProject(
   task: { readonly id: string },
   variant: string,
 ): Promise<string> {
-  const cwd = resolve(
-    join("node_modules", ".tmp-trailstep-storage-command-tests", `${task.id}-${variant}`),
-  );
+  const cwd = resolve(join(TEST_ROOT, `${task.id}-${variant}`));
   await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   await mkdir(join(cwd, ".git"), { recursive: true });
   await mkdir(join(cwd, ".trailstep"), { recursive: true });

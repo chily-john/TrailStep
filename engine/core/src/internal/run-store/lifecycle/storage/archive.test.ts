@@ -7,6 +7,7 @@ import { gzipSync } from "node:zlib";
 
 import { list as listTarEntries } from "tar";
 import { describe, expect, it } from "vitest";
+import { tmpDir } from "../../../../../test/fixtures/isolated.test-support.js";
 import {
   writeTerminalRun,
   writeTrackArtifacts,
@@ -15,6 +16,8 @@ import { readRunEvents } from "../../artifacts/artifacts.js";
 import { classifyRunState } from "../../summaries/summaries.js";
 import { applyStorageLifecycle, archiveRun, deleteRun, restoreArchivedRun } from "../lifecycle.js";
 import { readArchiveManifest, readArchiveManifests } from "./storage.js";
+
+const TEST_ROOT = tmpDir("trailstep-storage-lifecycle-tests-");
 
 const execFileAsync = promisify(execFile);
 
@@ -114,7 +117,7 @@ async function writeCraftedArchive(
 
 describe("storage archive and restore", () => {
   it("restores archived run files explicitly and removes archive copies", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "restore-me", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -142,7 +145,7 @@ describe("storage archive and restore", () => {
   it("writes a standard GNU-tar-readable tar.gz payload with metadata in the sidecar manifest", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "tar-format", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -205,7 +208,7 @@ describe("storage archive and restore", () => {
   it("fails archive creation on a symlink and preserves the hot run with no archive output", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "unsafe-entry", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -231,7 +234,7 @@ describe("storage archive and restore", () => {
   it("fails archive creation on a hardlinked file and preserves the hot run with no archive output", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "hardlinked-entry", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -268,7 +271,7 @@ describe("storage archive and restore", () => {
   });
 
   it("restores a historical archive without injecting synthetic state", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     const event = {
@@ -305,7 +308,7 @@ describe("storage archive and restore", () => {
   });
 
   it("refuses to restore over an existing hot run", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "restore-conflict", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -325,7 +328,7 @@ describe("storage archive and restore", () => {
   it("reports the existing hot run before a missing or invalid manifest without side effects", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     const cases: readonly {
@@ -369,7 +372,7 @@ describe("storage archive and restore", () => {
   it("archives, restores, and deletes tracked run artifacts as one cleanup unit", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "tracked-run", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -422,7 +425,7 @@ describe("storage archive and restore", () => {
   it("does not remove the hot directory when writing an archive payload fails", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "payload-failure", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -449,7 +452,7 @@ describe("storage archive and restore", () => {
   it("writes archive payload and manifest atomically without leaving temporary files", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "atomic-write", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -468,7 +471,7 @@ describe("storage archive and restore", () => {
   it("removes its temporary files and payload and preserves the hot run when the manifest rename fails", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "rename-failure", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -492,7 +495,7 @@ describe("storage archive and restore", () => {
   it("rejects unsupported and legacy archive manifest versions through the lifecycle reader", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await mkdir(join(runsRoot, ".archive"), { recursive: true });
@@ -549,7 +552,7 @@ describe("storage archive and restore", () => {
   });
 
   it("rejects a manifest that omits or misstates the tar.gz payload format", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await mkdir(join(runsRoot, ".archive"), { recursive: true });
@@ -582,7 +585,7 @@ describe("storage archive and restore", () => {
   it("refuses restore and delete on unsupported or invalid manifests without changing files", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await mkdir(join(runsRoot, ".archive"), { recursive: true });
@@ -649,7 +652,7 @@ describe("storage archive and restore", () => {
   it("refuses restore when the sidecar manifest is missing and preserves the payload", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await mkdir(join(runsRoot, ".archive"), { recursive: true });
@@ -665,7 +668,7 @@ describe("storage archive and restore", () => {
   });
 
   it("flags an archive manifest whose runId disagrees with its file name", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await mkdir(join(runsRoot, ".archive"), { recursive: true });
@@ -700,7 +703,7 @@ describe("storage archive and restore", () => {
   it("rolls back a failed restore and succeeds on retry without losing the archive (HS3-5)", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "restore-retry", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -750,7 +753,7 @@ describe("storage archive and restore", () => {
   it("rejects path traversal, absolute paths, links, and device entries during restore", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     const unsafeArchives: readonly {
@@ -800,7 +803,7 @@ describe("storage archive and restore", () => {
   it("rejects malformed gzip and malformed tar payloads without leaving staging or hot files", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await mkdir(join(runsRoot, ".archive"), { recursive: true });
@@ -842,7 +845,7 @@ describe("storage archive and restore", () => {
   it("reports a missing payload without creating a hot run and keeps archive metadata", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await mkdir(join(runsRoot, ".archive"), { recursive: true });

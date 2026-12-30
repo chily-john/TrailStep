@@ -2,8 +2,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject as createTmpDir } from "../../../test-support/isolated.js";
 import { resolveBundleWorkflowScanTargets, resolveDeprecationScanTargets } from "./scan-targets.js";
+
+const TEST_ROOT = createTmpDir("trailstep-scan-targets-tests-");
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await mkdir(join(path, ".."), { recursive: true });
@@ -11,7 +13,7 @@ async function writeJson(path: string, value: unknown): Promise<void> {
 }
 
 function tmpDir(task: { readonly id: string }, variant: string): string {
-  return join("node_modules", ".tmp-trailstep-scan-targets-tests", `${task.id}-${variant}`);
+  return join(TEST_ROOT, `${task.id}-${variant}`);
 }
 
 describe("resolveDeprecationScanTargets", () => {

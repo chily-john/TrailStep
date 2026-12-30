@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { isRecord } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import { main } from "../../../../../invocation/invocation.js";
+import { tmpProject as createTmpDir } from "../../../../../test-support/isolated.js";
 import {
   TEST_CUSTOM_PROVIDERS,
   withTestCustomProviders,
@@ -12,8 +13,10 @@ import type { TrailStepCliPrompts } from "../../../../command-contract/command-c
 import { CliUsageError } from "../../../../command-contract/command-contract.js";
 import { resolveCommand } from "../../../registry/command-registry.js";
 
+const TEST_ROOT = createTmpDir("trailstep-agents-command-tests-");
+
 function tmpDir(task: { readonly id: string }): string {
-  return join("node_modules", ".tmp-trailstep-agents-command-tests", `${task.id}-${randomUUID()}`);
+  return join(TEST_ROOT, `${task.id}-${randomUUID()}`);
 }
 
 async function readJson(path: string): Promise<unknown> {

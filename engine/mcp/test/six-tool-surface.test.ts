@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { tmpProject } from "@trailstep/trailtest";
+import { tmpProject, withEnv } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { createServer } from "../src/server.js";
@@ -278,9 +278,7 @@ describe("fixed six-tool MCP surface", () => {
       'process.stdout.write(JSON.stringify({ resumed: true, runDir: "/tmp/run-1", status: "running", background: true }) + "\\n");\n',
       "utf8",
     );
-    const savedCliEntry = process.env.TRAILSTEP_CLI_ENTRY;
-    process.env.TRAILSTEP_CLI_ENTRY = stub;
-    try {
+    await withEnv({ TRAILSTEP_CLI_ENTRY: stub }, async () => {
       const client = await connectedClient(projectDir);
       try {
         const call = await client.callTool({
@@ -306,13 +304,7 @@ describe("fixed six-tool MCP surface", () => {
       } finally {
         await client.close();
       }
-    } finally {
-      if (savedCliEntry === undefined) {
-        delete process.env.TRAILSTEP_CLI_ENTRY;
-      } else {
-        process.env.TRAILSTEP_CLI_ENTRY = savedCliEntry;
-      }
-    }
+    });
   }, 30_000);
 
   it("wires homeDir into spawned CLI global workflow discovery", async () => {

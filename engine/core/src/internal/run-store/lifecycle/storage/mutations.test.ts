@@ -2,6 +2,7 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { tmpDir } from "../../../../../test/fixtures/isolated.test-support.js";
 import { writeTerminalRun } from "../../../../../test/fixtures/lifecycle.test-support.js";
 import {
   applyStorageLifecycle,
@@ -13,9 +14,11 @@ import {
   unpinRun,
 } from "../lifecycle.js";
 
+const TEST_ROOT = tmpDir("trailstep-storage-lifecycle-tests-");
+
 describe("storage mutations", () => {
   it("rejects pin and unpin for archived or missing runs", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "archived-run", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -36,7 +39,7 @@ describe("storage mutations", () => {
   });
 
   it("deletes archived runs but protects pinned hot runs", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "archived-delete", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -63,7 +66,7 @@ describe("storage mutations", () => {
   });
 
   it("refuses reserved names in every name-addressed storage operation", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await mkdir(join(runsRoot, ".staging"), { recursive: true });

@@ -4,6 +4,7 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { tmpProject as createTmpDir } from "../../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../../test-support/project-root-fixture.js";
 import {
   TEST_CUSTOM_PROVIDERS,
@@ -19,10 +20,10 @@ import {
 } from "./agents-config.js";
 import { explainAgent } from "./agents-listing.js";
 
+const TEST_ROOT = createTmpDir("trailstep-agents-config-tests-");
+
 function tmpDir(task: { readonly id: string }): string {
-  const dir = resolve(
-    join("node_modules", ".tmp-trailstep-agents-config-tests", `${task.id}-${randomUUID()}`),
-  );
+  const dir = resolve(join(TEST_ROOT, `${task.id}-${randomUUID()}`));
   mkdirSync(join(dir, ".git"), { recursive: true });
   return dir;
 }
@@ -175,11 +176,7 @@ describe("agents config project scope", () => {
   it("writes project-scope config at the project root from a nested directory (AS6-1)", async ({
     task,
   }) => {
-    const root = join(
-      "node_modules",
-      ".tmp-trailstep-agents-config-tests",
-      `${task.id}-project-scope`,
-    );
+    const root = join(TEST_ROOT, `${task.id}-project-scope`);
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });

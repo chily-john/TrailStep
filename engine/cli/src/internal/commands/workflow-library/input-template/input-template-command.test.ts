@@ -2,7 +2,10 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "../../../../index.js";
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
+
+const TEST_ROOT = tmpProject("trailstep-input-template-tests-");
 
 async function writeTemplateWorkflow(cwd: string): Promise<void> {
   const workflowDir = join(cwd, "workflows");
@@ -32,7 +35,7 @@ async function writeTemplateWorkflow(cwd: string): Promise<void> {
 
 describe("input-template command", () => {
   it("generates expected JSON for a simple input schema", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-input-template-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeTemplateWorkflow(cwd);
     const lines: string[] = [];
@@ -101,11 +104,7 @@ describe("input-template command", () => {
   it("resolves project registrations from a nested directory against the project root", async ({
     task,
   }) => {
-    const root = join(
-      "node_modules",
-      ".tmp-trailstep-input-template-tests",
-      `${task.id}-nested-cwd`,
-    );
+    const root = join(TEST_ROOT, `${task.id}-nested-cwd`);
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(join(root, "workflows"), { recursive: true });

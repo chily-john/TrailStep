@@ -2,12 +2,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { listEligibleRetryRuns } from "./eligible-retry-runs.js";
+
+const TEST_ROOT = tmpProject("trailstep-eligible-retry-tests-");
 
 describe("eligible retry runs", () => {
   it("ignores staging infrastructure while keeping real failed runs", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-eligible-retry-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await writeFailedRun(runsRoot, "real-failed-run");
     await writeFailedRun(runsRoot, join(".staging", "phantom-run"));

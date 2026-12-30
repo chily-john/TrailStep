@@ -3,18 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { tmpDir } from "../../../../test/fixtures/isolated.test-support.js";
 import type { RunSummary, RunSummaryStatus } from "./run-summaries.js";
 import { listRunSummaries, selectRecentFailedRunSummaries } from "./run-summaries.js";
+
+const TEST_ROOT = tmpDir("trailstep-run-summaries-tests-");
 
 describe("listRunSummaries", () => {
   it("summarizes persisted parallel track branches without mutating run artifacts", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-run-summaries-tests",
-      `${task.id}-parallel-track`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-parallel-track`);
     const runDir = join(cwd, ".trailstep", "runs", "parallel-track-run");
     await mkdir(join(runDir, "branches"), { recursive: true });
 
@@ -235,7 +234,7 @@ describe("listRunSummaries", () => {
   });
 
   it("does not classify a retried-successful run as a recent failed run", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runDir = join(cwd, ".trailstep", "runs", "retried-successful-run");
     await mkdir(runDir, { recursive: true });
 
@@ -291,7 +290,7 @@ describe("listRunSummaries", () => {
   it("ignores an event-less terminal track snapshot and has no event timestamp", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runDir = join(cwd, ".trailstep", "runs", "eventless-terminal-run");
     const trackPath = join(runDir, "track.json");
     await mkdir(runDir, { recursive: true });
@@ -322,7 +321,7 @@ describe("listRunSummaries", () => {
   it("reports an event-less run with a live run lock as active and ignores a track", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runDir = join(cwd, ".trailstep", "runs", "fresh-track-run");
     await mkdir(runDir, { recursive: true });
     await writeFile(
@@ -349,7 +348,7 @@ describe("listRunSummaries", () => {
   });
 
   it("ignores an event-less dead-owner track snapshot and reports stale", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runDir = join(cwd, ".trailstep", "runs", "dead-owner-run");
     await mkdir(runDir, { recursive: true });
     await writeFile(join(runDir, "events.jsonl"), "", "utf8");
@@ -372,7 +371,7 @@ describe("listRunSummaries", () => {
   });
 
   it("reports an event-less legacy run without a track as stale", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await mkdir(join(cwd, ".trailstep", "runs", "legacy-eventless-run"), { recursive: true });
 
     await expect(listRunSummaries({ cwd })).resolves.toEqual([
@@ -381,7 +380,7 @@ describe("listRunSummaries", () => {
   });
 
   it("reports an event-less run with an unreadable track as stale", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runDir = join(cwd, ".trailstep", "runs", "unreadable-track-run");
     await mkdir(runDir, { recursive: true });
     await writeFile(join(runDir, "track.json"), "[]\n", "utf8");
@@ -392,7 +391,7 @@ describe("listRunSummaries", () => {
   });
 
   it("never lists staging infrastructure as a run", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     const staleTrack = `${JSON.stringify({
       runId: "phantom",
@@ -411,7 +410,7 @@ describe("listRunSummaries", () => {
     // track-bearing directory at the final name is unreachable outside a
     // synthetic fixture. If it exists, it must stay visible: hiding it would
     // orphan a run some other creator believes it owns.
-    const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     const runDir = join(runsRoot, "contested-track-run");
     await mkdir(runDir, { recursive: true });
@@ -1477,7 +1476,7 @@ describe("truncated summary tail warning", () => {
   it("surfaces a warning when a >64KiB single-cycle trail is truncated by the tail bound", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-summaries-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runId = "truncated-single-cycle-run";
     const runDir = join(cwd, ".trailstep", "runs", runId);
     await mkdir(runDir, { recursive: true });

@@ -5,15 +5,14 @@ import { listRunSummaries } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
+
+const TEST_ROOT = tmpProject("trailstep-runs-command-tests-");
 
 describe("runs command", () => {
   it("prints compact branch status context for parallel track runs", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-runs-command-tests",
-      `${task.id}-parallel-human`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-parallel-human`);
     await writeParallelTrackFixture(cwd);
     const lines: string[] = [];
 
@@ -35,11 +34,7 @@ describe("runs command", () => {
   });
 
   it("emits structured branch summaries for parallel track runs as json", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-runs-command-tests",
-      `${task.id}-parallel-json`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-parallel-json`);
     await writeParallelTrackFixture(cwd);
     const lines: string[] = [];
 
@@ -126,7 +121,7 @@ describe("runs command", () => {
   });
 
   it("excludes retried-successful runs from recent failed section", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-runs-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runDir = join(cwd, ".trailstep", "runs", "retried-successful-run");
     await mkdir(runDir, { recursive: true });
     await writeFile(
@@ -195,7 +190,7 @@ describe("runs command", () => {
   it("reports trail-backed statuses for running and event-less runs and hides staging", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-runs-command-tests", `${task.id}-eventless`);
+    const cwd = join(TEST_ROOT, `${task.id}-eventless`);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await writeTrackRun(runsRoot, "fresh-track-run", process.pid, { liveLock: true });
     await writeTrackRun(runsRoot, "dead-owner-run", 2_147_483_647);
@@ -226,7 +221,7 @@ describe("runs command", () => {
   });
 
   it("agrees with core summaries for running and stale runs", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-runs-command-tests", `${task.id}-agreement`);
+    const cwd = join(TEST_ROOT, `${task.id}-agreement`);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await writeTrackRun(runsRoot, "live-track-run", process.pid, { liveLock: true });
     await writeTrackRun(runsRoot, "dead-track-run", 2_147_483_647);
@@ -357,7 +352,7 @@ describe("runs command", () => {
   });
 
   it("lists a run named like the retired legacy staging pattern", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-runs-command-tests", `${task.id}-legacy-name`);
+    const cwd = join(TEST_ROOT, `${task.id}-legacy-name`);
     const runsRoot = join(cwd, ".trailstep", "runs");
     const runName = ".legit-run.tmp-abc123";
     await writeTrackRun(runsRoot, runName, process.pid, { liveLock: true });
@@ -559,11 +554,7 @@ function eventLine(options: {
 
 describe("runs command project scope", () => {
   it("lists runs at the project root from a nested directory (AS5-1)", async ({ task }) => {
-    const root = join(
-      "node_modules",
-      ".tmp-trailstep-runs-command-tests",
-      `${task.id}-project-scope`,
-    );
+    const root = join(TEST_ROOT, `${task.id}-project-scope`);
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });

@@ -3,12 +3,15 @@ import { dirname, join } from "node:path";
 import type { authoring } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import { main } from "../../../../index.js";
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import type {
   CliCommandContext,
   TrailStepCliIo,
 } from "../../../command-contract/command-contract.js";
 import { answerCommand } from "./answer-command.js";
+
+const TEST_ROOT = tmpProject("trailstep-answer-tests-");
 
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
@@ -57,7 +60,7 @@ async function writeWaitRequestFixture(
 }
 
 function tmpRunDir(name: string): string {
-  return join("node_modules", ".tmp-trailstep-answer-tests", name);
+  return join(TEST_ROOT, name);
 }
 
 function createIo(): TrailStepCliIo & { readonly errors: string[]; readonly lines: string[] } {
@@ -497,7 +500,7 @@ describe("answer command input errors (AS5-3)", () => {
 
 describe("answer command project scope", () => {
   it("answers a run at the project root from a nested directory (AS5-1)", async ({ task }) => {
-    const root = join("node_modules", ".tmp-trailstep-answer-tests", `${task.id}-project-scope`);
+    const root = join(TEST_ROOT, `${task.id}-project-scope`);
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });

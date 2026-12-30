@@ -2,8 +2,11 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject } from "../../../test-support/isolated.js";
 import { discoverWorkflows, resolvePackageEntryFilePath } from "./discovery.js";
+
+const ENTRY_TEST_ROOT = tmpProject("trailstep-entry-tests-");
+const DISCOVERY_TEST_ROOT = tmpProject("trailstep-discovery-tests-");
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
@@ -33,7 +36,7 @@ async function createWorkflowPackage(cwd: string): Promise<void> {
 
 describe("discoverWorkflows", () => {
   it("resolves package entry files with exports/module/main/default precedence", () => {
-    const packageDir = resolve("node_modules", ".tmp-trailstep-entry-tests", "package");
+    const packageDir = resolve(ENTRY_TEST_ROOT, "package");
 
     expect(
       resolvePackageEntryFilePath(
@@ -58,7 +61,7 @@ describe("discoverWorkflows", () => {
   });
 
   it("resolves nested export conditions through the shared entrypoint resolver", () => {
-    const packageDir = resolve("node_modules", ".tmp-trailstep-entry-tests", "package");
+    const packageDir = resolve(ENTRY_TEST_ROOT, "package");
 
     expect(
       resolvePackageEntryFilePath(
@@ -74,7 +77,7 @@ describe("discoverWorkflows", () => {
   it("discovers named continuation workflow exports from trailstep-workflow packages", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-discovery-tests", task.id);
+    const cwd = join(DISCOVERY_TEST_ROOT, task.id);
     await mkdir(cwd, { recursive: true });
     await writeJson(join(cwd, "package.json"), {
       name: "consumer",
@@ -97,7 +100,7 @@ describe("discoverWorkflows", () => {
   });
 
   it("returns packageDir for discovered workflow packages", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-discovery-tests", `${task.id}-package-dir`);
+    const cwd = join(DISCOVERY_TEST_ROOT, `${task.id}-package-dir`);
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     await mkdir(cwd, { recursive: true });
     await writeJson(join(cwd, "package.json"), {
@@ -117,7 +120,7 @@ describe("discoverWorkflows", () => {
   it("ignores default exports and skips invalid named exports without crashing", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-discovery-tests", `${task.id}-invalid`);
+    const cwd = join(DISCOVERY_TEST_ROOT, `${task.id}-invalid`);
     await mkdir(cwd, { recursive: true });
     await writeJson(join(cwd, "package.json"), {
       name: "consumer",
@@ -137,11 +140,7 @@ describe("discoverWorkflows", () => {
   it("discovers packages from the explicit project root instead of a nested directory", async ({
     task,
   }) => {
-    const projectRoot = join(
-      "node_modules",
-      ".tmp-trailstep-discovery-tests",
-      `${task.id}-explicit-root`,
-    );
+    const projectRoot = join(DISCOVERY_TEST_ROOT, `${task.id}-explicit-root`);
     const nested = join(projectRoot, "nested");
     await mkdir(nested, { recursive: true });
     await writeJson(join(projectRoot, "package.json"), {

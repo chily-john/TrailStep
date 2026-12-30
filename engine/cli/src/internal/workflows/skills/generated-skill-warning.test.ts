@@ -2,17 +2,17 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject } from "../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../test-support/project-root-fixture.js";
 import { warnIfGeneratedSkillDirectoryExists } from "./generated-skill-warning.js";
+
+const TEST_ROOT = tmpProject("trailstep-generated-skill-warning-tests-");
 
 describe("warnIfGeneratedSkillDirectoryExists", () => {
   it("checks the generated skill directory at the project root from a nested directory", async ({
     task,
   }) => {
-    const root = resolve(
-      join("node_modules", ".tmp-trailstep-generated-skill-warning-tests", task.id),
-    );
+    const root = resolve(join(TEST_ROOT, task.id));
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });

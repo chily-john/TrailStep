@@ -4,7 +4,10 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
+
+const TEST_ROOT = tmpProject("trailstep-retry-command-tests-");
 
 async function writeRetryWorkflow(cwd: string): Promise<void> {
   await markProjectRoot(cwd);
@@ -118,7 +121,7 @@ async function writeWaitingWorkflow(cwd: string): Promise<void> {
 
 describe("retry command", () => {
   it("rejects a reserved run name before touching its event trail", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-retry-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeRetryWorkflow(cwd);
     const stagingDir = join(cwd, ".trailstep", "runs", ".staging");
@@ -156,7 +159,7 @@ describe("retry command", () => {
   });
 
   it("exits cleanly when no eligible failed runs exist", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-retry-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
     await markProjectRoot(cwd);
@@ -177,7 +180,7 @@ describe("retry command", () => {
   it("prompts to select and confirm an eligible failed run when retry has no arguments", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-retry-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
     await writeRetryWorkflow(cwd);
@@ -245,7 +248,7 @@ describe("retry command", () => {
   it("includes a dangling step.started run in the no-argument eligible retry prompt", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-retry-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
     await writeRetryWorkflow(cwd);
@@ -328,7 +331,7 @@ describe("retry command", () => {
   it("fresh retry starts a new run from the original input and leaves the old run unchanged", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-retry-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
     await writeRetryWorkflow(cwd);
@@ -368,7 +371,7 @@ describe("retry command", () => {
   it("retries an explicitly targeted failed run and preserves failed attempt artifacts", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-retry-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
     await writeRetryWorkflow(cwd);
@@ -454,7 +457,7 @@ describe("retry command", () => {
   });
 
   it("reports a retry refusal against a completed run as Retry failed", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-retry-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
     await writeRetryWorkflow(cwd);
@@ -493,7 +496,7 @@ describe("retry command", () => {
   });
 
   it("retries a cancelled run and consumes its pending cancellation", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-retry-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
     await writeWaitingWorkflow(cwd);

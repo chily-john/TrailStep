@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { list as listTarEntries } from "tar";
 import { describe, expect, it } from "vitest";
+import { tmpDir } from "../../../../../test/fixtures/isolated.test-support.js";
 import {
   setEntryMtime,
   writeActiveRun,
@@ -16,6 +17,8 @@ import {
 import { applyStorageLifecycle, pinRun, planStorageLifecycle } from "../lifecycle.js";
 import { applyTmpArchiveAction, applyTmpDeleteHotAction, tmpArchiveFileName } from "./tmp.js";
 
+const TEST_ROOT = tmpDir("trailstep-storage-s2-tests-");
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-02-01T00:00:00.000Z");
 const RUN_POLICY_OFF = {
@@ -25,7 +28,7 @@ const RUN_POLICY_OFF = {
 };
 
 async function setup(taskId: string) {
-  const cwd = join("node_modules", ".tmp-trailstep-storage-s2-tests", taskId);
+  const cwd = join(TEST_ROOT, taskId);
   await rm(cwd, { recursive: true, force: true });
   const trailstepRoot = join(cwd, ".trailstep");
   const runsRoot = join(trailstepRoot, "runs");

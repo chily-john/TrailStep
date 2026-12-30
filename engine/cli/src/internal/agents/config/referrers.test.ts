@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject as createTmpDir } from "../../../test-support/isolated.js";
 import {
   TEST_CUSTOM_PROVIDERS,
   withTestCustomProviders,
@@ -14,8 +14,10 @@ import {
   renameAgentRefs,
 } from "./referrers.js";
 
+const TEST_ROOT = createTmpDir("trailstep-agent-referrers-tests-");
+
 function tmpDir(task: { readonly id: string }): string {
-  return join("node_modules", ".tmp-trailstep-agent-referrers-tests", `${task.id}-${randomUUID()}`);
+  return join(TEST_ROOT, `${task.id}-${randomUUID()}`);
 }
 
 async function writeJson(path: string, value: Record<string, unknown>): Promise<void> {

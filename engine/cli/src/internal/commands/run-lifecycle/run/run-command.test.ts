@@ -3,7 +3,10 @@ import { join, resolve } from "node:path";
 import type { WorkingAgentProcessRunner } from "@trailstep/core";
 import { describe, expect, it, vi } from "vitest";
 import { main } from "../../../../index.js";
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
+
+const TEST_ROOT = tmpProject("trailstep-run-command-tests-");
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
@@ -511,7 +514,7 @@ describe("run command", () => {
   it("runs a directly referenced workflow file without a run name and writes events", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeDirectWorkflowFile(cwd);
     const lines: string[] = [];
@@ -538,7 +541,7 @@ describe("run command", () => {
   });
 
   it("builds workflow input from generated input flags like input-file JSON", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeInputEchoWorkflowFile(cwd);
     await writeJson(join(cwd, "input.json"), {
@@ -588,7 +591,7 @@ describe("run command", () => {
   });
 
   it("applies --set nested paths with JSON-like scalar values", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeInputEchoWorkflowFile(cwd);
 
@@ -620,7 +623,7 @@ describe("run command", () => {
   it("prints a clear waiting message and exits successfully when a workflow waits", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeWaitingWorkflowFile(cwd);
     const lines: string[] = [];
@@ -836,7 +839,7 @@ describe("run command", () => {
   });
 
   it("runs a directly referenced workflow file into TRAILSTEP_RUNS_ROOT", async ({ task }) => {
-    const root = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const root = join(TEST_ROOT, task.id);
     const cwd = join(root, "worktree");
     const runsRoot = resolve(root, "source", ".trailstep", "runs");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -861,7 +864,7 @@ describe("run command", () => {
   });
 
   it("runs a directly referenced workflow file with an explicit run name", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeDirectWorkflowFile(cwd);
     const lines: string[] = [];
@@ -884,11 +887,7 @@ describe("run command", () => {
   it("resolves config, the registry and run artifacts at the project root from a subdirectory", async ({
     task,
   }) => {
-    const root = join(
-      "node_modules",
-      ".tmp-trailstep-run-command-tests",
-      `${task.id}-project-root`,
-    );
+    const root = join(TEST_ROOT, `${task.id}-project-root`);
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
@@ -940,7 +939,7 @@ describe("run command", () => {
   });
 
   it("fails clearly for a missing directly referenced workflow file", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const errors: string[] = [];
 
@@ -958,7 +957,7 @@ describe("run command", () => {
   it("fails direct workflow files with multiple valid exports before creating a run directory", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeAmbiguousDirectWorkflowFile(cwd);
     const errors: string[] = [];
@@ -977,7 +976,7 @@ describe("run command", () => {
   });
 
   it("runs a project-registered workflow from .trailstep/config.json", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeRegisteredProjectWorkflow(cwd);
     const lines: string[] = [];
@@ -1006,7 +1005,7 @@ describe("run command", () => {
   it("runs an unqualified project-registered workflow from .trailstep/config.json", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeRegisteredProjectWorkflow(cwd);
     const errors: string[] = [];
@@ -1022,7 +1021,7 @@ describe("run command", () => {
   it("prefers project registrations for unqualified conflicts while explicit global refs remain available", async ({
     task,
   }) => {
-    const root = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const root = join(TEST_ROOT, task.id);
     const cwd = join(root, "project");
     const homeDir = join(root, "home");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -1060,7 +1059,7 @@ describe("run command", () => {
   });
 
   it("prints a non-blocking update notice when starting a workflow run", async ({ task }) => {
-    const root = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const root = join(TEST_ROOT, task.id);
     const cwd = join(root, "project");
     const homeDir = join(root, "home");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -1093,7 +1092,7 @@ describe("run command", () => {
   it("runs a global package-backed workflow from the managed global package store", async ({
     task,
   }) => {
-    const root = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const root = join(TEST_ROOT, task.id);
     const cwd = join(root, "outside-node-project");
     const homeDir = join(root, "home");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -1117,7 +1116,7 @@ describe("run command", () => {
   });
 
   it("runs a workflow from scoped package bundle manifest metadata", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeBundleWorkflowPackage(cwd);
     const lines: string[] = [];
@@ -1144,7 +1143,7 @@ describe("run command", () => {
   });
 
   it("resolves a package bundle from projectRoot when run from a nested cwd", async ({ task }) => {
-    const base = join("node_modules", ".tmp-trailstep-run-command-tests", `${task.id}-nested`);
+    const base = join(TEST_ROOT, `${task.id}-nested`);
     const projectRoot = join(base, "project");
     const cwd = join(projectRoot, "nested");
     const homeDir = join(base, "home");
@@ -1186,7 +1185,7 @@ describe("run command", () => {
   it("runs a discovered workflow without a run name and creates a generated run directory", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeWorkflowPackage(cwd);
     const lines: string[] = [];
@@ -1214,7 +1213,7 @@ describe("run command", () => {
   it("runs a discovered workflow and creates a numbered run directory when the requested name already exists", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeWorkflowPackage(cwd);
     await mkdir(join(cwd, ".trailstep", "runs", "my-run"), { recursive: true });
@@ -1241,7 +1240,7 @@ describe("run command", () => {
   });
 
   it("rejects legacy resume syntax and points users to retry", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const errors: string[] = [];
 
@@ -1259,7 +1258,7 @@ describe("run command", () => {
   it("fails with a list suggestion when the package-qualified workflow id is unknown", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeWorkflowPackage(cwd);
     const errors: string[] = [];

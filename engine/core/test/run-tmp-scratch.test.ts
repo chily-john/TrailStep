@@ -14,6 +14,7 @@ import {
   trailstepTmpArchiveDir,
   type WorkingAgentProcessRequest,
 } from "../src/index.js";
+import { tmpDir, withEnv } from "./fixtures/isolated.test-support.js";
 
 function workingWorkflow(
   mode: "working" | "interactive" = "working",
@@ -364,5 +365,26 @@ describe("run-scoped tmp scratch exposure", () => {
       `tmp-delete-hot:${secondName}`,
     );
     await expect(stat(secondTmpDir)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
+describe("isolated test helpers", () => {
+  it("tmpDir creates unique directories and withEnv restores environment", () => {
+    const first = tmpDir("trailtest-core-isolated-");
+    const second = tmpDir("trailtest-core-isolated-");
+    expect(first).not.toBe(second);
+
+    const key = "TRAILSTEP_TEST_CORE_ISOLATED_ENV";
+    const absentKey = "TRAILSTEP_TEST_CORE_ISOLATED_ABSENT";
+    withEnv({ [key]: "before", [absentKey]: undefined }, () => {
+      withEnv({ [key]: "during", [absentKey]: "set" }, () => {
+        expect(process.env[key]).toBe("during");
+        expect(process.env[absentKey]).toBe("set");
+      });
+      expect(process.env[key]).toBe("before");
+      expect(process.env[absentKey]).toBeUndefined();
+    });
+    expect(process.env[key]).toBeUndefined();
+    expect(process.env[absentKey]).toBeUndefined();
   });
 });

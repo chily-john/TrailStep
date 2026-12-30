@@ -4,8 +4,11 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../../index.js";
+import { tmpProject } from "../../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../../test-support/project-root-fixture.js";
 import { TEST_CUSTOM_PROVIDERS } from "../../../../../test-support/provider-fixtures.js";
+
+const TEST_ROOT = tmpProject("trailstep-update-command-tests-");
 
 function workflowPackageMetadata({
   installScope = "project",
@@ -39,7 +42,7 @@ describe("updateCommand", () => {
   it("blocks TrailStep self-updates on removed-symbol findings before package.json mutation", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     await mkdir(packageDir, { recursive: true });
@@ -88,7 +91,7 @@ describe("updateCommand", () => {
   it("allows a blocked TrailStep self-update preflight with --force and prints a warning", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     await mkdir(packageDir, { recursive: true });
@@ -131,7 +134,7 @@ describe("updateCommand", () => {
   });
 
   it("allows warning-only findings and still prints them", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     await mkdir(packageDir, { recursive: true });
@@ -176,7 +179,7 @@ describe("updateCommand", () => {
   it("includes directly registered workflow files in TrailStep self-update preflight scanning", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -217,7 +220,7 @@ describe("updateCommand", () => {
   });
 
   it("prints all findings before the blocking error line", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     await mkdir(packageDir, { recursive: true });
@@ -270,7 +273,7 @@ describe("updateCommand", () => {
   it("returns a no-op result without running workflow fallback when no TrailStep packages are present", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     await writeFile(join(cwd, "package.json"), JSON.stringify({ name: "consumer" }), "utf8");
@@ -289,7 +292,7 @@ describe("updateCommand", () => {
   });
 
   it("updates the global TrailStep CLI for a bare update", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     await writeFile(join(cwd, "package.json"), JSON.stringify({ name: "consumer" }), "utf8");
@@ -318,9 +321,9 @@ describe("updateCommand", () => {
   });
 
   it("refreshes tracked TrailStep skill installs after a global CLI update", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
-    const homeDir = join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-home`);
+    const homeDir = join(TEST_ROOT, `${task.id}-home`);
     await mkdir(cwd, { recursive: true });
     await mkdir(join(homeDir, ".trailstep"), { recursive: true });
     await writeFile(join(homeDir, ".claude.json"), "{}", "utf8");
@@ -380,9 +383,7 @@ describe("updateCommand", () => {
   it("refreshes tracked project TrailStep skills for detected project agents only", async ({
     task,
   }) => {
-    const cwd = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-project-refresh`),
-    );
+    const cwd = resolve(join(TEST_ROOT, `${task.id}-project-refresh`));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(cwd, ".claude"), { recursive: true });
@@ -433,13 +434,7 @@ describe("updateCommand", () => {
   it("refreshes tracked project TrailStep skills in the project root from a nested directory", async ({
     task,
   }) => {
-    const root = resolve(
-      join(
-        "node_modules",
-        ".tmp-trailstep-update-command-tests",
-        `${task.id}-nested-skill-refresh`,
-      ),
-    );
+    const root = resolve(join(TEST_ROOT, `${task.id}-nested-skill-refresh`));
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
@@ -491,14 +486,8 @@ describe("updateCommand", () => {
   it("warns and leaves tracked skill markers unchanged when no supported agents are detected", async ({
     task,
   }) => {
-    const cwd = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-no-skill-agents`),
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-update-command-tests",
-      `${task.id}-no-skill-agents-home`,
-    );
+    const cwd = resolve(join(TEST_ROOT, `${task.id}-no-skill-agents`));
+    const homeDir = join(TEST_ROOT, `${task.id}-no-skill-agents-home`);
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(homeDir, ".trailstep"), { recursive: true });
     await writeFile(join(cwd, "package.json"), JSON.stringify({ name: "consumer" }), "utf8");
@@ -551,7 +540,7 @@ describe("updateCommand", () => {
   });
 
   it("prints a global CLI no-op when the installed CLI is current", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     await writeFile(join(cwd, "package.json"), JSON.stringify({ name: "consumer" }), "utf8");
@@ -581,7 +570,7 @@ describe("updateCommand", () => {
   it("prints planned TrailStep self-update package changes without writing files", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     await writeFile(
@@ -635,7 +624,7 @@ describe("updateCommand", () => {
   it("prints workflow package update targets and local-file skips without writing files", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await writeFile(
@@ -690,7 +679,7 @@ describe("updateCommand", () => {
   it("re-applies missing package recommendedConfig additively and warns on conflicts", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -783,7 +772,7 @@ describe("updateCommand", () => {
   it("scopes recommendedConfig re-application to the requested --workflow ref", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     const releaseDir = join(cwd, "node_modules", "@acme", "release-workflows");
@@ -886,14 +875,8 @@ describe("updateCommand", () => {
   it("re-reads recommendedConfig after install so a newly published recommendation is applied", async ({
     task,
   }) => {
-    const cwd = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-fresh-config`),
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-update-command-tests",
-      `${task.id}-fresh-config-home`,
-    );
+    const cwd = resolve(join(TEST_ROOT, `${task.id}-fresh-config`));
+    const homeDir = join(TEST_ROOT, `${task.id}-fresh-config-home`);
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -977,14 +960,8 @@ describe("updateCommand", () => {
   it("applies a package's first-ever recommendation published during update (AS7-4)", async ({
     task,
   }) => {
-    const cwd = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-first-config`),
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-update-command-tests",
-      `${task.id}-first-config-home`,
-    );
+    const cwd = resolve(join(TEST_ROOT, `${task.id}-first-config`));
+    const homeDir = join(TEST_ROOT, `${task.id}-first-config-home`);
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -1070,7 +1047,7 @@ describe("updateCommand", () => {
   it("warns about recommended config conflicts without rewriting config when nothing is missing", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -1148,7 +1125,7 @@ describe("updateCommand", () => {
   it("blocks updating a registered bundle workflow when another workflow in the bundle has a blocking finding", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -1244,9 +1221,9 @@ describe("updateCommand", () => {
   it("blocks global workflow package update when another workflow in the package has a blocking finding", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
-    const homeDir = join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-home`);
+    const homeDir = join(TEST_ROOT, `${task.id}-home`);
     const globalInstallRoot = join(homeDir, ".trailstep", "packages");
     const packageDir = join(globalInstallRoot, "node_modules", "@acme", "global-workflows");
     const globalPackageJsonPath = join(globalInstallRoot, "package.json");
@@ -1373,7 +1350,7 @@ describe("updateCommand", () => {
   });
 
   it("uses target TrailStep versions during self-update preflight", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "node_modules", "@acme", "trailstep-workflows");
     await mkdir(packageDir, { recursive: true });
@@ -1430,7 +1407,7 @@ describe("updateCommand", () => {
   it("uses target TrailStep versions for workflow package preflight during --all", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -1499,7 +1476,7 @@ describe("updateCommand", () => {
     const exitCode = await main({
       argv: ["update", "--all", "--assume-yes"],
       cwd,
-      homeDir: join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-home`),
+      homeDir: join(TEST_ROOT, `${task.id}-home`),
       io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
       packageCommandRunner: latestTrailStepTwoAndWorkflowPackage,
       deprecationManifest: [
@@ -1519,9 +1496,9 @@ describe("updateCommand", () => {
   });
 
   it("applies workflow package updates in project and global install roots", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
-    const homeDir = join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-home`);
+    const homeDir = join(TEST_ROOT, `${task.id}-home`);
     const globalInstallRoot = join(homeDir, ".trailstep", "packages");
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(globalInstallRoot, { recursive: true });
@@ -1658,9 +1635,9 @@ describe("updateCommand", () => {
   });
 
   it("updates only the selected global workflow package root", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
-    const homeDir = join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-home`);
+    const homeDir = join(TEST_ROOT, `${task.id}-home`);
     const globalInstallRoot = join(homeDir, ".trailstep", "packages");
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(join(homeDir, ".trailstep"), { recursive: true });
@@ -1760,7 +1737,7 @@ describe("updateCommand", () => {
   it("prints no workflow package updates when package ranges are already current", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     const packageJsonPath = join(cwd, "package.json");
@@ -1810,7 +1787,7 @@ describe("updateCommand", () => {
   });
 
   it("skips package-looking registrations without package metadata safely", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     const packageJsonPath = join(cwd, "package.json");
@@ -1850,7 +1827,7 @@ describe("updateCommand", () => {
   it("applies self and workflow package updates together for --all --assume-yes", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await writeFile(join(cwd, "pnpm-lock.yaml"), "", "utf8");
@@ -1891,7 +1868,7 @@ describe("updateCommand", () => {
     const exitCode = await main({
       argv: ["update", "--all", "--assume-yes"],
       cwd,
-      homeDir: join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-home`),
+      homeDir: join(TEST_ROOT, `${task.id}-home`),
       io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
       packageCommandRunner: async (request) => {
         if (request.args[0] === "install") {
@@ -1921,7 +1898,7 @@ describe("updateCommand", () => {
   it("applies workflow package updates with --workflows even when there are no self updates", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     const packageJsonPath = join(cwd, "package.json");
@@ -1968,9 +1945,7 @@ describe("updateCommand", () => {
   it("prints default npm warning before running install when no package manager is detected", async ({
     task,
   }) => {
-    const cwd = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-no-package-manager`),
-    );
+    const cwd = resolve(join(TEST_ROOT, `${task.id}-no-package-manager`));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     await writeFile(
@@ -2003,7 +1978,7 @@ describe("updateCommand", () => {
   it("applies self update with --assume-yes, prints version changes, and runs detected install", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     await writeFile(join(cwd, "pnpm-lock.yaml"), "", "utf8");
@@ -2043,7 +2018,7 @@ describe("updateCommand", () => {
   });
 
   it("prints direct-file skip lines before prompting for confirmation", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await writeFile(
@@ -2061,7 +2036,7 @@ describe("updateCommand", () => {
     const exitCode = await main({
       argv: ["update", "--all"],
       cwd,
-      homeDir: join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-home`),
+      homeDir: join(TEST_ROOT, `${task.id}-home`),
       io: { writeLine: (line) => events.push(`line:${line}`), writeError: () => undefined },
       prompts: {
         text: async () => "",
@@ -2088,7 +2063,7 @@ describe("updateCommand", () => {
   it("fails before writing when confirmation is required but no confirm prompt seam exists", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     const packageJsonPath = join(cwd, "package.json");
@@ -2116,7 +2091,7 @@ describe("updateCommand", () => {
   it("exits cleanly without writing or installing when confirmation is declined", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     const packageJsonPath = join(cwd, "package.json");
@@ -2178,14 +2153,8 @@ describe("updateCommand", () => {
   it("does not apply global recommended config additions during project update", async ({
     task,
   }) => {
-    const cwd = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-project-scope`),
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-update-command-tests",
-      `${task.id}-project-scope-home`,
-    );
+    const cwd = resolve(join(TEST_ROOT, `${task.id}-project-scope`));
+    const homeDir = join(TEST_ROOT, `${task.id}-project-scope-home`);
     const packageDir = join(
       homeDir,
       ".trailstep",
@@ -2364,15 +2333,9 @@ describe("updateCommand", () => {
   it("does not regenerate retired per-workflow MCP tool JSON on update --workflows", async ({
     task,
   }) => {
-    const cwd = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-no-mcp-json`),
-    );
+    const cwd = resolve(join(TEST_ROOT, `${task.id}-no-mcp-json`));
     await mkdir(join(cwd, ".git"), { recursive: true });
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-update-command-tests",
-      `${task.id}-no-mcp-json-home`,
-    );
+    const homeDir = join(TEST_ROOT, `${task.id}-no-mcp-json-home`);
     await rm(cwd, { recursive: true, force: true });
     await rm(homeDir, { recursive: true, force: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -2403,9 +2366,7 @@ describe("updateCommand", () => {
   it("anchors project self-update package resolution, mutation and installs at the project root from a nested directory", async ({
     task,
   }) => {
-    const root = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-nested-cwd`),
-    );
+    const root = resolve(join(TEST_ROOT, `${task.id}-nested-cwd`));
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
@@ -2442,7 +2403,7 @@ describe("updateCommand", () => {
   });
 
   it("reports failed installs without claiming success", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     await writeFile(
@@ -2475,7 +2436,7 @@ describe("updateCommand", () => {
   it("explains why self-update has nothing to manage when package.json has no TrailStep dependencies", async ({
     task,
   }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     await writeFile(
@@ -2504,14 +2465,8 @@ describe("updateCommand", () => {
   });
 
   it("fails non-zero naming an unknown --workflow target", async ({ task }) => {
-    const cwd = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-unknown-workflow`),
-    );
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-update-command-tests",
-      `${task.id}-unknown-workflow-home`,
-    );
+    const cwd = resolve(join(TEST_ROOT, `${task.id}-unknown-workflow`));
+    const homeDir = join(TEST_ROOT, `${task.id}-unknown-workflow-home`);
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
     await mkdir(homeDir, { recursive: true });
@@ -2541,9 +2496,7 @@ describe("updateCommand", () => {
   it("treats a package-less project self-update as a no-op without creating package.json", async ({
     task,
   }) => {
-    const base = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-package-less`),
-    );
+    const base = resolve(join(TEST_ROOT, `${task.id}-package-less`));
     const cwd = join(base, "packages", "sub");
     const homeDir = join(base, "home");
     await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -2576,9 +2529,7 @@ describe("updateCommand", () => {
   it("reports a non-object project package.json instead of treating it as empty", async ({
     task,
   }) => {
-    const base = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-bad-manifest`),
-    );
+    const base = resolve(join(TEST_ROOT, `${task.id}-bad-manifest`));
     const homeDir = join(base, "home");
     await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(homeDir, { recursive: true });
@@ -2608,9 +2559,7 @@ describe("updateCommand", () => {
   it("updates global provider packages in the global packages root during --all without a project package.json", async ({
     task,
   }) => {
-    const base = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-all-provider`),
-    );
+    const base = resolve(join(TEST_ROOT, `${task.id}-all-provider`));
     const cwd = join(base, "project");
     const homeDir = join(base, "home");
     const globalInstallRoot = join(homeDir, ".trailstep", "packages");
@@ -2677,9 +2626,7 @@ describe("updateCommand", () => {
   });
 
   it("does not create a missing global packages manifest during update --all", async ({ task }) => {
-    const base = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-all-no-manifest`),
-    );
+    const base = resolve(join(TEST_ROOT, `${task.id}-all-no-manifest`));
     const cwd = join(base, "project");
     const homeDir = join(base, "home");
     const currentVersion = (
@@ -2718,9 +2665,7 @@ describe("updateCommand", () => {
   });
 
   it("leaves the global provider manifest untouched for a bare update", async ({ task }) => {
-    const base = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-bare-update`),
-    );
+    const base = resolve(join(TEST_ROOT, `${task.id}-bare-update`));
     const cwd = join(base, "project");
     const homeDir = join(base, "home");
     const globalInstallRoot = join(homeDir, ".trailstep", "packages");
@@ -2766,9 +2711,7 @@ describe("updateCommand", () => {
   });
 
   it("leaves the global provider manifest untouched for a project update", async ({ task }) => {
-    const base = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-project-only`),
-    );
+    const base = resolve(join(TEST_ROOT, `${task.id}-project-only`));
     const cwd = join(base, "project");
     const homeDir = join(base, "home");
     const globalInstallRoot = join(homeDir, ".trailstep", "packages");
@@ -2815,9 +2758,7 @@ describe("updateCommand", () => {
   it("leaves the global provider manifest untouched for --workflows and --workflow", async ({
     task,
   }) => {
-    const base = resolve(
-      join("node_modules", ".tmp-trailstep-update-command-tests", `${task.id}-workflow-only`),
-    );
+    const base = resolve(join(TEST_ROOT, `${task.id}-workflow-only`));
     const cwd = join(base, "project");
     const homeDir = join(base, "home");
     const globalInstallRoot = join(homeDir, ".trailstep", "packages");
@@ -2868,7 +2809,7 @@ describe("updateCommand", () => {
   });
 
   it("reports registry resolution failures as CLI errors", async ({ task }) => {
-    const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", task.id));
+    const cwd = resolve(join(TEST_ROOT, task.id));
     await mkdir(join(cwd, ".git"), { recursive: true });
     await mkdir(cwd, { recursive: true });
     await writeFile(
@@ -2891,7 +2832,7 @@ describe("updateCommand", () => {
 });
 
 async function setupWorkflowPackageWithRecommendedConfig(taskId: string) {
-  const cwd = resolve(join("node_modules", ".tmp-trailstep-update-command-tests", taskId));
+  const cwd = resolve(join(TEST_ROOT, taskId));
   const packageDir = join(cwd, "node_modules", "@acme", "workflows");
   await mkdir(join(cwd, ".trailstep"), { recursive: true });
   await mkdir(packageDir, { recursive: true });

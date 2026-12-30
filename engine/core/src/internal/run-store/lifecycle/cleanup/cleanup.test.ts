@@ -2,6 +2,7 @@ import { lstat, mkdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { tmpDir } from "../../../../../test/fixtures/isolated.test-support.js";
 import {
   setEntryMtime,
   setTreeMtime,
@@ -25,6 +26,8 @@ import {
   readStorageLifecycleStatus,
 } from "../lifecycle.js";
 
+const TEST_ROOT = tmpDir("trailstep-storage-s2-tests-");
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const NOW = new Date("2026-02-01T00:00:00.000Z");
@@ -37,7 +40,7 @@ interface Fixture {
 }
 
 async function seedFixture(taskId: string): Promise<Fixture> {
-  const cwd = join("node_modules", ".tmp-trailstep-storage-s2-tests", taskId);
+  const cwd = join(TEST_ROOT, taskId);
   await rm(cwd, { recursive: true, force: true });
   const trailstepRoot = join(cwd, ".trailstep");
   const runsRoot = join(trailstepRoot, "runs");
@@ -257,12 +260,8 @@ describe("one storage lifecycle plan/apply path for all action classes", () => {
   });
 
   it("resolves custom projectRoot/trailstepRoot and runsRoot options", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-s2-tests", `${task.id}-default`);
-    const projectRoot = join(
-      "node_modules",
-      ".tmp-trailstep-storage-s2-tests",
-      `${task.id}-project`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-default`);
+    const projectRoot = join(TEST_ROOT, `${task.id}-project`);
     const customTrailstepRoot = join(projectRoot, "custom-state");
     const customRunsRoot = join(projectRoot, "custom-runs");
     await rm(cwd, { recursive: true, force: true });

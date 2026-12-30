@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject } from "../../../test-support/isolated.js";
 import {
   createPackageAddCommand,
   createPackageInstallRunner,
@@ -14,6 +14,8 @@ import {
   PackageInstallError,
   packageInstallRootForScope,
 } from "./installer.js";
+
+const TEST_ROOT = tmpProject("trailstep-package-manager-tests-");
 
 async function writePackageJson(cwd: string, packageJson: Record<string, unknown> = {}) {
   await mkdir(cwd, { recursive: true });
@@ -28,7 +30,7 @@ describe("detectPackageManager", () => {
     ["bun.lock", "bun"],
     ["bun.lockb", "bun"],
   ] as const)("selects %s before packageManager metadata", async (lockfile, name) => {
-    const cwd = join("node_modules", ".tmp-trailstep-package-manager-tests", `lockfile-${name}`);
+    const cwd = join(TEST_ROOT, `lockfile-${name}`);
     await writePackageJson(cwd, { packageManager: "npm@10.0.0" });
     await writeFile(join(cwd, lockfile), "", "utf8");
 
@@ -40,7 +42,7 @@ describe("detectPackageManager", () => {
   });
 
   it("uses packageManager metadata when no known lockfile exists", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-package-manager-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writePackageJson(cwd, { packageManager: "pnpm@10.13.1" });
 
     await expect(detectPackageManager({ cwd })).resolves.toEqual({
@@ -53,7 +55,7 @@ describe("detectPackageManager", () => {
   it("defaults to npm with a warning when no known lockfile or packageManager exists", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-package-manager-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writePackageJson(cwd);
 
     await expect(detectPackageManager({ cwd })).resolves.toEqual({
@@ -129,7 +131,7 @@ describe("createPackageInstallRunner", () => {
   it("runs the detected install command through an injected package command runner", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-package-manager-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writePackageJson(cwd);
     await writeFile(join(cwd, "pnpm-lock.yaml"), "", "utf8");
     const requests: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
@@ -162,7 +164,7 @@ describe("installPackage", () => {
   it("bootstraps package.json and runs the detected package manager add command", async ({
     task,
   }) => {
-    const projectRoot = join("node_modules", ".tmp-trailstep-package-manager-tests", task.id);
+    const projectRoot = join(TEST_ROOT, task.id);
     const requests: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
 
     const installed = await installPackage({
@@ -190,7 +192,7 @@ describe("installPackage", () => {
   it("throws a structured PackageInstallError with command and stderr on failure", async ({
     task,
   }) => {
-    const projectRoot = join("node_modules", ".tmp-trailstep-package-manager-tests", task.id);
+    const projectRoot = join(TEST_ROOT, task.id);
 
     await expect(
       installPackage({
@@ -226,11 +228,7 @@ describe("discardPackageInstallSnapshot", () => {
   it("reports a cleanup warning without throwing when temporary backup removal fails", async ({
     task,
   }) => {
-    const installRoot = join(
-      "node_modules",
-      ".tmp-trailstep-package-manager-tests",
-      `${task.id}-discard`,
-    );
+    const installRoot = join(TEST_ROOT, `${task.id}-discard`);
     const packageDir = join(installRoot, "node_modules", "@scope", "pkg");
     await mkdir(packageDir, { recursive: true });
     await writeFile(join(packageDir, "package.json"), "{}\n", "utf8");

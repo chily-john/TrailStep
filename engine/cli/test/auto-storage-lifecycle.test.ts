@@ -5,10 +5,11 @@ import { readStorageLifecycleState } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../src/index.js";
+import { tmpProject } from "../src/test-support/isolated.js";
 import { markProjectRoot } from "../src/test-support/project-root-fixture.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const TEST_ROOT = join("node_modules", ".tmp-trailstep-auto-storage-command-tests");
+const TEST_ROOT = tmpProject("trailstep-auto-storage-command-tests-");
 
 async function createProject(taskId: string): Promise<string> {
   const cwd = resolve(TEST_ROOT, taskId);

@@ -3,15 +3,13 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-
+import { tmpProject as createTmpDir } from "../../../test-support/isolated.js";
 import { loadProviderPackage } from "./provider-package-loader.js";
 
+const TEST_ROOT = createTmpDir("trailstep-provider-package-loader-tests-");
+
 function tmpDir(task: { readonly id: string }): string {
-  return join(
-    "node_modules",
-    ".tmp-trailstep-provider-package-loader-tests",
-    `${task.id}-${randomUUID()}`,
-  );
+  return join(TEST_ROOT, `${task.id}-${randomUUID()}`);
 }
 
 async function writeJson(path: string, value: unknown): Promise<void> {

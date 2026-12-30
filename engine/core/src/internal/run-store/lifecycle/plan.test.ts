@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { tmpDir } from "../../../../test/fixtures/isolated.test-support.js";
 import {
   writeActiveRun,
   writeTerminalRun,
@@ -17,9 +18,11 @@ import {
 } from "./lifecycle.js";
 import { archiveRun, readArchiveManifest, readArchiveManifests } from "./storage/storage.js";
 
+const TEST_ROOT = tmpDir("trailstep-storage-lifecycle-tests-");
+
 describe("storage lifecycle planning", () => {
   it("does nothing when lifecycle is disabled", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "old-run", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -37,7 +40,7 @@ describe("storage lifecycle planning", () => {
   it("lets workflow false overrides disable default archive and delete actions", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "keep-hot", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -65,7 +68,7 @@ describe("storage lifecycle planning", () => {
   it("archives terminal runs, skips active and pinned runs, and keeps archived runs visible", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "old-terminal", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -103,7 +106,7 @@ describe("storage lifecycle planning", () => {
   });
 
   it("ignores staging infrastructure in lifecycle status and plan scans", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "old-terminal", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -133,7 +136,7 @@ describe("storage lifecycle planning", () => {
   it("skips a corrupt archive manifest with a report instead of failing status and plan", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "old-terminal", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -221,7 +224,7 @@ describe("storage lifecycle planning", () => {
   it("applies built-in defaults when policy is omitted and honors explicit opt-out", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "default-archive", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -265,7 +268,7 @@ describe("storage lifecycle planning", () => {
   it("reports corrupt archive manifest warnings when disabled and dedupes manifest owner warnings", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const trailstepRoot = join(cwd, ".trailstep");
     const runsRoot = join(trailstepRoot, "runs");
     await rm(cwd, { recursive: true, force: true });
@@ -318,7 +321,7 @@ describe("storage lifecycle planning", () => {
   it("treats a symlinked runs/.archive container as unreadable and never reads or deletes its target", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await mkdir(runsRoot, { recursive: true });

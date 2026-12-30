@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { DEFAULT_STORAGE_LIFECYCLE_CONFIG, parseTrailStepConfig } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
+import { tmpProject } from "../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
 import {
   TEST_CUSTOM_PROVIDERS,
@@ -11,6 +12,8 @@ import {
 } from "../../../../test-support/provider-fixtures.js";
 import { CliUsageError } from "../../../command-contract/command-contract.js";
 import { resolveCommand } from "../../registry/command-registry.js";
+
+const TEST_ROOT = tmpProject("trailstep-init-command-tests-");
 
 async function readJson(path: string): Promise<unknown> {
   const parsed = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
@@ -103,11 +106,7 @@ describe("initCommand", () => {
   it("offers official provider packages with add guidance and registers the selected provider", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await mkdir(cwd, { recursive: true });
     await markProjectRoot(cwd);
     const command = resolveCommand(["init", "--scope", "project"]);
@@ -220,11 +219,7 @@ describe("initCommand", () => {
   it("rolls back an official provider install when the config write fails (PS-C5 A2)", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await mkdir(cwd, { recursive: true });
     await markProjectRoot(cwd);
     const configPath = resolve(cwd, ".trailstep", "config.json");
@@ -321,11 +316,7 @@ describe("initCommand", () => {
   });
 
   it("uses the shared provider-default-first agent setup flow", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project"]);
@@ -385,11 +376,7 @@ describe("initCommand", () => {
   });
 
   it("init uses provider-aware thinking choices from shared setup", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project"]);
@@ -443,11 +430,7 @@ describe("initCommand", () => {
   });
 
   it("init writes improved custom provider config from shared setup", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project"]);
@@ -571,11 +554,7 @@ describe("initCommand", () => {
   it("routes init and writes a default literal target to the selected project config", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project"]);
@@ -640,11 +619,7 @@ describe("initCommand", () => {
   it("prompts for scope and configures additional named agents in the same scope", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init"]);
@@ -745,11 +720,7 @@ describe("initCommand", () => {
   it("prompts interactively to install the TrailStep usage and authoring skills when no skill flag is passed", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     await mkdir(resolve(cwd, ".claude"), { recursive: true });
@@ -813,20 +784,10 @@ describe("initCommand", () => {
   it("skips project skill installation when the global config already tracks the current skill", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-      "project",
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`, "project");
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-      "home",
-    );
+    const homeDir = join(TEST_ROOT, `${task.id}-${randomUUID()}`, "home");
     await seedTestProviderConfig(resolve(homeDir, ".trailstep", "config.json"));
     await writeJson(resolve(homeDir, ".trailstep", "config.json"), {
       skillInstallations: {
@@ -895,11 +856,7 @@ describe("initCommand", () => {
   it("skips skill installation without prompting when --no-install-skill is passed", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "project", "--no-install-skill"]);
@@ -960,11 +917,7 @@ describe("initCommand", () => {
   it("locks the printed manual MCP registration command to the resolved init scope", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     const command = resolveCommand(["init", "--scope", "local", "--no-install-skill"]);
@@ -1045,11 +998,7 @@ describe("initCommand", () => {
   it("installs the packaged TrailStep usage and authoring skills when --install-skill is passed", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     await mkdir(resolve(cwd, ".claude"), { recursive: true });
@@ -1145,20 +1094,10 @@ describe("initCommand", () => {
   it("installs the packaged TrailStep usage and authoring skills globally for --scope global", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-      "project",
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`, "project");
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-      "home",
-    );
+    const homeDir = join(TEST_ROOT, `${task.id}-${randomUUID()}`, "home");
     await seedTestProviderConfig(resolve(homeDir, ".trailstep", "config.json"));
     await writeFile(resolve(homeDir, ".claude.json"), "{}", "utf8");
     const command = resolveCommand(["init", "--scope", "global", "--install-skill"]);
@@ -1227,11 +1166,7 @@ describe("initCommand", () => {
   it("warns and skips skill installation without prompting when requested but only unsupported agents are detected", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     await mkdir(resolve(cwd, ".vscode"), { recursive: true });
@@ -1301,11 +1236,7 @@ describe("initCommand", () => {
   it("does not warn about missing supported skill agents when the user declines skill installation", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     await mkdir(resolve(cwd, ".vscode"), { recursive: true });
@@ -1373,11 +1304,7 @@ describe("initCommand", () => {
   });
 
   it("reports skill installation failures after writing agent config", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config.json"));
     await seedTestProviderConfig(resolve(cwd, ".trailstep", "config-local.json"));
     await mkdir(resolve(cwd, ".claude"), { recursive: true });
@@ -1435,9 +1362,7 @@ describe("initCommand", () => {
   it("anchors project-scope init config, provider install and MCP registration at the project root from a nested directory", async ({
     task,
   }) => {
-    const root = resolve(
-      join("node_modules", ".tmp-trailstep-init-command-tests", `${task.id}-${randomUUID()}`),
-    );
+    const root = resolve(join(TEST_ROOT, `${task.id}-${randomUUID()}`));
     const cwd = join(root, "packages", "sub");
     await mkdir(cwd, { recursive: true });
     await markProjectRoot(root);
@@ -1543,9 +1468,7 @@ describe("initCommand", () => {
   it("runs packaged skill installation in the project root when init --install-skill runs from a nested directory", async ({
     task,
   }) => {
-    const root = resolve(
-      join("node_modules", ".tmp-trailstep-init-command-tests", `${task.id}-${randomUUID()}-skill`),
-    );
+    const root = resolve(join(TEST_ROOT, `${task.id}-${randomUUID()}-skill`));
     const cwd = join(root, "packages", "sub");
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
@@ -1623,9 +1546,7 @@ describe("initCommand", () => {
   it("installs the official provider package in the global package store for global-scope init from a nested directory", async ({
     task,
   }) => {
-    const root = resolve(
-      join("node_modules", ".tmp-trailstep-init-command-tests", `${task.id}-${randomUUID()}`),
-    );
+    const root = resolve(join(TEST_ROOT, `${task.id}-${randomUUID()}`));
     const cwd = join(root, "packages", "sub");
     await mkdir(cwd, { recursive: true });
     await markProjectRoot(root);
@@ -1732,11 +1653,7 @@ describe("initCommand", () => {
   it("fills missing storage lifecycle defaults while preserving existing lifecycle values", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     const configPath = resolve(cwd, ".trailstep", "config.json");
     await seedTestProviderConfig(configPath);
     await writeJson(configPath, {
@@ -1813,11 +1730,7 @@ describe("initCommand", () => {
   it("drops legacy compressAfter keys during init default fill so the rewritten config parses", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-init-command-tests",
-      `${task.id}-${randomUUID()}`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     const configPath = resolve(cwd, ".trailstep", "config.json");
     const errors: string[] = [];
     await seedTestProviderConfig(configPath);

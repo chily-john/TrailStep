@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { state, step, type Workflow } from "@trailstep/authoring";
-import { initGitRepoInto, runWorkflow, tmpProject } from "@trailstep/trailtest";
+import { initGitRepoInto, runWorkflow, tmpProject, withEnv } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 
 import { normalizeTakeItAwayWorkflowOptions } from "../../../../shared/input-schema.js";
@@ -94,9 +94,7 @@ describe("openPullRequestStep", () => {
       binDir,
       'if [ "$1" = "pr" ] && [ "$2" = "list" ]; then\n  echo "https://example.test/pr/1"\n  exit 0\nfi\necho "unexpected gh call: $*" >&2\nexit 1',
     );
-    const originalPath = process.env.PATH;
-    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-    try {
+    await withEnv({ PATH: `${binDir}:${process.env.PATH ?? ""}` }, async () => {
       const result = await runPullRequestStep({
         cwd: repo,
         takeItAwayInput: { pullRequest: { enabled: true, base: "main", remote: "origin" } },
@@ -116,18 +114,14 @@ describe("openPullRequestStep", () => {
       const log = await readFile(logPath, "utf8");
       expect(log).toContain("pr list --head feature");
       expect(log).not.toContain("pr create");
-    } finally {
-      process.env.PATH = originalPath;
-    }
+    });
   });
 
   it("refuses the base branch before pushing or calling gh", async () => {
     const { repo, bare } = await createRepoWithBareOrigin("main");
     const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
-    const originalPath = process.env.PATH;
-    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-    try {
+    await withEnv({ PATH: `${binDir}:${process.env.PATH ?? ""}` }, async () => {
       const result = await runPullRequestStep({
         cwd: repo,
         takeItAwayInput: { pullRequest: { enabled: true, base: "main", remote: "origin" } },
@@ -146,18 +140,14 @@ describe("openPullRequestStep", () => {
       });
       expect((await git(bare, ["for-each-ref", "--format=%(refname)"])).trim()).toBe("");
       await expect(readFile(logPath, "utf8")).rejects.toThrow();
-    } finally {
-      process.env.PATH = originalPath;
-    }
+    });
   });
 
   it("refuses the default branch when origin/HEAD is unset and leaves origin refs unchanged", async () => {
     const { repo, bare } = await createRepoWithBareOrigin("master");
     const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
-    const originalPath = process.env.PATH;
-    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-    try {
+    await withEnv({ PATH: `${binDir}:${process.env.PATH ?? ""}` }, async () => {
       const result = await runPullRequestStep({
         cwd: repo,
         takeItAwayInput: { pullRequest: { enabled: true, base: "main", remote: "origin" } },
@@ -176,9 +166,7 @@ describe("openPullRequestStep", () => {
       });
       expect((await git(bare, ["for-each-ref", "--format=%(refname)"])).trim()).toBe("");
       await expect(readFile(logPath, "utf8")).rejects.toThrow();
-    } finally {
-      process.env.PATH = originalPath;
-    }
+    });
   });
 
   it("pushes a clean feature branch and creates a pull request with the configured options", async () => {
@@ -204,9 +192,7 @@ describe("openPullRequestStep", () => {
         "exit 1",
       ].join("\n"),
     );
-    const originalPath = process.env.PATH;
-    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-    try {
+    await withEnv({ PATH: `${binDir}:${process.env.PATH ?? ""}` }, async () => {
       const result = await runPullRequestStep({
         cwd: repo,
         takeItAwayInput: {
@@ -236,18 +222,14 @@ describe("openPullRequestStep", () => {
       expect(log).toContain(
         "pr create --base main --head feature --title Widget exporter PR --body Widget exporter body --draft",
       );
-    } finally {
-      process.env.PATH = originalPath;
-    }
+    });
   });
 
   it("reports disabled without touching git or gh", async () => {
     const repo = tmpProject("trailstep-open-pr-disabled-");
     const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
-    const originalPath = process.env.PATH;
-    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-    try {
+    await withEnv({ PATH: `${binDir}:${process.env.PATH ?? ""}` }, async () => {
       const result = await runPullRequestStep({
         cwd: repo,
         takeItAwayInput: { pullRequest: { enabled: false } },
@@ -260,9 +242,7 @@ describe("openPullRequestStep", () => {
       }
       expect(result.output.pullRequest).toEqual({ status: "disabled" });
       await expect(readFile(logPath, "utf8")).rejects.toThrow();
-    } finally {
-      process.env.PATH = originalPath;
-    }
+    });
   });
 
   it("skips before pushing when the configured remote is not configured", async () => {
@@ -274,9 +254,7 @@ describe("openPullRequestStep", () => {
 
     const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
-    const originalPath = process.env.PATH;
-    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-    try {
+    await withEnv({ PATH: `${binDir}:${process.env.PATH ?? ""}` }, async () => {
       const result = await runPullRequestStep({
         cwd: repo,
         takeItAwayInput: { pullRequest: { enabled: true, base: "main", remote: "upstream" } },
@@ -293,9 +271,7 @@ describe("openPullRequestStep", () => {
       });
       expect((await git(bare, ["for-each-ref", "--format=%(refname)"])).trim()).toBe("");
       await expect(readFile(logPath, "utf8")).rejects.toThrow();
-    } finally {
-      process.env.PATH = originalPath;
-    }
+    });
   });
 
   it("skips without calling gh when pushing to the remote fails", async () => {
@@ -308,9 +284,7 @@ describe("openPullRequestStep", () => {
 
     const binDir = tmpProject("trailstep-open-pr-bin-");
     const logPath = await writeFakeGh(binDir, 'echo "unexpected gh call: $*" >&2\nexit 1');
-    const originalPath = process.env.PATH;
-    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-    try {
+    await withEnv({ PATH: `${binDir}:${process.env.PATH ?? ""}` }, async () => {
       const result = await runPullRequestStep({
         cwd: repo,
         takeItAwayInput: { pullRequest: { enabled: true, base: "main", remote: "origin" } },
@@ -327,9 +301,7 @@ describe("openPullRequestStep", () => {
         commands: expect.arrayContaining(["git status --short"]),
       });
       await expect(readFile(logPath, "utf8")).rejects.toThrow();
-    } finally {
-      process.env.PATH = originalPath;
-    }
+    });
   });
 
   it("pushes the branch before skipping when gh cannot create the pull request", async () => {
@@ -355,9 +327,7 @@ describe("openPullRequestStep", () => {
         "exit 1",
       ].join("\n"),
     );
-    const originalPath = process.env.PATH;
-    process.env.PATH = `${binDir}:${originalPath ?? ""}`;
-    try {
+    await withEnv({ PATH: `${binDir}:${process.env.PATH ?? ""}` }, async () => {
       const result = await runPullRequestStep({
         cwd: repo,
         takeItAwayInput: { pullRequest: { enabled: true, base: "main", remote: "origin" } },
@@ -377,8 +347,6 @@ describe("openPullRequestStep", () => {
       const log = await readFile(logPath, "utf8");
       expect(log).toContain("pr list --head feature");
       expect(log).toContain("pr create --base main --head feature");
-    } finally {
-      process.env.PATH = originalPath;
-    }
+    });
   });
 });

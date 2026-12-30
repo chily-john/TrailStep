@@ -2,9 +2,10 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "./index.js";
+import { tmpProject } from "./test-support/isolated.js";
 import { markProjectRoot } from "./test-support/project-root-fixture.js";
 
-const testRoot = join("node_modules", ".tmp-trailstep-machine-contract-tests");
+const testRoot = tmpProject("trailstep-machine-contract-tests-");
 
 interface CliResult {
   readonly code: number;

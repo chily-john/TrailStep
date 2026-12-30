@@ -3,7 +3,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { JSONRPCMessage, ProgressNotification } from "@modelcontextprotocol/sdk/types.js";
-import { tmpProject } from "@trailstep/trailtest";
+import { tmpProject, withEnv } from "@trailstep/trailtest";
 import { afterAll, describe, expect, it } from "vitest";
 
 import {
@@ -22,21 +22,7 @@ import {
 const clients: Client[] = [];
 
 async function withCliEntry<T>(entry: string | undefined, run: () => Promise<T>): Promise<T> {
-  const saved = process.env.TRAILSTEP_CLI_ENTRY;
-  if (entry === undefined) {
-    delete process.env.TRAILSTEP_CLI_ENTRY;
-  } else {
-    process.env.TRAILSTEP_CLI_ENTRY = entry;
-  }
-  try {
-    return await run();
-  } finally {
-    if (saved === undefined) {
-      delete process.env.TRAILSTEP_CLI_ENTRY;
-    } else {
-      process.env.TRAILSTEP_CLI_ENTRY = saved;
-    }
-  }
+  return withEnv({ TRAILSTEP_CLI_ENTRY: entry }, run);
 }
 
 interface WatchStubConfig {
@@ -483,31 +469,25 @@ describe("MCP server contract", () => {
     // A configured-but-missing CLI entry can never start a run; the tool
     // reports status "failed" and the server must surface it as isError
     // (failures are isError results; a started run is plain content).
-    const savedCliEntry = process.env.TRAILSTEP_CLI_ENTRY;
-    process.env.TRAILSTEP_CLI_ENTRY = path.join(
-      tmpProject("mcp-contract-"),
-      "no-such-cli-entry.js",
+    await withEnv(
+      {
+        TRAILSTEP_CLI_ENTRY: path.join(tmpProject("mcp-contract-"), "no-such-cli-entry.js"),
+      },
+      async () => {
+        const call = await client.callTool({
+          name: "trst_run_workflow",
+          arguments: { workflow: "flows/demo" },
+        });
+        expect(call.isError).toBe(true);
+        expect(call.structuredContent).toBeUndefined();
+        const payload = JSON.parse(firstText(call)) as {
+          error?: { code?: unknown; message?: unknown; details?: unknown };
+        };
+        expect(payload.error?.code).toBe("cli_entry_not_found");
+        expect(payload.error?.message).toEqual(expect.stringContaining("CLI entry not found"));
+        expect(payload.error?.details).toEqual({});
+      },
     );
-    try {
-      const call = await client.callTool({
-        name: "trst_run_workflow",
-        arguments: { workflow: "flows/demo" },
-      });
-      expect(call.isError).toBe(true);
-      expect(call.structuredContent).toBeUndefined();
-      const payload = JSON.parse(firstText(call)) as {
-        error?: { code?: unknown; message?: unknown; details?: unknown };
-      };
-      expect(payload.error?.code).toBe("cli_entry_not_found");
-      expect(payload.error?.message).toEqual(expect.stringContaining("CLI entry not found"));
-      expect(payload.error?.details).toEqual({});
-    } finally {
-      if (savedCliEntry === undefined) {
-        delete process.env.TRAILSTEP_CLI_ENTRY;
-      } else {
-        process.env.TRAILSTEP_CLI_ENTRY = savedCliEntry;
-      }
-    }
   });
 
   it("trst_answer dispatches to the real adapter and reports unresolved waits", async () => {
@@ -570,9 +550,7 @@ describe("MCP server contract", () => {
     // before producing events: the answer persisted, but the run is not moving,
     // so reporting success would leave the calling agent watching a run that can
     // never progress.
-    const savedCliEntry = process.env.TRAILSTEP_CLI_ENTRY;
-    delete process.env.TRAILSTEP_CLI_ENTRY;
-    try {
+    await withEnv({ TRAILSTEP_CLI_ENTRY: undefined }, async () => {
       const client = await connectedClient(projectDir);
       const call = await client.callTool({
         name: "trst_answer",
@@ -600,11 +578,7 @@ describe("MCP server contract", () => {
       expect(payload.error?.details?.persisted).toBe(true);
       expect(payload.error?.details?.continued?.resumed).toBe(false);
       expect(typeof payload.error?.details?.continued?.error).toBe("string");
-    } finally {
-      if (savedCliEntry !== undefined) {
-        process.env.TRAILSTEP_CLI_ENTRY = savedCliEntry;
-      }
-    }
+    });
   }, 20_000);
 
   it("trst_resume dispatches to the real adapter and reports unresolved runs", async () => {
@@ -1022,51 +996,46 @@ describe("MCP server contract", () => {
     clientTransport.onmessage = (message) => {
       received.push(message);
     };
-    const savedMarker = process.env.STUB_TERM_MARKER;
-    process.env.STUB_TERM_MARKER = marker;
-    try {
-      await withCliEntry(stub, async () => {
-        await server.connect(serverTransport);
-        const progressMessages = (): ProgressNotification[] =>
-          received.filter(isProgressNotification);
-        await clientTransport.send({
-          jsonrpc: "2.0",
-          id: 77,
-          method: "tools/call",
-          params: {
-            name: "trst_watch",
-            arguments: { runId: "run-abort", maxWaitMs: 5000 },
-            _meta: { progressToken: "abort-token" },
-          },
-        });
-        await waitUntil(() => progressMessages().length >= 1);
-        expect(
-          progressMessages().every(
-            (notification) => notification.params.progressToken === "abort-token",
-          ),
-        ).toBe(true);
+    await withEnv({ STUB_TERM_MARKER: marker }, async () => {
+      try {
+        await withCliEntry(stub, async () => {
+          await server.connect(serverTransport);
+          const progressMessages = (): ProgressNotification[] =>
+            received.filter(isProgressNotification);
+          await clientTransport.send({
+            jsonrpc: "2.0",
+            id: 77,
+            method: "tools/call",
+            params: {
+              name: "trst_watch",
+              arguments: { runId: "run-abort", maxWaitMs: 5000 },
+              _meta: { progressToken: "abort-token" },
+            },
+          });
+          await waitUntil(() => progressMessages().length >= 1);
+          expect(
+            progressMessages().every(
+              (notification) => notification.params.progressToken === "abort-token",
+            ),
+          ).toBe(true);
 
-        await clientTransport.send({
-          jsonrpc: "2.0",
-          method: "notifications/cancelled",
-          params: { requestId: 77, reason: "test abort" },
-        });
-        const countAtAbort = progressMessages().length;
-        await existsSoon(marker);
-        await new Promise<void>((resolve) => setTimeout(resolve, 100));
+          await clientTransport.send({
+            jsonrpc: "2.0",
+            method: "notifications/cancelled",
+            params: { requestId: 77, reason: "test abort" },
+          });
+          const countAtAbort = progressMessages().length;
+          await existsSoon(marker);
+          await new Promise<void>((resolve) => setTimeout(resolve, 100));
 
-        expect(progressMessages().length).toBe(countAtAbort);
-        expect(received.some((message) => "id" in message && message.id === 77)).toBe(false);
-      });
-    } finally {
-      if (savedMarker === undefined) {
-        delete process.env.STUB_TERM_MARKER;
-      } else {
-        process.env.STUB_TERM_MARKER = savedMarker;
+          expect(progressMessages().length).toBe(countAtAbort);
+          expect(received.some((message) => "id" in message && message.id === 77)).toBe(false);
+        });
+      } finally {
+        await clientTransport.close().catch(() => undefined);
+        await server.close().catch(() => undefined);
       }
-      await clientTransport.close().catch(() => undefined);
-      await server.close().catch(() => undefined);
-    }
+    });
   });
 
   it("trailstep://project resource reports the resolved project directory", async () => {

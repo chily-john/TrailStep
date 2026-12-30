@@ -2,6 +2,7 @@ import { chmod, lstat, mkdir, readFile, rm, symlink, writeFile } from "node:fs/p
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { tmpDir } from "../../../../../test/fixtures/isolated.test-support.js";
 import {
   serializeWatchCursorRecord,
   trailstepMcpCursorDir,
@@ -21,8 +22,10 @@ import {
 } from "../lifecycle.js";
 import { applyMcpCursorDelete } from "./mcp.js";
 
+const TEST_ROOT = tmpDir("trailstep-storage-s2-tests-");
+
 async function setup(taskId: string) {
-  const cwd = join("node_modules", ".tmp-trailstep-storage-s2-tests", taskId);
+  const cwd = join(TEST_ROOT, taskId);
   await rm(cwd, { recursive: true, force: true });
   const trailstepRoot = join(cwd, ".trailstep");
   const runsRoot = join(trailstepRoot, "runs");

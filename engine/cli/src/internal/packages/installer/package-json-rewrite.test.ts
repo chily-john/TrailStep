@@ -2,12 +2,14 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject } from "../../../test-support/isolated.js";
 import { rewritePackageJsonDependencies } from "./package-json-rewrite.js";
+
+const TEST_ROOT = tmpProject("trailstep-package-json-rewrite-tests-");
 
 describe("rewritePackageJsonDependencies", () => {
   it("preserves caret, tilde, and exact dependency range styles", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-package-json-rewrite-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await mkdir(cwd, { recursive: true });
     const packageJsonPath = join(cwd, "package.json");
     await writeFile(
@@ -61,7 +63,7 @@ describe("rewritePackageJsonDependencies", () => {
   it("writes dependencies and devDependencies in the same sections they came from", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-package-json-rewrite-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await mkdir(cwd, { recursive: true });
     const packageJsonPath = join(cwd, "package.json");
     await writeFile(

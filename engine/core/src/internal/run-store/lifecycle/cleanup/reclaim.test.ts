@@ -13,12 +13,15 @@ import {
 import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { tmpDir } from "../../../../../test/fixtures/isolated.test-support.js";
 import {
   setEntryMtime,
   setTreeMtime,
 } from "../../../../../test/fixtures/lifecycle.test-support.js";
 import { applyStorageLifecycle, planStorageLifecycle } from "../lifecycle.js";
 import { applyReclaimAction, planReclaimActions } from "./reclaim.js";
+
+const TEST_ROOT = tmpDir("trailstep-storage-s2-tests-");
 
 const HOUR_MS = 60 * 60 * 1000;
 const NOW = new Date("2026-02-01T00:00:00.000Z");
@@ -36,7 +39,7 @@ const REGISTERED = [
 ] as const;
 
 async function setup(taskId: string) {
-  const cwd = join("node_modules", ".tmp-trailstep-storage-s2-tests", taskId);
+  const cwd = join(TEST_ROOT, taskId);
   await rm(cwd, { recursive: true, force: true });
   const trailstepRoot = join(cwd, ".trailstep");
   await mkdir(trailstepRoot, { recursive: true });

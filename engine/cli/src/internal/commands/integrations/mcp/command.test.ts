@@ -5,13 +5,28 @@ import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, describe, expect, it } from "vitest";
+import { tmpProject } from "../../../../test-support/isolated.js";
 
 // Verification: `trailstep mcp --project <dir>` runs the MCP server in the CLI
 // process itself (foreground stdio), stays alive across requests, completes the
 // MCP handshake, and surfaces tool errors as MCP error results.
 
 const cliEntry = pathToFileURL(join(import.meta.dirname, "..", "..", "..", "..", "index.ts")).href;
-const tmpRoot = join("node_modules", ".tmp-trailstep-mcp-tests");
+const tsxLoader = pathToFileURL(
+  join(
+    import.meta.dirname,
+    "..",
+    "..",
+    "..",
+    "..",
+    "..",
+    "node_modules",
+    "tsx",
+    "dist",
+    "loader.mjs",
+  ),
+).href;
+const tmpRoot = tmpProject("trailstep-mcp-tests-");
 
 // The CLI bin auto-run guard fires only for the built index.js entry, so the
 // test drives main() through a tiny wrapper module (run via tsx) that mimics
@@ -79,7 +94,7 @@ async function spawnMcpServer(
   const stubCliEntry = await writeStubCliEntry();
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: ["--import", "tsx", entryPath],
+    args: ["--import", tsxLoader, entryPath],
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     env: {
       TRAILSTEP_CLI_ENTRY: stubCliEntry,

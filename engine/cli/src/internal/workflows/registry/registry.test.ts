@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject as createTmpDir } from "../../../test-support/isolated.js";
 import {
   assertValidRegistrationName,
   configPathForScope,
@@ -13,12 +13,10 @@ import {
   toMutableWorkflowRegistry,
 } from "./registry.js";
 
+const TEST_ROOT = createTmpDir("trailstep-workflow-registry-tests-");
+
 function tmpDir(task: { readonly id: string }): string {
-  return join(
-    "node_modules",
-    ".tmp-trailstep-workflow-registry-tests",
-    `${task.id}-${randomUUID()}`,
-  );
+  return join(TEST_ROOT, `${task.id}-${randomUUID()}`);
 }
 
 async function writeJson(path: string, value: unknown): Promise<void> {

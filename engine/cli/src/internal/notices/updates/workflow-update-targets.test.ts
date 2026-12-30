@@ -2,12 +2,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
+import { tmpProject } from "../../../test-support/isolated.js";
 import type { PackageCommandRunner } from "../../command-contract/command-contract.js";
 import {
   resolveWorkflowPackageUpdateTargets,
   type WorkflowPackageUpdateTarget,
 } from "./workflow-update-targets.js";
+
+const TEST_ROOT = tmpProject("trailstep-workflow-update-target-tests-");
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await mkdir(join(path, ".."), { recursive: true });
@@ -83,12 +85,8 @@ describe("resolveWorkflowPackageUpdateTargets", () => {
   it("resolves project and global workflow package targets from metadata install roots", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-update-target-tests", task.id);
-    const homeDir = join(
-      "node_modules",
-      ".tmp-trailstep-workflow-update-target-tests",
-      `${task.id}-home`,
-    );
+    const cwd = join(TEST_ROOT, task.id);
+    const homeDir = join(TEST_ROOT, `${task.id}-home`);
     const globalInstallRoot = join(homeDir, ".trailstep", "packages");
 
     await writeJson(join(cwd, "package.json"), {
@@ -218,7 +216,7 @@ describe("resolveWorkflowPackageUpdateTargets", () => {
   it("skips package registrations that are missing package metadata without npm view calls", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeJson(join(cwd, "package.json"), {
       dependencies: { "@acme/workflows": "^1.0.0" },
     });
@@ -254,7 +252,7 @@ describe("resolveWorkflowPackageUpdateTargets", () => {
   it("resolves latest stable version and dependency section for registered workflow packages", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeJson(join(cwd, "package.json"), {
       devDependencies: { "@acme/review-workflow": "^1.2.0" },
     });
@@ -300,7 +298,7 @@ describe("resolveWorkflowPackageUpdateTargets", () => {
   });
 
   it("dedupes multiple registrations for the same package", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeJson(join(cwd, "package.json"), {
       dependencies: { "@acme/workflows": "^1.0.0" },
     });
@@ -354,7 +352,7 @@ describe("resolveWorkflowPackageUpdateTargets", () => {
   });
 
   it("reports direct-file registrations as skips without npm view calls", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeJson(join(cwd, ".trailstep", "config.json"), {
       workflows: { project: { review: "./workflows/review.mjs" } },
     });
@@ -378,7 +376,7 @@ describe("resolveWorkflowPackageUpdateTargets", () => {
   });
 
   it("skips stale package metadata without npm view calls", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeJson(join(cwd, ".trailstep", "config.json"), {
       workflows: { project: { review: "@acme/workflows#review" } },
       workflowMetadata: {
@@ -417,7 +415,7 @@ describe("resolveWorkflowPackageUpdateTargets", () => {
   it("skips GitHub package metadata as an unsupported source type without npm view calls", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeJson(join(cwd, ".trailstep", "config.json"), {
       workflows: { project: { review: "@acme/workflows#review" } },
       workflowMetadata: {
@@ -458,7 +456,7 @@ describe("resolveWorkflowPackageUpdateTargets", () => {
   });
 
   it("errors on ambiguous bare workflow names", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeJson(join(cwd, ".trailstep", "config.json"), {
       workflows: {
         project: { review: "@acme/project-review" },
@@ -477,7 +475,7 @@ describe("resolveWorkflowPackageUpdateTargets", () => {
   });
 
   it("errors on an unknown workflow name instead of returning an empty plan", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeJson(join(cwd, "package.json"), {
       peerDependencies: { "@acme/workflows": "~2.0.0" },
     });
@@ -496,7 +494,7 @@ describe("resolveWorkflowPackageUpdateTargets", () => {
   });
 
   it("errors clearly when target package is not in root dependencies", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-workflow-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeJson(join(cwd, "package.json"), { dependencies: {} });
     await writeJson(join(cwd, ".trailstep", "config.json"), {
       workflows: { project: { review: "@acme/review-workflow" } },

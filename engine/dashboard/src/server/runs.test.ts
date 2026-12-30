@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { listRunSummaries } from "@trailstep/core";
 import { describe, expect } from "vitest";
-import { it } from "../../test/fixtures/dashboard-test-fixtures";
+import { it, withEnv } from "../../test/fixtures/dashboard-test-fixtures";
 import { listRuns } from "./runs";
 
 const workflowCompletedEvent = {
@@ -115,19 +115,11 @@ describe("dashboard run listing", () => {
       },
     ]);
 
-    const previous = process.env.TRAILSTEP_RUNS_ROOT;
-    process.env.TRAILSTEP_RUNS_ROOT = customRunsRoot;
-    try {
+    await withEnv({ TRAILSTEP_RUNS_ROOT: customRunsRoot }, async () => {
       await expect(listRuns({ cwd })).resolves.toEqual([
         expect.objectContaining({ runId: "env-run", status: "completed" }),
       ]);
-    } finally {
-      if (previous === undefined) {
-        delete process.env.TRAILSTEP_RUNS_ROOT;
-      } else {
-        process.env.TRAILSTEP_RUNS_ROOT = previous;
-      }
-    }
+    });
   });
 });
 

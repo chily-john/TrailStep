@@ -2,6 +2,7 @@ import { appendFile, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { tmpDir } from "../../../../../test/fixtures/isolated.test-support.js";
 import {
   writeActiveRun,
   writeEventlessTerminalRun,
@@ -20,11 +21,13 @@ import {
   planStorageLifecycle,
 } from "../lifecycle.js";
 
+const TEST_ROOT = tmpDir("trailstep-storage-lifecycle-tests-");
+
 describe("storage eligibility", () => {
   it("preserves eventless runs with no event trail and refuses automatic/direct archive", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     // An eventless run has no current-cycle terminal event. Track snapshots are
@@ -102,7 +105,7 @@ describe("storage eligibility", () => {
   });
 
   it("keeps parked failures and superseded terminal cycles out of archive", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeParkedFailureRun(runsRoot, "parked-step-failure", "workflow-a");
@@ -130,7 +133,7 @@ describe("storage eligibility", () => {
   });
 
   it("refuses malformed, partial, unreadable and aborted event trails", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "malformed-events", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -183,7 +186,7 @@ describe("storage eligibility", () => {
   it("widens eligibility when a terminal trail has a missing, malformed or unreadable track snapshot", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "missing-track", "workflow-a", "2026-01-01T00:00:00.000Z");
@@ -222,7 +225,7 @@ describe("storage eligibility", () => {
   it("requires strict lock ownership evidence for automatic and direct mutation", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     for (const runId of [
@@ -306,7 +309,7 @@ describe("storage eligibility", () => {
   it("reads unknown and legacy event lines as complete trail records (D5 leniency)", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     const runDir = join(runsRoot, "legacy-event-types");
@@ -348,7 +351,7 @@ describe("storage eligibility", () => {
   });
 
   it("never plans or applies archive/delete for a run whose lock is live", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-storage-lifecycle-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     const runsRoot = join(cwd, ".trailstep", "runs");
     await rm(cwd, { recursive: true, force: true });
     await writeTerminalRun(runsRoot, "locked-terminal", "workflow-a", "2026-01-01T00:00:00.000Z");

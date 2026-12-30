@@ -5,7 +5,10 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../../../index.js";
+import { tmpProject as createTmpDir } from "../../../../test-support/isolated.js";
 import { locateArchCli, summarizeArchCheck } from "./doctor-command.js";
+
+const TEST_ROOT = createTmpDir("trailstep-doctor-command-tests-");
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   await mkdir(join(path, ".."), { recursive: true });
@@ -13,9 +16,7 @@ async function writeJson(path: string, value: unknown): Promise<void> {
 }
 
 function tmpDir(task: { readonly id: string }, variant: string): string {
-  const dir = resolve(
-    join("node_modules", ".tmp-trailstep-doctor-command-tests", `${task.id}-${variant}`),
-  );
+  const dir = resolve(join(TEST_ROOT, `${task.id}-${variant}`));
   mkdirSync(join(dir, ".git"), { recursive: true });
   return dir;
 }

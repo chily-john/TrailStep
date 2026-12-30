@@ -2,11 +2,14 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { tmpProject } from "../../../test-support/isolated.js";
 import type { PackageCommandRequest } from "../../command-contract/command-contract.js";
 import {
   resolveTrailStepSelfUpdateTargets,
   UpdateTargetResolutionError,
 } from "./update-targets.js";
+
+const TEST_ROOT = tmpProject("trailstep-update-target-tests-");
 
 async function writeRootPackageJson(cwd: string) {
   await mkdir(cwd, { recursive: true });
@@ -37,7 +40,7 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
   it("selects the latest stable core and matching stable authoring and CLI peers", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeRootPackageJson(cwd);
 
     const plan = await resolveTrailStepSelfUpdateTargets({
@@ -89,7 +92,7 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
   it("selects authoring and CLI versions using npm semver range compatibility", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeRootPackageJson(cwd);
 
     const plan = await resolveTrailStepSelfUpdateTargets({
@@ -137,7 +140,7 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
   it("ignores prerelease authoring and CLI candidates when compatible stable versions exist", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeRootPackageJson(cwd);
 
     const plan = await resolveTrailStepSelfUpdateTargets({
@@ -163,7 +166,7 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
   });
 
   it("blocks when no authoring version peer range satisfies the target core", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeRootPackageJson(cwd);
 
     await expect(
@@ -183,7 +186,7 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
   });
 
   it("blocks when no CLI version peer range satisfies the target core", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeRootPackageJson(cwd);
 
     await expect(
@@ -203,7 +206,7 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
   });
 
   it("includes mcp and provider targets when present in package.json", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await mkdir(cwd, { recursive: true });
     await writeFile(
       join(cwd, "package.json"),
@@ -237,7 +240,7 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
   });
 
   it("ignores absent mcp and provider packages", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await writeRootPackageJson(cwd);
 
     const plan = await resolveTrailStepSelfUpdateTargets({
@@ -261,7 +264,7 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
   it("returns an empty plan when package.json is missing and never creates it", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", `${task.id}-missing`);
+    const cwd = join(TEST_ROOT, `${task.id}-missing`);
     await rm(cwd, { recursive: true, force: true });
     const requests: PackageCommandRequest[] = [];
 
@@ -279,7 +282,7 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
   });
 
   it("reports malformed package.json instead of treating it as empty", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", `${task.id}-malformed`);
+    const cwd = join(TEST_ROOT, `${task.id}-malformed`);
     await mkdir(cwd, { recursive: true });
     const packageJsonPath = join(cwd, "package.json");
     await writeFile(packageJsonPath, "{ not json", "utf8");
@@ -300,7 +303,7 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
   });
 
   it("reports non-object package.json instead of treating it as empty", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", `${task.id}-non-object`);
+    const cwd = join(TEST_ROOT, `${task.id}-non-object`);
     await mkdir(cwd, { recursive: true });
     const packageJsonPath = join(cwd, "package.json");
     await writeFile(packageJsonPath, "[]", "utf8");
@@ -321,7 +324,7 @@ describe("resolveTrailStepSelfUpdateTargets", () => {
   });
 
   it("blocks when an installed mcp version cannot satisfy the target core", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-update-target-tests", task.id);
+    const cwd = join(TEST_ROOT, task.id);
     await mkdir(cwd, { recursive: true });
     await writeFile(
       join(cwd, "package.json"),

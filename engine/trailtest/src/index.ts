@@ -21,8 +21,10 @@ export {
   cleanupTmpProjects,
   type InitGitRepoOptions,
   initGitRepoInto,
+  tmpDir,
   tmpGitRepo,
   tmpProject,
+  withEnv,
 } from "./sandbox.js";
 export {
   discoverStepIds,

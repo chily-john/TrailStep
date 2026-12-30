@@ -1,7 +1,7 @@
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { Failure } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
-import type { ContinuationResult, ParallelFailurePolicy } from "../../../authoring/step/step.js";
+import type { ContinuationResult } from "../../../authoring/step/step.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import {
   derivedCancellationMarker,
@@ -87,32 +87,6 @@ export async function emitBranchStatus(
 
 export function isBranchTerminalStatus(status: BranchStatus): boolean {
   return status === "done" || status === "failed" || status === "cancelled";
-}
-
-export function branchSettlementForJoin(
-  branch: BranchState,
-  failurePolicy: ParallelFailurePolicy,
-): PlainObject | undefined {
-  if (failurePolicy === "all-settled") {
-    return branchSettlementForSummary(branch);
-  }
-  return branch.status === "done" && branch.output !== undefined ? branch.output : undefined;
-}
-
-export function branchSettlementForSummary(branch: BranchState): PlainObject {
-  if (branch.status === "failed") {
-    return {
-      status: "failed",
-      ...(branch.failure === undefined ? {} : { failure: branch.failure }),
-      ...(branch.message === undefined ? {} : { message: branch.message }),
-    };
-  }
-
-  return {
-    status: branch.status,
-    output: branch.output ?? {},
-    ...(branch.message === undefined ? {} : { message: branch.message }),
-  };
 }
 
 export interface ContinuationBranchTransition {

@@ -167,8 +167,10 @@ describe("portable architecture CLI entry", () => {
     // path-utils folded into tree-policy and manifest-profile renamed to
     // profile), re-anchoring to 1186 files / 3630 edges. Slice 2 orchestrator
     // adds workflow modules/tests and ref helpers: 1206 files / 3681 edges.
-    expect(written.files.total).toBe(1206);
-    expect(written.edges.total).toBe(3681);
+    // Slice 2 fix3 adds branch-replay-events plus the shared branch settlement
+    // wiring across scheduler, retry-plan and replay: 1207 files / 3693 edges.
+    expect(written.files.total).toBe(1207);
+    expect(written.edges.total).toBe(3693);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

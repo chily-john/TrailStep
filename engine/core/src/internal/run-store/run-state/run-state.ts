@@ -16,6 +16,10 @@ export {
   matchPlannedBranch,
   requestedBranchIdForNode,
 } from "./branch-identity.js";
+export {
+  branchSettlementForJoin,
+  branchSettlementForSummary,
+} from "./branch-state.js";
 export type { RunStateFold, RunStateFoldState } from "./reducer.js";
 export {
   deriveRunState,

@@ -13,7 +13,11 @@ import {
   runContextStorage,
   runInBranchStateScope,
 } from "../../../run-store/run-context/run-context.js";
-import { allocateBranchId, branchKeyOf } from "../../../run-store/run-state/run-state.js";
+import {
+  allocateBranchId,
+  branchKeyOf,
+  branchSettlementForJoin,
+} from "../../../run-store/run-state/run-state.js";
 import {
   forwardRuntimeOptions,
   type RunContinuationResult,
@@ -34,7 +38,6 @@ import type {
 } from "./scheduler.types.js";
 import {
   applyContinuationBranchTransition,
-  branchSettlementForJoin,
   continuationResultBranchTransition,
   createBranchRecord,
   emitBranchStatus,

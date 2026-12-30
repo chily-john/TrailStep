@@ -1,4 +1,5 @@
 import { isFailureLikeError } from "../../../../contracts/failures/failures.js";
+import { branchSettlementForSummary } from "../../../run-store/run-state/run-state.js";
 import type { RunContinuationResult } from "../../continuation/continuation.js";
 import {
   explicitDuplicateBranchIdFailure,
@@ -14,7 +15,6 @@ import type {
   SchedulerRuntime,
 } from "./scheduler.types.js";
 import {
-  branchSettlementForSummary,
   emitBranchStatus,
   isBranchTerminalStatus,
   publicTerminalResult,

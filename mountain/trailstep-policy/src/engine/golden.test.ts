@@ -153,11 +153,14 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // helpers): 299/1336/788/548 -> 299/1339/791/548.
 // OI-010 fail-fast cancellation adds internal cancellation/scheduler import
 // edges while keeping production files at 299: 1339/791 -> 1349/801.
+// Slice 2 fix3 adds branch-replay-events.ts plus the shared branch settlement
+// helper and workflow-invocation replay wiring: 299/1349/801/548 ->
+// 300/1361/810/551.
 const GOLDEN = {
-  files: { expected: 299, delta: 5 },
-  edges: { expected: 1349, delta: 15 },
-  valueEdges: { expected: 801, delta: 10 },
-  typeEdges: { expected: 548, delta: 10 },
+  files: { expected: 300, delta: 5 },
+  edges: { expected: 1361, delta: 15 },
+  valueEdges: { expected: 810, delta: 10 },
+  typeEdges: { expected: 551, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -305,11 +308,13 @@ const GOLDEN = {
 // 1334/786 -> 1336/788; type edges hold at 548.
 // HS3-4/AQ4-3 hot-evidence containment: 299/1336/788/548 -> 299/1339/791/548.
 // OI-010 fail-fast cancellation: 299/1339/791/548 -> 299/1349/801/548.
+// Slice 2 fix3 (branch-replay-events + shared settlement/replay wiring):
+// 299/1349/801/548 -> 300/1361/810/551.
 const MEASURED = {
-  files: 299,
-  edges: 1349,
-  valueEdges: 801,
-  typeEdges: 548,
+  files: 300,
+  edges: 1361,
+  valueEdges: 810,
+  typeEdges: 551,
 } as const;
 
 function expectWithin(

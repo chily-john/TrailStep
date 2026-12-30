@@ -3,6 +3,7 @@ import type { Failure } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult } from "../../../authoring/step/step.js";
 import { isStepNode } from "../../../authoring/step/step.js";
+import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
 import {
   type BranchRecord,
   branchContainer,
@@ -401,6 +402,17 @@ async function walkAttempts(options: {
   return { status: "success", node };
 }
 
+function branchOutputOptions(
+  match: { readonly branchId: string; readonly node: ContinuationResult },
+  context: CompletedWalkContext,
+): { readonly workflowInvocation: boolean; readonly failurePolicy: "fail-fast" | "all-settled" } {
+  const record = context.branchRecords.get(match.branchId);
+  return {
+    workflowInvocation: isWorkflowInvocationNode(match.node),
+    failurePolicy: record?.failurePolicy ?? "fail-fast",
+  };
+}
+
 async function foldParallelBranch(options: {
   readonly match: { readonly branchId: string; readonly node: ContinuationResult };
   readonly attempt: CompletedStepAttempt;
@@ -426,6 +438,7 @@ async function foldParallelBranch(options: {
           context.events,
           branchId,
           attempt.completedEvent,
+          branchOutputOptions(match, context),
         );
         if (!recordedOutput) {
           return {
@@ -502,6 +515,7 @@ async function foldParallelBranch(options: {
     context.events,
     branchId,
     attempt.completedEvent,
+    branchOutputOptions(match, context),
   );
   if (!recordedOutput) {
     return {

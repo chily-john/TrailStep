@@ -260,8 +260,11 @@ describe("golden scorecard over engine/core/src", () => {
     // OI-010 fail-fast cancellation adds internal cancellation/scheduler import
     // edges and one test file with six test import edges: production value
     // edges 791 -> 801, files unchanged; the golden test tree pins 299.
-    expect(first.files.production).toBe(299);
-    expect(first.edges.production).toEqual({ total: 1349, value: 801, type: 548 });
+    // Slice 2 fix3 adds branch-replay-events.ts plus the shared branch
+    // settlement helper and workflow-invocation replay wiring: production
+    // files 299 -> 300, edges 1349/801/548 -> 1361/810/551.
+    expect(first.files.production).toBe(300);
+    expect(first.edges.production).toEqual({ total: 1361, value: 810, type: 551 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

@@ -7,7 +7,9 @@ import type {
   RunStateBranch,
   TrackTerminalKind,
 } from "../../../contracts/run-state/run-state.types.js";
+import type { PlainObject } from "../../../json/json.js";
 import { isPlainObject } from "../../../json/json.js";
+import type { ParallelFailurePolicy } from "../../authoring/step/step.js";
 
 export function payloadString(payload: Record<string, unknown>, key: string): string | undefined {
   const value = payload[key];
@@ -179,4 +181,44 @@ export function finalizedCancelledBranches(
     const { wait: _wait, ...rest } = branch;
     return { ...rest, status: "cancelled" };
   });
+}
+
+type BranchSettlementSource = {
+  readonly status: BranchStatus;
+  readonly output?: PlainObject;
+  readonly failure?: Failure;
+  readonly message?: string;
+};
+
+/**
+ * The single settlement rule for a branch handed to a parallel `.post` join:
+ * all-settled joins always receive a `{ status, output|failure, message }`
+ * record, while fail-fast joins receive only a completed branch's raw output.
+ * Shared by the live scheduler, retry-plan reconstruction, and completed-history
+ * replay so the three paths cannot drift.
+ */
+export function branchSettlementForJoin(
+  branch: BranchSettlementSource,
+  failurePolicy: ParallelFailurePolicy,
+): PlainObject | undefined {
+  if (failurePolicy === "all-settled") {
+    return branchSettlementForSummary(branch);
+  }
+  return branch.status === "done" && branch.output !== undefined ? branch.output : undefined;
+}
+
+export function branchSettlementForSummary(branch: BranchSettlementSource): PlainObject {
+  if (branch.status === "failed") {
+    return {
+      status: "failed",
+      ...(branch.failure === undefined ? {} : { failure: branch.failure }),
+      ...(branch.message === undefined ? {} : { message: branch.message }),
+    };
+  }
+
+  return {
+    status: branch.status,
+    output: branch.output ?? {},
+    ...(branch.message === undefined ? {} : { message: branch.message }),
+  };
 }

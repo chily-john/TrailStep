@@ -269,17 +269,17 @@ describe("real registry", () => {
       layer: "runtime",
       gate: "block",
       files: {
-        total: 438,
-        production: 302,
+        total: 439,
+        production: 303,
         tests: 136,
         components: 0,
       },
       edges: {
-        total: 1770,
+        total: 1782,
         production: {
-          total: 1353,
-          value: 801,
-          type: 552,
+          total: 1365,
+          value: 810,
+          type: 555,
         },
         test: 417,
         component: {
@@ -763,15 +763,19 @@ describe("real registry", () => {
     // (plus the orchestrator refs/test files and markdown declaration move):
     // files 1186 -> 1206, edges 3630 -> 3681 (production 2733 -> 2763,
     // value 1782 -> 1804, type 951 -> 959; test 894 -> 915).
+    // Slice 2 fix3 adds branch-replay-events plus the shared branch settlement
+    // wiring used by scheduler, retry-plan and completed-history replay:
+    // files 1206 -> 1207, edges 3681 -> 3693 (production 2763 -> 2775,
+    // value 1804 -> 1813, type 959 -> 962; test 915 holds).
     expect(report.scorecard.files).toEqual({
-      total: 1206,
-      production: 826,
+      total: 1207,
+      production: 827,
       tests: 379,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3681,
-      production: { total: 2763, value: 1804, type: 959 },
+      total: 3693,
+      production: { total: 2775, value: 1813, type: 962 },
       test: 915,
       component: { total: 3, value: 2, type: 1 },
     });

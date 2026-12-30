@@ -124,6 +124,23 @@ async function writeCellOutput(request: RunnerRequest, output: unknown): Promise
   await writeFile(request.outputFile, JSON.stringify(output), "utf8");
 }
 
+function renderedCellResult(prompt: string, taskId: string): string {
+  const lines = prompt.split("\n");
+  const start = lines.findIndex((line) => line.startsWith(`- task ${taskId} `));
+  if (start === -1) {
+    throw new Error(`Rendered history has no result for task ${taskId}.`);
+  }
+  const block = [lines[start]];
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (!line.startsWith("  ")) {
+      break;
+    }
+    block.push(line);
+  }
+  return block.join("\n");
+}
+
 const completedCellOutput = {
   status: "completed" as const,
   summary: "Implemented CSV export.",
@@ -786,6 +803,7 @@ describe("orchestrator S0 conductor", () => {
   it("resumes a cell question asked in a later dispatch round after a previous join", async () => {
     const { cwd, architecture } = await projectWithAcceptedCharter(
       "trailstep-orchestrator-later-cell-question-",
+      { git: true },
     );
     const cellQuestion = "Should round two reuse the round one parser?";
     const parentAnswer = "Yes, reuse the parser.";
@@ -793,7 +811,14 @@ describe("orchestrator S0 conductor", () => {
       [
         {
           type: "dispatch",
-          tasks: [{ id: "round-one", profile: "implementer", task: "ROUND_ONE work" }],
+          tasks: [
+            {
+              id: "round-one",
+              profile: "implementer",
+              task: "ROUND_ONE work",
+              worktree: true,
+            },
+          ],
         },
         {
           type: "dispatch",
@@ -812,6 +837,9 @@ describe("orchestrator S0 conductor", () => {
           await writeCellOutput(request, {
             status: "completed",
             summary: "Round one completed.",
+            result: "Round one result.",
+            changedFiles: ["src/round1.ts"],
+            artifacts: [{ name: "round-one-artifact", path: "artifacts/round1.txt" }],
           });
           return;
         }
@@ -855,6 +883,14 @@ describe("orchestrator S0 conductor", () => {
     });
     expect(controller.decideCalls).toBe(2);
     expect(controller.cellPrompts).toHaveLength(2);
+    const liveRoundOne = renderedCellResult(controller.decidePrompts[1] ?? "", "round-one");
+    expect(liveRoundOne).toContain("status completed: Round one completed.");
+    expect(liveRoundOne).toContain("Result: Round one result.");
+    expect(liveRoundOne).toContain("Changed files: src/round1.ts");
+    expect(liveRoundOne).toContain("Artifacts: round-one-artifact (artifacts/round1.txt)");
+    expect(liveRoundOne).toMatch(/Worktree: .*\.trailstep\/worktrees\//u);
+    expect(liveRoundOne).toContain("cleanup removed (auto)");
+    expect(liveRoundOne).toContain("Turns: 1; questions asked: 0");
 
     await writeFile(
       join(first.runDir, first.wait.artifactPaths.answerFile),
@@ -888,6 +924,7 @@ describe("orchestrator S0 conductor", () => {
     expect(controller.cellPrompts[2]).toContain(cellQuestion);
     expect(controller.cellPrompts[2]).toContain(parentAnswer);
     expect(controller.decidePrompts[2]).toContain("Round two completed after parent answer.");
+    expect(renderedCellResult(controller.decidePrompts[2] ?? "", "round-one")).toBe(liveRoundOne);
   });
 
   it("dispatches a cell after an ask_human-first owner wait is answered", async () => {
@@ -976,13 +1013,21 @@ describe("orchestrator S0 conductor", () => {
   it("dispatches another cell after a dispatch -> ask_human -> answer sequence", async () => {
     const { cwd, architecture } = await projectWithAcceptedCharter(
       "trailstep-orchestrator-owner-between-dispatch-",
+      { git: true },
     );
     const question = "Should I continue with the second task?";
     const controller = createController(
       [
         {
           type: "dispatch",
-          tasks: [{ id: "before-owner", profile: "implementer", task: "TASK_BEFORE_OWNER work" }],
+          tasks: [
+            {
+              id: "before-owner",
+              profile: "implementer",
+              task: "TASK_BEFORE_OWNER work",
+              worktree: true,
+            },
+          ],
         },
         { type: "ask_human", question },
         {
@@ -999,9 +1044,20 @@ describe("orchestrator S0 conductor", () => {
       async (prompt, request) => {
         expect(prompt).toContain(architecture);
         if (prompt.includes("TASK_BEFORE_OWNER")) {
+          if (prompt.includes("Turn: 1 of")) {
+            await writeCellOutput(request, {
+              status: "continue",
+              summary: "First cell first turn.",
+              memoryPatch: "Remember the first cell plan.",
+            });
+            return;
+          }
           await writeCellOutput(request, {
             status: "completed",
             summary: "First cell completed.",
+            result: "First cell result.",
+            changedFiles: ["src/first.ts"],
+            artifacts: [{ name: "first-artifact", path: "artifacts/first.txt" }],
           });
           return;
         }
@@ -1033,7 +1089,15 @@ describe("orchestrator S0 conductor", () => {
       message: question,
     });
     expect(controller.decideCalls).toBe(2);
-    expect(controller.cellPrompts).toHaveLength(1);
+    expect(controller.cellPrompts).toHaveLength(2);
+    const liveBeforeOwner = renderedCellResult(controller.decidePrompts[1] ?? "", "before-owner");
+    expect(liveBeforeOwner).toContain("status completed: First cell completed.");
+    expect(liveBeforeOwner).toContain("Result: First cell result.");
+    expect(liveBeforeOwner).toContain("Changed files: src/first.ts");
+    expect(liveBeforeOwner).toContain("Artifacts: first-artifact (artifacts/first.txt)");
+    expect(liveBeforeOwner).toMatch(/Worktree: .*\.trailstep\/worktrees\//u);
+    expect(liveBeforeOwner).toContain("cleanup removed (auto)");
+    expect(liveBeforeOwner).toContain("Turns: 2; questions asked: 0");
 
     await writeFile(
       join(first.runDir, first.wait.artifactPaths.answerFile),
@@ -1063,9 +1127,134 @@ describe("orchestrator S0 conductor", () => {
       dispatchedCells: 2,
     });
     expect(controller.decideCalls).toBe(4);
-    expect(controller.cellPrompts).toHaveLength(2);
+    expect(controller.cellPrompts).toHaveLength(3);
+    expect(controller.decidePrompts[2]).toContain("First cell completed.");
     expect(controller.decidePrompts[3]).toContain("First cell completed.");
     expect(controller.decidePrompts[3]).toContain("Second cell completed.");
+    expect(renderedCellResult(controller.decidePrompts[2] ?? "", "before-owner")).toBe(
+      liveBeforeOwner,
+    );
+    expect(renderedCellResult(controller.decidePrompts[3] ?? "", "before-owner")).toBe(
+      liveBeforeOwner,
+    );
+  });
+
+  it("preserves failed and blocked cell settlements across a later-round question resume", async () => {
+    const { cwd, architecture } = await projectWithAcceptedCharter(
+      "trailstep-orchestrator-resume-settlements-",
+    );
+    const cellQuestion = "Should round two proceed after the failed cell?";
+    const parentAnswer = "Yes, proceed with round two.";
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [
+            { id: "bad", profile: "implementer", task: "TASK_BAD produce invalid output" },
+            { id: "blocked", profile: "reviewer", task: "TASK_BLOCKED review with missing info" },
+          ],
+        },
+        {
+          type: "dispatch",
+          tasks: [{ id: "round-two", profile: "implementer", task: "ROUND_TWO work" }],
+        },
+        {
+          type: "done",
+          status: "blocked",
+          summary: "Finished after inspecting the failed and blocked cells.",
+        },
+      ],
+      async (prompt, request) => {
+        expect(prompt).toContain(architecture);
+        if (prompt.includes("TASK_BAD")) {
+          await writeCellOutput(request, { status: "not-a-valid-status", summary: "bad" });
+          return;
+        }
+        if (prompt.includes("TASK_BLOCKED")) {
+          await writeCellOutput(request, {
+            status: "blocked",
+            summary: "Blocked needing missing context.",
+            result: "Blocked result.",
+            changedFiles: ["src/blocked.ts"],
+          });
+          return;
+        }
+        if (prompt.includes("ROUND_TWO")) {
+          if (prompt.includes(parentAnswer)) {
+            await writeCellOutput(request, {
+              status: "completed",
+              summary: "Round two completed after the parent answer.",
+            });
+            return;
+          }
+          await writeCellOutput(request, {
+            status: "question",
+            question: cellQuestion,
+            summary: "Need the parent decision for round two.",
+          });
+          return;
+        }
+        throw new Error("Unexpected cell task");
+      },
+    );
+
+    const first = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Dispatch a failing cell and a blocked cell, then ask before round two." },
+      runName: "orchestrator-resume-settlements-run",
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(first.status).toBe("waiting");
+    if (first.status !== "waiting") {
+      throw new Error(`expected the later-round cell question wait, received ${first.status}`);
+    }
+    expect(controller.decideCalls).toBe(2);
+    const liveBad = renderedCellResult(controller.decidePrompts[1] ?? "", "bad");
+    const liveBlocked = renderedCellResult(controller.decidePrompts[1] ?? "", "blocked");
+    expect(liveBad).toContain("status failed:");
+    expect(liveBad).toContain("agent_target_exhausted");
+    expect(liveBad).toContain("validation_failed");
+    expect(liveBlocked).toContain("status blocked: Blocked needing missing context.");
+    expect(liveBlocked).toContain("Result: Blocked result.");
+    expect(liveBlocked).toContain("Changed files: src/blocked.ts");
+    expect(liveBlocked).toContain("Turns: 1; questions asked: 0");
+
+    await writeFile(
+      join(first.runDir, first.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: parentAnswer }),
+      "utf8",
+    );
+
+    const second = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: first.runDir },
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(second.status).toBe("success");
+    if (second.status !== "success") {
+      throw new Error(`${second.failure.code}: ${second.failure.message}`);
+    }
+    expect(second.output).toEqual({
+      status: "blocked",
+      summary: "Finished after inspecting the failed and blocked cells.",
+      actionsTaken: 3,
+      dispatchRounds: 2,
+      dispatchedCells: 3,
+    });
+    expect(controller.decideCalls).toBe(3);
+    const resumed = controller.decidePrompts[2] ?? "";
+    expect(renderedCellResult(resumed, "bad")).toBe(liveBad);
+    expect(renderedCellResult(resumed, "blocked")).toBe(liveBlocked);
+    expect(resumed).not.toContain("orchestrator_cell_output_invalid");
+    expect(resumed).toContain("Round two completed after the parent answer.");
   });
 
   it("rejects a semantically invalid dispatch action without invoking cells", async () => {

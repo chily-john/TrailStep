@@ -1,7 +1,12 @@
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { Failure } from "../../../../contracts/failures/failures.js";
 import type { PlainObject } from "../../../../json/json.js";
-import type { ContinuationResult, ParallelNode, StepNode } from "../../../authoring/step/step.js";
+import type {
+  ContinuationResult,
+  ParallelFailurePolicy,
+  ParallelNode,
+  StepNode,
+} from "../../../authoring/step/step.js";
 import {
   firstPromptPhase,
   getStepPhases,
@@ -13,6 +18,7 @@ import { readPlainPayload } from "../../../run-store/events/events.js";
 import { withStepContext } from "../../../run-store/run-context/run-context.js";
 import {
   branchKeyOf,
+  branchSettlementForJoin,
   deriveRunState,
   matchPlannedBranch,
 } from "../../../run-store/run-state/run-state.js";
@@ -25,6 +31,7 @@ export interface BranchRecord {
   readonly parentBranchId?: string;
   readonly joinContinuation?: boolean;
   readonly planPath: readonly number[];
+  readonly failurePolicy: ParallelFailurePolicy;
 }
 
 export interface CompletedWalkContext {
@@ -161,12 +168,15 @@ export function readBranchRecords(events: readonly Event[]): ReadonlyMap<string,
       childCounts.set(parentBranchId, siblingIndex + 1);
       planPath = [...parentPath, siblingIndex];
     }
+    const failurePolicy =
+      event.payload.failurePolicy === "all-settled" ? "all-settled" : "fail-fast";
     records.set(branchId, {
       branchId,
       ...(branchKey === undefined ? {} : { branchKey }),
       ...(parentBranchId === undefined ? {} : { parentBranchId }),
       ...(joinContinuation ? { joinContinuation: true } : {}),
       planPath,
+      failurePolicy,
     });
   }
   return records;
@@ -355,15 +365,33 @@ export async function readParallelBranchOutput(
   events: readonly Event[],
   branchId: string,
   completedEvent: Event,
+  options: {
+    readonly workflowInvocation?: boolean;
+    readonly failurePolicy?: ParallelFailurePolicy;
+  } = {},
 ): Promise<PlainObject | undefined> {
+  const branch = deriveRunState(events).branches.find(
+    (candidate) => candidate.branchId === branchId,
+  );
+  // A workflow invocation branch's last inner step event carries that step's
+  // own output (for example an agent-cell turn output), not the branch
+  // settlement the scheduler handed to the `.post` join (the invoked
+  // workflow's output or its failed settlement). Prefer the persisted branch
+  // settlement once the branch is terminal so resumed history matches live.
+  const terminal =
+    branch?.status === "done" || branch?.status === "failed" || branch?.status === "cancelled";
+  if (options.workflowInvocation === true && branch !== undefined && terminal) {
+    const settlement = branchSettlementForJoin(branch, options.failurePolicy ?? "fail-fast");
+    if (settlement !== undefined) {
+      return settlement;
+    }
+  }
+
   const fromEvent = readPlainPayload(completedEvent, "output");
   if (fromEvent !== undefined) {
     return fromEvent;
   }
 
-  const branch = deriveRunState(events).branches.find(
-    (candidate) => candidate.branchId === branchId,
-  );
   return branch?.output;
 }
 

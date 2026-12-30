@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { findRepoRoot, workspacePackageDirectories } from "./root.js";
 
@@ -433,6 +434,217 @@ function lanesFor(pkg: LanePartitionPackage): { readonly fast: string[]; readonl
   };
 }
 
+const SLOW_TIMEOUT_THRESHOLD_MS = 10_000;
+const TEST_TIMEOUT_ROOTS = new Set(["it", "test", "describe"]);
+const HOOK_TIMEOUT_ROOTS = new Set([
+  "beforeAll",
+  "afterAll",
+  "beforeEach",
+  "afterEach",
+  "aroundAll",
+  "aroundEach",
+]);
+
+/**
+ * Explicit fast-lane test/test-level timeouts above the shared 10s default.
+ * Values are repo-relative file paths -> every allowed timeout value (sorted,
+ * one entry per occurrence) so a new slow opt-in in an already-listed file
+ * still fails until this literal allowlist is updated.
+ */
+const FAST_LANE_SLOW_TIMEOUT_ALLOWLIST: Readonly<Record<string, readonly number[]>> = {
+  "engine/authoring/src/index.test.ts": [30_000, 30_000, 30_000, 30_000],
+  "engine/cli/src/internal/commands/integrations/mcp/command.test.ts": [
+    30_000, 30_000, 30_000, 30_000,
+  ],
+  "engine/cli/src/internal/commands/run-control/continue/background-continue.test.ts": [
+    20_000, 20_000, 20_000, 20_000, 20_000, 20_000,
+  ],
+  "engine/cli/src/internal/project/storage-lifecycle/storage-lifecycle.test.ts": [30_000],
+  "engine/core/src/internal/run-store/run-context/run-context-storage.test.ts": [15_000],
+  "engine/core/test/run-state-contract-exhaustive.test.ts": [120_000],
+  "engine/mcp/test/discovery-wrappers.test.ts": [30_000, 30_000, 30_000],
+  "engine/mcp/test/run-workflow-detached-survival.test.ts": [60_000],
+  "engine/mcp/test/run-workflow-input-transport.test.ts": [30_000, 30_000],
+  "engine/mcp/test/run-wrapper-contract.test.ts": [30_000, 30_000, 30_000, 30_000],
+  "engine/mcp/test/server-contract.test.ts": [20_000],
+  "engine/mcp/test/six-tool-surface.test.ts": [30_000, 30_000, 30_000, 30_000, 30_000],
+  "engine/mcp/test/trst-run-state-contract.test.ts": [20_000, 20_000],
+  "engine/trailtest/src/helpers.test.ts": [30_000, 30_000, 30_000, 30_000],
+  "mountain/arch/src/checker.test.ts": [30_000, 60_000, 60_000, 60_000, 120_000, 120_000],
+  "mountain/arch/src/custom-rules.test.ts": [120_000, 120_000, 120_000, 120_000, 120_000, 120_000],
+  "mountain/arch/src/minimal-profile.test.ts": [
+    60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000,
+    60_000, 60_000, 60_000,
+  ],
+  "mountain/trailstep-policy/src/cli.test.ts": [120_000, 120_000, 120_000, 120_000, 120_000],
+  "mountain/trailstep-policy/src/engine/golden.test.ts": [30_000, 60_000],
+  "mountain/trailstep-policy/src/repo/dependency-ladder.test.ts": [30_000, 30_000],
+  "mountain/trailstep-policy/src/repo/lane-partition.test.ts": [30_000],
+  "mountain/trailstep-policy/src/repo/portable-arch-cli.test.ts": [60_000, 120_000],
+  "mountain/trailstep-policy/src/repo/redundant-lint-entrypoint.test.ts": [60_000],
+  "mountain/trailstep-policy/src/repo/test-hygiene.test.ts": [30_000],
+  "mountain/trailstep-policy/src/scorecard.test.ts": [120_000, 120_000, 120_000],
+};
+
+function rootCallIdentifier(expression: ts.Expression): string | undefined {
+  if (ts.isIdentifier(expression)) {
+    return expression.text;
+  }
+  if (
+    ts.isPropertyAccessExpression(expression) ||
+    ts.isCallExpression(expression) ||
+    ts.isParenthesizedExpression(expression) ||
+    ts.isNonNullExpression(expression)
+  ) {
+    return rootCallIdentifier(expression.expression);
+  }
+  return undefined;
+}
+
+function numericLiteralValue(expression: ts.Expression): number | undefined {
+  if (ts.isNumericLiteral(expression)) {
+    return Number(expression.text.replaceAll("_", ""));
+  }
+  if (ts.isParenthesizedExpression(expression)) {
+    return numericLiteralValue(expression.expression);
+  }
+  return undefined;
+}
+
+function collectNumericConstants(sourceFile: ts.SourceFile): Map<string, number> {
+  const constants = new Map<string, number>();
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer !== undefined
+    ) {
+      const value = numericLiteralValue(node.initializer);
+      if (value !== undefined) {
+        constants.set(node.name.text, value);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return constants;
+}
+
+function timeoutValue(
+  expression: ts.Expression,
+  constants: ReadonlyMap<string, number>,
+): number | undefined {
+  const literal = numericLiteralValue(expression);
+  if (literal !== undefined) {
+    return literal;
+  }
+  if (ts.isIdentifier(expression)) {
+    return constants.get(expression.text);
+  }
+  return undefined;
+}
+
+function optionsTimeout(
+  call: ts.CallExpression,
+  constants: ReadonlyMap<string, number>,
+): number | undefined {
+  const options = call.arguments[1];
+  if (options === undefined || !ts.isObjectLiteralExpression(options)) {
+    return undefined;
+  }
+  for (const property of options.properties) {
+    if (
+      ts.isPropertyAssignment(property) &&
+      ts.isIdentifier(property.name) &&
+      property.name.text === "timeout"
+    ) {
+      return timeoutValue(property.initializer, constants);
+    }
+  }
+  return undefined;
+}
+
+/** Explicit Vitest test/suite/hook timeouts in one source file, > shared default. */
+function slowTimeoutsInSource(source: string): readonly number[] {
+  const sourceFile = ts.createSourceFile("fixture.test.ts", source, ts.ScriptTarget.Latest, true);
+  const constants = collectNumericConstants(sourceFile);
+  const slowTimeouts: number[] = [];
+
+  const record = (value: number | undefined): void => {
+    if (value !== undefined && value > SLOW_TIMEOUT_THRESHOLD_MS) {
+      slowTimeouts.push(value);
+    }
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const root = rootCallIdentifier(node.expression);
+      if (root !== undefined && TEST_TIMEOUT_ROOTS.has(root)) {
+        record(optionsTimeout(node, constants));
+        const timeoutArg = node.arguments[2];
+        if (timeoutArg !== undefined) {
+          record(timeoutValue(timeoutArg, constants));
+        }
+      } else if (root !== undefined && HOOK_TIMEOUT_ROOTS.has(root)) {
+        const timeoutArg = node.arguments[1];
+        if (timeoutArg !== undefined) {
+          record(timeoutValue(timeoutArg, constants));
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+
+  return slowTimeouts.sort((left, right) => left - right);
+}
+
+function slowTimeoutViolations(
+  sources: readonly { readonly path: string; readonly source: string }[],
+  allowlist: Readonly<Record<string, readonly number[]>>,
+): string[] {
+  const actual = new Map<string, readonly number[]>();
+  for (const file of sources) {
+    const slowTimeouts = slowTimeoutsInSource(file.source);
+    if (slowTimeouts.length > 0) {
+      actual.set(file.path, slowTimeouts);
+    }
+  }
+
+  const violations: string[] = [];
+  const paths = new Set([...actual.keys(), ...Object.keys(allowlist)]);
+  for (const file of [...paths].sort()) {
+    const expected = [...(allowlist[file] ?? [])].sort((left, right) => left - right);
+    const observed = actual.get(file) ?? [];
+    if (
+      expected.length !== observed.length ||
+      expected.some((value, index) => value !== observed[index])
+    ) {
+      violations.push(
+        `${file}: explicit >${SLOW_TIMEOUT_THRESHOLD_MS}ms fast-lane timeouts must match the literal allowlist (allowed ${JSON.stringify(expected)}, found ${JSON.stringify(observed)})`,
+      );
+    }
+  }
+  return violations;
+}
+
+function fastLaneTestSources(): readonly { readonly path: string; readonly source: string }[] {
+  const sources: { path: string; source: string }[] = [];
+  for (const pkg of workspaceLaneInputs()) {
+    const fast = parseLaneCommand(pkg.scripts["test:fast"] ?? "");
+    if (!fast.ok) {
+      throw new Error(`${pkg.directory}: test:fast script is not understood: ${fast.error}`);
+    }
+    for (const file of laneFiles(pkg.testFiles, fast.lane)) {
+      sources.push({
+        path: `${pkg.directory}/${file}`,
+        source: readFileSync(join(repoRoot, pkg.directory, file), "utf8"),
+      });
+    }
+  }
+  return sources;
+}
+
 describe("test lane partition guard", () => {
   it("partitions every workspace package's test files across test:fast and test:e2e", () => {
     const violations = lanePartitionViolations(workspaceLaneInputs());
@@ -665,4 +877,73 @@ describe("test lane partition guard", () => {
 
     expect(violations).toEqual([]);
   });
+});
+
+describe("fast-lane timeout guard", () => {
+  it("keeps the shared Vitest test/hook timeout at 10s", () => {
+    const shared = readFileSync(join(repoRoot, "vitest.shared.ts"), "utf8");
+    for (const key of ["testTimeout", "hookTimeout"]) {
+      const match = new RegExp(`${key}:\\s*(\\d[\\d_]*)`, "u").exec(shared);
+      expect(match, `${key} must be a numeric literal in vitest.shared.ts`).not.toBeNull();
+      expect(Number((match?.[1] ?? "").replaceAll("_", "")), key).toBe(10_000);
+    }
+  });
+
+  it("detects only explicit >10s test/suite/hook timeouts, not unrelated options or timed-out calls", () => {
+    const source = [
+      'import { beforeAll, describe, it } from "vitest";',
+      "const BIG = 30_000;",
+      'it("default", () => { const options = { timeout: 60_000 }; });',
+      'it("at default", () => {}, 10_000);',
+      'it("numeric opt-in", () => {}, 12_000);',
+      'it("named const opt-in", () => {}, BIG);',
+      'it("options opt-in", { timeout: 20_000 }, () => {});',
+      'it("named options opt-in", { timeout: BIG }, () => {});',
+      'describe("suite opt-in", { timeout: 15_000 }, () => {});',
+      'describe("suite arg opt-in", () => {}, 11_000);',
+      'it.each([1])("each opt-in", () => {}, 14_000);',
+      "beforeAll(() => {}, BIG);",
+      'it("runtime timeout option", () => { spawnSync("x", [], { timeout: 90_000 }); });',
+    ].join("\n");
+
+    expect(slowTimeoutsInSource(source)).toEqual([
+      11_000, 12_000, 14_000, 15_000, 20_000, 30_000, 30_000, 30_000,
+    ]);
+  });
+
+  it("allows only listed timeouts and rejects new slow opt-ins or growth", () => {
+    const allowed = { "a.test.ts": [20_000] } as const;
+    const clean = [{ path: "a.test.ts", source: 'it("slow", () => {}, 20_000);' }];
+    expect(slowTimeoutViolations(clean, allowed)).toEqual([]);
+    expect(
+      slowTimeoutViolations(
+        [{ path: "a.test.ts", source: 'it("slow", () => {}, 30_000);' }],
+        allowed,
+      ),
+    ).toHaveLength(1);
+    expect(
+      slowTimeoutViolations(
+        [
+          {
+            path: "a.test.ts",
+            source: 'it("slow", () => {}, 20_000); it("second", () => {}, 20_000);',
+          },
+        ],
+        allowed,
+      ),
+    ).toHaveLength(1);
+    const extraFileViolations = slowTimeoutViolations(
+      [{ path: "b.test.ts", source: 'it("slow", () => {}, 20_000);' }],
+      allowed,
+    );
+    // Both the unlisted slow opt-in and the stale allowlist entry are reported.
+    expect(extraFileViolations).toHaveLength(2);
+    expect(extraFileViolations.join("\n")).toContain("b.test.ts");
+  });
+
+  it("keeps every explicit >10s timeout in fast-lane tests on the literal allowlist", () => {
+    const sources = fastLaneTestSources();
+    expect(sources.length).toBeGreaterThan(100);
+    expect(slowTimeoutViolations(sources, FAST_LANE_SLOW_TIMEOUT_ALLOWLIST)).toEqual([]);
+  }, 30_000); // Parses every fast-lane test file with the TS AST; explicit slow opt-in.
 });

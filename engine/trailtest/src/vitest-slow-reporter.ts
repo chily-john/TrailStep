@@ -1,4 +1,22 @@
-import type { Reporter, TestCase } from "vitest/node";
+/**
+ * Minimal structural subset of Vitest's `TestCase` consumed by the reporter.
+ * Keeping it local means the published `@trailstep/trailtest` public types do
+ * not require `vitest` to be installed as a dependency; the unit test asserts
+ * assignability against the real Vitest types.
+ */
+interface SlowTestDiagnostic {
+  readonly duration: number;
+}
+
+interface SlowTestModule {
+  readonly relativeModuleId: string;
+}
+
+interface SlowTestReporterTestCase {
+  readonly fullName: string;
+  readonly module: SlowTestModule;
+  diagnostic(): SlowTestDiagnostic | undefined;
+}
 
 /** Environment variable that overrides the slow-test reporting threshold (ms). */
 export const SLOW_TEST_THRESHOLD_ENV = "TRAILSTEP_SLOW_TEST_THRESHOLD_MS";
@@ -39,7 +57,7 @@ function resolveThreshold(override: number | undefined): number {
  * writes to stderr and never fails a run, so stdout machine reporters stay
  * intact.
  */
-export class SlowTestReporter implements Reporter {
+export class SlowTestReporter {
   private readonly thresholdMs: number;
   private readonly write: (line: string) => void;
   private readonly slowTests: SlowTestRecord[] = [];
@@ -53,7 +71,7 @@ export class SlowTestReporter implements Reporter {
       });
   }
 
-  onTestCaseResult(testCase: TestCase): void {
+  onTestCaseResult(testCase: SlowTestReporterTestCase): void {
     const diagnostic = testCase.diagnostic();
     if (diagnostic === undefined || diagnostic.duration <= this.thresholdMs) {
       return;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TestCase } from "vitest/node";
+import type { Reporter, TestCase } from "vitest/node";
 
 import { withEnv } from "./sandbox.js";
 import {
@@ -12,12 +12,12 @@ function syntheticTestCase(options: {
   readonly name: string;
   readonly durationMs: number;
   readonly file?: string;
-}): TestCase {
+}): Parameters<SlowTestReporter["onTestCaseResult"]>[0] {
   return {
     fullName: options.name,
     module: { relativeModuleId: options.file ?? "src/synthetic.test.ts" },
     diagnostic: () => ({ duration: options.durationMs }),
-  } as unknown as TestCase;
+  };
 }
 
 function captureReporter(options: { readonly thresholdMs?: number } = {}) {
@@ -87,6 +87,15 @@ describe("SlowTestReporter", () => {
       `Vitest slow tests (>${DEFAULT_SLOW_TEST_THRESHOLD_MS}ms): 1`,
       `  ${DEFAULT_SLOW_TEST_THRESHOLD_MS + 1}ms  src/synthetic.test.ts > above default`,
     ]);
+  });
+
+  it("stays structurally compatible with Vitest's Reporter and TestCase contracts", () => {
+    const reporter: Reporter = new SlowTestReporter({ write: () => undefined });
+    const acceptsVitestTestCase = (testCase: TestCase): void => {
+      new SlowTestReporter({ write: () => undefined }).onTestCaseResult(testCase);
+    };
+    expect(reporter).toBeInstanceOf(SlowTestReporter);
+    expect(typeof acceptsVitestTestCase).toBe("function");
   });
 
   it("prints nothing when no test exceeds the threshold", () => {

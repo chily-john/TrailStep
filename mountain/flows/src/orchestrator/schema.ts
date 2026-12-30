@@ -11,7 +11,9 @@ import {
   ORCHESTRATOR_EVIDENCE_STATE_KEY,
   type OrchestratorDecisionEvidenceSummary,
   type OrchestratorEvidenceStore,
+  type OrchestratorGateRejectionEvidenceEntry,
   type OrchestratorVerifyEvidenceEntry,
+  type OrchestratorWaiverEvidenceEntry,
 } from "./evidence.js";
 
 export const DEFAULT_ORCHESTRATOR_MAX_ACTIONS = 16;
@@ -110,6 +112,7 @@ export interface OrchestratorDispatchAction extends Record<string, unknown> {
 export interface OrchestratorAskHumanAction extends Record<string, unknown> {
   readonly type: "ask_human";
   readonly question: string;
+  readonly waiver?: boolean;
 }
 
 export interface OrchestratorVerifyAction extends Record<string, unknown> {
@@ -165,6 +168,7 @@ export const orchestratorActionShape = jsonSchema<OrchestratorAction>({
       properties: {
         type: { const: "ask_human" },
         question: { type: "string" },
+        waiver: { type: "boolean" },
       },
       required: ["type", "question"],
       additionalProperties: false,
@@ -203,6 +207,21 @@ export const orchestratorOwnerAnswerShape = jsonSchema<OrchestratorOwnerAnswer>(
     answer: { type: "string" },
   },
   required: ["answer"],
+  additionalProperties: false,
+});
+
+export interface OrchestratorWaiverAnswer extends Record<string, unknown> {
+  readonly approve: boolean;
+  readonly reason: string;
+}
+
+export const orchestratorWaiverAnswerShape = jsonSchema<OrchestratorWaiverAnswer>({
+  type: "object",
+  properties: {
+    approve: { type: "boolean" },
+    reason: { type: "string" },
+  },
+  required: ["approve", "reason"],
   additionalProperties: false,
 });
 
@@ -253,11 +272,19 @@ export interface OrchestratorOwnerAnswerHistoryEntry extends Record<string, unkn
   readonly answer: string;
 }
 
+export type OrchestratorWaiverAnswerHistoryEntry = Omit<OrchestratorWaiverEvidenceEntry, "kind"> & {
+  readonly kind: "waiver_answer";
+};
+
+export type OrchestratorGateRejectionHistoryEntry = OrchestratorGateRejectionEvidenceEntry;
+
 export type OrchestratorHistoryEntry =
   | OrchestratorActionHistoryEntry
   | OrchestratorDispatchHistoryEntry
   | OrchestratorVerifyResultHistoryEntry
-  | OrchestratorOwnerAnswerHistoryEntry;
+  | OrchestratorOwnerAnswerHistoryEntry
+  | OrchestratorWaiverAnswerHistoryEntry
+  | OrchestratorGateRejectionHistoryEntry;
 
 export interface OrchestratorDecisionInput extends Record<string, unknown> {
   readonly request: string;
@@ -316,6 +343,7 @@ export interface OrchestratorAskHumanStepInput extends Record<string, unknown> {
   readonly progress: OrchestratorProgress;
   readonly actionSequence: number;
   readonly question: string;
+  readonly waiver?: boolean;
 }
 
 export interface OrchestratorVerifyStepInput extends Record<string, unknown> {

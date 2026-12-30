@@ -24,13 +24,31 @@ const ACCEPTED_PROJECT = fileURLToPath(
 );
 const ACCEPTED_MOUNTAIN = join(ACCEPTED_PROJECT, ".mountain");
 
+const TEST_VERIFICATION_COMMAND = 'node -e "process.exit(0)"';
 const TEST_VERIFICATION_COMMANDS = {
-  edit: "pnpm lint",
-  focusedTests: "pnpm --filter @mountain/flows test:fast",
-  fullGate: "pnpm verify",
-  realSurface: "pnpm build",
-  generatedSync: "pnpm arch:check --check",
+  edit: TEST_VERIFICATION_COMMAND,
+  focusedTests: TEST_VERIFICATION_COMMAND,
+  fullGate: TEST_VERIFICATION_COMMAND,
+  realSurface: TEST_VERIFICATION_COMMAND,
+  generatedSync: TEST_VERIFICATION_COMMAND,
 } as const;
+
+const REVIEW_PROOF_MARKER = "REVIEW_PROOF";
+const reviewerProofTask = {
+  id: "review-proof",
+  profile: "reviewer" as const,
+  task: `${REVIEW_PROOF_MARKER} independently review the completed work and report findings.`,
+};
+const reviewerProofAction: OrchestratorAction = {
+  type: "dispatch",
+  tasks: [reviewerProofTask],
+};
+const freshVerifyAction: OrchestratorAction = { type: "verify", keys: ["fullGate"] };
+const reviewerProofOutput = {
+  status: "completed" as const,
+  summary: "Review completed with no blocking findings.",
+  findings: [],
+};
 
 async function writeTestVerificationContract(
   cwd: string,
@@ -82,10 +100,13 @@ async function acceptedArchitecture(): Promise<string> {
 
 async function projectWithAcceptedCharter(
   prefix: string,
-  options: { readonly git?: boolean } = {},
+  options: { readonly git?: boolean; readonly verificationContract?: boolean } = {},
 ): Promise<{ readonly cwd: string; readonly architecture: string }> {
   const cwd = tmpProject(prefix);
   await cp(ACCEPTED_MOUNTAIN, join(cwd, ".mountain"), { recursive: true });
+  if (options.verificationContract !== false) {
+    await writeTestVerificationContract(cwd);
+  }
   if (options.git === true) {
     initGitRepoInto(cwd, {
       initialBranch: "main",
@@ -204,6 +225,8 @@ describe("orchestrator S0 conductor", () => {
           ],
         },
         { type: "ask_human", question },
+        reviewerProofAction,
+        freshVerifyAction,
         {
           type: "done",
           status: "completed",
@@ -213,6 +236,10 @@ describe("orchestrator S0 conductor", () => {
       ],
       async (prompt, request) => {
         expect(prompt).toContain(architecture);
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
         await writeCellOutput(request, completedCellOutput);
       },
     );
@@ -282,15 +309,16 @@ describe("orchestrator S0 conductor", () => {
       status: "completed",
       summary: "CSV export implemented and ready for owner use.",
       result: "CSV exporter and tests landed.",
-      actionsTaken: 3,
-      dispatchRounds: 1,
-      dispatchedCells: 1,
+      actionsTaken: 5,
+      dispatchRounds: 2,
+      dispatchedCells: 2,
     });
-    expect(controller.cellPrompts).toHaveLength(1);
-    expect(controller.decideCalls).toBe(3);
+    expect(controller.cellPrompts).toHaveLength(2);
+    expect(controller.decideCalls).toBe(5);
     expect(controller.decidePrompts[2]).toContain(architecture);
     expect(controller.decidePrompts[2]).toContain(question);
     expect(controller.decidePrompts[2]).toContain("Comma-separated with a header row.");
+    expect(controller.decidePrompts[4]).toContain("Done gate: satisfied (basis: reviewer_verify)");
 
     expect(orchestratorVisitedStepIds(result.events)).toEqual([
       "load-charter",
@@ -298,6 +326,10 @@ describe("orchestrator S0 conductor", () => {
       "dispatch",
       "decide",
       "ask-human",
+      "decide",
+      "dispatch",
+      "decide",
+      "verify",
       "decide",
     ]);
     const completed = result.events.find((event) => event.type === "workflow.completed");
@@ -425,6 +457,7 @@ describe("orchestrator S0 conductor", () => {
   it("falls back to root package.json scripts and forwards the rendered verification section through decisions and cells", async () => {
     const { cwd } = await projectWithAcceptedCharter(
       "trailstep-orchestrator-verification-fallback-",
+      { verificationContract: false },
     );
     await writeFile(
       join(cwd, "package.json"),
@@ -446,7 +479,7 @@ describe("orchestrator S0 conductor", () => {
           type: "dispatch",
           tasks: [{ id: "implement", profile: "implementer", task: "IMPLEMENT the change." }],
         },
-        { type: "ask_human", question: "Continue?" },
+        { type: "ask_human", question: "Continue?", waiver: true },
         { type: "done", status: "completed", summary: "Change implemented." },
       ],
       async (prompt, request) => {
@@ -486,7 +519,7 @@ describe("orchestrator S0 conductor", () => {
 
     await writeFile(
       join(result.runDir, result.wait.artifactPaths.answerFile),
-      JSON.stringify({ answer: "Yes." }),
+      JSON.stringify({ approve: true, reason: "Owner accepts the fallback contract." }),
       "utf8",
     );
     result = await runWorkflow({
@@ -500,10 +533,15 @@ describe("orchestrator S0 conductor", () => {
     expect(result.status).toBe("success");
     expect(controller.decidePrompts[2]).toContain("## Project verification contract");
     expect(controller.decidePrompts[2]).toContain("- fullGate: `pnpm run verify`");
+    expect(controller.decidePrompts[2]).toContain("Owner waiver answer after action 2");
+    expect(controller.decidePrompts[2]).toContain("approve=true");
+    expect(controller.decidePrompts[2]).toContain("Done gate: satisfied (basis: waiver)");
   });
 
   it("renders a no-commands verification section when neither the file nor matching scripts exist", async () => {
-    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-verification-none-");
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-verification-none-", {
+      verificationContract: false,
+    });
     const controller = createController(
       [{ type: "done", status: "blocked", summary: "Nothing to verify." }],
       async () => {
@@ -617,13 +655,19 @@ describe("orchestrator S0 conductor", () => {
           tasks: [{ id: "explore", profile: "explorer", task: "Map the parser entry points." }],
         },
         { type: "ask_human", question },
+        reviewerProofAction,
+        freshVerifyAction,
         {
           type: "done",
           status: "completed",
           summary: "Parser question answered and work complete.",
         },
       ],
-      async (_prompt, request) => {
+      async (prompt, request) => {
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
         await writeCellOutput(request, {
           status: "completed",
           summary: "Mapped parser entry points.",
@@ -667,15 +711,15 @@ describe("orchestrator S0 conductor", () => {
     }
     expect(result.output).toMatchObject({
       status: "completed",
-      actionsTaken: 3,
-      dispatchRounds: 1,
-      dispatchedCells: 1,
+      actionsTaken: 5,
+      dispatchRounds: 2,
+      dispatchedCells: 2,
     });
-    expect(controller.cellPrompts).toHaveLength(1);
+    expect(controller.cellPrompts).toHaveLength(2);
     expect(controller.decidePrompts[2]).toContain(architecture);
     expect(controller.decidePrompts[2]).toContain("## Project verification contract");
     expect(controller.decidePrompts[2]).toContain("Source: file (.mountain/verification.json)");
-    expect(controller.decidePrompts[2]).toContain("- fullGate: `pnpm verify`");
+    expect(controller.decidePrompts[2]).toContain('- fullGate: `node -e "process.exit(0)"`');
   });
 
   it("fails fast with orchestrator_action_budget_exhausted instead of looping", async () => {
@@ -833,6 +877,8 @@ describe("orchestrator S0 conductor", () => {
             },
           ],
         },
+        reviewerProofAction,
+        freshVerifyAction,
         {
           type: "done",
           status: "completed",
@@ -840,6 +886,10 @@ describe("orchestrator S0 conductor", () => {
         },
       ],
       async (prompt, request) => {
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
         const marker = markers.find((candidate) => prompt.includes(candidate));
         if (marker === undefined) {
           throw new Error("Cell prompt did not include a task marker");
@@ -880,9 +930,9 @@ describe("orchestrator S0 conductor", () => {
     }
     expect(result.output).toMatchObject({
       status: "completed",
-      actionsTaken: 3,
-      dispatchRounds: 2,
-      dispatchedCells: 3,
+      actionsTaken: 5,
+      dispatchRounds: 3,
+      dispatchedCells: 4,
     });
     expect(turnCounts.get("TASKID_ONE")).toBe(2);
     expect(turnCounts.get("TASKID_TWO")).toBe(2);
@@ -912,7 +962,7 @@ describe("orchestrator S0 conductor", () => {
     expect(executionPaths).toHaveLength(3);
     expect(new Set(executionPaths).size).toBe(3);
 
-    const finalDecidePrompt = controller.decidePrompts[2] ?? "";
+    const finalDecidePrompt = controller.decidePrompts.at(-1) ?? "";
     const worktrees = Array.from(
       finalDecidePrompt.matchAll(/Worktree: (\S+) \(branch ([^)]+)\)/gu),
     ).map((match) => ({ path: String(match[1]), branch: String(match[2]) }));
@@ -946,9 +996,15 @@ describe("orchestrator S0 conductor", () => {
               },
             ],
           },
+          reviewerProofAction,
+          freshVerifyAction,
           { type: "done", status: "completed", summary: "Worktree cell completed." },
         ],
-        async (_prompt, request) => {
+        async (prompt, request) => {
+          if (prompt.includes(REVIEW_PROOF_MARKER)) {
+            await writeCellOutput(request, reviewerProofOutput);
+            return;
+          }
           // A dirty worktree is kept on completion, so its branch remains in git
           // for the next run with the same requested run name.
           await writeFile(join(request.cwd, "dirty.txt"), "keep this worktree\n", "utf8");
@@ -1020,6 +1076,8 @@ describe("orchestrator S0 conductor", () => {
             },
           ],
         },
+        reviewerProofAction,
+        freshVerifyAction,
         {
           type: "done",
           status: "completed",
@@ -1029,6 +1087,10 @@ describe("orchestrator S0 conductor", () => {
       ],
       async (prompt, request) => {
         expect(prompt).toContain(architecture);
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
         if (!prompt.includes(parentAnswer)) {
           await writeCellOutput(request, {
             status: "question",
@@ -1090,15 +1152,16 @@ describe("orchestrator S0 conductor", () => {
       status: "completed",
       summary: "Cell answered and CSV export finished.",
       result: "Exporter completed after the parent answer.",
-      actionsTaken: 2,
-      dispatchRounds: 1,
-      dispatchedCells: 1,
+      actionsTaken: 4,
+      dispatchRounds: 2,
+      dispatchedCells: 2,
     });
-    expect(controller.cellPrompts).toHaveLength(2);
+    expect(controller.cellPrompts).toHaveLength(3);
     expect(controller.cellPrompts[1]).toContain(cellQuestion);
     expect(controller.cellPrompts[1]).toContain(parentAnswer);
-    expect(controller.decideCalls).toBe(2);
+    expect(controller.decideCalls).toBe(4);
     expect(controller.decidePrompts[1]).toContain("Implemented CSV export with RFC 4180 quoting.");
+    expect(controller.decidePrompts[3]).toContain("Done gate: satisfied (basis: reviewer_verify)");
   });
 
   it("resumes a cell question asked in a later dispatch round after a previous join", async () => {
@@ -1125,6 +1188,8 @@ describe("orchestrator S0 conductor", () => {
           type: "dispatch",
           tasks: [{ id: "round-two", profile: "implementer", task: "ROUND_TWO work" }],
         },
+        reviewerProofAction,
+        freshVerifyAction,
         {
           type: "done",
           status: "completed",
@@ -1134,6 +1199,10 @@ describe("orchestrator S0 conductor", () => {
       ],
       async (prompt, request) => {
         expect(prompt).toContain(architecture);
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
         if (prompt.includes("ROUND_ONE")) {
           await writeCellOutput(request, {
             status: "completed",
@@ -1216,12 +1285,12 @@ describe("orchestrator S0 conductor", () => {
       status: "completed",
       summary: "Both dispatch rounds completed.",
       result: "Round two completed after the parent answer.",
-      actionsTaken: 3,
-      dispatchRounds: 2,
-      dispatchedCells: 2,
+      actionsTaken: 5,
+      dispatchRounds: 3,
+      dispatchedCells: 3,
     });
-    expect(controller.decideCalls).toBe(3);
-    expect(controller.cellPrompts).toHaveLength(3);
+    expect(controller.decideCalls).toBe(5);
+    expect(controller.cellPrompts).toHaveLength(4);
     expect(controller.cellPrompts[2]).toContain(cellQuestion);
     expect(controller.cellPrompts[2]).toContain(parentAnswer);
     expect(controller.decidePrompts[2]).toContain("Round two completed after parent answer.");
@@ -1240,6 +1309,8 @@ describe("orchestrator S0 conductor", () => {
           type: "dispatch",
           tasks: [{ id: "after-owner", profile: "implementer", task: "TASK_AFTER_OWNER work" }],
         },
+        reviewerProofAction,
+        freshVerifyAction,
         {
           type: "done",
           status: "completed",
@@ -1248,6 +1319,10 @@ describe("orchestrator S0 conductor", () => {
         },
       ],
       async (prompt, request) => {
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
         expect(prompt).toContain(architecture);
         expect(prompt).toContain("TASK_AFTER_OWNER");
         await writeCellOutput(request, {
@@ -1302,12 +1377,12 @@ describe("orchestrator S0 conductor", () => {
       status: "completed",
       summary: "Implemented after the owner answered.",
       result: "Cell completed.",
-      actionsTaken: 3,
-      dispatchRounds: 1,
-      dispatchedCells: 1,
+      actionsTaken: 5,
+      dispatchRounds: 2,
+      dispatchedCells: 2,
     });
-    expect(controller.decideCalls).toBe(3);
-    expect(controller.cellPrompts).toHaveLength(1);
+    expect(controller.decideCalls).toBe(5);
+    expect(controller.cellPrompts).toHaveLength(2);
     expect(controller.decidePrompts[2]).toContain("Owner-gated task completed.");
   });
 
@@ -1335,6 +1410,8 @@ describe("orchestrator S0 conductor", () => {
           type: "dispatch",
           tasks: [{ id: "after-owner", profile: "implementer", task: "TASK_AFTER_OWNER work" }],
         },
+        reviewerProofAction,
+        freshVerifyAction,
         {
           type: "done",
           status: "completed",
@@ -1344,6 +1421,10 @@ describe("orchestrator S0 conductor", () => {
       ],
       async (prompt, request) => {
         expect(prompt).toContain(architecture);
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
         if (prompt.includes("TASK_BEFORE_OWNER")) {
           if (prompt.includes("Turn: 1 of")) {
             await writeCellOutput(request, {
@@ -1423,12 +1504,12 @@ describe("orchestrator S0 conductor", () => {
       status: "completed",
       summary: "Both cells completed around the owner wait.",
       result: "Second cell completed after the answer.",
-      actionsTaken: 4,
-      dispatchRounds: 2,
-      dispatchedCells: 2,
+      actionsTaken: 6,
+      dispatchRounds: 3,
+      dispatchedCells: 3,
     });
-    expect(controller.decideCalls).toBe(4);
-    expect(controller.cellPrompts).toHaveLength(3);
+    expect(controller.decideCalls).toBe(6);
+    expect(controller.cellPrompts).toHaveLength(4);
     expect(controller.decidePrompts[2]).toContain("First cell completed.");
     expect(controller.decidePrompts[3]).toContain("First cell completed.");
     expect(controller.decidePrompts[3]).toContain("Second cell completed.");
@@ -1769,6 +1850,7 @@ describe("orchestrator deterministic verify action and durable evidence", () => 
 
     const noContract = await projectWithAcceptedCharter(
       "trailstep-orchestrator-verify-no-contract-",
+      { verificationContract: false },
     );
     const noContractController = createController(
       [{ type: "verify", keys: ["edit"] }],
@@ -2065,5 +2147,831 @@ describe("orchestrator deterministic verify action and durable evidence", () => 
     const globalState = await readGlobalState(result.runDir);
     const evidence = globalState["orchestrator.evidence"] as { entries: unknown[] };
     expect(evidence.entries).toHaveLength(7);
+  });
+});
+
+describe("orchestrator enforced done gate and typed owner waiver", () => {
+  it("rejects unverified done completed, records a durable gate rejection and accepts after fresh reviewer and verify", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-gate-unverified-");
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "implement", profile: "implementer", task: "Implement the change." }],
+        },
+        { type: "done", status: "completed", summary: "Claimed complete." },
+        reviewerProofAction,
+        freshVerifyAction,
+        {
+          type: "done",
+          status: "completed",
+          summary: "Verified and complete.",
+          result: "Fresh reviewer and runner evidence accepted.",
+        },
+      ],
+      async (prompt, request) => {
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Implemented the change.",
+          changedFiles: ["src/change.ts"],
+        });
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Implement and verify the change." },
+      runName: "orchestrator-gate-unverified-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({
+      status: "completed",
+      summary: "Verified and complete.",
+      result: "Fresh reviewer and runner evidence accepted.",
+      actionsTaken: 5,
+      dispatchRounds: 2,
+      dispatchedCells: 2,
+    });
+    expect(controller.decideCalls).toBe(5);
+    expect(controller.cellPrompts).toHaveLength(2);
+
+    const afterRejection = controller.decidePrompts[2] ?? "";
+    expect(afterRejection).toContain(
+      "Done rejected after action 2: Rejected done completed: reviewer_missing, verify_missing; last change sequence 1.",
+    );
+    expect(afterRejection).toContain(
+      "Done gate: not satisfied; reasons: reviewer_missing, verify_missing.",
+    );
+    expect(afterRejection).toContain("Last rejected done: action 2");
+    expect(afterRejection).toContain("Evidence entries recorded for this decision: 2.");
+
+    const finalPrompt = controller.decidePrompts[4] ?? "";
+    expect(finalPrompt).toContain("Evidence entries recorded for this decision: 4.");
+    expect(finalPrompt).toContain(
+      "Reviewer evidence: passed (fresh reviewer results: 1, blocking findings: 0, advisory findings: 0, actions: 3).",
+    );
+    expect(finalPrompt).toContain(
+      "Runner verify evidence: passed (fresh verify actions: 1, latest allPassed: true, actions: 4).",
+    );
+    expect(finalPrompt).toContain("Done gate: satisfied (basis: reviewer_verify).");
+
+    expect(orchestratorVisitedStepIds(result.events)).toEqual([
+      "load-charter",
+      "decide",
+      "dispatch",
+      "decide",
+      "decide",
+      "dispatch",
+      "decide",
+      "verify",
+      "decide",
+    ]);
+
+    const globalState = await readGlobalState(result.runDir);
+    const evidence = globalState["orchestrator.evidence"] as {
+      entries: {
+        kind: string;
+        actionSequence: number;
+        reasons?: string[];
+        summary?: string;
+        lastChangeSequence?: number;
+      }[];
+    };
+    expect(evidence.entries.map((entry) => [entry.kind, entry.actionSequence])).toEqual([
+      ["dispatch_result", 1],
+      ["gate_rejection", 2],
+      ["dispatch_result", 3],
+      ["verify", 4],
+    ]);
+    expect(evidence.entries[1]).toMatchObject({
+      kind: "gate_rejection",
+      actionSequence: 2,
+      reasons: ["reviewer_missing", "verify_missing"],
+      lastChangeSequence: 1,
+      summary: "Rejected done completed: reviewer_missing, verify_missing; last change sequence 1.",
+    });
+  });
+
+  it("records a granted typed owner waiver and accepts done completed without reviewer or verify", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-waiver-grant-");
+    const question = "Ship without independent verification?";
+    const reason = "Owner accepts shipping without full verification.";
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "implement", profile: "implementer", task: "Implement the change." }],
+        },
+        { type: "ask_human", question, waiver: true },
+        { type: "done", status: "completed", summary: "Waiver approved completion." },
+      ],
+      async (_prompt, request) => {
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Implemented the change.",
+          changedFiles: ["src/change.ts"],
+        });
+      },
+    );
+
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Implement with owner waiver." },
+      runName: "orchestrator-waiver-grant-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the orchestrator owner waiver wait.");
+    }
+    expect(result.wait).toMatchObject({
+      stepId: "ask-human",
+      waitId: ORCHESTRATOR_WAIT_ID,
+      message: question,
+    });
+    const waitRequest = JSON.parse(
+      await readFile(join(result.runDir, result.wait.artifactPaths.requestFile), "utf8"),
+    ) as {
+      outputSchema?: {
+        required?: string[];
+        properties?: Record<string, unknown>;
+        additionalProperties?: boolean;
+      };
+    };
+    expect(waitRequest.outputSchema?.required).toEqual(["approve", "reason"]);
+    expect(Object.keys(waitRequest.outputSchema?.properties ?? {}).sort()).toEqual([
+      "approve",
+      "reason",
+    ]);
+    expect(waitRequest.outputSchema?.additionalProperties).toBe(false);
+
+    await rm(join(cwd, ".mountain"), { recursive: true, force: true });
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ approve: true, reason }),
+      "utf8",
+    );
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({
+      status: "completed",
+      summary: "Waiver approved completion.",
+      actionsTaken: 3,
+      dispatchRounds: 1,
+      dispatchedCells: 1,
+    });
+
+    const prompt = controller.decidePrompts[2] ?? "";
+    expect(prompt).toContain(
+      "Action 2: ask_human (waiver): Ship without independent verification?",
+    );
+    expect(prompt).toContain(
+      `Owner waiver answer after action 2: question "${question}" -> approve=true; reason "${reason}"`,
+    );
+    expect(prompt).toContain(`Owner waiver: granted at action 2 (${reason}).`);
+    expect(prompt).toContain("Evidence entries recorded for this decision: 2.");
+    expect(prompt).toContain("Done gate: satisfied (basis: waiver).");
+
+    const globalState = await readGlobalState(result.runDir);
+    const evidence = globalState["orchestrator.evidence"] as {
+      entries: { kind: string; actionSequence: number; approve?: boolean; reason?: string }[];
+    };
+    expect(evidence.entries.map((entry) => [entry.kind, entry.actionSequence])).toEqual([
+      ["dispatch_result", 1],
+      ["waiver", 2],
+    ]);
+    expect(evidence.entries[1]).toMatchObject({ kind: "waiver", approve: true, reason });
+  });
+
+  it("records a denied waiver as owner guidance without waiving and rejects done until fresh reviewer and verify", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-waiver-deny-");
+    const question = "Ship without verification?";
+    const denyReason = "Run the full gate first.";
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "implement", profile: "implementer", task: "Implement the change." }],
+        },
+        { type: "ask_human", question, waiver: true },
+        { type: "done", status: "completed", summary: "Requires no verification." },
+        reviewerProofAction,
+        freshVerifyAction,
+        { type: "done", status: "completed", summary: "Verified complete." },
+      ],
+      async (prompt, request) => {
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Implemented the change.",
+          changedFiles: ["src/change.ts"],
+        });
+      },
+    );
+
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Implement, request waiver, then verify." },
+      runName: "orchestrator-waiver-deny-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the orchestrator owner waiver wait.");
+    }
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ approve: false, reason: denyReason }),
+      "utf8",
+    );
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({
+      status: "completed",
+      summary: "Verified complete.",
+      actionsTaken: 6,
+      dispatchRounds: 2,
+      dispatchedCells: 2,
+    });
+
+    const deniedPrompt = controller.decidePrompts[2] ?? "";
+    expect(deniedPrompt).toContain(
+      `Owner waiver answer after action 2: question "${question}" -> approve=false; reason "${denyReason}"`,
+    );
+    expect(deniedPrompt).toContain(`Owner waiver: denied at action 2 (${denyReason}).`);
+    expect(deniedPrompt).toContain("Evidence entries recorded for this decision: 2.");
+
+    const rejectedPrompt = controller.decidePrompts[3] ?? "";
+    expect(rejectedPrompt).toContain(
+      "Done rejected after action 3: Rejected done completed: reviewer_missing, verify_missing, waiver_denied; last change sequence 1.",
+    );
+    expect(rejectedPrompt).toContain("Evidence entries recorded for this decision: 3.");
+
+    const finalPrompt = controller.decidePrompts[5] ?? "";
+    expect(finalPrompt).toContain("Done gate: satisfied (basis: reviewer_verify).");
+
+    const globalState = await readGlobalState(result.runDir);
+    const evidence = globalState["orchestrator.evidence"] as {
+      entries: { kind: string; actionSequence: number; approve?: boolean; reason?: string }[];
+    };
+    expect(evidence.entries.map((entry) => [entry.kind, entry.actionSequence])).toEqual([
+      ["dispatch_result", 1],
+      ["waiver", 2],
+      ["gate_rejection", 3],
+      ["dispatch_result", 4],
+      ["verify", 5],
+    ]);
+    expect(evidence.entries[1]).toMatchObject({
+      kind: "waiver",
+      approve: false,
+      reason: denyReason,
+    });
+  });
+
+  it("fails closed with a typed owner waiver answer failure for blank reasons reaching .do and rejects wrong wait shapes earlier", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-waiver-invalid-");
+    const question = "Ship without verification?";
+    const actions: OrchestratorAction[] = [
+      { type: "ask_human", question, waiver: true },
+      { type: "done", status: "completed", summary: "Waived." },
+    ];
+
+    const blankController = createController(actions, async () => {
+      throw new Error("no cell dispatch expected");
+    });
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Request a waiver with a blank reason." },
+      runName: "orchestrator-waiver-blank-reason-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: blankController.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the orchestrator owner waiver wait.");
+    }
+    const blankAnswer = { approve: true, reason: "   " };
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify(blankAnswer),
+      "utf8",
+    );
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: blankController.runner,
+    });
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      return;
+    }
+    expect(result.failure.code).toBe(ORCHESTRATOR_FAILURE_CODES.ownerWaiverAnswerInvalid);
+    expect(result.failure.details).toMatchObject({
+      actionSequence: 1,
+      question,
+      received: blankAnswer,
+    });
+    expect(blankController.decideCalls).toBe(1);
+    const blankState = await readGlobalState(result.runDir);
+    expect(blankState["orchestrator.evidence"]).toBeUndefined();
+
+    const wrongShapeController = createController(actions, async () => {
+      throw new Error("no cell dispatch expected");
+    });
+    result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Request a waiver with a missing reason." },
+      runName: "orchestrator-waiver-missing-field-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: wrongShapeController.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the orchestrator owner waiver wait.");
+    }
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ approve: true }),
+      "utf8",
+    );
+    const continued = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: wrongShapeController.runner,
+    });
+    expect(continued.status).toBe("failure");
+    if (continued.status !== "failure") {
+      return;
+    }
+    expect(continued.failure.message).toMatch(/failed schema validation/u);
+    expect(continued.failure.message).toContain("reason");
+    expect(continued.failure.code).not.toBe(ORCHESTRATOR_FAILURE_CODES.ownerWaiverAnswerInvalid);
+    expect(wrongShapeController.decideCalls).toBe(1);
+  });
+
+  it("replays rejected done as rejection on resume without re-running cells or verify commands or duplicating evidence", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-gate-replay-");
+    await writeTestVerificationContract(cwd, {
+      fullGate: "node -e \"require('fs').appendFileSync('verify-runs.txt','x')\"",
+    });
+    const question = "Ready to finish?";
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "implement", profile: "implementer", task: "Implement the change." }],
+        },
+        { type: "done", status: "completed", summary: "Unverified claim." },
+        reviewerProofAction,
+        freshVerifyAction,
+        { type: "ask_human", question },
+        { type: "done", status: "completed", summary: "Verified and complete." },
+      ],
+      async (prompt, request) => {
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Implemented the change.",
+          changedFiles: ["src/change.ts"],
+        });
+      },
+    );
+
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Claim done early, then verify." },
+      runName: "orchestrator-gate-replay-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the owner wait after verify.");
+    }
+    expect(await readFile(join(cwd, "verify-runs.txt"), "utf8")).toBe("x");
+    expect(controller.cellPrompts).toHaveLength(2);
+    expect(controller.decideCalls).toBe(5);
+    const firstVisited = orchestratorVisitedStepIds(result.events);
+    expect(firstVisited).toEqual([
+      "load-charter",
+      "decide",
+      "dispatch",
+      "decide",
+      "decide",
+      "dispatch",
+      "decide",
+      "verify",
+      "decide",
+      "ask-human",
+    ]);
+    expect(controller.decidePrompts[2] ?? "").toContain(
+      "Done rejected after action 2: Rejected done completed: reviewer_missing, verify_missing; last change sequence 1.",
+    );
+    const firstState = await readGlobalState(result.runDir);
+    const firstEvidence = firstState["orchestrator.evidence"] as {
+      entries: { kind: string; actionSequence: number; summary?: string }[];
+    };
+    expect(firstEvidence.entries.map((entry) => [entry.kind, entry.actionSequence])).toEqual([
+      ["dispatch_result", 1],
+      ["gate_rejection", 2],
+      ["dispatch_result", 3],
+      ["verify", 4],
+    ]);
+
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Yes, finish." }),
+      "utf8",
+    );
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({
+      status: "completed",
+      summary: "Verified and complete.",
+      actionsTaken: 6,
+      dispatchRounds: 2,
+      dispatchedCells: 2,
+    });
+    expect(await readFile(join(cwd, "verify-runs.txt"), "utf8")).toBe("x");
+    expect(controller.cellPrompts).toHaveLength(2);
+    expect(controller.decideCalls).toBe(6);
+    const resumedVisited = orchestratorVisitedStepIds(result.events);
+    expect(resumedVisited.slice(0, firstVisited.length)).toEqual(firstVisited);
+    expect(resumedVisited.at(-1)).toBe("decide");
+
+    const replayedRejection = controller.decidePrompts.at(-1) ?? "";
+    expect(replayedRejection).toContain(
+      "Done rejected after action 2: Rejected done completed: reviewer_missing, verify_missing; last change sequence 1.",
+    );
+    expect(replayedRejection).toContain("Done gate: satisfied (basis: reviewer_verify).");
+
+    const finalState = await readGlobalState(result.runDir);
+    const finalEvidence = finalState["orchestrator.evidence"] as {
+      entries: { kind: string; actionSequence: number; summary?: string }[];
+    };
+    expect(finalEvidence.entries.map((entry) => [entry.kind, entry.actionSequence])).toEqual([
+      ["dispatch_result", 1],
+      ["gate_rejection", 2],
+      ["dispatch_result", 3],
+      ["verify", 4],
+    ]);
+    expect(finalEvidence.entries[1]?.summary).toBe(
+      "Rejected done completed: reviewer_missing, verify_missing; last change sequence 1.",
+    );
+  });
+
+  it("replays a completed waiver answer idempotently and preserves evidence without re-reading .mountain", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-waiver-replay-");
+    const waiverQuestion = "Ship without verification?";
+    const secondQuestion = "Continue with the waived finish?";
+    const reason = "Owner accepts the residual risk.";
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "implement", profile: "implementer", task: "Implement the change." }],
+        },
+        { type: "ask_human", question: waiverQuestion, waiver: true },
+        { type: "ask_human", question: secondQuestion },
+        { type: "done", status: "completed", summary: "Waiver approved completion." },
+      ],
+      async (_prompt, request) => {
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Implemented the change.",
+          changedFiles: ["src/change.ts"],
+        });
+      },
+    );
+
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Waive, confirm, then finish." },
+      runName: "orchestrator-waiver-replay-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the owner waiver wait.");
+    }
+    expect(result.wait).toMatchObject({ stepId: "ask-human", waitId: ORCHESTRATOR_WAIT_ID });
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ approve: true, reason }),
+      "utf8",
+    );
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the second owner wait.");
+    }
+    expect(result.wait).toMatchObject({
+      stepId: "ask-human",
+      waitId: ORCHESTRATOR_WAIT_ID,
+      message: secondQuestion,
+    });
+    expect(controller.cellPrompts).toHaveLength(1);
+    expect(controller.decidePrompts[2] ?? "").toContain(
+      `Owner waiver: granted at action 2 (${reason}).`,
+    );
+
+    await rm(join(cwd, ".mountain"), { recursive: true, force: true });
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Yes." }),
+      "utf8",
+    );
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({
+      status: "completed",
+      summary: "Waiver approved completion.",
+      actionsTaken: 4,
+      dispatchRounds: 1,
+      dispatchedCells: 1,
+    });
+    expect(controller.cellPrompts).toHaveLength(1);
+    expect(controller.decideCalls).toBe(4);
+
+    const finalPrompt = controller.decidePrompts[3] ?? "";
+    expect(finalPrompt).toContain("Done gate: satisfied (basis: waiver).");
+    expect(finalPrompt).toContain(`Owner waiver: granted at action 2 (${reason}).`);
+    expect(finalPrompt).toContain(
+      `Owner waiver answer after action 2: question "${waiverQuestion}" -> approve=true; reason "${reason}"`,
+    );
+
+    const globalState = await readGlobalState(result.runDir);
+    const evidence = globalState["orchestrator.evidence"] as {
+      entries: { kind: string; actionSequence: number }[];
+    };
+    expect(evidence.entries.map((entry) => [entry.kind, entry.actionSequence])).toEqual([
+      ["dispatch_result", 1],
+      ["waiver", 2],
+    ]);
+  });
+
+  it("rejects stale proof after a later change and accepts after re-review and re-verify", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-gate-stale-");
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "implement", profile: "implementer", task: "CHANGE_ONE implement." }],
+        },
+        reviewerProofAction,
+        freshVerifyAction,
+        {
+          type: "dispatch",
+          tasks: [{ id: "validate", profile: "validator", task: "VALIDATE_CHANGE touch a file." }],
+        },
+        { type: "done", status: "completed", summary: "Stale claim." },
+        reviewerProofAction,
+        freshVerifyAction,
+        { type: "done", status: "completed", summary: "Re-verified complete." },
+      ],
+      async (prompt, request) => {
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
+        if (prompt.includes("VALIDATE_CHANGE")) {
+          await writeCellOutput(request, {
+            status: "completed",
+            summary: "Validator changed a file.",
+            changedFiles: ["src/b.ts"],
+          });
+          return;
+        }
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Implemented change one.",
+          changedFiles: ["src/a.ts"],
+        });
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Continue changing after proof; re-verify before done." },
+      runName: "orchestrator-gate-stale-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({
+      status: "completed",
+      summary: "Re-verified complete.",
+      actionsTaken: 8,
+      dispatchRounds: 4,
+      dispatchedCells: 4,
+    });
+    expect(controller.decidePrompts[5] ?? "").toContain(
+      "Done rejected after action 5: Rejected done completed: reviewer_missing, verify_missing; last change sequence 4.",
+    );
+    expect(controller.decidePrompts.at(-1) ?? "").toContain(
+      "Done gate: satisfied (basis: reviewer_verify).",
+    );
+    const globalState = await readGlobalState(result.runDir);
+    const evidence = globalState["orchestrator.evidence"] as {
+      entries: { kind: string; actionSequence: number; lastChangeSequence?: number }[];
+    };
+    expect(evidence.entries.map((entry) => [entry.kind, entry.actionSequence])).toEqual([
+      ["dispatch_result", 1],
+      ["dispatch_result", 2],
+      ["verify", 3],
+      ["dispatch_result", 4],
+      ["gate_rejection", 5],
+      ["dispatch_result", 6],
+      ["verify", 7],
+    ]);
+    expect(evidence.entries[4]).toMatchObject({
+      kind: "gate_rejection",
+      actionSequence: 5,
+      lastChangeSequence: 4,
+    });
+  });
+
+  it("fails the budget with attemptedAction done when a gate rejection happens at maxActions", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-gate-budget-");
+    const controller = createController(
+      [{ type: "done", status: "completed", summary: "Unverified at budget edge." }],
+      async () => {
+        throw new Error("no cell dispatch expected");
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Finish unverified at max budget.", maxActions: 1 },
+      runName: "orchestrator-gate-budget-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("failure");
+    if (result.status !== "failure") {
+      return;
+    }
+    expect(result.failure.code).toBe(ORCHESTRATOR_FAILURE_CODES.actionBudgetExhausted);
+    expect(result.failure.details).toMatchObject({
+      maxActions: 1,
+      actionsTaken: 1,
+      attemptedAction: "done",
+    });
+    expect(controller.decideCalls).toBe(1);
+    const globalState = await readGlobalState(result.runDir);
+    const evidence = globalState["orchestrator.evidence"] as {
+      entries: { kind: string; actionSequence: number; reasons?: string[] }[];
+    };
+    expect(evidence.entries.map((entry) => [entry.kind, entry.actionSequence])).toEqual([
+      ["gate_rejection", 1],
+    ]);
+    expect(evidence.entries[0]?.reasons).toEqual(["reviewer_missing", "verify_missing"]);
+  });
+
+  it("keeps the gate verdict and evidence summary intact after history clipping and accepts fresh proof", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-gate-clip-");
+    const dispatches: OrchestratorAction[] = [];
+    for (let round = 1; round <= 7; round += 1) {
+      dispatches.push({
+        type: "dispatch",
+        tasks: [
+          {
+            id: `task-${round}`,
+            profile: round === 1 ? "implementer" : "explorer",
+            task: `ROUND_${round} work`,
+          },
+        ],
+      });
+    }
+    const controller = createController(
+      [
+        ...dispatches,
+        reviewerProofAction,
+        freshVerifyAction,
+        { type: "done", status: "completed", summary: "Clipped history gate accepted." },
+      ],
+      async (prompt, request) => {
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
+        if (prompt.includes("ROUND_1 ")) {
+          await writeCellOutput(request, {
+            status: "completed",
+            summary: "Round 1 implemented.",
+            changedFiles: ["src/change.ts"],
+          });
+          return;
+        }
+        await writeCellOutput(request, { status: "completed", summary: "Explored." });
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Dispatch enough rounds to clip history, then verify and finish." },
+      runName: "orchestrator-gate-clip-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({
+      status: "completed",
+      summary: "Clipped history gate accepted.",
+      actionsTaken: 10,
+      dispatchRounds: 8,
+      dispatchedCells: 8,
+    });
+    const finalPrompt = controller.decidePrompts.at(-1) ?? "";
+    expect(finalPrompt).not.toContain("Action 1: dispatch");
+    expect(finalPrompt).toContain("Evidence entries recorded for this decision: 9.");
+    expect(finalPrompt).toContain("Last change action sequence: 1.");
+    expect(finalPrompt).toContain("Reviewer evidence: passed");
+    expect(finalPrompt).toContain("Runner verify evidence: passed");
+    expect(finalPrompt).toContain("Done gate: satisfied (basis: reviewer_verify).");
+
+    const globalState = await readGlobalState(result.runDir);
+    const evidence = globalState["orchestrator.evidence"] as { entries: unknown[] };
+    expect(evidence.entries).toHaveLength(9);
   });
 });

@@ -318,3 +318,118 @@ describe("orchestratorDecisionPrompt", () => {
     expect(prompt).toContain("Reviewer evidence: missing");
   });
 });
+
+describe("orchestrator done gate and waiver prompt documentation", () => {
+  it("documents the enforced gate, freshness, reviewer/runner evidence, verify failure rules, typed waiver and rendering", () => {
+    const store = {
+      schemaVersion: 1 as const,
+      entries: [
+        {
+          kind: "dispatch_result" as const,
+          actionSequence: 1,
+          dispatchRound: 1,
+          cells: [
+            {
+              taskId: "implement",
+              profile: "implementer" as const,
+              branchId: "branch-1",
+              outcome: "completed" as const,
+              outputStatus: "completed" as const,
+              changedFiles: ["src/a.ts"],
+            },
+          ],
+        },
+        {
+          kind: "dispatch_result" as const,
+          actionSequence: 2,
+          dispatchRound: 2,
+          cells: [
+            {
+              taskId: "review",
+              profile: "reviewer" as const,
+              branchId: "branch-2",
+              outcome: "completed" as const,
+              outputStatus: "completed" as const,
+              findings: [],
+              changedFiles: [],
+            },
+          ],
+        },
+        {
+          kind: "verify" as const,
+          actionSequence: 3,
+          keys: ["fullGate"],
+          checks: [{ command: "pnpm verify", passed: true, provenance: "runner" as const }],
+          allPassed: true,
+        },
+        {
+          kind: "waiver" as const,
+          actionSequence: 4,
+          question: "Ship?",
+          approve: true,
+          reason: "Owner accepts the risk.",
+        },
+        {
+          kind: "gate_rejection" as const,
+          actionSequence: 5,
+          reasons: ["reviewer_missing" as const, "verify_missing" as const],
+          lastChangeSequence: 1,
+          summary:
+            "Rejected done completed: reviewer_missing, verify_missing; last change sequence 1.",
+        },
+      ],
+    };
+    const input = buildOrchestratorDecisionInput(
+      run,
+      {
+        actionsTaken: 6,
+        dispatchRounds: 2,
+        dispatchedCells: 2,
+        history: [
+          {
+            kind: "action",
+            actionSequence: 4,
+            action: { type: "ask_human", question: "Ship?", waiver: true },
+          },
+          {
+            kind: "waiver_answer",
+            actionSequence: 4,
+            question: "Ship?",
+            approve: true,
+            reason: "Owner accepts the risk.",
+          },
+          {
+            kind: "gate_rejection",
+            actionSequence: 5,
+            reasons: ["reviewer_missing", "verify_missing"],
+            lastChangeSequence: 1,
+            summary:
+              "Rejected done completed: reviewer_missing, verify_missing; last change sequence 1.",
+          },
+        ],
+      },
+      store,
+    );
+    const prompt = orchestratorDecisionPrompt({ input });
+
+    for (const phrase of [
+      "Done gate: satisfied (basis: reviewer_verify).",
+      "Last rejected done: action 5 (reviewer_missing, verify_missing).",
+      "A waiver ask_human wait answer is typed",
+      'ask_human with {"type":"ask_human","question":"...","waiver":true}',
+      "Freshness rule: lastChangeSequence",
+      "explicit findings array",
+      "allPassed true",
+      "at least one passing runner-provenance check",
+      "empty or invalid keys",
+      "orchestrator_owner_waiver_answer_invalid",
+      "A rejected done completed is not success",
+      "remains authoritative for reporting actual evidence state after the bounded history clips earlier entries",
+      "Action 4: ask_human (waiver): Ship?",
+      'Owner waiver answer after action 4: question "Ship?" -> approve=true; reason "Owner accepts the risk."',
+      "Done rejected after action 5: Rejected done completed: reviewer_missing, verify_missing; last change sequence 1.",
+    ]) {
+      expect(prompt, phrase).toContain(phrase);
+    }
+  });
+});

@@ -293,7 +293,11 @@ export function boundActionForHistory(action: OrchestratorAction): OrchestratorA
     };
   }
   if (action.type === "ask_human") {
-    return { type: "ask_human", question: clipOrchestratorText(action.question) };
+    return {
+      type: "ask_human",
+      question: clipOrchestratorText(action.question),
+      ...(action.waiver === true ? { waiver: true } : {}),
+    };
   }
   if (action.type === "verify") {
     return {
@@ -315,7 +319,7 @@ export function describeAction(action: OrchestratorAction): string {
     case "dispatch":
       return `Dispatch action: ${action.tasks.length} task(s)`;
     case "ask_human":
-      return `Ask owner: ${action.question}`;
+      return `Ask owner${action.waiver === true ? " (waiver)" : ""}: ${action.question}`;
     case "verify":
       return `Verify action: ${action.keys.join(", ")}${action.cwd ? ` in ${action.cwd}` : ""}`;
     case "done":

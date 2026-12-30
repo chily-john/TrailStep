@@ -19,19 +19,28 @@ import {
   orchestratorArchitectureRefsForStep,
   type ResolvedArchitectureContext,
 } from "../shared/architecture-context/architecture-context.js";
-import { validateOrchestratorAction } from "./action-validation.js";
+import {
+  createWaiverEvidenceEntry,
+  parseOwnerWaiverAnswer,
+  validateOrchestratorAction,
+} from "./action-validation.js";
 import {
   actionBudgetExhaustedFailure,
   asRecord,
   boundActionForHistory,
   buildCellInput,
+  createGateRejectionEvidenceEntry,
   describeAction,
   dispatchEvidenceEntry,
   mapCellResult,
   orchestratorTerminalMessage,
   prepareDispatchTasks,
 } from "./cell-mapping.js";
-import { readOrchestratorEvidence, recordOrchestratorEvidence } from "./evidence.js";
+import {
+  evaluateOrchestratorDoneGate,
+  readOrchestratorEvidence,
+  recordOrchestratorEvidence,
+} from "./evidence.js";
 import { orchestratorDecisionPrompt } from "./prompts.js";
 import {
   appendOrchestratorHistory,
@@ -46,14 +55,17 @@ import {
   type OrchestratorAskHumanStepInput,
   type OrchestratorDecisionInput,
   type OrchestratorDispatchStepInput,
+  type OrchestratorGateRejectionHistoryEntry,
   type OrchestratorInput,
   type OrchestratorOutput,
   type OrchestratorOwnerAnswerHistoryEntry,
   type OrchestratorProgress,
   type OrchestratorRunConfig,
   type OrchestratorVerifyStepInput,
+  type OrchestratorWaiverAnswerHistoryEntry,
   orchestratorActionShape,
   orchestratorOwnerAnswerShape,
+  orchestratorWaiverAnswerShape,
 } from "./schema.js";
 import {
   executeOrchestratorVerification,
@@ -251,6 +263,7 @@ const decideStep: StepFactory<OrchestratorDecisionInput, OrchestratorAction> = s
         progress,
         actionSequence,
         question: action.question,
+        ...(action.waiver === true ? { waiver: true } : {}),
       });
     }
 
@@ -277,6 +290,38 @@ const decideStep: StepFactory<OrchestratorDecisionInput, OrchestratorAction> = s
         keys: action.keys,
         cwd,
       });
+    }
+
+    if (action.status === "completed") {
+      const store = await readOrchestratorEvidence();
+      const verdict = evaluateOrchestratorDoneGate(store, actionSequence);
+      if (!verdict.satisfied) {
+        const { entry, summary } = createGateRejectionEvidenceEntry(actionSequence, verdict);
+        const updatedStore = await recordOrchestratorEvidence(entry);
+        const rejectionEntry: OrchestratorGateRejectionHistoryEntry = {
+          kind: "gate_rejection",
+          actionSequence: entry.actionSequence,
+          reasons: entry.reasons,
+          lastChangeSequence: entry.lastChangeSequence,
+          summary,
+        };
+        const rejectedProgress: OrchestratorProgress = {
+          actionsTaken: actionSequence,
+          dispatchRounds: decisionInput.dispatchRounds,
+          dispatchedCells: decisionInput.dispatchedCells,
+          history: appendOrchestratorHistory(progress.history, rejectionEntry),
+        };
+        if (rejectedProgress.actionsTaken >= decisionInput.maxActions) {
+          return fail(
+            actionBudgetExhaustedFailure(
+              decisionInput.maxActions,
+              rejectedProgress.actionsTaken,
+              "done",
+            ),
+          );
+        }
+        return decideStep(buildOrchestratorDecisionInput(run, rejectedProgress, updatedStore));
+      }
     }
 
     const output: OrchestratorOutput = {
@@ -396,13 +441,55 @@ const askHumanStep: StepFactory<OrchestratorAskHumanStepInput, OrchestratorAskHu
       id: ORCHESTRATOR_WAIT_ID,
       kind: "input" as const,
       message: (input as OrchestratorAskHumanStepInput).question,
-      output: orchestratorOwnerAnswerShape,
+      output:
+        (input as OrchestratorAskHumanStepInput).waiver === true
+          ? orchestratorWaiverAnswerShape
+          : orchestratorOwnerAnswerShape,
     }))
     .do(async (context, input): Promise<ContinuationResult> => {
       const waitContext = context as unknown as OrchestratorAskHumanStepInput & {
         readonly waits?: Readonly<Record<string, unknown>>;
       };
       const rawAnswer = waitContext.waits?.[ORCHESTRATOR_WAIT_ID];
+      if (input.waiver === true) {
+        const parsed = parseOwnerWaiverAnswer(rawAnswer);
+        if (!parsed.ok) {
+          return fail({
+            ...parsed.failure,
+            details: {
+              actionSequence: input.actionSequence,
+              question: input.question,
+              received: rawAnswer ?? null,
+            },
+          });
+        }
+        const waiverEntry = createWaiverEvidenceEntry({
+          actionSequence: input.actionSequence,
+          question: input.question,
+          approve: parsed.approve,
+          reason: parsed.reason,
+        });
+        const updatedStore = await recordOrchestratorEvidence(waiverEntry);
+        const waiverAnswerEntry: OrchestratorWaiverAnswerHistoryEntry = {
+          kind: "waiver_answer",
+          actionSequence: input.actionSequence,
+          question: clipOrchestratorText(input.question),
+          approve: parsed.approve,
+          reason: clipOrchestratorText(parsed.reason),
+        };
+        const progress: OrchestratorProgress = {
+          actionsTaken: input.progress.actionsTaken,
+          dispatchRounds: input.progress.dispatchRounds,
+          dispatchedCells: input.progress.dispatchedCells,
+          history: appendOrchestratorHistory(input.progress.history, waiverAnswerEntry),
+        };
+        if (progress.actionsTaken >= input.run.maxActions) {
+          return fail(
+            actionBudgetExhaustedFailure(input.run.maxActions, progress.actionsTaken, "ask_human"),
+          );
+        }
+        return decideStep(buildOrchestratorDecisionInput(input.run, progress, updatedStore));
+      }
       const answerRecord = asRecord(rawAnswer);
       const answer =
         typeof answerRecord?.answer === "string" ? answerRecord.answer.trim() : undefined;

@@ -18,11 +18,14 @@ import {
   ORCHESTRATOR_HISTORY_LIMIT,
   ORCHESTRATOR_HISTORY_TEXT_LIMIT,
   type OrchestratorActionHistoryEntry,
+  type OrchestratorGateRejectionHistoryEntry,
   type OrchestratorRunConfig,
+  type OrchestratorWaiverAnswerHistoryEntry,
   orchestratorActionShape,
   orchestratorInputShape,
   orchestratorOutputShape,
   orchestratorOwnerAnswerShape,
+  orchestratorWaiverAnswerShape,
 } from "./schema.js";
 
 const profileIds = Object.keys(AGENT_CELL_PROFILES);
@@ -88,6 +91,13 @@ describe("orchestrator action contract", () => {
     }
     expect(
       orchestratorActionShape.diagnostics({ type: "ask_human", question: "Which API shape?" }),
+    ).toEqual([]);
+    expect(
+      orchestratorActionShape.diagnostics({
+        type: "ask_human",
+        question: "Ship without verification?",
+        waiver: true,
+      }),
     ).toEqual([]);
     expect(
       orchestratorActionShape.diagnostics({
@@ -292,5 +302,31 @@ describe("orchestrator output and owner answer shapes", () => {
     expect(orchestratorOwnerAnswerShape.diagnostics({ answer: "Use CSV." })).toEqual([]);
     expect(orchestratorOwnerAnswerShape.diagnostics({})).not.toEqual([]);
     expect(orchestratorOwnerAnswerShape.diagnostics({ answer: 42 })).not.toEqual([]);
+    expect(
+      orchestratorWaiverAnswerShape.diagnostics({ approve: true, reason: "Ship it." }),
+    ).toEqual([]);
+    expect(orchestratorWaiverAnswerShape.diagnostics({ approve: true })).not.toEqual([]);
+    expect(
+      orchestratorWaiverAnswerShape.diagnostics({ approve: true, reason: "x", extra: 1 }),
+    ).not.toEqual([]);
+  });
+
+  it("appends waiver_answer and gate_rejection history entries within the same bounded history", () => {
+    const waiver: OrchestratorWaiverAnswerHistoryEntry = {
+      kind: "waiver_answer",
+      actionSequence: 2,
+      question: "Ship?",
+      approve: true,
+      reason: "Owner accepts the risk.",
+    };
+    const rejection: OrchestratorGateRejectionHistoryEntry = {
+      kind: "gate_rejection",
+      actionSequence: 3,
+      reasons: ["reviewer_missing", "verify_missing"],
+      lastChangeSequence: 1,
+      summary: "Rejected done completed: reviewer_missing, verify_missing; last change sequence 1.",
+    };
+    const history = appendOrchestratorHistory(appendOrchestratorHistory([], waiver), rejection);
+    expect(history).toEqual([waiver, rejection]);
   });
 });

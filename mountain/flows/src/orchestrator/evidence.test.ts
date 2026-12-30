@@ -713,3 +713,165 @@ describe("orchestrator evidence summary and gate evaluation", () => {
     expect(summary.gate.satisfied).toBe(false);
   });
 });
+
+describe("orchestrator done gate aggregation edge cases", () => {
+  it("rejects reviewer-only and verify-only evidence", () => {
+    expect(buildOrchestratorEvidenceSummary(storeWith([passingReviewer])).gate).toEqual({
+      satisfied: false,
+      basis: null,
+      reasons: ["verify_missing"],
+    });
+    expect(buildOrchestratorEvidenceSummary(storeWith([passingVerify])).gate).toEqual({
+      satisfied: false,
+      basis: null,
+      reasons: ["reviewer_missing"],
+    });
+  });
+
+  it("keeps rejecting after a fresh blocking reviewer even when a later fresh file reviewer is clean", () => {
+    const summary = buildOrchestratorEvidenceSummary(
+      storeWith([
+        dispatchEntry(1, [
+          cellResult({ profile: "implementer", changedFiles: ["src/a.ts"], findings: undefined }),
+        ]),
+        dispatchEntry(2, [
+          cellResult({
+            taskId: "review-1",
+            findings: [{ severity: "blocking", summary: "Broken behavior" }],
+          }),
+        ]),
+        passingVerify,
+        dispatchEntry(4, [
+          cellResult({
+            taskId: "review-2",
+            findings: [{ severity: "advisory", summary: "Naming" }],
+          }),
+        ]),
+      ]),
+    );
+    expect(summary.reviewer.status).toBe("blocking_findings");
+    expect(summary.reviewer.freshCount).toBe(2);
+    expect(summary.gate).toEqual({
+      satisfied: false,
+      basis: null,
+      reasons: ["reviewer_blocking_findings"],
+    });
+  });
+
+  it("rejects when any fresh verify entry failed even beside a later passing verify", () => {
+    const failingThenPassing = buildOrchestratorEvidenceSummary(
+      storeWith([passingReviewer, verifyEntry(3, { allPassed: false }), verifyEntry(4)]),
+    );
+    expect(failingThenPassing.verify.status).toBe("not_passed");
+    expect(failingThenPassing.verify.latestAllPassed).toBe(true);
+    expect(failingThenPassing.gate).toEqual({
+      satisfied: false,
+      basis: null,
+      reasons: ["verify_not_passed"],
+    });
+
+    const passingThenFailing = buildOrchestratorEvidenceSummary(
+      storeWith([passingReviewer, passingVerify, verifyEntry(4, { allPassed: false })]),
+    );
+    expect(passingThenFailing.verify.status).toBe("not_passed");
+    expect(passingThenFailing.verify.latestAllPassed).toBe(false);
+    expect(passingThenFailing.gate.reasons).toEqual(["verify_not_passed"]);
+  });
+
+  it("rejects a round where one of two reviewer tasks is blocking or missing explicit findings", () => {
+    const blockingAndClean = buildOrchestratorEvidenceSummary(
+      storeWith([
+        dispatchEntry(1, [
+          cellResult({
+            taskId: "review-blocking",
+            findings: [{ severity: "blocking", summary: "Broken" }],
+          }),
+          cellResult({ taskId: "review-clean", findings: [] }),
+        ]),
+        passingVerify,
+      ]),
+    );
+    expect(blockingAndClean.reviewer.status).toBe("blocking_findings");
+    expect(blockingAndClean.gate.reasons).toEqual(["reviewer_blocking_findings"]);
+
+    const missingAndBlocking = buildOrchestratorEvidenceSummary(
+      storeWith([
+        dispatchEntry(1, [
+          cellResult({
+            taskId: "review-blocking",
+            findings: [{ severity: "blocking", summary: "Broken" }],
+          }),
+          cellResult({ taskId: "review-missing", findings: undefined }),
+        ]),
+        passingVerify,
+      ]),
+    );
+    expect(missingAndBlocking.reviewer.status).toBe("findings_missing");
+    expect(missingAndBlocking.gate.reasons).toEqual([
+      "reviewer_findings_missing",
+      "reviewer_blocking_findings",
+    ]);
+  });
+
+  it("passes after a later change is reviewed cleanly and verified again", () => {
+    const summary = buildOrchestratorEvidenceSummary(
+      storeWith([
+        dispatchEntry(1, [
+          cellResult({ profile: "implementer", changedFiles: ["src/a.ts"], findings: undefined }),
+        ]),
+        dispatchEntry(2, [
+          cellResult({ findings: [{ severity: "blocking", summary: "Broken behavior" }] }),
+        ]),
+        verifyEntry(3, { allPassed: false }),
+        dispatchEntry(4, [
+          cellResult({ profile: "implementer", changedFiles: ["src/b.ts"], findings: undefined }),
+        ]),
+        dispatchEntry(5, [cellResult({ findings: [] })]),
+        verifyEntry(6),
+      ]),
+    );
+    expect(summary.lastChangeSequence).toBe(4);
+    expect(summary.reviewer.status).toBe("passed");
+    expect(summary.verify.status).toBe("passed");
+    expect(summary.gate).toEqual({
+      satisfied: true,
+      basis: "reviewer_verify",
+      reasons: [],
+    });
+  });
+
+  it("passes a fresh granted waiver after a change and rejects a denied one", () => {
+    const granted = buildOrchestratorEvidenceSummary(
+      storeWith([
+        dispatchEntry(1, [
+          cellResult({ profile: "implementer", changedFiles: ["src/a.ts"], findings: undefined }),
+        ]),
+        createWaiverEvidenceEntry({
+          actionSequence: 2,
+          question: "Ship?",
+          approve: true,
+          reason: "Owner accepts the risk.",
+        }),
+      ]),
+    );
+    expect(granted.waiver.status).toBe("granted");
+    expect(granted.gate).toEqual({ satisfied: true, basis: "waiver", reasons: [] });
+
+    const denied = buildOrchestratorEvidenceSummary(
+      storeWith([
+        dispatchEntry(1, [
+          cellResult({ profile: "implementer", changedFiles: ["src/a.ts"], findings: undefined }),
+        ]),
+        createWaiverEvidenceEntry({
+          actionSequence: 2,
+          question: "Ship?",
+          approve: false,
+          reason: "Run verification first.",
+        }),
+      ]),
+    );
+    expect(denied.waiver.status).toBe("denied");
+    expect(denied.gate.satisfied).toBe(false);
+    expect(denied.gate.reasons).toEqual(["reviewer_missing", "verify_missing", "waiver_denied"]);
+  });
+});

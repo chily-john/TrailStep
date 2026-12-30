@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
-import { validateOrchestratorAction } from "./action-validation.js";
+import { parseOwnerWaiverAnswer, validateOrchestratorAction } from "./action-validation.js";
 import {
   ORCHESTRATOR_FAILURE_CODES,
   type OrchestratorVerifyAction,
   orchestratorActionShape,
+  orchestratorWaiverAnswerShape,
 } from "./schema.js";
 
 const contract: ResolvedVerificationContract = {
@@ -147,5 +148,93 @@ describe("validateOrchestratorAction verify semantics", () => {
       ok: true,
       action: { type: "verify", keys: ["edit"] },
     });
+  });
+});
+
+describe("orchestrator typed owner waiver validation", () => {
+  it("accepts the optional waiver boolean at the shape boundary and rejects non-boolean waiver values", () => {
+    expect(
+      orchestratorActionShape.diagnostics({ type: "ask_human", question: "Ship?", waiver: true }),
+    ).toEqual([]);
+    expect(
+      orchestratorActionShape.diagnostics({ type: "ask_human", question: "Ship?", waiver: false }),
+    ).toEqual([]);
+    expect(
+      orchestratorActionShape.diagnostics({ type: "ask_human", question: "Ship?", waiver: "yes" })
+        .length,
+    ).toBeGreaterThan(0);
+    expect(orchestratorActionShape.diagnostics({ type: "ask_human" }).length).toBeGreaterThan(0);
+  });
+
+  it("normalizes ask_human keeping waiver only when true and rejecting non-boolean waiver", () => {
+    expect(
+      validateOrchestratorAction({ type: "ask_human", question: "Ship?", waiver: true }),
+    ).toEqual({
+      ok: true,
+      action: { type: "ask_human", question: "Ship?", waiver: true },
+    });
+    expect(
+      validateOrchestratorAction({ type: "ask_human", question: "Ship?", waiver: false }),
+    ).toEqual({
+      ok: true,
+      action: { type: "ask_human", question: "Ship?" },
+    });
+    expect(validateOrchestratorAction({ type: "ask_human", question: "Ship?" })).toEqual({
+      ok: true,
+      action: { type: "ask_human", question: "Ship?" },
+    });
+    expect(
+      validateOrchestratorAction({ type: "ask_human", question: "Ship?", waiver: "yes" as never }),
+    ).toMatchObject({
+      ok: false,
+      failure: { code: ORCHESTRATOR_FAILURE_CODES.actionInvalid },
+    });
+  });
+
+  it("requires approve boolean and non-empty trimmed reason in the waiver answer shape and parser", () => {
+    expect(
+      orchestratorWaiverAnswerShape.diagnostics({ approve: true, reason: "Ship it." }),
+    ).toEqual([]);
+    expect(orchestratorWaiverAnswerShape.diagnostics({ approve: true })).not.toEqual([]);
+    expect(orchestratorWaiverAnswerShape.diagnostics({ approve: "yes", reason: "x" })).not.toEqual(
+      [],
+    );
+    expect(
+      orchestratorWaiverAnswerShape.diagnostics({ approve: true, reason: "x", extra: 1 }),
+    ).not.toEqual([]);
+
+    expect(parseOwnerWaiverAnswer({ approve: true, reason: "  Ship it.  " })).toEqual({
+      ok: true,
+      approve: true,
+      reason: "Ship it.",
+    });
+    expect(parseOwnerWaiverAnswer({ approve: false, reason: "Run the gate first." })).toEqual({
+      ok: true,
+      approve: false,
+      reason: "Run the gate first.",
+    });
+
+    const invalidAnswers: readonly unknown[] = [
+      undefined,
+      null,
+      "approve",
+      [],
+      {},
+      { approve: true },
+      { reason: "Ship it." },
+      { approve: "yes", reason: "Ship it." },
+      { approve: true, reason: 42 },
+      { approve: true, reason: "" },
+      { approve: true, reason: "   " },
+      { approve: true, reason: "Ship it.", extra: true },
+    ];
+    for (const raw of invalidAnswers) {
+      const parsed = parseOwnerWaiverAnswer(raw);
+      expect(parsed.ok, JSON.stringify(raw)).toBe(false);
+      if (!parsed.ok) {
+        expect(parsed.failure.code).toBe(ORCHESTRATOR_FAILURE_CODES.ownerWaiverAnswerInvalid);
+        expect(parsed.failure.details.received).toEqual(raw ?? null);
+      }
+    }
   });
 });

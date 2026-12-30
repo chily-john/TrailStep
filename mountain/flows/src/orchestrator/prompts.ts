@@ -7,9 +7,11 @@ import {
   type OrchestratorCellResult,
   type OrchestratorDecisionInput,
   type OrchestratorDispatchHistoryEntry,
+  type OrchestratorGateRejectionHistoryEntry,
   type OrchestratorHistoryEntry,
   type OrchestratorOwnerAnswerHistoryEntry,
   type OrchestratorVerifyResultHistoryEntry,
+  type OrchestratorWaiverAnswerHistoryEntry,
 } from "./schema.js";
 
 export function orchestratorDecisionPrompt({
@@ -39,7 +41,7 @@ export function orchestratorDecisionPrompt({
     // `## Project verification contract`), so inject it verbatim after
     // Architecture discipline rather than wrapping it in a second heading.
     input.verification,
-    section("Verification evidence and done gate", renderEvidenceSummary(input.evidence)),
+    section("Verification evidence and done gate", renderGateSection(input.evidence)),
     section("Budget", renderBudget(input)),
     section("Profile catalog", renderProfiles(input.profiles)),
     section("Bounded history", renderHistory(input.history)),
@@ -51,11 +53,11 @@ export function orchestratorDecisionPrompt({
         "Fan out independent tasks together in one dispatch so they run in parallel; keep each task bounded, concrete and independently verifiable.",
         "Blocked, cancelled and failed cell results are information for you, not silent success. Inspect every result and decide honestly what to do next.",
         "Apply the architecture charter as normative when choosing tasks and evaluating whether the work is finished.",
-        "Ask the owner with ask_human only for genuinely direction-changing decisions; there are no fixed approval checkpoints. Include enough context in the question for a one-shot answer.",
-        "Finish with done (status completed or blocked) and an honest summary once the request is satisfied or cannot proceed; include result when it helps the owner.",
+        "Ask the owner with ask_human only for genuinely direction-changing decisions; there are no fixed approval checkpoints. Include enough context in the question for a one-shot answer. Plain ask_human opens a { answer: string } wait; add waiver: true to request a typed owner waiver whose answer must be { approve: boolean, reason: non-empty string }.",
+        "Finish with done (status completed or blocked) and an honest summary once the request is satisfied or cannot proceed; include result when it helps the owner. A done completed action is structurally gated: it is accepted only with fresh passing reviewer evidence AND fresh passing runner verify evidence, or a fresh granted typed owner waiver. A rejected done is not success; it still counts as an action, records a gate_rejection entry naming the reasons, and returns to this decision with feedback.",
         'Run deterministic project verification with {"type":"verify","keys":[...],"cwd":"..."}: keys are 1 to 5 distinct command names declared in the project verification contract, run in order without an agent or model call, and recorded as runner-provenance checks. Empty, blank, duplicate or unknown keys, a blank cwd, or a run without a loaded contract fail closed.',
         "The verification evidence summary above is authoritative for gate-relevant state even when the bounded history has clipped earlier entries; use it to report the actual evidence state (last change, fresh reviewer evidence, fresh runner verify evidence, waiver status and gate reasons).",
-        "No unsupported actions: only dispatch (1 or more tasks, at most the bounded fan-out limit), ask_human (one question), verify, and done are valid. Do not spawn sub-orchestrators or save flows.",
+        "No unsupported actions: only dispatch (1 or more tasks, at most the bounded fan-out limit), ask_human (one question, optional waiver: true), verify, and done are valid. Do not spawn sub-orchestrators or save flows.",
         "The action budget is finite and durable. If the budget shown above is zero or the current action would leave no room to finish, return done now with the honest status instead of looping.",
       ]),
     ),
@@ -66,13 +68,28 @@ export function orchestratorDecisionPrompt({
         list([
           '{"type":"dispatch","tasks":[{"id":"plan-1","profile":"planner","task":"...","context":"...","worktree":false,"cwd":"..."}]}',
           '{"type":"ask_human","question":"..."}',
+          '{"type":"ask_human","question":"...","waiver":true}',
           '{"type":"verify","keys":["focusedTests"],"cwd":"..."}',
           '{"type":"done","status":"completed","summary":"...","result":"..."}',
         ]),
         "For dispatch, task ids must be non-empty and unique within the dispatch; profile must be one of the catalog ids; task must be non-empty; worktree and cwd are mutually exclusive.",
+        'A waiver ask_human wait answer is typed: return {"approve":true|false,"reason":"non-empty reason"}; a denied waiver reason is recorded as owner guidance and does not satisfy the gate.',
       ].join("\n"),
     ),
   );
+}
+
+function renderGateSection(evidence: OrchestratorDecisionEvidenceSummary): string {
+  return [
+    renderEvidenceSummary(evidence),
+    "Gate rules: `done` with status completed is allowed only when the durable evidence proves fresh passing reviewer AND fresh passing runner verify evidence, or a fresh granted typed owner waiver. `done` with status blocked is always allowed without evidence.",
+    "Freshness rule: lastChangeSequence is the latest action containing an implementer-profile result (any outcome) or any cell result with non-empty changedFiles; only evidence at an action sequence greater than lastChangeSequence is fresh, and earlier reviewer/verify/waiver evidence becomes stale after a later change.",
+    "Reviewer proof: every fresh reviewer-profile result must have outcome completed, output status completed, an explicit findings array (missing findings fails), and zero blocking findings; advisory findings are allowed.",
+    "Verify proof: every fresh verify entry must have non-empty valid keys, allPassed true, and at least one passing runner-provenance check. Failed, timed-out, vacuous or skipped commands, empty or invalid keys, and cell-provenance checks never satisfy the gate; use the verify action to produce runner evidence.",
+    'Typed owner waiver: ask_human with {"type":"ask_human","question":"...","waiver":true} opens the owner-answer wait with typed shape {"approve":boolean,"reason":"non-empty string"}. A fresh grant (approve true with non-empty reason) satisfies the gate; a denial is recorded as owner guidance and returns to decide without waiving; blank/whitespace or wrong-shape answers fail closed with orchestrator_owner_waiver_answer_invalid (wrong wait answer shape is rejected earlier by wait schema validation).',
+    "A rejected done completed is not success: it records a durable gate_rejection entry and history feedback naming the reasons, keeps the action counted, and returns to this decision. Continue with a reviewer dispatch, verify action, waiver ask_human, or finish done blocked.",
+    "The evidence summary above is time-scoped strictly before this action sequence and remains authoritative for reporting actual evidence state after the bounded history clips earlier entries.",
+  ].join("\n");
 }
 
 function renderEvidenceSummary(evidence: OrchestratorDecisionEvidenceSummary): string {
@@ -141,6 +158,10 @@ function renderHistoryEntry(entry: OrchestratorHistoryEntry): string {
       return renderVerifyResult(entry);
     case "owner_answer":
       return renderOwnerAnswer(entry);
+    case "waiver_answer":
+      return renderWaiverAnswer(entry);
+    case "gate_rejection":
+      return renderGateRejection(entry);
   }
 }
 
@@ -155,7 +176,7 @@ function renderAction(action: OrchestratorAction): string {
         ),
       ].join("\n");
     case "ask_human":
-      return `ask_human: ${action.question}`;
+      return `${action.waiver === true ? "ask_human (waiver)" : "ask_human"}: ${action.question}`;
     case "verify":
       return `verify keys [${action.keys.join(", ")}]${action.cwd ? ` in ${action.cwd}` : ""}`;
     case "done":
@@ -254,4 +275,12 @@ function renderVerifyResult(entry: OrchestratorVerifyResultHistoryEntry): string
 
 function renderOwnerAnswer(entry: OrchestratorOwnerAnswerHistoryEntry): string {
   return `Owner answer after action ${entry.actionSequence}: question "${entry.question}" -> answer "${entry.answer}"`;
+}
+
+function renderWaiverAnswer(entry: OrchestratorWaiverAnswerHistoryEntry): string {
+  return `Owner waiver answer after action ${entry.actionSequence}: question "${entry.question}" -> approve=${String(entry.approve)}; reason "${entry.reason}"`;
+}
+
+function renderGateRejection(entry: OrchestratorGateRejectionHistoryEntry): string {
+  return `Done rejected after action ${entry.actionSequence}: ${entry.summary}`;
 }

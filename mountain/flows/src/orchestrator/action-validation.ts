@@ -120,7 +120,17 @@ export function validateOrchestratorAction(
     if (question === undefined) {
       return invalidAction("ask_human requires a non-empty question");
     }
-    return { ok: true, action: { type: "ask_human", question } };
+    if (action.waiver !== undefined && typeof action.waiver !== "boolean") {
+      return invalidAction("ask_human waiver must be a boolean when provided");
+    }
+    return {
+      ok: true,
+      action: {
+        type: "ask_human",
+        question,
+        ...(action.waiver === true ? { waiver: true } : {}),
+      },
+    };
   }
 
   if (action.type === "verify") {
@@ -255,5 +265,52 @@ export function createWaiverEvidenceEntry(options: {
     question: clipEvidenceText(options.question, EVIDENCE_TEXT_LIMIT),
     approve: options.approve,
     reason: clipEvidenceText(options.reason, EVIDENCE_TEXT_LIMIT),
+  };
+}
+
+export type ParsedOwnerWaiverAnswer =
+  | { readonly ok: true; readonly approve: boolean; readonly reason: string }
+  | {
+      readonly ok: false;
+      readonly failure: {
+        readonly code: string;
+        readonly message: string;
+        readonly details: { readonly received: unknown };
+      };
+    };
+
+/**
+ * Typed parser for the owner waiver wait answer (`{ approve, reason }`). The
+ * wait schema already rejects wrong shapes before `.do`; this re-validates the
+ * answer reaching `.do` and rejects blank/whitespace or non-string reasons.
+ */
+export function parseOwnerWaiverAnswer(raw: unknown): ParsedOwnerWaiverAnswer {
+  const record =
+    typeof raw === "object" && raw !== null && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : undefined;
+  const keys = record === undefined ? [] : Object.keys(record);
+  const validShape =
+    record !== undefined &&
+    typeof record.approve === "boolean" &&
+    typeof record.reason === "string" &&
+    record.reason.trim().length > 0 &&
+    keys.length === 2 &&
+    keys.every((key) => key === "approve" || key === "reason");
+  if (!validShape) {
+    return {
+      ok: false,
+      failure: {
+        code: ORCHESTRATOR_FAILURE_CODES.ownerWaiverAnswerInvalid,
+        message:
+          "The orchestrator owner waiver wait resumed without a typed { approve: boolean, reason: non-empty string } response.",
+        details: { received: raw ?? null },
+      },
+    };
+  }
+  return {
+    ok: true,
+    approve: record.approve as boolean,
+    reason: (record.reason as string).trim(),
   };
 }

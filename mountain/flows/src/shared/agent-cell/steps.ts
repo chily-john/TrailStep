@@ -4,6 +4,8 @@ import { cellTurnPrompt } from "./prompts.js";
 import {
   AGENT_CELL_STATE_KEYS,
   type AgentCellArtifact,
+  type AgentCellCheck,
+  type AgentCellFinding,
   type AgentCellInput,
   type AgentCellOutput,
   type AgentCellTurnInput,
@@ -11,7 +13,11 @@ import {
   type AgentCellWorktreeCleanupDetails,
   type AskParentInput,
   agentCellTurnOutputShape,
+  MAX_AGENT_CELL_CHECKS,
+  MAX_AGENT_CELL_FINDINGS,
   type NormalizedAgentCellInput,
+  normalizeAgentCellChecks,
+  normalizeAgentCellFindings,
   type ParentAnswerOutput,
   type PrepareCellTurnInput,
   parentAnswerShape,
@@ -70,6 +76,10 @@ const initializeCellStepFactory = step({
     await state.set(AGENT_CELL_STATE_KEYS.latestSummary, null);
     await state.set(AGENT_CELL_STATE_KEYS.artifacts, []);
     await state.set(AGENT_CELL_STATE_KEYS.changedFiles, []);
+    await state.set(AGENT_CELL_STATE_KEYS.findings, []);
+    await state.set(AGENT_CELL_STATE_KEYS.checks, []);
+    await state.set(AGENT_CELL_STATE_KEYS.findingsPresent, false);
+    await state.set(AGENT_CELL_STATE_KEYS.checksPresent, false);
     await state.set(AGENT_CELL_STATE_KEYS.result, null);
     await state.set(AGENT_CELL_STATE_KEYS.worktreePath, managedWorktree?.path ?? null);
     await state.set(AGENT_CELL_STATE_KEYS.worktreeBranch, managedWorktree?.branch ?? null);
@@ -155,6 +165,8 @@ const cellTurnStep: StepFactory<AgentCellTurnInput, AgentCellTurnOutput> = step(
       await appendMemory(turns, turnOutput);
       await mergeChangedFiles(turnOutput.changedFiles ?? []);
       await mergeArtifacts(turnOutput.artifacts ?? []);
+      await mergeFindings(turnOutput.findings);
+      await mergeChecks(turnOutput.checks);
       await state.set(AGENT_CELL_STATE_KEYS.result, turnOutput.result ?? null);
 
       await notify.progress("Updated agent-cell memory", { turn: turns });
@@ -297,12 +309,82 @@ async function mergeArtifacts(artifacts: readonly AgentCellArtifact[]): Promise<
   await state.set(AGENT_CELL_STATE_KEYS.artifacts, [...byPath.values()]);
 }
 
+/**
+ * Presence is tracked separately from the array: a turn that supplies an
+ * explicit (even empty) array marks the field present, while an older or
+ * fixture output that omits it leaves both the aggregate and presence alone.
+ */
+async function mergeFindings(value: readonly AgentCellFinding[] | undefined): Promise<void> {
+  if (value === undefined) {
+    return;
+  }
+  await state.set(AGENT_CELL_STATE_KEYS.findingsPresent, true);
+  const incoming = normalizeAgentCellFindings(value);
+  const existing = (await state.get<AgentCellFinding[]>(AGENT_CELL_STATE_KEYS.findings)) ?? [];
+  await state.set(
+    AGENT_CELL_STATE_KEYS.findings,
+    mergeBoundedByKey(existing, incoming, findingDedupeKey, MAX_AGENT_CELL_FINDINGS),
+  );
+}
+
+async function mergeChecks(value: readonly AgentCellCheck[] | undefined): Promise<void> {
+  if (value === undefined) {
+    return;
+  }
+  await state.set(AGENT_CELL_STATE_KEYS.checksPresent, true);
+  const incoming = normalizeAgentCellChecks(value);
+  const existing = (await state.get<AgentCellCheck[]>(AGENT_CELL_STATE_KEYS.checks)) ?? [];
+  await state.set(
+    AGENT_CELL_STATE_KEYS.checks,
+    mergeBoundedByKey(existing, incoming, checkDedupeKey, MAX_AGENT_CELL_CHECKS),
+  );
+}
+
+/** Deterministic append/dedupe keeping the newest occurrence and tail bound. */
+function mergeBoundedByKey<T>(
+  existing: readonly T[],
+  incoming: readonly T[],
+  keyOf: (item: T) => string,
+  limit: number,
+): T[] {
+  const combined = [...existing, ...incoming];
+  const lastIndex = new Map<string, number>();
+  combined.forEach((item, index) => {
+    lastIndex.set(keyOf(item), index);
+  });
+  const unique = combined.filter((item, index) => lastIndex.get(keyOf(item)) === index);
+  return unique.slice(-limit);
+}
+
+function findingDedupeKey(finding: AgentCellFinding): string {
+  return JSON.stringify([
+    finding.severity,
+    finding.summary,
+    finding.file ?? null,
+    finding.requiredFix ?? null,
+  ]);
+}
+
+function checkDedupeKey(check: AgentCellCheck): string {
+  return JSON.stringify([
+    check.command,
+    check.passed,
+    check.provenance,
+    check.outputExcerpt ?? null,
+  ]);
+}
+
 async function finalOptionalOutputFields(
   latest?: AgentCellTurnOutput,
 ): Promise<Partial<AgentCellOutput>> {
   const result = latest?.result ?? (await state.get<string | null>(AGENT_CELL_STATE_KEYS.result));
   const changedFiles = (await state.get<string[]>(AGENT_CELL_STATE_KEYS.changedFiles)) ?? [];
   const artifacts = (await state.get<AgentCellArtifact[]>(AGENT_CELL_STATE_KEYS.artifacts)) ?? [];
+  const findings = (await state.get<AgentCellFinding[]>(AGENT_CELL_STATE_KEYS.findings)) ?? [];
+  const checks = (await state.get<AgentCellCheck[]>(AGENT_CELL_STATE_KEYS.checks)) ?? [];
+  const findingsPresent =
+    (await state.get<boolean>(AGENT_CELL_STATE_KEYS.findingsPresent)) ?? false;
+  const checksPresent = (await state.get<boolean>(AGENT_CELL_STATE_KEYS.checksPresent)) ?? false;
   const worktreePath = await state.get<string | null>(AGENT_CELL_STATE_KEYS.worktreePath);
   const worktreeBranch = await state.get<string | null>(AGENT_CELL_STATE_KEYS.worktreeBranch);
   const worktreeCleanup = await state.get<AgentCellWorktreeCleanupDetails | null>(
@@ -313,6 +395,8 @@ async function finalOptionalOutputFields(
     ...(result === undefined || result === null ? {} : { result }),
     ...(changedFiles.length === 0 ? {} : { changedFiles }),
     ...(artifacts.length === 0 ? {} : { artifacts }),
+    ...(findingsPresent ? { findings } : {}),
+    ...(checksPresent ? { checks } : {}),
     ...(worktreePath === undefined || worktreePath === null ? {} : { worktreePath }),
     ...(worktreeBranch === undefined || worktreeBranch === null ? {} : { worktreeBranch }),
     ...(worktreeCleanup === undefined || worktreeCleanup === null ? {} : { worktreeCleanup }),

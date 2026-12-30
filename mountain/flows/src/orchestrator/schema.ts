@@ -4,9 +4,15 @@ import {
   type AgentCellOutput,
   type AgentCellProfile,
   type AgentCellProfileId,
-  isAgentCellProfileId,
 } from "../shared/agent-cell/agent-cell.js";
 import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
+import {
+  buildOrchestratorEvidenceSummary,
+  ORCHESTRATOR_EVIDENCE_STATE_KEY,
+  type OrchestratorDecisionEvidenceSummary,
+  type OrchestratorEvidenceStore,
+  type OrchestratorVerifyEvidenceEntry,
+} from "./evidence.js";
 
 export const DEFAULT_ORCHESTRATOR_MAX_ACTIONS = 16;
 export const MAX_ORCHESTRATOR_DISPATCH_TASKS = 8;
@@ -20,6 +26,9 @@ export const ORCHESTRATOR_FAILURE_CODES = {
   invalidMaxActions: "orchestrator_invalid_max_actions",
   invalidRequest: "orchestrator_invalid_request",
   ownerAnswerMissing: "orchestrator_owner_answer_missing",
+  ownerWaiverAnswerInvalid: "orchestrator_owner_waiver_answer_invalid",
+  verificationContractUnavailable: "orchestrator_verification_contract_unavailable",
+  verifyReplayMissing: "orchestrator_verify_replay_missing",
 } as const;
 
 export const ORCHESTRATOR_STATE_KEYS = {
@@ -27,6 +36,7 @@ export const ORCHESTRATOR_STATE_KEYS = {
   architectureRefs: "orchestrator.architectureRefs",
   verificationContract: "orchestrator.verificationContract",
   verificationSection: "orchestrator.verificationSection",
+  evidence: ORCHESTRATOR_EVIDENCE_STATE_KEY,
 } as const;
 
 export interface OrchestratorInput extends Record<string, unknown> {
@@ -102,6 +112,12 @@ export interface OrchestratorAskHumanAction extends Record<string, unknown> {
   readonly question: string;
 }
 
+export interface OrchestratorVerifyAction extends Record<string, unknown> {
+  readonly type: "verify";
+  readonly keys: readonly string[];
+  readonly cwd?: string;
+}
+
 export interface OrchestratorDoneAction extends Record<string, unknown> {
   readonly type: "done";
   readonly status: "completed" | "blocked";
@@ -112,6 +128,7 @@ export interface OrchestratorDoneAction extends Record<string, unknown> {
 export type OrchestratorAction =
   | OrchestratorDispatchAction
   | OrchestratorAskHumanAction
+  | OrchestratorVerifyAction
   | OrchestratorDoneAction;
 
 const dispatchTaskSchema = {
@@ -150,6 +167,16 @@ export const orchestratorActionShape = jsonSchema<OrchestratorAction>({
         question: { type: "string" },
       },
       required: ["type", "question"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        type: { const: "verify" },
+        keys: { type: "array", items: { type: "string" } },
+        cwd: { type: "string" },
+      },
+      required: ["type", "keys"],
       additionalProperties: false,
     },
     {
@@ -215,6 +242,10 @@ export interface OrchestratorDispatchHistoryEntry extends Record<string, unknown
   readonly results: readonly OrchestratorCellResult[];
 }
 
+export type OrchestratorVerifyResultHistoryEntry = Omit<OrchestratorVerifyEvidenceEntry, "kind"> & {
+  readonly kind: "verify_result";
+};
+
 export interface OrchestratorOwnerAnswerHistoryEntry extends Record<string, unknown> {
   readonly kind: "owner_answer";
   readonly actionSequence: number;
@@ -225,6 +256,7 @@ export interface OrchestratorOwnerAnswerHistoryEntry extends Record<string, unkn
 export type OrchestratorHistoryEntry =
   | OrchestratorActionHistoryEntry
   | OrchestratorDispatchHistoryEntry
+  | OrchestratorVerifyResultHistoryEntry
   | OrchestratorOwnerAnswerHistoryEntry;
 
 export interface OrchestratorDecisionInput extends Record<string, unknown> {
@@ -233,6 +265,7 @@ export interface OrchestratorDecisionInput extends Record<string, unknown> {
   readonly architecture: string;
   readonly verification: string;
   readonly verificationContract: ResolvedVerificationContract;
+  readonly evidence: OrchestratorDecisionEvidenceSummary;
   readonly history: readonly OrchestratorHistoryEntry[];
   readonly actionsTaken: number;
   readonly maxActions: number;
@@ -285,9 +318,18 @@ export interface OrchestratorAskHumanStepInput extends Record<string, unknown> {
   readonly question: string;
 }
 
+export interface OrchestratorVerifyStepInput extends Record<string, unknown> {
+  readonly run: OrchestratorRunConfig;
+  readonly progress: OrchestratorProgress;
+  readonly actionSequence: number;
+  readonly keys: readonly string[];
+  readonly cwd: string;
+}
+
 export function buildOrchestratorDecisionInput(
   run: OrchestratorRunConfig,
   progress: OrchestratorProgress,
+  evidenceStore: OrchestratorEvidenceStore,
 ): OrchestratorDecisionInput {
   return {
     request: run.request,
@@ -295,6 +337,9 @@ export function buildOrchestratorDecisionInput(
     architecture: run.architecture,
     verification: run.verification,
     verificationContract: run.verificationContract,
+    evidence: buildOrchestratorEvidenceSummary(evidenceStore, {
+      beforeActionSequence: progress.actionsTaken + 1,
+    }),
     history: progress.history,
     actionsTaken: progress.actionsTaken,
     maxActions: run.maxActions,
@@ -325,7 +370,7 @@ export function appendOrchestratorHistory(
     : next.slice(next.length - ORCHESTRATOR_HISTORY_LIMIT);
 }
 
-function nonEmptyText(value: unknown): string | undefined {
+export function nonEmptyText(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
@@ -386,135 +431,4 @@ export function normalizeOrchestratorInput(
       maxActions,
     },
   };
-}
-
-export type OrchestratorActionValidation =
-  | { readonly ok: true; readonly action: OrchestratorAction }
-  | {
-      readonly ok: false;
-      readonly failure: {
-        readonly code: string;
-        readonly message: string;
-        readonly details?: Readonly<Record<string, unknown>>;
-      };
-    };
-
-function invalidAction(reason: string, detail?: Readonly<Record<string, unknown>>) {
-  return {
-    ok: false as const,
-    failure: {
-      code: ORCHESTRATOR_FAILURE_CODES.actionInvalid,
-      message: `orchestrator decision returned an invalid action: ${reason}`,
-      details: { reason, ...detail },
-    },
-  };
-}
-
-/**
- * Semantic validation beyond the JSON shape: bounded fan-out, stable unique
- * task ids, profiles from the single cell catalog, non-empty text, and the
- * cell's cwd/worktree mutual-exclusion contract.
- */
-export function validateOrchestratorAction(
-  action: OrchestratorAction,
-): OrchestratorActionValidation {
-  if (action.type === "dispatch") {
-    const rawTasks = Array.isArray(action.tasks) ? action.tasks : [];
-    if (rawTasks.length < 1) {
-      return invalidAction("dispatch requires at least one task");
-    }
-    if (rawTasks.length > MAX_ORCHESTRATOR_DISPATCH_TASKS) {
-      return invalidAction(
-        `dispatch fans out ${rawTasks.length} tasks, exceeding the bound of ${MAX_ORCHESTRATOR_DISPATCH_TASKS}`,
-        { taskCount: rawTasks.length, maxTasks: MAX_ORCHESTRATOR_DISPATCH_TASKS },
-      );
-    }
-
-    const seenIds = new Set<string>();
-    const tasks: OrchestratorDispatchTask[] = [];
-    for (const task of rawTasks) {
-      const id = nonEmptyText(task.id);
-      if (id === undefined) {
-        return invalidAction("every dispatch task requires a non-empty id");
-      }
-      if (seenIds.has(id)) {
-        return invalidAction(`dispatch task id '${id}' is duplicated within the dispatch`, {
-          taskId: id,
-        });
-      }
-      seenIds.add(id);
-
-      if (!isAgentCellProfileId(task.profile)) {
-        return invalidAction(
-          `dispatch task '${id}' names unknown profile ${JSON.stringify(task.profile)}; choose a profile from the catalog`,
-          { taskId: id, profile: task.profile },
-        );
-      }
-      const text = nonEmptyText(task.task);
-      if (text === undefined) {
-        return invalidAction(`dispatch task '${id}' requires a non-empty task description`, {
-          taskId: id,
-        });
-      }
-      const context = task.context === undefined ? undefined : nonEmptyText(task.context);
-      if (task.context !== undefined && context === undefined) {
-        return invalidAction(`dispatch task '${id}' has a blank context`, { taskId: id });
-      }
-      const cwd = task.cwd === undefined ? undefined : nonEmptyText(task.cwd);
-      if (task.cwd !== undefined && cwd === undefined) {
-        return invalidAction(`dispatch task '${id}' has a blank cwd`, { taskId: id });
-      }
-      const worktree = task.worktree === true;
-      if (worktree && cwd !== undefined) {
-        return invalidAction(
-          `dispatch task '${id}' cannot request both worktree and cwd; choose one execution location`,
-          { taskId: id },
-        );
-      }
-      tasks.push({
-        id,
-        profile: task.profile,
-        task: text,
-        ...(context === undefined ? {} : { context }),
-        ...(task.worktree === undefined ? {} : { worktree }),
-        ...(cwd === undefined ? {} : { cwd }),
-      });
-    }
-    return { ok: true, action: { type: "dispatch", tasks } };
-  }
-
-  if (action.type === "ask_human") {
-    const question = nonEmptyText(action.question);
-    if (question === undefined) {
-      return invalidAction("ask_human requires a non-empty question");
-    }
-    return { ok: true, action: { type: "ask_human", question } };
-  }
-
-  if (action.type === "done") {
-    if (action.status !== "completed" && action.status !== "blocked") {
-      return invalidAction("done status must be completed or blocked");
-    }
-    const summary = nonEmptyText(action.summary);
-    if (summary === undefined) {
-      return invalidAction("done requires a non-empty summary");
-    }
-    const result = action.result === undefined ? undefined : nonEmptyText(action.result);
-    if (action.result !== undefined && result === undefined) {
-      return invalidAction("done result must be non-empty when provided");
-    }
-    return {
-      ok: true,
-      action: {
-        type: "done",
-        status: action.status,
-        summary,
-        ...(result === undefined ? {} : { result }),
-      },
-    };
-  }
-
-  return invalidAction(
-    `unsupported action type ${JSON.stringify((action as { type?: unknown }).type)}`,
-  );
 }

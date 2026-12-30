@@ -5,9 +5,12 @@ import {
   type ResolvedVerificationContract,
   verificationContractSection,
 } from "../shared/verification-contract/verification-contract.js";
+import { EMPTY_ORCHESTRATOR_EVIDENCE } from "./evidence.js";
 import { orchestratorDecisionPrompt } from "./prompts.js";
 import {
+  appendOrchestratorHistory,
   buildOrchestratorDecisionInput,
+  type OrchestratorActionHistoryEntry,
   type OrchestratorRunConfig,
   orchestratorProfileCatalog,
 } from "./schema.js";
@@ -46,12 +49,16 @@ const run: OrchestratorRunConfig = {
 
 describe("orchestratorDecisionPrompt", () => {
   it("renders the request, context, architecture verbatim, budget, profile catalog and conductor rules", () => {
-    const input = buildOrchestratorDecisionInput(run, {
-      actionsTaken: 1,
-      dispatchRounds: 1,
-      dispatchedCells: 2,
-      history: [],
-    });
+    const input = buildOrchestratorDecisionInput(
+      run,
+      {
+        actionsTaken: 1,
+        dispatchRounds: 1,
+        dispatchedCells: 2,
+        history: [],
+      },
+      EMPTY_ORCHESTRATOR_EVIDENCE,
+    );
     const prompt = orchestratorDecisionPrompt({ input });
 
     expect(input.verification).toBe(verification);
@@ -103,62 +110,66 @@ describe("orchestratorDecisionPrompt", () => {
   });
 
   it("renders bounded action, dispatch result and owner answer history", () => {
-    const input = buildOrchestratorDecisionInput(run, {
-      actionsTaken: 3,
-      dispatchRounds: 1,
-      dispatchedCells: 2,
-      history: [
-        {
-          kind: "action",
-          actionSequence: 1,
-          action: {
-            type: "dispatch",
-            tasks: [
-              { id: "implement", profile: "implementer", task: "Implement CSV export" },
-              { id: "review", profile: "reviewer", task: "Review CSV export", worktree: true },
+    const input = buildOrchestratorDecisionInput(
+      run,
+      {
+        actionsTaken: 3,
+        dispatchRounds: 1,
+        dispatchedCells: 2,
+        history: [
+          {
+            kind: "action",
+            actionSequence: 1,
+            action: {
+              type: "dispatch",
+              tasks: [
+                { id: "implement", profile: "implementer", task: "Implement CSV export" },
+                { id: "review", profile: "reviewer", task: "Review CSV export", worktree: true },
+              ],
+            },
+          },
+          {
+            kind: "dispatch_result",
+            actionSequence: 1,
+            dispatchSequence: 1,
+            results: [
+              {
+                taskId: "implement",
+                profile: "implementer",
+                branchId: "branch-implement",
+                outcome: "completed",
+                output: {
+                  status: "completed",
+                  summary: "Implemented CSV export.",
+                  result: "Added exporter and tests.",
+                  changedFiles: ["src/export.ts"],
+                  artifacts: [{ name: "Report", path: "artifacts/report.md" }],
+                  worktreePath: ".trailstep/worktrees/run/dispatch-1/1-implement",
+                  worktreeBranch: "trailstep/orchestrator/run/dispatch-1/1-implement",
+                  worktreeCleanup: { requested: "auto", status: "removed" },
+                  turns: 2,
+                  questionsAsked: 0,
+                },
+              },
+              {
+                taskId: "review",
+                profile: "reviewer",
+                branchId: "branch-review",
+                outcome: "failed",
+                failure: { code: "provider_error", message: "Review runner failed." },
+              },
             ],
           },
-        },
-        {
-          kind: "dispatch_result",
-          actionSequence: 1,
-          dispatchSequence: 1,
-          results: [
-            {
-              taskId: "implement",
-              profile: "implementer",
-              branchId: "branch-implement",
-              outcome: "completed",
-              output: {
-                status: "completed",
-                summary: "Implemented CSV export.",
-                result: "Added exporter and tests.",
-                changedFiles: ["src/export.ts"],
-                artifacts: [{ name: "Report", path: "artifacts/report.md" }],
-                worktreePath: ".trailstep/worktrees/run/dispatch-1/1-implement",
-                worktreeBranch: "trailstep/orchestrator/run/dispatch-1/1-implement",
-                worktreeCleanup: { requested: "auto", status: "removed" },
-                turns: 2,
-                questionsAsked: 0,
-              },
-            },
-            {
-              taskId: "review",
-              profile: "reviewer",
-              branchId: "branch-review",
-              outcome: "failed",
-              failure: { code: "provider_error", message: "Review runner failed." },
-            },
-          ],
-        },
-        {
-          kind: "owner_answer",
-          actionSequence: 2,
-          question: "Which delimiter should CSV use?",
-          answer: "Comma.",
-        },
-      ],
-    });
+          {
+            kind: "owner_answer",
+            actionSequence: 2,
+            question: "Which delimiter should CSV use?",
+            answer: "Comma.",
+          },
+        ],
+      },
+      EMPTY_ORCHESTRATOR_EVIDENCE,
+    );
     const prompt = orchestratorDecisionPrompt({ input });
 
     expect(prompt).toContain("Action 1: dispatch");
@@ -184,9 +195,126 @@ describe("orchestratorDecisionPrompt", () => {
     const input = buildOrchestratorDecisionInput(
       { ...run, maxActions: 2 },
       { actionsTaken: 1, dispatchRounds: 0, dispatchedCells: 0, history: [] },
+      EMPTY_ORCHESTRATOR_EVIDENCE,
     );
     const prompt = orchestratorDecisionPrompt({ input });
 
     expect(prompt).toContain("Only the current action remains in the budget");
+  });
+
+  it("renders verify actions, verify results, and bounded cell findings/checks summary lines", () => {
+    const input = buildOrchestratorDecisionInput(
+      run,
+      {
+        actionsTaken: 3,
+        dispatchRounds: 1,
+        dispatchedCells: 1,
+        history: [
+          {
+            kind: "action",
+            actionSequence: 1,
+            action: { type: "verify", keys: ["edit", "focusedTests"], cwd: "/tmp/project" },
+          },
+          {
+            kind: "verify_result",
+            actionSequence: 1,
+            keys: ["edit", "focusedTests"],
+            allPassed: false,
+            checks: [
+              {
+                command: "pnpm lint",
+                passed: true,
+                provenance: "runner",
+                outputExcerpt: "lint ok",
+              },
+              { command: "pnpm test", passed: false, provenance: "runner" },
+            ],
+          },
+          {
+            kind: "dispatch_result",
+            actionSequence: 2,
+            dispatchSequence: 1,
+            results: [
+              {
+                taskId: "review",
+                profile: "reviewer",
+                branchId: "branch-review",
+                outcome: "completed",
+                output: {
+                  status: "completed",
+                  summary: "Reviewed.",
+                  findings: [
+                    { severity: "blocking", summary: "Missing test" },
+                    { severity: "advisory", summary: "Naming" },
+                  ],
+                  checks: [{ command: "pnpm lint", passed: true, provenance: "runner" }],
+                  turns: 1,
+                  questionsAsked: 0,
+                },
+              },
+            ],
+          },
+        ],
+      },
+      EMPTY_ORCHESTRATOR_EVIDENCE,
+    );
+    const prompt = orchestratorDecisionPrompt({ input });
+
+    expect(prompt).toContain("Action 1: verify keys [edit, focusedTests] in /tmp/project");
+    expect(prompt).toContain(
+      "Verify action 1 keys [edit, focusedTests]: allPassed=false; 1/2 check(s) passed.",
+    );
+    expect(prompt).toContain("- pnpm lint [runner]: passed — lint ok");
+    expect(prompt).toContain("- pnpm test [runner]: failed");
+    expect(prompt).toContain("Findings: 2 (blocking: 1, advisory: 1)");
+    expect(prompt).toContain("Checks: 1 (1 passed; 1 runner, 0 cell)");
+  });
+
+  it("keeps the durable evidence summary non-empty when history clipping drops early actions", () => {
+    let history: readonly OrchestratorActionHistoryEntry[] = [];
+    for (let sequence = 1; sequence <= 14; sequence += 1) {
+      history = appendOrchestratorHistory(history, {
+        kind: "action",
+        actionSequence: sequence,
+        action: { type: "ask_human", question: `Question ${sequence}` },
+      }) as readonly OrchestratorActionHistoryEntry[];
+    }
+    expect(history).toHaveLength(12);
+    expect(history[0]?.actionSequence).toBe(3);
+
+    const store = {
+      schemaVersion: 1 as const,
+      entries: [
+        {
+          kind: "dispatch_result" as const,
+          actionSequence: 1,
+          dispatchRound: 1,
+          cells: [
+            {
+              taskId: "implement",
+              profile: "implementer" as const,
+              branchId: "branch-1",
+              outcome: "completed" as const,
+              outputStatus: "completed" as const,
+              changedFiles: ["src/a.ts"],
+            },
+          ],
+        },
+      ],
+    };
+    const input = buildOrchestratorDecisionInput(
+      run,
+      { actionsTaken: 14, dispatchRounds: 1, dispatchedCells: 1, history },
+      store,
+    );
+    const prompt = orchestratorDecisionPrompt({ input });
+
+    expect(input.history).toHaveLength(12);
+    expect(prompt).not.toContain("ask_human: Question 1\n");
+    expect(input.evidence.evidenceCount).toBe(1);
+    expect(input.evidence.lastChangeSequence).toBe(1);
+    expect(prompt).toContain("Evidence entries recorded for this decision: 1.");
+    expect(prompt).toContain("Last change action sequence: 1.");
+    expect(prompt).toContain("Reviewer evidence: missing");
   });
 });

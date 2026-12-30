@@ -187,6 +187,10 @@ export const AGENT_CELL_STATE_KEYS = {
   latestSummary: "cell.latestSummary",
   artifacts: "cell.artifacts",
   changedFiles: "cell.changedFiles",
+  findings: "cell.findings",
+  checks: "cell.checks",
+  findingsPresent: "cell.findingsPresent",
+  checksPresent: "cell.checksPresent",
   result: "cell.result",
   worktreePath: "cell.worktreePath",
   worktreeBranch: "cell.worktreeBranch",
@@ -369,6 +373,45 @@ function boundedNonEmptyText(value: unknown, maxLength: number): string | undefi
   return bounded === undefined || bounded.trim().length === 0 ? undefined : bounded;
 }
 
+function readAgentCellFinding(value: unknown): AgentCellFinding | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    !hasOnlyKeys(record, FINDING_KEYS) ||
+    !Object.hasOwn(record, "severity") ||
+    !Object.hasOwn(record, "summary")
+  ) {
+    return undefined;
+  }
+  const severity = record.severity;
+  if (severity !== "blocking" && severity !== "advisory") {
+    return undefined;
+  }
+  const summary = boundedNonEmptyText(record.summary, AGENT_CELL_FINDING_SUMMARY_MAX_LENGTH);
+  if (summary === undefined) {
+    return undefined;
+  }
+  if (Object.hasOwn(record, "file") && typeof record.file !== "string") {
+    return undefined;
+  }
+  if (Object.hasOwn(record, "requiredFix") && typeof record.requiredFix !== "string") {
+    return undefined;
+  }
+  const file = boundedNonEmptyText(record.file, AGENT_CELL_FINDING_FILE_MAX_LENGTH);
+  const requiredFix = boundedNonEmptyText(
+    record.requiredFix,
+    AGENT_CELL_FINDING_REQUIRED_FIX_MAX_LENGTH,
+  );
+  return {
+    severity,
+    summary,
+    ...(file === undefined ? {} : { file }),
+    ...(requiredFix === undefined ? {} : { requiredFix }),
+  };
+}
+
 /**
  * Single normalizer for structured cell findings. Items are validated closed:
  * unknown nested keys, inherited or missing required fields, and wrong field
@@ -385,43 +428,75 @@ export function normalizeAgentCellFindings(value: unknown): readonly AgentCellFi
     if (findings.length >= MAX_AGENT_CELL_FINDINGS) {
       break;
     }
-    if (typeof item !== "object" || item === null || Array.isArray(item)) {
-      continue;
+    const finding = readAgentCellFinding(item);
+    if (finding !== undefined) {
+      findings.push(finding);
     }
-    const record = item as Record<string, unknown>;
-    if (!hasOnlyKeys(record, FINDING_KEYS)) {
-      continue;
-    }
-    if (!Object.hasOwn(record, "severity") || !Object.hasOwn(record, "summary")) {
-      continue;
-    }
-    const severity = record.severity;
-    if (severity !== "blocking" && severity !== "advisory") {
-      continue;
-    }
-    const summary = boundedNonEmptyText(record.summary, AGENT_CELL_FINDING_SUMMARY_MAX_LENGTH);
-    if (summary === undefined) {
-      continue;
-    }
-    if (Object.hasOwn(record, "file") && typeof record.file !== "string") {
-      continue;
-    }
-    if (Object.hasOwn(record, "requiredFix") && typeof record.requiredFix !== "string") {
-      continue;
-    }
-    const file = boundedNonEmptyText(record.file, AGENT_CELL_FINDING_FILE_MAX_LENGTH);
-    const requiredFix = boundedNonEmptyText(
-      record.requiredFix,
-      AGENT_CELL_FINDING_REQUIRED_FIX_MAX_LENGTH,
-    );
-    findings.push({
-      severity,
-      summary,
-      ...(file === undefined ? {} : { file }),
-      ...(requiredFix === undefined ? {} : { requiredFix }),
-    });
   }
   return findings;
+}
+
+/**
+ * Strict fail-closed check for persisted findings arrays: every item must be a
+ * closed AgentCellFinding in bounds with no clipping, and the array may not
+ * exceed MAX_AGENT_CELL_FINDINGS. Malformed items are never accepted as empty.
+ */
+export function isValidAgentCellFindings(value: unknown): value is readonly AgentCellFinding[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_AGENT_CELL_FINDINGS &&
+    value.every((item) => {
+      const finding = readAgentCellFinding(item);
+      if (finding === undefined) {
+        return false;
+      }
+      const record = item as Record<string, unknown>;
+      return (
+        record.summary === finding.summary &&
+        sameOptionalString(record, "file", finding.file) &&
+        sameOptionalString(record, "requiredFix", finding.requiredFix)
+      );
+    })
+  );
+}
+
+function readAgentCellCheck(value: unknown): AgentCellCheck | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    !hasOnlyKeys(record, CHECK_KEYS) ||
+    !Object.hasOwn(record, "command") ||
+    !Object.hasOwn(record, "passed") ||
+    !Object.hasOwn(record, "provenance")
+  ) {
+    return undefined;
+  }
+  const command = boundedNonEmptyText(record.command, AGENT_CELL_CHECK_COMMAND_MAX_LENGTH);
+  if (command === undefined) {
+    return undefined;
+  }
+  if (typeof record.passed !== "boolean") {
+    return undefined;
+  }
+  const provenance = record.provenance;
+  if (provenance !== "runner" && provenance !== "cell") {
+    return undefined;
+  }
+  if (Object.hasOwn(record, "outputExcerpt") && typeof record.outputExcerpt !== "string") {
+    return undefined;
+  }
+  const outputExcerpt = boundedNonEmptyText(
+    record.outputExcerpt,
+    AGENT_CELL_CHECK_OUTPUT_EXCERPT_MAX_LENGTH,
+  );
+  return {
+    command,
+    passed: record.passed,
+    provenance,
+    ...(outputExcerpt === undefined ? {} : { outputExcerpt }),
+  };
 }
 
 /**
@@ -440,46 +515,45 @@ export function normalizeAgentCellChecks(value: unknown): readonly AgentCellChec
     if (checks.length >= MAX_AGENT_CELL_CHECKS) {
       break;
     }
-    if (typeof item !== "object" || item === null || Array.isArray(item)) {
-      continue;
+    const check = readAgentCellCheck(item);
+    if (check !== undefined) {
+      checks.push(check);
     }
-    const record = item as Record<string, unknown>;
-    if (!hasOnlyKeys(record, CHECK_KEYS)) {
-      continue;
-    }
-    if (
-      !Object.hasOwn(record, "command") ||
-      !Object.hasOwn(record, "passed") ||
-      !Object.hasOwn(record, "provenance")
-    ) {
-      continue;
-    }
-    const command = boundedNonEmptyText(record.command, AGENT_CELL_CHECK_COMMAND_MAX_LENGTH);
-    if (command === undefined) {
-      continue;
-    }
-    if (typeof record.passed !== "boolean") {
-      continue;
-    }
-    const provenance = record.provenance;
-    if (provenance !== "runner" && provenance !== "cell") {
-      continue;
-    }
-    if (Object.hasOwn(record, "outputExcerpt") && typeof record.outputExcerpt !== "string") {
-      continue;
-    }
-    const outputExcerpt = boundedNonEmptyText(
-      record.outputExcerpt,
-      AGENT_CELL_CHECK_OUTPUT_EXCERPT_MAX_LENGTH,
-    );
-    checks.push({
-      command,
-      passed: record.passed,
-      provenance,
-      ...(outputExcerpt === undefined ? {} : { outputExcerpt }),
-    });
   }
   return checks;
+}
+
+/**
+ * Strict fail-closed check for persisted checks arrays: every item must be a
+ * closed AgentCellCheck in bounds with no clipping, and the array may not
+ * exceed MAX_AGENT_CELL_CHECKS. An explicit empty outputExcerpt is accepted as
+ * a bounded string.
+ */
+export function isValidAgentCellChecks(value: unknown): value is readonly AgentCellCheck[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_AGENT_CELL_CHECKS &&
+    value.every((item) => {
+      const check = readAgentCellCheck(item);
+      if (check === undefined) {
+        return false;
+      }
+      const record = item as Record<string, unknown>;
+      const excerptMatches =
+        !Object.hasOwn(record, "outputExcerpt") ||
+        record.outputExcerpt === "" ||
+        record.outputExcerpt === check.outputExcerpt;
+      return record.command === check.command && excerptMatches;
+    })
+  );
+}
+
+function sameOptionalString(
+  record: Record<string, unknown>,
+  key: string,
+  expected: string | undefined,
+): boolean {
+  return Object.hasOwn(record, key) ? record[key] === expected : expected === undefined;
 }
 
 const FINDING_KEYS: ReadonlySet<string> = new Set(["severity", "summary", "file", "requiredFix"]);

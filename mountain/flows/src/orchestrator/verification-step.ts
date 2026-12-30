@@ -1,18 +1,53 @@
 import { globalState, state } from "@trailstep/authoring";
 import {
+  AGENT_CELL_CHECK_COMMAND_MAX_LENGTH,
+  type AgentCellCheck,
+} from "../shared/agent-cell/agent-cell.js";
+import {
+  COMMAND_CHECK_LIMITS,
+  runCommandCheck,
+  truncateCommandOutput,
+} from "../shared/command-checks/command-checks.js";
+import {
   loadVerificationContract,
   type ResolvedVerificationContract,
   validatePersistedVerificationContract,
   verificationContractSection,
   verificationContractStateMissingFailure,
 } from "../shared/verification-contract/verification-contract.js";
-import { ORCHESTRATOR_STATE_KEYS } from "./schema.js";
+import {
+  clipEvidenceText,
+  EVIDENCE_ID_LIMIT,
+  EVIDENCE_SHORT_LIMIT,
+  type OrchestratorEvidenceStore,
+  type OrchestratorVerifyEvidenceEntry,
+  readOrchestratorEvidence,
+  recordOrchestratorEvidence,
+} from "./evidence.js";
+import { ORCHESTRATOR_FAILURE_CODES, ORCHESTRATOR_STATE_KEYS } from "./schema.js";
 
 export type ResolvedVerificationRead =
   | {
       readonly ok: true;
       readonly contract: ResolvedVerificationContract;
       readonly verification: string;
+    }
+  | {
+      readonly ok: false;
+      readonly failure: {
+        readonly code: string;
+        readonly message: string;
+        readonly details?: Readonly<Record<string, unknown>>;
+      };
+    };
+
+export type ExecuteOrchestratorVerificationResult =
+  | {
+      readonly ok: true;
+      readonly entry: OrchestratorVerifyEvidenceEntry;
+      readonly store: OrchestratorEvidenceStore;
+      readonly checks: readonly AgentCellCheck[];
+      readonly allPassed: boolean;
     }
   | {
       readonly ok: false;
@@ -87,4 +122,122 @@ export async function readResolvedVerificationContract(): Promise<ResolvedVerifi
   await globalState.set(ORCHESTRATOR_STATE_KEYS.verificationContract, resolved.contract);
   await globalState.set(ORCHESTRATOR_STATE_KEYS.verificationSection, verification);
   return { ok: true, contract: resolved.contract, verification };
+}
+
+export function createVerifyEvidenceEntry(options: {
+  readonly actionSequence: number;
+  readonly keys: readonly string[];
+  readonly cwd?: string;
+  readonly allPassed: boolean;
+  readonly checks: readonly AgentCellCheck[];
+}): OrchestratorVerifyEvidenceEntry {
+  const keys = options.keys
+    .map((key) => (typeof key === "string" ? key.trim() : ""))
+    .filter((key) => key.length > 0)
+    .slice(0, COMMAND_CHECK_LIMITS.maxCommands)
+    .map((key) => clipEvidenceText(key, EVIDENCE_ID_LIMIT));
+  const checks = options.checks.map((check) => ({
+    command: clipEvidenceText(check.command, EVIDENCE_SHORT_LIMIT),
+    passed: check.passed,
+    provenance: check.provenance,
+    ...(check.outputExcerpt === undefined
+      ? {}
+      : {
+          outputExcerpt: clipEvidenceText(check.outputExcerpt, COMMAND_CHECK_LIMITS.excerptLimit),
+        }),
+  }));
+  return {
+    kind: "verify",
+    actionSequence: options.actionSequence,
+    keys,
+    ...(options.cwd === undefined
+      ? {}
+      : { cwd: clipEvidenceText(options.cwd, EVIDENCE_SHORT_LIMIT) }),
+    checks,
+    allPassed: options.allPassed,
+  };
+}
+
+/**
+ * Executes the selected verification-contract commands in order, or on
+ * completed-step replay reads the already-persisted verify evidence without
+ * running commands or re-reading `.mountain/`.
+ */
+export async function executeOrchestratorVerification(options: {
+  readonly actionSequence: number;
+  readonly keys: readonly string[];
+  readonly cwd: string;
+  readonly contract: ResolvedVerificationContract;
+}): Promise<ExecuteOrchestratorVerificationResult> {
+  if (state.isReplayingCompletedStep) {
+    const store = await readOrchestratorEvidence();
+    const persisted = store.entries.find(
+      (entry): entry is OrchestratorVerifyEvidenceEntry =>
+        entry.kind === "verify" && entry.actionSequence === options.actionSequence,
+    );
+    if (persisted === undefined) {
+      return {
+        ok: false,
+        failure: {
+          code: ORCHESTRATOR_FAILURE_CODES.verifyReplayMissing,
+          message: `orchestrator verify replay is missing persisted evidence for action ${options.actionSequence}.`,
+          details: { actionSequence: options.actionSequence, stepId: "verify" },
+        },
+      };
+    }
+    return {
+      ok: true,
+      entry: persisted,
+      store,
+      checks: persisted.checks,
+      allPassed: persisted.allPassed,
+    };
+  }
+
+  const commands = options.contract.commands as Readonly<Record<string, string | undefined>>;
+  const checks: AgentCellCheck[] = [];
+  for (const key of options.keys) {
+    const command = commands[key];
+    if (command === undefined) {
+      checks.push({
+        command: clipCommand(key),
+        passed: false,
+        provenance: "runner",
+        outputExcerpt: `verification command for key '${key}' is unavailable`,
+      });
+      continue;
+    }
+    const result = await runCommandCheck({
+      command,
+      cwd: options.cwd,
+      timeoutMs: COMMAND_CHECK_LIMITS.verifyTimeoutMs,
+    });
+    const excerptSource = result.output ?? result.detail ?? result.reason ?? "";
+    checks.push({
+      command: clipCommand(command),
+      passed: result.passed,
+      provenance: "runner",
+      ...(excerptSource.length === 0
+        ? {}
+        : {
+            outputExcerpt: truncateCommandOutput(excerptSource, COMMAND_CHECK_LIMITS.excerptLimit),
+          }),
+    });
+  }
+  const allPassed = checks.length > 0 && checks.every((check) => check.passed === true);
+  const entry = createVerifyEvidenceEntry({
+    actionSequence: options.actionSequence,
+    keys: options.keys,
+    cwd: options.cwd,
+    allPassed,
+    checks,
+  });
+  const store = await recordOrchestratorEvidence(entry);
+  return { ok: true, entry, store, checks: entry.checks, allPassed };
+}
+
+function clipCommand(command: string): string {
+  return command.length <= AGENT_CELL_CHECK_COMMAND_MAX_LENGTH
+    ? command
+    : command.slice(0, AGENT_CELL_CHECK_COMMAND_MAX_LENGTH);
 }

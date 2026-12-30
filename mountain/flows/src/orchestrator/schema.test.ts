@@ -5,6 +5,8 @@ import {
   type ResolvedVerificationContract,
   verificationContractSection,
 } from "../shared/verification-contract/verification-contract.js";
+import { validateOrchestratorAction } from "./action-validation.js";
+import { EMPTY_ORCHESTRATOR_EVIDENCE } from "./evidence.js";
 import {
   appendOrchestratorHistory,
   buildOrchestratorDecisionInput,
@@ -21,7 +23,6 @@ import {
   orchestratorInputShape,
   orchestratorOutputShape,
   orchestratorOwnerAnswerShape,
-  validateOrchestratorAction,
 } from "./schema.js";
 
 const profileIds = Object.keys(AGENT_CELL_PROFILES);
@@ -237,12 +238,16 @@ describe("orchestrator verification fields and required-only input template", ()
       verification,
       verificationContract,
     };
-    const input = buildOrchestratorDecisionInput(run, {
-      actionsTaken: 0,
-      dispatchRounds: 0,
-      dispatchedCells: 0,
-      history: [],
-    });
+    const input = buildOrchestratorDecisionInput(
+      run,
+      {
+        actionsTaken: 0,
+        dispatchRounds: 0,
+        dispatchedCells: 0,
+        history: [],
+      },
+      EMPTY_ORCHESTRATOR_EVIDENCE,
+    );
 
     expect(input.verification).toBe(verification);
     expect(input.verificationContract).toEqual(verificationContract);

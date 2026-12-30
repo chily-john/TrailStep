@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import {
   type ContinuationResult,
   done,
@@ -18,16 +19,19 @@ import {
   orchestratorArchitectureRefsForStep,
   type ResolvedArchitectureContext,
 } from "../shared/architecture-context/architecture-context.js";
+import { validateOrchestratorAction } from "./action-validation.js";
 import {
   actionBudgetExhaustedFailure,
   asRecord,
   boundActionForHistory,
   buildCellInput,
   describeAction,
+  dispatchEvidenceEntry,
   mapCellResult,
   orchestratorTerminalMessage,
   prepareDispatchTasks,
 } from "./cell-mapping.js";
+import { readOrchestratorEvidence, recordOrchestratorEvidence } from "./evidence.js";
 import { orchestratorDecisionPrompt } from "./prompts.js";
 import {
   appendOrchestratorHistory,
@@ -47,11 +51,14 @@ import {
   type OrchestratorOwnerAnswerHistoryEntry,
   type OrchestratorProgress,
   type OrchestratorRunConfig,
+  type OrchestratorVerifyStepInput,
   orchestratorActionShape,
   orchestratorOwnerAnswerShape,
-  validateOrchestratorAction,
 } from "./schema.js";
-import { readResolvedVerificationContract } from "./verification-step.js";
+import {
+  executeOrchestratorVerification,
+  readResolvedVerificationContract,
+} from "./verification-step.js";
 
 export function loadCharterStep(
   input: OrchestratorInput,
@@ -105,7 +112,8 @@ const loadCharterStepFactory = step({
       dispatchedCells: 0,
       history: [],
     };
-    return decideStep(buildOrchestratorDecisionInput(run, progress));
+    const evidenceStore = await readOrchestratorEvidence();
+    return decideStep(buildOrchestratorDecisionInput(run, progress, evidenceStore));
   });
 
 interface ResolvedArchitectureRead {
@@ -203,7 +211,9 @@ const decideStep: StepFactory<OrchestratorDecisionInput, OrchestratorAction> = s
       );
     }
 
-    const validated = validateOrchestratorAction(rawAction as OrchestratorAction);
+    const validated = validateOrchestratorAction(rawAction as OrchestratorAction, {
+      verificationContract: decisionInput.verificationContract,
+    });
     if (!validated.ok) {
       return fail({
         ...validated.failure,
@@ -244,6 +254,31 @@ const decideStep: StepFactory<OrchestratorDecisionInput, OrchestratorAction> = s
       });
     }
 
+    if (action.type === "verify") {
+      const baseCwd = state.projectCwd ?? state.executionCwd;
+      const cwd =
+        action.cwd === undefined
+          ? baseCwd
+          : baseCwd === undefined
+            ? action.cwd
+            : resolve(baseCwd, action.cwd);
+      if (cwd === undefined || cwd.trim().length === 0) {
+        return fail({
+          code: ORCHESTRATOR_FAILURE_CODES.actionInvalid,
+          message:
+            "orchestrator decision returned an invalid action: verify requires an available cwd (pass cwd or run in a project directory).",
+          details: { reason: "verify_cwd_unavailable", actionSequence, keys: action.keys },
+        });
+      }
+      return verifyStep({
+        run,
+        progress,
+        actionSequence,
+        keys: action.keys,
+        cwd,
+      });
+    }
+
     const output: OrchestratorOutput = {
       status: action.status,
       summary: action.summary,
@@ -275,6 +310,9 @@ const dispatchStep: StepFactory<OrchestratorDispatchStepInput, OrchestratorDispa
         const results = input.tasks.map((task) =>
           mapCellResult(task, settlements.get(task.branchId)),
         );
+        const updatedStore = await recordOrchestratorEvidence(
+          dispatchEvidenceEntry(input.actionSequence, input.dispatchSequence, results),
+        );
         const progress: OrchestratorProgress = {
           actionsTaken: input.progress.actionsTaken,
           dispatchRounds: input.dispatchSequence,
@@ -291,7 +329,7 @@ const dispatchStep: StepFactory<OrchestratorDispatchStepInput, OrchestratorDispa
             actionBudgetExhaustedFailure(input.run.maxActions, progress.actionsTaken, "dispatch"),
           );
         }
-        return decideStep(buildOrchestratorDecisionInput(input.run, progress));
+        return decideStep(buildOrchestratorDecisionInput(input.run, progress, updatedStore));
       };
 
       // A single task is still one agentCell invocation; it stays inside a
@@ -307,6 +345,44 @@ const dispatchStep: StepFactory<OrchestratorDispatchStepInput, OrchestratorDispa
         return await recordAndContinue(settlements);
       });
     });
+
+const verifyStep: StepFactory<OrchestratorVerifyStepInput, OrchestratorVerifyStepInput> = step({
+  id: "verify",
+  title: "Run deterministic verification",
+})
+  .display(
+    ({ input }) =>
+      `Running deterministic verification keys: ${(input as OrchestratorVerifyStepInput).keys.join(", ")}`,
+  )
+  .do(async (input: OrchestratorVerifyStepInput): Promise<ContinuationResult> => {
+    const executed = await executeOrchestratorVerification({
+      actionSequence: input.actionSequence,
+      keys: input.keys,
+      cwd: input.cwd,
+      contract: input.run.verificationContract,
+    });
+    if (!executed.ok) {
+      return fail(executed.failure);
+    }
+    const progress: OrchestratorProgress = {
+      actionsTaken: input.progress.actionsTaken,
+      dispatchRounds: input.progress.dispatchRounds,
+      dispatchedCells: input.progress.dispatchedCells,
+      history: appendOrchestratorHistory(input.progress.history, {
+        kind: "verify_result",
+        actionSequence: input.actionSequence,
+        keys: executed.entry.keys,
+        allPassed: executed.entry.allPassed,
+        checks: executed.entry.checks,
+      }),
+    };
+    if (progress.actionsTaken >= input.run.maxActions) {
+      return fail(
+        actionBudgetExhaustedFailure(input.run.maxActions, progress.actionsTaken, "verify"),
+      );
+    }
+    return decideStep(buildOrchestratorDecisionInput(input.run, progress, executed.store));
+  });
 
 const askHumanStep: StepFactory<OrchestratorAskHumanStepInput, OrchestratorAskHumanStepInput> =
   step({
@@ -360,7 +436,8 @@ const askHumanStep: StepFactory<OrchestratorAskHumanStepInput, OrchestratorAskHu
           actionBudgetExhaustedFailure(input.run.maxActions, progress.actionsTaken, "ask_human"),
         );
       }
-      return decideStep(buildOrchestratorDecisionInput(input.run, progress));
+      const evidenceStore = await readOrchestratorEvidence();
+      return decideStep(buildOrchestratorDecisionInput(input.run, progress, evidenceStore));
     });
 
 function runConfigFromDecision(input: OrchestratorDecisionInput): OrchestratorRunConfig {

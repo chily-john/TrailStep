@@ -1,12 +1,15 @@
 import { list, promptSections, section } from "@trailstep/authoring";
 import type { AgentCellProfile } from "../shared/agent-cell/agent-cell.js";
-import type {
-  OrchestratorAction,
-  OrchestratorCellResult,
-  OrchestratorDecisionInput,
-  OrchestratorDispatchHistoryEntry,
-  OrchestratorHistoryEntry,
-  OrchestratorOwnerAnswerHistoryEntry,
+import type { OrchestratorDecisionEvidenceSummary } from "./evidence.js";
+import {
+  clipOrchestratorText,
+  type OrchestratorAction,
+  type OrchestratorCellResult,
+  type OrchestratorDecisionInput,
+  type OrchestratorDispatchHistoryEntry,
+  type OrchestratorHistoryEntry,
+  type OrchestratorOwnerAnswerHistoryEntry,
+  type OrchestratorVerifyResultHistoryEntry,
 } from "./schema.js";
 
 export function orchestratorDecisionPrompt({
@@ -36,6 +39,7 @@ export function orchestratorDecisionPrompt({
     // `## Project verification contract`), so inject it verbatim after
     // Architecture discipline rather than wrapping it in a second heading.
     input.verification,
+    section("Verification evidence and done gate", renderEvidenceSummary(input.evidence)),
     section("Budget", renderBudget(input)),
     section("Profile catalog", renderProfiles(input.profiles)),
     section("Bounded history", renderHistory(input.history)),
@@ -49,23 +53,43 @@ export function orchestratorDecisionPrompt({
         "Apply the architecture charter as normative when choosing tasks and evaluating whether the work is finished.",
         "Ask the owner with ask_human only for genuinely direction-changing decisions; there are no fixed approval checkpoints. Include enough context in the question for a one-shot answer.",
         "Finish with done (status completed or blocked) and an honest summary once the request is satisfied or cannot proceed; include result when it helps the owner.",
-        "No unsupported actions: only dispatch (1 or more tasks, at most the bounded fan-out limit), ask_human (one question) and done are valid. Do not spawn sub-orchestrators or save flows.",
+        'Run deterministic project verification with {"type":"verify","keys":[...],"cwd":"..."}: keys are 1 to 5 distinct command names declared in the project verification contract, run in order without an agent or model call, and recorded as runner-provenance checks. Empty, blank, duplicate or unknown keys, a blank cwd, or a run without a loaded contract fail closed.',
+        "The verification evidence summary above is authoritative for gate-relevant state even when the bounded history has clipped earlier entries; use it to report the actual evidence state (last change, fresh reviewer evidence, fresh runner verify evidence, waiver status and gate reasons).",
+        "No unsupported actions: only dispatch (1 or more tasks, at most the bounded fan-out limit), ask_human (one question), verify, and done are valid. Do not spawn sub-orchestrators or save flows.",
         "The action budget is finite and durable. If the budget shown above is zero or the current action would leave no room to finish, return done now with the honest status instead of looping.",
       ]),
     ),
     section(
       "Output contract",
       [
-        "Return exactly one structured action JSON object with `type` one of `dispatch`, `ask_human`, or `done`:",
+        "Return exactly one structured action JSON object with `type` one of `dispatch`, `ask_human`, `verify`, or `done`:",
         list([
           '{"type":"dispatch","tasks":[{"id":"plan-1","profile":"planner","task":"...","context":"...","worktree":false,"cwd":"..."}]}',
           '{"type":"ask_human","question":"..."}',
+          '{"type":"verify","keys":["focusedTests"],"cwd":"..."}',
           '{"type":"done","status":"completed","summary":"...","result":"..."}',
         ]),
         "For dispatch, task ids must be non-empty and unique within the dispatch; profile must be one of the catalog ids; task must be non-empty; worktree and cwd are mutually exclusive.",
       ].join("\n"),
     ),
   );
+}
+
+function renderEvidenceSummary(evidence: OrchestratorDecisionEvidenceSummary): string {
+  const lines = [
+    `Evidence entries recorded for this decision: ${evidence.evidenceCount}.`,
+    `Last change action sequence: ${evidence.lastChangeSequence}.`,
+    `Reviewer evidence: ${evidence.reviewer.status} (fresh reviewer results: ${evidence.reviewer.freshCount}, blocking findings: ${evidence.reviewer.blockingFindings}, advisory findings: ${evidence.reviewer.advisoryFindings}${evidence.reviewer.actionSequences.length > 0 ? `, actions: ${evidence.reviewer.actionSequences.join(", ")}` : ""}).`,
+    `Runner verify evidence: ${evidence.verify.status} (fresh verify actions: ${evidence.verify.freshCount}, latest allPassed: ${evidence.verify.latestAllPassed === null ? "none" : String(evidence.verify.latestAllPassed)}${evidence.verify.actionSequences.length > 0 ? `, actions: ${evidence.verify.actionSequences.join(", ")}` : ""}).`,
+    `Owner waiver: ${evidence.waiver.status}${evidence.waiver.actionSequence === undefined ? "" : ` at action ${evidence.waiver.actionSequence}`}${evidence.waiver.reason === undefined ? "" : ` (${clipOrchestratorText(evidence.waiver.reason, 300)})`}.`,
+    `Done gate: ${evidence.gate.satisfied ? "satisfied" : "not satisfied"}${evidence.gate.basis === null ? "" : ` (basis: ${evidence.gate.basis})`}${evidence.gate.reasons.length > 0 ? `; reasons: ${evidence.gate.reasons.join(", ")}` : ""}.`,
+  ];
+  if (evidence.lastGateRejection !== null) {
+    lines.push(
+      `Last rejected done: action ${evidence.lastGateRejection.actionSequence} (${evidence.lastGateRejection.reasons.join(", ")}).`,
+    );
+  }
+  return lines.join("\n");
 }
 
 function renderBudget(input: OrchestratorDecisionInput): string {
@@ -113,6 +137,8 @@ function renderHistoryEntry(entry: OrchestratorHistoryEntry): string {
       return `Action ${entry.actionSequence}: ${renderAction(entry.action)}`;
     case "dispatch_result":
       return renderDispatchResult(entry);
+    case "verify_result":
+      return renderVerifyResult(entry);
     case "owner_answer":
       return renderOwnerAnswer(entry);
   }
@@ -130,6 +156,8 @@ function renderAction(action: OrchestratorAction): string {
       ].join("\n");
     case "ask_human":
       return `ask_human: ${action.question}`;
+    case "verify":
+      return `verify keys [${action.keys.join(", ")}]${action.cwd ? ` in ${action.cwd}` : ""}`;
     case "done":
       return `done (${action.status}): ${action.summary}${action.result ? ` — result: ${action.result}` : ""}`;
   }
@@ -170,6 +198,20 @@ function renderCellResult(result: OrchestratorCellResult): string {
         .join(", ")}`,
     );
   }
+  if (output?.findings !== undefined) {
+    const blocking = output.findings.filter((finding) => finding.severity === "blocking").length;
+    const advisory = output.findings.filter((finding) => finding.severity === "advisory").length;
+    parts.push(
+      `  Findings: ${output.findings.length} (blocking: ${blocking}, advisory: ${advisory})`,
+    );
+  }
+  if (output?.checks !== undefined) {
+    const passed = output.checks.filter((check) => check.passed).length;
+    const runner = output.checks.filter((check) => check.provenance === "runner").length;
+    parts.push(
+      `  Checks: ${output.checks.length} (${passed} passed; ${runner} runner, ${output.checks.length - runner} cell)`,
+    );
+  }
   if (output?.worktreePath) {
     const cleanup = formatCleanup(output.worktreeCleanup);
     parts.push(
@@ -192,6 +234,22 @@ function formatCleanup(
   }
   const reason = cleanup.reason ? `: ${cleanup.reason}` : "";
   return `${cleanup.status} (${cleanup.requested})${reason}`;
+}
+
+function renderVerifyResult(entry: OrchestratorVerifyResultHistoryEntry): string {
+  const passed = entry.checks.filter((check) => check.passed).length;
+  const lines = [
+    `Verify action ${entry.actionSequence} keys [${entry.keys.join(", ")}]: allPassed=${String(entry.allPassed)}; ${passed}/${entry.checks.length} check(s) passed.`,
+  ];
+  for (const check of entry.checks) {
+    const excerpt = check.outputExcerpt
+      ? ` — ${clipOrchestratorText(check.outputExcerpt, 300)}`
+      : "";
+    lines.push(
+      `  - ${check.command} [${check.provenance}]: ${check.passed ? "passed" : "failed"}${excerpt}`,
+    );
+  }
+  return lines.join("\n");
 }
 
 function renderOwnerAnswer(entry: OrchestratorOwnerAnswerHistoryEntry): string {

@@ -1594,3 +1594,476 @@ describe("orchestrator S0 conductor", () => {
     expect(controller.decideCalls).toBe(1);
   });
 });
+
+async function readGlobalState(runDir: string): Promise<Record<string, unknown>> {
+  return JSON.parse(await readFile(join(runDir, "global-state.json"), "utf8")) as Record<
+    string,
+    unknown
+  >;
+}
+
+describe("orchestrator deterministic verify action and durable evidence", () => {
+  it("executes selected contract commands deterministically, records runner checks and reports evidence", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-verify-run-");
+    await writeTestVerificationContract(cwd, {
+      edit: "node -e \"require('fs').appendFileSync('verify-order.txt','edit;')\"",
+      focusedTests: "node -e \"require('fs').appendFileSync('verify-order.txt','focused;')\"",
+    });
+    const controller = createController(
+      [
+        { type: "verify", keys: ["edit", "focusedTests"] },
+        { type: "done", status: "blocked", summary: "Verification evidence recorded." },
+      ],
+      async () => {
+        throw new Error("verify must not dispatch a cell");
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Run deterministic verification." },
+      runName: "orchestrator-verify-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({
+      status: "blocked",
+      summary: "Verification evidence recorded.",
+      actionsTaken: 2,
+      dispatchRounds: 0,
+      dispatchedCells: 0,
+    });
+    expect(await readFile(join(cwd, "verify-order.txt"), "utf8")).toBe("edit;focused;");
+    expect(orchestratorVisitedStepIds(result.events)).toEqual(workflows.orchestrator.verify);
+    expect(controller.cellPrompts).toHaveLength(0);
+
+    const prompt = controller.decidePrompts[1] ?? "";
+    expect(prompt).toContain(
+      "Verify action 1 keys [edit, focusedTests]: allPassed=true; 2/2 check(s) passed.",
+    );
+    expect(prompt).toContain("Evidence entries recorded for this decision: 1.");
+    expect(prompt).toContain("Last change action sequence: 0.");
+    expect(prompt).toContain(
+      "Runner verify evidence: passed (fresh verify actions: 1, latest allPassed: true, actions: 1).",
+    );
+    expect(prompt).toContain("Done gate: not satisfied; reasons: reviewer_missing.");
+
+    const globalState = await readGlobalState(result.runDir);
+    const evidence = globalState["orchestrator.evidence"] as {
+      schemaVersion: number;
+      entries: {
+        kind: string;
+        actionSequence: number;
+        keys: string[];
+        allPassed: boolean;
+        checks: { command: string; passed: boolean; provenance: string }[];
+      }[];
+    };
+    expect(evidence.schemaVersion).toBe(1);
+    expect(evidence.entries).toHaveLength(1);
+    expect(evidence.entries[0]).toMatchObject({
+      kind: "verify",
+      actionSequence: 1,
+      keys: ["edit", "focusedTests"],
+      allPassed: true,
+    });
+    expect(evidence.entries[0]?.checks).toHaveLength(2);
+    for (const check of evidence.entries[0]?.checks ?? []) {
+      expect(check.passed).toBe(true);
+      expect(check.provenance).toBe("runner");
+    }
+  });
+
+  it("treats failed and vacuous verification commands as not passed", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-verify-fail-");
+    await writeTestVerificationContract(cwd, {
+      edit: 'node -e "process.exit(1)"',
+      focusedTests: "node -e \"console.log('No test files found')\"",
+    });
+    const controller = createController(
+      [
+        { type: "verify", keys: ["edit", "focusedTests"] },
+        { type: "done", status: "blocked", summary: "Verification did not pass." },
+      ],
+      async () => {
+        throw new Error("verify must not dispatch a cell");
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Run failing verification." },
+      runName: "orchestrator-verify-fail-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    const prompt = controller.decidePrompts[1] ?? "";
+    expect(prompt).toContain("allPassed=false; 0/2 check(s) passed.");
+    expect(prompt).toContain("Runner verify evidence: not_passed");
+    expect(prompt).toContain(
+      "Done gate: not satisfied; reasons: reviewer_missing, verify_not_passed, verify_no_runner_check.",
+    );
+    const globalState = await readGlobalState(result.runDir);
+    const evidence = globalState["orchestrator.evidence"] as {
+      entries: { allPassed: boolean; checks: { passed: boolean }[] }[];
+    };
+    expect(evidence.entries[0]?.allPassed).toBe(false);
+    expect(evidence.entries[0]?.checks.every((check) => check.passed === false)).toBe(true);
+  });
+
+  it("rejects invalid verify actions and a missing verification contract before executing", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-verify-invalid-");
+    await writeTestVerificationContract(cwd);
+
+    const cases: {
+      readonly name: string;
+      readonly action: OrchestratorAction;
+      readonly code: string;
+      readonly details: Record<string, unknown>;
+    }[] = [
+      {
+        name: "unknown-key",
+        action: { type: "verify", keys: ["missing"] },
+        code: ORCHESTRATOR_FAILURE_CODES.actionInvalid,
+        details: { reason: "unknown_verify_keys", missingKeys: ["missing"] },
+      },
+      {
+        name: "empty-keys",
+        action: { type: "verify", keys: [] },
+        code: ORCHESTRATOR_FAILURE_CODES.actionInvalid,
+        details: { reason: "empty_verify_keys" },
+      },
+      {
+        name: "blank-cwd",
+        action: { type: "verify", keys: ["edit"], cwd: "   " },
+        code: ORCHESTRATOR_FAILURE_CODES.actionInvalid,
+        details: { reason: "blank_verify_cwd" },
+      },
+    ];
+    for (const testCase of cases) {
+      const controller = createController([testCase.action], async () => {
+        throw new Error("invalid verify must not dispatch a cell");
+      });
+      const result = await runWorkflow({
+        workflow: orchestrator,
+        input: { request: `Verify invalid: ${testCase.name}` },
+        runName: `orchestrator-verify-invalid-${testCase.name}`,
+        cwd,
+        trailstepConfig,
+        workingAgentProcessRunner: controller.runner,
+      });
+      expect(result.status, testCase.name).toBe("failure");
+      if (result.status === "failure") {
+        expect(result.failure.code, testCase.name).toBe(testCase.code);
+        expect(result.failure.details, testCase.name).toMatchObject(testCase.details);
+      }
+      expect(controller.cellPrompts).toHaveLength(0);
+    }
+
+    const noContract = await projectWithAcceptedCharter(
+      "trailstep-orchestrator-verify-no-contract-",
+    );
+    const noContractController = createController(
+      [{ type: "verify", keys: ["edit"] }],
+      async () => {
+        throw new Error("unavailable contract must not dispatch a cell");
+      },
+    );
+    const unavailable = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Verify without a contract." },
+      runName: "orchestrator-verify-no-contract-run",
+      cwd: noContract.cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: noContractController.runner,
+    });
+    expect(unavailable.status).toBe("failure");
+    if (unavailable.status === "failure") {
+      expect(unavailable.failure.code).toBe(
+        ORCHESTRATOR_FAILURE_CODES.verificationContractUnavailable,
+      );
+      expect(unavailable.failure.details).toMatchObject({ keys: ["edit"], availableKeys: [] });
+    }
+  });
+
+  it("replays a completed verify without re-running commands or re-reading .mountain", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-verify-replay-");
+    await writeTestVerificationContract(cwd, {
+      edit: "node -e \"require('fs').appendFileSync('verify-runs.txt','x')\"",
+    });
+    const question = "Continue after verification?";
+    const controller = createController(
+      [
+        { type: "verify", keys: ["edit"] },
+        { type: "ask_human", question },
+        { type: "done", status: "blocked", summary: "Resumed after verification." },
+      ],
+      async () => {
+        throw new Error("verify replay must not dispatch a cell");
+      },
+    );
+
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Verify then wait." },
+      runName: "orchestrator-verify-replay-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the owner wait after verify.");
+    }
+    expect(await readFile(join(cwd, "verify-runs.txt"), "utf8")).toBe("x");
+    expect(controller.decidePrompts[1]).toContain(
+      "Verify action 1 keys [edit]: allPassed=true; 1/1 check(s) passed.",
+    );
+
+    await rm(join(cwd, ".mountain"), { recursive: true, force: true });
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Yes." }),
+      "utf8",
+    );
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(await readFile(join(cwd, "verify-runs.txt"), "utf8")).toBe("x");
+    expect(result.output).toMatchObject({
+      status: "blocked",
+      actionsTaken: 3,
+      dispatchRounds: 0,
+      dispatchedCells: 0,
+    });
+    const resumedPrompt = controller.decidePrompts[2] ?? "";
+    expect(resumedPrompt).toContain("Verify action 1 keys [edit]: allPassed=true");
+    expect(resumedPrompt).toContain("Evidence entries recorded for this decision: 1.");
+    expect(resumedPrompt).toContain(
+      "Runner verify evidence: passed (fresh verify actions: 1, latest allPassed: true, actions: 1).",
+    );
+    const globalState = await readGlobalState(result.runDir);
+    const evidence = globalState["orchestrator.evidence"] as { entries: unknown[] };
+    expect(evidence.entries).toHaveLength(1);
+  });
+
+  it("records dispatch evidence before a budget failure and exposes non-empty evidence summaries across owner answers", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-evidence-summary-");
+    await writeTestVerificationContract(cwd);
+    const budgetController = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "implement", profile: "implementer", task: "Implement the change." }],
+        },
+      ],
+      async (_prompt, request) => {
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Implemented the change.",
+          changedFiles: ["src/change.ts"],
+          findings: [{ severity: "advisory", summary: "Consider naming." }],
+          checks: [{ command: "pnpm lint", passed: true, provenance: "cell" }],
+        });
+      },
+    );
+    const budgetResult = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Implement the change.", maxActions: 1 },
+      runName: "orchestrator-evidence-budget-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: budgetController.runner,
+    });
+    expect(budgetResult.status).toBe("failure");
+    if (budgetResult.status === "failure") {
+      expect(budgetResult.failure.code).toBe(ORCHESTRATOR_FAILURE_CODES.actionBudgetExhausted);
+    }
+    const budgetState = await readGlobalState(budgetResult.runDir);
+    const budgetEvidence = budgetState["orchestrator.evidence"] as {
+      entries: {
+        kind: string;
+        actionSequence: number;
+        dispatchRound: number;
+        cells: {
+          taskId: string;
+          profile: string;
+          outcome: string;
+          findings?: unknown[];
+          checks?: unknown[];
+          changedFiles: string[];
+        }[];
+      }[];
+    };
+    expect(budgetEvidence.entries).toHaveLength(1);
+    expect(budgetEvidence.entries[0]).toMatchObject({
+      kind: "dispatch_result",
+      actionSequence: 1,
+      dispatchRound: 1,
+    });
+    expect(budgetEvidence.entries[0]?.cells[0]).toMatchObject({
+      taskId: "implement",
+      profile: "implementer",
+      outcome: "completed",
+      changedFiles: ["src/change.ts"],
+    });
+    expect(budgetEvidence.entries[0]?.cells[0]?.findings).toHaveLength(1);
+    expect(budgetEvidence.entries[0]?.cells[0]?.checks).toHaveLength(1);
+
+    const question = "Proceed to finish?";
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "implement", profile: "implementer", task: "Implement the change." }],
+        },
+        { type: "ask_human", question },
+        { type: "done", status: "blocked", summary: "Finished after answer." },
+      ],
+      async (_prompt, request) => {
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Implemented the change.",
+          changedFiles: ["src/change.ts"],
+        });
+      },
+    );
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Implement then ask the owner." },
+      runName: "orchestrator-evidence-owner-answer-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the owner wait.");
+    }
+    const afterDispatch = controller.decidePrompts[1] ?? "";
+    expect(afterDispatch).toContain("Evidence entries recorded for this decision: 1.");
+    expect(afterDispatch).toContain("Last change action sequence: 1.");
+    expect(afterDispatch).toContain("Runner verify evidence: missing");
+
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Yes." }),
+      "utf8",
+    );
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    const afterAnswer = controller.decidePrompts[2] ?? "";
+    expect(afterAnswer).toContain("Evidence entries recorded for this decision: 1.");
+    expect(afterAnswer).toContain("Last change action sequence: 1.");
+    expect(afterAnswer).toContain(question);
+  });
+
+  it("records verify evidence before a budget failure and resolves a relative verify cwd", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-verify-cwd-");
+    await mkdir(join(cwd, "sub"), { recursive: true });
+    await writeTestVerificationContract(cwd, {
+      edit: "node -e \"require('fs').appendFileSync('marker.txt','m')\"",
+    });
+    const controller = createController(
+      [{ type: "verify", keys: ["edit"], cwd: "sub" }],
+      async () => {
+        throw new Error("verify must not dispatch a cell");
+      },
+    );
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Verify in a relative cwd.", maxActions: 1 },
+      runName: "orchestrator-verify-cwd-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("failure");
+    if (result.status === "failure") {
+      expect(result.failure.code).toBe(ORCHESTRATOR_FAILURE_CODES.actionBudgetExhausted);
+      expect(result.failure.details).toMatchObject({ attemptedAction: "verify" });
+    }
+    expect(await readFile(join(cwd, "sub", "marker.txt"), "utf8")).toBe("m");
+    const globalState = await readGlobalState(result.runDir);
+    const evidence = globalState["orchestrator.evidence"] as {
+      entries: { kind: string; cwd?: string }[];
+    };
+    expect(evidence.entries).toHaveLength(1);
+    expect(evidence.entries[0]).toMatchObject({ kind: "verify", cwd: join(cwd, "sub") });
+  });
+
+  it("keeps the durable evidence summary non-empty after history clipping drops early dispatch entries", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-evidence-clip-");
+    await writeTestVerificationContract(cwd);
+    const dispatches: OrchestratorAction[] = [];
+    for (let round = 1; round <= 7; round += 1) {
+      dispatches.push({
+        type: "dispatch",
+        tasks: [
+          {
+            id: `task-${round}`,
+            profile: round === 1 ? "implementer" : "explorer",
+            task: `ROUND_${round} work`,
+          },
+        ],
+      });
+    }
+    const controller = createController(
+      [...dispatches, { type: "done", status: "blocked", summary: "Clipped history run done." }],
+      async (prompt, request) => {
+        if (prompt.includes("ROUND_1 ")) {
+          await writeCellOutput(request, {
+            status: "completed",
+            summary: "Round 1 implemented.",
+            changedFiles: ["src/change.ts"],
+          });
+          return;
+        }
+        await writeCellOutput(request, { status: "completed", summary: "Explored." });
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Dispatch enough rounds to clip history." },
+      runName: "orchestrator-evidence-clip-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    const finalPrompt = controller.decidePrompts.at(-1) ?? "";
+    // 14 dispatch history entries are clipped to the last 12, dropping action 1.
+    expect(finalPrompt).not.toContain("Action 1: dispatch");
+    expect(finalPrompt).toContain("Evidence entries recorded for this decision: 7.");
+    expect(finalPrompt).toContain("Last change action sequence: 1.");
+    expect(finalPrompt).toContain("Reviewer evidence: missing");
+    expect(finalPrompt).toContain("Runner verify evidence: missing");
+
+    const globalState = await readGlobalState(result.runDir);
+    const evidence = globalState["orchestrator.evidence"] as { entries: unknown[] };
+    expect(evidence.entries).toHaveLength(7);
+  });
+});

@@ -218,6 +218,33 @@ describe("validate-story deterministic runner", () => {
     expect(output.commands[0]?.result).toContain("Tests 2 skipped (2)");
   });
 
+  it("maps a missing workflow cwd to the legacy skipped string", async () => {
+    const output = await runFocusedStoryValidation({
+      validationInput: {
+        currentStory: {
+          path: "story-010.md",
+          content: [
+            "### Story 010",
+            "",
+            "#### Validation Commands",
+            "- node -e \"console.log('focused ok')\"",
+          ].join("\n"),
+        },
+        attempt: 1,
+      },
+      cwd: undefined,
+    });
+
+    expect(output.validationPassed).toBe(false);
+    expect(output.blocked).toBe(true);
+    expect(output.commands).toEqual([
+      {
+        command: "node -e \"console.log('focused ok')\"",
+        result: "skipped: workflow cwd is unavailable",
+      },
+    ]);
+  });
+
   it("keeps mixed vacuous evidence on the failed-validation path instead of passing", async () => {
     const output = await runFocusedStoryValidation({
       validationInput: {

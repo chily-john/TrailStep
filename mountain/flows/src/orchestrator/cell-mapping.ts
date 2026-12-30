@@ -2,8 +2,21 @@ import {
   type AgentCellArtifact,
   type AgentCellInput,
   type AgentCellOutput,
+  MAX_AGENT_CELL_CHECKS,
+  MAX_AGENT_CELL_FINDINGS,
+  normalizeAgentCellChecks,
+  normalizeAgentCellFindings,
   normalizeAgentCellInput,
 } from "../shared/agent-cell/agent-cell.js";
+import {
+  clipEvidenceText,
+  EVIDENCE_TEXT_LIMIT,
+  type OrchestratorDispatchEvidenceEntry,
+  type OrchestratorDoneGateVerdict,
+  type OrchestratorEvidenceCellResult,
+  type OrchestratorGateRejectionEvidenceEntry,
+  orderUniqueGateReasons,
+} from "./evidence.js";
 import {
   clipOrchestratorText,
   ORCHESTRATOR_FAILURE_CODES,
@@ -170,6 +183,12 @@ export function mapCellResult(
     ...(artifactArray(rawOutput.artifacts).length === 0
       ? {}
       : { artifacts: artifactArray(rawOutput.artifacts) }),
+    ...(rawOutput.findings === undefined
+      ? {}
+      : { findings: normalizeAgentCellFindings(rawOutput.findings) }),
+    ...(rawOutput.checks === undefined
+      ? {}
+      : { checks: normalizeAgentCellChecks(rawOutput.checks) }),
     ...(typeof rawOutput.worktreePath === "string"
       ? { worktreePath: clipOrchestratorText(rawOutput.worktreePath, 500) }
       : {}),
@@ -191,6 +210,74 @@ export function mapCellResult(
   };
 }
 
+export function dispatchEvidenceEntry(
+  actionSequence: number,
+  dispatchSequence: number,
+  results: readonly OrchestratorCellResult[],
+): OrchestratorDispatchEvidenceEntry {
+  return {
+    kind: "dispatch_result",
+    actionSequence,
+    dispatchRound: dispatchSequence,
+    cells: results.map((result) => evidenceCellResult(result)),
+  };
+}
+
+/**
+ * One constructor computes the deterministic gate-rejection entry and history
+ * summary from the same time-scoped verdict, so replay renders identical text.
+ */
+export function createGateRejectionEvidenceEntry(
+  actionSequence: number,
+  verdict: OrchestratorDoneGateVerdict,
+): { readonly entry: OrchestratorGateRejectionEvidenceEntry; readonly summary: string } {
+  const reasons = orderUniqueGateReasons(verdict.reasons);
+  const summary = clipEvidenceText(
+    `Rejected done completed: ${reasons.join(", ")}; last change sequence ${verdict.lastChangeSequence}.`,
+    EVIDENCE_TEXT_LIMIT,
+  );
+  const entry: OrchestratorGateRejectionEvidenceEntry = {
+    kind: "gate_rejection",
+    actionSequence,
+    reasons,
+    lastChangeSequence: verdict.lastChangeSequence,
+    summary,
+  };
+  return { entry, summary };
+}
+
+function boundEvidenceText(value: string, limit: number): string {
+  return value.length <= limit ? value : value.slice(0, limit);
+}
+
+function evidenceCellResult(result: OrchestratorCellResult): OrchestratorEvidenceCellResult {
+  const output = result.output;
+  return {
+    taskId: boundEvidenceText(result.taskId, 200),
+    profile: result.profile,
+    branchId: boundEvidenceText(result.branchId, 300),
+    outcome: result.outcome,
+    ...(output === undefined ? {} : { outputStatus: output.status }),
+    ...(result.failure?.code === undefined
+      ? {}
+      : { failureCode: boundEvidenceText(result.failure.code, 200) }),
+    ...(output?.findings === undefined
+      ? {}
+      : {
+          findings: normalizeAgentCellFindings(output.findings).slice(0, MAX_AGENT_CELL_FINDINGS),
+        }),
+    ...(output?.checks === undefined
+      ? {}
+      : { checks: normalizeAgentCellChecks(output.checks).slice(0, MAX_AGENT_CELL_CHECKS) }),
+    changedFiles: (output?.changedFiles ?? [])
+      .slice(0, 50)
+      .map((file) => boundEvidenceText(file, 500)),
+    ...(output?.worktreePath === undefined
+      ? {}
+      : { worktreePath: boundEvidenceText(output.worktreePath, 500) }),
+  };
+}
+
 export function boundActionForHistory(action: OrchestratorAction): OrchestratorAction {
   if (action.type === "dispatch") {
     return {
@@ -208,6 +295,13 @@ export function boundActionForHistory(action: OrchestratorAction): OrchestratorA
   if (action.type === "ask_human") {
     return { type: "ask_human", question: clipOrchestratorText(action.question) };
   }
+  if (action.type === "verify") {
+    return {
+      type: "verify",
+      keys: action.keys.map((key) => clipOrchestratorText(key, 200)),
+      ...(action.cwd === undefined ? {} : { cwd: clipOrchestratorText(action.cwd, 500) }),
+    };
+  }
   return {
     type: "done",
     status: action.status,
@@ -222,6 +316,8 @@ export function describeAction(action: OrchestratorAction): string {
       return `Dispatch action: ${action.tasks.length} task(s)`;
     case "ask_human":
       return `Ask owner: ${action.question}`;
+    case "verify":
+      return `Verify action: ${action.keys.join(", ")}${action.cwd ? ` in ${action.cwd}` : ""}`;
     case "done":
       return `Done (${action.status}): ${action.summary}`;
   }

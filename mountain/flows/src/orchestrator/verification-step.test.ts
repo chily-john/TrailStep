@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -25,8 +25,21 @@ vi.mock("@trailstep/authoring", async (importOriginal) => {
   return { ...actual, state: fake.state, globalState: fake.globalState };
 });
 
-import { ORCHESTRATOR_STATE_KEYS } from "./schema.js";
-import { readResolvedVerificationContract } from "./verification-step.js";
+import { ORCHESTRATOR_EVIDENCE_STATE_KEY } from "./evidence.js";
+import { ORCHESTRATOR_FAILURE_CODES, ORCHESTRATOR_STATE_KEYS } from "./schema.js";
+import {
+  executeOrchestratorVerification,
+  readResolvedVerificationContract,
+} from "./verification-step.js";
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const createdDirectories: string[] = [];
 
@@ -184,5 +197,183 @@ describe("readResolvedVerificationContract", () => {
         missingKeys: [ORCHESTRATOR_STATE_KEYS.verificationSection],
       });
     }
+  });
+});
+
+describe("executeOrchestratorVerification", () => {
+  async function tempCwd(): Promise<string> {
+    const directory = await mkdtemp(join(tmpdir(), "trailstep-verify-exec-"));
+    createdDirectories.push(directory);
+    return directory;
+  }
+
+  function contract(commands: Record<string, string>) {
+    return { schemaVersion: 1 as const, source: "file" as const, commands };
+  }
+
+  it("executes selected commands deterministically in order and records runner checks", async () => {
+    const cwd = await tempCwd();
+    const result = await executeOrchestratorVerification({
+      actionSequence: 2,
+      keys: ["fullGate", "edit"],
+      cwd,
+      contract: contract({
+        edit: "node -e \"require('fs').appendFileSync('order.txt','edit;')\"",
+        fullGate: "node -e \"require('fs').appendFileSync('order.txt','full;')\"",
+      }),
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(await readFile(join(cwd, "order.txt"), "utf8")).toBe("full;edit;");
+    expect(result.allPassed).toBe(true);
+    expect(result.checks).toHaveLength(2);
+    for (const check of result.checks) {
+      expect(check.provenance).toBe("runner");
+      expect(check.passed).toBe(true);
+    }
+    expect(result.entry).toMatchObject({
+      kind: "verify",
+      actionSequence: 2,
+      keys: ["fullGate", "edit"],
+      cwd,
+      allPassed: true,
+    });
+    const persisted = fake.store.get(ORCHESTRATOR_EVIDENCE_STATE_KEY) as {
+      entries: unknown[];
+    };
+    expect(persisted.entries).toHaveLength(1);
+    expect(persisted.entries[0]).toEqual(result.entry);
+  });
+
+  it("classifies failed, vacuous and skipped commands as not passed", async () => {
+    const cwd = await tempCwd();
+    const failed = await executeOrchestratorVerification({
+      actionSequence: 1,
+      keys: ["fail"],
+      cwd,
+      contract: contract({ fail: 'node -e "process.exit(2)"' }),
+    });
+    expect(failed.ok).toBe(true);
+    if (failed.ok) {
+      expect(failed.allPassed).toBe(false);
+      expect(failed.checks[0]).toMatchObject({ passed: false, provenance: "runner" });
+    }
+
+    fake.store.clear();
+    const vacuous = await executeOrchestratorVerification({
+      actionSequence: 1,
+      keys: ["vicarious"],
+      cwd,
+      contract: contract({ vicarious: "node -e \"console.log('No test files found')\"" }),
+    });
+    expect(vacuous.ok).toBe(true);
+    if (vacuous.ok) {
+      expect(vacuous.allPassed).toBe(false);
+      expect(vacuous.checks[0]).toMatchObject({ passed: false, provenance: "runner" });
+    }
+
+    fake.store.clear();
+    const skipped = await executeOrchestratorVerification({
+      actionSequence: 1,
+      keys: ["bad"],
+      cwd,
+      contract: contract({ bad: "rm -rf dist" }),
+    });
+    expect(skipped.ok).toBe(true);
+    if (skipped.ok) {
+      expect(skipped.allPassed).toBe(false);
+      expect(skipped.checks[0]).toMatchObject({ passed: false, provenance: "runner" });
+      expect(skipped.checks[0]?.outputExcerpt).toContain("not allowlisted");
+    }
+  });
+
+  it("keeps both head and tail of the persisted runner output excerpt", async () => {
+    const cwd = await tempCwd();
+    const result = await executeOrchestratorVerification({
+      actionSequence: 1,
+      keys: ["noisy"],
+      cwd,
+      contract: contract({
+        noisy:
+          "node -e \"console.log('EXCERPT_HEAD' + 'x'.repeat(4000) + 'EXCERPT_TAIL Tests 12 passed (12)')\"",
+      }),
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.checks[0]?.passed).toBe(true);
+    const excerpt = result.checks[0]?.outputExcerpt ?? "";
+    expect(excerpt.length).toBeLessThanOrEqual(1000);
+    expect(excerpt).toContain("EXCERPT_HEAD");
+    expect(excerpt).toContain("EXCERPT_TAIL Tests 12 passed (12)");
+  });
+
+  it("requires at least one check for allPassed", async () => {
+    const cwd = await tempCwd();
+    const result = await executeOrchestratorVerification({
+      actionSequence: 1,
+      keys: [],
+      cwd,
+      contract: contract({ edit: "pnpm lint" }),
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.checks).toEqual([]);
+      expect(result.allPassed).toBe(false);
+      expect(result.entry.allPassed).toBe(false);
+    }
+  });
+
+  it("replays persisted verify evidence without re-running commands or reading .mountain", async () => {
+    const cwd = await tempCwd();
+    const persistedEntry = {
+      kind: "verify" as const,
+      actionSequence: 4,
+      keys: ["fullGate"],
+      checks: [{ command: "node -e ...", passed: true, provenance: "runner" as const }],
+      allPassed: true,
+    };
+    fake.store.set(ORCHESTRATOR_EVIDENCE_STATE_KEY, {
+      schemaVersion: 1,
+      entries: [persistedEntry],
+    });
+    fake.state.isReplayingCompletedStep = true;
+    fake.state.projectCwd = join(tmpdir(), "trailstep-verify-missing-project");
+
+    const result = await executeOrchestratorVerification({
+      actionSequence: 4,
+      keys: ["fullGate"],
+      cwd,
+      contract: contract({
+        fullGate: "node -e \"require('fs').writeFileSync('should-not-run.txt','x')\"",
+      }),
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.entry).toEqual(persistedEntry);
+      expect(result.allPassed).toBe(true);
+    }
+    expect(await exists(join(cwd, "should-not-run.txt"))).toBe(false);
+  });
+
+  it("fails typed with orchestrator_verify_replay_missing when replay evidence is absent", async () => {
+    fake.state.isReplayingCompletedStep = true;
+    const result = await executeOrchestratorVerification({
+      actionSequence: 5,
+      keys: ["edit"],
+      cwd: "/tmp",
+      contract: contract({ edit: "pnpm lint" }),
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      failure: {
+        code: ORCHESTRATOR_FAILURE_CODES.verifyReplayMissing,
+        details: { actionSequence: 5, stepId: "verify" },
+      },
+    });
   });
 });

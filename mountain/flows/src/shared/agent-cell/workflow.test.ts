@@ -619,6 +619,8 @@ Source: file (.mountain/verification.json)
     }
     expect(result.output.status).toBe("blocked");
     expect(result.output.summary).toContain("cannot specify both cwd and worktree.enabled");
+    expect(Object.hasOwn(result.output, "findings")).toBe(false);
+    expect(Object.hasOwn(result.output, "checks")).toBe(false);
   });
 
   it("creates a managed worktree and removes it after clean completion", async () => {
@@ -1083,5 +1085,265 @@ describe("agent-cell lean execution context", () => {
     // Hygiene vars collapse in place: prompt file, flags, output file.
     expect(args.indexOf("--no-skills")).toBe(args.indexOf("--prompt-file") + 2);
     expect(args.indexOf("--output-file")).toBe(args.indexOf("--no-extensions") + 1);
+  });
+});
+
+describe("agentCell structured findings and checks aggregation", () => {
+  const finding = (summary: string, severity: "blocking" | "advisory" = "advisory") => ({
+    severity,
+    summary,
+  });
+  const check = (command: string, provenance: "cell" | "runner" = "cell") => ({
+    command,
+    passed: true,
+    provenance,
+  });
+
+  it("includes explicit empty findings and checks arrays when a terminal turn supplies them", async () => {
+    const cwd = tmpProject("trailstep-agent-cell-empty-evidence-");
+    const result = await runWorkflow({
+      workflow: agentCell,
+      input: { task: "Report no findings", maxTurns: 1 },
+      runName: "agent-cell-empty-evidence-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        await writeFile(
+          request.outputFile,
+          JSON.stringify({
+            status: "completed",
+            summary: "Nothing found.",
+            findings: [],
+            checks: [],
+          }),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toMatchObject({ findings: [], checks: [] });
+  });
+
+  it("aggregates, dedupes and preserves bounded findings and checks across turns", async () => {
+    const cwd = tmpProject("trailstep-agent-cell-aggregate-");
+    let turn = 0;
+    const result = await runWorkflow({
+      workflow: agentCell,
+      input: { task: "Aggregate evidence", maxTurns: 3 },
+      runName: "agent-cell-aggregate-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        turn += 1;
+        await writeFile(
+          request.outputFile,
+          JSON.stringify(
+            turn === 1
+              ? {
+                  status: "continue",
+                  summary: "First turn.",
+                  findings: [finding("F1"), finding("F2", "blocking")],
+                  checks: [check("pnpm lint")],
+                }
+              : {
+                  status: "completed",
+                  summary: "Second turn.",
+                  findings: [finding("F2", "blocking"), finding("F3")],
+                  checks: [check("pnpm lint"), check("pnpm test")],
+                },
+          ),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output.findings).toEqual([
+      finding("F1"),
+      finding("F2", "blocking"),
+      finding("F3"),
+    ]);
+    expect(result.output.checks).toEqual([check("pnpm lint"), check("pnpm test")]);
+    const state = await readState(result.runDir);
+    expect(state["cell.findingsPresent"]).toBe(true);
+    expect(state["cell.checksPresent"]).toBe(true);
+    expect(state["cell.findings"]).toEqual(result.output.findings);
+    expect(state["cell.checks"]).toEqual(result.output.checks);
+  });
+
+  it("tail-bounds aggregated findings to the 20 newest", async () => {
+    const cwd = tmpProject("trailstep-agent-cell-bound-");
+    let turn = 0;
+    const result = await runWorkflow({
+      workflow: agentCell,
+      input: { task: "Bound evidence", maxTurns: 2 },
+      runName: "agent-cell-bound-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        turn += 1;
+        const findings =
+          turn === 1
+            ? Array.from({ length: 20 }, (_, index) => finding(`F${index}`))
+            : [finding("F20")];
+        await writeFile(
+          request.outputFile,
+          JSON.stringify({
+            status: turn === 1 ? "continue" : "completed",
+            summary: `Turn ${turn}.`,
+            findings,
+          }),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    const summaries = (result.output.findings ?? []).map((item) => item.summary);
+    expect(summaries).toHaveLength(20);
+    expect(summaries[0]).toBe("F1");
+    expect(summaries.at(-1)).toBe("F20");
+  });
+
+  it("does not double-add replayed turns across a question resume", async () => {
+    const cwd = tmpProject("trailstep-agent-cell-replay-evidence-");
+    const prompts: string[] = [];
+    const runner = async (request: {
+      readonly promptFile: string;
+      readonly outputFile: string;
+    }) => {
+      const prompt = await readFile(request.promptFile, "utf8");
+      prompts.push(prompt);
+      await writeFile(
+        request.outputFile,
+        JSON.stringify(
+          prompts.length === 1
+            ? {
+                status: "question",
+                question: "Proceed?",
+                summary: "Need an answer.",
+                findings: [finding("F1")],
+                checks: [check("C1")],
+              }
+            : {
+                status: "completed",
+                summary: "Done after answer.",
+                findings: [finding("F1"), finding("F2")],
+                checks: [check("C1"), check("C2")],
+              },
+        ),
+        "utf8",
+      );
+      return { exitCode: 0 };
+    };
+
+    const first = await runWorkflow({
+      workflow: agentCell,
+      input: { task: "Keep evidence across resume", maxTurns: 3 },
+      runName: "agent-cell-replay-evidence-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: runner,
+    });
+    expect(first.status).toBe("waiting");
+    if (first.status !== "waiting") {
+      throw new Error("Expected the cell question wait.");
+    }
+    expect(first.wait.stepId).toBe("ask-parent");
+    await writeFile(
+      join(first.runDir, first.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Yes." }),
+      "utf8",
+    );
+
+    const resumed = await runWorkflow({
+      workflow: agentCell,
+      continue: { runDir: first.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: runner,
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(resumed.failure.message);
+    }
+    expect(resumed.output.findings).toEqual([finding("F1"), finding("F2")]);
+    expect(resumed.output.checks).toEqual([check("C1"), check("C2")]);
+    const state = await readState(resumed.runDir);
+    expect(state["cell.findings"]).toEqual([finding("F1"), finding("F2")]);
+    expect(state["cell.checks"]).toEqual([check("C1"), check("C2")]);
+  });
+
+  it("includes aggregated evidence on maxTurns and question-missing blocked paths", async () => {
+    const cwd = tmpProject("trailstep-agent-cell-blocked-evidence-");
+    const maxTurns = await runWorkflow({
+      workflow: agentCell,
+      input: { task: "Hit max turns", maxTurns: 1 },
+      runName: "agent-cell-max-turns-evidence-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        await writeFile(
+          request.outputFile,
+          JSON.stringify({
+            status: "continue",
+            summary: "Still going.",
+            findings: [finding("F1")],
+            checks: [check("C1")],
+          }),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+    expect(maxTurns.status).toBe("success");
+    if (maxTurns.status !== "success") {
+      throw new Error(maxTurns.failure.message);
+    }
+    expect(maxTurns.output.findings).toEqual([finding("F1")]);
+    expect(maxTurns.output.checks).toEqual([check("C1")]);
+
+    const questionMissing = await runWorkflow({
+      workflow: agentCell,
+      input: { task: "Ask without a question", maxTurns: 2 },
+      runName: "agent-cell-question-missing-evidence-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        await writeFile(
+          request.outputFile,
+          JSON.stringify({
+            status: "question",
+            summary: "Missing question.",
+            findings: [],
+            checks: [],
+          }),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+    expect(questionMissing.status).toBe("success");
+    if (questionMissing.status !== "success") {
+      throw new Error(questionMissing.failure.message);
+    }
+    expect(questionMissing.output).toMatchObject({
+      status: "blocked",
+      findings: [],
+      checks: [],
+    });
   });
 });

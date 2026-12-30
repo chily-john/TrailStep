@@ -208,16 +208,16 @@ const agentCellRoutes = {
 
 /**
  * `orchestrator` is a durable conductor loop: resolve the charter once, decide
- * an action, route dispatch/ask-human back to decide, or finish directly from
- * decide. Dispatch and ask-human loops revisit declared ids without adding new
- * ones; dispatch invokes `agentCell`, whose own ids are declared on the
- * `agentCell` route above. `dispatch-and-ask-human` is the stubbed end-to-end
- * scenario exercised by the orchestrator tests.
+ * an action, route dispatch/ask-human/verify back to decide, or finish directly
+ * from decide. Dispatch, ask-human and verify loops revisit declared ids
+ * without adding new ones; dispatch invokes `agentCell`, whose own ids are
+ * declared on the `agentCell` route above.
  */
 const orchestratorRoutes = {
   done: ["load-charter", "decide"],
   dispatch: ["load-charter", "decide", "dispatch", "decide"],
   "ask-human": ["load-charter", "decide", "ask-human", "decide"],
+  verify: ["load-charter", "decide", "verify", "decide"],
   "dispatch-and-ask-human": ["load-charter", "decide", "dispatch", "decide", "ask-human", "decide"],
 } as const satisfies WorkflowRoutes;
 

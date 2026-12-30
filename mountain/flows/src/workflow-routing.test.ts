@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { cp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -235,6 +235,81 @@ async function dryRunGreenfieldCharter(): Promise<DryRunResult> {
   return { status: result.status, visited: startedStepIds(result), projectDirectory: cwd };
 }
 
+/**
+ * Drives the orchestrator's deterministic verify route: an accepted charter
+ * fixture and a verification contract whose commands exit zero answer a verify
+ * action, then done blocked ends the run without dispatching a cell.
+ */
+async function dryRunOrchestratorVerify(): Promise<{
+  readonly status: string;
+  readonly visited: readonly string[];
+}> {
+  const cwd = tmpProject("trailstep-create-flows-orchestrator-verify-");
+  const acceptedMountain = path.resolve(
+    import.meta.dirname,
+    "../src/shared/architecture-context/fixtures/accepted/.mountain",
+  );
+  await cp(acceptedMountain, path.join(cwd, ".mountain"), { recursive: true });
+  const command = 'node -e "process.exit(0)"';
+  await writeFile(
+    path.join(cwd, ".mountain", "verification.json"),
+    `${JSON.stringify(
+      {
+        schemaVersion: 1,
+        commands: {
+          edit: command,
+          focusedTests: command,
+          fullGate: command,
+          realSurface: command,
+          generatedSync: command,
+        },
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+  const actions = [
+    { type: "verify", keys: ["fullGate"] },
+    { type: "done", status: "blocked", summary: "Verify route recorded." },
+  ] as const;
+  let decideCalls = 0;
+  const result = await runWorkflow({
+    workflow: createFlows.orchestrator,
+    input: { request: "Run deterministic verification." },
+    runName: "routing-orchestrator-verify",
+    cwd,
+    trailstepConfig: stubTrailstepConfig,
+    workingAgentProcessRunner: async (request) => {
+      const prompt = await readFile(request.promptFile, "utf8");
+      if (!prompt.includes("You are the orchestrator conductor")) {
+        throw new Error("verify route must not invoke a cell");
+      }
+      const action = actions[decideCalls];
+      decideCalls += 1;
+      if (action === undefined) {
+        throw new Error(`Unexpected orchestrator decision call ${decideCalls}.`);
+      }
+      await writeFile(request.outputFile, JSON.stringify(action), "utf8");
+      return { exitCode: 0 };
+    },
+  });
+  if (result.status !== "success") {
+    throw new Error(
+      `verify dry run ended ${result.status}: ${JSON.stringify(result.failure, null, 2)}`,
+    );
+  }
+  const globalState = JSON.parse(
+    await readFile(path.join(result.runDir, "global-state.json"), "utf8"),
+  ) as Record<string, unknown>;
+  const evidence = globalState["orchestrator.evidence"] as {
+    readonly entries: readonly { readonly kind: string; readonly actionSequence: number }[];
+  };
+  expect(evidence.entries).toHaveLength(1);
+  expect(evidence.entries[0]).toMatchObject({ kind: "verify", actionSequence: 1 });
+  return { status: result.status, visited: startedStepIds(result) };
+}
+
 interface AgentRoleSite {
   readonly role: string;
   readonly where: string;
@@ -428,6 +503,12 @@ describe("declared workflow routing", () => {
     );
     expect(question.status).toBe("waiting");
     expect(startedStepIds(question)).toEqual(workflows.agentCell.question);
+  });
+
+  it("visits exactly the declared orchestrator verify step ids in a stubbed dry run", async () => {
+    const result = await dryRunOrchestratorVerify();
+    expect(result.status).toBe("success");
+    expect(result.visited).toEqual(workflows.orchestrator.verify);
   });
 
   it("visits exactly the declared greenfield step ids in a stubbed dry run", async () => {

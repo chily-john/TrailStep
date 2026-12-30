@@ -28,6 +28,8 @@ export type {
 export {
   AGENT_CELL_CHECK_COMMAND_MAX_LENGTH,
   AGENT_CELL_FINDING_SUMMARY_MAX_LENGTH,
+  isValidAgentCellChecks,
+  isValidAgentCellFindings,
   MAX_AGENT_CELL_CHECKS,
   MAX_AGENT_CELL_FINDINGS,
   normalizeAgentCellChecks,

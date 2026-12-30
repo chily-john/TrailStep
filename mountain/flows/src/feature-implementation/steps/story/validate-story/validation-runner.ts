@@ -1,21 +1,16 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import {
   COMMAND_CHECK_LIMITS,
+  type CommandCheckClassification,
+  type CommandCheckResult,
   type CommandValidationResult,
   parseCommand,
+  runCommandCheck,
   validateGenericCommand,
 } from "../../../../shared/command-checks/command-checks.js";
 import type { ValidateStoryOutput, ValidationCommandResult } from "../../../shared/shared.js";
 import type { ValidateStoryInput } from "./prompt.js";
 
-const execFileAsync = promisify(execFile);
 const BROAD_PACKAGE_MANAGER_SCRIPTS = new Set(["test", "typecheck", "lint", "build"]);
-const VACUOUS_OUTPUT = [
-  /\bNo test files found\b/iu,
-  /\bTest Files?\s+\d+\s+skipped\b/iu,
-  /\bTests?\s+\d+\s+skipped\b/iu,
-] as const;
 
 export async function runFocusedStoryValidation(input: {
   readonly validationInput: ValidateStoryInput;
@@ -36,15 +31,22 @@ export async function runFocusedStoryValidation(input: {
     };
   }
 
-  const results: ValidationCommandResult[] = [];
+  const checks: {
+    readonly result: ValidationCommandResult;
+    readonly classification: CommandCheckClassification;
+  }[] = [];
   for (const command of commands.slice(0, COMMAND_CHECK_LIMITS.maxCommands)) {
-    results.push(await runValidationCommand(command, input.cwd, commandTimeoutMs));
+    checks.push(await runValidationCommand(command, input.cwd, commandTimeoutMs));
   }
-
-  const skipped = results.filter((result) => isSkippedResult(result.result));
-  const failed = results.filter((result) => isFailedResult(result.result));
-  const passed = results.filter((result) => isPassedResult(result.result));
-  const vacuous = results.filter((result) => isVacuousResult(result.result));
+  const results = checks.map((check) => check.result);
+  const byClassification = (classifications: readonly CommandCheckClassification[]) =>
+    checks
+      .filter((check) => classifications.includes(check.classification))
+      .map((check) => check.result);
+  const skipped = byClassification(["skipped"]);
+  const failed = byClassification(["failed"]);
+  const passed = byClassification(["passed", "vacuous"]);
+  const vacuous = byClassification(["vacuous"]);
   const validationPassed =
     failed.length === 0 && passed.length > 0 && skipped.length === 0 && vacuous.length === 0;
   const blocked =
@@ -75,7 +77,7 @@ export function isRunnableValidationCommand(command: string): boolean {
   if (parsed.ok === false) {
     return false;
   }
-  return validateAllowedCommand(parsed.argv).ok;
+  return validateGenericCommand(parsed.argv).ok && validateStoryCommand(parsed.argv).ok;
 }
 
 export function collectValidationCommands(
@@ -93,49 +95,34 @@ async function runValidationCommand(
   command: string,
   cwd: string | undefined,
   timeoutMs: number,
-): Promise<ValidationCommandResult> {
-  const parsed = parseCommand(command);
-  if (parsed.ok === false) {
-    return { command, result: `skipped: ${parsed.reason}` };
-  }
-
-  const allowed = validateAllowedCommand(parsed.argv);
-  if (allowed.ok === false) {
-    return { command, result: `skipped: ${allowed.reason}` };
-  }
-
-  if (!cwd) {
-    return { command, result: "skipped: workflow cwd is unavailable" };
-  }
-
-  try {
-    const executable = executableForPlatform(parsed.argv[0] ?? "");
-    const { stdout, stderr } = await execFileAsync(executable, parsed.argv.slice(1), {
-      cwd,
-      timeout: timeoutMs,
-      maxBuffer: COMMAND_CHECK_LIMITS.maxBuffer,
-      shell: requiresWindowsCommandShell(executable),
-      windowsHide: true,
-    });
-    const output = formatCommandOutput(stdout, stderr);
-    return { command, result: `passed${output ? `: ${output}` : ""}` };
-  } catch (error) {
-    return { command, result: `failed: ${formatExecutionError(error, timeoutMs)}` };
-  }
+): Promise<{
+  readonly result: ValidationCommandResult;
+  readonly classification: CommandCheckClassification;
+}> {
+  const check = await runCommandCheck({
+    command,
+    cwd,
+    timeoutMs,
+    validateCommand: validateStoryCommand,
+  });
+  return { result: { command, result: legacyResult(check) }, classification: check.classification };
 }
 
-function executableForPlatform(executable: string): string {
-  if (process.platform !== "win32") {
-    return executable;
+/**
+ * Preserves the story validator's existing result strings while the shared
+ * runner classifies each command. A vacuous run keeps the legacy `passed:`
+ * prefix but is grouped by its shared classification, never as a clean pass.
+ */
+function legacyResult(check: CommandCheckResult): string {
+  switch (check.classification) {
+    case "skipped":
+      return `skipped: ${check.reason ?? "unknown"}`;
+    case "failed":
+      return `failed: ${check.detail ?? "unknown"}`;
+    case "passed":
+    case "vacuous":
+      return `passed${check.output ? `: ${check.output}` : ""}`;
   }
-  if (executable === "pnpm" || executable === "npm") {
-    return `${executable}.cmd`;
-  }
-  return executable;
-}
-
-function requiresWindowsCommandShell(executable: string): boolean {
-  return process.platform === "win32" && executable.toLowerCase().endsWith(".cmd");
 }
 
 function extractValidationCommandLines(content: string): readonly string[] {
@@ -177,12 +164,11 @@ function normalizeCommandLine(line: string): string | null {
   return command.length > 0 ? command : null;
 }
 
-function validateAllowedCommand(argv: readonly string[]): CommandValidationResult {
-  const generic = validateGenericCommand(argv);
-  if (generic.ok === false) {
-    return generic;
-  }
-
+/**
+ * Story-specific policy on top of the shared generic executable policy:
+ * broad package validation is not run per-story.
+ */
+function validateStoryCommand(argv: readonly string[]): CommandValidationResult {
   const executable = argv[0] ?? "";
   if ((executable === "pnpm" || executable === "npm") && isBroadPackageManagerCommand(argv)) {
     return {
@@ -248,31 +234,6 @@ function uniqueCommands(commands: readonly string[]): readonly string[] {
   return unique;
 }
 
-function formatCommandOutput(stdout: string, stderr: string): string {
-  return truncate([stdout.trim(), stderr.trim()].filter(Boolean).join("\n"));
-}
-
-function formatExecutionError(error: unknown, timeoutMs: number): string {
-  if (typeof error !== "object" || error === null) {
-    return truncate(String(error));
-  }
-  const maybeError = error as {
-    readonly signal?: string;
-    readonly code?: number | string;
-    readonly stdout?: string;
-    readonly stderr?: string;
-    readonly message?: string;
-    readonly killed?: boolean;
-  };
-  const prefix = maybeError.killed
-    ? `timed out after ${timeoutMs}ms`
-    : `exit ${maybeError.code ?? maybeError.signal ?? "unknown"}`;
-  const output = formatCommandOutput(maybeError.stdout ?? "", maybeError.stderr ?? "");
-  return truncate(
-    output ? `${prefix}; ${output}` : `${prefix}; ${maybeError.message ?? "command failed"}`,
-  );
-}
-
 function summarizeValidationResults(input: {
   readonly passed: readonly ValidationCommandResult[];
   readonly failed: readonly ValidationCommandResult[];
@@ -293,41 +254,4 @@ function summarizeValidationResults(input: {
     return `Focused validation passed: ${executed}/${input.total} command(s) passed${vacuousSuffix}.`;
   }
   return `Focused validation skipped: ${input.skipped.length}/${input.total} command(s) were rejected or skipped${vacuousSuffix}.`;
-}
-
-function isPassedResult(result: string): boolean {
-  return result.startsWith("passed");
-}
-
-/**
- * A command that exits zero without running a test is not a pass. The three
- * patterns are the exit-zero shapes of "the filter matched nothing" and "the
- * suite was skipped".
- */
-function isVacuousResult(result: string): boolean {
-  return result.startsWith("passed") && VACUOUS_OUTPUT.some((pattern) => pattern.test(result));
-}
-
-function isFailedResult(result: string): boolean {
-  return result.startsWith("failed");
-}
-
-function isSkippedResult(result: string): boolean {
-  return result.startsWith("skipped");
-}
-
-/**
- * Bound the stored command output while keeping both ends: vitest prints its
- * vacuous-run summary at the tail, so a head-only cut could hide
- * "Tests N skipped" behind long earlier output.
- */
-function truncate(value: string): string {
-  const outputLimit = COMMAND_CHECK_LIMITS.defaultOutputLimit;
-  if (value.length <= outputLimit) {
-    return value;
-  }
-  const marker = "… [truncated] …";
-  const headLength = Math.floor((outputLimit - marker.length) / 2);
-  const tailLength = outputLimit - marker.length - headLength;
-  return `${value.slice(0, headLength)}${marker}${value.slice(-tailLength)}`;
 }

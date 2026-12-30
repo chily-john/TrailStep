@@ -21,11 +21,18 @@ export const sharedResolveConfig = {
  *
  * Each package runs `vitest` from its own directory, so a root config is never
  * loaded by `turbo run test`. This module is the single source of test timeouts,
- * artifact excludes, and the D9 core source alias; package configs spread it and
- * keep only their own overrides (setup files, a longer timeout).
+ * artifact excludes, per-file temp/environment setup and the D9 core source
+ * alias; package configs spread it and keep only their own overrides (a longer
+ * timeout).
  */
 export const sharedTestConfig = {
   exclude: [...configDefaults.exclude, "data/**", ".trailstep/**", "**/.trailstep/**"],
+  // Every test file gets a private, afterAll-cleaned OS temp root plus isolated
+  // HOME/env from this one setup file (Vitest workers do not run process exit
+  // hooks, so cleanup must ride Vitest's lifecycle).
+  setupFiles: [
+    fileURLToPath(new URL("./engine/cli/src/test-support/setup-clean-env.ts", import.meta.url)),
+  ],
   // Workflow-level tests do real filesystem work (sandbox creation, event
   // writes, artifact output). The 5s Vitest default is too tight for them
   // when the whole suite runs in parallel, which made them flaky rather

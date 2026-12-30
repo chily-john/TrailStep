@@ -22,8 +22,8 @@ export interface InitGitRepoOptions {
 
 /**
  * Create a disposable sandbox project directory under the OS tmpdir.
- * Directories are removed automatically when the test process exits, or
- * earlier via `cleanupTmpProjects()`.
+ * Directories are removed automatically when the Vitest test file finishes or
+ * the test process exits, or earlier via `cleanupTmpProjects()`.
  */
 export function tmpProject(prefix = "trailstep-project-"): string {
   return tmpDir(prefix);
@@ -31,8 +31,8 @@ export function tmpProject(prefix = "trailstep-project-"): string {
 
 /**
  * Create a disposable directory under the OS tmpdir. Directories are removed
- * automatically when the test process exits, or earlier via
- * `cleanupTmpProjects()`.
+ * automatically when the Vitest test file finishes or the test process exits,
+ * or earlier via `cleanupTmpProjects()`.
  */
 export function tmpDir(prefix = "trailstep-test-"): string {
   const root = mkdtempSync(join(tmpdir(), prefix));
@@ -161,3 +161,24 @@ function removeRegisteredRoots(): void {
     }
   }
 }
+
+interface VitestCleanupHooks {
+  readonly afterAll: (run: () => void) => void;
+}
+
+/**
+ * Vitest terminates (or discards) workers without running Node `exit` hooks,
+ * so `process.once("exit")` alone leaks temp dirs under the test runner.
+ * Register the cleanup as a per-file `afterAll` hook instead; the variable
+ * specifier keeps the published package independent of Vitest in non-test use.
+ */
+async function registerVitestCleanup(cleanup: () => void): Promise<void> {
+  if (!process.env.VITEST) {
+    return;
+  }
+  const vitestModule = "vitest";
+  const { afterAll } = (await import(vitestModule)) as VitestCleanupHooks;
+  afterAll(cleanup);
+}
+
+await registerVitestCleanup(cleanupTmpProjects);

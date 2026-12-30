@@ -269,19 +269,19 @@ describe("real registry", () => {
       layer: "runtime",
       gate: "block",
       files: {
-        total: 447,
+        total: 448,
         production: 308,
-        tests: 139,
+        tests: 140,
         components: 0,
       },
       edges: {
-        total: 1813,
+        total: 1814,
         production: {
           total: 1379,
           value: 820,
           type: 559,
         },
-        test: 434,
+        test: 435,
         component: {
           total: 0,
           value: 0,
@@ -591,19 +591,19 @@ describe("real registry", () => {
       layer: "surfaces",
       gate: "block",
       files: {
-        total: 10,
+        total: 11,
         production: 7,
-        tests: 3,
+        tests: 4,
         components: 0,
       },
       edges: {
-        total: 13,
+        total: 14,
         production: {
           total: 8,
           value: 8,
           type: 0,
         },
-        test: 5,
+        test: 6,
         component: {
           total: 0,
           value: 0,

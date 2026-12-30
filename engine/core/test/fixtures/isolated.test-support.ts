@@ -7,7 +7,8 @@ let exitHookInstalled = false;
 
 /**
  * Create a disposable directory under the OS tmpdir. Directories are removed
- * automatically when the test process exits, or earlier via `cleanupTmpDirs()`.
+ * automatically when the Vitest test file finishes or the test process exits,
+ * or earlier via `cleanupTmpDirs()`.
  */
 export function tmpDir(prefix = "trailstep-core-test-"): string {
   const root = mkdtempSync(join(tmpdir(), prefix));
@@ -39,6 +40,10 @@ export function cleanupTmpDirs(): void {
  * Run `run` with temporary environment overrides, restoring every touched key
  * (including absent keys) after it settles. Async work is awaited before the
  * environment is restored.
+ *
+ * Intentional per-package copy: core tests cannot depend on the published
+ * `@trailstep/trailtest` package that already depends on core. Behavior is
+ * pinned by test/run-tmp-scratch.test.ts and the repo test-hygiene guard.
  */
 export function withEnv<T>(
   overrides: Readonly<Record<string, string | undefined>>,
@@ -93,3 +98,18 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
     typeof (value as { readonly then?: unknown }).then === "function"
   );
 }
+
+interface VitestCleanupHooks {
+  readonly afterAll: (run: () => void) => void;
+}
+
+async function registerVitestCleanup(cleanup: () => void): Promise<void> {
+  if (!process.env.VITEST) {
+    return;
+  }
+  const vitestModule = "vitest";
+  const { afterAll } = (await import(vitestModule)) as VitestCleanupHooks;
+  afterAll(cleanup);
+}
+
+await registerVitestCleanup(cleanupTmpDirs);

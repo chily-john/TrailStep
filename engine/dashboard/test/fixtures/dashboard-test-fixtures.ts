@@ -19,6 +19,10 @@ export const it = base.extend<{ cwd: string }>({
  * Run `run` with temporary environment overrides, restoring every touched key
  * (including absent keys) after it settles. Async work is awaited before the
  * environment is restored.
+ *
+ * Intentional per-package copy: dashboard is a private package with no test
+ * dependency on trailtest; `it`'s cwd fixture removes its OS temp dir in a
+ * Vitest fixture finally block, and behavior is pinned by test-fixtures.test.ts.
  */
 export function withEnv<T>(
   overrides: Readonly<Record<string, string | undefined>>,

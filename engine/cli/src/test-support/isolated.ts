@@ -7,7 +7,8 @@ let exitHookInstalled = false;
 
 /**
  * Create a disposable directory under the OS tmpdir. Directories are removed
- * automatically when the test process exits, or earlier via `cleanupTmpDirs()`.
+ * automatically when the Vitest test file finishes or the test process exits,
+ * or earlier via `cleanupTmpDirs()`.
  */
 export function tmpDir(prefix = "trailstep-cli-test-"): string {
   const root = mkdtempSync(join(tmpdir(), prefix));
@@ -29,11 +30,19 @@ export function tmpDir(prefix = "trailstep-cli-test-"): string {
 export function tmpProject(prefix = "trailstep-cli-project-"): string {
   const root = tmpDir(prefix);
   const workspaceScope = join(import.meta.dirname, "..", "..", "node_modules", "@trailstep");
-  if (existsSync(workspaceScope)) {
-    mkdirSync(join(root, "node_modules"), { recursive: true });
+  if (!existsSync(workspaceScope)) {
+    return root;
+  }
+  const scope = join(root, "node_modules", "@trailstep");
+  mkdirSync(scope, { recursive: true });
+  for (const packageName of ["core", "mcp"] as const) {
+    const target = join(workspaceScope, packageName);
+    if (!existsSync(target)) {
+      continue;
+    }
     symlinkSync(
-      workspaceScope,
-      join(root, "node_modules", "@trailstep"),
+      target,
+      join(scope, packageName),
       process.platform === "win32" ? "junction" : "dir",
     );
   }
@@ -58,6 +67,10 @@ export function cleanupTmpDirs(): void {
  * Run `run` with temporary environment overrides, restoring every touched key
  * (including absent keys) after it settles. Async work is awaited before the
  * environment is restored.
+ *
+ * Intentional per-package copy: CLI test-support must not add a dependency on
+ * `@trailstep/trailtest` (kept out of the CLI package graph). Behavior is
+ * pinned by test/isolated.test.ts and the repo test-hygiene guard.
  */
 export function withEnv<T>(
   overrides: Readonly<Record<string, string | undefined>>,
@@ -112,3 +125,18 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
     typeof (value as { readonly then?: unknown }).then === "function"
   );
 }
+
+interface VitestCleanupHooks {
+  readonly afterAll: (run: () => void) => void;
+}
+
+async function registerVitestCleanup(cleanup: () => void): Promise<void> {
+  if (!process.env.VITEST) {
+    return;
+  }
+  const vitestModule = "vitest";
+  const { afterAll } = (await import(vitestModule)) as VitestCleanupHooks;
+  afterAll(cleanup);
+}
+
+await registerVitestCleanup(cleanupTmpDirs);

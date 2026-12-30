@@ -18,9 +18,11 @@ Use `@trailstep/trailtest` to test workflows without spawning a real coding agen
 - `stubSubWorkflow(id, output)` builds a minimal stand-in sub-workflow that immediately returns `output`.
 - `expectEventSequence(events, expected)` asserts that an ordered subsequence of event types appears in the run's event stream.
 - `fakeOutputFileHandler(routes)` builds a working-agent process runner that answers matching steps from canned outputs, including failing exit codes and interactive prompts.
+- `tmpDir(prefix?)` creates an auto-cleaned temporary directory under the OS tmpdir.
 - `tmpProject(prefix?)` creates an auto-cleaned temporary project directory.
 - `tmpGitRepo(prefix?)` and `initGitRepoInto(root, options?)` create disposable git worktrees for workflow preflight and git-dependent tests.
-- `cleanupTmpProjects()` removes sandbox directories created through `tmpProject`/`tmpGitRepo` before process exit.
+- `withEnv(overrides, run)` applies temporary environment overrides and restores every touched key (including absent keys) after the sync or async callback settles.
+- `cleanupTmpProjects()` removes sandbox directories created through `tmpDir`/`tmpProject`/`tmpGitRepo` before the test process exits or the current Vitest test file finishes.
 - `assertProviderManifestContract(provider, expectation)` asserts the shared provider-manifest invariants through `@trailstep/core`'s parser and hygiene argv builder; provider packages supply only their expected capabilities and argv rendering.
 - `discoverStepIds(packageRoot)` scans `src/**/*.ts` (excluding `*.test.ts`) for `step()` calls, returns every statically readable `step({ id })` site and reports dynamic ids as unreadable; same-file top-level `const` string ids are resolved. It parses with the `typescript` compiler, which must be installed at runtime (for example alongside `@trailstep/trailtest`): the helper resolves `typescript` from the scanned project root first, then falls back to the location of `@trailstep/trailtest`.
 - `runWorkflow` is re-exported from `@trailstep/core` so test files can import the runtime entrypoint beside the other testing helpers.

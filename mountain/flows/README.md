@@ -278,7 +278,7 @@ The declared contract file uses `schemaVersion: 1` with a closed shape (`additio
 | `commands.edit` | yes | fast edit-loop command (lint/type/check) |
 | `commands.focusedTests` | yes | focused test command |
 | `commands.fullGate` | yes | full project gate command |
-| `commands.realSurface` | yes | real-surface/smoke command; it may be a self-contained build rather than a smoke exercise, so run any additional surface checks the project guidance names |
+| `commands.realSurface` | yes | real-surface/smoke command; it may be a self-contained build or a smoke command with a documented build prerequisite, so run any additional surface checks the project guidance names |
 | `commands.generatedSync` | yes | generated-file sync command; this is a regenerate command that writes tracked generated files, not a read-only drift check |
 | `guidance` | no | optional free-text guidance up to 4000 characters |
 
@@ -286,7 +286,7 @@ Every command is a non-empty trimmed string of at most 1000 characters with no n
 
 The resolver persists the resolved contract (`orchestrator.verificationContract`) and its rendered `## Project verification contract` section (`orchestrator.verificationSection`) in run-scoped `globalState`. The section is injected verbatim into the conductor decision prompt after Architecture discipline and forwarded as the `verification` input to every dispatched `agentCell`. Completed-step replay reads only the persisted values and never re-reads `.mountain/`; a run missing either persisted key fails closed with `verification_contract_state_missing` and `missingKeys` details, and a corrupt persisted contract fails closed with `verification_contract_state_invalid`.
 
-On TrailStep itself, `.mountain/verification.json` declares `edit: pnpm lint`, `focusedTests: pnpm --filter @mountain/flows test:fast`, `fullGate: pnpm verify`, `realSurface: pnpm build`, and `generatedSync: pnpm arch:sync`. Its guidance notes that `generatedSync` regenerates the tracked architecture skill/prompt and CLI command blocks (do not run it during routine verification or drift checks; use `pnpm arch:check --check` or `--changed` for read-only drift), that `realSurface: pnpm build` is a self-contained build rather than a smoke exercise, and that `pnpm run pack:consumer:check` is the packed-consumer surface check requiring a prior build and must be run explicitly in the final gate set and live validation after `pnpm build`.
+On TrailStep itself, `.mountain/verification.json` declares `edit: pnpm lint`, `focusedTests: pnpm --filter @mountain/flows test:fast`, `fullGate: pnpm verify`, `realSurface: pnpm smoke:surface`, and `generatedSync: pnpm arch:sync`. Its guidance notes that `generatedSync` regenerates the tracked architecture skill/prompt and CLI command blocks (do not run it during routine verification or drift checks; use `pnpm arch:check --check` or `--changed` for read-only drift), that `realSurface: pnpm smoke:surface` is the real-surface smoke suite requiring a prior `pnpm build`, and that `pnpm run pack:consumer:check` is the packed-consumer surface check requiring a prior build and must be run explicitly in the final gate set and live validation after `pnpm build`.
 
 #### Deterministic `verify` action and durable evidence
 

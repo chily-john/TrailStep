@@ -27,6 +27,7 @@ pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm smoke:surface
 ```
 
 ## Command ladder
@@ -35,6 +36,7 @@ edit → package `test:fast` → `pnpm lint:changed` / `pnpm typecheck:changed` 
 
 - `pnpm verify:quick` is the changed-scope fast gate (`lint:changed` + `arch:check --changed`) and is **not a full typecheck substitute**. It is a fixed alias that forwards no arguments, so `pnpm verify:quick -- --base <ref>` does not set the base: supply it via `TRAILSTEP_CHANGED_BASE` or `GITHUB_BASE_REF`, or run the changed lanes directly (`node scripts/changed-lane.ts lint --base <ref>`, `pnpm arch:check --changed --base <ref>`); `arch:check --changed` can also resolve a git upstream/remote default branch, and either half fails closed when no merge base resolves.
 - `pnpm verify` is the pre-PR gate and runs cheap checks first, then lint, typecheck, full `arch:check --check`, dead-code gate, and fast tests.
+- `pnpm build && pnpm smoke:surface` runs the real-surface smoke suite after a build; the script fails loudly when built dist artifacts are missing and leaves no repo artifacts.
 - `pnpm preflight` is the CI-equivalent local check for integration/validator work, not every edit. It includes the lockfile/public-package/local-artifact, lint, typecheck, manifest/skill drift, build, pack dry-run, architecture (full, changed, ratchet), dead-code gate, fast-test and e2e gates. It needs a base ref (`--base <ref>`, `TRAILSTEP_CHANGED_BASE`, or `GITHUB_BASE_REF`), resolves it once to a merge base for the changed/ratchet stages, fails closed without one, and includes `pack:consumer:check` only when `TRAILSTEP_PREFLIGHT_PACK_CONSUMER=1`.
 
 Useful release/readiness checks:

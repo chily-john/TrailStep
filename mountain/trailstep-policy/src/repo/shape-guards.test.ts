@@ -776,6 +776,11 @@ const DOOR_CONSUMER_ALLOWLIST = [
       "Policy-pack dead-code data door; its TrailStep-only review table and supplements are consumed by the policy launcher.",
   },
   {
+    path: "mountain/trailstep-policy/src/pins/pins.ts",
+    reason:
+      "Policy-pack pin diagnostics door; consumed dynamically by the TrailStep policy launcher outside the analyzed TS graph.",
+  },
+  {
     path: "mountain/trailstep-policy/src/rules/rules.ts",
     reason:
       "Policy-pack rule registry door; its repo-shape rules are consumed by the TrailStep policy launcher.",

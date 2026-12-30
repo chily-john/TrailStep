@@ -35,7 +35,7 @@ function validDocument(): Record<string, unknown> {
       edit: "pnpm lint",
       focusedTests: "pnpm --filter @mountain/flows test:fast",
       fullGate: "pnpm verify",
-      realSurface: "pnpm build",
+      realSurface: "pnpm smoke:surface",
       generatedSync: "pnpm arch:sync",
     },
     guidance: "Use focused test variants for local loops.",
@@ -241,14 +241,15 @@ describe("loadVerificationContract", () => {
       edit: "pnpm lint",
       focusedTests: "pnpm --filter @mountain/flows test:fast",
       fullGate: "pnpm verify",
-      realSurface: "pnpm build",
+      realSurface: "pnpm smoke:surface",
       generatedSync: "pnpm arch:sync",
     });
     expect(result.contract.guidance).toContain("pnpm --filter <pkg> test:fast");
     expect(result.contract.guidance).toContain("pnpm exec vitest run <file>");
     expect(result.contract.guidance).toContain("read-only drift check");
     expect(result.contract.guidance).toContain("REGENERATE command");
-    expect(result.contract.guidance).toContain("self-contained build, not a smoke exercise");
+    expect(result.contract.guidance).toContain("real-surface smoke suite");
+    expect(result.contract.guidance).toContain("prior `pnpm build`");
     expect(result.contract.guidance).toContain("pnpm run pack:consumer:check");
 
     const rootPackage = JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8")) as {

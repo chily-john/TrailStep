@@ -1,7 +1,7 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { listRunSummaries } from "@trailstep/core";
+import { authoring, listRunSummaries, runWorkflow } from "@trailstep/core";
 import { describe, expect } from "vitest";
 import { it, withEnv } from "../../test/fixtures/dashboard-test-fixtures";
 import { listRuns } from "./runs";
@@ -44,6 +44,39 @@ describe("dashboard run listing", () => {
         latestTimestamp: "2026-01-02T03:04:05.000Z",
       },
     ]);
+  });
+
+  it("lists a runtime-generated run from real core artifacts", async ({ cwd }) => {
+    const workflow = {
+      id: "dashboard-generated-run",
+      inputShape: { task: "string" as const },
+      outputShape: { ok: "boolean" as const },
+      start(input: { task: string }) {
+        return authoring.step({ id: "work" }).do(() => authoring.done({ ok: true }))(input);
+      },
+    };
+    const result = await runWorkflow({
+      workflow,
+      input: { task: "observe" },
+      runName: "generated-run",
+      cwd,
+    });
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      return;
+    }
+
+    await expect(listRuns({ cwd })).resolves.toEqual([
+      {
+        runId: "generated-run",
+        path: result.runDir,
+        status: "completed",
+        latestTimestamp: expect.any(String),
+      },
+    ]);
+    const events = await readFile(join(result.runDir, "events.jsonl"), "utf8");
+    expect(events).toContain('"type":"workflow.started"');
+    expect(events).toContain('"type":"workflow.completed"');
   });
 
   it("does not list reserved infrastructure as a run", async ({ cwd }) => {

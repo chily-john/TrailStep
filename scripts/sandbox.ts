@@ -1,3 +1,4 @@
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: single-file pre-install sandbox entrypoint; real-surface staging stays inline to respect the preinstall-scripts single-file guard
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -71,9 +72,10 @@ type RunCliOptions = {
   env: NodeJS.ProcessEnv;
   expectations?: Expectation[];
   timeoutMs?: number;
+  acceptedExitCodes?: readonly number[];
 };
 
-type CliResult = { stdout: string; stderr: string };
+type CliResult = { code: number | null; stdout: string; stderr: string };
 
 type CliExit = { code: number | null; signal?: NodeJS.Signals | null; error?: Error };
 
@@ -92,6 +94,7 @@ const INIT_PROMPTS = [
 ];
 
 const keepSandbox = process.argv.includes("--keep");
+const skipInit = process.argv.includes("--skip-init");
 
 class StageError extends Error {
   readonly stage: string;
@@ -125,7 +128,13 @@ function sandboxEnv(home: string): NodeJS.ProcessEnv {
 }
 
 async function runCli(stage: string, args: string[], options: RunCliOptions): Promise<CliResult> {
-  const { cwd, env, expectations = [], timeoutMs = COMMAND_TIMEOUT_MS } = options;
+  const {
+    cwd,
+    env,
+    expectations = [],
+    timeoutMs = COMMAND_TIMEOUT_MS,
+    acceptedExitCodes = [0],
+  } = options;
   const child = spawn(process.execPath, [cliEntry, ...args], {
     cwd,
     env,
@@ -197,10 +206,10 @@ async function runCli(stage: string, args: string[], options: RunCliOptions): Pr
     if (result.error) {
       abort(`could not spawn the CLI: ${result.error.message}`);
     }
-    if (result.code !== 0) {
+    if (result.code === null || !acceptedExitCodes.includes(result.code)) {
       abort(`CLI exited with code ${result.code}`);
     }
-    return { stdout, stderr };
+    return { code: result.code, stdout, stderr };
   } catch (error) {
     child.kill();
     if (error instanceof StageError) {
@@ -235,7 +244,16 @@ async function stage(name: string, run: () => Promise<unknown>): Promise<void> {
 }
 
 function preflight(): void {
-  const missing = [cliEntry, coreDist, mcpServerDist].filter((path) => !existsSync(path));
+  const dashboardRunsSource = join(
+    root,
+    packageDir("@trailstep/dashboard"),
+    "src",
+    "server",
+    "runs.ts",
+  );
+  const missing = [cliEntry, coreDist, mcpServerDist, dashboardRunsSource].filter(
+    (path) => !existsSync(path),
+  );
   if (missing.length > 0) {
     throw new StageError(
       "preflight",
@@ -244,23 +262,20 @@ function preflight(): void {
   }
 }
 
+async function writeConsumerPackage(sandbox: string): Promise<void> {
+  const pkg = { name: "trailstep-sandbox", version: "0.0.0", private: true, type: "module" };
+  await writeFile(join(sandbox, "package.json"), `${JSON.stringify(pkg, null, 2)}\n`);
+}
+
 async function initStage(sandbox: string, home: string, env: NodeJS.ProcessEnv): Promise<void> {
   await mkdir(home, { recursive: true });
-  const consumerPackage = {
-    name: "trailstep-sandbox",
-    version: "0.0.0",
-    private: true,
-    type: "module",
-  };
-  await writeFile(join(sandbox, "package.json"), `${JSON.stringify(consumerPackage, null, 2)}\n`);
-
+  await writeConsumerPackage(sandbox);
   await runCli("init", ["init", "--scope", "project", "--no-install-skill"], {
     cwd: sandbox,
     env,
     expectations: INIT_PROMPTS,
     timeoutMs: INIT_TIMEOUT_MS,
   });
-
   const configPath = join(sandbox, ".trailstep", "config.json");
   await expectPath("init", configPath, ".trailstep/config.json in the sandbox");
   let config: unknown;
@@ -272,11 +287,8 @@ async function initStage(sandbox: string, home: string, env: NodeJS.ProcessEnv):
       `.trailstep/config.json is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  if (
-    config === null ||
-    typeof config !== "object" ||
-    Object.keys((config as { agents?: Record<string, unknown> }).agents ?? {}).length === 0
-  ) {
+  const agents = (config as { agents?: Record<string, unknown> } | null)?.agents ?? {};
+  if (config === null || typeof config !== "object" || Object.keys(agents).length === 0) {
     throw new StageError("init", ".trailstep/config.json has no configured agents");
   }
   await expectPath(
@@ -284,6 +296,34 @@ async function initStage(sandbox: string, home: string, env: NodeJS.ProcessEnv):
     join(sandbox, ...PROVIDER_PACKAGE_DIR, "package.json"),
     "the selected official provider package install",
   );
+}
+
+async function skipInitStage(sandbox: string, home: string): Promise<void> {
+  await mkdir(home, { recursive: true });
+  await writeConsumerPackage(sandbox);
+  const providerPath = join(sandbox, "stub-provider.mjs");
+  await writeFile(
+    providerPath,
+    `import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+const [, , promptFile, outputFile] = process.argv;
+const answer = readFileSync(promptFile, "utf8").includes("FAIL_STUB") ? "fail" : "stub-ok";
+mkdirSync(dirname(outputFile), { recursive: true });
+writeFileSync(outputFile, JSON.stringify({ answer }), "utf8");
+`,
+    "utf8",
+  );
+  const config = {
+    version: 1,
+    customProviders: {
+      stub: { binary: process.execPath, args: [providerPath, "{{promptFile}}", "{{outputFile}}"] },
+    },
+    agents: { default: [{ provider: "stub" }] },
+  };
+  await mkdir(join(sandbox, ".trailstep"), { recursive: true });
+  const configPath = join(sandbox, ".trailstep", "config.json");
+  await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`);
+  await expectPath("skip-init", configPath, ".trailstep/config.json in the sandbox");
 }
 
 async function fixtureStage(sandbox: string): Promise<void> {
@@ -335,8 +375,28 @@ export const review = workflow;
 export default workflow;
 `;
   await writeFile(join(packageDir, "review.mjs"), reviewSource);
-
   await expectPath("fixture", join(packageDir, "review.mjs"), "the fixture workflow file");
+
+  const workflowsDir = join(sandbox, "workflows");
+  await mkdir(workflowsDir, { recursive: true });
+  const flowImport = `import { authoring } from ${JSON.stringify(coreUrl)};\nconst { done, jsonSchema, step } = authoring;\n`;
+  const objectSchema =
+    'jsonSchema({ type: "object", properties: {}, additionalProperties: false })';
+  await writeFile(
+    join(workflowsDir, "waiting.mjs"),
+    `${flowImport}export default { id: "waiting", input: ${objectSchema}, output: jsonSchema({ type: "object", properties: { approved: { type: "boolean" } }, required: ["approved"], additionalProperties: false }), start: (input) => step({ id: "approval" }).wait({ id: "approval", kind: "input", message: "Approve sandbox wait?", output: { approved: "boolean" } }).do(({ waits }) => done({ approved: waits.approval.approved === true }))(input) };\n`,
+    "utf8",
+  );
+  await writeFile(
+    join(workflowsDir, "failing.mjs"),
+    `${flowImport}export default { id: "failing", input: ${objectSchema}, output: jsonSchema({ type: "object" }), start: (input) => step({ id: "boom" }).do(() => { throw new Error("intentional sandbox failure"); })(input) };\n`,
+    "utf8",
+  );
+  await writeFile(
+    join(workflowsDir, "agent.mjs"),
+    `${flowImport}export default { id: "agent", input: ${objectSchema}, output: jsonSchema({ type: "object", properties: { answer: { type: "string" } }, required: ["answer"], additionalProperties: false }), agents: { worker: { size: "small" } }, start: (input) => step({ id: "ask" }).prompt(() => "Return a stub answer.", { agent: "worker", output: { answer: "string" } }).do((output) => done(output))(input) };\n`,
+    "utf8",
+  );
 }
 
 async function workflowsStage(
@@ -447,6 +507,139 @@ async function mcpStage(sandbox: string, home: string): Promise<void> {
   console.log(`[sandbox] MCP listTools: ${names.join(", ")}`);
 }
 
+function parseJsonLine(stdout: string, stageName: string): Record<string, unknown> {
+  try {
+    return JSON.parse(stdout.trim()) as Record<string, unknown>;
+  } catch {
+    throw new StageError(stageName, `expected parseable JSON output: ${tail(stdout)}`);
+  }
+}
+
+async function waitAnswerContinueStage(sandbox: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const stageName = "wait-answer-continue";
+  const runName = "wait-run";
+  const options = { cwd: sandbox, env };
+  const started = parseJsonLine(
+    (
+      await runCli(
+        stageName,
+        ["./workflows/waiting.mjs", runName, "--input", "{}", "--json"],
+        options,
+      )
+    ).stdout,
+    stageName,
+  );
+  if (started.runId !== runName) {
+    throw new StageError(stageName, `waiting run ack mismatch: ${tail(JSON.stringify(started))}`);
+  }
+  const answered = parseJsonLine(
+    (
+      await runCli(
+        stageName,
+        [
+          "answer",
+          runName,
+          "approval",
+          "--json",
+          JSON.stringify({ approved: true }),
+          "--machine-json",
+        ],
+        options,
+      )
+    ).stdout,
+    stageName,
+  );
+  if (answered.persisted !== true) {
+    throw new StageError(stageName, `answer payload did not persist: ${JSON.stringify(answered)}`);
+  }
+  const continued = parseJsonLine(
+    (await runCli(stageName, ["continue", runName, "--machine-json"], options)).stdout,
+    stageName,
+  );
+  if (continued.resumed !== true) {
+    throw new StageError(
+      stageName,
+      `continue payload did not resume: ${JSON.stringify(continued)}`,
+    );
+  }
+  const events = await readFile(
+    join(sandbox, ".trailstep", "runs", runName, "events.jsonl"),
+    "utf8",
+  );
+  for (const expected of ["wait.started", "wait.satisfied", "workflow.completed"]) {
+    if (!events.includes(expected)) {
+      throw new StageError(stageName, `events.jsonl is missing ${expected}`);
+    }
+  }
+  const output = parseJsonLine(
+    (await runCli(stageName, ["output", runName, "--json"], options)).stdout,
+    stageName,
+  );
+  if (output.approved !== true) {
+    throw new StageError(stageName, `expected {approved: true}, got ${JSON.stringify(output)}`);
+  }
+}
+
+async function failureStage(sandbox: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const result = await runCli(
+    "failure",
+    ["./workflows/failing.mjs", "fail-run", "--input", "{}", "--json"],
+    { cwd: sandbox, env, acceptedExitCodes: [1] },
+  );
+  if (result.stdout.trim().length > 0) {
+    throw new StageError("failure", `machine failure wrote stdout: ${tail(result.stdout)}`);
+  }
+  const payload = parseJsonLine(result.stderr, "failure");
+  const error = payload.error as { code?: unknown } | undefined;
+  if (typeof error?.code !== "string" || error.code.length === 0) {
+    throw new StageError("failure", `error envelope has no code: ${tail(result.stderr)}`);
+  }
+}
+
+async function agentStage(sandbox: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const runName = "agent-run";
+  await runCli("agent", ["./workflows/agent.mjs", runName, "--input", "{}", "--json"], {
+    cwd: sandbox,
+    env,
+  });
+  const parsed = parseJsonLine(
+    (await runCli("agent", ["output", runName, "--json"], { cwd: sandbox, env })).stdout,
+    "agent",
+  );
+  if (parsed.answer !== "stub-ok") {
+    throw new StageError(
+      "agent",
+      `expected stub answer "stub-ok", got ${tail(JSON.stringify(parsed))}`,
+    );
+  }
+}
+
+async function dashboardStage(sandbox: string): Promise<void> {
+  const runsUrl = pathToFileURL(
+    join(root, packageDir("@trailstep/dashboard"), "src", "server", "runs.ts"),
+  ).href;
+  const dashboard = (await import(runsUrl)) as {
+    listRuns: (options: {
+      cwd: string;
+    }) => Promise<readonly { readonly runId: string; readonly status: string }[]>;
+  };
+  const statuses = new Map(
+    (await dashboard.listRuns({ cwd: sandbox })).map((run) => [run.runId, run.status]),
+  );
+  const expected = skipInit
+    ? ["sandbox-run", "wait-run", "agent-run"]
+    : ["sandbox-run", "wait-run"];
+  for (const runId of expected) {
+    if (statuses.get(runId) !== "completed") {
+      throw new StageError(
+        "dashboard",
+        `expected ${runId} completed, got ${JSON.stringify([...statuses])}`,
+      );
+    }
+  }
+  console.log(`[sandbox] dashboard runs: ${JSON.stringify([...statuses])}`);
+}
+
 async function main(): Promise<void> {
   preflight();
   const sandbox = await mkdtemp(join(tmpdir(), "trailstep-sandbox-"));
@@ -455,13 +648,24 @@ async function main(): Promise<void> {
   console.log(`[sandbox] sandbox project: ${sandbox}`);
 
   try {
-    await stage("init", () => initStage(sandbox, home, env));
+    if (skipInit) {
+      console.log("[sandbox] --skip-init: writing stub-provider config without registry install");
+      await stage("skip-init", () => skipInitStage(sandbox, home));
+    } else {
+      await stage("init", () => initStage(sandbox, home, env));
+    }
     await stage("fixture", () => fixtureStage(sandbox));
     await stage("workflows", () => workflowsStage(sandbox, home, env));
     await stage("run", () => runStage(sandbox, env));
     await stage("output", () => outputStage(sandbox, env));
+    await stage("wait-answer-continue", () => waitAnswerContinueStage(sandbox, env));
+    await stage("failure", () => failureStage(sandbox, env));
+    if (skipInit) {
+      await stage("agent", () => agentStage(sandbox, env));
+    }
     await stage("doctor", () => doctorStage(sandbox, env));
     await stage("mcp", () => mcpStage(sandbox, home));
+    await stage("dashboard", () => dashboardStage(sandbox));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[sandbox] ${message}`);

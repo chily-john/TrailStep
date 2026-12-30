@@ -1,7 +1,8 @@
 import { authoring, type PlainObject, type Result, runWorkflow } from "@trailstep/core";
 
-import { type FakeOutputRouteInput, fakeOutputFileHandler } from "./fake-output-file-handler.js";
+import type { FakeOutputRouteInput } from "./fake-output-file-handler.js";
 import { tmpProject } from "./sandbox.js";
+import { createStubAgentRunner, stubProviderConfig } from "./stub-agent.js";
 
 type DefinedWorkflow<
   TInput extends Record<string, unknown> = Record<string, unknown>,
@@ -22,12 +23,6 @@ export interface RunWorkflowWithStubsOptions {
   readonly trailstepConfig?: Readonly<Record<string, unknown>>;
 }
 
-const defaultStubTrailstepConfig = {
-  version: 1,
-  customProviders: { stub: { binary: "trailstep-stub-agent" } },
-  agents: { default: [{ provider: "stub" }] },
-};
-
 /**
  * Thin wrapper over `runWorkflow`: agent (`.prompt(...)`) steps are answered in
  * process by canned outputs keyed by step id instead of spawning a subprocess.
@@ -43,8 +38,8 @@ export async function runWorkflowWithStubs<TInput extends PlainObject, TOutput e
     input,
     runName: options.runName ?? `${workflow.id}-stubbed-run`,
     cwd: options.cwd ?? tmpProject("trailtest-run-"),
-    trailstepConfig: options.trailstepConfig ?? defaultStubTrailstepConfig,
-    workingAgentProcessRunner: fakeOutputFileHandler(options.stubs),
+    trailstepConfig: options.trailstepConfig ?? stubProviderConfig(),
+    workingAgentProcessRunner: createStubAgentRunner(options.stubs),
   });
 }
 

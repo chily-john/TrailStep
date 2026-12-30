@@ -28,6 +28,7 @@ const EXPECTED_SCRIPT_ENTRYPOINTS = [
   "scripts/pack-public-packages.ts",
   "scripts/refresh-openviking-index.sh",
   "scripts/sandbox.ts",
+  "scripts/smoke-surface.ts",
 ] as const;
 
 const repoRoot = findRepoRoot();

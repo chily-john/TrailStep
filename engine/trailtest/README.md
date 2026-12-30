@@ -17,7 +17,11 @@ Use `@trailstep/trailtest` to test workflows without spawning a real coding agen
 - `runWorkflowWithStubs(workflow, input, options)` runs a workflow with canned agent-step outputs keyed by step id. Unstubbed agent steps fail loudly.
 - `stubSubWorkflow(id, output)` builds a minimal stand-in sub-workflow that immediately returns `output`.
 - `expectEventSequence(events, expected)` asserts that an ordered subsequence of event types appears in the run's event stream.
-- `fakeOutputFileHandler(routes)` builds a working-agent process runner that answers matching steps from canned outputs, including failing exit codes and interactive prompts.
+- `fakeOutputFileHandler(routes)` builds a working-agent process runner that answers matching `outputFile` steps from canned outputs, including failing exit codes. It handles working-agent requests only; interactive sessions are not scripted by this helper.
+- `createStubAgentRunner(routes, options?)` wraps `fakeOutputFileHandler` as the reusable canned-provider runner (with an optional `onRequest` observer), and `stubProviderConfig(options?)` builds the matching minimal stub-provider TrailStep config (`customProviders` + default agent mapping). `runWorkflowWithStubs` uses both.
+- `runSpawnedCli({cliEntry, args, cwd, env?, timeoutMs?, json?})` spawns `node <cliEntry>` with bounded timeout/output and process-group cleanup, returning `{code, signal?, stdout, stderr, json?}`. Failures reject with `SpawnedCliError` carrying structured `reason`, partial output, and exit code.
+- `waitFor(predicate, options?)` polls a predicate until truthy within a bounded timeout. `readPendingWait({runDir, waitId?, branchId?, timeoutMs?})` resolves a pending wait and reads its schema-bearing request through core APIs; `answerPendingWait({runDir, waitId?, branchId?, answer})` persists an answer validated by core and rejects schema-invalid answers before writing.
+- `runSurfaceSmoke({cliEntry, cwd?})` runs a layer-safe CLI/workflow/core smoke in an isolated temp project: fixture CLI run, machine JSON stdout with quiet stderr, and a real wait -> CLI answer -> CLI continue roundtrip. It imports no MCP or CLI modules and creates no repo artifacts.
 - `tmpDir(prefix?)` creates an auto-cleaned temporary directory under the OS tmpdir.
 - `tmpProject(prefix?)` creates an auto-cleaned temporary project directory.
 - `tmpGitRepo(prefix?)` and `initGitRepoInto(root, options?)` create disposable git worktrees for workflow preflight and git-dependent tests.

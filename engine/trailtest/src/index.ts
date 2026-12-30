@@ -13,6 +13,13 @@ export {
   type ProviderManifestContractExpectation,
 } from "./provider-contract.js";
 export {
+  type RunSpawnedCliOptions,
+  type RunSpawnedCliResult,
+  runSpawnedCli,
+  SpawnedCliError,
+  type SpawnedCliFailureReason,
+} from "./run-cli.js";
+export {
   type RunWorkflowWithStubsOptions,
   runWorkflowWithStubs,
   stubSubWorkflow,
@@ -33,7 +40,30 @@ export {
   type UnreadableStepId,
 } from "./step-id-scanner.js";
 export {
+  createStubAgentRunner,
+  type StubAgentRunnerOptions,
+  type StubProviderConfig,
+  type StubProviderConfigOptions,
+  stubProviderConfig,
+} from "./stub-agent.js";
+export {
+  type RunSurfaceSmokeOptions,
+  type RunSurfaceSmokeResult,
+  runSurfaceSmoke,
+} from "./surface-smoke.js";
+export {
   DEFAULT_SLOW_TEST_THRESHOLD_MS,
   SLOW_TEST_THRESHOLD_ENV,
   SlowTestReporter,
 } from "./vitest-slow-reporter.js";
+export {
+  type AnsweredPendingWait,
+  type AnswerPendingWaitOptions,
+  answerPendingWait,
+  type PendingWait,
+  type ReadPendingWaitOptions,
+  readPendingWait,
+  WaitAnswerError,
+  type WaitForOptions,
+  waitFor,
+} from "./wait-answer.js";

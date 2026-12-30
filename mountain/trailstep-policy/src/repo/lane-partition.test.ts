@@ -468,8 +468,10 @@ const FAST_LANE_SLOW_TIMEOUT_ALLOWLIST: Readonly<Record<string, readonly number[
   "engine/mcp/test/run-wrapper-contract.test.ts": [30_000, 30_000, 30_000, 30_000],
   "engine/mcp/test/server-contract.test.ts": [20_000],
   "engine/mcp/test/six-tool-surface.test.ts": [30_000, 30_000, 30_000, 30_000, 30_000],
+  "engine/mcp/test/surface-smoke.test.ts": [30_000],
   "engine/mcp/test/trst-run-state-contract.test.ts": [20_000, 20_000],
   "engine/trailtest/src/helpers.test.ts": [30_000, 30_000, 30_000, 30_000],
+  "engine/trailtest/src/surface-smoke.test.ts": [30_000],
   "mountain/arch/src/checker.test.ts": [30_000, 60_000, 60_000, 60_000, 120_000, 120_000],
   "mountain/arch/src/custom-rules.test.ts": [
     60_000, 120_000, 120_000, 120_000, 120_000, 120_000, 120_000,

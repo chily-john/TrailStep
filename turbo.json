@@ -33,6 +33,14 @@
     "@trailstep/mcp#test:e2e": {
       "dependsOn": ["^build", "@trailstep/cli#build"],
       "outputs": ["coverage/**"]
+    },
+    "@trailstep/trailtest#test": {
+      "dependsOn": ["^build", "@trailstep/cli#build"],
+      "outputs": ["coverage/**"]
+    },
+    "@trailstep/trailtest#test:fast": {
+      "dependsOn": ["^build", "@trailstep/cli#build"],
+      "outputs": ["coverage/**"]
     }
   }
 }

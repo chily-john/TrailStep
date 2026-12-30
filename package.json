@@ -39,7 +39,8 @@
     "check:dead-code:gate": "node mountain/trailstep-policy/launch.mjs --dead-code --gate --fail-on-unallowlisted",
     "pack:public:dry-run": "node scripts/pack-public-packages.ts",
     "pack:consumer:check": "node scripts/check-packed-consumer.ts",
-    "sandbox": "node scripts/sandbox.ts"
+    "sandbox": "node scripts/sandbox.ts",
+    "smoke:surface": "node scripts/smoke-surface.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.8",

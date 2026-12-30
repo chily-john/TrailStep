@@ -68,13 +68,14 @@ Current phase status and open ordering amendments live in that doc, not here.
 - Test e2e: `pnpm test:e2e` (only for add/MCP/parallel composition)
 - Preflight: `pnpm preflight` / `pnpm verify:full` (CI-equivalent local check including dead-code gate; requires a base ref and is not for every edit)
 - Build: `pnpm build`
+- Real-surface smoke: `pnpm smoke:surface` (run after `pnpm build`; runs the trailtest CLI/workflow/core smoke plus MCP in-memory and dashboard generated-run smoke tests; no network and leaves no repo artifacts)
 - Format: `pnpm format`
 - Generated artifact sync: `pnpm arch:sync` (regenerates the architecture skill/prompt and CLI command blocks from their single sources)
 - Public package metadata readiness: `pnpm check:public-packages`
 - Public package tarball readiness: `pnpm run pack:public:dry-run`
 - Packed-tarball consumer chain: `pnpm run pack:consumer:check` (after `pnpm build`)
 - Local artifact ignore readiness: `node scripts/check-local-artifact-ignore.ts`
-- Sandbox: `pnpm sandbox [--keep]` (ephemeral full-project repro)
+- Sandbox: `pnpm sandbox [--keep] [--skip-init]` (ephemeral full-project repro; `--skip-init` writes a stub-provider config without interactive init or registry install)
 
 ## Command ladder
 
@@ -82,6 +83,7 @@ edit → package `test:fast` → `pnpm lint:changed` / `pnpm typecheck:changed` 
 
 - `pnpm verify:quick` is the changed-scope fast gate (`lint:changed` + `arch:check --changed`) and is **not a full typecheck substitute**. It is a fixed alias that forwards no arguments, so `pnpm verify:quick -- --base <ref>` does not set the base: supply it via `TRAILSTEP_CHANGED_BASE` or `GITHUB_BASE_REF`, or run the changed lanes directly (`node scripts/changed-lane.ts lint --base <ref>`, `pnpm arch:check --changed --base <ref>`); `arch:check --changed` can also resolve a git upstream/remote default branch, and either half fails closed when no merge base resolves.
 - `pnpm verify` is the pre-PR gate and runs cheap checks first, then lint, typecheck, full `arch:check --check`, dead-code gate, and fast tests.
+- `pnpm build && pnpm smoke:surface` runs the real-surface smoke after a build (the script fails loudly when dist artifacts are missing); it is not a pre-install utility.
 - `pnpm preflight` is the CI-equivalent local check for integration/validator work, not every edit. It includes the lockfile/public-package/local-artifact, lint, typecheck, manifest/skill drift, build, pack dry-run, architecture (full, changed, ratchet), dead-code gate, fast-test and e2e gates. It needs a base ref (`--base <ref>`, `TRAILSTEP_CHANGED_BASE`, or `GITHUB_BASE_REF`), resolves it once to a merge base for the changed/ratchet stages, fails closed without one, and includes `pack:consumer:check` only when `TRAILSTEP_PREFLIGHT_PACK_CONSUMER=1`.
 
 ## Environment

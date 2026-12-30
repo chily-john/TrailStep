@@ -385,19 +385,19 @@ describe("real registry", () => {
       layer: "mountain",
       gate: "block",
       files: {
-        total: 190,
-        production: 139,
-        tests: 51,
+        total: 212,
+        production: 152,
+        tests: 60,
         components: 0,
       },
       edges: {
-        total: 506,
+        total: 572,
         production: {
-          total: 346,
-          value: 247,
-          type: 99,
+          total: 386,
+          value: 280,
+          type: 106,
         },
-        test: 160,
+        test: 186,
         component: {
           total: 0,
           value: 0,
@@ -748,16 +748,21 @@ describe("real registry", () => {
     // (production 817 -> 821, tests 373 -> 378), edges 3667 -> 3690
     // (production 2757 -> 2773: value 1800 -> 1812, type 957 -> 961;
     // test 907 -> 914).
+    // Verification-loop slices 1-3 add 22 flows files (13 production, 9 tests)
+    // and 66 flows edges (40 production: 33 value, 7 type; 26 test):
+    // files 1200 -> 1222 (production 821 -> 834, tests 378 -> 387), edges
+    // 3690 -> 3756 (production 2773 -> 2813: value 1812 -> 1845, type 961 ->
+    // 968; test 914 -> 940).
     expect(report.scorecard.files).toEqual({
-      total: 1200,
-      production: 821,
-      tests: 378,
+      total: 1222,
+      production: 834,
+      tests: 387,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3690,
-      production: { total: 2773, value: 1812, type: 961 },
-      test: 914,
+      total: 3756,
+      production: { total: 2813, value: 1845, type: 968 },
+      test: 940,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

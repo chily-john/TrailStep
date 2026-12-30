@@ -174,9 +174,10 @@ describe("portable architecture CLI entry", () => {
     // Live-validation defect fixes add the json schema-example modules, move
     // json guards/schema into owner folders, add the bounded events head reader
     // and its tests, and add two CLI test files: 1191 -> 1200 files and
-    // 3667 -> 3690 edges.
-    expect(written.files.total).toBe(1200);
-    expect(written.edges.total).toBe(3690);
+    // 3667 -> 3690 edges. Verification-loop slices 1-3 add 22 flows files and
+    // 66 flows edges: 1200 -> 1222 files and 3690 -> 3756 edges.
+    expect(written.files.total).toBe(1222);
+    expect(written.edges.total).toBe(3756);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

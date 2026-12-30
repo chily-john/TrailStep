@@ -298,19 +298,19 @@ describe("real registry", () => {
       layer: "checker",
       gate: "block",
       files: {
-        total: 114,
+        total: 115,
         production: 86,
-        tests: 28,
+        tests: 29,
         components: 0,
       },
       edges: {
-        total: 292,
+        total: 294,
         production: {
           total: 232,
           value: 159,
           type: 73,
         },
-        test: 60,
+        test: 62,
         component: {
           total: 0,
           value: 0,

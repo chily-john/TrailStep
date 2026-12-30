@@ -1,10 +1,12 @@
 /**
  * The `--changed` seam: which files a working tree or branch touches, and their diagnostics.
  *
- * The git subprocess is injectable so the CLI tests never mutate the repo. The
- * base rule (explicit --base → verified merge base; dirty → HEAD; clean →
- * merge base; no merge base → HEAD) is documented in `cli-args.ts`'s help text
- * and asserted here. An explicit --base never falls back to HEAD.
+ * The git subprocess is injectable so the CLI tests never mutate the repo. Base
+ * selection is explicit `--base`, then `TRAILSTEP_CHANGED_BASE`, then
+ * `GITHUB_BASE_REF`, then (clean tree only) the tracked upstream/default
+ * branch. Every path resolves a merge base; no merge base is a hard error, never
+ * an implicit HEAD-only diff. A dirty tree keeps uncommitted work alongside the
+ * base diff. The rule is documented in `help.ts` and asserted here.
  */
 
 import { spawnSync } from "node:child_process";
@@ -128,16 +130,30 @@ export function parseNameStatus(output: string): ParsedNameStatus {
 
 interface DiffSelection {
   readonly base: string;
-  readonly args: readonly string[];
+  readonly diffs: readonly (readonly string[])[];
   readonly includeUntracked: boolean;
 }
 
+interface BaseChoice {
+  readonly ref: string;
+  readonly source: string;
+}
+
+const CHANGED_BASE_ENV = "TRAILSTEP_CHANGED_BASE";
+const GITHUB_BASE_ENV = "GITHUB_BASE_REF";
+
 export interface ListChangedFilesOptions {
   /**
-   * Explicit diff base, resolved to merge-base HEAD <base>..HEAD. `null` or
-   * absent keeps the local default (dirty tree → HEAD, clean tree → upstream).
+   * Explicit diff base, resolved to a merge base against HEAD. `null` or absent
+   * falls through to the environment base refs and then the local default.
    */
   readonly base?: string | null;
+  /**
+   * Environment base refs consulted when `base` is absent: `TRAILSTEP_CHANGED_BASE`
+   * then `GITHUB_BASE_REF`. Passed by the CLI from `defaultDeps`; defaults empty
+   * so programmatic callers stay deterministic.
+   */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   /**
    * Extra source suffixes: the component and path-only extensions the registry
    * declares. Absent keeps the historical TypeScript-only classification, so a
@@ -146,12 +162,42 @@ export interface ListChangedFilesOptions {
   readonly sourceExtensions?: readonly string[];
 }
 
-function firstMergeBase(git: GitRunner, target: string): string | null {
-  const verify = git(["rev-parse", "--verify", "--quiet", `${target}^{commit}`]);
+function selectBase(options: ListChangedFilesOptions): BaseChoice | null {
+  const explicit = options.base?.trim();
+  if (explicit !== undefined && explicit.length > 0) {
+    return { ref: explicit, source: "--base" };
+  }
+  const env = options.env ?? {};
+  for (const source of [CHANGED_BASE_ENV, GITHUB_BASE_ENV]) {
+    const value = env[source]?.trim();
+    if (value !== undefined && value.length > 0) {
+      return { ref: value, source };
+    }
+  }
+  return null;
+}
+
+/** The supplied ref plus its remote-tracking spelling, never a hardcoded branch. */
+function refCandidates(ref: string): string[] {
+  const candidates = [ref];
+  const branch = ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : ref;
+  if (!branch.startsWith("refs/") && !branch.startsWith("origin/")) {
+    candidates.push(`origin/${branch}`);
+  }
+  return candidates;
+}
+
+function resolveCommit(git: GitRunner, candidate: string): string | null {
+  const verify = git(["rev-parse", "--verify", "--quiet", `${candidate}^{commit}`]);
   if (!verify.ok) {
     return null;
   }
-  const mergeBase = git(["merge-base", "HEAD", target]);
+  const sha = verify.stdout.trim();
+  return sha === "" ? null : sha;
+}
+
+function mergeBaseFor(git: GitRunner, candidate: string): string | null {
+  const mergeBase = git(["merge-base", "HEAD", candidate]);
   if (!mergeBase.ok) {
     return null;
   }
@@ -159,36 +205,53 @@ function firstMergeBase(git: GitRunner, target: string): string | null {
   return sha === "" ? null : sha;
 }
 
+function committedDiffArgs(mergeBase: string): readonly string[] {
+  return ["diff", "--name-status", "-z", `${mergeBase}...HEAD`, "--"];
+}
+
+function workingTreeDiffArgs(): readonly string[] {
+  return ["diff", "--name-status", "-z", "HEAD", "--"];
+}
+
 /**
- * Explicit-base selection for CI: resolve the ref, verify a merge base, and
- * diff only that merge base against HEAD. Throws instead of guessing, because
- * a HEAD-only fallback here is exactly the false-green this option exists to
- * prevent. Uncommitted changes are intentionally outside this diff.
+ * Explicit/environment base selection: resolve the ref (mapping branch names to
+ * `origin/<ref>` when needed), verify a merge base, and diff that merge base
+ * against HEAD. A dirty tree also includes staged, unstaged and untracked
+ * changes, so local uncommitted work is never hidden by an explicit base.
+ * Throws instead of guessing; an unresolvable ref or missing merge base is
+ * never a HEAD-only fallback.
  */
-function explicitSelection(git: GitRunner, baseRef: string): DiffSelection {
-  const resolved = git(["rev-parse", "--verify", "--quiet", `${baseRef}^{commit}`]);
-  const commit = resolved.ok ? resolved.stdout.trim() : "";
-  if (commit === "") {
-    const detail = resolved.stderr.trim();
-    throw new Error(
-      `--base "${baseRef}" does not resolve to a commit${detail === "" ? "" : ` (${detail})`}; refusing a HEAD-only diff.`,
-    );
+function explicitSelection(git: GitRunner, base: BaseChoice, dirty: boolean): DiffSelection {
+  const candidates = refCandidates(base.ref);
+  const tried: string[] = [];
+  let resolvedAny = false;
+
+  for (const candidate of candidates) {
+    const commit = resolveCommit(git, candidate);
+    if (commit === null) {
+      tried.push(`${candidate} (ref not found)`);
+      continue;
+    }
+    resolvedAny = true;
+    const sha = mergeBaseFor(git, candidate);
+    if (sha === null) {
+      tried.push(`${candidate} (no merge base with HEAD)`);
+      continue;
+    }
+    const diffs = [committedDiffArgs(sha)];
+    if (dirty) {
+      diffs.push(workingTreeDiffArgs());
+    }
+    return {
+      base: `merge-base HEAD ${candidate} (${sha.slice(0, 12)})${dirty ? " + dirty working tree" : ""}`,
+      diffs,
+      includeUntracked: dirty,
+    };
   }
 
-  const mergeBase = git(["merge-base", "HEAD", baseRef]);
-  const sha = mergeBase.ok ? mergeBase.stdout.trim() : "";
-  if (sha === "") {
-    const detail = mergeBase.stderr.trim();
-    throw new Error(
-      `--base "${baseRef}" has no merge base with HEAD${detail === "" ? "" : ` (${detail})`}; refusing a HEAD-only diff.`,
-    );
-  }
-
-  return {
-    base: `merge-base HEAD ${baseRef} (${sha.slice(0, 12)})`,
-    args: ["diff", "--name-status", "-z", `${sha}...HEAD`, "--"],
-    includeUntracked: false,
-  };
+  const label = base.source === "--base" ? `--base "${base.ref}"` : `${base.source}="${base.ref}"`;
+  const reason = resolvedAny ? "has no merge base with HEAD" : "does not resolve to a commit";
+  throw new Error(`${label} ${reason} (tried ${tried.join(", ")}); refusing a HEAD-only diff.`);
 }
 
 function cleanSelection(git: GitRunner): DiffSelection {
@@ -200,33 +263,38 @@ function cleanSelection(git: GitRunner): DiffSelection {
     "origin/master",
     "master",
   ];
+  const tried: string[] = [];
 
   for (const candidate of candidates) {
     if (candidate === "") {
       continue;
     }
-    const mergeBase = firstMergeBase(git, candidate);
+    const commit = resolveCommit(git, candidate);
+    if (commit === null) {
+      tried.push(`${candidate} (ref not found)`);
+      continue;
+    }
+    const mergeBase = mergeBaseFor(git, candidate);
     if (mergeBase === null) {
+      tried.push(`${candidate} (no merge base with HEAD)`);
       continue;
     }
     return {
       base: `merge-base HEAD ${candidate} (${mergeBase.slice(0, 12)})`,
-      args: ["diff", "--name-status", "-z", `${mergeBase}...HEAD`, "--"],
+      diffs: [committedDiffArgs(mergeBase)],
       includeUntracked: false,
     };
   }
 
-  return {
-    base: "HEAD (no merge base)",
-    args: ["diff", "--name-status", "-z", "HEAD", "--"],
-    includeUntracked: false,
-  };
+  throw new Error(
+    `no merge base could be resolved for HEAD (tried ${tried.join(", ")}); refusing a HEAD-only diff.`,
+  );
 }
 
 function dirtySelection(): DiffSelection {
   return {
     base: "HEAD (dirty working tree)",
-    args: ["diff", "--name-status", "-z", "HEAD", "--"],
+    diffs: [workingTreeDiffArgs()],
     includeUntracked: true,
   };
 }
@@ -234,15 +302,16 @@ function dirtySelection(): DiffSelection {
 /**
  * Lists the touched source files and names the base.
  *
- * Without an explicit base, a dirty tree always wins: uncommitted work
- * (including the protected docs drift) is compared against HEAD, so a local
- * `--changed` answers "what did I touch", not "what has this long-lived branch
- * accumulated".
+ * Base precedence is `options.base`, `TRAILSTEP_CHANGED_BASE`,
+ * `GITHUB_BASE_REF`. With a base, the ref is resolved (also as `origin/<ref>`)
+ * and merged with HEAD, then that merge base is diffed against HEAD; an
+ * unresolvable ref or missing merge base throws rather than falling back to
+ * HEAD. A dirty tree still includes staged, unstaged and untracked changes, and
+ * explicit `--base HEAD` is the supported push-to-main no-op.
  *
- * With `options.base`, the commit is resolved and merged with HEAD, then that
- * merge base is diffed against HEAD. The explicit base wins over the dirty
- * default, and an unresolvable ref or missing merge base throws rather than
- * falling back to HEAD.
+ * Without any base, a dirty tree compares against HEAD plus untracked files; a
+ * clean tree compares against the merge base with the tracked upstream or a
+ * conventional default branch, and fails closed when no merge base exists.
  */
 export function listChangedFiles(
   repoRoot: string,
@@ -254,16 +323,24 @@ export function listChangedFiles(
     "git status",
   );
   const dirty = status.length > 0;
-  const explicitBase = options.base ?? null;
+  const base = selectBase(options);
   const selection =
-    explicitBase !== null
-      ? explicitSelection(git, explicitBase)
+    base !== null
+      ? explicitSelection(git, base, dirty)
       : dirty
         ? dirtySelection()
         : cleanSelection(git);
-  const parsed = parseNameStatus(requireGit(git(selection.args), "git diff"));
+  const changed: string[] = [];
+  const deleted: string[] = [];
 
-  const paths = [...parsed.changed];
+  for (const args of selection.diffs) {
+    const parsed = parseNameStatus(requireGit(git(args), "git diff"));
+    changed.push(...parsed.changed);
+    deleted.push(...parsed.deleted);
+  }
+
+  const deletedSet = new Set(deleted);
+  const paths = changed.filter((entry) => !deletedSet.has(entry));
   if (selection.includeUntracked) {
     const untracked = requireGit(
       git(["ls-files", "--others", "--exclude-standard", "-z"]),
@@ -278,7 +355,7 @@ export function listChangedFiles(
     base: selection.base,
     dirty,
     touched: unique.filter((entry) => isSourceFile(entry, componentSuffixes)),
-    deleted: parsed.deleted,
+    deleted: [...deletedSet].sort(),
     nonSource: unique.filter((entry) => !isSourceFile(entry, componentSuffixes)),
   };
 }

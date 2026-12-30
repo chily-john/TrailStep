@@ -247,10 +247,10 @@ describe("listChangedFiles", () => {
     expect(changed.touched).toEqual(["src/new.ts"]);
   });
 
-  it("uses an explicit base in a dirty tree without widening to untracked files", () => {
+  it("includes committed, staged, unstaged and untracked source with an explicit base in a dirty tree", () => {
     const git = fakeGit((command) => {
       if (command === STATUS) {
-        return gitResponse(" M src/committed.ts\0?? src/untracked.ts\0");
+        return gitResponse(" M src/committed.ts\0 M src/local.ts\0?? src/untracked.ts\0");
       }
       if (command === "rev-parse --verify --quiet origin/main^{commit}") {
         return gitResponse("base-sha\n");
@@ -261,13 +261,21 @@ describe("listChangedFiles", () => {
       if (command === "diff --name-status -z abcdef1234567890...HEAD --") {
         return gitResponse("M\0src/committed.ts\0");
       }
+      if (command === "diff --name-status -z HEAD --") {
+        return gitResponse("M\0src/local.ts\0D\0src/removed.ts\0");
+      }
+      if (command === "ls-files --others --exclude-standard -z") {
+        return gitResponse("src/untracked.ts\0README.md\0");
+      }
       return { ok: false, stdout: "", stderr: `unexpected: ${command}` };
     });
 
     const changed = listChangedFiles("/repo", git, { base: "origin/main" });
-    expect(changed.base).toBe("merge-base HEAD origin/main (abcdef123456)");
+    expect(changed.base).toBe("merge-base HEAD origin/main (abcdef123456) + dirty working tree");
     expect(changed.dirty).toBe(true);
-    expect(changed.touched).toEqual(["src/committed.ts"]);
+    expect(changed.touched).toEqual(["src/committed.ts", "src/local.ts", "src/untracked.ts"]);
+    expect(changed.deleted).toEqual(["src/removed.ts"]);
+    expect(changed.nonSource).toEqual(["README.md"]);
   });
 
   it("fails closed when an explicit base does not resolve", () => {
@@ -342,20 +350,20 @@ describe("listChangedFiles", () => {
     }
   });
 
-  it("falls back to HEAD when no merge base exists", () => {
+  it("fails closed when no merge base can be resolved without a base source", () => {
+    const commands: string[] = [];
     const git = fakeGit((command) => {
+      commands.push(command);
       if (command === STATUS) {
-        return gitResponse("");
-      }
-      if (command === "diff --name-status -z HEAD --") {
         return gitResponse("");
       }
       return { ok: false, stdout: "", stderr: "" };
     });
 
-    const changed = listChangedFiles("/repo", git);
-    expect(changed.base).toBe("HEAD (no merge base)");
-    expect(changed.touched).toEqual([]);
+    expect(() => listChangedFiles("/repo", git)).toThrow(
+      /no merge base could be resolved for HEAD.*refusing a HEAD-only diff/,
+    );
+    expect(commands.some((command) => command.startsWith("diff "))).toBe(false);
   });
 });
 

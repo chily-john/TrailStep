@@ -61,6 +61,8 @@ export interface RatchetPolicy {
 export interface CliDeps {
   readonly io: CliIo;
   readonly repoRoot: string;
+  /** Environment consulted for changed-mode base refs; default CLI passes `process.env`. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   /** Default CLI path: walk up from `io.cwd` for the config file instead of trusting `repoRoot`. */
   readonly discoverRoot?: boolean;
   readonly git?: GitRunner;

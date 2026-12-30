@@ -161,10 +161,14 @@ function stubEntries(stub: RecordingStub): StubInvocation[] {
     .map((line) => JSON.parse(line) as StubInvocation);
 }
 
-function featureFixture(file: string): {
+function featureFixture(
+  file: string,
+  options: { readonly advanceMain?: boolean } = {},
+): {
   readonly base: string;
   readonly repo: string;
   readonly baseSha: string;
+  readonly mainTip?: string;
 } {
   const { base, repo } = createRepo();
   writeFileSync(join(repo, "base.ts"), "export const base = 1;\n");
@@ -175,7 +179,45 @@ function featureFixture(file: string): {
   mkdirSync(dirname(absolute), { recursive: true });
   writeFileSync(absolute, "export const changed = 1;\n");
   commit(repo, "feature work");
+  if (!options.advanceMain) {
+    return { base, repo, baseSha };
+  }
+  git(repo, ["checkout", "main"]);
+  writeFileSync(join(repo, "main-only.ts"), "export const mainOnly = 1;\n");
+  commit(repo, "advance main");
+  const mainTip = git(repo, ["rev-parse", "main"]);
+  git(repo, ["checkout", "feature"]);
+  return { base, repo, baseSha, mainTip };
+}
+
+function deletionFixture(file: string): {
+  readonly base: string;
+  readonly repo: string;
+  readonly baseSha: string;
+} {
+  const { base, repo } = createRepo();
+  const absolute = join(repo, file);
+  mkdirSync(dirname(absolute), { recursive: true });
+  writeFileSync(absolute, "export const removed = 1;\n");
+  commit(repo, "base");
+  const baseSha = git(repo, ["rev-parse", "main"]);
+  git(repo, ["checkout", "-b", "feature"]);
+  rmSync(absolute);
+  commit(repo, "delete file");
   return { base, repo, baseSha };
+}
+
+function normalizePnpmCommand(command: string, scripts: Readonly<Record<string, string>>): string {
+  let text = command.trim();
+  if (text.startsWith("pnpm ")) text = text.slice("pnpm ".length).trim();
+  if (text.startsWith("--silent ")) text = text.slice("--silent ".length).trim();
+  if (text.startsWith("exec ")) text = text.slice("exec ".length).trim();
+  const [head, ...rest] = text.split(/\s+/u);
+  if (head !== undefined && Object.hasOwn(scripts, head)) {
+    const body = scripts[head] ?? head;
+    return normalizePnpmCommand(`${body}${rest.length === 0 ? "" : ` ${rest.join(" ")}`}`, scripts);
+  }
+  return text;
 }
 
 describe("changed-lane lint", () => {
@@ -427,6 +469,113 @@ describe("changed-lane typecheck and test:fast", () => {
     expect(realpathSync(tscEntries[0]?.cwd ?? "")).toBe(realpathSync(repo));
   });
 
+  it("runs root tsc when a root *.config.ts input changes", () => {
+    const { base, repo, baseSha } = featureFixture("vite.config.ts");
+    const turbo = createRecordingStub(base, "turbo");
+    const tsc = createRecordingStub(base, "tsc");
+
+    const result = runLane(repo, ["typecheck", "--base", "main"], {
+      TRAILSTEP_CHANGED_TURBO_BIN: turbo.bin,
+      TRAILSTEP_CHANGED_TSC_BIN: tsc.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(stubEntries(turbo)[0]?.argv).toEqual([
+      "run",
+      "typecheck",
+      `--filter=...[${baseSha}]`,
+      "--output-logs=errors-only",
+    ]);
+    expect(stubEntries(tsc)[0]?.argv).toEqual(["--noEmit", "-p", "tsconfig.json"]);
+  });
+
+  it("runs turbo typecheck for a deletion-only diff instead of skipping", () => {
+    const { base, repo, baseSha } = deletionFixture("engine/core/src/removed.ts");
+    const turbo = createRecordingStub(base, "turbo");
+    const tsc = createRecordingStub(base, "tsc");
+
+    const result = runLane(repo, ["typecheck", "--base", "main"], {
+      TRAILSTEP_CHANGED_TURBO_BIN: turbo.bin,
+      TRAILSTEP_CHANGED_TSC_BIN: tsc.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    const entries = stubEntries(turbo);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.argv).toEqual([
+      "run",
+      "typecheck",
+      `--filter=...[${baseSha}]`,
+      "--output-logs=errors-only",
+    ]);
+    expect(stubEntries(tsc)).toEqual([]);
+  });
+
+  it("runs root tsc when a root config input is deleted", () => {
+    const { base, repo, baseSha } = deletionFixture("tsconfig.json");
+    const turbo = createRecordingStub(base, "turbo");
+    const tsc = createRecordingStub(base, "tsc");
+
+    const result = runLane(repo, ["typecheck", "--base", "main"], {
+      TRAILSTEP_CHANGED_TURBO_BIN: turbo.bin,
+      TRAILSTEP_CHANGED_TSC_BIN: tsc.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(stubEntries(turbo)[0]?.argv).toEqual([
+      "run",
+      "typecheck",
+      `--filter=...[${baseSha}]`,
+      "--output-logs=errors-only",
+    ]);
+    expect(stubEntries(tsc)[0]?.argv).toEqual(["--noEmit", "-p", "tsconfig.json"]);
+  });
+
+  it("runs turbo test:fast for a deletion-only diff instead of skipping", () => {
+    const { base, repo, baseSha } = deletionFixture("engine/core/src/removed.ts");
+    const turbo = createRecordingStub(base, "turbo");
+
+    const result = runLane(repo, ["test:fast", "--base", "main"], {
+      TRAILSTEP_CHANGED_TURBO_BIN: turbo.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    const entries = stubEntries(turbo);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.argv).toEqual([
+      "run",
+      "test:fast",
+      `--filter=...[${baseSha}]`,
+      "--output-logs=errors-only",
+    ]);
+  });
+
+  it("uses the merge-base rather than the advanced base tip for typecheck and test:fast", () => {
+    const { base, repo, baseSha, mainTip } = featureFixture("engine/core/src/changed.ts", {
+      advanceMain: true,
+    });
+    expect(mainTip).toBeDefined();
+    expect(mainTip).not.toBe(baseSha);
+    const turbo = createRecordingStub(base, "turbo");
+
+    const typecheck = runLane(repo, ["typecheck", "--base", "main"], {
+      TRAILSTEP_CHANGED_TURBO_BIN: turbo.bin,
+      TRAILSTEP_CHANGED_TSC_BIN: createRecordingStub(base, "tsc").bin,
+    });
+    expect(typecheck.status, typecheck.stdout + typecheck.stderr).toBe(0);
+
+    const tests = runLane(repo, ["test:fast", "--base", "main"], {
+      TRAILSTEP_CHANGED_TURBO_BIN: turbo.bin,
+    });
+    expect(tests.status, tests.stdout + tests.stderr).toBe(0);
+
+    const entries = stubEntries(turbo);
+    expect(entries.map((entry) => entry.argv)).toEqual([
+      ["run", "typecheck", `--filter=...[${baseSha}]`, "--output-logs=errors-only"],
+      ["run", "test:fast", `--filter=...[${baseSha}]`, "--output-logs=errors-only"],
+    ]);
+  });
+
   it("runs turbo test:fast for changed packages and propagates its failure", () => {
     const { base, repo, baseSha } = featureFixture("engine/core/src/changed.ts");
     const turbo = createRecordingStub(base, "turbo");
@@ -532,6 +681,7 @@ describe("changed-lane arch and preflight", () => {
       ["arch:check", "--check"],
       ["arch:check", "--changed", "--base", baseSha],
       ["arch:check", "--ratchet", "--base", baseSha],
+      ["check:dead-code:gate"],
       ["test:fast"],
       ["test:e2e"],
     ]);
@@ -539,6 +689,85 @@ describe("changed-lane arch and preflight", () => {
       expect(realpathSync(entry.cwd)).toBe(realpathSync(repo));
     }
     expect(result.stdout).toContain("skipping pack:consumer:check");
+  });
+
+  it("covers every CI-blocking root verify gate, including the dead-code gate", () => {
+    const packageManifest = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as {
+      scripts?: Record<string, string>;
+    };
+    const scripts = packageManifest.scripts ?? {};
+    const required = (scripts.verify ?? "")
+      .split("&&")
+      .map((command) => normalizePnpmCommand(command, scripts));
+    expect(required).toContain(normalizePnpmCommand("pnpm check:dead-code:gate", scripts));
+
+    const { base, repo } = featureFixture("engine/core/src/changed.ts");
+    const pnpm = createRecordingStub(base, "pnpm");
+    const result = runLane(repo, ["preflight", "--base", "main"], {
+      TRAILSTEP_CHANGED_PNPM_BIN: pnpm.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    const stages = new Set(
+      stubEntries(pnpm).map((entry) =>
+        normalizePnpmCommand(`pnpm ${entry.argv.join(" ")}`, scripts),
+      ),
+    );
+    expect(required.filter((command) => !stages.has(command))).toEqual([]);
+  });
+
+  it("passes the merge-base rather than the advanced base tip to preflight arch stages", () => {
+    const { base, repo, baseSha, mainTip } = featureFixture("engine/core/src/changed.ts", {
+      advanceMain: true,
+    });
+    expect(mainTip).toBeDefined();
+    expect(mainTip).not.toBe(baseSha);
+    const pnpm = createRecordingStub(base, "pnpm");
+
+    const result = runLane(repo, ["preflight", "--base", "main"], {
+      TRAILSTEP_CHANGED_PNPM_BIN: pnpm.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    const entries = stubEntries(pnpm);
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        argv: ["arch:check", "--changed", "--base", baseSha],
+      }),
+    );
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        argv: ["arch:check", "--ratchet", "--base", baseSha],
+      }),
+    );
+  });
+
+  it("selects the arch base from TRAILSTEP_CHANGED_BASE and uses explicit merge-base agreement", () => {
+    const { base, repo, baseSha } = featureFixture("engine/core/src/changed.ts");
+    const arch = createRecordingStub(base, "arch");
+
+    const result = runLane(repo, ["arch"], {
+      TRAILSTEP_CHANGED_BASE: "main",
+      TRAILSTEP_CHANGED_ARCH_LAUNCHER: arch.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(stubEntries(arch)[0]?.argv).toEqual(["--changed", "--base", baseSha]);
+  });
+
+  it("uses the merge-base rather than the advanced base tip for arch changed", () => {
+    const { base, repo, baseSha, mainTip } = featureFixture("engine/core/src/changed.ts", {
+      advanceMain: true,
+    });
+    expect(mainTip).not.toBe(baseSha);
+    const arch = createRecordingStub(base, "arch");
+
+    const result = runLane(repo, ["arch", "--base", "main"], {
+      TRAILSTEP_CHANGED_ARCH_LAUNCHER: arch.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(stubEntries(arch)[0]?.argv).toEqual(["--changed", "--base", baseSha]);
   });
 
   it("includes pack:consumer:check only behind the explicit preflight flag", () => {
@@ -553,7 +782,7 @@ describe("changed-lane arch and preflight", () => {
     expect(result.status, result.stdout + result.stderr).toBe(0);
     const entries = stubEntries(pnpm);
     expect(entries.at(-1)?.argv).toEqual(["run", "pack:consumer:check"]);
-    expect(entries).toHaveLength(14);
+    expect(entries).toHaveLength(15);
     expect(result.stdout).not.toContain("skipping pack:consumer:check");
   });
 

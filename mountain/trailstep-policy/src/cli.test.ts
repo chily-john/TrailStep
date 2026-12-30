@@ -150,6 +150,7 @@ interface Harness {
   readonly deps: (options: {
     git?: GitRunner;
     repoRoot?: string;
+    env?: CliDeps["env"];
     validateManifest?: CliDeps["validateManifest"];
   }) => CliDeps;
   readonly stdout: () => string;
@@ -247,6 +248,7 @@ function harness(files: Readonly<Record<string, string>>, options: HarnessOption
     deps: (options) => ({
       io,
       repoRoot: options.repoRoot ?? fixture.projectRoot,
+      env: options.env,
       git: options.git,
       report: () => report,
       registry,
@@ -469,7 +471,13 @@ function cleanGit(): GitRunner {
     if (command === "status --porcelain=v1 -z --untracked-files=normal") {
       return gitResult("");
     }
-    if (command === "diff --name-status -z HEAD --") {
+    if (command === "rev-parse --verify --quiet origin/main^{commit}") {
+      return gitResult("base-sha\n");
+    }
+    if (command === "merge-base HEAD origin/main") {
+      return gitResult("abcdef1234567890\n");
+    }
+    if (command === "diff --name-status -z abcdef1234567890...HEAD --") {
       return gitResult("");
     }
     return gitResult("", false);
@@ -1703,6 +1711,20 @@ describe("architecture CLI", () => {
     const code = runCli(
       ["--changed", "--base", "origin/main"],
       test.deps({ git: explicitBaseGit(["src/authoring/consumer.ts"]) }),
+    );
+    expect(code).toBe(1);
+    expect(test.stdout()).toContain("base: merge-base HEAD origin/main (abcdef123456)");
+    expect(test.stdout()).toContain("G8  src/authoring/consumer.ts:1");
+  });
+
+  it("changed mode selects the base from GITHUB_BASE_REF and maps the branch via origin", () => {
+    const test = harness(REACH_IN_TREE);
+    const code = runCli(
+      ["--changed"],
+      test.deps({
+        git: explicitBaseGit(["src/authoring/consumer.ts"]),
+        env: { GITHUB_BASE_REF: "main" },
+      }),
     );
     expect(code).toBe(1);
     expect(test.stdout()).toContain("base: merge-base HEAD origin/main (abcdef123456)");

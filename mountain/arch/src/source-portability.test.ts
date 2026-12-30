@@ -34,6 +34,14 @@ const FORBIDDEN = [
   /\bvalidateRunIdentifier\b/u,
 ];
 
+/**
+ * The shared changed-lane environment variable contract the generic CLI reads
+ * for base selection. Allowing this exact token keeps the name single-sourced
+ * with `scripts/changed-lane.ts` while every other repository string stays
+ * forbidden.
+ */
+const SHARED_ENV_CONTRACTS = ["TRAILSTEP_CHANGED_BASE"] as const;
+
 const TRAILSTEP_RULE_IDENTIFIERS = [
   "path-resolution",
   "config-write",
@@ -72,9 +80,15 @@ function walk(directory: string, base: string): string[] {
 }
 
 function violations(files: readonly { file: string; source: string }[]): string[] {
-  return files.flatMap(({ file, source }) =>
-    FORBIDDEN.filter((pattern) => pattern.test(source)).map((pattern) => `${file}: ${pattern}`),
-  );
+  return files.flatMap(({ file, source }) => {
+    const scrubbed = SHARED_ENV_CONTRACTS.reduce(
+      (text, token) => text.split(token).join(""),
+      source,
+    );
+    return FORBIDDEN.filter((pattern) => pattern.test(scrubbed)).map(
+      (pattern) => `${file}: ${pattern}`,
+    );
+  });
 }
 
 describe("generic checker package source guard", () => {
@@ -122,5 +136,16 @@ describe("generic checker package source guard", () => {
     expect(
       violations([{ file: "probe.ts", source: 'export const clean = "app/src/core";\n' }]),
     ).toEqual([]);
+    expect(
+      violations([{ file: "probe.ts", source: 'export const env = "TRAILSTEP_CHANGED_BASE";\n' }]),
+    ).toEqual([]);
+    expect(
+      violations([
+        {
+          file: "probe.ts",
+          source: 'export const env = "TRAILSTEP_CHANGED_BASE";\nexport const pkg = "trailstep";\n',
+        },
+      ]),
+    ).not.toEqual([]);
   });
 });

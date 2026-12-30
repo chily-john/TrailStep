@@ -21,7 +21,7 @@ const ARCH_LAUNCHER = "mountain/trailstep-policy/launch.mjs";
 const HELP = `Usage: node scripts/changed-lane.ts <mode> [--base <ref>] [--help]
 
 Modes:
-  lint       Run Biome on files changed since the merge-base with the base ref.
+  lint       Run Biome on existing files changed since the merge-base.
   typecheck  Run turbo typecheck for affected workspace packages, plus root
              \`tsc --noEmit -p tsconfig.json\` only when a root tsconfig input
              changed (root \`*.config.ts\`, \`vitest.shared.ts\`, \`tsconfig.json\`,
@@ -29,10 +29,11 @@ Modes:
   test:fast  Run turbo test:fast for affected workspace packages.
   arch       Run the architecture changed gate with the resolved merge-base
              commit explicitly (\`--changed --base <merge-base>\`).
-  preflight  CI-equivalent local preflight in cheap-first order. Resolves the
-             base once and fails closed before any stage when it cannot; passes
-             the resolved merge-base explicitly to arch changed and ratchet.
-             \`pack:consumer:check\` runs only when ${PACK_CONSUMER_ENV}=1.
+  preflight  CI-equivalent local preflight in cheap-first order, including the
+             dead-code gate. Resolves the base once and fails closed before any
+             stage when it cannot; passes the resolved merge-base explicitly to
+             arch changed and ratchet. \`pack:consumer:check\` runs only when
+             ${PACK_CONSUMER_ENV}=1.
 
 Base selection (first set wins):
   --base <ref>              explicit ref argument
@@ -41,10 +42,12 @@ Base selection (first set wins):
 
 The base ref is resolved to a commit and the lane diffs HEAD from
 \`git merge-base HEAD <base>\`. Locally it also includes staged, unstaged and
-untracked files. No base ref is assumed or hardcoded; when no base can be
-resolved or no merge-base exists the lane exits non-zero and lists the refs
-it tried. For typecheck/test:fast, turbo receives the resolved merge-base
-commit in \`--filter=...[<merge-base>]\` with \`--output-logs=errors-only\`.
+untracked files. Deleted paths still count as changes for typecheck/test
+selection; Biome receives existing files only. No base ref is assumed or
+hardcoded; when no base can be resolved or no merge-base exists the lane exits
+non-zero and lists the refs it tried. For typecheck/test:fast, turbo receives
+the resolved merge-base commit in \`--filter=...[<merge-base>]\` with
+\`--output-logs=errors-only\`, and runs whenever any path changed.
 
 Test seams:
   ${BIOME_BIN_ENV}       executable used instead of repo-local \`biome\`
@@ -76,6 +79,7 @@ interface ChangedFilesResult {
   readonly root?: string;
   readonly mergeBase?: string;
   readonly files?: readonly string[];
+  readonly paths?: readonly string[];
   readonly error?: string;
 }
 
@@ -226,20 +230,12 @@ function collectChangedFiles(cwd: string, base: BaseChoice): ChangedFilesResult 
     };
   }
 
-  const committed = runGitList(root, [
-    "diff",
-    "--name-only",
-    "-z",
-    "--diff-filter=ACMR",
-    mergeBase.commit,
-    "HEAD",
-    "--",
-  ]);
+  const committed = runGitList(root, ["diff", "--name-only", "-z", mergeBase.commit, "HEAD", "--"]);
   if (typeof committed === "string") {
     return { ok: false, error: `changed-lane: git diff failed: ${committed}` };
   }
 
-  const local = runGitList(root, ["diff", "--name-only", "-z", "--diff-filter=ACMR", "HEAD", "--"]);
+  const local = runGitList(root, ["diff", "--name-only", "-z", "HEAD", "--"]);
   if (typeof local === "string") {
     return { ok: false, error: `changed-lane: git diff failed: ${local}` };
   }
@@ -249,11 +245,10 @@ function collectChangedFiles(cwd: string, base: BaseChoice): ChangedFilesResult 
     return { ok: false, error: `changed-lane: git ls-files failed: ${untracked}` };
   }
 
-  const files = [...new Set([...committed, ...local, ...untracked])]
-    .filter((file) => isExistingFile(root, file))
-    .sort();
+  const paths = [...new Set([...committed, ...local, ...untracked])].sort();
+  const files = paths.filter((file) => isExistingFile(root, file));
 
-  return { ok: true, root, mergeBase: mergeBase.commit, files };
+  return { ok: true, root, mergeBase: mergeBase.commit, files, paths };
 }
 
 function reportChangedFailure(changed: ChangedFilesResult): number {
@@ -306,8 +301,9 @@ function runLint(cwd: string, base: BaseChoice, env: NodeJS.ProcessEnv): number 
   const mergeBase = (changed.mergeBase ?? "").slice(0, 12);
 
   if (files.length === 0) {
+    const kind = (changed.paths?.length ?? 0) === 0 ? "changed files" : "existing changed files";
     process.stdout.write(
-      `changed-lane lint: no changed files relative to base ${base.ref} ` +
+      `changed-lane lint: no ${kind} relative to base ${base.ref} ` +
         `(merge-base ${mergeBase}); skipping biome\n`,
     );
     return 0;
@@ -383,7 +379,8 @@ function runTypecheck(cwd: string, base: BaseChoice, env: NodeJS.ProcessEnv): nu
   }
 
   const mergeBase = changed.mergeBase ?? "";
-  if (changed.files.length === 0) {
+  const paths = changed.paths ?? [];
+  if (paths.length === 0) {
     process.stdout.write(changedFileSkipMessage("typecheck", base, mergeBase));
     return 0;
   }
@@ -393,7 +390,7 @@ function runTypecheck(cwd: string, base: BaseChoice, env: NodeJS.ProcessEnv): nu
     return turboStatus;
   }
 
-  if (!changed.files.some(affectsRootTypecheck)) {
+  if (!paths.some(affectsRootTypecheck)) {
     process.stdout.write(
       "changed-lane typecheck: root tsconfig inputs unchanged; skipping root tsc\n",
     );
@@ -425,7 +422,7 @@ function runChangedTurboMode(
     }
 
     const mergeBase = changed.mergeBase ?? "";
-    if (changed.files.length === 0) {
+    if ((changed.paths?.length ?? 0) === 0) {
       process.stdout.write(changedFileSkipMessage(mode, base, mergeBase));
       return 0;
     }
@@ -481,6 +478,7 @@ function preflightStages(mergeBase: string, includePackConsumer: boolean): Prefl
     { label: "arch full check", args: ["arch:check", "--check"] },
     { label: "arch changed", args: ["arch:check", "--changed", "--base", mergeBase] },
     { label: "arch ratchet", args: ["arch:check", "--ratchet", "--base", mergeBase] },
+    { label: "dead-code gate", args: ["check:dead-code:gate"] },
     { label: "fast tests", args: ["test:fast"] },
     { label: "e2e tests", args: ["test:e2e"] },
   ];

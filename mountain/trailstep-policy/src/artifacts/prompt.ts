@@ -55,7 +55,7 @@ export function renderPrompt(manifest: ArchManifest): string {
     "- `pnpm arch:check --changed` — the fast gate: checks only the files this change touches.",
     "- `pnpm arch:check --check` — the full-tree gate: exits 1 on any strict violation.",
     "- `pnpm arch:explain <rule>` — one rule's severity, anchor and fix recipe.",
-    "- `pnpm verify:quick` — changed-file lint plus `arch:check --changed`; not a typecheck substitute.",
+    "- `pnpm verify:quick` — changed-file lint plus `arch:check --changed`; requires a resolvable base ref; not a typecheck substitute.",
     "- `pnpm verify` — the full gate (lint, typecheck, `arch:check --check`, package checks, fast tests); run it before done.",
     "",
     "### Strict rules (these block)",

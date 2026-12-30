@@ -78,10 +78,11 @@ Modes:
                   computes merge-base HEAD <ref>, and uses that merge base:
                   --changed diffs it against HEAD; --ratchet measures both
                   sides. An unresolvable ref or missing merge base exits 2; it
-                  never falls back to a HEAD-only diff. Changed mode ignores
-                  uncommitted changes; a base equal to HEAD makes --ratchet a
-                  no-op that prints "no architecture delta (base is HEAD)"
-                  (or the same empty comparison object with --json).
+                  never falls back to a HEAD-only diff. Changed mode also
+                  includes staged, unstaged and untracked files in a dirty
+                  working tree; a base equal to HEAD makes --ratchet a no-op
+                  that prints "no architecture delta (base is HEAD)" (or the
+                  same empty comparison object with --json).
   --explain <id>  Prints one rule from the manifest: severity, doc anchor and
                   URI, fix recipe, legal targets, and a fixture-derived
                   good/bad example. An unknown rule ID exits 1.
@@ -198,17 +199,22 @@ Changed-file rule:
   tree-declared component or path-only extension (for example .svelte) is
   source: the adapter resolves and parses it, so an edit is analyzed. Asset
   suffixes (?raw Markdown) stay non-source.
-  - Explicit base (--base <ref>): compare merge-base HEAD <ref> against HEAD.
-    An unresolvable ref or missing merge base is an operational error (exit 2),
-    never a HEAD-only fallback. The base is printed as
-    "merge-base HEAD <ref> (<sha>)".
-  - Dirty working tree (no --base): compare against HEAD (tracked modifications
+  Base precedence: --base <ref>, TRAILSTEP_CHANGED_BASE, GITHUB_BASE_REF, then
+  (clean tree only) the tracked upstream or origin/main, main, origin/master,
+  master. A branch name is also tried as origin/<ref>. Every explicit/env base
+  resolves a merge base; no merge base is an operational error (exit 2), and
+  it is never a HEAD-only fallback.
+  - Explicit/env base: compare merge-base HEAD <ref> against HEAD, plus staged,
+    unstaged and untracked changes when the working tree is dirty. The base is
+    printed as "merge-base HEAD <ref> (<sha>)" (with " + dirty working tree"
+    when dirty).
+  - Dirty working tree (no base): compare against HEAD (tracked modifications
     plus untracked, non-ignored files); the base is printed as
     "HEAD (dirty working tree)".
-  - Clean working tree (no --base): compare against the merge base of HEAD and
+  - Clean working tree (no base): compare against the merge base of HEAD and
     the upstream branch (or origin/main, main, origin/master, master); the base
     is printed as "merge-base HEAD <ref> (<sha>)".
-  - No merge base (no --base, fresh branch, shallow clone): fall back to HEAD.
+  - No merge base: operational error (exit 2); never falls back to HEAD.
 Changed-mode scope (new debt only):
   Only debt the touched files' own edges and own folders introduce can block.
     file            G2 G8 S-6 M-6 T-1 T-2 N-1 block when the diagnostic names

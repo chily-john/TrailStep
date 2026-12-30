@@ -94,6 +94,7 @@ describe("generated architecture skill", () => {
       "fourth strict instrument beside `V-6b`, `N-3`",
       "pnpm verify:quick",
       "the fast loop: changed-file lint (`lint:changed`) plus `arch:check --changed`",
+      "It requires a resolvable base ref",
       "pnpm verify",
       "Run `pnpm verify` before declaring done.",
       "It is not a typecheck substitute.",

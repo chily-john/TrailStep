@@ -66,7 +66,7 @@ Current phase status and open ordering amendments live in that doc, not here.
 - Test: `pnpm test`
 - Test fast: `pnpm test:fast` (`pnpm test:changed` for changed scope; per-package: `pnpm --filter <pkg> test:fast`)
 - Test e2e: `pnpm test:e2e` (only for add/MCP/parallel composition)
-- Preflight: `pnpm preflight` / `pnpm verify:full` (CI-equivalent local check; requires a base ref and is not for every edit)
+- Preflight: `pnpm preflight` / `pnpm verify:full` (CI-equivalent local check including dead-code gate; requires a base ref and is not for every edit)
 - Build: `pnpm build`
 - Format: `pnpm format`
 - Public package metadata readiness: `pnpm check:public-packages`
@@ -79,9 +79,9 @@ Current phase status and open ordering amendments live in that doc, not here.
 
 edit → package `test:fast` → `pnpm lint:changed` / `pnpm typecheck:changed` → `pnpm verify:quick` → `pnpm verify` (pre-PR) → `pnpm preflight` (integration/validator)
 
-- `pnpm verify:quick` is the changed-scope fast gate (`lint:changed` + `arch:check --changed`) and is **not a full typecheck substitute**.
+- `pnpm verify:quick` is the changed-scope fast gate (`lint:changed` + `arch:check --changed`) and is **not a full typecheck substitute**. Like `lint:changed`, it requires a resolvable base via `--base <ref>`, `TRAILSTEP_CHANGED_BASE`, or `GITHUB_BASE_REF`; `arch:check --changed` can also resolve a git upstream/remote default branch, and either half fails closed when no merge base resolves.
 - `pnpm verify` is the pre-PR gate and runs cheap checks first, then lint, typecheck, full `arch:check --check`, dead-code gate, and fast tests.
-- `pnpm preflight` is the CI-equivalent local check for integration/validator work, not every edit. It needs a base ref (`--base <ref>`, `TRAILSTEP_CHANGED_BASE`, or `GITHUB_BASE_REF`), fails closed without one, and includes `pack:consumer:check` only when `TRAILSTEP_PREFLIGHT_PACK_CONSUMER=1`.
+- `pnpm preflight` is the CI-equivalent local check for integration/validator work, not every edit. It includes the lockfile/public-package/local-artifact, lint, typecheck, manifest/skill drift, build, pack dry-run, architecture (full, changed, ratchet), dead-code gate, fast-test and e2e gates. It needs a base ref (`--base <ref>`, `TRAILSTEP_CHANGED_BASE`, or `GITHUB_BASE_REF`), resolves it once to a merge base for the changed/ratchet stages, fails closed without one, and includes `pack:consumer:check` only when `TRAILSTEP_PREFLIGHT_PACK_CONSUMER=1`.
 
 ## Environment
 

@@ -423,7 +423,7 @@ describe("retry command", () => {
   });
 
   it("reports blocked retry output without claiming completion", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-retry-command-tests", `${task.id}-blocked`);
+    const cwd = join(TEST_ROOT, `${task.id}-blocked`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await mkdir(cwd, { recursive: true });
     await writeBlockedRetryWorkflow(cwd);

@@ -647,7 +647,7 @@ describe("run command", () => {
   });
 
   it("reports blocked workflow output without claiming completion", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", `${task.id}-blocked`);
+    const cwd = join(TEST_ROOT, `${task.id}-blocked`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeBlockedWorkflowFile(cwd);
     const lines: string[] = [];
@@ -726,11 +726,7 @@ describe("run command", () => {
   ])(
     "derives a schema-valid wait answer hint for $name",
     async ({ name, outputSchema, expectedJson }) => {
-      const cwd = join(
-        "node_modules",
-        ".tmp-trailstep-run-command-tests",
-        `wait-hint-${name.replaceAll(/[^a-z0-9]+/gi, "-")}`,
-      );
+      const cwd = join(TEST_ROOT, `wait-hint-${name.replaceAll(/[^a-z0-9]+/gi, "-")}`);
       await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       await writeWaitSchemaWorkflowFile(cwd, outputSchema);
       const lines: string[] = [];
@@ -788,11 +784,7 @@ describe("run command", () => {
     { name: "invalid", corrupt: "invalid" as const },
     { name: "no-example", corrupt: "no-example" as const },
   ])("prints a safe placeholder when the wait request is $name", async ({ corrupt }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-run-command-tests",
-      `wait-placeholder-${corrupt}`,
-    );
+    const cwd = join(TEST_ROOT, `wait-placeholder-${corrupt}`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await writeWaitingWorkflowFile(cwd);
     const lines: string[] = [];
@@ -1278,7 +1270,7 @@ describe("run command", () => {
 
 describe("run command provider stderr mode", () => {
   it("forwards providerStderrMode capture for --json and mirror for human runs", async () => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", "provider-stderr-mode");
+    const cwd = join(TEST_ROOT, "provider-stderr-mode");
     await writeAgentProviderSandbox(cwd);
     const modes: (string | undefined)[] = [];
     const runner: WorkingAgentProcessRunner = async (request) => {
@@ -1318,7 +1310,7 @@ describe("run command provider stderr mode", () => {
   });
 
   it("does not leak a real spawned provider stderr warning in --json and mirrors it in human mode", async () => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", "provider-stderr-real");
+    const cwd = join(TEST_ROOT, "provider-stderr-real");
     const { marker } = await writeAgentProviderSandbox(cwd, {
       marker: "real-provider-warning",
     });
@@ -1362,7 +1354,7 @@ describe("run command provider stderr mode", () => {
   });
 
   it("keeps captured stderr artifacts and failure details while suppressing the machine-mode leak", async () => {
-    const cwd = join("node_modules", ".tmp-trailstep-run-command-tests", "provider-stderr-fail");
+    const cwd = join(TEST_ROOT, "provider-stderr-fail");
     const { marker } = await writeAgentProviderSandbox(cwd, {
       fail: true,
       marker: "failing-provider-warning",
@@ -1405,16 +1397,8 @@ describe("run command provider stderr mode", () => {
   });
 
   it("keeps run --json quiet when the automatic storage lifecycle would warn", async ({ task }) => {
-    const machineCwd = join(
-      "node_modules",
-      ".tmp-trailstep-run-command-tests",
-      `${task.id}-machine-lifecycle-warning`,
-    );
-    const humanCwd = join(
-      "node_modules",
-      ".tmp-trailstep-run-command-tests",
-      `${task.id}-human-lifecycle-warning`,
-    );
+    const machineCwd = join(TEST_ROOT, `${task.id}-machine-lifecycle-warning`);
+    const humanCwd = join(TEST_ROOT, `${task.id}-human-lifecycle-warning`);
     for (const cwd of [machineCwd, humanCwd]) {
       await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       await writeDirectWorkflowFile(cwd);

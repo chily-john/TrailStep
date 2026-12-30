@@ -69,7 +69,7 @@ describe("runs command", () => {
   });
 
   it("labels a blocked-output run as blocked in human output and JSON", async ({ task }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-runs-command-tests", `${task.id}-blocked`);
+    const cwd = join(TEST_ROOT, `${task.id}-blocked`);
     const runDir = join(cwd, ".trailstep", "runs", "blocked-output-run");
     await mkdir(runDir, { recursive: true });
     const timestamp = new Date(Date.now() - 60_000).toISOString();
@@ -248,7 +248,7 @@ describe("runs command", () => {
   it("reports a >64KiB live-locked orchestrator run as active with root id and tail warning", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-runs-command-tests", `${task.id}-large-live`);
+    const cwd = join(TEST_ROOT, `${task.id}-large-live`);
     const runsRoot = join(cwd, ".trailstep", "runs");
     const runId = "large-live-orchestrator-run";
     const runDir = join(runsRoot, runId);
@@ -585,16 +585,8 @@ describe("runs command machine stderr quiet", () => {
   it("keeps runs --json quiet when the storage lifecycle warns and keeps the human warning", async ({
     task,
   }) => {
-    const machineCwd = join(
-      "node_modules",
-      ".tmp-trailstep-runs-command-tests",
-      `${task.id}-lifecycle-json`,
-    );
-    const humanCwd = join(
-      "node_modules",
-      ".tmp-trailstep-runs-command-tests",
-      `${task.id}-lifecycle-human`,
-    );
+    const machineCwd = join(TEST_ROOT, `${task.id}-lifecycle-json`);
+    const humanCwd = join(TEST_ROOT, `${task.id}-lifecycle-human`);
     for (const cwd of [machineCwd, humanCwd]) {
       await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       await markProjectRoot(cwd);

@@ -1551,12 +1551,7 @@ describe("continue --background/--machine-json contract", () => {
   });
 
   it("reports blocked status in continue --machine-json", async ({ task }) => {
-    const root = join(
-      process.cwd(),
-      "node_modules",
-      ".tmp-trailstep-continue-tests",
-      `${task.id}-machine-blocked`,
-    );
+    const root = nodeTmpContinueTestsDir(`${task.id}-machine-blocked`);
     await writeBlockedWaitingWorkflowFile(root);
     await expect(
       main({
@@ -1729,11 +1724,7 @@ async function spawnBackgroundContinueAndReadArgv(
 
 describe("continue provider stderr mode", () => {
   it("passes providerStderrMode capture for continue --machine-json", async ({ task }) => {
-    const root = join(
-      "node_modules",
-      ".tmp-trailstep-continue-tests",
-      `${task.id}-provider-stderr-machine`,
-    );
+    const root = nodeTmpContinueTestsDir(`${task.id}-provider-stderr-machine`);
     await writeWaitThenAgentWorkflowFile(root);
     await startWaitThenAgentRun(root, "wait-run");
     const modes: (string | undefined)[] = [];
@@ -1758,11 +1749,7 @@ describe("continue provider stderr mode", () => {
   });
 
   it("passes providerStderrMode mirror for human continue", async ({ task }) => {
-    const root = join(
-      "node_modules",
-      ".tmp-trailstep-continue-tests",
-      `${task.id}-provider-stderr-human`,
-    );
+    const root = nodeTmpContinueTestsDir(`${task.id}-provider-stderr-human`);
     await writeWaitThenAgentWorkflowFile(root);
     await startWaitThenAgentRun(root, "wait-run");
     const modes: (string | undefined)[] = [];
@@ -1782,12 +1769,8 @@ describe("continue provider stderr mode", () => {
   });
 
   it("spawns background continue with --machine-json only in machine mode", async ({ task }) => {
-    const machineRoot = resolve(
-      join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-background-machine-flag`),
-    );
-    const humanRoot = resolve(
-      join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-background-human-flag`),
-    );
+    const machineRoot = resolve(nodeTmpContinueTestsDir(`${task.id}-background-machine-flag`));
+    const humanRoot = resolve(nodeTmpContinueTestsDir(`${task.id}-background-human-flag`));
     const machineArgv = await spawnBackgroundContinueAndReadArgv(machineRoot, "run-1", true);
     expect(machineArgv).toHaveLength(5);
     expect(machineArgv[2]).toBe("continue");

@@ -59,7 +59,7 @@ describe("input-template command", () => {
   it("omits optional properties at every level, including schema-defaulted ones", async ({
     task,
   }) => {
-    const cwd = join("node_modules", ".tmp-trailstep-input-template-tests", `${task.id}-optional`);
+    const cwd = join(TEST_ROOT, `${task.id}-optional`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     const workflowDir = join(cwd, "workflows");
     await mkdir(workflowDir, { recursive: true });
@@ -151,11 +151,7 @@ describe("input-template command", () => {
   it("reports the resolver reason and recovery hint for a missing registered namespace", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-input-template-tests",
-      `${task.id}-missing-namespace`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-missing-namespace`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await markProjectRoot(cwd);
     await mkdir(join(cwd, ".trailstep"), { recursive: true });
@@ -185,11 +181,7 @@ describe("input-template command", () => {
   it("reports the resolver reason, suggestion, and recovery hint for a missing registered name", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-input-template-tests",
-      `${task.id}-missing-registered-name`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-missing-registered-name`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await markProjectRoot(cwd);
     await mkdir(join(cwd, "workflows"), { recursive: true });
@@ -229,11 +221,7 @@ describe("input-template command", () => {
   it("reports the resolver reason, hash suggestion, and recovery hint for a missing bundle key", async ({
     task,
   }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-input-template-tests",
-      `${task.id}-missing-bundle-key`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-missing-bundle-key`);
     const packageDir = join(cwd, "node_modules", "@acme", "workflows");
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await markProjectRoot(cwd);
@@ -287,11 +275,7 @@ describe("input-template command", () => {
   });
 
   it("reports a bare unknown ref as not found instead of a usage error", async ({ task }) => {
-    const cwd = join(
-      "node_modules",
-      ".tmp-trailstep-input-template-tests",
-      `${task.id}-bare-unknown`,
-    );
+    const cwd = join(TEST_ROOT, `${task.id}-bare-unknown`);
     await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await markProjectRoot(cwd);
     await writeFile(join(cwd, "package.json"), `${JSON.stringify({ name: "consumer" })}\n`, "utf8");

@@ -476,11 +476,7 @@ describe("workflow reference suggestions", () => {
   it("maps discovered exports to manifest keys, dedupes hash suggestions, and keeps legacy colon resolution", async ({
     task,
   }) => {
-    const base = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      `${task.id}-hash-suggestions`,
-    );
+    const base = join(TEST_ROOT, `${task.id}-hash-suggestions`);
     const projectRoot = join(base, "project");
     const cwd = join(projectRoot, "nested");
     const homeDir = join(base, "home");
@@ -572,11 +568,7 @@ describe("workflow reference suggestions", () => {
   it("returns undefined for a bare unknown ref instead of throwing a usage error", async ({
     task,
   }) => {
-    const base = join(
-      "node_modules",
-      ".tmp-trailstep-registered-resolver-tests",
-      `${task.id}-bare-unknown`,
-    );
+    const base = join(TEST_ROOT, `${task.id}-bare-unknown`);
     const projectRoot = join(base, "project");
     const homeDir = join(base, "home");
     await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

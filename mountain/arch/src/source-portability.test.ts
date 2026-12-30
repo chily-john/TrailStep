@@ -34,14 +34,6 @@ const FORBIDDEN = [
   /\bvalidateRunIdentifier\b/u,
 ];
 
-/**
- * The shared changed-lane environment variable contract the generic CLI reads
- * for base selection. Allowing this exact token keeps the name single-sourced
- * with `scripts/changed-lane.ts` while every other repository string stays
- * forbidden.
- */
-const SHARED_ENV_CONTRACTS = ["TRAILSTEP_CHANGED_BASE"] as const;
-
 const TRAILSTEP_RULE_IDENTIFIERS = [
   "path-resolution",
   "config-write",
@@ -80,15 +72,9 @@ function walk(directory: string, base: string): string[] {
 }
 
 function violations(files: readonly { file: string; source: string }[]): string[] {
-  return files.flatMap(({ file, source }) => {
-    const scrubbed = SHARED_ENV_CONTRACTS.reduce(
-      (text, token) => text.split(token).join(""),
-      source,
-    );
-    return FORBIDDEN.filter((pattern) => pattern.test(scrubbed)).map(
-      (pattern) => `${file}: ${pattern}`,
-    );
-  });
+  return files.flatMap(({ file, source }) =>
+    FORBIDDEN.filter((pattern) => pattern.test(source)).map((pattern) => `${file}: ${pattern}`),
+  );
 }
 
 describe("generic checker package source guard", () => {
@@ -121,6 +107,10 @@ describe("generic checker package source guard", () => {
       { label: "factory/", source: 'export const where = "factory/legacy.ts";\n' },
       { label: "packages/core", source: 'export const where = "packages/core/src";\n' },
       { label: "core pilot", source: "// the core pilot declares one\n" },
+      {
+        label: "changed-base env token",
+        source: 'export const env = "TRAILSTEP_CHANGED_BASE";\n',
+      },
     ];
     for (const sample of samples) {
       expect(violations([{ file: "probe.ts", source: sample.source }]), sample.label).not.toEqual(
@@ -137,15 +127,7 @@ describe("generic checker package source guard", () => {
       violations([{ file: "probe.ts", source: 'export const clean = "app/src/core";\n' }]),
     ).toEqual([]);
     expect(
-      violations([{ file: "probe.ts", source: 'export const env = "TRAILSTEP_CHANGED_BASE";\n' }]),
+      violations([{ file: "probe.ts", source: 'export const env = "GITHUB_BASE_REF";\n' }]),
     ).toEqual([]);
-    expect(
-      violations([
-        {
-          file: "probe.ts",
-          source: 'export const env = "TRAILSTEP_CHANGED_BASE";\nexport const pkg = "trailstep";\n',
-        },
-      ]),
-    ).not.toEqual([]);
   });
 });

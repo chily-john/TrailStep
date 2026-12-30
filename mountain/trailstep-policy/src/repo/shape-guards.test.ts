@@ -1394,7 +1394,10 @@ describe("9. D9 vitest core source resolution", () => {
     expect(shared).toContain("testTimeout: 10_000");
     expect(shared).toContain("hookTimeout: 10_000");
     expect(shared).toContain("setup-clean-env.ts");
-    expect(shared).toContain("vitest-slow-reporter.ts");
+    expect(shared).toContain(
+      'import { SlowTestReporter } from "./engine/trailtest/src/vitest-slow-reporter.js";',
+    );
+    expect(shared).toContain("new SlowTestReporter()");
     // The reporter must not replace the human default reporter.
     expect(shared).toContain('"default"');
     const flowsConfig = readFileSync(

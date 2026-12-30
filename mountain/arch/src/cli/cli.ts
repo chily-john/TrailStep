@@ -144,7 +144,6 @@ function runChangedMode(
 ): number {
   const changed = listChangedFiles(deps.repoRoot, deps.git, {
     base: options.base,
-    env: deps.env ?? {},
     sourceExtensions: [
       ...treeComponentExtensions(registry.trees),
       ...treePathOnlyExtensions(registry.trees),
@@ -499,7 +498,6 @@ export function runCli(argv: readonly string[], deps: CliDeps): number {
 export function defaultDeps(): CliDeps {
   return {
     repoRoot: process.cwd(),
-    env: process.env,
     discoverRoot: true,
     io: {
       stdout: (text) => process.stdout.write(text),

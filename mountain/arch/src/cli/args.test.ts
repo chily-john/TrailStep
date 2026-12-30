@@ -248,8 +248,6 @@ describe("architecture CLI argument parsing", () => {
     expect(help).toContain("merge-base HEAD");
     expect(help).toContain("--base <ref>");
     expect(help).toContain("never a HEAD-only fallback");
-    expect(help).toContain("TRAILSTEP_CHANGED_BASE");
-    expect(help).toContain("GITHUB_BASE_REF");
     expect(help).toContain("No merge base: operational error");
     expect(help).toContain("dirty working tree");
     expect(help).toContain(".mountain/arch/architecture-scorecard.json");

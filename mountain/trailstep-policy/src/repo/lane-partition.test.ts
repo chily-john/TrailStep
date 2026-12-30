@@ -471,13 +471,16 @@ const FAST_LANE_SLOW_TIMEOUT_ALLOWLIST: Readonly<Record<string, readonly number[
   "engine/mcp/test/trst-run-state-contract.test.ts": [20_000, 20_000],
   "engine/trailtest/src/helpers.test.ts": [30_000, 30_000, 30_000, 30_000],
   "mountain/arch/src/checker.test.ts": [30_000, 60_000, 60_000, 60_000, 120_000, 120_000],
-  "mountain/arch/src/custom-rules.test.ts": [120_000, 120_000, 120_000, 120_000, 120_000, 120_000],
+  "mountain/arch/src/custom-rules.test.ts": [
+    60_000, 120_000, 120_000, 120_000, 120_000, 120_000, 120_000,
+  ],
   "mountain/arch/src/minimal-profile.test.ts": [
     60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000,
     60_000, 60_000, 60_000,
   ],
   "mountain/trailstep-policy/src/cli.test.ts": [120_000, 120_000, 120_000, 120_000, 120_000],
   "mountain/trailstep-policy/src/engine/golden.test.ts": [30_000, 60_000],
+  "mountain/trailstep-policy/src/repo/changed-lane.test.ts": [60_000, 60_000],
   "mountain/trailstep-policy/src/repo/dependency-ladder.test.ts": [30_000, 30_000],
   "mountain/trailstep-policy/src/repo/lane-partition.test.ts": [30_000],
   "mountain/trailstep-policy/src/repo/portable-arch-cli.test.ts": [60_000, 120_000],

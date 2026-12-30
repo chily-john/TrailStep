@@ -9,6 +9,14 @@
     "expires": "2027-02-15"
   },
   {
+    "file": "engine/cli/src/test-support/isolated.ts",
+    "symbol": "engine/cli/src/test-support/isolated.ts",
+    "surface": "other",
+    "kind": "file",
+    "finding": "",
+    "reason": "test-only fixture"
+  },
+  {
     "file": "engine/cli/src/test-support/project-root-fixture.ts",
     "symbol": "engine/cli/src/test-support/project-root-fixture.ts",
     "surface": "other",

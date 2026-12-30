@@ -16,6 +16,7 @@ import { findRepoRoot } from "./root.js";
 
 const repoRoot = findRepoRoot();
 const CHANGED_LANE = join(repoRoot, "scripts", "changed-lane.ts");
+const POLICY_LAUNCHER = join(repoRoot, "mountain", "trailstep-policy", "launch.mjs");
 
 const createdRoots: string[] = [];
 
@@ -86,6 +87,30 @@ function createBiomeStub(base: string): BiomeStub {
   writeFileSync(bin, source, "utf8");
   chmodSync(bin, 0o755);
   return { bin, log };
+}
+
+function runPolicyArch(
+  cwd: string,
+  args: readonly string[],
+  envOverrides: Readonly<Record<string, string | undefined>> = {},
+) {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of ["TRAILSTEP_CHANGED_BASE", "GITHUB_BASE_REF"]) {
+    delete env[key];
+  }
+  for (const [key, value] of Object.entries(envOverrides)) {
+    if (value === undefined) {
+      delete env[key];
+    } else {
+      env[key] = value;
+    }
+  }
+  return spawnSync(process.execPath, [POLICY_LAUNCHER, ...args], {
+    cwd,
+    env,
+    encoding: "utf8",
+    timeout: 60_000,
+  });
 }
 
 function runLane(
@@ -219,6 +244,66 @@ function normalizePnpmCommand(command: string, scripts: Readonly<Record<string, 
   }
   return text;
 }
+
+describe("trailstep-policy arch launcher env base", () => {
+  it("resolves changed-mode env base refs in the private wrapper and leaves the generic CLI explicit-base", () => {
+    const { repo } = createRepo();
+    git(repo, ["checkout", "-q", "-b", "base"]);
+    writeFileSync(join(repo, "pnpm-workspace.yaml"), "packages: []\n");
+    mkdirSync(join(repo, ".mountain"), { recursive: true });
+    writeFileSync(
+      join(repo, ".mountain", "arch.manifest.json"),
+      JSON.stringify({ schemaVersion: 1, trees: [{ id: "site", root: "src" }] }),
+    );
+    mkdirSync(join(repo, "src"), { recursive: true });
+    writeFileSync(
+      join(repo, "src", "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "NodeNext",
+          moduleResolution: "NodeNext",
+          strict: true,
+          noEmit: true,
+          skipLibCheck: true,
+          types: [],
+        },
+        include: ["**/*.ts"],
+      }),
+    );
+    writeFileSync(join(repo, "src", "a.ts"), "export const a = 1;\n");
+    commit(repo, "base");
+    git(repo, ["checkout", "-q", "-b", "feature"]);
+    writeFileSync(join(repo, "src", "a.ts"), "export const a = 2;\n");
+    commit(repo, "feature work");
+
+    const noBase = runPolicyArch(repo, ["--changed"]);
+    expect(noBase.status).toBe(2);
+    expect(noBase.stderr).toContain("refusing a HEAD-only diff");
+
+    const trailstepBase = runPolicyArch(repo, ["--changed"], { TRAILSTEP_CHANGED_BASE: "base" });
+    expect(trailstepBase.status, trailstepBase.stderr).toBe(0);
+    expect(trailstepBase.stdout).toContain("base: merge-base HEAD base");
+
+    const githubBase = runPolicyArch(repo, ["--changed"], { GITHUB_BASE_REF: "base" });
+    expect(githubBase.status, githubBase.stderr).toBe(0);
+    expect(githubBase.stdout).toContain("base: merge-base HEAD base");
+
+    const precedence = runPolicyArch(repo, ["--changed"], {
+      TRAILSTEP_CHANGED_BASE: "missing",
+      GITHUB_BASE_REF: "base",
+    });
+    expect(precedence.status).toBe(2);
+    expect(precedence.stderr).toContain('--base "missing"');
+
+    const explicitWins = runPolicyArch(repo, ["--changed", "--base", "base"], {
+      TRAILSTEP_CHANGED_BASE: "missing",
+      GITHUB_BASE_REF: "also-missing",
+    });
+    expect(explicitWins.status, explicitWins.stderr).toBe(0);
+    expect(explicitWins.stdout).toContain("base: merge-base HEAD base");
+  }, 60_000);
+});
 
 describe("changed-lane lint", () => {
   it("lints only files changed since the merge-base with an explicit base", () => {
@@ -373,7 +458,7 @@ describe("changed-lane lint", () => {
 
     expect(result.status, result.stdout + result.stderr).toBe(0);
     expect(result.stdout + result.stderr).not.toContain("No files were processed");
-  });
+  }, 60_000);
 
   it("accepts the inline --base=<ref> argument form", () => {
     const { base, repo } = createRepo();

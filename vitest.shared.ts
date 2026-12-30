@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { configDefaults } from "vitest/config";
+import { SlowTestReporter } from "./engine/trailtest/src/vitest-slow-reporter.js";
 
 /**
  * D9 single source-resolution policy: every package's Vitest config resolves
@@ -37,10 +38,7 @@ export const sharedTestConfig = {
   // reported quickly. Genuinely slow tests opt in explicitly at the test or
   // e2e-script level, and the slow-test reporter surfaces anything that
   // approaches the threshold.
-  reporters: [
-    "default",
-    fileURLToPath(new URL("./engine/trailtest/src/vitest-slow-reporter.ts", import.meta.url)),
-  ],
+  reporters: ["default", new SlowTestReporter()],
   testTimeout: 10_000,
   hookTimeout: 10_000,
 };

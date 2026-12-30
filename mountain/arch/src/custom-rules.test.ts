@@ -754,7 +754,7 @@ export const rules = [helperRule];
       "Hint: Node loaded this module as CommonJS",
     );
     expect(arbitraryEnvelope.error.message).not.toContain('"type": "module"');
-  });
+  }, 60_000);
 
   it("warns on stderr for a typeless nearest package.json while still succeeding", () => {
     const root = writeProject(

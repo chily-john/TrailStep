@@ -199,12 +199,12 @@ Changed-file rule:
   tree-declared component or path-only extension (for example .svelte) is
   source: the adapter resolves and parses it, so an edit is analyzed. Asset
   suffixes (?raw Markdown) stay non-source.
-  Base precedence: --base <ref>, TRAILSTEP_CHANGED_BASE, GITHUB_BASE_REF, then
-  (clean tree only) the tracked upstream or origin/main, main, origin/master,
-  master. A branch name is also tried as origin/<ref>. Every explicit/env base
-  resolves a merge base; no merge base is an operational error (exit 2), and
-  it is never a HEAD-only fallback.
-  - Explicit/env base: compare merge-base HEAD <ref> against HEAD, plus staged,
+  Base selection: explicit --base <ref>; without one, a dirty tree compares
+  against HEAD and a clean tree uses the tracked upstream or origin/main, main,
+  origin/master, master. A branch name is also tried as origin/<ref>. Every
+  explicit base resolves a merge base; no merge base is an operational error
+  (exit 2), and it is never a HEAD-only fallback.
+  - Explicit base: compare merge-base HEAD <ref> against HEAD, plus staged,
     unstaged and untracked changes when the working tree is dirty. The base is
     printed as "merge-base HEAD <ref> (<sha>)" (with " + dirty working tree"
     when dirty).

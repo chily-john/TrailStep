@@ -47,7 +47,7 @@ describe("changed-file base selection", () => {
     expect(changed.nonSource).toEqual([]);
   });
 
-  it("selects the base from the environment with TRAILSTEP_CHANGED_BASE precedence and origin mapping", () => {
+  it("maps an explicit branch base to origin/<ref> when the local ref is absent", () => {
     const { git, seen } = gitFrom({
       [STATUS]: ok(""),
       "rev-parse --verify --quiet main^{commit}": fail("unknown revision"),
@@ -56,29 +56,12 @@ describe("changed-file base selection", () => {
       "diff --name-status -z merge-sha...HEAD --": ok("A\0src/new.ts\0"),
     });
 
-    const changed = listChangedFiles("/repo", git, {
-      env: { TRAILSTEP_CHANGED_BASE: "main", GITHUB_BASE_REF: "other" },
-    });
+    const changed = listChangedFiles("/repo", git, { base: "main" });
 
     expect(changed.base).toBe("merge-base HEAD origin/main (merge-sha)");
     expect(changed.touched).toEqual(["src/new.ts"]);
-    expect(seen).not.toContain("rev-parse --verify --quiet other^{commit}");
-  });
-
-  it("falls back to GITHUB_BASE_REF when TRAILSTEP_CHANGED_BASE is absent", () => {
-    const { git } = gitFrom({
-      [STATUS]: ok(""),
-      "rev-parse --verify --quiet release^{commit}": ok("release-sha\n"),
-      "merge-base HEAD release": ok("release-base\n"),
-      "diff --name-status -z release-base...HEAD --": ok("M\0src/release.ts\0"),
-    });
-
-    const changed = listChangedFiles("/repo", git, {
-      env: { GITHUB_BASE_REF: "release" },
-    });
-
-    expect(changed.base).toBe("merge-base HEAD release (release-base)");
-    expect(changed.touched).toEqual(["src/release.ts"]);
+    expect(seen).toContain("rev-parse --verify --quiet main^{commit}");
+    expect(seen).toContain("rev-parse --verify --quiet origin/main^{commit}");
   });
 
   it("fails closed when no merge base can be resolved instead of falling back to HEAD", () => {

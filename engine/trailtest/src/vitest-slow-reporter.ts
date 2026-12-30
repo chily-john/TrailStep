@@ -97,5 +97,3 @@ export class SlowTestReporter {
     }
   }
 }
-
-export default SlowTestReporter;

@@ -2,11 +2,12 @@
  * The `--changed` seam: which files a working tree or branch touches, and their diagnostics.
  *
  * The git subprocess is injectable so the CLI tests never mutate the repo. Base
- * selection is explicit `--base`, then `TRAILSTEP_CHANGED_BASE`, then
- * `GITHUB_BASE_REF`, then (clean tree only) the tracked upstream/default
- * branch. Every path resolves a merge base; no merge base is a hard error, never
- * an implicit HEAD-only diff. A dirty tree keeps uncommitted work alongside the
- * base diff. The rule is documented in `help.ts` and asserted here.
+ * selection is explicit `--base`, or (clean tree only) the tracked
+ * upstream/default branch; a dirty tree without a base compares against HEAD. A
+ * merge base is required for committed diffs; no merge base is a hard error,
+ * never an implicit HEAD-only diff. A dirty tree keeps uncommitted work
+ * alongside the base diff. The rule is documented in `help.ts` and asserted
+ * here.
  */
 
 import { spawnSync } from "node:child_process";
@@ -136,24 +137,14 @@ interface DiffSelection {
 
 interface BaseChoice {
   readonly ref: string;
-  readonly source: string;
 }
-
-const CHANGED_BASE_ENV = "TRAILSTEP_CHANGED_BASE";
-const GITHUB_BASE_ENV = "GITHUB_BASE_REF";
 
 export interface ListChangedFilesOptions {
   /**
    * Explicit diff base, resolved to a merge base against HEAD. `null` or absent
-   * falls through to the environment base refs and then the local default.
+   * falls through to the working-tree/default-branch selection.
    */
   readonly base?: string | null;
-  /**
-   * Environment base refs consulted when `base` is absent: `TRAILSTEP_CHANGED_BASE`
-   * then `GITHUB_BASE_REF`. Passed by the CLI from `defaultDeps`; defaults empty
-   * so programmatic callers stay deterministic.
-   */
-  readonly env?: Readonly<Record<string, string | undefined>>;
   /**
    * Extra source suffixes: the component and path-only extensions the registry
    * declares. Absent keeps the historical TypeScript-only classification, so a
@@ -164,17 +155,7 @@ export interface ListChangedFilesOptions {
 
 function selectBase(options: ListChangedFilesOptions): BaseChoice | null {
   const explicit = options.base?.trim();
-  if (explicit !== undefined && explicit.length > 0) {
-    return { ref: explicit, source: "--base" };
-  }
-  const env = options.env ?? {};
-  for (const source of [CHANGED_BASE_ENV, GITHUB_BASE_ENV]) {
-    const value = env[source]?.trim();
-    if (value !== undefined && value.length > 0) {
-      return { ref: value, source };
-    }
-  }
-  return null;
+  return explicit !== undefined && explicit.length > 0 ? { ref: explicit } : null;
 }
 
 /** The supplied ref plus its remote-tracking spelling, never a hardcoded branch. */
@@ -214,7 +195,7 @@ function workingTreeDiffArgs(): readonly string[] {
 }
 
 /**
- * Explicit/environment base selection: resolve the ref (mapping branch names to
+ * Explicit base selection: resolve the ref (mapping branch names to
  * `origin/<ref>` when needed), verify a merge base, and diff that merge base
  * against HEAD. A dirty tree also includes staged, unstaged and untracked
  * changes, so local uncommitted work is never hidden by an explicit base.
@@ -249,9 +230,10 @@ function explicitSelection(git: GitRunner, base: BaseChoice, dirty: boolean): Di
     };
   }
 
-  const label = base.source === "--base" ? `--base "${base.ref}"` : `${base.source}="${base.ref}"`;
   const reason = resolvedAny ? "has no merge base with HEAD" : "does not resolve to a commit";
-  throw new Error(`${label} ${reason} (tried ${tried.join(", ")}); refusing a HEAD-only diff.`);
+  throw new Error(
+    `--base "${base.ref}" ${reason} (tried ${tried.join(", ")}); refusing a HEAD-only diff.`,
+  );
 }
 
 function cleanSelection(git: GitRunner): DiffSelection {
@@ -302,9 +284,8 @@ function dirtySelection(): DiffSelection {
 /**
  * Lists the touched source files and names the base.
  *
- * Base precedence is `options.base`, `TRAILSTEP_CHANGED_BASE`,
- * `GITHUB_BASE_REF`. With a base, the ref is resolved (also as `origin/<ref>`)
- * and merged with HEAD, then that merge base is diffed against HEAD; an
+ * With an explicit base, the ref is resolved (also as `origin/<ref>`) and
+ * merged with HEAD, then that merge base is diffed against HEAD; an
  * unresolvable ref or missing merge base throws rather than falling back to
  * HEAD. A dirty tree still includes staged, unstaged and untracked changes, and
  * explicit `--base HEAD` is the supported push-to-main no-op.

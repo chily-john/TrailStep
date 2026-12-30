@@ -60,12 +60,13 @@ Current phase status and open ordering amendments live in that doc, not here.
 ## Commands
 
 - Install: `pnpm install`
-- Lint: `pnpm lint`
-- Typecheck: `pnpm typecheck`
-- Verify: `pnpm verify` (lint + typecheck + `arch:check --check` + dead-code gate + lockfile-sync + public-package metadata + local-artifact ignore + test:fast); `pnpm verify:quick` is the fast gate (lint + changed-scope arch) and is **not a typecheck substitute**.
+- Lint: `pnpm lint` (`pnpm lint:changed` for changed files only; `pnpm lint:fix` to rewrite)
+- Typecheck: `pnpm typecheck` (`pnpm typecheck:changed` for affected packages plus root config)
+- Verify: `pnpm verify` (cheap checks first: lockfile-sync + public-package metadata + local-artifact ignore, then lint + typecheck + `arch:check --check` + dead-code gate + test:fast); `pnpm verify:quick` is the changed-scope fast gate (`lint:changed` + `arch:check --changed`) and is **not a full typecheck substitute**.
 - Test: `pnpm test`
-- Test fast: `pnpm exec turbo run test:fast` (per-package: `pnpm --filter <pkg> test:fast`)
-- Test e2e: `pnpm exec turbo run test:e2e` (only for add/MCP/parallel composition)
+- Test fast: `pnpm test:fast` (`pnpm test:changed` for changed scope; per-package: `pnpm --filter <pkg> test:fast`)
+- Test e2e: `pnpm test:e2e` (only for add/MCP/parallel composition)
+- Preflight: `pnpm preflight` / `pnpm verify:full` (CI-equivalent local check; requires a base ref and is not for every edit)
 - Build: `pnpm build`
 - Format: `pnpm format`
 - Public package metadata readiness: `pnpm check:public-packages`
@@ -73,6 +74,14 @@ Current phase status and open ordering amendments live in that doc, not here.
 - Packed-tarball consumer chain: `pnpm run pack:consumer:check` (after `pnpm build`)
 - Local artifact ignore readiness: `node scripts/check-local-artifact-ignore.ts`
 - Sandbox: `pnpm sandbox [--keep]` (ephemeral full-project repro)
+
+## Command ladder
+
+edit → package `test:fast` → `pnpm lint:changed` / `pnpm typecheck:changed` → `pnpm verify:quick` → `pnpm verify` (pre-PR) → `pnpm preflight` (integration/validator)
+
+- `pnpm verify:quick` is the changed-scope fast gate (`lint:changed` + `arch:check --changed`) and is **not a full typecheck substitute**.
+- `pnpm verify` is the pre-PR gate and runs cheap checks first, then lint, typecheck, full `arch:check --check`, dead-code gate, and fast tests.
+- `pnpm preflight` is the CI-equivalent local check for integration/validator work, not every edit. It needs a base ref (`--base <ref>`, `TRAILSTEP_CHANGED_BASE`, or `GITHUB_BASE_REF`), fails closed without one, and includes `pack:consumer:check` only when `TRAILSTEP_PREFLIGHT_PACK_CONSUMER=1`.
 
 ## Environment
 

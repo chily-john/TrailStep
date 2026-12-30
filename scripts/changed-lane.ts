@@ -1,11 +1,7 @@
-// Changed-file development lane. Single-file and dependency-free because it
-// runs before `pnpm install`; only `node:` builtins and no relative runtime
-// imports. The lint mode passes only changed existing files to Biome and
-// tolerates diffs made entirely of files Biome does not process.
-//
-// Base selection and changed-file collection live here so later modes
-// (typecheck, test:fast, arch) reuse one base-resolution rule instead of
-// reimplementing it.
+// Changed-file development lane. Single-file and dependency-free (node:
+// builtins only, no relative runtime imports) because it runs before
+// `pnpm install`. Base selection and changed-file collection live here so
+// every mode (lint, typecheck, test:fast, arch, preflight) reuses one rule.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
@@ -15,11 +11,28 @@ const BASE_FLAG = "--base";
 const BASE_ENV = "TRAILSTEP_CHANGED_BASE";
 const GITHUB_BASE_ENV = "GITHUB_BASE_REF";
 const BIOME_BIN_ENV = "TRAILSTEP_CHANGED_BIOME_BIN";
+const TURBO_BIN_ENV = "TRAILSTEP_CHANGED_TURBO_BIN";
+const TSC_BIN_ENV = "TRAILSTEP_CHANGED_TSC_BIN";
+const ARCH_LAUNCHER_ENV = "TRAILSTEP_CHANGED_ARCH_LAUNCHER";
+const PNPM_BIN_ENV = "TRAILSTEP_CHANGED_PNPM_BIN";
+const PACK_CONSUMER_ENV = "TRAILSTEP_PREFLIGHT_PACK_CONSUMER";
+const ARCH_LAUNCHER = "mountain/trailstep-policy/launch.mjs";
 
 const HELP = `Usage: node scripts/changed-lane.ts <mode> [--base <ref>] [--help]
 
 Modes:
-  lint    Run Biome on files changed since the merge-base with the base ref.
+  lint       Run Biome on files changed since the merge-base with the base ref.
+  typecheck  Run turbo typecheck for affected workspace packages, plus root
+             \`tsc --noEmit -p tsconfig.json\` only when a root tsconfig input
+             changed (root \`*.config.ts\`, \`vitest.shared.ts\`, \`tsconfig.json\`,
+             \`tsconfig.base.json\`, or \`scripts/**/*.ts\`).
+  test:fast  Run turbo test:fast for affected workspace packages.
+  arch       Run the architecture changed gate with the resolved merge-base
+             commit explicitly (\`--changed --base <merge-base>\`).
+  preflight  CI-equivalent local preflight in cheap-first order. Resolves the
+             base once and fails closed before any stage when it cannot; passes
+             the resolved merge-base explicitly to arch changed and ratchet.
+             \`pack:consumer:check\` runs only when ${PACK_CONSUMER_ENV}=1.
 
 Base selection (first set wins):
   --base <ref>              explicit ref argument
@@ -30,13 +43,15 @@ The base ref is resolved to a commit and the lane diffs HEAD from
 \`git merge-base HEAD <base>\`. Locally it also includes staged, unstaged and
 untracked files. No base ref is assumed or hardcoded; when no base can be
 resolved or no merge-base exists the lane exits non-zero and lists the refs
-it tried. Deleted files are omitted and only existing files reach Biome.
-Files Biome ignores or does not recognize (docs, shell scripts, changesets)
-do not fail the lane; a diff containing only those exits 0.
+it tried. For typecheck/test:fast, turbo receives the resolved merge-base
+commit in \`--filter=...[<merge-base>]\` with \`--output-logs=errors-only\`.
 
-Test seam:
-  ${BIOME_BIN_ENV}  executable used instead of repo-local
-                                   \`node_modules/.bin/biome\` or \`biome\` from PATH
+Test seams:
+  ${BIOME_BIN_ENV}       executable used instead of repo-local \`biome\`
+  ${TURBO_BIN_ENV}       executable used instead of repo-local \`turbo\`
+  ${TSC_BIN_ENV}         executable used instead of repo-local \`tsc\`
+  ${ARCH_LAUNCHER_ENV}   script run with node instead of the repo arch launcher
+  ${PNPM_BIN_ENV}        executable used instead of \`pnpm\` in preflight
 `;
 
 interface ParsedArguments {
@@ -62,6 +77,11 @@ interface ChangedFilesResult {
   readonly mergeBase?: string;
   readonly files?: readonly string[];
   readonly error?: string;
+}
+
+interface PreflightStage {
+  readonly label: string;
+  readonly args: readonly string[];
 }
 
 function parseArguments(argv: readonly string[]): ParsedArguments {
@@ -236,8 +256,18 @@ function collectChangedFiles(cwd: string, base: BaseChoice): ChangedFilesResult 
   return { ok: true, root, mergeBase: mergeBase.commit, files };
 }
 
-function resolveBiomeBinary(root: string, env: NodeJS.ProcessEnv): string {
-  const override = env[BIOME_BIN_ENV]?.trim();
+function reportChangedFailure(changed: ChangedFilesResult): number {
+  process.stderr.write(`${changed.error ?? "changed-lane: could not collect changed files"}\n`);
+  return 2;
+}
+
+function resolveBinary(
+  root: string,
+  env: NodeJS.ProcessEnv,
+  overrideName: string,
+  name: string,
+): string {
+  const override = env[overrideName]?.trim();
   if (override !== undefined && override.length > 0) {
     return override;
   }
@@ -245,17 +275,31 @@ function resolveBiomeBinary(root: string, env: NodeJS.ProcessEnv): string {
     root,
     "node_modules",
     ".bin",
-    process.platform === "win32" ? "biome.cmd" : "biome",
+    process.platform === "win32" ? `${name}.cmd` : name,
   );
-  return existsSync(local) ? local : "biome";
+  return existsSync(local) ? local : name;
+}
+
+function resolveArchLauncher(root: string, env: NodeJS.ProcessEnv): string {
+  const override = env[ARCH_LAUNCHER_ENV]?.trim();
+  if (override !== undefined && override.length > 0) {
+    return override;
+  }
+  return join(root, ...ARCH_LAUNCHER.split("/"));
+}
+
+function spawnFailure(label: string, binary: string, error: Error): number {
+  process.stderr.write(
+    `changed-lane: failed to run ${label} binary ${JSON.stringify(binary)}: ${error.message}\n`,
+  );
+  return 127;
 }
 
 function runLint(cwd: string, base: BaseChoice, env: NodeJS.ProcessEnv): number {
   const changed = collectChangedFiles(cwd, base);
 
   if (!changed.ok || changed.root === undefined || changed.files === undefined) {
-    process.stderr.write(`${changed.error ?? "changed-lane: could not collect changed files"}\n`);
-    return 2;
+    return reportChangedFailure(changed);
   }
 
   const files = changed.files;
@@ -269,26 +313,228 @@ function runLint(cwd: string, base: BaseChoice, env: NodeJS.ProcessEnv): number 
     return 0;
   }
 
-  const binary = resolveBiomeBinary(changed.root, env);
+  const binary = resolveBinary(changed.root, env, BIOME_BIN_ENV, "biome");
   const result = spawnSync(binary, ["check", "--no-errors-on-unmatched", ...files], {
     cwd: changed.root,
     stdio: "inherit",
   });
 
   if (result.error !== undefined) {
-    process.stderr.write(
-      `changed-lane: failed to run biome binary ${JSON.stringify(binary)}: ${result.error.message}\n`,
-    );
-    return 127;
+    return spawnFailure("biome", binary, result.error);
   }
 
   return result.status ?? 1;
+}
+
+function runTurboTask(
+  root: string,
+  mode: string,
+  task: string,
+  mergeBase: string,
+  env: NodeJS.ProcessEnv,
+): number {
+  const binary = resolveBinary(root, env, TURBO_BIN_ENV, "turbo");
+  const result = spawnSync(
+    binary,
+    ["run", task, `--filter=...[${mergeBase}]`, "--output-logs=errors-only"],
+    { cwd: root, stdio: "inherit" },
+  );
+
+  if (result.error !== undefined) {
+    return spawnFailure("turbo", binary, result.error);
+  }
+
+  if (result.status !== 0) {
+    process.stderr.write(
+      `changed-lane ${mode}: turbo ${task} failed with exit ${result.status ?? "signal"}\n`,
+    );
+  }
+
+  return result.status ?? 1;
+}
+
+/** True when a changed path is an input of the root tsconfig project. */
+function affectsRootTypecheck(filePath: string): boolean {
+  if (
+    filePath === "tsconfig.json" ||
+    filePath === "tsconfig.base.json" ||
+    filePath === "vitest.shared.ts"
+  ) {
+    return true;
+  }
+  if (!filePath.includes("/") && filePath.endsWith(".config.ts")) {
+    return true;
+  }
+  return filePath.startsWith("scripts/") && filePath.endsWith(".ts");
+}
+
+function changedFileSkipMessage(mode: string, base: BaseChoice, mergeBase: string): string {
+  return (
+    `changed-lane ${mode}: no changed files relative to base ${base.ref} ` +
+    `(merge-base ${mergeBase.slice(0, 12)}); skipping\n`
+  );
+}
+
+function runTypecheck(cwd: string, base: BaseChoice, env: NodeJS.ProcessEnv): number {
+  const changed = collectChangedFiles(cwd, base);
+
+  if (!changed.ok || changed.root === undefined || changed.files === undefined) {
+    return reportChangedFailure(changed);
+  }
+
+  const mergeBase = changed.mergeBase ?? "";
+  if (changed.files.length === 0) {
+    process.stdout.write(changedFileSkipMessage("typecheck", base, mergeBase));
+    return 0;
+  }
+
+  const turboStatus = runTurboTask(changed.root, "typecheck", "typecheck", mergeBase, env);
+  if (turboStatus !== 0) {
+    return turboStatus;
+  }
+
+  if (!changed.files.some(affectsRootTypecheck)) {
+    process.stdout.write(
+      "changed-lane typecheck: root tsconfig inputs unchanged; skipping root tsc\n",
+    );
+    return 0;
+  }
+
+  const binary = resolveBinary(changed.root, env, TSC_BIN_ENV, "tsc");
+  const result = spawnSync(binary, ["--noEmit", "-p", "tsconfig.json"], {
+    cwd: changed.root,
+    stdio: "inherit",
+  });
+
+  if (result.error !== undefined) {
+    return spawnFailure("tsc", binary, result.error);
+  }
+
+  return result.status ?? 1;
+}
+
+function runChangedTurboMode(
+  mode: string,
+  task: string,
+): (cwd: string, base: BaseChoice, env: NodeJS.ProcessEnv) => number {
+  return (cwd, base, env) => {
+    const changed = collectChangedFiles(cwd, base);
+
+    if (!changed.ok || changed.root === undefined || changed.files === undefined) {
+      return reportChangedFailure(changed);
+    }
+
+    const mergeBase = changed.mergeBase ?? "";
+    if (changed.files.length === 0) {
+      process.stdout.write(changedFileSkipMessage(mode, base, mergeBase));
+      return 0;
+    }
+
+    return runTurboTask(changed.root, mode, task, mergeBase, env);
+  };
+}
+
+function runArch(cwd: string, base: BaseChoice, env: NodeJS.ProcessEnv): number {
+  const changed = collectChangedFiles(cwd, base);
+
+  if (!changed.ok || changed.root === undefined || changed.mergeBase === undefined) {
+    return reportChangedFailure(changed);
+  }
+
+  const launcher = resolveArchLauncher(changed.root, env);
+  const result = spawnSync(process.execPath, [launcher, "--changed", "--base", changed.mergeBase], {
+    cwd: changed.root,
+    stdio: "inherit",
+  });
+
+  if (result.error !== undefined) {
+    return spawnFailure("arch", launcher, result.error);
+  }
+
+  return result.status ?? 1;
+}
+
+function preflightStages(mergeBase: string, includePackConsumer: boolean): PreflightStage[] {
+  const stages: PreflightStage[] = [
+    { label: "lockfile sync", args: ["check:lockfile-sync"] },
+    { label: "public package metadata", args: ["check:public-packages"] },
+    {
+      label: "local artifact ignore",
+      args: ["exec", "node", "scripts/check-local-artifact-ignore.ts"],
+    },
+    { label: "lint", args: ["lint"] },
+    { label: "typecheck", args: ["typecheck"] },
+    {
+      label: "manifest/skill drift tests",
+      args: [
+        "--filter",
+        "@mountain/trailstep-policy",
+        "exec",
+        "vitest",
+        "run",
+        "src/artifacts/skill.test.ts",
+        "src/artifacts/prompt.test.ts",
+      ],
+    },
+    { label: "build", args: ["build"] },
+    { label: "public package tarball dry-run", args: ["run", "pack:public:dry-run"] },
+    { label: "arch full check", args: ["arch:check", "--check"] },
+    { label: "arch changed", args: ["arch:check", "--changed", "--base", mergeBase] },
+    { label: "arch ratchet", args: ["arch:check", "--ratchet", "--base", mergeBase] },
+    { label: "fast tests", args: ["test:fast"] },
+    { label: "e2e tests", args: ["test:e2e"] },
+  ];
+
+  if (includePackConsumer) {
+    stages.push({ label: "packed consumer check", args: ["run", "pack:consumer:check"] });
+  }
+
+  return stages;
+}
+
+function runPreflight(cwd: string, base: BaseChoice, env: NodeJS.ProcessEnv): number {
+  const changed = collectChangedFiles(cwd, base);
+
+  if (!changed.ok || changed.root === undefined || changed.mergeBase === undefined) {
+    return reportChangedFailure(changed);
+  }
+
+  const mergeBase = changed.mergeBase;
+  const includePackConsumer = env[PACK_CONSUMER_ENV]?.trim() === "1";
+  const binary = env[PNPM_BIN_ENV]?.trim() || "pnpm";
+
+  if (!includePackConsumer) {
+    process.stdout.write(
+      `changed-lane preflight: skipping pack:consumer:check (set ${PACK_CONSUMER_ENV}=1 to include it)\n`,
+    );
+  }
+
+  for (const stage of preflightStages(mergeBase, includePackConsumer)) {
+    process.stdout.write(`changed-lane preflight: ${stage.label} — pnpm ${stage.args.join(" ")}\n`);
+    const result = spawnSync(binary, stage.args, { cwd: changed.root, stdio: "inherit" });
+
+    if (result.error !== undefined) {
+      return spawnFailure("pnpm", binary, result.error);
+    }
+    if (result.status !== 0) {
+      process.stderr.write(
+        `changed-lane preflight: stage ${JSON.stringify(stage.label)} failed with exit ${result.status ?? "signal"}\n`,
+      );
+      return result.status ?? 1;
+    }
+  }
+
+  return 0;
 }
 
 const MODE_RUNNERS: Readonly<
   Record<string, (cwd: string, base: BaseChoice, env: NodeJS.ProcessEnv) => number>
 > = {
   lint: runLint,
+  typecheck: runTypecheck,
+  "test:fast": runChangedTurboMode("test:fast", "test:fast"),
+  arch: runArch,
+  preflight: runPreflight,
 };
 
 function main(argv: readonly string[], env: NodeJS.ProcessEnv, cwd: string): number {

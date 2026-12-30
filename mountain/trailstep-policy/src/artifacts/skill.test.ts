@@ -93,7 +93,7 @@ describe("generated architecture skill", () => {
       "pnpm check:dead-code:gate",
       "fourth strict instrument beside `V-6b`, `N-3`",
       "pnpm verify:quick",
-      "the fast loop: full-tree lint plus `arch:check --changed`",
+      "the fast loop: changed-file lint (`lint:changed`) plus `arch:check --changed`",
       "pnpm verify",
       "Run `pnpm verify` before declaring done.",
       "It is not a typecheck substitute.",

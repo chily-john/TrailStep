@@ -58,6 +58,36 @@ describe("portable architecture CLI entry", () => {
     expect(scripts["verify:quick"]).not.toContain("check:dead-code");
   });
 
+  it("exposes the command-ladder aliases and orders verify cheap checks first", () => {
+    const scripts = rootScripts();
+
+    expect(scripts["test:fast"]).toBe("turbo run test:fast");
+    expect(scripts["test:e2e"]).toBe("turbo run test:e2e");
+    expect(scripts["test:changed"]).toBe("node scripts/changed-lane.ts test:fast");
+    expect(scripts["typecheck:changed"]).toBe("node scripts/changed-lane.ts typecheck");
+    expect(scripts["verify:quick"]).toBe("pnpm lint:changed && pnpm arch:check --changed");
+    expect(scripts.preflight).toBe("node scripts/changed-lane.ts preflight");
+    expect(scripts["verify:full"]).toBe("pnpm preflight");
+
+    const verify = scripts.verify ?? "";
+    const ordered = [
+      "pnpm check:lockfile-sync",
+      "pnpm check:public-packages",
+      "node scripts/check-local-artifact-ignore.ts",
+      "pnpm lint",
+      "pnpm typecheck",
+      "pnpm arch:check --check",
+      "pnpm check:dead-code:gate",
+      "pnpm exec turbo run test:fast",
+    ];
+    let cursor = -1;
+    for (const step of ordered) {
+      const index = verify.indexOf(step, cursor + 1);
+      expect(index, `${step} must appear in verify in cheap-first order`).toBeGreaterThan(cursor);
+      cursor = index;
+    }
+  });
+
   it("bounds packed-consumer child processes with explicit timeouts and failure reporting", () => {
     const script = readFileSync(join(repoRoot, "scripts", "check-packed-consumer.ts"), "utf8");
 

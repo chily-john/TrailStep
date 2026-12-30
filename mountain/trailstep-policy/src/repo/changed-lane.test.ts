@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { findRepoRoot } from "./root.js";
 
@@ -98,6 +98,11 @@ function runLane(
     "TRAILSTEP_CHANGED_BASE",
     "GITHUB_BASE_REF",
     "TRAILSTEP_CHANGED_BIOME_BIN",
+    "TRAILSTEP_CHANGED_TURBO_BIN",
+    "TRAILSTEP_CHANGED_TSC_BIN",
+    "TRAILSTEP_CHANGED_ARCH_LAUNCHER",
+    "TRAILSTEP_CHANGED_PNPM_BIN",
+    "TRAILSTEP_PREFLIGHT_PACK_CONSUMER",
     "TRAILSTEP_STUB_EXIT_CODE",
   ]) {
     delete env[key];
@@ -124,6 +129,53 @@ interface StubInvocation {
 
 function stubInvocation(stub: BiomeStub): StubInvocation {
   return JSON.parse(readFileSync(stub.log, "utf8")) as StubInvocation;
+}
+
+interface RecordingStub {
+  readonly bin: string;
+  readonly log: string;
+}
+
+function createRecordingStub(base: string, name: string): RecordingStub {
+  const bin = join(base, `${name}-stub.mjs`);
+  const log = join(base, `${name}-stub-log.jsonl`);
+  const source = [
+    "#!/usr/bin/env node",
+    'import { appendFileSync } from "node:fs";',
+    `appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }) + "\\n");`,
+    'process.exitCode = Number(process.env.TRAILSTEP_STUB_EXIT_CODE ?? "0");',
+    "",
+  ].join("\n");
+  writeFileSync(bin, source, "utf8");
+  chmodSync(bin, 0o755);
+  return { bin, log };
+}
+
+function stubEntries(stub: RecordingStub): StubInvocation[] {
+  if (!existsSync(stub.log)) {
+    return [];
+  }
+  return readFileSync(stub.log, "utf8")
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => JSON.parse(line) as StubInvocation);
+}
+
+function featureFixture(file: string): {
+  readonly base: string;
+  readonly repo: string;
+  readonly baseSha: string;
+} {
+  const { base, repo } = createRepo();
+  writeFileSync(join(repo, "base.ts"), "export const base = 1;\n");
+  commit(repo, "base");
+  const baseSha = git(repo, ["rev-parse", "main"]);
+  git(repo, ["checkout", "-b", "feature"]);
+  const absolute = join(repo, file);
+  mkdirSync(dirname(absolute), { recursive: true });
+  writeFileSync(absolute, "export const changed = 1;\n");
+  commit(repo, "feature work");
+  return { base, repo, baseSha };
 }
 
 describe("changed-lane lint", () => {
@@ -324,5 +376,198 @@ describe("changed-lane lint", () => {
       "--no-errors-on-unmatched",
       "changed.ts",
     ]);
+  });
+});
+
+describe("changed-lane typecheck and test:fast", () => {
+  it("runs turbo typecheck for changed packages and skips root tsc for package-only diffs", () => {
+    const { base, repo, baseSha } = featureFixture("engine/core/src/changed.ts");
+    const turbo = createRecordingStub(base, "turbo");
+    const tsc = createRecordingStub(base, "tsc");
+
+    const result = runLane(repo, ["typecheck", "--base", "main"], {
+      TRAILSTEP_CHANGED_TURBO_BIN: turbo.bin,
+      TRAILSTEP_CHANGED_TSC_BIN: tsc.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    const entries = stubEntries(turbo);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.argv).toEqual([
+      "run",
+      "typecheck",
+      `--filter=...[${baseSha}]`,
+      "--output-logs=errors-only",
+    ]);
+    expect(realpathSync(entries[0]?.cwd ?? "")).toBe(realpathSync(repo));
+    expect(stubEntries(tsc)).toEqual([]);
+    expect(result.stdout).toContain("root tsconfig inputs unchanged; skipping root tsc");
+  });
+
+  it("runs root tsc when a root tsconfig input such as scripts changes", () => {
+    const { base, repo, baseSha } = featureFixture("scripts/root-tool.ts");
+    const turbo = createRecordingStub(base, "turbo");
+    const tsc = createRecordingStub(base, "tsc");
+
+    const result = runLane(repo, ["typecheck", "--base", "main"], {
+      TRAILSTEP_CHANGED_TURBO_BIN: turbo.bin,
+      TRAILSTEP_CHANGED_TSC_BIN: tsc.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(stubEntries(turbo)[0]?.argv).toEqual([
+      "run",
+      "typecheck",
+      `--filter=...[${baseSha}]`,
+      "--output-logs=errors-only",
+    ]);
+    const tscEntries = stubEntries(tsc);
+    expect(tscEntries).toHaveLength(1);
+    expect(tscEntries[0]?.argv).toEqual(["--noEmit", "-p", "tsconfig.json"]);
+    expect(realpathSync(tscEntries[0]?.cwd ?? "")).toBe(realpathSync(repo));
+  });
+
+  it("runs turbo test:fast for changed packages and propagates its failure", () => {
+    const { base, repo, baseSha } = featureFixture("engine/core/src/changed.ts");
+    const turbo = createRecordingStub(base, "turbo");
+
+    const result = runLane(repo, ["test:fast", "--base", "main"], {
+      TRAILSTEP_CHANGED_TURBO_BIN: turbo.bin,
+      TRAILSTEP_STUB_EXIT_CODE: "5",
+    });
+
+    expect(result.status).toBe(5);
+    const entries = stubEntries(turbo);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.argv).toEqual([
+      "run",
+      "test:fast",
+      `--filter=...[${baseSha}]`,
+      "--output-logs=errors-only",
+    ]);
+  });
+
+  it("skips changed turbo modes with a clear message on a clean branch", () => {
+    const { base, repo } = createRepo();
+    writeFileSync(join(repo, "base.ts"), "export const base = 1;\n");
+    commit(repo, "base");
+    git(repo, ["checkout", "-b", "feature"]);
+    const turbo = createRecordingStub(base, "turbo");
+
+    const result = runLane(repo, ["test:fast", "--base", "main"], {
+      TRAILSTEP_CHANGED_TURBO_BIN: turbo.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(result.stdout).toContain("no changed files");
+    expect(stubEntries(turbo)).toEqual([]);
+  });
+});
+
+describe("changed-lane arch and preflight", () => {
+  it("runs arch changed with the resolved merge-base commit", () => {
+    const { base, repo, baseSha } = featureFixture("engine/core/src/changed.ts");
+    const arch = createRecordingStub(base, "arch");
+
+    const result = runLane(repo, ["arch", "--base", "main"], {
+      TRAILSTEP_CHANGED_ARCH_LAUNCHER: arch.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    const entries = stubEntries(arch);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.argv).toEqual(["--changed", "--base", baseSha]);
+    expect(realpathSync(entries[0]?.cwd ?? "")).toBe(realpathSync(repo));
+  });
+
+  it("fails closed without a base source in every new mode and never spawns a tool", () => {
+    const { base, repo } = createRepo();
+    writeFileSync(join(repo, "base.ts"), "export const base = 1;\n");
+    commit(repo, "base");
+    const stubs = {
+      TRAILSTEP_CHANGED_TURBO_BIN: createRecordingStub(base, "turbo").bin,
+      TRAILSTEP_CHANGED_TSC_BIN: createRecordingStub(base, "tsc").bin,
+      TRAILSTEP_CHANGED_ARCH_LAUNCHER: createRecordingStub(base, "arch").bin,
+      TRAILSTEP_CHANGED_PNPM_BIN: createRecordingStub(base, "pnpm").bin,
+    };
+
+    for (const mode of ["typecheck", "test:fast", "arch", "preflight"]) {
+      const result = runLane(repo, [mode], stubs);
+      expect(result.status, mode).toBe(2);
+      expect(result.stdout + result.stderr, mode).toContain("no base ref provided");
+    }
+    expect(existsSync(join(base, "turbo-stub-log.jsonl"))).toBe(false);
+    expect(existsSync(join(base, "tsc-stub-log.jsonl"))).toBe(false);
+    expect(existsSync(join(base, "arch-stub-log.jsonl"))).toBe(false);
+    expect(existsSync(join(base, "pnpm-stub-log.jsonl"))).toBe(false);
+  });
+
+  it("runs preflight stages in cheap-first order with an explicit resolved base", () => {
+    const { base, repo, baseSha } = featureFixture("engine/core/src/changed.ts");
+    const pnpm = createRecordingStub(base, "pnpm");
+
+    const result = runLane(repo, ["preflight", "--base", "main"], {
+      TRAILSTEP_CHANGED_PNPM_BIN: pnpm.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    const entries = stubEntries(pnpm);
+    expect(entries.map((entry) => entry.argv)).toEqual([
+      ["check:lockfile-sync"],
+      ["check:public-packages"],
+      ["exec", "node", "scripts/check-local-artifact-ignore.ts"],
+      ["lint"],
+      ["typecheck"],
+      [
+        "--filter",
+        "@mountain/trailstep-policy",
+        "exec",
+        "vitest",
+        "run",
+        "src/artifacts/skill.test.ts",
+        "src/artifacts/prompt.test.ts",
+      ],
+      ["build"],
+      ["run", "pack:public:dry-run"],
+      ["arch:check", "--check"],
+      ["arch:check", "--changed", "--base", baseSha],
+      ["arch:check", "--ratchet", "--base", baseSha],
+      ["test:fast"],
+      ["test:e2e"],
+    ]);
+    for (const entry of entries) {
+      expect(realpathSync(entry.cwd)).toBe(realpathSync(repo));
+    }
+    expect(result.stdout).toContain("skipping pack:consumer:check");
+  });
+
+  it("includes pack:consumer:check only behind the explicit preflight flag", () => {
+    const { base, repo } = featureFixture("engine/core/src/changed.ts");
+    const pnpm = createRecordingStub(base, "pnpm");
+
+    const result = runLane(repo, ["preflight", "--base", "main"], {
+      TRAILSTEP_CHANGED_PNPM_BIN: pnpm.bin,
+      TRAILSTEP_PREFLIGHT_PACK_CONSUMER: "1",
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    const entries = stubEntries(pnpm);
+    expect(entries.at(-1)?.argv).toEqual(["run", "pack:consumer:check"]);
+    expect(entries).toHaveLength(14);
+    expect(result.stdout).not.toContain("skipping pack:consumer:check");
+  });
+
+  it("stops preflight at the first failing stage", () => {
+    const { base, repo } = featureFixture("engine/core/src/changed.ts");
+    const pnpm = createRecordingStub(base, "pnpm");
+
+    const result = runLane(repo, ["preflight", "--base", "main"], {
+      TRAILSTEP_CHANGED_PNPM_BIN: pnpm.bin,
+      TRAILSTEP_STUB_EXIT_CODE: "3",
+    });
+
+    expect(result.status).toBe(3);
+    expect(stubEntries(pnpm)).toHaveLength(1);
+    expect(result.stderr).toContain("failed with exit 3");
   });
 });

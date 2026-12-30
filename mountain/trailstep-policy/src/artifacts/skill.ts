@@ -136,7 +136,7 @@ export function renderSkill(
     "- `pnpm check:dead-code:gate` — V-10, the fourth strict instrument beside `V-6b`, `N-3`",
     "  and `N-4`: runs knip in production mode, classifies the public, test-only,",
     "  required-by-rule and internal classes, and fails on an unallowlisted internal dead export.",
-    "- `pnpm verify:quick` — the fast loop: full-tree lint plus `arch:check --changed`.",
+    "- `pnpm verify:quick` — the fast loop: changed-file lint (`lint:changed`) plus `arch:check --changed`.",
     "  It is not a typecheck substitute.",
     "- `pnpm verify` — the full gate: lint, typecheck, `arch:check --check`, the V-10",
     "  `check:dead-code:gate` gate, package and lockfile checks, `test:fast`.",

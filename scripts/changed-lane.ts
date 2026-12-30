@@ -1,6 +1,7 @@
 // Changed-file development lane. Single-file and dependency-free because it
 // runs before `pnpm install`; only `node:` builtins and no relative runtime
-// imports. The lint mode passes only changed existing files to Biome.
+// imports. The lint mode passes only changed existing files to Biome and
+// tolerates diffs made entirely of files Biome does not process.
 //
 // Base selection and changed-file collection live here so later modes
 // (typecheck, test:fast, arch) reuse one base-resolution rule instead of
@@ -30,6 +31,8 @@ The base ref is resolved to a commit and the lane diffs HEAD from
 untracked files. No base ref is assumed or hardcoded; when no base can be
 resolved or no merge-base exists the lane exits non-zero and lists the refs
 it tried. Deleted files are omitted and only existing files reach Biome.
+Files Biome ignores or does not recognize (docs, shell scripts, changesets)
+do not fail the lane; a diff containing only those exits 0.
 
 Test seam:
   ${BIOME_BIN_ENV}  executable used instead of repo-local
@@ -267,7 +270,7 @@ function runLint(cwd: string, base: BaseChoice, env: NodeJS.ProcessEnv): number 
   }
 
   const binary = resolveBiomeBinary(changed.root, env);
-  const result = spawnSync(binary, ["check", ...files], {
+  const result = spawnSync(binary, ["check", "--no-errors-on-unmatched", ...files], {
     cwd: changed.root,
     stdio: "inherit",
   });

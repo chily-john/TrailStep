@@ -150,7 +150,12 @@ describe("changed-lane lint", () => {
 
     expect(result.status, result.stdout + result.stderr).toBe(0);
     const invocation = stubInvocation(stub);
-    expect(invocation.argv).toEqual(["check", "added.ts", "changed.ts"]);
+    expect(invocation.argv).toEqual([
+      "check",
+      "--no-errors-on-unmatched",
+      "added.ts",
+      "changed.ts",
+    ]);
     expect(realpathSync(invocation.cwd)).toBe(realpathSync(repo));
   });
 
@@ -176,6 +181,7 @@ describe("changed-lane lint", () => {
     expect(result.status, result.stdout + result.stderr).toBe(0);
     expect(stubInvocation(stub).argv).toEqual([
       "check",
+      "--no-errors-on-unmatched",
       "staged.ts",
       "unstaged.ts",
       "untracked.ts",
@@ -237,7 +243,7 @@ describe("changed-lane lint", () => {
       TRAILSTEP_CHANGED_BIOME_BIN: stub.bin,
     });
     expect(githubResult.status, githubResult.stdout + githubResult.stderr).toBe(0);
-    expect(stubInvocation(stub).argv).toEqual(["check", "changed.ts"]);
+    expect(stubInvocation(stub).argv).toEqual(["check", "--no-errors-on-unmatched", "changed.ts"]);
 
     const precedenceResult = runLane(repo, ["lint"], {
       TRAILSTEP_CHANGED_BASE: "main",
@@ -245,7 +251,51 @@ describe("changed-lane lint", () => {
       TRAILSTEP_CHANGED_BIOME_BIN: stub.bin,
     });
     expect(precedenceResult.status, precedenceResult.stdout + precedenceResult.stderr).toBe(0);
-    expect(stubInvocation(stub).argv).toEqual(["check", "changed.ts"]);
+    expect(stubInvocation(stub).argv).toEqual(["check", "--no-errors-on-unmatched", "changed.ts"]);
+  });
+
+  it("exits 0 when the changed files are not processed by Biome", () => {
+    const { repo } = createRepo();
+    writeFileSync(join(repo, "base.ts"), "export const base = 1;\n");
+    commit(repo, "base");
+    git(repo, ["checkout", "-b", "feature"]);
+    writeFileSync(join(repo, "README.md"), "# Docs\n");
+    writeFileSync(join(repo, "notes.sh"), "#!/bin/sh\necho notes\n");
+    writeFileSync(join(repo, ".gitignore"), "ignored.txt\n");
+    mkdirSync(join(repo, ".changeset"), { recursive: true });
+    writeFileSync(join(repo, ".changeset", "note.md"), "---\n---\n");
+    commit(repo, "docs only");
+
+    const biome = join(
+      repoRoot,
+      "node_modules",
+      ".bin",
+      process.platform === "win32" ? "biome.cmd" : "biome",
+    );
+    expect(existsSync(biome)).toBe(true);
+    const result = runLane(repo, ["lint", "--base", "main"], {
+      TRAILSTEP_CHANGED_BIOME_BIN: biome,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(result.stdout + result.stderr).not.toContain("No files were processed");
+  });
+
+  it("accepts the inline --base=<ref> argument form", () => {
+    const { base, repo } = createRepo();
+    writeFileSync(join(repo, "base.ts"), "export const base = 1;\n");
+    commit(repo, "base");
+    git(repo, ["checkout", "-b", "feature"]);
+    writeFileSync(join(repo, "changed.ts"), "export const changed = 1;\n");
+    commit(repo, "feature work");
+
+    const stub = createBiomeStub(base);
+    const result = runLane(repo, ["lint", "--base=main"], {
+      TRAILSTEP_CHANGED_BIOME_BIN: stub.bin,
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(stubInvocation(stub).argv).toEqual(["check", "--no-errors-on-unmatched", "changed.ts"]);
   });
 
   it("skips the linter on a clean branch and propagates linter failures", () => {
@@ -269,6 +319,10 @@ describe("changed-lane lint", () => {
       TRAILSTEP_STUB_EXIT_CODE: "7",
     });
     expect(failure.status).toBe(7);
-    expect(stubInvocation(cleanStub).argv).toEqual(["check", "changed.ts"]);
+    expect(stubInvocation(cleanStub).argv).toEqual([
+      "check",
+      "--no-errors-on-unmatched",
+      "changed.ts",
+    ]);
   });
 });

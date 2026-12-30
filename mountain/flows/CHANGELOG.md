@@ -1,5 +1,32 @@
 # @trailstep/create-flows
 
+## 0.4.0
+
+### Minor Changes
+
+- 86e00f6: Add the `agentCell` workflow (profile-driven bounded agent cells replacing the delegate presets) and the `orchestrator` conductor workflow, which resolves the target project's accepted architecture fail-closed and dispatches profiled cells in parallel.
+  
+  Retire `@trailstep/sub-agents`: its preset workflows and `delegateParallel` are removed. Migrate to `@mountain/flows#agentCell` with a `profile`, or to `@mountain/flows#orchestrator` for charter-aware parallel dispatch.
+
+### Patch Changes
+
+- 315f582: `architectureCharter` now reads its cached inventory from `.mountain/arch/architecture-inventory.json` instead of the legacy `.trailstep/arch/architecture-inventory.json` path, matching the generic `@mountain/arch` default output layout. The repository inventory script and TrailStep policy launcher dead-code backlog also point at `.mountain/arch/...`; the behavior change is a default cache-path relocation with no workflow API change.
+- 28e385b: Live-validation defect fixes across the run-state classifier, CLI/MCP surfaces and flows:
+  
+  - Blocked outcomes are now reported through summaries and the status contract row instead of being dropped.
+  - Runs with large trails and a live lock are classified correctly, and root workflowId is recovered from the head of the trail.
+  - Workflow input templates and `exampleInput` now emit required-only, schema-valid values.
+  - Wait answer hints are schema-valid and shell-quoted safely.
+  - Machine-mode provider runs capture stderr and mirror it to the human stream, while machine warnings stay quiet.
+  - Unknown workflow refs matched by the hash grammar now return workflow suggestions and input-template recovery hints.
+  - The orchestrator description ref now resolves against the published architecture set.
+- ece4599: Completed-step replay of `validate-story` now reuses the persisted validation result and its derived route instead of rerunning the story's focused validation commands, so resuming or retrying a later failed step does not execute live validation commands from already-completed validation steps. A missing or malformed persisted validation result fails closed without running validation commands.
+  
+  Scope note: replay reads the single latest persisted validation result, so multiple historical `validate-story` occurrences with different outcomes are not replayed per occurrence. Replaying a passed route still gathers read-only git context for the next review step.
+- Updated dependencies [6936e51]
+- Updated dependencies [41d265a]
+  - @trailstep/authoring@0.5.0
+
 ## 0.3.11
 
 ### Patch Changes

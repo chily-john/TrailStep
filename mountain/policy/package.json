@@ -1,6 +1,6 @@
 {
   "name": "@mountain/policy",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Generic architecture manifest schema, default rule pack and loader.",
   "license": "Apache-2.0",
   "type": "module",

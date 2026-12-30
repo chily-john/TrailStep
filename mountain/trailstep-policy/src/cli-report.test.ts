@@ -587,35 +587,6 @@ describe("real registry", () => {
       dispatchers: [],
     },
     {
-      id: "sub-agents",
-      layer: "mountain",
-      gate: "block",
-      files: {
-        total: 16,
-        production: 10,
-        tests: 6,
-        components: 0,
-      },
-      edges: {
-        total: 26,
-        production: {
-          total: 18,
-          value: 13,
-          type: 5,
-        },
-        test: 8,
-        component: {
-          total: 0,
-          value: 0,
-          type: 0,
-        },
-      },
-      strictViolations: 0,
-      resolutionErrors: 0,
-      parseErrors: 0,
-      dispatchers: [],
-    },
-    {
       id: "trailtest",
       layer: "surfaces",
       gate: "block",
@@ -767,16 +738,20 @@ describe("real registry", () => {
     // wiring used by scheduler, retry-plan and completed-history replay:
     // files 1206 -> 1207, edges 3681 -> 3693 (production 2763 -> 2775,
     // value 1804 -> 1813, type 959 -> 962; test 915 holds).
+    // Slice 3 retires the removed delegate package (16 files: 10 production, 6 tests;
+    // 26 edges: 18 production (13 value, 5 type), 8 test):
+    // files 1207 -> 1191, edges 3693 -> 3667 (production 2775 -> 2757,
+    // value 1813 -> 1800, type 962 -> 957; test 915 -> 907).
     expect(report.scorecard.files).toEqual({
-      total: 1207,
-      production: 827,
-      tests: 379,
+      total: 1191,
+      production: 817,
+      tests: 373,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3693,
-      production: { total: 2775, value: 1813, type: 962 },
-      test: 915,
+      total: 3667,
+      production: { total: 2757, value: 1800, type: 957 },
+      test: 907,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

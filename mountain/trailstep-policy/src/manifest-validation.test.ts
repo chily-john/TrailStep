@@ -155,7 +155,6 @@ describe("manifest validation", () => {
       "engine/provider-codex/vitest.config.ts",
       "engine/provider-gemini/vitest.config.ts",
       "engine/provider-pi/vitest.config.ts",
-      "mountain/sub-agents/vitest.config.ts",
       "engine/trailtest/vitest.config.ts",
       "mountain/arch/vitest.config.ts",
       "mountain/policy/vitest.config.ts",

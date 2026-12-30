@@ -18,6 +18,14 @@
 
 `workflow-routing.test.ts` keeps the declaration honest: every `step({ id })` string literal under `src/` must appear in the manifest and every declared id must exist in `src/`, the manifest keys must equal `package.json#trailstep.workflows`, and stubbed in-process dry runs of a greenfield `architectureCharter` and `agentCell` (completed and question scenarios) must visit exactly the declared ids in the declared order. `orchestrator` declares the `done`, `dispatch`, `ask-human` and `dispatch-and-ask-human` scenarios; its dispatched `agentCell` ids stay declared on the `agentCell` route.
 
+## Migrating from @trailstep/sub-agents
+
+The former `@trailstep/sub-agents` package is retired. Its delegate presets and `delegateParallel` workflow are replaced by `agentCell` profiles plus the `orchestrator` conductor:
+
+- Old registered workflow ids (`delegate`, `delegateExplore`, `delegateSimpleExplore`, `delegateArchitectPlanner`, `delegateReview`, `delegateImplement`, `delegateQuickImplementor`, `delegateSmartImplementor`, `delegateRelentlessDebugger`, `delegateSchemaFormatter`, `delegateParallel`) are retired.
+- Use `@mountain/flows#agentCell` with a `profile` (`general`, `explorer`, `planner`, `plan-reviewer`, `implementer`, `reviewer`, or `validator`) instead of a per-preset workflow.
+- Use `@mountain/flows#orchestrator` to plan, dispatch parallel cells with distinct branch ids, and collect their results; direct callers can also run `agentCell` themselves.
+
 ## Recommended setup
 
 Install the TrailStep CLI if you do not already have it, then use the interactive setup from your project root:

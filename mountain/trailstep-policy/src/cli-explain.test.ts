@@ -85,7 +85,7 @@ describe("arch:explain", () => {
     // writer`, bringing it to nine. The declared distinctions it now carries
     // render under each owner.
     expect(text).toContain("Concept roster: 9 concept(s) in this tree (0 unowned, 0 needs-move)");
-    expect(text).toContain("workflow routing: aligned — mountain/sub-agents/src/workflows.ts");
+    expect(text).toContain("workflow routing: aligned — mountain/flows/src/workflows.ts");
   });
 
   it("renders each tree's actual band roots for G5 instead of only core's", () => {
@@ -117,7 +117,7 @@ describe("arch:explain", () => {
     expect(text).toContain("mcp:");
     expect(text).toContain("MCP tool definition: aligned — engine/mcp/src/server.ts");
     expect(text).toContain(
-      "delegate input contract: aligned — mountain/sub-agents/src/delegate/schema.ts",
+      "architecture charter proposal artifacts: aligned — mountain/flows/src/architecture-charter/shared/schemas.ts",
     );
   });
 

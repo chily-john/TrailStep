@@ -40,12 +40,6 @@
       "entry": ["src/index.ts!", "src/**/*.test.ts", "test/**/*.test.ts"],
       "project": ["src/**/*.ts!", "!src/**/*.test.ts!", "!src/test/**!", "test/**/*.ts"]
     },
-    "mountain/sub-agents": {
-      // Public barrel is the only production entry; tests are dev entries so their imports
-      // never mask an unbacked entry export in `--production`.
-      "entry": ["src/index.ts!", "src/**/*.test.ts", "test/**/*.test.ts"],
-      "project": ["src/**/*.ts!", "!src/**/*.test.ts!", "!src/test/**!", "test/**/*.ts"]
-    },
     "mountain/create-flows": {
       "entry": ["src/index.ts!", "src/**/*.test.ts"],
       "project": ["src/**/*.ts!", "!src/**/*.test.ts!"]

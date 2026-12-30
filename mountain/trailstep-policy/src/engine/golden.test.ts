@@ -235,7 +235,7 @@ const GOLDEN = {
 // waits/agent retry/provider lookup adds one production value import
 // (TRANSIENT_FAILURE_CODES) for transient failure classification.
 // Drain2 fix-now batch C1..C9 (core store/contracts, CLI part A, arch checker,
-// core exec, CLI part B, create-flows, dashboard/MCP/provider-pi, sub-agents)
+// core exec, CLI part B, create-flows, dashboard/MCP/provider-pi, delegated flows)
 // re-anchors 277/1173/669/504 -> 277/1174/670/504: one production value edge.
 // Drain2 run-store containment hardening re-anchors 277/1174/670/504 ->
 // 277/1175/671/504: event-log.ts imports resolveContainedRunArtifactPath.

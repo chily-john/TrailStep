@@ -7,7 +7,7 @@ import { discoverProjectRoots, findRepoRoot } from "./root.js";
 /**
  * Dependency-ladder pins for the S5 surface decisions.
  *
- * Flow packages (`create-flows`, `sub-agents`) author against
+ * Flow packages (`create-flows`, `flows`) author against
  * `@trailstep/authoring`; they never declare or import `@trailstep/core`.
  * `@trailstep/authoring` re-exports the core `Event` and `Failure` types so
  * flows can stay on the authoring rung, but it must not re-export
@@ -884,11 +884,11 @@ describe("flow package dependency ladder", () => {
     const manifest: DependencyManifest = {
       peerDependenciesMeta: { [CORE_PACKAGE]: { optional: true } },
     };
-    const failures = coreDependencyViolations("mountain/sub-agents", manifest);
+    const failures = coreDependencyViolations("mountain/flows", manifest);
 
     expect(failures).toHaveLength(1);
     expect(failures[0]).toContain(
-      'mountain/sub-agents/package.json: peerDependenciesMeta declares "@trailstep/core"',
+      'mountain/flows/package.json: peerDependenciesMeta declares "@trailstep/core"',
     );
   });
 
@@ -929,7 +929,6 @@ describe("flow package core imports", () => {
 
     // The scan must not pass by finding nothing.
     expect(paths.has("mountain/flows/src/index.ts")).toBe(true);
-    expect(paths.has("mountain/sub-agents/src/index.ts")).toBe(true);
 
     expect(coreImportViolations(files).join("\n")).toBe("");
   }, 30_000);

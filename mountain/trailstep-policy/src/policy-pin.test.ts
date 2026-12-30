@@ -349,10 +349,10 @@ const _PINNED_CORE_CONCEPTS = [
   },
   {
     concept: "workflow routing",
-    ownerPath: "mountain/sub-agents/src/workflows.ts",
+    ownerPath: "mountain/flows/src/workflows.ts",
     symbols: ["workflows"],
     status: "aligned",
-    note: "Routing is declared per package: the pilot owner is this manifest, and `mountain/flows/src/workflows.ts` mirrors it. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
+    note: "Routing is declared per package: `mountain/flows/src/workflows.ts` is the remaining owner. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
     distinctFrom: [
       {
         types: ["RunnableWorkflowInvocationNode", "WorkflowInvocationNode"],
@@ -564,33 +564,6 @@ const _PINNED_MCP_CONCEPTS = [
     status: "aligned",
     note: "Every listed tool is one of the fixed six static tools: a name, description and JSON input/output schema.",
     distinctFrom: [],
-  },
-] as const satisfies readonly ConceptEntry[];
-
-/**
- * The sub-agents tree's N-3 roster, copied rather than read back: one task's
- * input extends the delegate input, while the batch that fans it out carries
- * `tasks` and is declared distinct for that reason.
- */
-const _PINNED_SUB_AGENTS_CONCEPTS = [
-  {
-    concept: "delegate input contract",
-    ownerPath: "mountain/sub-agents/src/delegate/schema.ts",
-    symbols: ["DelegateInput", "NormalizedDelegateInput", "DelegateWorkflowDefaults"],
-    status: "aligned",
-    note: "One delegate request, its normalized form, and the parallel batch that fans it out. Normalization resolves `mode`/`maxTurns`/`summarize`; the batch keeps `tasks` because each task may carry its own mode.",
-    distinctFrom: [
-      {
-        types: ["DelegateInput", "DelegateParallelInput"],
-        reason:
-          "DelegateParallelInput carries `tasks` as a batch and no `task`/`mode`; each task supplies its own `mode`, so the batch request is not one delegate input",
-      },
-      {
-        types: ["DelegateParallelInput", "NormalizedDelegateInput"],
-        reason:
-          "NormalizedDelegateInput has required `mode`/`maxTurns`/`summarize` and one `task`; the parallel input is the untrusted batch carrying `tasks`",
-      },
-    ],
   },
 ] as const satisfies readonly ConceptEntry[];
 
@@ -949,7 +922,7 @@ const _PINNED_CREATE_FLOWS_RANKS = [
 ] as const satisfies readonly RankLayer[];
 
 /**
- * All thirteen tree bodies, in registry order (the scorecard, SARIF and the
+ * All tree bodies, in registry order (the scorecard, SARIF and the
  * generated skill all emit in it). `include` widens the analyzed set beyond
  * tsconfig; `exclude` and `dispatchers` are the only other ways a tree can
  * change what is measured or what a cycle is allowed to be. `adapters` is the
@@ -1212,10 +1185,10 @@ const PINNED_TREES = [
       },
       {
         concept: "workflow routing",
-        ownerPath: "mountain/sub-agents/src/workflows.ts",
+        ownerPath: "mountain/flows/src/workflows.ts",
         symbols: ["workflows"],
         status: "aligned",
-        note: "Routing is declared per package: the pilot owner is this manifest, and `mountain/flows/src/workflows.ts` mirrors it. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
+        note: "Routing is declared per package: `mountain/flows/src/workflows.ts` is the remaining owner. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
         distinctFrom: [
           {
             types: ["RunnableWorkflowInvocationNode", "WorkflowInvocationNode"],
@@ -2373,69 +2346,6 @@ const PINNED_TREES = [
     docUri: null,
   },
   {
-    id: "sub-agents",
-    layer: "mountain",
-    root: "mountain/sub-agents",
-    tsconfig: "mountain/sub-agents/tsconfig.json",
-    gate: "block",
-    ranks: [],
-    dispatchers: [],
-    unrankedGroups: [
-      {
-        name: "src",
-        root: "mountain/sub-agents/src",
-        targetGroup: "src",
-        allowedImportRanks: [],
-      },
-    ],
-    typeOnlyFamilies: [],
-    contractFamilyRoots: [],
-    conventions: {
-      internalFolder: "internal",
-      publicSurfaceFolder: "api",
-      crossCuttingTestFolder: "test",
-      testSuffix: ".test.ts",
-      typeOnlySuffix: ".types.ts",
-      schemaSuffix: ".schema.ts",
-      fixtureFolderNames: ["fixtures", "__fixtures__"],
-      bannedFolderNames: ["utils", "helpers", "common", "misc", "lib"],
-      reservedFilenames: ["types.ts", "helpers.ts", "constants.ts", "utils.ts", "index.ts"],
-      repeatedPrefixThreshold: 3,
-      ncaCandidateDepth: 2,
-      packageRootBucket: "(root)",
-      conceptOverlap: {
-        threshold: 0.7,
-        minimumMembers: 3,
-      },
-    },
-    concepts: [
-      {
-        concept: "delegate input contract",
-        ownerPath: "mountain/sub-agents/src/delegate/schema.ts",
-        symbols: ["DelegateInput", "NormalizedDelegateInput", "DelegateWorkflowDefaults"],
-        status: "aligned",
-        note: "One delegate request, its normalized form, and the parallel batch that fans it out. Normalization resolves `mode`/`maxTurns`/`summarize`; the batch keeps `tasks` because each task may carry its own mode.",
-        distinctFrom: [
-          {
-            types: ["DelegateInput", "DelegateParallelInput"],
-            reason:
-              "DelegateParallelInput carries `tasks` as a batch and no `task`/`mode`; each task supplies its own `mode`, so the batch request is not one delegate input",
-          },
-          {
-            types: ["DelegateParallelInput", "NormalizedDelegateInput"],
-            reason:
-              "NormalizedDelegateInput has required `mode`/`maxTurns`/`summarize` and one `task`; the parallel input is the untrusted batch carrying `tasks`",
-          },
-        ],
-      },
-    ],
-    include: [],
-    exclude: [],
-    sourceExtensions: null,
-    adapters: [],
-    docUri: null,
-  },
-  {
     id: "trailtest",
     layer: "surfaces",
     root: "engine/trailtest",
@@ -2734,10 +2644,6 @@ const PINNED_SOURCE_OUT_OF_SCOPE = [
     reason: "Package test-runner config; toolchain, not analyzed source.",
   },
   {
-    path: "mountain/sub-agents/vitest.config.ts",
-    reason: "Package test-runner config; toolchain, not analyzed source.",
-  },
-  {
     path: "engine/trailtest/vitest.config.ts",
     reason: "Package test-runner config; toolchain, not analyzed source.",
   },
@@ -2943,10 +2849,10 @@ describe("policy content pin", () => {
     expect(Object.hasOwn(manifest.rules, "G7")).toBe(false);
   });
 
-  it("pins the T-3 allowlist: the 13 reviewed T-3c exemptions and review date", () => {
+  it("pins the T-3 allowlist: the 12 reviewed T-3c exemptions and review date", () => {
     // The structural exemptions live in the rule; the declared table is only for
     // a measured false positive, so an entry here is a reviewed decision. The
-    // thirteen entries are T-3c (no production import edge) exemptions for tests
+    // twelve entries are T-3c (no production import edge) exemptions for tests
     // whose subject is repository content, a subprocess, a component, or test
     // support; every one carries the same tracking finding and expiry.
     expect(manifest.testQuality.reviewedOn).toBe("2026-12-14");
@@ -3027,14 +2933,6 @@ describe("policy content pin", () => {
         check: "test-no-production-call",
         reason:
           "exercises the dashboard test-fixtures helper; the subject is test support, not a production import",
-        finding: "OI-016",
-        expires: "2027-12-31",
-      },
-      {
-        path: "mountain/sub-agents/src/public-positioning.test.ts",
-        check: "test-no-production-call",
-        reason:
-          "asserts package.json, README and export source text; the subject is package metadata, not a production import",
         finding: "OI-016",
         expires: "2027-12-31",
       },

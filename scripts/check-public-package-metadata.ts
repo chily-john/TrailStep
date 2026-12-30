@@ -125,13 +125,11 @@ function assertPublicPackageVersion(manifest: Manifest): void {
 /**
  * Package-name contract for a release workspace package. Engine packages keep
  * the @trailstep scope, mountain packages move to @mountain except the
- * explicitly transitional legacy names (deprecated create-flows alias,
- * sub-agents awaiting post-split pruning).
+ * explicitly transitional legacy name (deprecated create-flows alias).
  */
 const LEGACY_RELEASE_PACKAGE_NAMES: Readonly<Record<string, string>> = {
   "mountain/flows": "@mountain/flows",
   "mountain/create-flows": "@trailstep/create-flows",
-  "mountain/sub-agents": "@trailstep/sub-agents",
 };
 
 function expectedReleasePackageName(directory: string): string {
@@ -252,16 +250,6 @@ function verifyPublicPackageMetadata(root: string): void {
     manifestByName.get("@trailstep/create-flows")?.dependencies?.["@mountain/flows"],
     "workspace:^",
     "@trailstep/create-flows deprecated alias must depend on @mountain/flows across layers",
-  );
-  assert.equal(
-    manifestByName.get("@trailstep/sub-agents")?.dependencies?.["@trailstep/authoring"],
-    "workspace:^",
-    "@trailstep/sub-agents must keep @trailstep/authoring as a cross-layer workspace dependency",
-  );
-  assert.equal(
-    manifestByName.get("@trailstep/sub-agents")?.peerDependencies?.["@trailstep/authoring"],
-    expectedCaretPeerRange(manifestByName, "@trailstep/authoring"),
-    "@trailstep/sub-agents must declare peer compatibility with the current @trailstep/authoring version",
   );
   for (const skillDirectory of ["trailstep-skill", "trailstep-authoring-skill"]) {
     assert.ok(

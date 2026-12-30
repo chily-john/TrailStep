@@ -263,7 +263,7 @@ describe("loadTrailStepProjectConfig scope composition", () => {
     const paths = await sandbox();
     await writeScopeConfig(paths.globalConfigPath, {
       version: 1,
-      workflows: { global: { delegate: "@trailstep/sub-agents#delegate" } },
+      workflows: { global: { cell: "@mountain/flows#agentCell" } },
     });
     await writeScopeConfig(paths.projectConfigPath, {
       version: 1,
@@ -278,7 +278,7 @@ describe("loadTrailStepProjectConfig scope composition", () => {
       project: { release: "./workflows/release.mjs" },
     });
     expect(loaded.globalWorkflowRegistry).toEqual({
-      global: { delegate: "@trailstep/sub-agents#delegate" },
+      global: { cell: "@mountain/flows#agentCell" },
     });
   });
 

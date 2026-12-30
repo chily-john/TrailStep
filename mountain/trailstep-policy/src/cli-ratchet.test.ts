@@ -225,17 +225,17 @@ describe("architecture ratchet comparator", () => {
 
   it("reports every changing tree, sorted, in one comparison", () => {
     const comparison = compareRatchet(
-      [entry("core", 0, "block"), entry("mcp", 0, "block"), entry("sub-agents", 1, "block")],
-      [entry("core", 2, "block"), entry("mcp", 0, "report"), entry("sub-agents", 0, "block")],
+      [entry("core", 0, "block"), entry("mcp", 0, "block"), entry("legacy", 1, "block")],
+      [entry("core", 2, "block"), entry("mcp", 0, "report"), entry("legacy", 0, "block")],
     );
     expect(comparison.failures.map((failure) => failure.code)).toEqual([
       "strict-rise",
       "gate-demoted",
     ]);
     expect(comparison.failures.map((failure) => failure.treeId)).toEqual(["core", "mcp"]);
-    expect(comparison.changes.map((change) => change.id)).toEqual(["core", "mcp", "sub-agents"]);
+    expect(comparison.changes.map((change) => change.id)).toEqual(["core", "legacy", "mcp"]);
     expect(renderRatchet(comparison)).toContain(
-      "core: strict 0 -> 2, gate block -> block\nmcp: strict 0 -> 0, gate block -> report",
+      "core: strict 0 -> 2, gate block -> block\nlegacy: strict 1 -> 0, gate block -> block\nmcp: strict 0 -> 0, gate block -> report",
     );
   });
 

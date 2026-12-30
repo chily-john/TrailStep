@@ -15,8 +15,8 @@ export {
   startAgentHeartbeat,
 } from "./ambient-env.js";
 // FluentStepFactory, PromptedStepBuilder and StepBuilder stay top-level type
-// exports because consumer declaration emit (for example sub-agents' inferred
-// delegate step factory) cannot name them through the `authoring` namespace;
+// exports because consumer declaration emit (for example mountain/flows' inferred
+// agent-cell step factory) cannot name them through the `authoring` namespace;
 // they remain namespace members pinned by .mountain/authoring.surface.json.
 export type {
   ContinuationStepConfig,

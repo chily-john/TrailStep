@@ -18,7 +18,7 @@ sequencing, and do not reorder phases on your own initiative — propose an amen
 
 1. **Architecture charter built in** — the charter workflow, run on TrailStep, producing an approved charter.
 2. **Rules + charter encoded into agents** — `trailstep-architecture` skill regenerated from the manifest and
-   carrying the charter; `sub-agents` and `create-flows` cite both.
+   carrying the charter; `mountain/flows` and `create-flows` cite both.
 3. **Re-architecture round under the updated standards.**
 4. **Every package expanded and re-architected to those standards** (manifest coverage beyond `core`).
 5. **Re-organize into `engine/` / `trailleap/` / `mountain/`.**
@@ -46,9 +46,8 @@ Current phase status and open ordering amendments live in that doc, not here.
 │   └── provider-pi/      # Pi provider adapter package (`@trailstep/provider-pi`)
 ├── trailleap/            # Composable process block layer (empty until block content is admitted)
 ├── mountain/            # Opinionated factory layer (`@mountain/*`)
-│   ├── flows/            # Reusable workflow package (`@mountain/flows`: architecture-charter, grill-it-away, take-it-away)
+│   ├── flows/            # Reusable workflow package (`@mountain/flows`: orchestrator, agent-cell, architecture-charter, grill-it-away, take-it-away)
 │   ├── create-flows/     # Deprecated `@trailstep/create-flows` compatibility alias for `@mountain/flows`
-│   ├── sub-agents/       # Reusable delegate/sub-agent workflows
 │   ├── arch/             # Generic architecture checker (`@mountain/arch`)
 │   ├── policy/           # Generic manifest schema, defaults and loader (`@mountain/policy`)
 │   └── trailstep-policy/ # TrailStep-only policy pack: repo rules and allowlists (private)

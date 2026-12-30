@@ -39,7 +39,7 @@ flowchart TD
 - **Durable:** runs persist to `.trailstep/runs/` — inspectable, resumable, and retryable with `trailstep retry` / `trailstep continue`.
 - **Typed:** TypeScript-first authoring with `defineWorkflow`, `step`, and `done`; inputs and outputs are validated at every boundary.
 - **Loops, not just chains:** implement → review → next story, with plan review and story routing built in.
-- **Parallel when it helps:** fan out independent explore / implement / review delegates to isolated git worktrees, then continue the main flow (see [Parallel sub-agents](#parallel-sub-agents-in-one-minute)).
+- **Parallel when it helps:** fan out independent explore / implement / review agent cells to isolated git worktrees through the durable `orchestrator` conductor, then continue the main flow (see [Orchestrated agent cells in one minute](#orchestrated-agent-cells-in-one-minute)).
 - **Provider-agnostic:** works with Pi, Claude Code, and pluggable providers — no lock-in.
 - **Agent-native:** `trailstep add` publishes workflows through the TrailStep MCP server and packaged skills so agents know when and how to run them.
 - **Observable:** local run artifacts and a local dashboard ([run it yourself](engine/dashboard/README.md)) for every step, delegate, and review.
@@ -51,10 +51,10 @@ flowchart TD
 | One growing transcript every stage must read | Each step runs in its own agent session with a narrow prompt and purpose |
 | Free-text notes between stages | Typed, validated JSON handoffs between steps |
 | Restart from scratch on failure | Failed or interrupted runs resume with `trailstep retry` / `trailstep continue` |
-| Loops and parallel work improvised per chat | Loops and parallel delegates are part of the workflow |
+| Loops and parallel work improvised per chat | Loops and parallel agent cells are part of the workflow |
 | Agents driven from outside the system | Registered workflows are discoverable and runnable through the MCP server's six static tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_watch`, `trst_answer`, `trst_resume`), so agents know when and how to call them |
 
-> Example in this repo: `grill-it-away` interviews you until the request is clear, then `take-it-away` plans, slices stories, implements and reviews story-by-story (in loops, with parallel delegates where useful), and opens a PR — all resumable. See [From tiny workflows to workflow systems](#from-tiny-workflows-to-workflow-systems).
+> Example in this repo: `grill-it-away` interviews you until the request is clear, then `take-it-away` plans, slices stories, implements and reviews story-by-story (in loops, with parallel agent cells where useful), and opens a PR — all resumable. See [From tiny workflows to workflow systems](#from-tiny-workflows-to-workflow-systems).
 
 ## Quick start
 
@@ -215,42 +215,39 @@ The bullets at the top are powered by one mechanism: continuations. A workflow s
 
 See [Authoring workflows](https://github.com/chily-john/trailstep/blob/main/engine/authoring/README.md) and [Architecture](https://github.com/chily-john/trailstep/blob/main/.mountain/README.md) for the full lifecycle.
 
-## Parallel sub-agents in one minute
+## Orchestrated agent cells in one minute
 
-Fan out independent tasks — explore, implement, review — to focused delegates at once:
+`@mountain/flows` ships the durable conductor `orchestrator` and the generic bounded `agentCell` it fans out. The conductor loads the project's accepted `.mountain/` architecture once (failing closed when it is missing), decides the next action, and dispatches one or more profiled cells in parallel on isolated worktrees; it asks the owner through a durable wait only when a direction-changing decision is needed.
 
 ```json
 {
-  "context": "Shared repo context for every delegate.",
-  "worktree": { "enabled": true, "baseRef": "main" },
-  "tasks": [
-    { "id": "map-parser", "mode": "explore", "task": "Map parser failure area" },
-    { "id": "fix-parser", "mode": "implement", "task": "Fix path normalization" },
-    { "id": "review-parser", "mode": "review", "task": "Review the parser fix" }
-  ]
+  "request": "Add CSV export to the reporting CLI and update its tests.",
+  "context": "Owner prefers a small, focused change.",
+  "maxActions": 16
 }
 ```
 
-Save that as `delegate-parallel-input.json` and run it. Inside a checkout of this repository, use the workspace build of the CLI — note that `pnpm exec trailstep` resolves to the globally installed CLI, not the dev build:
+Save that as `orchestrator-input.json` and run it. Inside a checkout of this repository, use the workspace build of the CLI — note that `pnpm exec trailstep` resolves to the globally installed CLI, not the dev build:
 
 ```bash
-node engine/cli/dist/index.js ./mountain/sub-agents#delegateParallel --input-file delegate-parallel-input.json
+node engine/cli/dist/index.js ./mountain/flows#orchestrator --input-file orchestrator-input.json
 ```
 
-With `@trailstep/sub-agents` registered, the published equivalent is:
+With `@mountain/flows` registered, the published equivalent is:
 
 ```bash
-trailstep project/delegateParallel --input-file delegate-parallel-input.json
+trailstep project/orchestrator --input-file orchestrator-input.json
 ```
 
-- Each task runs in a managed git worktree at `.trailstep/worktrees/<runName>/<taskId>` (branch `trailstep/delegate/<runName>/<taskId>`), cleaned up automatically when it completes cleanly.
-- `delegateParallel` returns the raw parallel branch outputs; merging and final aggregation are intentionally left to the parent agent.
+- Each dispatched task runs as an `agentCell` profile (`general`, `explorer`, `planner`, `plan-reviewer`, `implementer`, `reviewer`, `validator`) with deterministic unique branch ids and worktree paths/branches.
+- `agentCell` is also runnable directly with `trailstep @mountain/flows#agentCell --input-file agent-cell-input.json`; callers invoking it more than once in a run pass distinct explicit `branchId` invocation options.
+- The conductor returns a typed output and terminal message; read it with `trailstep output <runName> --message`.
 
-See [`mountain/sub-agents/README.md`](mountain/sub-agents/README.md) for delegate modes and options.
+See [`mountain/flows/README.md`](mountain/flows/README.md) for profiles, orchestrator actions, waits, and worktree options.
 
 ## From tiny workflows to workflow systems
 
-The same primitives power larger reusable workflow packages. `@trailstep/sub-agents` publishes delegate workflows for focused sub-agent work, and `@mountain/flows` currently publishes durable, retry-aware workflows built from the same primitives: the generic bounded `agent-cell` loop, the durable `orchestrator` conductor, the interactive `grill-it-away` clarify loop, the `take-it-away` implementation pipeline, and `architectureCharter` for evidence-linked architecture charters. Workflow state and sub-agent memory are recorded under `.trailstep/runs/<runName>/`, so interrupted work resumes with `trailstep retry` or `trailstep continue` instead of restarting planning; the clarify → plan → review → implement shape is the loop shown at the top of this README. See [`mountain/flows/README.md`](mountain/flows/README.md) for full behavior and usage details. These workflows are examples of what can be built on TrailStep; they are not the limit of the model.
+The same primitives power larger reusable workflow packages. `@mountain/flows` currently publishes durable, retry-aware workflows built from the same primitives: the generic bounded `agent-cell` loop, the durable `orchestrator` conductor, the interactive `grill-it-away` clarify loop, the `take-it-away` implementation pipeline, and `architectureCharter` for evidence-linked architecture charters. Workflow state and sub-agent memory are recorded under `.trailstep/runs/<runName>/`, so interrupted work resumes with `trailstep retry` or `trailstep continue` instead of restarting planning; the clarify → plan → review → implement shape is the loop shown at the top of this README. See [`mountain/flows/README.md`](mountain/flows/README.md) for full behavior and usage details. These workflows are examples of what can be built on TrailStep; they are not the limit of the model.
 
 ## Documentation
 

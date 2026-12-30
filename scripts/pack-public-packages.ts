@@ -104,7 +104,7 @@ const GENERIC_DIST_FORBIDDEN = [
   /trailstep/iu,
   /factory-arch/u,
   /\.trailstep/u,
-  /(?<!\.)mountain\/(?:flows|sub-agents|arch|trailstep-policy)/u,
+  /(?<!\.)mountain\/(?:flows|arch|trailstep-policy)/u,
   /engine\/(?:core|cli|authoring|dashboard|trailtest|mcp|provider-[a-z]+)/u,
   /create-flows/iu,
   /report-trees/iu,

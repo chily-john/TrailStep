@@ -45,7 +45,6 @@ Layers, low → high (project order): `checker-policy`, `checker`, `runtime`, `s
 - `provider-codex` — `engine/provider-codex`, layer: `surfaces`, gate: block.
 - `provider-gemini` — `engine/provider-gemini`, layer: `surfaces`, gate: block.
 - `provider-pi` — `engine/provider-pi`, layer: `surfaces`, gate: block.
-- `sub-agents` — `mountain/sub-agents`, layer: `mountain`, gate: block.
 - `trailtest` — `engine/trailtest`, layer: `surfaces`, gate: block.
 - `create-flows` — `mountain/create-flows`, layer: `legacy`, gate: block.
 - `policy` — `mountain/policy`, layer: `checker-policy`, gate: block.

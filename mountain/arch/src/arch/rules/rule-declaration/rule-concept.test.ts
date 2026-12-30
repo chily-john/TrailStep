@@ -71,13 +71,13 @@ describe("N-3 concept ownership", () => {
   it("accepts an owner in another package when the module is a readable production module", () => {
     const diagnostics = run(
       {
-        "packages/sub-agents/src/workflows.ts":
+        "packages/widgets/src/workflows.ts":
           'export const workflows = { delegate: ["prepare-delegate-turn"] } as const;\n',
       },
       [
         {
           concept: "workflow routing",
-          ownerPath: "packages/sub-agents/src/workflows.ts",
+          ownerPath: "packages/widgets/src/workflows.ts",
           symbols: ["workflows"],
           status: "aligned",
         },
@@ -90,13 +90,13 @@ describe("N-3 concept ownership", () => {
   it("rejects a test module as an owner outside this tree", () => {
     const diagnostics = run(
       {
-        "packages/sub-agents/src/workflows.test.ts":
+        "packages/widgets/src/workflows.test.ts":
           'export const workflows = { delegate: ["prepare-delegate-turn"] } as const;\n',
       },
       [
         {
           concept: "workflow routing",
-          ownerPath: "packages/sub-agents/src/workflows.test.ts",
+          ownerPath: "packages/widgets/src/workflows.test.ts",
           symbols: ["workflows"],
           status: "aligned",
         },

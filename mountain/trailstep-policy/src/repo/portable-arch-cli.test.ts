@@ -98,7 +98,7 @@ describe("portable architecture CLI entry", () => {
       edges: { total: number };
       strictViolations: number;
     };
-    expect(written.trees).toHaveLength(16);
+    expect(written.trees).toHaveLength(15);
     // Slice D measured evidence: +1 production file and +2 edges over the
     // Slice C baseline 1141/3446 (watch cursor/log/result modules and their
     // imports in the CLI tree). Slice D fix round 1 adds +1 CLI test edge
@@ -169,8 +169,10 @@ describe("portable architecture CLI entry", () => {
     // adds workflow modules/tests and ref helpers: 1206 files / 3681 edges.
     // Slice 2 fix3 adds branch-replay-events plus the shared branch settlement
     // wiring across scheduler, retry-plan and replay: 1207 files / 3693 edges.
-    expect(written.files.total).toBe(1207);
-    expect(written.edges.total).toBe(3693);
+    // Slice 3 retires the removed delegate package: 1207 -> 1191 files and
+    // 3693 -> 3667 edges (16 files / 26 edges removed).
+    expect(written.files.total).toBe(1191);
+    expect(written.edges.total).toBe(3667);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

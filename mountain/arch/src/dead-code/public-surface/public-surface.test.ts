@@ -449,13 +449,13 @@ describe("test-consumed supplementary classification", () => {
         },
         { private: true },
       ),
-      ...packageFiles("sub-agents", "export const root = 1;\n", {
+      ...packageFiles("widgets", "export const root = 1;\n", {
         "consumer.test.ts":
           'import { runStub, type FakeOutputRouteInput } from "@fixture/trailtest";\nvoid runStub;\ntype T = FakeOutputRouteInput;\n',
       }),
     });
 
-    const surface = measureTestConsumedSurface([{ root: "packages/sub-agents" }], io);
+    const surface = measureTestConsumedSurface([{ root: "packages/widgets" }], io);
 
     expect(surface.problems).toEqual([]);
     expect(surface.sites.has(siteKey("packages/trailtest/src/index.ts", "RunOptions"))).toBe(true);

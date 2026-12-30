@@ -8,7 +8,7 @@
  * visits for each terminal scenario.
  *
  * The declaration is not trusted by itself. `workflow-routing.test.ts` proves it
- * three ways, the same way the `@trailstep/sub-agents` pilot does:
+ * three ways:
  *
  * - inventory: every `step({ id: "..." })` string literal under `src/` appears
  *   here, and every id declared here exists in `src/` — a step cannot be born

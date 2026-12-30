@@ -94,10 +94,6 @@ function releaseRootFiles(rootManifestName: string): Record<string, string> {
       dependencies: { "@trailstep/authoring": "workspace:*" },
       peerDependencies: { "@trailstep/authoring": "^1.2.3" },
     },
-    "sub-agents": {
-      dependencies: { "@trailstep/authoring": "workspace:*" },
-      peerDependencies: { "@trailstep/authoring": "^1.2.3" },
-    },
   };
   for (const [directory, extra] of Object.entries(packages)) {
     files[`packages/${directory}/package.json`] = publicManifest(`@trailstep/${directory}`, extra);

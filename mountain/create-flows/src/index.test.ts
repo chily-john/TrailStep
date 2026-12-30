@@ -16,8 +16,10 @@ describe("@trailstep/create-flows deprecated alias", () => {
     ];
     expect(ids).toEqual(["architecture-charter", "grill-it-away", "take-it-away"]);
     expect(Object.keys(workflows).sort()).toEqual([
+      "agentCell",
       "architectureCharter",
       "grillItAway",
+      "orchestrator",
       "takeItAway",
     ]);
   });

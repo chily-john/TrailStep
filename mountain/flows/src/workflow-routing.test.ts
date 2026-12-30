@@ -360,8 +360,8 @@ describe("declared workflow routing", () => {
     for (const [registrationName, target] of Object.entries(registration)) {
       const exportName = target.slice(target.indexOf("#") + 1);
       const workflowId = workflowIdOf(exportedByName.get(exportName));
-      // Unlike `@trailstep/sub-agents`, the registration name is not always the
-      // workflow id (`takeItAway` registers `take-it-away`). The registration
+      // The registration name is not always the workflow id (`takeItAway`
+      // registers `take-it-away`). The registration
       // name is what this manifest keys on; the export it points at must be a
       // defined workflow, or the registered route would describe nothing.
       expect(workflowId, `registration ${registrationName} -> ${target}`).toBeTypeOf("string");

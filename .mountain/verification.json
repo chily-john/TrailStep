@@ -5,7 +5,7 @@
     "focusedTests": "pnpm --filter @mountain/flows test:fast",
     "fullGate": "pnpm verify",
     "realSurface": "pnpm build",
-    "generatedSync": "pnpm arch:check --emit-skill .agents/skills/trailstep-architecture/SKILL.md"
+    "generatedSync": "pnpm arch:sync"
   },
-  "guidance": "Focused test variants: `pnpm --filter <pkg> test:fast` for one package, or `pnpm exec vitest run <file>` for one test file. `pnpm arch:check --check` (or `pnpm arch:check --changed`) is the read-only drift check. `generatedSync` (`pnpm arch:check --emit-skill .agents/skills/trailstep-architecture/SKILL.md`) is a REGENERATE command that writes the tracked `.agents/skills/trailstep-architecture/SKILL.md`; do NOT run it during routine verification or to check drift. `realSurface: \"pnpm build\"` is a self-contained build, not a smoke exercise. `pnpm run pack:consumer:check` is the packed-consumer surface check that requires a prior build; run it explicitly in the final gate set and live validation after `pnpm build`."
+  "guidance": "Focused test variants: `pnpm --filter <pkg> test:fast` for one package, or `pnpm exec vitest run <file>` for one test file. `pnpm arch:check --check` (or `pnpm arch:check --changed`) is the read-only drift check. `generatedSync` (`pnpm arch:sync`) is a REGENERATE command that writes the tracked architecture skill/prompt and CLI command blocks; do NOT run it during routine verification or to check drift. `realSurface: \"pnpm build\"` is a self-contained build, not a smoke exercise. `pnpm run pack:consumer:check` is the packed-consumer surface check that requires a prior build; run it explicitly in the final gate set and live validation after `pnpm build`."
 }

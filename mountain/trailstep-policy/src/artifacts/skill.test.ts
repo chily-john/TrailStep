@@ -51,7 +51,10 @@ function withExtraStrictRule(rule: string, spec: RuleSpec): ArchRegistry {
 
 describe("generated architecture skill", () => {
   it("is byte-identical to the committed artifact", () => {
-    expect(renderSkill(manifest)).toBe(readCommittedSkill(REPO_ROOT));
+    expect(
+      renderSkill(manifest),
+      `Generated architecture skill drifted; run \`pnpm arch:sync\` to update ${SKILL_ARTIFACT_PATH}.`,
+    ).toBe(readCommittedSkill(REPO_ROOT));
   });
 
   it("represents a manifest change without regeneration as drift", () => {
@@ -90,6 +93,7 @@ describe("generated architecture skill", () => {
       "pnpm arch:check --check",
       "pnpm arch:check",
       "pnpm arch:explain",
+      "pnpm arch:sync",
       "pnpm check:dead-code:gate",
       "fourth strict instrument beside `V-6b`, `N-3`",
       "pnpm verify:quick",

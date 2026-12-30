@@ -23,9 +23,9 @@ const CHECK_PUBLIC_PACKAGE_METADATA_SCRIPT = join(
 );
 
 /** Run the real script against a fixture root (behavioral, no test-only export). */
-function runCheckPublicPackageMetadata(root: string): string {
+function runCheckPublicPackageMetadata(root: string, args: readonly string[] = []): string {
   try {
-    execFileSync(process.execPath, [CHECK_PUBLIC_PACKAGE_METADATA_SCRIPT], {
+    execFileSync(process.execPath, [CHECK_PUBLIC_PACKAGE_METADATA_SCRIPT, ...args], {
       cwd: root,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -35,6 +35,13 @@ function runCheckPublicPackageMetadata(root: string): string {
     const failed = error as { readonly stderr?: string; readonly stdout?: string };
     return `${failed.stdout ?? ""}${failed.stderr ?? ""}`;
   }
+}
+
+function runCheckPublicPackageMetadataOutput(root: string, args: readonly string[] = []) {
+  return spawnSync(process.execPath, [CHECK_PUBLIC_PACKAGE_METADATA_SCRIPT, ...args], {
+    cwd: root,
+    encoding: "utf8",
+  });
 }
 
 const createdRoots: string[] = [];
@@ -148,6 +155,39 @@ describe("W5 single repository inventory reader", () => {
     });
 
     expect(runCheckPublicPackageMetadata(root)).toMatch(/workspace roots must be enumerable/u);
+  });
+
+  it("validates one public package in --package mode without needing the rest of the workspace", async () => {
+    const root = await workspaceFixture({
+      "mountain/flows/package.json": publicManifest("@mountain/flows"),
+      "mountain/flows/README.md": "readme\n",
+      "mountain/flows/LICENSE": "license\n",
+    });
+
+    const result = runCheckPublicPackageMetadataOutput(root, ["--package", "mountain/flows"]);
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("Public package metadata verified for mountain/flows.");
+  });
+
+  it("fails --package mode on metadata drift and rejects paths outside the root", async () => {
+    const root = await workspaceFixture({
+      "mountain/flows/package.json": publicManifest("@mountain/flows", { license: "MIT" }),
+      "mountain/flows/README.md": "readme\n",
+      "mountain/flows/LICENSE": "license\n",
+    });
+
+    const drift = runCheckPublicPackageMetadataOutput(root, ["--package", "mountain/flows"]);
+    expect(drift.status).toBe(1);
+    expect(drift.stderr).toContain("@mountain/flows must use Apache-2.0");
+
+    const escaped = runCheckPublicPackageMetadataOutput(root, ["--package", "../escape"]);
+    expect(escaped.status).toBe(1);
+    expect(escaped.stderr).toContain("must name a package directory inside");
+
+    const missingValue = runCheckPublicPackageMetadataOutput(root, ["--package"]);
+    expect(missingValue.status).toBe(1);
+    expect(missingValue.stderr).toContain("--package requires a package directory path");
   });
 });
 

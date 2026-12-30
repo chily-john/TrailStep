@@ -52,9 +52,23 @@ function packageJson(name: string): string {
 describe("top-level .trailstep registry hygiene", () => {
   it("accepts every registered entry and rejects unregistered or legacy entries", () => {
     const allowed = script.TRAILSTEP_TOP_LEVEL_ALLOWLIST;
+    // Independent literal pin: adding or removing a registered top-level entry
+    // is a deliberate edit to both the allowlist and this expectation.
+    const expectedEntries = [
+      ".gitignore",
+      "config.json",
+      "config-local.json",
+      "runs",
+      "tmp",
+      "sessions",
+      "worktrees",
+      "mcp",
+      ".storage-lifecycle.json",
+      ".storage-lifecycle.lock",
+    ];
     expect(new Set(allowed).size).toBe(allowed.length);
-    expect(allowed).toHaveLength(10);
-    expect(script.unregisteredTrailstepEntries(allowed)).toEqual([]);
+    expect([...allowed].sort()).toEqual([...expectedEntries].sort());
+    expect(script.unregisteredTrailstepEntries(expectedEntries)).toEqual([]);
 
     for (const legacy of ["arch", "work-orders", "inputs", "scratch", "unexpected"]) {
       expect(script.unregisteredTrailstepEntries([...allowed, legacy])).toEqual([legacy]);

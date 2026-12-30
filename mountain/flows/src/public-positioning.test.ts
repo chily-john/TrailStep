@@ -1,4 +1,7 @@
+import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
@@ -7,13 +10,7 @@ describe("public package positioning", () => {
     const packageJson = JSON.parse(
       await readFile(new URL("../package.json", import.meta.url), "utf8"),
     ) as {
-      name?: string;
       description?: string;
-      license?: string;
-      repository?: { type?: string; url?: string };
-      bugs?: { url?: string };
-      homepage?: string;
-      publishConfig?: { access?: string };
       files?: string[];
       keywords?: string[];
       trailstep?: {
@@ -23,18 +20,26 @@ describe("public package positioning", () => {
     const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
     const indexSource = await readFile(new URL("./index.ts", import.meta.url), "utf8");
 
-    expect(packageJson.name).toBe("@mountain/flows");
-    expect(packageJson[["pri", "vate"].join("") as keyof typeof packageJson]).not.toBe(true);
+    // Shared package metadata (license, repository, bugs, homepage, publish
+    // config, files/main/types/exports, README/LICENSE presence and package
+    // name) is validated by the single home in scripts/check-public-package-metadata.ts.
+    const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+    const metadataCheck = spawnSync(
+      process.execPath,
+      [
+        join(repoRoot, "scripts", "check-public-package-metadata.ts"),
+        "--package",
+        "mountain/flows",
+      ],
+      { cwd: repoRoot, encoding: "utf8" },
+    );
+    expect(
+      metadataCheck.status,
+      `public package metadata check failed:\n${metadataCheck.stdout}${metadataCheck.stderr}`,
+    ).toBe(0);
+    expect(metadataCheck.stdout).toContain("Public package metadata verified for mountain/flows.");
+
     expect(packageJson.description).toMatch(/public|reusable|general-purpose/i);
-    expect(packageJson.license).toBe("Apache-2.0");
-    expect(packageJson.repository).toEqual({
-      type: "git",
-      url: "git+ssh://git@github.com/chily-john/trailstep.git",
-    });
-    expect(packageJson.bugs?.url).toBe("https://github.com/chily-john/trailstep/issues");
-    expect(packageJson.homepage).toBe("https://github.com/chily-john/trailstep#readme");
-    expect(packageJson.publishConfig?.access).toBe("public");
-    expect(packageJson.files).toEqual(expect.arrayContaining(["dist", "README.md", "LICENSE"]));
     expect(packageJson.files).not.toContain("shared");
     expect(packageJson.keywords).toContain("trailstep-workflow");
     expect(packageJson.trailstep?.workflows).toEqual({

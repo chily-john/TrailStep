@@ -44,9 +44,10 @@ describe("usageText", () => {
 
   it("keeps the README common command block equal to the catalog command surface", async () => {
     const readme = await readFile(join(packageRoot, "README.md"), "utf8");
-    expect(fencedBlockAfterHeading(readme, "## Common commands")).toBe(
-      commandUsageLines().join("\n"),
-    );
+    expect(
+      fencedBlockAfterHeading(readme, "## Common commands"),
+      "README command block drifted; run `pnpm arch:sync` to update engine/cli/README.md.",
+    ).toBe(commandUsageLines().join("\n"));
   });
 
   it("documents the machine contract, discovery, and watch sections in the README", async () => {

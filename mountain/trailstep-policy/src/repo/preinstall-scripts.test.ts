@@ -16,6 +16,20 @@ import {
 /** Relative imports are only meaningful in the TypeScript entry points. */
 const TYPESCRIPT_EXTENSION = ".ts";
 
+/** Independent literal inventory: adding a scripts/ entry is a deliberate edit. */
+const EXPECTED_SCRIPT_ENTRYPOINTS = [
+  "scripts/arch-inventory.ts",
+  "scripts/arch-sync.ts",
+  "scripts/changed-lane.ts",
+  "scripts/check-local-artifact-ignore.ts",
+  "scripts/check-lockfile-sync.ts",
+  "scripts/check-packed-consumer.ts",
+  "scripts/check-public-package-metadata.ts",
+  "scripts/pack-public-packages.ts",
+  "scripts/refresh-openviking-index.sh",
+  "scripts/sandbox.ts",
+] as const;
+
 const repoRoot = findRepoRoot();
 
 /** The rejection message the real-file scan reports: file, specifier, and fix. */
@@ -174,7 +188,8 @@ describe("pre-install scripts", () => {
     // Report the offending file and its fix before the inventory diff, so a
     // hostile addition fails with the ruling instead of a bare list mismatch.
     expect(failures.join("\n")).toBe("");
-    expect(files.slice().sort()).toEqual([...SCRIPT_ENTRYPOINTS].sort());
+    expect([...SCRIPT_ENTRYPOINTS].sort()).toEqual([...EXPECTED_SCRIPT_ENTRYPOINTS].sort());
+    expect(files.slice().sort()).toEqual([...EXPECTED_SCRIPT_ENTRYPOINTS].sort());
   });
 
   it("points every node scripts/ entry at an existing file", () => {
@@ -312,6 +327,27 @@ function runCheck(root: string) {
 }
 
 describe("check-lockfile-sync settings", () => {
+  it("prints clean-tree and --lockfile-only fix guidance for manifest drift", () => {
+    const root = fixture({});
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({
+        name: "fixture-root",
+        private: true,
+        devDependencies: { "left-pad": "^2.0.0" },
+      }),
+      "utf8",
+    );
+
+    const result = runCheck(root);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("devDependencies > left-pad specifier mismatch");
+    expect(result.stderr).toContain("pnpm install --lockfile-only");
+    expect(result.stderr).toContain("CLEAN tree");
+    expect(result.stderr).toContain("pnpm install --frozen-lockfile");
+  });
+
   it("accepts a lockfile whose settings match the pnpm defaults", () => {
     const root = fixture({});
 

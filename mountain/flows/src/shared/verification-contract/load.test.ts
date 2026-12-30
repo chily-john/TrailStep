@@ -36,7 +36,7 @@ function validDocument(): Record<string, unknown> {
       focusedTests: "pnpm --filter @mountain/flows test:fast",
       fullGate: "pnpm verify",
       realSurface: "pnpm build",
-      generatedSync: "pnpm arch:check --emit-skill .agents/skills/trailstep-architecture/SKILL.md",
+      generatedSync: "pnpm arch:sync",
     },
     guidance: "Use focused test variants for local loops.",
   };
@@ -242,7 +242,7 @@ describe("loadVerificationContract", () => {
       focusedTests: "pnpm --filter @mountain/flows test:fast",
       fullGate: "pnpm verify",
       realSurface: "pnpm build",
-      generatedSync: "pnpm arch:check --emit-skill .agents/skills/trailstep-architecture/SKILL.md",
+      generatedSync: "pnpm arch:sync",
     });
     expect(result.contract.guidance).toContain("pnpm --filter <pkg> test:fast");
     expect(result.contract.guidance).toContain("pnpm exec vitest run <file>");
@@ -257,7 +257,14 @@ describe("loadVerificationContract", () => {
     const flowsPackage = JSON.parse(
       await readFile(join(repoRoot, "mountain/flows/package.json"), "utf8"),
     ) as { scripts?: Record<string, string> };
-    for (const scriptName of ["lint", "verify", "build", "arch:check", "pack:consumer:check"]) {
+    for (const scriptName of [
+      "lint",
+      "verify",
+      "build",
+      "arch:check",
+      "arch:sync",
+      "pack:consumer:check",
+    ]) {
       expect(typeof rootPackage.scripts?.[scriptName], scriptName).toBe("string");
     }
     expect(typeof flowsPackage.scripts?.["test:fast"]).toBe("string");

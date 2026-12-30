@@ -40,7 +40,10 @@ function withExtraStrictRule(rule: string, spec: RuleSpec): ArchManifest {
 
 describe("generated mechanical-rule prompt snippet", () => {
   it("is byte-identical to the committed create-flows artifact", () => {
-    expect(renderPrompt(manifest)).toBe(readCommittedPrompt(REPO_ROOT));
+    expect(
+      renderPrompt(manifest),
+      `Generated architecture prompt drifted; run \`pnpm arch:sync\` to update ${PROMPT_ARTIFACT_PATH}.`,
+    ).toBe(readCommittedPrompt(REPO_ROOT));
   });
 
   it("represents a manifest change without regeneration as drift", () => {
@@ -76,6 +79,7 @@ describe("generated mechanical-rule prompt snippet", () => {
       "pnpm arch:check --changed",
       "pnpm arch:check --check",
       "pnpm arch:explain <rule>",
+      "pnpm arch:sync",
       "pnpm verify:quick",
       "pnpm verify",
     ]) {

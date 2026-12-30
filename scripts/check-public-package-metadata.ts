@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { basename, join, posix, resolve } from "node:path";
+import { basename, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import type { ArchInventoryApi } from "./arch-inventory.js";
@@ -147,6 +147,38 @@ function expectedReleasePackageName(directory: string): string {
   return `@trailstep/${basename(directory)}`;
 }
 
+function packageDirectoryPath(root: string, packageDirectory: string): string {
+  const resolved = resolve(root, packageDirectory);
+  const relativePath = relative(root, resolved).split(sep).join("/");
+  if (
+    relativePath === "" ||
+    relativePath === "." ||
+    relativePath.startsWith("../") ||
+    relativePath === ".." ||
+    isAbsolute(relativePath)
+  ) {
+    throw new Error(`--package ${packageDirectory} must name a package directory inside ${root}`);
+  }
+  return relativePath;
+}
+
+/**
+ * Single-package mode: validates one public package's manifest metadata and
+ * required README/LICENSE files with the same assertions the workspace-wide
+ * default mode uses, without requiring the rest of the workspace to be present.
+ */
+function verifyPublicPackageMetadataForPackage(root: string, packageDirectory: string): void {
+  const packagePath = packageDirectoryPath(root, packageDirectory);
+  const manifest = readJson<Manifest>(root, posix.join(packagePath, "package.json"));
+  assert.equal(
+    manifest.name,
+    expectedReleasePackageName(packagePath),
+    `${packagePath}/package.json must name ${expectedReleasePackageName(packagePath)}`,
+  );
+  assert.notEqual(manifest.private, true, `${manifest.name} must be a public package`);
+  assertPublicNpmMetadata(root, manifest, packagePath);
+}
+
 function verifyPublicPackageMetadata(root: string): void {
   const rootPackage = readJson<Manifest>(root, "package.json");
   const changesetConfig = readJson<{ ignore?: string[] }>(root, ".changeset/config.json");
@@ -278,12 +310,50 @@ function verifyPublicPackageMetadata(root: string): void {
   }
 }
 
+function parseArgs(argv: readonly string[]): { readonly packageDirectory?: string } {
+  let packageDirectory: string | undefined;
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index] ?? "";
+    if (argument === "--package") {
+      const value = argv[index + 1];
+      if (value === undefined || value.startsWith("-")) {
+        throw new Error("--package requires a package directory path.");
+      }
+      packageDirectory = value;
+      index += 1;
+      continue;
+    }
+    if (argument.startsWith("--package=")) {
+      const value = argument.slice("--package=".length);
+      if (value === "") {
+        throw new Error("--package requires a package directory path.");
+      }
+      packageDirectory = value;
+      continue;
+    }
+    throw new Error(`unknown argument "${argument}".`);
+  }
+  return packageDirectory === undefined ? {} : { packageDirectory };
+}
+
 function isMainModule(): boolean {
   const entry = process.argv[1];
   return entry !== undefined && pathToFileURL(resolve(entry)).href === import.meta.url;
 }
 
 if (isMainModule()) {
-  verifyPublicPackageMetadata(process.cwd());
-  console.log("Public package metadata verified.");
+  try {
+    const { packageDirectory } = parseArgs(process.argv.slice(2));
+    const root = process.cwd();
+    if (packageDirectory === undefined) {
+      verifyPublicPackageMetadata(root);
+      console.log("Public package metadata verified.");
+    } else {
+      verifyPublicPackageMetadataForPackage(root, packageDirectory);
+      console.log(`Public package metadata verified for ${packageDirectory}.`);
+    }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
 }

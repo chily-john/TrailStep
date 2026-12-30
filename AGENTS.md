@@ -69,6 +69,7 @@ Current phase status and open ordering amendments live in that doc, not here.
 - Preflight: `pnpm preflight` / `pnpm verify:full` (CI-equivalent local check including dead-code gate; requires a base ref and is not for every edit)
 - Build: `pnpm build`
 - Format: `pnpm format`
+- Generated artifact sync: `pnpm arch:sync` (regenerates the architecture skill/prompt and CLI command blocks from their single sources)
 - Public package metadata readiness: `pnpm check:public-packages`
 - Public package tarball readiness: `pnpm run pack:public:dry-run`
 - Packed-tarball consumer chain: `pnpm run pack:consumer:check` (after `pnpm build`)

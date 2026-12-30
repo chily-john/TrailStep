@@ -9,8 +9,10 @@
 //   - a `settings` block that disagrees with the declared pnpm settings or the pnpm defaults
 //     (for example autoInstallPeers true in the lockfile while config says false, or an
 //     inert legacy .npmrc key that pnpm ignores)
-// Fix for both: run `pnpm install` on a CLEAN tree whose manifest changes are already
-// committed, then commit the updated pnpm-lock.yaml.
+// Fix for both: commit manifest changes first, then on a CLEAN tree run
+// `pnpm install --lockfile-only` (or `pnpm install`) and commit the updated
+// pnpm-lock.yaml. Never regenerate on a dirty tree: uncommitted manifest edits
+// get baked into the lockfile and fail CI `pnpm install --frozen-lockfile`.
 //
 // Settings source of truth (pnpm 10+): `pnpm-workspace.yaml` declared settings override
 // legacy `.npmrc` keys, and otherwise pnpm's defaults apply. The lockfile freezes the
@@ -488,7 +490,10 @@ if (problems.length > 0) {
   }
   console.error("");
   console.error(
-    "Fix: commit manifest changes first, run `pnpm install` on a CLEAN tree, then commit pnpm-lock.yaml.",
+    "Fix: commit manifest changes first, then on a CLEAN tree run `pnpm install --lockfile-only` (or `pnpm install`) and commit pnpm-lock.yaml.",
+  );
+  console.error(
+    "Never regenerate the lockfile on a dirty tree: uncommitted manifest edits get baked in and fail CI `pnpm install --frozen-lockfile`.",
   );
   process.exit(1);
 }

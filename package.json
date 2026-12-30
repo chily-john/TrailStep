@@ -21,6 +21,8 @@
     "lint:changed": "node scripts/changed-lane.ts lint",
     "arch:check": "node mountain/trailstep-policy/launch.mjs",
     "arch:explain": "node mountain/trailstep-policy/launch.mjs --explain",
+    "arch:sync": "node scripts/arch-sync.ts",
+    "arch:diagnose-pins": "node mountain/trailstep-policy/launch.mjs --diagnose-pins",
     "verify": "pnpm check:lockfile-sync && pnpm check:public-packages && node scripts/check-local-artifact-ignore.ts && pnpm lint && pnpm typecheck && pnpm arch:check --check && pnpm check:dead-code:gate && pnpm exec turbo run test:fast",
     "verify:quick": "pnpm lint:changed && pnpm arch:check --changed",
     "preflight": "node scripts/changed-lane.ts preflight",

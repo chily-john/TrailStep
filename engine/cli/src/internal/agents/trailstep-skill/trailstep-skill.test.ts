@@ -70,7 +70,10 @@ describe("packaged TrailStep skill content", () => {
     const contentStart = fenceStart + "```bash\n".length;
     const fenceEnd = skill.indexOf("\n```", contentStart);
     expect(fenceEnd).toBeGreaterThanOrEqual(0);
-    expect(skill.slice(contentStart, fenceEnd)).toBe(commandUsageLines().join("\n"));
+    expect(
+      skill.slice(contentStart, fenceEnd),
+      "Packaged skill command catalog drifted; run `pnpm arch:sync` to update engine/cli/trailstep-skill/SKILL.md.",
+    ).toBe(commandUsageLines().join("\n"));
   });
 
   it("documents public TrailStep operations and provider guidance", async () => {

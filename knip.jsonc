@@ -30,8 +30,15 @@
     },
     "engine/*": {
       // Public barrel is the only production entry; tests are dev entries so their imports
-      // never mask an unbacked entry export in `--production`.
-      "entry": ["src/index.ts!", "src/**/*.test.ts", "test/**/*.test.ts"],
+      // never mask an unbacked entry export in `--production`. The CLI usage-sync module is
+      // also an explicit entry: the root arch:sync script spawns it by path, which knip's
+      // static script parser cannot follow.
+      "entry": [
+        "src/index.ts!",
+        "src/internal/command-contract/usage-sync.ts!",
+        "src/**/*.test.ts",
+        "test/**/*.test.ts"
+      ],
       "project": ["src/**/*.ts!", "!src/**/*.test.ts!", "!src/test/**!", "test/**/*.ts"]
     },
     "mountain/flows": {

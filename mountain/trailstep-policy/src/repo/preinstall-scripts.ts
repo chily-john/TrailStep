@@ -21,6 +21,7 @@ const SCRIPT_EXTENSIONS = [".ts", ".sh"] as const;
  */
 export const SCRIPT_ENTRYPOINTS = [
   "scripts/arch-inventory.ts",
+  "scripts/arch-sync.ts",
   "scripts/changed-lane.ts",
   "scripts/check-local-artifact-ignore.ts",
   "scripts/check-lockfile-sync.ts",

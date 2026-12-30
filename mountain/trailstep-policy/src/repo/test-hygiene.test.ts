@@ -459,5 +459,5 @@ describe("test hygiene", () => {
     // 394 files today: 381 test files plus 13 fixture/test-support helpers.
     expect(files.length).toBeGreaterThanOrEqual(390);
     expect(violationsFor(files)).toEqual([]);
-  }, 30_000); // Parses the whole workspace test/fixture set with the TS AST; explicit slow opt-in.
+  }, 90_000); // Parses the whole workspace test/fixture set with the TS AST; ~43s observed under concurrent load, so 90s opt-in.
 });

@@ -97,10 +97,13 @@ describe("run_workflow tool (thin adapter)", () => {
     await mkdir(join(cwd, "workflows"), { recursive: true });
     await writeFile(join(cwd, "workflows", "review.mjs"), workflowSource(), "utf8");
 
-    // Generous materialization budget so slow CI measures the fast path, not
-    // the timeout; the default stays 10000 ms for the MCP surface.
-    const verifyStartTimeoutMs = 15_000;
-    const startedAt = Date.now();
+    // Structural fast-path proof: the materialization budget is far longer
+    // than this test's own timeout (45s). Waiting the budget out — including
+    // the post-deadline materialization check — would time the test out and
+    // fail, so returning "started" inside the test proves the tool observed
+    // materialization without a host-load-sensitive wall-clock margin. The
+    // default stays 10000 ms for the MCP surface.
+    const verifyStartTimeoutMs = 600_000;
     const result = expectStarted(
       await runWorkflowTool({
         workflowRef: "./workflows/review.mjs",
@@ -112,17 +115,11 @@ describe("run_workflow tool (thin adapter)", () => {
         randomSuffix: () => "aabbccdd",
       }),
     );
-    const elapsedMs = Date.now() - startedAt;
 
     // Returning "started" at all proves the tool took the materialization
     // fast path instead of timing out; the long-running CLI continues in the
     // background and the assertions below observe its artifacts.
     expect(result.status).toBe("started");
-    // `started` can still be returned by the post-deadline materialization
-    // check, so bound the elapsed time well below the 15s budget: waiting the
-    // budget out fails here, while the 7.5s margin leaves room for spawning the
-    // CLI under parallel load.
-    expect(elapsedMs).toBeLessThan(verifyStartTimeoutMs / 2);
 
     // Real ids from the generate-run-name scheme (no Date.now fake).
     expect(result.runId).toBe("review-20260102-030405-aabbccdd");

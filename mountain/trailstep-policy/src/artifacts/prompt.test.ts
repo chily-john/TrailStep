@@ -89,6 +89,8 @@ describe("generated mechanical-rule prompt snippet", () => {
     expect(text).toContain("Band root: 12 logical children");
     expect(text).toContain("File: 600 lines");
     expect(text).toContain(".mountain/README.md");
+    expect(text).toContain("fixed alias that forwards no `--base`");
+    expect(text).toContain("TRAILSTEP_CHANGED_BASE");
     expect(text).toContain(manifest.docUri);
   });
 

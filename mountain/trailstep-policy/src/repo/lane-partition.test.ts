@@ -485,7 +485,7 @@ const FAST_LANE_SLOW_TIMEOUT_ALLOWLIST: Readonly<Record<string, readonly number[
   "mountain/trailstep-policy/src/repo/lane-partition.test.ts": [30_000],
   "mountain/trailstep-policy/src/repo/portable-arch-cli.test.ts": [60_000, 120_000],
   "mountain/trailstep-policy/src/repo/redundant-lint-entrypoint.test.ts": [60_000],
-  "mountain/trailstep-policy/src/repo/test-hygiene.test.ts": [30_000],
+  "mountain/trailstep-policy/src/repo/test-hygiene.test.ts": [90_000],
   "mountain/trailstep-policy/src/scorecard.test.ts": [120_000, 120_000, 120_000],
 };
 

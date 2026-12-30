@@ -389,33 +389,43 @@ describe("golden graph for the real tree", () => {
     );
   }, 30_000);
 
-  it("builds the full core/src graph in under four seconds", () => {
+  it("builds the full core/src graph within a load-tolerant CPU-time guard", () => {
     // DRAIN3 D6 shrank the production tree to 274 files / 1176 edges by moving
-    // the fixture modules out of core/src. Measured best-of-3 wall time is
-    // ~650 ms unloaded and ~2.5 s
-    // under a cold parallel `pnpm verify --force` (scheduler contention). The
-    // 4 s bound leaves headroom for that cold-parallel case while still
-    // catching a real regression (6x measured unloaded time); it is a
-    // regression guard, not a benchmark.
-    const samples: number[] = [];
+    // the fixture modules out of core/src. The regression guard measures
+    // process CPU time (user+system) rather than wall clock: under a cold
+    // parallel `pnpm verify --force` wall time was observed above 5 s from
+    // scheduler contention alone, while the build's own CPU work stays near
+    // the ~0.7 s unloaded baseline. Best-of-3 keeps a single GC/IO spike from
+    // deciding the verdict. A generous wall-clock ceiling remains as a hang
+    // guard; the 4 s CPU bound is ~5x the unloaded CPU work and still catches
+    // a real regression without being host-load sensitive.
+    const cpuSamples: number[] = [];
+    const wallSamples: number[] = [];
     let graph: ReturnType<typeof buildGraph> | undefined;
     for (let sample = 0; sample < 3; sample += 1) {
+      const cpuStartedAt = process.cpuUsage();
       const startedAt = performance.now();
       graph = buildGraph({
         projectRoot: REPO_ROOT,
         tsconfig: CORE_TSCONFIG,
         manifest,
       });
-      samples.push(performance.now() - startedAt);
+      wallSamples.push(performance.now() - startedAt);
+      const cpu = process.cpuUsage(cpuStartedAt);
+      cpuSamples.push((cpu.user + cpu.system) / 1_000);
     }
-    const elapsedMs = Math.min(...samples);
+    const elapsedCpuMs = Math.min(...cpuSamples);
+    const elapsedWallMs = Math.min(...wallSamples);
 
     expect(graph?.stats.files ?? 0).toBeGreaterThan(0);
     console.log(
-      `core/src graph wall time: best ${elapsedMs.toFixed(0)} ms of ` +
-        `[${samples.map((sample) => sample.toFixed(0)).join(", ")}] ms ` +
+      `core/src graph CPU time: best ${elapsedCpuMs.toFixed(0)} ms of ` +
+        `[${cpuSamples.map((sample) => sample.toFixed(0)).join(", ")}] ms; ` +
+        `wall best ${elapsedWallMs.toFixed(0)} ms of ` +
+        `[${wallSamples.map((sample) => sample.toFixed(0)).join(", ")}] ms ` +
         `(${graph?.stats.files ?? 0} files, ${graph?.stats.edges ?? 0} edges)`,
     );
-    expect(elapsedMs).toBeLessThan(4_000);
+    expect(elapsedCpuMs).toBeLessThan(4_000);
+    expect(elapsedWallMs).toBeLessThan(30_000);
   }, 60_000);
 });

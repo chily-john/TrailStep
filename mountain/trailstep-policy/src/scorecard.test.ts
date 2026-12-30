@@ -114,6 +114,8 @@ function buildCoreTreeScorecard(includeTests: boolean) {
  * 3 folders and 2 all-edge components / 10 folders on this tree (authoring 2,
  * runtime 8). The cross-group cycle never appears as an owner component.
  */
+/* Full core graph + scorecard builds run several TypeScript programs; the
+ * three golden cases opt in to 120s explicitly over the shared 10s default. */
 describe("golden scorecard over engine/core/src", () => {
   it("reproduces the evidence table and serializes byte-for-byte identically", () => {
     const firstBuild = buildCoreTreeScorecard(true);

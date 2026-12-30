@@ -44,6 +44,8 @@ async function registerWorkflow(dir: string, name: string, target: string): Prom
   );
 }
 
+// Real-CLI cases spawn the built CLI (measured up to ~6s under parallel load),
+// so those cases opt in to 30s explicitly over the shared 10s default.
 describe("trst_list_workflows / trst_describe_workflow spawn CLI workflows commands", () => {
   it("maps list arguments to CLI workflows list flags and returns the bare payload", async () => {
     const dir = await tempProject("mcp-list-wrapper-");
@@ -141,7 +143,7 @@ export default {
     expect((filtered.workflows as readonly unknown[]).length).toBe(1);
     const none = await trstListWorkflows({ cwd: dir, tag: "missing", cliEntry });
     expect(none.workflows).toEqual([]);
-  });
+  }, 30_000);
 
   it("describes a resolvable direct ref with a valid custom runtime Schema including jsonSchema", async () => {
     const dir = await tempProject("mcp-describe-real-");
@@ -230,7 +232,7 @@ export default {
       expect(envelope.error.message).toContain("jsonSchema");
       expect(envelope.error.details?.workflowId).toBe("malformed");
     }
-  });
+  }, 30_000);
 
   it("maps an unknown describe ref to a workflow_not_found tool error with suggestions", async () => {
     const dir = await tempProject("mcp-describe-missing-");
@@ -293,7 +295,7 @@ export default {
     });
     expect(third.workflows).toHaveLength(1);
     expect(third.nextCursor).toBeNull();
-  });
+  }, 30_000);
 
   it("honors TRAILSTEP_CLI_ENTRY over the workspace lookup", async () => {
     const dir = await tempProject("mcp-list-env-entry-");

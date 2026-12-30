@@ -29,6 +29,10 @@ import {
   workflow,
 } from "./index.js";
 
+// The surface-lock cases parse the package entry with the TypeScript compiler;
+// measured 4-7s under parallel load, so they carry an explicit slow opt-in.
+const SURFACE_TYPESCRIPT_TIMEOUT_MS = 30_000;
+
 describe("@trailstep/authoring exports", () => {
   it("exports workflow authoring primitives", () => {
     expect(defineWorkflow).toBeTypeOf("function");
@@ -185,15 +189,21 @@ describe("@trailstep/authoring surface lock", () => {
     expect(defineWorkflow).toBe(coreAuthoring.defineWorkflow);
   });
 
-  it("keeps the owner-deferred authoring namespace helpers out of the facade", () => {
-    const surface = readAuthoringSurface();
-    const actual = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
-    const exported = new Set(actual);
+  it(
+    "keeps the owner-deferred authoring namespace helpers out of the facade",
+    () => {
+      const surface = readAuthoringSurface();
+      const actual = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
+      const exported = new Set(actual);
 
-    expect(
-      DEFERRED_FACADE_EXPORTS.filter((name) => surface.names.includes(name) || exported.has(name)),
-    ).toEqual([]);
-  });
+      expect(
+        DEFERRED_FACADE_EXPORTS.filter(
+          (name) => surface.names.includes(name) || exported.has(name),
+        ),
+      ).toEqual([]);
+    },
+    SURFACE_TYPESCRIPT_TIMEOUT_MS,
+  );
 
   it("has a deterministic sorted surface file", () => {
     const surface = readAuthoringSurface();
@@ -209,38 +219,50 @@ describe("@trailstep/authoring surface lock", () => {
     expect(surface.coreAuthoringNamespace).toEqual([...surface.coreAuthoringNamespace].sort());
   });
 
-  it("exports exactly the authoritative authoring surface names", () => {
-    const surface = readAuthoringSurface();
-    const actual = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
+  it(
+    "exports exactly the authoritative authoring surface names",
+    () => {
+      const surface = readAuthoringSurface();
+      const actual = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
 
-    expect(surfaceDiff(actual, surface.names)).toEqual({ added: [], removed: [] });
-  });
+      expect(surfaceDiff(actual, surface.names)).toEqual({ added: [], removed: [] });
+    },
+    SURFACE_TYPESCRIPT_TIMEOUT_MS,
+  );
 
-  it("fails the equality assertion on a seeded added export", () => {
-    const surface = readAuthoringSurface();
-    const actual = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
+  it(
+    "fails the equality assertion on a seeded added export",
+    () => {
+      const surface = readAuthoringSurface();
+      const actual = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
 
-    expect(surfaceDiff([...actual, "seededAddedExport"], surface.names)).toEqual({
-      added: ["seededAddedExport"],
-      removed: [],
-    });
-  });
+      expect(surfaceDiff([...actual, "seededAddedExport"], surface.names)).toEqual({
+        added: ["seededAddedExport"],
+        removed: [],
+      });
+    },
+    SURFACE_TYPESCRIPT_TIMEOUT_MS,
+  );
 
-  it("fails the equality assertion on a seeded removed export", () => {
-    const surface = readAuthoringSurface();
-    const actual = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
-    const removedName = surface.names[0];
-    if (removedName === undefined) {
-      throw new Error("authoring surface list must not be empty");
-    }
+  it(
+    "fails the equality assertion on a seeded removed export",
+    () => {
+      const surface = readAuthoringSurface();
+      const actual = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
+      const removedName = surface.names[0];
+      if (removedName === undefined) {
+        throw new Error("authoring surface list must not be empty");
+      }
 
-    expect(
-      surfaceDiff(
-        actual.filter((name) => name !== removedName),
-        surface.names,
-      ),
-    ).toEqual({ added: [], removed: [removedName] });
-  });
+      expect(
+        surfaceDiff(
+          actual.filter((name) => name !== removedName),
+          surface.names,
+        ),
+      ).toEqual({ added: [], removed: [removedName] });
+    },
+    SURFACE_TYPESCRIPT_TIMEOUT_MS,
+  );
 });
 
 interface AuthoringSurface {

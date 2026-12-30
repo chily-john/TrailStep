@@ -36,6 +36,8 @@ function writeWorkflow(dir: string, name: string, source: string): string {
   return `./workflows/${name}`;
 }
 
+/* Wrapper contract cases spawn real CLI child processes; they explicitly opt
+ * in to 30s per test over the shared 10s default. */
 describe("trst_run_workflow CLI contract mapping", () => {
   it("returns structuredContent + text JSON for a started run and outputSchema fields", async () => {
     const projectDir = tmpProject("mcp-run-success-");

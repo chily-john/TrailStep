@@ -161,6 +161,8 @@ async function writeCombinationRun(
 
 describe("run-state contract exhaustive agreement", () => {
   it("agrees across 256 terminal x reopen x track x lock x wait x cancel rows", {
+    // Exhaustive 256-row matrix writes and inspects real run directories;
+    // explicit 120s opt-in over the shared 10s default.
     timeout: 120_000,
   }, async () => {
     let index = 0;

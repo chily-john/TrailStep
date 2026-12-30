@@ -55,6 +55,8 @@ async function waitForEventType(
  * stderr to a pipe it destroys/close on return (EPIPE would crash the run
  * after agent.promptSent and leave it without a terminal event).
  */
+/* Detached-run survival spawns the real CLI and polls a multi-turn provider;
+ * the explicit 60s test timeout is the justified slow opt-in. */
 describe("trst_run_workflow detached run survival", () => {
   it("completes a multi-turn local sub-agent run and watches it to terminal past agent.promptSent", async () => {
     const projectDir = tmpProject("mcp-detached-run-");

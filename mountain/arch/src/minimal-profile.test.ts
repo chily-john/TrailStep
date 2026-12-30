@@ -111,6 +111,9 @@ function parseErrorEnvelope(stderr: string): CliErrorEnvelope {
   return JSON.parse(stderr) as CliErrorEnvelope;
 }
 
+/* Minimal-profile cases spawn the real launcher against temporary projects and
+ * compile TypeScript fixtures; each process-heavy test opts in to 60s instead
+ * of relying on the shared 10s default. */
 describe("minimal manifest profile", () => {
   it("validates a single-tree TS project with no ranks, layers, rosters or conventions", () => {
     const root = writeProject(CLEAN_FILES);

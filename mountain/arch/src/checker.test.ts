@@ -203,6 +203,9 @@ function writeFixture(
   return root;
 }
 
+/* tsc/CLI consumer fixtures: each test drives child processes and compiles
+ * temporary projects, so the process-heavy cases carry explicit 60-120s
+ * per-test opt-ins instead of the shared 10s default. */
 describe("consumer-loaded generic checker", () => {
   it("loads .mountain/arch.manifest.json and passes a clean non-TrailStep fixture", () => {
     const root = writeFixture(CLEAN_FILES, manifestRegistry());

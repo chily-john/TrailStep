@@ -39,6 +39,8 @@ function runFrom(directory: string, launcher: string): string {
   });
 }
 
+/* These entrypoint checks spawn the launcher (one builds the full consumer
+ * graph); explicit 60/120s opt-ins cover the process time over the 10s default. */
 describe("portable architecture CLI entry", () => {
   it("points the root arch scripts at the committed launcher", () => {
     const scripts = rootScripts();

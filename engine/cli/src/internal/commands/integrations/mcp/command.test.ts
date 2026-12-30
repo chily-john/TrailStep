@@ -119,6 +119,8 @@ afterAll(async () => {
   await rm(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
+/* These cases spawn the real MCP stdio server; explicit 30s opt-ins cover
+ * child-process startup over the shared 10s default. */
 describe("mcp command (foreground stdio server)", () => {
   it("completes handshake, stays alive, and serves tools", async () => {
     const projectDir = resolve(tmpRoot, "handshake");

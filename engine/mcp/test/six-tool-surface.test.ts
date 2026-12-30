@@ -38,6 +38,8 @@ function firstText(result: Awaited<ReturnType<Client["callTool"]>>): string {
   return typeof first === "object" && first !== null && "text" in first ? String(first.text) : "";
 }
 
+/* Six-tool surface cases spawn the real CLI server; they explicitly opt in to
+ * 30s per test over the shared 10s default. */
 describe("fixed six-tool MCP surface", () => {
   it("lists exactly the six static tools regardless of workflow count or legacy artifacts/config", async () => {
     const projectDir = tmpProject("mcp-six-surface-");

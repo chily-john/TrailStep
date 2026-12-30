@@ -234,5 +234,7 @@ describe("biome checks from a .trailstep-nested worktree", () => {
     const match = output.match(/Checked (\d+) files?/);
     expect(match).not.toBeNull();
     expect(Number(match?.[1])).toBeGreaterThan(1000);
-  }, 30_000);
+    // Spawns Biome over the whole repo; measured ~28s under parallel load, so
+    // this explicit opt-in keeps the 10s shared default from flaking it.
+  }, 60_000);
 });

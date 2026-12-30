@@ -535,6 +535,8 @@ function ratchetGit(worktrees: string[]): GitRunner {
   });
 }
 
+/* The real-registry/G9 workspace cases below build or spawn against the whole
+ * repository; they opt in to 120s explicitly because they are process-heavy. */
 describe("architecture CLI", () => {
   it("prints help and exits 0", () => {
     const test = harness(BASE_TREE);

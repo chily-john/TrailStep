@@ -571,7 +571,9 @@ describe("automatic storage lifecycle trigger", () => {
     const parsed: unknown = JSON.parse(winners[0] ?? "null");
     expect(parsed).toEqual({ nonce: expect.stringMatching(/^child-/) });
     await expect(readStorageLifecycleLock(cwd)).resolves.toBeUndefined();
-  });
+    // Spawns six child processes and waits for their lock handoff; explicit
+    // 30s opt-in over the shared 10s default.
+  }, 30_000);
 
   it("logs cleanup failures, records failure state, never throws, and throttles repeats", async ({
     task,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   type TerminableChild,
@@ -88,18 +88,27 @@ describe("terminateChildProcessTree", () => {
   });
 
   it("does not wait on POSIX for a child that already exited", async () => {
-    const child = new FakeChild({ exitCode: 0 });
-    const startedAt = Date.now();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const child = new FakeChild({ exitCode: 0 });
+      let settled = false;
+      const pending = terminateChildProcessTree(child, {
+        platform: "linux",
+        gracefulTimeoutMs: 5_000,
+        signalGroup: () => true,
+      }).then(() => {
+        settled = true;
+      });
 
-    await terminateChildProcessTree(child, {
-      platform: "linux",
-      gracefulTimeoutMs: 5_000,
-      signalGroup: () => true,
-    });
-
-    expect(Date.now() - startedAt).toBeLessThan(1_000);
-    // Already exited: no `exit` listener is attached, so nothing can hang.
-    expect(child.exitListenerCalls).toBe(0);
+      // Only microtasks run here; the 5s graceful timeout is never advanced.
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(true);
+      await pending;
+      // Already exited: no `exit` listener is attached, so nothing can hang.
+      expect(child.exitListenerCalls).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("resolves within gracefulTimeoutMs when the child exits after SIGTERM", async () => {
@@ -154,18 +163,23 @@ describe("terminateChildProcessTree", () => {
   });
 
   it("resolves on the win32 path even when the child never emits exit", async () => {
-    const child = new FakeChild({ pid: PHANTOM_PID });
-    const startedAt = Date.now();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const child = new FakeChild({ pid: PHANTOM_PID });
 
-    // `taskkill` may be missing or may refuse the pid; the bounded wait is what keeps this
-    // call from hanging while the child is still alive.
-    await terminateChildProcessTree(child, {
-      platform: "win32",
-      gracefulTimeoutMs: 20,
-      timeoutMs: 60,
-    });
-
-    expect(Date.now() - startedAt).toBeLessThan(5_000);
+      // `taskkill` may be missing or may refuse the pid; the bounded wait is what keeps this
+      // call from hanging while the child is still alive.
+      const pending = terminateChildProcessTree(child, {
+        platform: "win32",
+        gracefulTimeoutMs: 20,
+        timeoutMs: 60,
+      });
+      await vi.advanceTimersByTimeAsync(60);
+      await vi.advanceTimersByTimeAsync(60);
+      await expect(pending).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never rejects when the child is already gone", async () => {
@@ -184,14 +198,35 @@ describe("terminateChildProcessTree", () => {
 
 describe("withBoundedSettlement", () => {
   it("resolves as soon as the tracked settlement settles", async () => {
-    const startedAt = Date.now();
-    await withBoundedSettlement(Promise.resolve(), 5_000);
-    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let settled = false;
+      const pending = withBoundedSettlement(Promise.resolve(), 5_000).then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(true);
+      await pending;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("gives up after a bounded budget when the settlement never arrives", async () => {
-    const startedAt = Date.now();
-    await withBoundedSettlement(new Promise<void>(() => {}), 1);
-    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let settled = false;
+      const pending = withBoundedSettlement(new Promise<void>(() => {}), 1).then(() => {
+        settled = true;
+      });
+      // The tiny requested budget clamps up to the 1000ms minimum.
+      await vi.advanceTimersByTimeAsync(999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+      await pending;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

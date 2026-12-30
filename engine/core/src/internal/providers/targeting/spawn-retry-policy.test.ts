@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   BUILT_IN_SPAWN_RETRY_POLICY,
@@ -115,10 +115,22 @@ describe("sleep", () => {
   });
 
   it("resolves early when the signal aborts during the backoff", async () => {
-    const controller = new AbortController();
-    const started = Date.now();
-    setTimeout(() => controller.abort(), 10);
-    await sleep(10_000, controller.signal);
-    expect(Date.now() - started).toBeLessThan(1_000);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const controller = new AbortController();
+      let settled = false;
+      const pending = sleep(10_000, controller.signal).then(() => {
+        settled = true;
+      });
+
+      await vi.advanceTimersByTimeAsync(10);
+      expect(settled).toBe(false);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(true);
+      await pending;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

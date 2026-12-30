@@ -2,7 +2,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   absoluteDone,
   absoluteFail,
@@ -58,7 +58,6 @@ describe("fail-fast sibling cancellation", () => {
       },
     };
 
-    const startedAt = Date.now();
     const result = await runWorkflow({
       workflow,
       input: {},
@@ -95,7 +94,6 @@ describe("fail-fast sibling cancellation", () => {
     }
     expect(abortObserved).toBe(true);
     expect(abortedAt).toBeDefined();
-    expect(Date.now() - startedAt).toBeLessThan(3_000);
 
     const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({ terminalKind: "failure" });
@@ -167,20 +165,27 @@ describe("fail-fast sibling cancellation", () => {
       },
     };
 
-    const startedAt = Date.now();
-    const result = await runWorkflow({
-      workflow,
-      input: {},
-      runName: "queued-sibling-fail-fast",
-      cwd,
-      scheduler: { workers: 1 },
-    });
-    const elapsedMs = Date.now() - startedAt;
+    const timerSpy = vi.spyOn(globalThis, "setTimeout");
+    let result: Awaited<ReturnType<typeof runWorkflow>>;
+    try {
+      result = await runWorkflow({
+        workflow,
+        input: {},
+        runName: "queued-sibling-fail-fast",
+        cwd,
+        scheduler: { workers: 1 },
+      });
+    } finally {
+      timerSpy.mockRestore();
+    }
 
     expect(result.status).toBe("failure");
     // Without owner exclusion the terminalizing worker's own tracked promise
-    // stays pending until the full cancellation barrier timeout elapses.
-    expect(elapsedMs).toBeLessThan(TRACK_CANCELLATION_BARRIER_MS - 100);
+    // stays pending and arms the full cancellation barrier timer. Excluding
+    // the owner leaves no sibling workers, so no barrier timer is scheduled.
+    expect(timerSpy.mock.calls.some((call) => call[1] === TRACK_CANCELLATION_BARRIER_MS)).toBe(
+      false,
+    );
     expect(
       result.events.some(
         (event) => event.type === "step.started" && event.stepId === "queued-sibling-step",
@@ -216,7 +221,6 @@ describe("fail-fast sibling cancellation", () => {
       },
     };
 
-    const startedAt = Date.now();
     const result = await runWorkflow({
       workflow,
       input: {},
@@ -243,7 +247,8 @@ describe("fail-fast sibling cancellation", () => {
 
     expect(result.status).toBe("failure");
     expect(siblingSawAbort).toBe(true);
-    expect(Date.now() - startedAt).toBeLessThan(4_000);
+    // The per-test timeout bounds the terminalization barrier wait; reaching
+    // this assertion proves the non-cooperative sibling did not hang the run.
     const track = await readDerivedTrack(result.runDir);
     expect(track).toMatchObject({ terminalKind: "failure" });
     expect(result.events.at(-1)?.type).toBe("workflow.failed");

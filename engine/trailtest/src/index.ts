@@ -32,3 +32,8 @@ export {
   type StepIdSite,
   type UnreadableStepId,
 } from "./step-id-scanner.js";
+export {
+  DEFAULT_SLOW_TEST_THRESHOLD_MS,
+  SLOW_TEST_THRESHOLD_ENV,
+  SlowTestReporter,
+} from "./vitest-slow-reporter.js";

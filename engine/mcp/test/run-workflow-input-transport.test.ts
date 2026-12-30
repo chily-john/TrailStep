@@ -69,6 +69,8 @@ writeFileSync(
 `;
 }
 
+/* Input-transport cases spawn the real CLI; the explicit 30s opt-ins cover
+ * child-process startup over the shared 10s default. */
 describe("run_workflow input transport (--input-file)", () => {
   it("delivers a >200 KB non-ASCII input byte-identically and removes the staged file", async () => {
     const root = await projectDir("trailstep-mcp-input-large-");

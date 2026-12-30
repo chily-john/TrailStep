@@ -456,8 +456,8 @@ describe("test hygiene", () => {
     expect(paths).not.toContain(GUARD_RELATIVE_PATH);
     expect(paths).not.toContain("engine/trailtest/src/sandbox.ts");
     expect(paths).not.toContain("vitest.shared.ts");
-    // 393 files today: 380 test files plus 13 fixture/test-support helpers.
+    // 394 files today: 381 test files plus 13 fixture/test-support helpers.
     expect(files.length).toBeGreaterThanOrEqual(390);
     expect(violationsFor(files)).toEqual([]);
-  });
+  }, 30_000); // Parses the whole workspace test/fixture set with the TS AST; explicit slow opt-in.
 });

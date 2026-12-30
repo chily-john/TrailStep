@@ -33,10 +33,14 @@ export const sharedTestConfig = {
   setupFiles: [
     fileURLToPath(new URL("./engine/cli/src/test-support/setup-clean-env.ts", import.meta.url)),
   ],
-  // Workflow-level tests do real filesystem work (sandbox creation, event
-  // writes, artifact output). The 5s Vitest default is too tight for them
-  // when the whole suite runs in parallel, which made them flaky rather
-  // than broken.
-  testTimeout: 30_000,
-  hookTimeout: 30_000,
+  // Every package keeps the default suite timeout tight (10s) so a hang is
+  // reported quickly. Genuinely slow tests opt in explicitly at the test or
+  // e2e-script level, and the slow-test reporter surfaces anything that
+  // approaches the threshold.
+  reporters: [
+    "default",
+    fileURLToPath(new URL("./engine/trailtest/src/vitest-slow-reporter.ts", import.meta.url)),
+  ],
+  testTimeout: 10_000,
+  hookTimeout: 10_000,
 };

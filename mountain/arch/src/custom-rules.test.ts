@@ -166,6 +166,9 @@ export const rules = [
   },
 ];\n`;
 
+/* Rule-module fixtures spawn the real arch CLI (and sometimes tsc) in temp
+ * projects; the explicit per-test timeouts are justified slow opt-ins over the
+ * shared 10s default. */
 describe("custom rule module authoring", () => {
   it("loads compiled JS and erasable TS rule modules from a temp consumer project", () => {
     const manifest = manifestWithRules(

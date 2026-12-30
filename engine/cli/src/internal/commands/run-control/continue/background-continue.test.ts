@@ -72,6 +72,24 @@ async function waitForFile(path: string, timeoutMs = 10_000): Promise<string> {
   throw new Error(`file never appeared: ${path}`);
 }
 
+async function waitForProcessExit(pid: number): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await sleep(20);
+  }
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // already gone
+  }
+  throw new Error(`process ${pid} did not exit after release`);
+}
+
 afterAll(async () => {
   if (tempRoot) {
     await rm(tempRoot, { recursive: true, force: true });
@@ -274,27 +292,51 @@ describe("trst_resume starts the continue detached and returns in bounded time",
     const dir = await makeTempDir("trst-resume-detached");
     const runDir = join(dir, "run");
     await writeStartedRun(runDir);
-    // Boots, then sits doing nothing observable — exactly like a continue that is
-    // loading modules and discovering workflows. It dies on its own so the child
-    // does not outlive the test run.
+    // Boots, then waits on a release file — exactly like a continue that is
+    // loading modules and discovering workflows. The test releases it only
+    // after the tool call has already returned.
+    const startedMarker = join(runDir, "cli-started");
+    const releaseGate = join(runDir, "cli-release");
     const fakeCli = join(dir, "slow-cli.mjs");
-    await writeFile(fakeCli, "setTimeout(() => process.exit(0), 3000);\n", "utf8");
+    await writeFile(
+      fakeCli,
+      [
+        'import { existsSync, writeFileSync } from "node:fs";',
+        'import { join } from "node:path";',
+        "const runDir = process.argv[3];",
+        'writeFileSync(join(runDir, "cli-started"), String(process.pid), "utf8");',
+        "const deadline = Date.now() + 15000;",
+        'while (!existsSync(join(runDir, "cli-release"))) {',
+        "  if (Date.now() > deadline) process.exit(98);",
+        "  await new Promise((resolve) => setTimeout(resolve, 10));",
+        "}",
+        "process.exit(0);",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
 
-    const startedAt = Date.now();
-    const result = await trstResume({
-      runId: runDir,
-      env: { TRAILSTEP_CLI_ENTRY: fakeCli },
-      verifyStartTimeoutMs: 300,
-    });
-    const elapsed = Date.now() - startedAt;
+    try {
+      const result = await trstResume({
+        runId: runDir,
+        env: { TRAILSTEP_CLI_ENTRY: fakeCli },
+        verifyStartTimeoutMs: 300,
+      });
 
-    // The regression test for the blocking bug: the call resolves in the
-    // verification window, not after the multi-minute continue.
-    expect(elapsed).toBeLessThan(5000);
-    expect(result.resumed).toBe(true);
-    expect(result.status).toBe("running");
-    expect(result.background).toBe(true);
-    expect(result.error).toBeUndefined();
+      // The regression test for the blocking bug: the call returns while the
+      // continue is still alive behind its release gate.
+      expect(result.resumed).toBe(true);
+      expect(result.status).toBe("running");
+      expect(result.background).toBe(true);
+      expect(result.error).toBeUndefined();
+      const pid = Number((await waitForFile(startedMarker)).trim());
+      expect(Number.isInteger(pid) && pid > 0).toBe(true);
+      expect(existsSync(releaseGate)).toBe(false);
+      await writeFile(releaseGate, "go", "utf8");
+      await waitForProcessExit(pid);
+    } finally {
+      await writeFile(releaseGate, "go", "utf8").catch(() => undefined);
+    }
   }, 20_000);
 
   it("reports failed when the continue exits non-zero before producing events", async () => {
@@ -320,15 +362,17 @@ describe("trst_resume starts the continue detached and returns in bounded time",
     const dir = await makeTempDir("trst-resume-detached-lock");
     const runDir = join(dir, "run");
     await writeStartedRun(runDir);
+    const readyMarker = join(runDir, "cli-lock-ready");
+    const releaseGate = join(runDir, "cli-release");
     const fakeCli = join(dir, "lock-cli.mjs");
     // The continue re-enters core, which takes run.lock before appending events.
     await writeFile(
       fakeCli,
       [
-        'import { writeFile } from "node:fs/promises";',
+        'import { existsSync, writeFileSync } from "node:fs";',
         'import { join } from "node:path";',
         "const runDir = process.argv[3];",
-        "await writeFile(",
+        "writeFileSync(",
         '  join(runDir, "run.lock"),',
         "  JSON.stringify({",
         "    schemaVersion: 1,",
@@ -340,23 +384,39 @@ describe("trst_resume starts the continue detached and returns in bounded time",
         "  }),",
         '  "utf8",',
         ");",
-        "setTimeout(() => process.exit(0), 2000);",
+        'writeFileSync(join(runDir, "cli-lock-ready"), String(process.pid), "utf8");',
+        "const deadline = Date.now() + 15000;",
+        'while (!existsSync(join(runDir, "cli-release"))) {',
+        "  if (Date.now() > deadline) process.exit(98);",
+        "  await new Promise((resolve) => setTimeout(resolve, 10));",
+        "}",
+        "process.exit(0);",
         "",
       ].join("\n"),
       "utf8",
     );
 
-    const startedAt = Date.now();
-    const result = await trstResume({
-      runId: runDir,
-      env: { TRAILSTEP_CLI_ENTRY: fakeCli },
-      verifyStartTimeoutMs: 10_000,
-    });
-    const elapsed = Date.now() - startedAt;
+    try {
+      const result = await trstResume({
+        runId: runDir,
+        env: { TRAILSTEP_CLI_ENTRY: fakeCli },
+        // Effectively unbounded budget: only lock evidence can resolve this
+        // promptly, so reaching the assertions proves the lock fast path ended
+        // verification instead of waiting out the budget.
+        verifyStartTimeoutMs: 3_600_000,
+      });
 
-    expect(result.resumed).toBe(true);
-    // Lock evidence ends the verification instead of waiting out the budget.
-    expect(elapsed).toBeLessThan(9000);
+      expect(result.resumed).toBe(true);
+      expect(result.status).toBe("running");
+      expect(result.background).toBe(true);
+      expect(existsSync(join(runDir, "run.lock"))).toBe(true);
+      const pid = Number((await waitForFile(readyMarker)).trim());
+      expect(existsSync(releaseGate)).toBe(false);
+      await writeFile(releaseGate, "go", "utf8");
+      await waitForProcessExit(pid);
+    } finally {
+      await writeFile(releaseGate, "go", "utf8").catch(() => undefined);
+    }
   }, 20_000);
 
   it("returns already-running when a live continue holds the run lock without spawning", async () => {

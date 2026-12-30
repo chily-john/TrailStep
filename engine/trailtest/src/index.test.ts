@@ -10,6 +10,9 @@ describe("@trailstep/trailtest exports", () => {
 
   it("exposes the documented public testing surface", () => {
     expect(Object.keys(trailtest).sort()).toEqual([
+      "DEFAULT_SLOW_TEST_THRESHOLD_MS",
+      "SLOW_TEST_THRESHOLD_ENV",
+      "SlowTestReporter",
       "assertProviderManifestContract",
       "cleanupTmpProjects",
       "discoverStepIds",
@@ -25,6 +28,9 @@ describe("@trailstep/trailtest exports", () => {
       "trailtestPackageMarker",
       "withEnv",
     ]);
+    expect(trailtest.SlowTestReporter).toBeTypeOf("function");
+    expect(trailtest.DEFAULT_SLOW_TEST_THRESHOLD_MS).toBe(2_000);
+    expect(trailtest.SLOW_TEST_THRESHOLD_ENV).toBe("TRAILSTEP_SLOW_TEST_THRESHOLD_MS");
     expect(trailtest.assertProviderManifestContract).toBeTypeOf("function");
     expect(trailtest.cleanupTmpProjects).toBeTypeOf("function");
     expect(trailtest.discoverStepIds).toBeTypeOf("function");

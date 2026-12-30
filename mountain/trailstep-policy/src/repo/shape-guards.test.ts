@@ -1389,6 +1389,21 @@ describe("9. D9 vitest core source resolution", () => {
     expect(packageVitestResolveViolations(configs)).toEqual([]);
   });
 
+  it("keeps the shared 10s timeouts, per-file setup and slow-test reporter wiring", () => {
+    const shared = readFileSync(path.join(REPO_ROOT, "vitest.shared.ts"), "utf8");
+    expect(shared).toContain("testTimeout: 10_000");
+    expect(shared).toContain("hookTimeout: 10_000");
+    expect(shared).toContain("setup-clean-env.ts");
+    expect(shared).toContain("vitest-slow-reporter.ts");
+    // The reporter must not replace the human default reporter.
+    expect(shared).toContain('"default"');
+    const flowsConfig = readFileSync(
+      path.join(REPO_ROOT, "mountain/flows/vitest.config.ts"),
+      "utf8",
+    );
+    expect(flowsConfig).not.toContain("testTimeout");
+  });
+
   it("rejects a package config that omits or replaces the shared resolve alias", () => {
     const missing = [
       {

@@ -221,8 +221,8 @@ describe("expectEventSequence", () => {
 
 describe("runWorkflowWithStubs", () => {
   // These tests run a real workflow (sandbox creation, event writes, artifact
-  // output), so they can exceed Vitest's 5s default when the suite runs under
-  // parallel load. Give them room instead of letting them flake.
+  // output), so they explicitly opt in to 30s over the shared 10s default to
+  // leave headroom under parallel load.
   const WORKFLOW_TIMEOUT_MS = 30_000;
 
   it("answers agent steps by stepId with canned outputs and no subprocess", {

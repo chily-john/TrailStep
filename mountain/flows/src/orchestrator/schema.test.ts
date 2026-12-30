@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { AGENT_CELL_PROFILES } from "../shared/agent-cell/agent-cell.js";
 import {
+  type ResolvedVerificationContract,
+  verificationContractSection,
+} from "../shared/verification-contract/verification-contract.js";
+import {
   appendOrchestratorHistory,
+  buildOrchestratorDecisionInput,
   clipOrchestratorText,
   DEFAULT_ORCHESTRATOR_MAX_ACTIONS,
   MAX_ORCHESTRATOR_DISPATCH_TASKS,
@@ -11,6 +16,7 @@ import {
   ORCHESTRATOR_HISTORY_LIMIT,
   ORCHESTRATOR_HISTORY_TEXT_LIMIT,
   type OrchestratorActionHistoryEntry,
+  type OrchestratorRunConfig,
   orchestratorActionShape,
   orchestratorInputShape,
   orchestratorOutputShape,
@@ -194,6 +200,53 @@ describe("orchestrator action contract", () => {
         ],
       },
     });
+  });
+});
+
+describe("orchestrator verification fields and required-only input template", () => {
+  it("keeps required at [request], adds no input verification override or default, and validates the required-only template", () => {
+    const schema = orchestratorInputShape.jsonSchema as {
+      readonly properties?: Record<string, unknown>;
+      readonly required?: readonly string[];
+    };
+    expect(schema.required).toEqual(["request"]);
+    expect(schema.properties?.verification).toBeUndefined();
+    expect(orchestratorInputShape.diagnostics({ request: "" })).toEqual([]);
+    const template = { request: "" };
+    expect(Object.hasOwn(template, "verification")).toBe(false);
+    expect(orchestratorInputShape.diagnostics(template)).toEqual([]);
+  });
+
+  it("builds a decision input preserving verification and the resolved contract", () => {
+    const verificationContract: ResolvedVerificationContract = {
+      schemaVersion: 1,
+      source: "file",
+      commands: {
+        edit: "pnpm lint",
+        focusedTests: "pnpm test",
+        fullGate: "pnpm verify",
+        realSurface: "pnpm build",
+        generatedSync: "pnpm arch:check --check",
+      },
+    };
+    const verification = verificationContractSection(verificationContract);
+    const run: OrchestratorRunConfig = {
+      request: "Do the work.",
+      maxActions: 3,
+      architecture: "## Project architecture",
+      verification,
+      verificationContract,
+    };
+    const input = buildOrchestratorDecisionInput(run, {
+      actionsTaken: 0,
+      dispatchRounds: 0,
+      dispatchedCells: 0,
+      history: [],
+    });
+
+    expect(input.verification).toBe(verification);
+    expect(input.verificationContract).toEqual(verificationContract);
+    expect(input.architecture).toBe(run.architecture);
   });
 });
 

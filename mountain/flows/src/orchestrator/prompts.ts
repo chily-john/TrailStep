@@ -32,6 +32,10 @@ export function orchestratorDecisionPrompt({
         "If the request appears to conflict with a charter ruling, either choose work that respects the ruling or ask the owner one direction-changing question; never silently ignore the charter.",
       ].join("\n"),
     ),
+    // The caller supplies the complete rendered markdown section (starting with
+    // `## Project verification contract`), so inject it verbatim after
+    // Architecture discipline rather than wrapping it in a second heading.
+    input.verification,
     section("Budget", renderBudget(input)),
     section("Profile catalog", renderProfiles(input.profiles)),
     section("Bounded history", renderHistory(input.history)),

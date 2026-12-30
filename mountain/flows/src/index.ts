@@ -3,6 +3,8 @@ export { grillItAway } from "./grill-it-away/grill-it-away.js";
 export type { OrchestratorInput, OrchestratorOutput } from "./orchestrator/orchestrator.js";
 export { orchestrator } from "./orchestrator/orchestrator.js";
 export type {
+  AgentCellCheck,
+  AgentCellFinding,
   AgentCellInput,
   AgentCellMode,
   AgentCellOutput,

@@ -149,6 +149,9 @@ export function normalizeAgentCellInput(input: AgentCellInput): NormalizedAgentC
     ...(input.architecture === undefined || input.architecture.trim().length === 0
       ? {}
       : { architecture: input.architecture }),
+    ...(input.verification === undefined || input.verification.trim().length === 0
+      ? {}
+      : { verification: input.verification }),
     mode,
     ...(cwd === undefined ? {} : { cwd }),
     maxTurns: normalizeMaxTurns(input.maxTurns ?? profile.defaultMaxTurns),

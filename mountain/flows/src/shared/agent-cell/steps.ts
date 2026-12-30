@@ -117,6 +117,7 @@ const prepareCellTurnStep: StepFactory<PrepareCellTurnInput, PrepareCellTurnInpu
     task: input.task,
     ...(input.context === undefined ? {} : { context: input.context }),
     ...(input.architecture === undefined ? {} : { architecture: input.architecture }),
+    ...(input.verification === undefined ? {} : { verification: input.verification }),
     mode: input.mode,
     executionCwd,
     ...(input.worktree.enabled ? { worktreePath: executionCwd } : {}),

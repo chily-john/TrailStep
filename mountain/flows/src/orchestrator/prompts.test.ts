@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { AGENT_CELL_PROFILES } from "../shared/agent-cell/agent-cell.js";
+import {
+  type ResolvedVerificationContract,
+  verificationContractSection,
+} from "../shared/verification-contract/verification-contract.js";
 import { orchestratorDecisionPrompt } from "./prompts.js";
 import {
   buildOrchestratorDecisionInput,
@@ -17,11 +21,27 @@ ARCH_TOKEN: Run continuity is a disk read.
 
 BOUNDARY_TOKEN: The provider seam is replaceable.`;
 
+const verificationContract: ResolvedVerificationContract = {
+  schemaVersion: 1,
+  source: "file",
+  commands: {
+    edit: "pnpm lint",
+    focusedTests: "pnpm test",
+    fullGate: "pnpm verify",
+    realSurface: "pnpm build",
+    generatedSync: "pnpm arch:check --check",
+  },
+};
+
+const verification = verificationContractSection(verificationContract);
+
 const run: OrchestratorRunConfig = {
   request: "REQUEST_TOKEN: Add CSV export.",
   context: "CONTEXT_TOKEN: Keep changes small.",
   maxActions: 4,
   architecture,
+  verification,
+  verificationContract,
 };
 
 describe("orchestratorDecisionPrompt", () => {
@@ -34,9 +54,21 @@ describe("orchestratorDecisionPrompt", () => {
     });
     const prompt = orchestratorDecisionPrompt({ input });
 
+    expect(input.verification).toBe(verification);
+    expect(input.verificationContract).toEqual(verificationContract);
     expect(prompt).toContain(run.request);
     expect(prompt).toContain(run.context);
     expect(prompt).toContain(architecture);
+    expect(prompt).toContain(verification);
+    expect(prompt).toContain("## Project verification contract");
+    expect(prompt).toContain("Source: file (.mountain/verification.json)");
+    expect(prompt).toContain("- fullGate: `pnpm verify`");
+    expect(prompt.indexOf("## Architecture discipline")).toBeLessThan(
+      prompt.indexOf("## Project verification contract"),
+    );
+    expect(prompt.indexOf("## Project verification contract")).toBeLessThan(
+      prompt.indexOf("## Budget"),
+    );
     expect(prompt.indexOf(architecture)).toBeLessThan(prompt.indexOf("## Budget"));
     expect(prompt).toContain("Actions taken: 1 of maxActions 4. Remaining actions");
     expect(prompt).toContain("Remaining actions (including this decision): 3");

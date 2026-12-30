@@ -51,6 +51,7 @@ import {
   orchestratorOwnerAnswerShape,
   validateOrchestratorAction,
 } from "./schema.js";
+import { readResolvedVerificationContract } from "./verification-step.js";
 
 export function loadCharterStep(
   input: OrchestratorInput,
@@ -75,9 +76,16 @@ const loadCharterStepFactory = step({
       return fail(normalized.failure);
     }
 
+    // Architecture resolution stays first so an architecture failure always
+    // wins over a verification-contract failure in the same project.
     const persisted = await readResolvedArchitecture();
     if (!persisted.ok) {
       return fail(persisted.failure);
+    }
+
+    const verification = await readResolvedVerificationContract();
+    if (!verification.ok) {
+      return fail(verification.failure);
     }
 
     const run: OrchestratorRunConfig = {
@@ -88,6 +96,8 @@ const loadCharterStepFactory = step({
         orchestratorArchitectureRefsForStep("decide"),
         persisted.context,
       ),
+      verification: verification.verification,
+      verificationContract: verification.contract,
     };
     const progress: OrchestratorProgress = {
       actionsTaken: 0,
@@ -256,7 +266,7 @@ const dispatchStep: StepFactory<OrchestratorDispatchStepInput, OrchestratorDispa
     })
     .do(async (input: OrchestratorDispatchStepInput): Promise<ContinuationResult> => {
       const nodes = input.tasks.map((task) =>
-        agentCell(buildCellInput(input.run.architecture, task), { branchId: task.branchId }),
+        agentCell(buildCellInput(input.run, task), { branchId: task.branchId }),
       );
 
       const recordAndContinue = async (
@@ -359,5 +369,7 @@ function runConfigFromDecision(input: OrchestratorDecisionInput): OrchestratorRu
     ...(input.context === undefined ? {} : { context: input.context }),
     maxActions: input.maxActions,
     architecture: input.architecture,
+    verification: input.verification,
+    verificationContract: input.verificationContract,
   };
 }

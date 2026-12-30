@@ -164,6 +164,68 @@ ARCH_TOKEN: run continuity is a disk read.`;
     expect((state["cell.input"] as { architecture?: string }).architecture).toBe(architecture);
   });
 
+  it("carries caller-supplied verification contract into every turn and omits it when absent", async () => {
+    const cwd = tmpProject("trailstep-agent-cell-verification-");
+    const verification = `## Project verification contract
+
+Source: file (.mountain/verification.json)
+- edit: \`pnpm lint\``;
+    const prompts: string[] = [];
+
+    const result = await runWorkflow({
+      workflow: agentCell,
+      input: { task: "Fix parser path normalization", verification, maxTurns: 3 },
+      runName: "agent-cell-verification-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        prompts.push(await readFile(request.promptFile, "utf8"));
+        await writeFile(
+          request.outputFile,
+          JSON.stringify(
+            prompts.length === 1
+              ? { status: "continue", summary: "First turn done.", memoryPatch: "Continue." }
+              : { status: "completed", summary: "Second turn done." },
+          ),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(prompts).toHaveLength(2);
+    for (const prompt of prompts) {
+      expect(prompt).toContain(verification);
+    }
+    const state = await readState(result.runDir);
+    expect((state["cell.input"] as { verification?: string }).verification).toBe(verification);
+
+    const absentCwd = tmpProject("trailstep-agent-cell-verification-absent-");
+    let absentPrompt = "";
+    const absent = await runWorkflow({
+      workflow: agentCell,
+      input: { task: "Summarize parser failures", maxTurns: 1 },
+      runName: "agent-cell-verification-absent-run",
+      cwd: absentCwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        absentPrompt = await readFile(request.promptFile, "utf8");
+        await writeFile(
+          request.outputFile,
+          JSON.stringify({ status: "completed", summary: "Done." }),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+    expect(absent.status).toBe("success");
+    expect(absentPrompt).not.toContain("## Project verification contract");
+  });
+
   it("asks multiple questions within one run and returns to agent-cell turns after answers", async () => {
     const cwd = tmpProject("trailstep-agent-cell-questions-");
     let turns = 0;

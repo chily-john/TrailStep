@@ -1,17 +1,16 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import {
+  COMMAND_CHECK_LIMITS,
+  type CommandValidationResult,
+  parseCommand,
+  validateGenericCommand,
+} from "../../../../shared/command-checks/command-checks.js";
 import type { ValidateStoryOutput, ValidationCommandResult } from "../../../shared/shared.js";
 import type { ValidateStoryInput } from "./prompt.js";
 
 const execFileAsync = promisify(execFile);
-const MAX_COMMANDS = 5;
-const COMMAND_TIMEOUT_MS = 120_000;
-const OUTPUT_LIMIT = 4_000;
-const MAX_BUFFER = 256 * 1024;
-
-const ALLOWED_COMMANDS = new Set(["pnpm", "npm", "node", "git", "./trailstep-dev.sh"]);
 const BROAD_PACKAGE_MANAGER_SCRIPTS = new Set(["test", "typecheck", "lint", "build"]);
-const SHELL_META_CHARS = new Set(["|", "&", ";", "<", ">", "(", ")"]);
 const VACUOUS_OUTPUT = [
   /\bNo test files found\b/iu,
   /\bTest Files?\s+\d+\s+skipped\b/iu,
@@ -24,7 +23,7 @@ export async function runFocusedStoryValidation(input: {
   readonly implementationContext?: string;
   readonly commandTimeoutMs?: number;
 }): Promise<ValidateStoryOutput> {
-  const commandTimeoutMs = input.commandTimeoutMs ?? COMMAND_TIMEOUT_MS;
+  const commandTimeoutMs = input.commandTimeoutMs ?? COMMAND_CHECK_LIMITS.defaultTimeoutMs;
   const commands = collectValidationCommands(input.validationInput, input.implementationContext);
   if (commands.length === 0) {
     return {
@@ -38,7 +37,7 @@ export async function runFocusedStoryValidation(input: {
   }
 
   const results: ValidationCommandResult[] = [];
-  for (const command of commands.slice(0, MAX_COMMANDS)) {
+  for (const command of commands.slice(0, COMMAND_CHECK_LIMITS.maxCommands)) {
     results.push(await runValidationCommand(command, input.cwd, commandTimeoutMs));
   }
 
@@ -114,7 +113,7 @@ async function runValidationCommand(
     const { stdout, stderr } = await execFileAsync(executable, parsed.argv.slice(1), {
       cwd,
       timeout: timeoutMs,
-      maxBuffer: MAX_BUFFER,
+      maxBuffer: COMMAND_CHECK_LIMITS.maxBuffer,
       shell: requiresWindowsCommandShell(executable),
       windowsHide: true,
     });
@@ -178,72 +177,13 @@ function normalizeCommandLine(line: string): string | null {
   return command.length > 0 ? command : null;
 }
 
-function parseCommand(
-  command: string,
-):
-  | { readonly ok: true; readonly argv: readonly string[] }
-  | { readonly ok: false; readonly reason: string } {
-  const argv: string[] = [];
-  let current = "";
-  let quote: "'" | '"' | null = null;
-
-  for (let index = 0; index < command.length; index += 1) {
-    const char = command[index] ?? "";
-    if (!quote && SHELL_META_CHARS.has(char)) {
-      return { ok: false, reason: `shell metacharacter '${char}' is not allowlisted` };
-    }
-    if (!quote && char === "$" && command[index + 1] === "(") {
-      return { ok: false, reason: "command substitution is not allowlisted" };
-    }
-    if (char === "`") {
-      return { ok: false, reason: "backtick command substitution is not allowlisted" };
-    }
-    if (quote) {
-      if (char === quote) {
-        quote = null;
-      } else {
-        current += char;
-      }
-      continue;
-    }
-    if (char === "'" || char === '"') {
-      quote = char;
-      continue;
-    }
-    if (/\s/u.test(char)) {
-      if (current.length > 0) {
-        argv.push(current);
-        current = "";
-      }
-      continue;
-    }
-    current += char;
+function validateAllowedCommand(argv: readonly string[]): CommandValidationResult {
+  const generic = validateGenericCommand(argv);
+  if (generic.ok === false) {
+    return generic;
   }
 
-  if (quote) {
-    return { ok: false, reason: "unterminated quoted argument" };
-  }
-  if (current.length > 0) {
-    argv.push(current);
-  }
-  if (argv.length === 0) {
-    return { ok: false, reason: "empty command" };
-  }
-  return { ok: true, argv };
-}
-
-function validateAllowedCommand(
-  argv: readonly string[],
-): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
   const executable = argv[0] ?? "";
-  if (!ALLOWED_COMMANDS.has(executable)) {
-    return { ok: false, reason: `command '${executable}' is not allowlisted` };
-  }
-
-  if (executable === "git") {
-    return validateGitCommand(argv);
-  }
-
   if ((executable === "pnpm" || executable === "npm") && isBroadPackageManagerCommand(argv)) {
     return {
       ok: false,
@@ -253,16 +193,6 @@ function validateAllowedCommand(
   }
 
   return { ok: true };
-}
-
-function validateGitCommand(
-  argv: readonly string[],
-): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
-  const subcommand = argv[1];
-  if (subcommand === "status" || subcommand === "diff" || subcommand === "rev-parse") {
-    return { ok: true };
-  }
-  return { ok: false, reason: `git subcommand '${subcommand ?? ""}' is not allowlisted` };
 }
 
 function isBroadPackageManagerCommand(argv: readonly string[]): boolean {
@@ -392,11 +322,12 @@ function isSkippedResult(result: string): boolean {
  * "Tests N skipped" behind long earlier output.
  */
 function truncate(value: string): string {
-  if (value.length <= OUTPUT_LIMIT) {
+  const outputLimit = COMMAND_CHECK_LIMITS.defaultOutputLimit;
+  if (value.length <= outputLimit) {
     return value;
   }
   const marker = "… [truncated] …";
-  const headLength = Math.floor((OUTPUT_LIMIT - marker.length) / 2);
-  const tailLength = OUTPUT_LIMIT - marker.length - headLength;
+  const headLength = Math.floor((outputLimit - marker.length) / 2);
+  const tailLength = outputLimit - marker.length - headLength;
   return `${value.slice(0, headLength)}${marker}${value.slice(-tailLength)}`;
 }

@@ -12,6 +12,7 @@ import {
   type OrchestratorDispatchTask,
   type OrchestratorOutput,
   type OrchestratorPreparedTask,
+  type OrchestratorRunConfig,
 } from "./schema.js";
 
 export function prepareDispatchTasks(
@@ -45,13 +46,14 @@ export function prepareDispatchTasks(
 }
 
 export function buildCellInput(
-  architecture: string,
+  run: OrchestratorRunConfig,
   task: OrchestratorPreparedTask,
 ): AgentCellInput {
   const raw: AgentCellInput = {
     task: task.task,
     profile: task.profile,
-    architecture,
+    architecture: run.architecture,
+    verification: run.verification,
     ...(task.context === undefined ? {} : { context: task.context }),
     ...(task.cwd === undefined ? {} : { cwd: task.cwd }),
     ...(task.worktree
@@ -70,6 +72,7 @@ export function buildCellInput(
     profile: normalized.profile,
     ...(normalized.context === undefined ? {} : { context: normalized.context }),
     ...(normalized.architecture === undefined ? {} : { architecture: normalized.architecture }),
+    ...(normalized.verification === undefined ? {} : { verification: normalized.verification }),
     mode: normalized.mode,
     ...(normalized.cwd === undefined ? {} : { cwd: normalized.cwd }),
     maxTurns: normalized.maxTurns,

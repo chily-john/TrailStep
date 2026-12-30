@@ -6,6 +6,7 @@ import {
   type AgentCellProfileId,
   isAgentCellProfileId,
 } from "../shared/agent-cell/agent-cell.js";
+import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
 
 export const DEFAULT_ORCHESTRATOR_MAX_ACTIONS = 16;
 export const MAX_ORCHESTRATOR_DISPATCH_TASKS = 8;
@@ -24,6 +25,8 @@ export const ORCHESTRATOR_FAILURE_CODES = {
 export const ORCHESTRATOR_STATE_KEYS = {
   architectureContext: "orchestrator.architectureContext",
   architectureRefs: "orchestrator.architectureRefs",
+  verificationContract: "orchestrator.verificationContract",
+  verificationSection: "orchestrator.verificationSection",
 } as const;
 
 export interface OrchestratorInput extends Record<string, unknown> {
@@ -228,6 +231,8 @@ export interface OrchestratorDecisionInput extends Record<string, unknown> {
   readonly request: string;
   readonly context?: string;
   readonly architecture: string;
+  readonly verification: string;
+  readonly verificationContract: ResolvedVerificationContract;
   readonly history: readonly OrchestratorHistoryEntry[];
   readonly actionsTaken: number;
   readonly maxActions: number;
@@ -242,6 +247,8 @@ export interface OrchestratorRunConfig extends Record<string, unknown> {
   readonly context?: string;
   readonly maxActions: number;
   readonly architecture: string;
+  readonly verification: string;
+  readonly verificationContract: ResolvedVerificationContract;
 }
 
 export interface OrchestratorProgress extends Record<string, unknown> {
@@ -286,6 +293,8 @@ export function buildOrchestratorDecisionInput(
     request: run.request,
     ...(run.context === undefined ? {} : { context: run.context }),
     architecture: run.architecture,
+    verification: run.verification,
+    verificationContract: run.verificationContract,
     history: progress.history,
     actionsTaken: progress.actionsTaken,
     maxActions: run.maxActions,

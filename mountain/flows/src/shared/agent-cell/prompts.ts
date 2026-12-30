@@ -23,6 +23,21 @@ export function cellTurnPrompt({ input }: { readonly input: AgentCellTurnInput }
         "If it is absent and the task changes module boundaries, read the target project's `.mountain/README.md` and architecture skill before planning; do not invent conventions.",
       ].join("\n"),
     ),
+    // The caller supplies a complete, pre-rendered markdown section (for
+    // example `verificationContractSection` output, which starts with
+    // `## Project verification contract`), so inject it verbatim instead of
+    // wrapping it in a second heading. Absent or blank input renders nothing.
+    input.verification,
+    section(
+      "Verification discipline",
+      list([
+        "When the project verification contract is present above, use its declared commands and role guidance as the verification standard for this task.",
+        "On your terminal turn (status `completed` or `blocked`), include `findings` and `checks` arrays in the output object; return empty arrays when there are none.",
+        "Each finding has `severity` (`blocking` or `advisory`) and `summary`, with optional `file` and `requiredFix`. Each check has `command`, `passed`, and `provenance`.",
+        'Report `provenance: "cell"` for checks you ran yourself; `provenance: "runner"` is reserved for the deterministic verify runner and is never reported by a cell.',
+        "Implementers: run the edit loop and focused checks for the files you changed; do not run the full gate or real-surface suite by default. Reviewers verify recorded evidence; validators run the declared full-gate and real-surface checks.",
+      ]),
+    ),
     section(
       "Definition of done",
       list([
@@ -130,5 +145,7 @@ Status meanings:
 - blocked: the task cannot proceed safely; summarize why and include result details when useful.
 
 Only report changedFiles/artifacts that you actually changed or produced.
+
+On a terminal turn include the \`findings\` and \`checks\` arrays (empty arrays when none), with \`provenance: "cell"\` for checks you ran yourself.
 
 When the task changed code, an empty or uncited result is an incomplete turn: include the command you ran and what it printed.`;

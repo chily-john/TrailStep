@@ -17,10 +17,20 @@ export {
 } from "./profiles.js";
 export type {
   AgentCellArtifact,
+  AgentCellCheck,
+  AgentCellFinding,
   AgentCellInput,
   AgentCellMode,
   AgentCellOutput,
   AgentCellProfileId,
   AgentCellWorktreeInput,
+} from "./schema.js";
+export {
+  AGENT_CELL_CHECK_COMMAND_MAX_LENGTH,
+  AGENT_CELL_FINDING_SUMMARY_MAX_LENGTH,
+  MAX_AGENT_CELL_CHECKS,
+  MAX_AGENT_CELL_FINDINGS,
+  normalizeAgentCellChecks,
+  normalizeAgentCellFindings,
 } from "./schema.js";
 export { agentCell } from "./workflow.js";

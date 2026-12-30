@@ -105,6 +105,50 @@ describe("cellTurnPrompt architecture fallback", () => {
   });
 });
 
+const verification = `## Project verification contract
+
+Source: file (.mountain/verification.json)
+- edit: \`pnpm lint\`
+- focusedTests: \`pnpm test\``;
+
+describe("cellTurnPrompt verification contract", () => {
+  it("renders the supplied verification section verbatim after Architecture discipline and before Verification discipline", () => {
+    const prompt = cellTurnPrompt({ input: turnInput({ verification }) });
+
+    expect(prompt).toContain(verification);
+    expect(prompt.indexOf("## Architecture discipline")).toBeLessThan(
+      prompt.indexOf("## Project verification contract"),
+    );
+    expect(prompt.indexOf("## Project verification contract")).toBeLessThan(
+      prompt.indexOf("## Verification discipline"),
+    );
+    expect(prompt.indexOf("## Project verification contract")).toBeLessThan(
+      prompt.indexOf("## Definition of done"),
+    );
+  });
+
+  it("renders no verification section when the caller supplies none", () => {
+    const prompt = cellTurnPrompt({ input: turnInput() });
+
+    expect(prompt).not.toContain("## Project verification contract");
+  });
+
+  it("requires typed findings and checks arrays, cell provenance, and role-appropriate verification guidance", () => {
+    const prompt = cellTurnPrompt({ input: turnInput({ verification }) });
+
+    expect(prompt).toContain("`findings` and `checks` arrays");
+    expect(prompt).toContain("empty arrays when there are none");
+    expect(prompt).toContain('provenance: "cell"');
+    expect(prompt).toContain(
+      '`provenance: "runner"` is reserved for the deterministic verify runner',
+    );
+    expect(prompt).toContain("do not run the full gate or real-surface suite by default");
+    expect(prompt).toContain("Implementers: run the edit loop and focused checks");
+    expect(prompt).toContain("Reviewers verify recorded evidence");
+    expect(prompt).toContain("validators run the declared full-gate and real-surface checks");
+  });
+});
+
 describe("cellTurnPrompt run-local continuity", () => {
   it("renders the empty-memory fallback and previous questions/answers", () => {
     const empty = cellTurnPrompt({ input: turnInput() });

@@ -5,7 +5,7 @@
 ## Workflows
 
 - `agentCell`: default registered id `agent-cell`; the generic bounded-agent cell workflow. It runs one focused working-agent loop with run-local rolling memory, typed structured output, optional parent/human questions, changed-file/artifact collection, notifications, and managed-worktree cleanup. A single `agentCell` workflow covers the `general`, `explorer`, `planner`, `plan-reviewer`, `implementer`, `reviewer`, and `validator` profiles; there are no per-profile preset workflows. It is the cell primitive an orchestrator fans out with core `parallel()` and distinct explicit `branchId` invocation options.
-- `orchestrator`: default registered id `orchestrator`; the S0 durable conductor. It loads the target project's accepted `.mountain/` architecture once (failing closed with `architecture_context_missing` when it is missing), then loops over a typed conductor action: `dispatch` fans out one or more bounded `agentCell` profile tasks in parallel with explicit unique branch ids and deterministic worktree paths/branches, `ask_human` opens a durable owner wait, and `done` ends with a typed completed/blocked output. The conductor decides intent and sequencing but never edits files or reviews code itself; every implementation, review and validation goes through cells. A finite durable action budget (`maxActions`, default 16) fails fast with `orchestrator_action_budget_exhausted`. S0 does not auto-merge, commit or open pull requests, and it uses the same profile catalog as `agentCell`.
+- `orchestrator`: default registered id `orchestrator`; the S0 durable conductor. It loads the target project's accepted `.mountain/` architecture once (failing closed with `architecture_context_missing` when it is missing), then resolves the optional project verification contract and forwards its rendered section to every dispatched cell, then loops over a typed conductor action: `dispatch` fans out one or more bounded `agentCell` profile tasks in parallel with explicit unique branch ids and deterministic worktree paths/branches, `ask_human` opens a durable owner wait, and `done` ends with a typed completed/blocked output. The conductor decides intent and sequencing but never edits files or reviews code itself; every implementation, review and validation goes through cells. A finite durable action budget (`maxActions`, default 16) fails fast with `orchestrator_action_budget_exhausted`. S0 does not auto-merge, commit or open pull requests, and it uses the same profile catalog as `agentCell`.
 - `architectureCharter`: default registered id `architecture-charter`; runs a non-interactive evidence reconnaissance first, researches only blocking evidence-answerable questions in parallel, and opens the interactive product session only when human-only questions, missing product context, or an incomplete evidence ledger require it. It derives internal seams and produces a compact, evidence-linked architecture charter — purpose, patterns, and intended future expansion — through independent review and one human checkpoint. A deterministic inventory step gives brownfield runs a coverage denominator of packages, manifest groups, rules, durable artifacts and doc anchors. Agents write only run artifacts; acceptance publishes the accepted set into `.mountain/` at the target project's root and touches nothing else.
 - `grillItAway`: default registered id `grill-it-away`; starts interactively by asking clarifying questions, then runs the implementation pipeline.
 - `takeItAway`: default registered id `take-it-away`; starts from an already-organic conversation, ticket, or feature request, then runs the implementation pipeline.
@@ -141,7 +141,7 @@ Input is a JSON object. `autoCommit` and `pullRequest.enabled` both default to `
 
 Use this when an orchestrator or caller needs one bounded agent cell rather than a full feature pipeline. The cell keeps continuity only inside one TrailStep branch with a rolling run-local memory summary, and it returns the structured output contract described under `## Workflows`.
 
-Input is a JSON object. `task` is required. Optional fields are `profile`, `context`, `architecture`, `mode`, `cwd`, `maxTurns`, `summarize`, and `worktree`. Explicit `mode`, `maxTurns`, and `summarize` values override profile defaults.
+Input is a JSON object. `task` is required. Optional fields are `profile`, `context`, `architecture`, `verification`, `mode`, `cwd`, `maxTurns`, `summarize`, and `worktree`. Explicit `mode`, `maxTurns`, and `summarize` values override profile defaults. `architecture` and `verification` are caller-supplied pre-rendered markdown sections; each must include its own heading, is rendered verbatim on every turn (`architecture` before `## Architecture discipline`, `verification` after it), and the cell never reads `.mountain/` itself. Omit either field when there is nothing to carry.
 
 Profiles are a single catalog inside the cell module; no per-profile preset workflows ship and no agent presets ship with the package. `general` is the default fallback.
 
@@ -166,6 +166,15 @@ Read-only profiles (`explorer`, `planner`, `plan-reviewer`, `reviewer`) default 
 }
 ```
 
+Terminal turn outputs may include bounded `findings` and `checks` arrays. Both fields are optional in the JSON schema for backward compatibility with stored and older outputs, and the cell prompt requires both arrays on terminal turns (empty arrays when there are none):
+
+| Field | Shape and bounds |
+| --- | --- |
+| `findings` | at most 20 items; required `severity` enum `blocking` or `advisory`; required `summary` up to 500 chars; optional `file` up to 500; optional `requiredFix` up to 1000 |
+| `checks` | at most 20 items; required `command` up to 500; required `passed` boolean; required `provenance` enum `cell` or `runner`; optional `outputExcerpt` up to 1000 |
+
+A cell reports `provenance: "cell"` for checks it ran itself; `provenance: "runner"` is reserved for the deterministic verification runner. Role guidance in the prompt tells implementers to run the edit loop and focused checks for changed files rather than the full gate by default, reviewers to verify recorded evidence, and validators to run the declared full-gate and real-surface checks.
+
 #### Invocation isolation and branch contract
 
 State keys are branch-local. Invoke `agentCell` more than once in one run only as distinct branches with explicit unique `branchId` invocation options, for example sibling entries in core `parallel()` or a continuation array: `agentCell(input, { branchId: "cell-map-parser" })`. Two invocations with distinct branch ids keep separate `cell.*` state and memory; reusing a branch id or invoking sequentially on the same branch shares branch-local state and is not supported.
@@ -176,7 +185,7 @@ State keys are branch-local. Invoke `agentCell` more than once in one run only a
 
 ### `orchestrator`
 
-Use this when the owner asks for a feature or change in a Mountain project and wants it implemented, reviewed and validated through bounded delegated cells. The workflow requires the target project's accepted architecture: it resolves `.mountain/` once at run start and fails closed with `architecture_context_missing` when `.mountain/README.md` is absent (run `architecture-charter` first). The resolved charter is rendered into the conductor prompt, passed verbatim as `architecture` to every dispatched cell, and persisted so resume/replay never re-reads `.mountain/`.
+Use this when the owner asks for a feature or change in a Mountain project and wants it implemented, reviewed and validated through bounded delegated cells. The workflow requires the target project's accepted architecture: it resolves `.mountain/` once at run start and fails closed with `architecture_context_missing` when `.mountain/README.md` is absent (run `architecture-charter` first). The resolved charter is rendered into the conductor prompt, passed verbatim as `architecture` to every dispatched cell, and persisted so resume/replay never re-reads `.mountain/`. After the architecture resolves, `load-charter` also resolves the project verification contract described below.
 
 Input is a JSON object. `request` is required and must be the owner's full request or conversation (not a summary); `context` is optional supporting context; `maxActions` is an optional positive integer (default `16`) bounding durable conductor actions. `message`/`result` text is readable with `trailstep output <runName> --message`.
 
@@ -187,6 +196,28 @@ Input is a JSON object. `request` is required and must be the owner's full reque
   "maxActions": 16
 }
 ```
+
+#### Project verification contract
+
+`load-charter` resolves the verification contract after the architecture, so an architecture failure always wins when both are missing or invalid. A missing `.mountain/verification.json` is not an error: the resolver falls back to generic root `package.json` script names (`verify:quick`/`lint`/`typecheck` for edit, `test:fast`/`test` for focused tests, `verify`/`test` for the full gate, `smoke`/`test:e2e`/`build` for the real surface, and `generated:check` for generated-file sync) and records `source: "package_json_fallback"`; when no matching scripts exist it records `source: "none"` with a no-commands notice. Generic flows never hard-code TrailStep commands.
+
+The declared contract file uses `schemaVersion: 1` with a closed shape (`additionalProperties: false` at both the top level and under `commands`):
+
+| Field | Required | Bounds and meaning |
+| --- | --- | --- |
+| `schemaVersion` | yes | must be `1`; any other numeric version fails with `verification_contract_unsupported_version` |
+| `commands.edit` | yes | fast edit-loop command (lint/type/check) |
+| `commands.focusedTests` | yes | focused test command |
+| `commands.fullGate` | yes | full project gate command |
+| `commands.realSurface` | yes | real-surface/smoke command; it may be a self-contained build rather than a smoke exercise, so run any additional surface checks the project guidance names |
+| `commands.generatedSync` | yes | generated-file sync command; this is a regenerate command that writes tracked generated files, not a read-only drift check |
+| `guidance` | no | optional free-text guidance up to 4000 characters |
+
+Every command is a non-empty trimmed string of at most 1000 characters with no newline, parseable by the shared command parser and accepted by the generic executable policy (`pnpm`, `npm`, `node`, `git` limited to `status`/`diff`/`rev-parse`, and `./trailstep-dev.sh`; no shell metacharacters, backticks, or command substitution). All five `commands` keys are required by design because the file is an explicit closed project declaration: a project with no generated files should either omit `.mountain/verification.json` and rely on the partial `package.json` fallback (distinguishable by `source: "package_json_fallback"`), or declare an honest real command for `generatedSync` rather than a fake placeholder. Malformed JSON, an unknown or missing field, or a bad command fails closed with `verification_contract_invalid`; an unsupported `schemaVersion` fails with `verification_contract_unsupported_version`.
+
+The resolver persists the resolved contract (`orchestrator.verificationContract`) and its rendered `## Project verification contract` section (`orchestrator.verificationSection`) in run-scoped `globalState`. The section is injected verbatim into the conductor decision prompt after Architecture discipline and forwarded as the `verification` input to every dispatched `agentCell`. Completed-step replay reads only the persisted values and never re-reads `.mountain/`; a run missing either persisted key fails closed with `verification_contract_state_missing` and `missingKeys` details, and a corrupt persisted contract fails closed with `verification_contract_state_invalid`.
+
+On TrailStep itself, `.mountain/verification.json` declares `edit: pnpm lint`, `focusedTests: pnpm --filter @mountain/flows test:fast`, `fullGate: pnpm verify`, `realSurface: pnpm build`, and `generatedSync: pnpm arch:check --emit-skill .agents/skills/trailstep-architecture/SKILL.md`. Its guidance notes that `generatedSync` regenerates the tracked `.agents/skills/trailstep-architecture/SKILL.md` (do not run it during routine verification or drift checks; use `pnpm arch:check --check` or `--changed` for read-only drift), that `realSurface: pnpm build` is a self-contained build rather than a smoke exercise, and that `pnpm run pack:consumer:check` is the packed-consumer surface check requiring a prior build and must be run explicitly in the final gate set and live validation after `pnpm build`.
 
 The durable conductor loop is a graph, not a fixed pipeline:
 

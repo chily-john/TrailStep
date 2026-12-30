@@ -1,4 +1,4 @@
-import { cp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,6 +23,30 @@ const ACCEPTED_PROJECT = fileURLToPath(
   new URL("../shared/architecture-context/fixtures/accepted", import.meta.url),
 );
 const ACCEPTED_MOUNTAIN = join(ACCEPTED_PROJECT, ".mountain");
+
+const TEST_VERIFICATION_COMMANDS = {
+  edit: "pnpm lint",
+  focusedTests: "pnpm --filter @mountain/flows test:fast",
+  fullGate: "pnpm verify",
+  realSurface: "pnpm build",
+  generatedSync: "pnpm arch:check --check",
+} as const;
+
+async function writeTestVerificationContract(
+  cwd: string,
+  commands: Partial<Record<keyof typeof TEST_VERIFICATION_COMMANDS, string>> = {},
+): Promise<void> {
+  await mkdir(join(cwd, ".mountain"), { recursive: true });
+  await writeFile(
+    join(cwd, ".mountain", "verification.json"),
+    `${JSON.stringify(
+      { schemaVersion: 1, commands: { ...TEST_VERIFICATION_COMMANDS, ...commands } },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+}
 
 const trailstepConfig = {
   version: 1,
@@ -287,6 +311,272 @@ describe("orchestrator S0 conductor", () => {
     });
   });
 
+  it("resolves architecture first so architecture failures win over verification contract failures", async () => {
+    const missingCwd = tmpProject("trailstep-orchestrator-precedence-missing-");
+    await mkdir(join(missingCwd, ".mountain"), { recursive: true });
+    await writeFile(join(missingCwd, ".mountain", "verification.json"), "{ not json", "utf8");
+    let agentCalled = false;
+    const noCharter = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Implement the feature." },
+      runName: "orchestrator-precedence-missing-run",
+      cwd: missingCwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async () => {
+        agentCalled = true;
+        throw new Error("no agent should run when the charter is missing");
+      },
+    });
+    expect(noCharter.status).toBe("failure");
+    if (noCharter.status === "failure") {
+      expect(noCharter.failure.code).toBe("architecture_context_missing");
+      expect(noCharter.failure.details).toMatchObject({ stepId: "load-charter" });
+    }
+    expect(agentCalled).toBe(false);
+
+    const invalidCwd = tmpProject("trailstep-orchestrator-precedence-invalid-");
+    await cp(ACCEPTED_MOUNTAIN, join(invalidCwd, ".mountain"), { recursive: true });
+    await rm(join(invalidCwd, ".mountain", "charter.md"));
+    await writeFile(
+      join(invalidCwd, ".mountain", "verification.json"),
+      JSON.stringify({ schemaVersion: 2, commands: TEST_VERIFICATION_COMMANDS }),
+      "utf8",
+    );
+    const brokenArchitecture = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Implement the feature." },
+      runName: "orchestrator-precedence-invalid-run",
+      cwd: invalidCwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async () => {
+        agentCalled = true;
+        throw new Error("no agent should run when the charter is invalid");
+      },
+    });
+    expect(brokenArchitecture.status).toBe("failure");
+    if (brokenArchitecture.status === "failure") {
+      expect(brokenArchitecture.failure.code).toBe("architecture_context_ref_unknown");
+      expect(brokenArchitecture.failure.details).toMatchObject({ stepId: "load-charter" });
+    }
+    expect(agentCalled).toBe(false);
+  });
+
+  it("fails closed with typed failures for invalid and unsupported verification contracts", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-invalid-contract-");
+    await writeFile(
+      join(cwd, ".mountain", "verification.json"),
+      JSON.stringify({ schemaVersion: 1, commands: { edit: "pnpm lint" } }),
+      "utf8",
+    );
+    let agentCalled = false;
+    const invalid = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Implement the feature." },
+      runName: "orchestrator-invalid-contract-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async () => {
+        agentCalled = true;
+        throw new Error("no cell should run for an invalid verification contract");
+      },
+    });
+    expect(invalid.status).toBe("failure");
+    if (invalid.status === "failure") {
+      expect(invalid.failure.code).toBe("verification_contract_invalid");
+      expect(invalid.failure.details).toMatchObject({
+        path: ".mountain/verification.json",
+        stepId: "load-charter",
+      });
+      expect(invalid.failure.message).toContain(".mountain/verification.json");
+    }
+    expect(agentCalled).toBe(false);
+
+    const unsupportedProject = await projectWithAcceptedCharter(
+      "trailstep-orchestrator-unsupported-contract-",
+    );
+    await writeFile(
+      join(unsupportedProject.cwd, ".mountain", "verification.json"),
+      JSON.stringify({ schemaVersion: 2, commands: TEST_VERIFICATION_COMMANDS }),
+      "utf8",
+    );
+    const unsupported = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Implement the feature." },
+      runName: "orchestrator-unsupported-contract-run",
+      cwd: unsupportedProject.cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async () => {
+        throw new Error("no cell should run for an unsupported verification contract");
+      },
+    });
+    expect(unsupported.status).toBe("failure");
+    if (unsupported.status === "failure") {
+      expect(unsupported.failure.code).toBe("verification_contract_unsupported_version");
+      expect(unsupported.failure.details).toMatchObject({
+        path: ".mountain/verification.json",
+        stepId: "load-charter",
+        field: "schemaVersion",
+        schemaVersion: 2,
+        supportedVersions: [1],
+      });
+    }
+  });
+
+  it("falls back to root package.json scripts and forwards the rendered verification section through decisions and cells", async () => {
+    const { cwd } = await projectWithAcceptedCharter(
+      "trailstep-orchestrator-verification-fallback-",
+    );
+    await writeFile(
+      join(cwd, "package.json"),
+      JSON.stringify({
+        name: "target-project",
+        scripts: {
+          lint: "biome check .",
+          "test:fast": "vitest run",
+          verify: "pnpm lint",
+          build: "tsup",
+          "generated:check": "check-generated",
+        },
+      }),
+      "utf8",
+    );
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "implement", profile: "implementer", task: "IMPLEMENT the change." }],
+        },
+        { type: "ask_human", question: "Continue?" },
+        { type: "done", status: "completed", summary: "Change implemented." },
+      ],
+      async (prompt, request) => {
+        expect(prompt).toContain("## Project verification contract");
+        expect(prompt).toContain("Source: package_json_fallback (root package.json scripts)");
+        expect(prompt).toContain("- edit: `pnpm run lint`");
+        expect(prompt).toContain("- focusedTests: `pnpm run test:fast`");
+        expect(prompt).toContain("- fullGate: `pnpm run verify`");
+        expect(prompt).toContain("- realSurface: `pnpm run build`");
+        expect(prompt).toContain("- generatedSync: `pnpm run generated:check`");
+        await writeCellOutput(request, { status: "completed", summary: "Implemented." });
+      },
+    );
+
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Use the project verification contract." },
+      runName: "orchestrator-verification-fallback-run",
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the orchestrator run to park on the owner wait.");
+    }
+    expect(controller.decidePrompts[0]).toContain("## Project verification contract");
+    expect(controller.decidePrompts[0]).toContain(
+      "Source: package_json_fallback (root package.json scripts)",
+    );
+    expect(controller.decidePrompts[0]).toContain("- fullGate: `pnpm run verify`");
+    expect(controller.decidePrompts[0]).not.toContain("pnpm run pack:consumer:check");
+    expect(controller.cellPrompts).toHaveLength(1);
+    expect(controller.cellPrompts[0]).toContain("## Project verification contract");
+    expect(controller.cellPrompts[0]).toContain("Source: package_json_fallback");
+
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Yes." }),
+      "utf8",
+    );
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    expect(controller.decidePrompts[2]).toContain("## Project verification contract");
+    expect(controller.decidePrompts[2]).toContain("- fullGate: `pnpm run verify`");
+  });
+
+  it("renders a no-commands verification section when neither the file nor matching scripts exist", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-verification-none-");
+    const controller = createController(
+      [{ type: "done", status: "blocked", summary: "Nothing to verify." }],
+      async () => {
+        throw new Error("no cell dispatch expected");
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Check fallback behavior." },
+      runName: "orchestrator-verification-none-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    const prompt = controller.decidePrompts[0] ?? "";
+    expect(prompt).toContain("## Project verification contract");
+    expect(prompt).toContain("Source: none");
+    expect(prompt).toContain("No verification commands are available for this project");
+    expect(prompt).not.toContain("pnpm verify");
+    expect(prompt).not.toContain("pnpm lint");
+  });
+
+  it("replays the persisted verification contract without re-reading a changed verification.json", async () => {
+    const { cwd } = await projectWithAcceptedCharter(
+      "trailstep-orchestrator-verification-replay-change-",
+    );
+    await writeTestVerificationContract(cwd, { edit: "pnpm lint" });
+    const controller = createController(
+      [
+        { type: "ask_human", question: "Proceed?" },
+        { type: "done", status: "blocked", summary: "Stopped after answer." },
+      ],
+      async () => {
+        throw new Error("no cell dispatch expected");
+      },
+    );
+
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Replay the verification contract." },
+      runName: "orchestrator-verification-replay-change-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the orchestrator run to park on the owner wait.");
+    }
+    expect(controller.decidePrompts[0]).toContain("- edit: `pnpm lint`");
+
+    await writeTestVerificationContract(cwd, { edit: "pnpm typecheck" });
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Yes." }),
+      "utf8",
+    );
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    const replayed = controller.decidePrompts[1] ?? "";
+    expect(replayed).toContain("Source: file (.mountain/verification.json)");
+    expect(replayed).toContain("- edit: `pnpm lint`");
+    expect(replayed).not.toContain("- edit: `pnpm typecheck`");
+  });
+
   it("fails closed with the loader failure when .mountain is missing", async () => {
     const cwd = tmpProject("trailstep-orchestrator-missing-charter-");
     let cellCalled = false;
@@ -318,6 +608,7 @@ describe("orchestrator S0 conductor", () => {
     const { cwd, architecture } = await projectWithAcceptedCharter(
       "trailstep-orchestrator-replay-",
     );
+    await writeTestVerificationContract(cwd);
     const question = "Use strict or lenient parsing?";
     const controller = createController(
       [
@@ -382,6 +673,9 @@ describe("orchestrator S0 conductor", () => {
     });
     expect(controller.cellPrompts).toHaveLength(1);
     expect(controller.decidePrompts[2]).toContain(architecture);
+    expect(controller.decidePrompts[2]).toContain("## Project verification contract");
+    expect(controller.decidePrompts[2]).toContain("Source: file (.mountain/verification.json)");
+    expect(controller.decidePrompts[2]).toContain("- fullGate: `pnpm verify`");
   });
 
   it("fails fast with orchestrator_action_budget_exhausted instead of looping", async () => {

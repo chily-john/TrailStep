@@ -32,6 +32,8 @@ export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(
   readonly tmpDir?: string;
   readonly runner?: WorkingAgentProcessRunner;
   readonly providerWorkingRunner?: ProviderWorkingRunner;
+  /** Whether working-agent child stderr mirrors to host stderr or is capture-only. */
+  readonly providerStderrMode?: "mirror" | "capture";
   /** Environment consulted for Windows PATH resolution. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly stepIndex: number;
@@ -78,6 +80,9 @@ export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(
       ...(options.tmpDir === undefined ? {} : { tmpDir: options.tmpDir }),
       runner: options.runner,
       env: options.env,
+      ...(options.providerStderrMode === undefined
+        ? {}
+        : { providerStderrMode: options.providerStderrMode }),
       target: options.target,
       targetOrdinal: options.targetOrdinal,
       workSpawnTry: options.workSpawnTry,
@@ -107,6 +112,9 @@ export async function runWorkingAgentTargetAttempt<TOutput extends PlainObject>(
     ...(options.tmpDir === undefined ? {} : { tmpDir: options.tmpDir }),
     runner: options.runner,
     env: options.env,
+    ...(options.providerStderrMode === undefined
+      ? {}
+      : { providerStderrMode: options.providerStderrMode }),
     target: options.target,
     targetOrdinal: options.targetOrdinal,
     workSpawnTry: options.workSpawnTry,

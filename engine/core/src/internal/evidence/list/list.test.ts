@@ -394,6 +394,77 @@ describe("bounded evidence query", () => {
     expect(listed.coverage).toBe("partial");
   });
 
+  it("classifies a byte-capped trail with a live lock as active with partial coverage", async () => {
+    const runsRoot = await makeRunsRoot();
+    const events: Event[] = [event("workflow.started")];
+    for (let index = 0; index < 500; index += 1) {
+      events.push(
+        event("step.progress", {
+          payload: { message: `progress ${index}`, body: "x".repeat(1024) },
+        }),
+      );
+    }
+    await writeRun(runsRoot, "capped-live-lock-run", events, {
+      artifacts: {
+        "run.lock": JSON.stringify({
+          schemaVersion: 1,
+          runId: "capped-live-lock-run",
+          pid: process.pid,
+          startedAt: "2026-01-01T00:00:00.000Z",
+          lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+          nonce: "capped-live-lock-nonce",
+        }),
+      },
+    });
+
+    const listed = await listRunEvidence({
+      runsRoot,
+      project,
+      limits: { maxEventBytesPerRun: 4096, deadlineMs: 10_000 },
+    });
+    const entry = listed.entries[0];
+    expect(entry?.execution.coverage).toBe("partial");
+    expect(entry?.execution.state).toBe("active");
+    expect(entry?.execution.diagnostics.map((diagnostic) => diagnostic.code)).toContain(
+      "budget-exceeded",
+    );
+    expect(entry?.run.workflowId).toBe("workflow-1");
+    expect(listed.coverage).toBe("partial");
+  });
+
+  it("omits evidence root workflowId when the root start lies past the partial scan budget", async () => {
+    const runsRoot = await makeRunsRoot();
+    const events: Event[] = [
+      event("workflow.started", {
+        payload: { input: {}, padding: "x".repeat(5000) },
+      }),
+    ];
+    for (let index = 0; index < 100; index += 1) {
+      events.push(event("step.progress", { payload: { message: `progress ${index}` } }));
+    }
+    await writeRun(runsRoot, "capped-no-root-run", events, {
+      artifacts: {
+        "run.lock": JSON.stringify({
+          schemaVersion: 1,
+          runId: "capped-no-root-run",
+          pid: process.pid,
+          startedAt: "2026-01-01T00:00:00.000Z",
+          lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+          nonce: "capped-no-root-nonce",
+        }),
+      },
+    });
+
+    const listed = await listRunEvidence({
+      runsRoot,
+      project,
+      limits: { maxEventBytesPerRun: 4096, deadlineMs: 10_000 },
+    });
+    expect(listed.entries[0]?.execution.coverage).toBe("partial");
+    expect(listed.entries[0]?.execution.state).toBe("active");
+    expect(listed.entries[0]?.run.workflowId).toBeUndefined();
+  });
+
   it("bounds archive manifest discovery by maxRuns and reports partial coverage", async () => {
     const runsRoot = await makeRunsRoot();
     for (let index = 0; index < 50; index += 1) {

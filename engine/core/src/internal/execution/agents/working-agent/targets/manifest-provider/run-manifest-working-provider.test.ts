@@ -337,6 +337,42 @@ describe("runManifestWorkingProvider two-phase follow-up", () => {
     expect(usage).toEqual({ sessionId, provider: "worker", phases: 2 });
   });
 
+  it("forwards providerStderrMode into both phase spawn requests", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "trailstep-two-phase-stderr-mode-"));
+    const files = await createTwoPhaseFiles(dir);
+    const requests: WorkingAgentProcessRequest[] = [];
+    const { emit } = createMockEmit();
+
+    const output = await runManifestWorkingProvider({
+      config: twoPhaseManifestConfig(envelopeFollowUpWorking()),
+      step: twoPhaseStep(),
+      role: { size: "medium" },
+      cwd: dir,
+      target: { provider: "worker" },
+      files,
+      renderedPrompt: "Do the review.",
+      timeoutMs: 30_000,
+      providerStderrMode: "capture",
+      runner: async (request): Promise<WorkingAgentProcessResult> => {
+        requests.push(request);
+        if (requests.length === 1) {
+          return { exitCode: 0, stdout: "Raw work report." };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ result: JSON.stringify({ answer: "formatted" }) }),
+        };
+      },
+      emit,
+      runId: "test-run",
+      workflowId: "test-workflow",
+    });
+
+    expect(output).toEqual({ answer: "formatted" });
+    expect(requests).toHaveLength(2);
+    expect(requests.map((request) => request.stderrMode)).toEqual(["capture", "capture"]);
+  });
+
   it("lets the provider write the work file directly for provider-output-file style", async () => {
     const dir = await mkdtemp(join(tmpdir(), "trailstep-two-phase-output-file-"));
     const files = await createTwoPhaseFiles(dir);

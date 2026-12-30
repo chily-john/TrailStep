@@ -1,5 +1,5 @@
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -41,6 +41,43 @@ async function writeRetryWorkflow(cwd: string): Promise<void> {
           throw new Error('review unavailable');
         }
         return done({ ...stepInput, reviewed: true });
+      })(input),
+    };`,
+    "utf8",
+  );
+}
+
+async function writeBlockedRetryWorkflow(cwd: string): Promise<void> {
+  await markProjectRoot(cwd);
+  await writeFile(
+    join(cwd, "workflow.mjs"),
+    `import { access } from 'node:fs/promises';
+    import { dirname, join } from 'node:path';
+    import { fileURLToPath } from 'node:url';
+    import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
+    const workflowDir = dirname(fileURLToPath(import.meta.url));
+    const schema = {
+      validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
+      diagnostics: () => [],
+      assert: (value) => value,
+      jsonSchema: { type: 'object' },
+    };
+    export const retryFeature = {
+      id: 'retryFeature',
+      input: schema,
+      output: schema,
+      start: (input) => step({ id: 'review' }).do(async (stepInput) => {
+        let fixed = true;
+        try {
+          await access(join(workflowDir, 'fixed.txt'));
+        } catch {
+          fixed = false;
+        }
+        if (!fixed) {
+          throw new Error('review unavailable');
+        }
+        return done({ status: 'blocked', summary: 'Retry blocked' });
       })(input),
     };`,
     "utf8",
@@ -380,6 +417,40 @@ describe("retry command", () => {
     );
     await expect(stat(join(cwd, ".trailstep", "runs", "retry-me-2"))).rejects.toThrow();
     expect(lines.join("\n")).toContain(runDir);
+  });
+
+  it("reports blocked retry output without claiming completion", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-retry-command-tests", `${task.id}-blocked`);
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await writeBlockedRetryWorkflow(cwd);
+    const errors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["./workflow.mjs#retryFeature", "blocked-retry", "--input", "{}"],
+        cwd,
+        io: { writeLine: () => undefined, writeError: (line) => errors.push(line) },
+      }),
+    ).resolves.toBe(1);
+    expect(errors.join("\n")).toContain("review unavailable");
+
+    await writeFile(join(cwd, "fixed.txt"), "fixed\n", "utf8");
+    const lines: string[] = [];
+    await expect(
+      main({
+        argv: ["retry", "./workflow.mjs#retryFeature", "blocked-retry"],
+        cwd,
+        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      }),
+    ).resolves.toBe(0);
+
+    const output = lines.join("\n");
+    expect(output).toContain("! Workflow blocked: Retry blocked");
+    expect(output).toContain(
+      `Workflow blocked: ${resolve(cwd, "workflow.mjs")}#retryFeature at ${resolve(cwd, ".trailstep", "runs", "blocked-retry")}`,
+    );
+    expect(output).not.toContain("Workflow completed");
   });
 
   it("reports a retry refusal against a completed run as Retry failed", async ({ task }) => {

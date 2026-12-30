@@ -225,6 +225,9 @@ export async function runSubPrompt<
             ...(context.tmpDir === undefined ? {} : { tmpDir: context.tmpDir }),
             runner: context.workingAgentProcessRunner,
             providerWorkingRunner: context.providerWorkingRunner,
+            ...(context.providerStderrMode === undefined
+              ? {}
+              : { providerStderrMode: context.providerStderrMode }),
             env: context.env,
             stepIndex: ordinal,
             files: resolveSubPromptAgentFiles({

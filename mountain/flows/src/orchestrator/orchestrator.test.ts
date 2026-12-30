@@ -155,6 +155,13 @@ const completedCellOutput = {
   ],
 };
 
+describe("orchestrator description", () => {
+  it("references the resolvable architectureCharter workflow ref instead of a bare token", () => {
+    expect(orchestrator.description).toContain("@mountain/flows#architectureCharter");
+    expect(orchestrator.description).not.toMatch(/\barchitecture-charter\b/);
+  });
+});
+
 describe("orchestrator S0 conductor", () => {
   it("runs load charter -> dispatch cell -> ask owner wait -> answer -> done with typed output", async () => {
     const { cwd, architecture } = await projectWithAcceptedCharter("trailstep-orchestrator-e2e-");

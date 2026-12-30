@@ -370,6 +370,22 @@ describe("declared workflow routing", () => {
     expect(sorted(registeredIds)).toHaveLength(registeredIds.length);
   });
 
+  it("registers the architectureCharter manifest key resolving to the exported workflow", async () => {
+    const registration = await readRegistration();
+    const target = registration.architectureCharter;
+    expect(
+      target,
+      "package.json must declare trailstep.workflows.architectureCharter",
+    ).toBeDefined();
+    const targetText = target ?? "";
+    expect(targetText).toContain("#");
+    const exportName = targetText.slice(targetText.indexOf("#") + 1);
+    const exported = (createFlows as Readonly<Record<string, unknown>>)[exportName];
+    expect(exported, `manifest target ${targetText} must resolve to an export`).toBeDefined();
+    expect(exported).toBe(createFlows.architectureCharter);
+    expect(workflowIdOf(exported)).toBe("architecture-charter");
+  });
+
   it("visits exactly the declared agentCell step ids in stubbed dry runs", async () => {
     const cwd = tmpProject("trailstep-flows-agent-cell-routing-");
 

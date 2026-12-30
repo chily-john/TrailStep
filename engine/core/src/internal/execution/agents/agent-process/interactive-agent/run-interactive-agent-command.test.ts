@@ -133,7 +133,9 @@ describe("continuation interactive agent roles", () => {
     ).resolves.toEqual(expect.stringContaining("trailstep continue --json-file output.json"));
     await expect(
       readFile(join(result.runDir, "steps", "0001-approve-plan", "prompt.txt"), "utf8"),
-    ).resolves.toEqual(expect.stringContaining('"approved"'));
+    ).resolves.toEqual(
+      expect.stringContaining('trailstep continue --json \'{"approved":false,"notes":""}\''),
+    );
     await expect(
       readFile(join(result.runDir, "steps", "0001-approve-plan", "prompt.txt"), "utf8"),
     ).resolves.toEqual(expect.stringContaining("If validation fails"));

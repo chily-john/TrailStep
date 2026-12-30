@@ -51,6 +51,8 @@ export async function runManifestWorkingProvider<TOutput extends PlainObject>(op
   readonly cwd: string;
   readonly tmpDir?: string;
   readonly runner?: WorkingAgentProcessRunner;
+  /** Whether working-agent child stderr mirrors to host stderr or is capture-only. */
+  readonly providerStderrMode?: "mirror" | "capture";
   /** Environment consulted for Windows PATH resolution. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly target: TrailStepAgentTarget;
@@ -228,6 +230,9 @@ export async function runManifestWorkingProvider<TOutput extends PlainObject>(op
       outputFile: options.files.outputFile,
       stdio: captureStdout ? "pipe" : "inherit",
       runner: options.runner,
+      ...(options.providerStderrMode === undefined
+        ? {}
+        : { providerStderrMode: options.providerStderrMode }),
       env: childEnv ?? providerEnv ?? options.env,
       ...(childEnv === undefined ? {} : { childEnv }),
       signal: options.signal,

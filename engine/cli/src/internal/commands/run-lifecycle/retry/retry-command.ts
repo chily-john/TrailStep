@@ -1,6 +1,7 @@
 import {
   type authoring,
   clearCancellationMarker,
+  isBlockedWorkflowOutput,
   isPlainObject,
   type PlainObject,
   type RunWorkflowTrackRetryOptions,
@@ -143,7 +144,11 @@ export const retryCommand: CliCommand<RetryCommandArgs> = {
     }
 
     if (result.status === "success") {
-      io.writeLine(`Workflow completed: ${resolvedWorkflow.id} at ${result.runDir}`);
+      io.writeLine(
+        isBlockedWorkflowOutput(result.output)
+          ? `Workflow blocked: ${resolvedWorkflow.id} at ${result.runDir}`
+          : `Workflow completed: ${resolvedWorkflow.id} at ${result.runDir}`,
+      );
       return 0;
     }
 

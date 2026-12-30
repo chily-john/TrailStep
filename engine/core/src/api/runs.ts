@@ -73,6 +73,7 @@ export {
   findLifecycleCycleStartIndex,
   findLifecycleTerminalEvent,
   findPendingWaitsById,
+  isBlockedWorkflowOutput,
   isLifecycleReopenEvent,
   listCurrentPendingWaits,
   listPendingWaits,

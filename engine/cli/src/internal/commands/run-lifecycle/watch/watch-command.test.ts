@@ -508,6 +508,43 @@ describe("watch budgets and stop semantics", () => {
     });
   });
 
+  it("reports blocked terminal output truthfully in JSON and human modes", async () => {
+    const cwd = await tempCwd();
+    await writeRunEvents(cwd, "blocked", [
+      event("workflow.completed", {
+        payload: {
+          output: { status: "blocked", summary: "Agent cell exceeded maxTurns." },
+        },
+      }),
+    ]);
+
+    const machine = singleJson((await runWatch(cwd, ["blocked", "--json", "--no-follow"])).lines);
+    expect(machine).toMatchObject({
+      state: "terminal",
+      output: { status: "blocked", summary: "Agent cell exceeded maxTurns." },
+    });
+
+    const human = await runWatch(cwd, ["blocked", "--no-follow"]);
+    expect(human.code).toBe(0);
+    const humanOutput = human.lines.join("\n");
+    expect(humanOutput).toContain("! Workflow blocked: Agent cell exceeded maxTurns.");
+    expect(humanOutput).not.toContain("Workflow completed");
+    expect(humanOutput).not.toContain("✓ Workflow completed");
+
+    const verbose = await runWatch(cwd, [
+      "blocked",
+      "--verbosity",
+      "full",
+      "--no-follow",
+      "--since",
+      "beginning",
+    ]);
+    expect(verbose.code).toBe(0);
+    const verboseOutput = verbose.lines.join("\n");
+    expect(verboseOutput).toContain("! Workflow blocked: Agent cell exceeded maxTurns.");
+    expect(verboseOutput).not.toContain("Workflow completed");
+  });
+
   it("classifies started, in-progress, crashed, and unknown states with script-visible exit codes", async () => {
     const cwd = await tempCwd();
     await writeRunEvents(cwd, "started", []);

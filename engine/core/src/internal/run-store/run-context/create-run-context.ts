@@ -34,6 +34,7 @@ export function createRunContext(options: {
   readonly trailstepConfig?: RunContext["trailstepConfig"];
   readonly workingAgentProcessRunner?: RunContextWorkingAgentProcessRunner;
   readonly providerWorkingRunner?: RunContextProviderWorkingRunner;
+  readonly providerStderrMode?: RunContext["providerStderrMode"];
   readonly emit?: (event: RunContextEvent) => Promise<void>;
   readonly events?: () => readonly RunContextEvent[];
 }): RunContext {
@@ -61,6 +62,7 @@ export function createRunContext(options: {
     trailstepConfig: options.trailstepConfig,
     workingAgentProcessRunner: options.workingAgentProcessRunner,
     providerWorkingRunner: options.providerWorkingRunner,
+    providerStderrMode: options.providerStderrMode,
     emit: options.emit,
     events: options.events,
     state,

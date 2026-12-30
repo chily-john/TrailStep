@@ -3,6 +3,7 @@ import type {
   EvidenceDiagnostic,
   EvidenceExecutionState,
 } from "../../../contracts/evidence/evidence.js";
+import type { RunState } from "../../../contracts/run-state/run-state.types.js";
 import { findLifecycleTerminalEvent, selectCurrentLifecycleCycle } from "../events/events.js";
 import { isPidAlive, isRunLockLive, type RunLock, readRunLock } from "../run-lock/run-lock.js";
 import { deriveRunStateFold } from "../run-state/run-state.js";
@@ -37,8 +38,15 @@ import { deriveRunStateFold } from "../run-state/run-state.js";
  * - without a live lock, any trail (including an empty one) with no terminal
  *   event and no pending wait is `stale` + `stale-owner` (nothing is driving
  *   it); an empty trail with a live lock remains `active`/`started`;
- * - an incomplete bounded scan is `unknown` unless a current-cycle terminal
- *   event was seen.
+ * - an incomplete bounded scan with a current-cycle terminal event stays
+ *   terminal; without a live lock it stays `unknown` with `budget-exceeded`
+ *   (plus `cancellation-pending` when a cancellation is pending); with a live
+ *   lock it is `active` (a live lock is direct evidence a process is driving
+ *   the run), keeping `budget-exceeded` and any `cancellation-pending`.
+ *
+ * Root workflow identity comes from the root `workflow.started` event (from
+ * the scan or a bounded head read seam), else the root branch identity, else
+ * it is omitted; it is never borrowed from a terminal, last, or child event.
  */
 
 /** Diagnostic appended to any non-terminal outcome while a cancellation is pending. */
@@ -58,6 +66,11 @@ export interface ClassifyRunStateOptions {
   readonly lock?: RunLock | null;
   /** True when the bounded event scan reached the end of the trail. */
   readonly eventsComplete?: boolean;
+  /**
+   * Root `workflow.started` recovered outside the scanned window (bounded
+   * head read). Ignored unless it is a `workflow.started` event.
+   */
+  readonly startedEvent?: Event;
   /** Test seam for pid liveness. */
   readonly pidIsAlive?: (pid: number) => boolean;
 }
@@ -100,7 +113,7 @@ export async function classifyRunState(
   const cycleEvents = selectCurrentLifecycleCycle(options.events);
   const terminal = findLifecycleTerminalEvent(cycleEvents);
   const cancelRequested = findLastEventOfType(cycleEvents, "workflow.cancelRequested");
-  const startedEvent = options.events.find((event) => event.type === "workflow.started");
+  const startedEvent = resolveStartedEvent(options.events, options.startedEvent);
   const lastEvent = options.events.at(-1);
   // The trail is the only truth: the single event fold derives branch, wait
   // and lifecycle state for the current cycle across any reopen boundary.
@@ -109,11 +122,7 @@ export async function classifyRunState(
   const foldedState = folded.state;
   const ownerPid = lock?.pid;
   const ownerAlive = ownerPid === undefined ? false : pidIsAlive(ownerPid);
-  const workflowId =
-    terminal?.event.workflowId ??
-    startedEvent?.workflowId ??
-    foldedState.workflowId ??
-    lastEvent?.workflowId;
+  const workflowId = deriveRootWorkflowId(foldedState, startedEvent);
   const trackStatus = foldedState.status;
   const waitingBranch = foldedState.branches.some((branch) => branch.status === "waiting");
 
@@ -134,19 +143,20 @@ export async function classifyRunState(
   }
 
   if (options.eventsComplete === false) {
-    return {
-      ...base,
-      state: "unknown",
-      diagnostics: appendCancellationPending(
-        [
-          {
-            code: "budget-exceeded",
-            message: "The event trail scan was incomplete, so the run state is unknown.",
-          },
-        ],
-        cancelRequested,
-      ),
-    };
+    const diagnostics = appendCancellationPending(
+      [
+        {
+          code: "budget-exceeded",
+          message: lockLive
+            ? "The event trail scan was incomplete, but a live lock owner is driving the run."
+            : "The event trail scan was incomplete, so the run state is unknown.",
+        },
+      ],
+      cancelRequested,
+    );
+    // A live lock is direct evidence a process is driving the run even when
+    // the bounded scan did not cover the whole trail; without one, fail closed.
+    return { ...base, state: lockLive ? "active" : "unknown", diagnostics };
   }
 
   // A request is not terminal: only the runtime's terminal events end a cycle.
@@ -204,6 +214,34 @@ export async function classifyRunState(
       cancelRequested,
     ),
   };
+}
+
+/**
+ * Root workflow identity: the root `workflow.started` event when present, else
+ * the root branch's own identity, else omitted. Child branch and terminal/last
+ * events never supply the root id.
+ */
+export function deriveRootWorkflowId(
+  state: RunState,
+  startedEvent: Event | undefined,
+): string | undefined {
+  if (startedEvent !== undefined && startedEvent.type === "workflow.started") {
+    return startedEvent.workflowId;
+  }
+  const rootBranch = state.branches.find(
+    (branch) => branch.branchId === state.rootBranchId && branch.parentBranchId === undefined,
+  );
+  return rootBranch?.workflowId;
+}
+
+function resolveStartedEvent(
+  events: readonly Event[],
+  supplied: Event | undefined,
+): Event | undefined {
+  if (supplied?.type === "workflow.started") {
+    return supplied;
+  }
+  return events.find((event) => event.type === "workflow.started");
 }
 
 /** Map the canonical classification to the core watch vocabulary. */

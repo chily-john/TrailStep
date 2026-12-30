@@ -171,8 +171,12 @@ describe("portable architecture CLI entry", () => {
     // wiring across scheduler, retry-plan and replay: 1207 files / 3693 edges.
     // Slice 3 retires the removed delegate package: 1207 -> 1191 files and
     // 3693 -> 3667 edges (16 files / 26 edges removed).
-    expect(written.files.total).toBe(1191);
-    expect(written.edges.total).toBe(3667);
+    // Live-validation defect fixes add the json schema-example modules, move
+    // json guards/schema into owner folders, add the bounded events head reader
+    // and its tests, and add two CLI test files: 1191 -> 1200 files and
+    // 3667 -> 3690 edges.
+    expect(written.files.total).toBe(1200);
+    expect(written.edges.total).toBe(3690);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

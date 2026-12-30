@@ -85,6 +85,8 @@ export interface RunContext {
   readonly trailstepConfig?: TrailStepConfig;
   readonly workingAgentProcessRunner?: RunContextWorkingAgentProcessRunner;
   readonly providerWorkingRunner?: RunContextProviderWorkingRunner;
+  /** Whether working-agent child stderr mirrors to the host stderr or is capture-only. */
+  readonly providerStderrMode?: "mirror" | "capture";
   readonly emit?: (event: RunContextEvent) => Promise<void>;
   readonly events?: () => readonly RunContextEvent[];
   readonly state: RunContextState;
@@ -149,6 +151,8 @@ export interface RunRuntimeOptions {
   readonly env: Readonly<Record<string, string | undefined>> | undefined;
   readonly workingAgentProcessRunner: RunContextWorkingAgentProcessRunner | undefined;
   readonly providerWorkingRunner: RunContextProviderWorkingRunner | undefined;
+  /** Whether working-agent child stderr mirrors to the host stderr or is capture-only. */
+  readonly providerStderrMode: "mirror" | "capture";
   readonly processRunner: InteractiveProcessRunner | undefined;
   /** Explicit/test seam for whether interactive steps have an attached TTY. */
   readonly interactiveAttached: boolean | undefined;

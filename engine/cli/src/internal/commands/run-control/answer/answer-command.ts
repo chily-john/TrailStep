@@ -104,6 +104,7 @@ export const answerCommand: CliCommand<AnswerCommandArgs> = {
         runId: resolvedRun.runDir,
         cwd: context.cwd,
         env: context.env,
+        machineJson: true,
       });
       if (!continued.resumed || continued.error !== undefined) {
         throw new CliCommandError(

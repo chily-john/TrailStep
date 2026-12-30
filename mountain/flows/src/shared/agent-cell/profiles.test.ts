@@ -90,6 +90,20 @@ describe("agent-cell profile catalog", () => {
     expect(normalized.summarize).toBe(general.defaultSummarize);
   });
 
+  it("keeps general profile and worktree defaults for the required-only template input", () => {
+    const normalized = normalizeAgentCellInput({ task: "" });
+
+    expect(normalized.profile).toBe("general");
+    expect(normalized.mode).toBe("general");
+    expect(normalized.maxTurns).toBe(10);
+    expect(normalized.summarize).toBe(true);
+    expect(normalized.worktree).toEqual({
+      enabled: false,
+      cleanup: "auto",
+      forceCleanup: false,
+    });
+  });
+
   it("applies profile defaults and honors explicit mode, maxTurns and summarize overrides", () => {
     for (const id of REQUIRED_PROFILE_IDS) {
       const profile = AGENT_CELL_PROFILES[id];

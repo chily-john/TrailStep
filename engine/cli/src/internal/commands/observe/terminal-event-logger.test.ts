@@ -125,6 +125,44 @@ describe("createTerminalEventLogger", () => {
     ]);
   });
 
+  it("renders blocked workflow.completed output without success wording", () => {
+    const lines: string[] = [];
+    const logger = createTerminalEventLogger({
+      writeLine: (line) => lines.push(line),
+      writeError: (line) => lines.push(line),
+    });
+
+    logger(
+      event({
+        type: "workflow.completed",
+        payload: {
+          output: { status: "blocked", summary: "Agent cell exceeded maxTurns." },
+          message: "ignored when output summary exists",
+        },
+      }),
+    );
+    logger(
+      event({
+        type: "workflow.completed",
+        payload: { output: { status: "blocked" }, message: "payload message" },
+      }),
+    );
+    logger(
+      event({
+        type: "workflow.completed",
+        payload: { output: { status: "blocked" } },
+      }),
+    );
+
+    expect(lines).toEqual([
+      "! Workflow blocked: Agent cell exceeded maxTurns.",
+      "! Workflow blocked: payload message",
+      "! Workflow blocked",
+    ]);
+    expect(lines.join("\n")).not.toContain("Workflow completed");
+    expect(lines.join("\n")).not.toContain("✓");
+  });
+
   it("prints notify progress, warning, and artifact events", () => {
     const lines: string[] = [];
     const logger = createTerminalEventLogger({

@@ -17,11 +17,17 @@ import {
 import {
   findLifecycleCycleStartIndex,
   findLifecycleTerminalEvent,
+  isBlockedWorkflowOutput,
   readEventTailBounded,
+  readFirstEventBounded,
 } from "../events/events.js";
 import { type RunLock, readRunLock } from "../run-lock/run-lock.js";
 import { deriveRunState } from "../run-state/run-state.js";
-import { classifyRunState, type RunStateClassification } from "./classify-run-state.js";
+import {
+  classifyRunState,
+  deriveRootWorkflowId,
+  type RunStateClassification,
+} from "./classify-run-state.js";
 import {
   type LatestUnresolvedFailure,
   selectLatestUnresolvedFailure,
@@ -65,6 +71,7 @@ interface BranchSummary {
 export type RunSummaryStatus =
   | "active"
   | "completed"
+  | "blocked"
   | "failed"
   | "cancelled"
   | "archived"
@@ -95,6 +102,7 @@ const DEFAULT_SUMMARY_DEADLINE_MS = 2_000;
 interface SummaryEventRead {
   readonly events: readonly Event[];
   readonly complete: boolean;
+  readonly startedEvent?: Event;
 }
 
 export async function listRunSummaries(options: {
@@ -144,6 +152,7 @@ export async function listRunSummaries(options: {
           runDir,
           events: eventRead.events,
           eventsComplete: eventRead.complete,
+          ...(eventRead.startedEvent === undefined ? {} : { startedEvent: eventRead.startedEvent }),
         }),
       );
     } catch (error) {
@@ -200,16 +209,14 @@ async function summarizeReadableRun(options: {
   readonly runDir: string;
   readonly events: readonly Event[];
   readonly eventsComplete: boolean;
+  readonly startedEvent?: Event;
 }): Promise<RunSummary> {
+  const { startedEvent, ...readableOptions } = options;
   const lock = await readRunLock(options.runDir);
+  const state = deriveRunState(options.events);
   // The trail is the only truth: rebuild the summary's track view from the
   // fold instead of reading the deleted snapshot artifacts.
-  const track = trackSummaryFromFold(
-    options.runId,
-    deriveRunState(options.events),
-    lock,
-    options.events,
-  );
+  const track = trackSummaryFromFold(options.runId, state, lock, startedEvent);
   const trackFields = {
     track,
     ...(options.eventsComplete
@@ -241,27 +248,31 @@ async function summarizeReadableRun(options: {
       unresolvedFailure.event.type === "workflow.failed")
       ? unresolvedFailure
       : undefined;
-  const terminalStatus = findLifecycleTerminalEvent(cycleEvents)?.state;
+  const terminal = findLifecycleTerminalEvent(cycleEvents);
+  const terminalStatus = terminal?.state;
   const lastEvent = options.events.at(-1);
-  const workflowId =
-    lastEvent?.workflowId ?? options.events.find((event) => event.workflowId)?.workflowId;
+  const workflowId = deriveRootWorkflowId(state, startedEvent);
 
   if (terminalStatus === "completed" || terminalStatus === "cancelled") {
+    const status: RunSummaryStatus =
+      terminalStatus === "completed" && isBlockedWorkflowOutput(terminal?.event.payload.output)
+        ? "blocked"
+        : terminalStatus;
     return {
-      ...options,
+      ...readableOptions,
       ...trackFields,
-      status: terminalStatus,
-      workflowId,
+      status,
+      ...(workflowId === undefined ? {} : { workflowId }),
       lastTimestamp: lastEvent?.timestamp,
     };
   }
 
   if (terminalStatus === "failed") {
     return {
-      ...options,
+      ...readableOptions,
       ...trackFields,
       status: "failed",
-      workflowId: latestFailure?.workflowId ?? workflowId,
+      ...(workflowId === undefined ? {} : { workflowId }),
       lastTimestamp: latestFailure?.event.timestamp ?? lastEvent?.timestamp,
       ...(latestFailure === undefined ? {} : { latestFailure }),
     };
@@ -275,13 +286,14 @@ async function summarizeReadableRun(options: {
     events: options.events,
     eventsComplete: options.eventsComplete,
     lock: lock ?? null,
+    ...(startedEvent === undefined ? {} : { startedEvent }),
   });
 
   return {
-    ...options,
+    ...readableOptions,
     ...trackFields,
     status: projectSummaryStatus(classification.state),
-    workflowId,
+    ...(workflowId === undefined ? {} : { workflowId }),
     lastTimestamp: lastEvent?.timestamp,
     ...(latestFailure === undefined ? {} : { latestFailure }),
     ...staleProjectionFields(options.runId, classification),
@@ -299,17 +311,20 @@ async function summarizeEventlessRun(
     readonly runDir: string;
     readonly events: readonly Event[];
     readonly eventsComplete: boolean;
+    readonly startedEvent?: Event;
   },
   trackFields: { readonly track?: TrackSummary; readonly trackWarning?: string },
 ): Promise<RunSummary> {
+  const { startedEvent, ...readableOptions } = options;
   const classification = await classifyRunState({
     runDir: options.runDir,
     events: options.events,
     eventsComplete: options.eventsComplete,
+    ...(startedEvent === undefined ? {} : { startedEvent }),
   });
 
   return {
-    ...options,
+    ...readableOptions,
     ...trackFields,
     status: projectSummaryStatus(classification.state),
     ...(classification.workflowId === undefined ? {} : { workflowId: classification.workflowId }),
@@ -363,8 +378,9 @@ function staleProjectionFields(
  * long trail fail-closed (and warned) instead of O(trail).
  */
 async function readSummaryEvents(runDir: string): Promise<SummaryEventRead> {
+  const eventsFile = join(runDir, "events.jsonl");
   const read = await readEventTailBounded({
-    eventsFile: join(runDir, "events.jsonl"),
+    eventsFile,
     maxBytes: SUMMARY_TAIL_MAX_BYTES,
     stop: (event) => event.type === "workflow.started",
   });
@@ -374,7 +390,23 @@ async function readSummaryEvents(runDir: string): Promise<SummaryEventRead> {
   if (read.status === "unreadable") {
     throw new Error(`Could not read the event trail for ${runDir}.`);
   }
-  return { events: read.events, complete: read.complete };
+  let startedEvent = read.events.find((event) => event.type === "workflow.started");
+  if (startedEvent === undefined) {
+    // The tail bound can omit the root start event; recover only a parsed
+    // workflow.started from the bounded head, never a later child event.
+    const head = await readFirstEventBounded({
+      eventsFile,
+      maxBytes: SUMMARY_TAIL_MAX_BYTES,
+    });
+    if (head.status === "ok" && head.event?.type === "workflow.started") {
+      startedEvent = head.event;
+    }
+  }
+  return {
+    events: read.events,
+    complete: read.complete,
+    ...(startedEvent === undefined ? {} : { startedEvent }),
+  };
 }
 
 /** Rebuild the public track summary view from the folded run state. */
@@ -382,9 +414,9 @@ function trackSummaryFromFold(
   runId: string,
   state: RunState,
   lock: RunLock | undefined,
-  events: readonly Event[],
+  startedEvent: Event | undefined,
 ): TrackSummary {
-  const workflowId = state.workflowId ?? events.find((event) => event.workflowId)?.workflowId;
+  const workflowId = deriveRootWorkflowId(state, startedEvent);
   return {
     runId,
     status: state.status,

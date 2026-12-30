@@ -156,11 +156,15 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // Slice 2 fix3 adds branch-replay-events.ts plus the shared branch settlement
 // helper and workflow-invocation replay wiring: 299/1349/801/548 ->
 // 300/1361/810/551.
+// Live-validation defect fixes add three json schema-example modules and the
+// bounded events head reader while moving the json guards/schema families into
+// owner folders: 300/1361/810/551 -> 304/1375/820/555, re-anchoring the
+// tolerance windows to the new measurement at their original widths.
 const GOLDEN = {
-  files: { expected: 300, delta: 5 },
-  edges: { expected: 1361, delta: 15 },
-  valueEdges: { expected: 810, delta: 10 },
-  typeEdges: { expected: 551, delta: 10 },
+  files: { expected: 304, delta: 5 },
+  edges: { expected: 1375, delta: 15 },
+  valueEdges: { expected: 820, delta: 10 },
+  typeEdges: { expected: 555, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -310,11 +314,14 @@ const GOLDEN = {
 // OI-010 fail-fast cancellation: 299/1339/791/548 -> 299/1349/801/548.
 // Slice 2 fix3 (branch-replay-events + shared settlement/replay wiring):
 // 299/1349/801/548 -> 300/1361/810/551.
+// Live-validation defect fixes (json schema-example modules, json guard/schema
+// owner-folder moves, events head reader): 300/1361/810/551 ->
+// 304/1375/820/555.
 const MEASURED = {
-  files: 300,
-  edges: 1361,
-  valueEdges: 810,
-  typeEdges: 551,
+  files: 304,
+  edges: 1375,
+  valueEdges: 820,
+  typeEdges: 555,
 } as const;
 
 function expectWithin(

@@ -1,4 +1,5 @@
 import type { Event } from "../../../contracts/events/events.types.js";
+import { isPlainObject } from "../../../json/guards/guards.js";
 
 /**
  * One lifecycle-cycle rule shared by every run-state consumer.
@@ -9,9 +10,9 @@ import type { Event } from "../../../contracts/events/events.types.js";
  * the most recent reopen event, so an earlier cycle's terminal, cancellation or
  * pending wait must never decide the current state.
  *
- * Keep this module leaf-like: it imports only the event contract so the
- * classifier, run summaries, evidence queries and the runtime can all depend on
- * it without creating an import cycle.
+ * Keep this module leaf-like: it imports only the event contract and the rank-0
+ * json plain-object guard so the classifier, run summaries, evidence queries and
+ * the runtime can all depend on it without creating an import cycle.
  */
 
 export type LifecycleReopenEventType = "workflow.resumed" | "workflow.retryStarted";
@@ -21,6 +22,15 @@ export type LifecycleTerminalState = "completed" | "failed" | "cancelled";
 export interface LifecycleTerminal {
   readonly state: LifecycleTerminalState;
   readonly event: Event;
+}
+
+/**
+ * True when a workflow output is a plain object whose `status` is `"blocked"`.
+ * The run lifecycle stays completed; read surfaces use this predicate to report
+ * the blocked outcome without reimplementing its shape.
+ */
+export function isBlockedWorkflowOutput(output: unknown): boolean {
+  return isPlainObject(output) && output.status === "blocked";
 }
 
 /** True when this event reopens the run and starts a new lifecycle cycle. */

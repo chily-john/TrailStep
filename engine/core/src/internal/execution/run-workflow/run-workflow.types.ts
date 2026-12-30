@@ -84,6 +84,8 @@ interface RunWorkflowBaseOptions<TInput extends PlainObject, TOutput extends Pla
   readonly workingAgentProcessRunner?: WorkingAgentProcessRunner;
   /** Injectable stdout-capturing runner for built-in registry provider adapters (e.g. Claude). Test-only seam. */
   readonly providerWorkingRunner?: ProviderWorkingRunner;
+  /** Whether working-agent child stderr mirrors to host stderr or is capture-only. Defaults to `"mirror"`. */
+  readonly providerStderrMode?: "mirror" | "capture";
   readonly maxSteps?: number;
   readonly scheduler?: {
     readonly workers?: number;

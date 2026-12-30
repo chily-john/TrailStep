@@ -10,7 +10,7 @@ import { packageInstallRootForMetadata } from "../../packages/installer/installe
 import { loadTrailStepProjectConfig } from "../../project/config/config.js";
 import { GLOBAL_REGISTRY_SCOPES, PROJECT_REGISTRY_SCOPES } from "../../project/scope/scope.js";
 import type { WorkflowPackageRegistryMetadata } from "../../workflow-vocabulary/workflow-vocabulary.js";
-import { discoverWorkflows } from "../discovery/discovery.js";
+import { discoverWorkflows, resolveInstalledPackageManifest } from "../discovery/discovery.js";
 import type { BundleWorkflowReference, WorkflowReference } from "../reference/reference.js";
 import { parseBundleWorkflowId, parseWorkflowId } from "../reference/reference.js";
 import {
@@ -21,6 +21,8 @@ import {
   hasBundleWorkflowManifest,
   type LoadBundleWorkflowOptions,
   loadBundleWorkflow,
+  parseManifestTarget,
+  readBundleWorkflowManifest,
 } from "./bundle-resolver.js";
 import { loadDirectWorkflowFile } from "./direct-file-resolver.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
@@ -127,7 +129,6 @@ async function resolveWorkflowReferenceInternal(
     return registeredWorkflow;
   }
 
-  const parsedRef = parseWorkflowId(rawRef);
   const workflows = await discoverWorkflows({ cwd: options.projectRoot });
   const discoveredWorkflow = workflows.find((workflow) => workflow.id === rawRef);
 
@@ -135,11 +136,56 @@ async function resolveWorkflowReferenceInternal(
     return undefined;
   }
 
+  // Defer legacy ref parsing until a discovered legacy-colon workflow matches,
+  // so an unknown bare ref flows through the shared not-found path instead of
+  // failing as malformed CLI usage.
+  const parsedRef = parseWorkflowId(rawRef);
   return {
     id: discoveredWorkflow.id,
     workflow: discoveredWorkflow.workflow,
     workflowRef: parsedRef,
   };
+}
+
+/**
+ * Best-effort mapping from a discovered package export name to the workflow
+ * key in its `trailstep.workflows` manifest. Packages without a usable
+ * manifest fall back to the export name; the resolvable filter later drops
+ * candidates that cannot actually load.
+ */
+async function readManifestWorkflowKeysByExport(
+  packageName: string,
+  projectRoot: string,
+): Promise<ReadonlyMap<string, string>> {
+  const keysByExport = new Map<string, string>();
+
+  try {
+    const manifest = await resolveInstalledPackageManifest(packageName, projectRoot);
+    if (manifest === undefined) {
+      return keysByExport;
+    }
+
+    const workflows = readBundleWorkflowManifest(manifest.packageJson, packageName);
+    const workflowNames = Object.keys(workflows).sort((left, right) => left.localeCompare(right));
+    for (const workflowName of workflowNames) {
+      const target = workflows[workflowName];
+      if (target === undefined) {
+        continue;
+      }
+      try {
+        const parsedTarget = parseManifestTarget(target, packageName, workflowName);
+        if (!keysByExport.has(parsedTarget.exportName)) {
+          keysByExport.set(parsedTarget.exportName, workflowName);
+        }
+      } catch {
+        // Ignore malformed per-entry targets; resolution rejects unresolved refs.
+      }
+    }
+  } catch {
+    // Missing or invalid package metadata falls back to discovered export names.
+  }
+
+  return keysByExport;
 }
 
 export async function suggestWorkflowReferences(
@@ -161,9 +207,17 @@ export async function suggestWorkflowReferences(
 
   try {
     // Match resolution's project root so suggestions only come from the catalog
-    // resolution itself would consult.
+    // resolution itself would consult. Suggested package refs use the current
+    // hash grammar, mapping discovered exports to their bundle manifest keys.
+    const manifestKeysByPackage = new Map<string, ReadonlyMap<string, string>>();
     for (const workflow of await discoverWorkflows({ cwd: projectRoot })) {
-      candidates.add(workflow.id);
+      let manifestKeys = manifestKeysByPackage.get(workflow.packageName);
+      if (manifestKeys === undefined) {
+        manifestKeys = await readManifestWorkflowKeysByExport(workflow.packageName, projectRoot);
+        manifestKeysByPackage.set(workflow.packageName, manifestKeys);
+      }
+      const workflowName = manifestKeys.get(workflow.exportName) ?? workflow.exportName;
+      candidates.add(`${workflow.packageName}#${workflowName}`);
     }
   } catch {
     // Package discovery is likewise best-effort for suggestions.
@@ -199,6 +253,25 @@ export async function suggestWorkflowReferences(
     .map((entry) => entry.candidate);
 }
 
+const WORKFLOW_NOT_FOUND_HINT = "Run trailstep workflows to see available workflows.";
+
+export interface WorkflowNotFoundRecovery {
+  readonly hint: string;
+  readonly suggestions: readonly string[];
+}
+
+/**
+ * One owner for unknown-workflow-ref suggestions and the recovery hint, shared
+ * by machine not-found errors and human surfaces such as input-template.
+ */
+export async function workflowNotFoundRecovery(
+  rawRef: string,
+  options: ResolveWorkflowReferenceOptions,
+): Promise<WorkflowNotFoundRecovery> {
+  const suggestions = await suggestWorkflowReferences(rawRef, options);
+  return { hint: WORKFLOW_NOT_FOUND_HINT, suggestions };
+}
+
 /**
  * One owner for the CLI's unknown-workflow-ref machine error: stable code,
  * actionable message, and suggestion details used by run and describe.
@@ -207,10 +280,9 @@ export async function workflowNotFoundCommandError(
   rawRef: string,
   options: ResolveWorkflowReferenceOptions,
 ): Promise<CliCommandError> {
-  const matches = await suggestWorkflowReferences(rawRef, options);
-  const hint = "Run trailstep workflows to see available workflows.";
+  const { suggestions, hint } = await workflowNotFoundRecovery(rawRef, options);
   return new CliCommandError("workflow_not_found", `Workflow not found: ${rawRef}. ${hint}`, {
-    details: { suggestions: [...matches, hint] },
+    details: { suggestions: [...suggestions, hint] },
   });
 }
 

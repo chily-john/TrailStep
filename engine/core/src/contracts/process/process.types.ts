@@ -93,6 +93,11 @@ export interface WorkingAgentProcessRequest {
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Optional live liveness probe the spawn primitive updates as the child runs. */
   readonly progress?: AgentProgressTracker;
+  /**
+   * Whether child stderr is mirrored to the host's stderr in addition to being
+   * captured in the result. Defaults to `"mirror"` (human-facing runs).
+   */
+  readonly stderrMode?: "mirror" | "capture";
 }
 
 export interface WorkingAgentProcessResult {

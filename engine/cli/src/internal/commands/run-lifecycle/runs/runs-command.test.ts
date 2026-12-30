@@ -73,6 +73,58 @@ describe("runs command", () => {
     );
   });
 
+  it("labels a blocked-output run as blocked in human output and JSON", async ({ task }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-runs-command-tests", `${task.id}-blocked`);
+    const runDir = join(cwd, ".trailstep", "runs", "blocked-output-run");
+    await mkdir(runDir, { recursive: true });
+    const timestamp = new Date(Date.now() - 60_000).toISOString();
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${[
+        eventLine({
+          id: "event-1",
+          type: "workflow.started",
+          timestamp,
+          runId: "blocked-output-run",
+        }),
+        eventLine({
+          id: "event-2",
+          type: "workflow.completed",
+          timestamp,
+          runId: "blocked-output-run",
+          payload: { output: { status: "blocked", summary: "Agent cell exceeded maxTurns." } },
+        }),
+      ].join("\n")}\n`,
+      "utf8",
+    );
+
+    const humanLines: string[] = [];
+    await expect(
+      main({
+        argv: ["runs"],
+        cwd,
+        io: { writeLine: (line) => humanLines.push(line), writeError: () => undefined },
+      }),
+    ).resolves.toBe(0);
+    expect(humanLines.join("\n")).toContain("blocked-output-run [blocked]");
+
+    const jsonLines: string[] = [];
+    await expect(
+      main({
+        argv: ["runs", "--json"],
+        cwd,
+        io: { writeLine: (line) => jsonLines.push(line), writeError: () => undefined },
+      }),
+    ).resolves.toBe(0);
+    const summaries = JSON.parse(jsonLines.join("\n")) as readonly {
+      readonly runId: string;
+      readonly status: string;
+    }[];
+    expect(summaries.find((summary) => summary.runId === "blocked-output-run")?.status).toBe(
+      "blocked",
+    );
+  });
+
   it("excludes retried-successful runs from recent failed section", async ({ task }) => {
     const cwd = join("node_modules", ".tmp-trailstep-runs-command-tests", task.id);
     const runDir = join(cwd, ".trailstep", "runs", "retried-successful-run");
@@ -196,6 +248,112 @@ describe("runs command", () => {
 
     expect(cliStatuses).toEqual(coreStatuses);
     expect([...coreStatuses].sort()).toEqual(["dead-track-run:stale", "live-track-run:active"]);
+  });
+
+  it("reports a >64KiB live-locked orchestrator run as active with root id and tail warning", async ({
+    task,
+  }) => {
+    const cwd = join("node_modules", ".tmp-trailstep-runs-command-tests", `${task.id}-large-live`);
+    const runsRoot = join(cwd, ".trailstep", "runs");
+    const runId = "large-live-orchestrator-run";
+    const runDir = join(runsRoot, runId);
+    await mkdir(runDir, { recursive: true });
+    const lines: string[] = [
+      eventLine({
+        id: "event-started",
+        runId,
+        workflowId: "orchestrator",
+        type: "workflow.started",
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
+        payload: { input: {} },
+      }),
+      eventLine({
+        id: "event-root-branch",
+        runId,
+        workflowId: "orchestrator",
+        type: "branch.created",
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
+        payload: {
+          branchId: "root",
+          branchKey: "0",
+          workflowId: "orchestrator",
+          source: "start",
+          failurePolicy: "fail-fast",
+        },
+      }),
+    ];
+    for (let index = 0; index < 120; index += 1) {
+      lines.push(
+        eventLine({
+          id: `event-pad-${index}`,
+          runId,
+          workflowId: "child-workflow",
+          type: "step.started",
+          stepId: "pad-step",
+          timestamp: new Date(Date.now() - 60_000).toISOString(),
+          payload: { branchId: "child-branch", padding: "x".repeat(900) },
+        }),
+      );
+    }
+    lines.push(
+      eventLine({
+        id: "event-child-branch",
+        runId,
+        workflowId: "orchestrator",
+        type: "branch.created",
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
+        payload: {
+          branchId: "child-branch",
+          parentBranchId: "root",
+          workflowId: "child-workflow",
+          source: "split root",
+          failurePolicy: "fail-fast",
+        },
+      }),
+    );
+    await writeFile(join(runDir, "events.jsonl"), `${lines.join("\n")}\n`, "utf8");
+    await writeFile(
+      join(runDir, "run.lock"),
+      JSON.stringify({
+        schemaVersion: 1,
+        runId,
+        pid: process.pid,
+        startedAt: new Date(Date.now() - 60_000).toISOString(),
+        lastHeartbeatAt: new Date(Date.now() - 60_000).toISOString(),
+        nonce: "runs-command-large-live-lock",
+      }),
+      "utf8",
+    );
+    const linesOut: string[] = [];
+
+    await expect(
+      main({
+        argv: ["runs", "--json"],
+        cwd,
+        io: {
+          writeLine: (line) => linesOut.push(line),
+          writeError: (line) => linesOut.push(line),
+        },
+      }),
+    ).resolves.toBe(0);
+
+    const summaries = JSON.parse(linesOut.join("\n")) as readonly Record<string, unknown>[];
+    expect(summaries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          runId,
+          status: "active",
+          workflowId: "orchestrator",
+          trackWarning: expect.stringContaining("65536"),
+          track: expect.objectContaining({
+            workflowId: "orchestrator",
+            branches: expect.arrayContaining([
+              expect.objectContaining({ branchId: "child-branch", workflowId: "child-workflow" }),
+            ]),
+          }),
+        }),
+      ]),
+    );
   });
 
   it("lists a run named like the retired legacy staging pattern", async ({ task }) => {
@@ -429,5 +587,54 @@ describe("runs command project scope", () => {
 
     expect(lines.join("\n")).toContain("nested-run [completed]");
     await expect(stat(join(cwd, ".trailstep"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
+describe("runs command machine stderr quiet", () => {
+  it("keeps runs --json quiet when the storage lifecycle warns and keeps the human warning", async ({
+    task,
+  }) => {
+    const machineCwd = join(
+      "node_modules",
+      ".tmp-trailstep-runs-command-tests",
+      `${task.id}-lifecycle-json`,
+    );
+    const humanCwd = join(
+      "node_modules",
+      ".tmp-trailstep-runs-command-tests",
+      `${task.id}-lifecycle-human`,
+    );
+    for (const cwd of [machineCwd, humanCwd]) {
+      await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      await markProjectRoot(cwd);
+      await mkdir(join(cwd, ".trailstep", "runs"), { recursive: true });
+      // A directory at the state-file path makes recording the sweep outcome warn.
+      await mkdir(join(cwd, ".trailstep", ".storage-lifecycle.json"), { recursive: true });
+    }
+
+    const machineLines: string[] = [];
+    const machineErrors: string[] = [];
+    await expect(
+      main({
+        argv: ["runs", "--json"],
+        cwd: machineCwd,
+        io: {
+          writeLine: (line) => machineLines.push(line),
+          writeError: (line) => machineErrors.push(line),
+        },
+      }),
+    ).resolves.toBe(0);
+    expect(machineErrors).toEqual([]);
+    expect(JSON.parse(machineLines.join("\n"))).toEqual([]);
+
+    const humanErrors: string[] = [];
+    await expect(
+      main({
+        argv: ["runs"],
+        cwd: humanCwd,
+        io: { writeLine: () => undefined, writeError: (line) => humanErrors.push(line) },
+      }),
+    ).resolves.toBe(0);
+    expect(humanErrors.join("\n")).toContain("could not record storage lifecycle state");
   });
 });

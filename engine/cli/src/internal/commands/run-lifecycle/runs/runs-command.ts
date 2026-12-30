@@ -30,7 +30,7 @@ export const runsCommand: CliCommand<{ readonly json: boolean }> = {
       entry: "runs",
       runsRoot: workspace.runsRoot,
       homeDir: workspace.homeDir,
-      warn: (line) => context.io.writeError(line),
+      warn: args.json ? () => undefined : (line) => context.io.writeError(line),
     });
     const summaries = await listRunSummaries({
       cwd: workspace.projectRoot,

@@ -1,6 +1,6 @@
 import { Ajv, type ErrorObject } from "ajv/dist/ajv.js";
 
-import { isPlainObject } from "./guards.js";
+import { isPlainObject } from "../guards/guards.js";
 
 /**
  * Neutral JSON-schema validation primitive.

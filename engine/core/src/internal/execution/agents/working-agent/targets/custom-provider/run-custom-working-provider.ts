@@ -44,6 +44,8 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
   readonly cwd: string;
   readonly tmpDir?: string;
   readonly runner?: WorkingAgentProcessRunner;
+  /** Whether working-agent child stderr mirrors to host stderr or is capture-only. */
+  readonly providerStderrMode?: "mirror" | "capture";
   /** Environment consulted for Windows PATH resolution. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly target: TrailStepAgentTarget;
@@ -186,6 +188,9 @@ export async function runCustomWorkingProvider<TOutput extends PlainObject>(opti
         promptFile: options.files.promptFile,
         outputFile: options.files.outputFile,
         ...(options.target.model === undefined ? {} : { model: options.target.model }),
+        ...(options.providerStderrMode === undefined
+          ? {}
+          : { stderrMode: options.providerStderrMode }),
         signal: controller.signal,
         ...(childEnv === undefined ? {} : { env: childEnv }),
         ...(options.progress === undefined ? {} : { progress: options.progress }),

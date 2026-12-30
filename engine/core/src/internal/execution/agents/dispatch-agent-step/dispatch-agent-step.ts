@@ -194,6 +194,7 @@ export async function dispatchAgentStep(options: {
         tmpDir: runtime.tmpDir,
         runner: runtime.workingAgentProcessRunner,
         providerWorkingRunner: runtime.providerWorkingRunner,
+        providerStderrMode: runtime.providerStderrMode,
         env: runtime.env,
         onTargetAttempt: async (target) => {
           await runtime.emit(

@@ -1313,6 +1313,78 @@ describe("listRunSummaries", () => {
 
 const DEAD_OWNER_PID = 2_147_483_647;
 
+function largeOrchestratorTrail(
+  runId: string,
+  options: { readonly terminalWorkflowId?: string } = {},
+): string {
+  const lines: string[] = [
+    eventLine({
+      id: "event-started",
+      runId,
+      workflowId: "orchestrator",
+      type: "workflow.started",
+      timestamp: "2026-08-01T00:00:00.000Z",
+      payload: { input: {} },
+    }),
+    eventLine({
+      id: "event-root-branch",
+      runId,
+      workflowId: "orchestrator",
+      type: "branch.created",
+      timestamp: "2026-08-01T00:00:01.000Z",
+      payload: {
+        branchId: "root",
+        branchKey: "0",
+        workflowId: "orchestrator",
+        source: "start",
+        failurePolicy: "fail-fast",
+      },
+    }),
+  ];
+  for (let index = 0; index < 120; index += 1) {
+    lines.push(
+      eventLine({
+        id: `event-pad-${index}`,
+        runId,
+        workflowId: "child-workflow",
+        type: "step.started",
+        stepId: "pad-step",
+        timestamp: "2026-08-01T00:00:02.000Z",
+        payload: { branchId: "child-branch", padding: "x".repeat(900) },
+      }),
+    );
+  }
+  lines.push(
+    eventLine({
+      id: "event-child-branch",
+      runId,
+      workflowId: "orchestrator",
+      type: "branch.created",
+      timestamp: "2026-08-01T00:00:03.000Z",
+      payload: {
+        branchId: "child-branch",
+        parentBranchId: "root",
+        workflowId: "child-workflow",
+        source: "split root",
+        failurePolicy: "fail-fast",
+      },
+    }),
+  );
+  if (options.terminalWorkflowId !== undefined) {
+    lines.push(
+      eventLine({
+        id: "event-completed",
+        runId,
+        workflowId: options.terminalWorkflowId,
+        type: "workflow.completed",
+        timestamp: "2026-08-01T00:00:04.000Z",
+        payload: { output: {} },
+      }),
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
 async function createRunDir(
   prefix: string,
   runId: string,
@@ -1481,6 +1553,359 @@ describe("truncated summary tail warning", () => {
       trackWarning: expect.stringContaining("65536"),
     });
     expect(summaries[0]?.trackWarning).toContain("tail bound");
+  });
+});
+
+describe("large trail classification and root workflow identity", () => {
+  it("classifies a >64KiB live-locked trail as active with root workflow id from the head", async () => {
+    const runId = "large-live-orchestrator-run";
+    const { cwd, runDir } = await createRunDir("trailstep-run-summaries-large-live-", runId);
+    await writeEventsFile(runDir, largeOrchestratorTrail(runId).trimEnd().split("\n"));
+    await writeLiveRunLock(runDir, runId);
+
+    const summaries = await listRunSummaries({ cwd });
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({
+      runId,
+      status: "active",
+      workflowId: "orchestrator",
+      trackWarning: expect.stringContaining("65536"),
+      track: expect.objectContaining({
+        workflowId: "orchestrator",
+        branches: expect.arrayContaining([
+          expect.objectContaining({ branchId: "child-branch", workflowId: "child-workflow" }),
+        ]),
+      }),
+    });
+    expect(summaries[0]?.trackWarning).toContain("tail bound");
+  });
+
+  it("keeps a >64KiB incomplete trail without a live lock unknown", async () => {
+    const runId = "large-dead-orchestrator-run";
+    const { cwd, runDir } = await createRunDir("trailstep-run-summaries-large-dead-", runId);
+    await writeEventsFile(runDir, largeOrchestratorTrail(runId).trimEnd().split("\n"));
+    await writeFile(
+      join(runDir, "run.lock"),
+      `${JSON.stringify({
+        schemaVersion: 1,
+        runId,
+        pid: DEAD_OWNER_PID,
+        startedAt: "2026-07-31T00:00:00.000Z",
+        lastHeartbeatAt: "2026-07-31T00:00:00.000Z",
+        nonce: "dead-large-trail-nonce",
+      })}\n`,
+      "utf8",
+    );
+
+    const summaries = await listRunSummaries({ cwd });
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({
+      runId,
+      status: "unknown",
+      workflowId: "orchestrator",
+      trackWarning: expect.stringContaining("65536"),
+    });
+  });
+
+  it("classifies a >64KiB completed trail with the root workflow id from the head", async () => {
+    const runId = "large-completed-orchestrator-run";
+    const { cwd, runDir } = await createRunDir("trailstep-run-summaries-large-done-", runId);
+    await writeEventsFile(
+      runDir,
+      largeOrchestratorTrail(runId, { terminalWorkflowId: "terminal-echo-workflow" })
+        .trimEnd()
+        .split("\n"),
+    );
+
+    const summaries = await listRunSummaries({ cwd });
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({
+      runId,
+      status: "completed",
+      workflowId: "orchestrator",
+      trackWarning: expect.stringContaining("65536"),
+      track: expect.objectContaining({ workflowId: "orchestrator" }),
+    });
+  });
+
+  it("omits the root workflow id when the first line exceeds the head bound", async () => {
+    const runId = "head-unparseable-run";
+    const { cwd, runDir } = await createRunDir("trailstep-run-summaries-head-", runId);
+    const lines = [
+      eventLine({
+        id: "event-started",
+        runId,
+        workflowId: "orchestrator",
+        type: "workflow.started",
+        timestamp: "2026-08-01T00:00:00.000Z",
+        payload: { input: {}, padding: "x".repeat(70 * 1024) },
+      }),
+      ...Array.from({ length: 120 }, (_, index) =>
+        eventLine({
+          id: `event-pad-${index}`,
+          runId,
+          workflowId: "child-workflow",
+          type: "step.started",
+          stepId: "pad-step",
+          timestamp: "2026-08-01T00:00:02.000Z",
+          payload: { branchId: "child-branch", padding: "x".repeat(900) },
+        }),
+      ),
+      eventLine({
+        id: "event-child-branch",
+        runId,
+        workflowId: "orchestrator",
+        type: "branch.created",
+        timestamp: "2026-08-01T00:00:03.000Z",
+        payload: {
+          branchId: "child-branch",
+          parentBranchId: "root",
+          workflowId: "child-workflow",
+          source: "split root",
+          failurePolicy: "fail-fast",
+        },
+      }),
+    ];
+    await writeEventsFile(runDir, lines);
+    await writeLiveRunLock(runDir, runId);
+
+    const summaries = await listRunSummaries({ cwd });
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]?.status).toBe("active");
+    expect(summaries[0]?.workflowId).toBeUndefined();
+    expect(summaries[0]).not.toHaveProperty("workflowId");
+    expect(summaries[0]?.track?.workflowId).toBeUndefined();
+    expect(
+      summaries[0]?.track?.branches.find((branch) => branch.branchId === "child-branch")
+        ?.workflowId,
+    ).toBe("child-workflow");
+  });
+
+  it("derives root workflow id from the root branch identity, never child or last events", async () => {
+    const runId = "root-branch-identity-run";
+    const { cwd, runDir } = await createRunDir("trailstep-run-summaries-root-branch-", runId);
+    await writeEventsFile(runDir, [
+      eventLine({
+        id: "event-root-branch",
+        runId,
+        workflowId: "envelope-root-workflow",
+        type: "branch.created",
+        timestamp: "2026-08-01T00:00:00.000Z",
+        payload: {
+          branchId: "root",
+          branchKey: "0",
+          workflowId: "root-branch-workflow",
+          source: "start",
+          failurePolicy: "fail-fast",
+        },
+      }),
+      eventLine({
+        id: "event-child-branch",
+        runId,
+        workflowId: "envelope-child-workflow",
+        type: "branch.created",
+        timestamp: "2026-08-01T00:00:01.000Z",
+        payload: {
+          branchId: "child-branch",
+          parentBranchId: "root",
+          workflowId: "child-workflow",
+          source: "split root",
+          failurePolicy: "fail-fast",
+        },
+      }),
+      eventLine({
+        id: "event-last-step",
+        runId,
+        workflowId: "envelope-last-workflow",
+        type: "step.started",
+        stepId: "pad-step",
+        timestamp: "2026-08-01T00:00:02.000Z",
+      }),
+    ]);
+
+    const summaries = await listRunSummaries({ cwd });
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({
+      runId,
+      status: "stale",
+      workflowId: "root-branch-workflow",
+      track: expect.objectContaining({
+        workflowId: "root-branch-workflow",
+        branches: expect.arrayContaining([
+          expect.objectContaining({ branchId: "child-branch", workflowId: "child-workflow" }),
+        ]),
+      }),
+    });
+
+    const childOnlyRunId = "child-only-identity-run";
+    const childOnly = await createRunDir("trailstep-run-summaries-child-only-", childOnlyRunId);
+    await writeEventsFile(childOnly.runDir, [
+      eventLine({
+        id: "event-child-branch",
+        runId: childOnlyRunId,
+        workflowId: "envelope-child-workflow",
+        type: "branch.created",
+        timestamp: "2026-08-01T00:00:00.000Z",
+        payload: {
+          branchId: "child-branch",
+          parentBranchId: "root",
+          workflowId: "child-workflow",
+          source: "split root",
+          failurePolicy: "fail-fast",
+        },
+      }),
+      eventLine({
+        id: "event-last-step",
+        runId: childOnlyRunId,
+        workflowId: "envelope-last-workflow",
+        type: "step.started",
+        stepId: "pad-step",
+        timestamp: "2026-08-01T00:00:01.000Z",
+        payload: { branchId: "child-branch" },
+      }),
+    ]);
+    const childOnlySummaries = await listRunSummaries({ cwd: childOnly.cwd });
+    expect(childOnlySummaries).toHaveLength(1);
+    expect(childOnlySummaries[0]?.workflowId).toBeUndefined();
+    expect(childOnlySummaries[0]?.track?.workflowId).toBeUndefined();
+  });
+});
+
+describe("blocked workflow output summary status", () => {
+  it("maps a completed terminal with blocked output to summary status blocked", async () => {
+    const runId = "blocked-output-terminal-run";
+    const { cwd, runDir } = await createRunDir("trailstep-run-summaries-blocked-", runId);
+    await writeEventsFile(runDir, [
+      eventLine({
+        id: "event-started",
+        runId,
+        workflowId: "agent-cell",
+        type: "workflow.started",
+        timestamp: "2026-08-01T00:00:00.000Z",
+      }),
+      eventLine({
+        id: "event-completed",
+        runId,
+        workflowId: "agent-cell",
+        type: "workflow.completed",
+        timestamp: "2026-08-01T00:00:01.000Z",
+        payload: {
+          output: { status: "blocked", summary: "Agent cell exceeded maxTurns." },
+        },
+      }),
+    ]);
+
+    await expect(listRunSummaries({ cwd })).resolves.toEqual([
+      expect.objectContaining({
+        runId,
+        status: "blocked",
+        workflowId: "agent-cell",
+        lastTimestamp: "2026-08-01T00:00:01.000Z",
+      }),
+    ]);
+  });
+
+  it("keeps a completed terminal with a normal output as completed", async () => {
+    const runId = "normal-completed-output-run";
+    const { cwd, runDir } = await createRunDir("trailstep-run-summaries-completed-", runId);
+    await writeEventsFile(runDir, [
+      eventLine({
+        id: "event-started",
+        runId,
+        workflowId: "agent-cell",
+        type: "workflow.started",
+        timestamp: "2026-08-01T00:00:00.000Z",
+      }),
+      eventLine({
+        id: "event-completed",
+        runId,
+        workflowId: "agent-cell",
+        type: "workflow.completed",
+        timestamp: "2026-08-01T00:00:01.000Z",
+        payload: { output: { status: "completed", summary: "done" } },
+      }),
+    ]);
+
+    await expect(listRunSummaries({ cwd })).resolves.toEqual([
+      expect.objectContaining({ runId, status: "completed" }),
+    ]);
+  });
+
+  it("does not project blocked status from an earlier closed cycle after reopen", async () => {
+    const runId = "reopened-after-blocked-run";
+    const { cwd, runDir } = await createRunDir("trailstep-run-summaries-reopen-blocked-", runId);
+    await writeEventsFile(runDir, [
+      eventLine({
+        id: "event-started",
+        runId,
+        workflowId: "agent-cell",
+        type: "workflow.started",
+        timestamp: "2026-08-01T00:00:00.000Z",
+      }),
+      eventLine({
+        id: "event-completed",
+        runId,
+        workflowId: "agent-cell",
+        type: "workflow.completed",
+        timestamp: "2026-08-01T00:00:01.000Z",
+        payload: { output: { status: "blocked" } },
+      }),
+      eventLine({
+        id: "event-resumed",
+        runId,
+        workflowId: "agent-cell",
+        type: "workflow.resumed",
+        timestamp: "2026-08-01T00:00:02.000Z",
+      }),
+      eventLine({
+        id: "event-step",
+        runId,
+        workflowId: "agent-cell",
+        type: "step.started",
+        stepId: "next-step",
+        timestamp: "2026-08-01T00:00:03.000Z",
+      }),
+    ]);
+    await writeLiveRunLock(runDir, runId);
+
+    const summaries = await listRunSummaries({ cwd });
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toEqual(
+      expect.objectContaining({
+        runId,
+        status: "active",
+        lastTimestamp: "2026-08-01T00:00:03.000Z",
+      }),
+    );
+  });
+
+  it("does not classify an incomplete trail without a completed terminal as blocked", async () => {
+    const runId = "incomplete-blocked-negative-run";
+    const { cwd, runDir } = await createRunDir(
+      "trailstep-run-summaries-incomplete-blocked-",
+      runId,
+    );
+    await writeEventsFile(runDir, largeOrchestratorTrail(runId).trimEnd().split("\n"));
+    await writeLiveRunLock(runDir, runId);
+
+    const summaries = await listRunSummaries({ cwd });
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toEqual(
+      expect.objectContaining({
+        runId,
+        status: "active",
+        workflowId: "orchestrator",
+        trackWarning: expect.stringContaining("65536"),
+      }),
+    );
+
+    const deadRunId = "incomplete-dead-blocked-negative-run";
+    const dead = await createRunDir("trailstep-run-summaries-incomplete-dead-", deadRunId);
+    await writeEventsFile(dead.runDir, largeOrchestratorTrail(deadRunId).trimEnd().split("\n"));
+
+    await expect(listRunSummaries({ cwd: dead.cwd })).resolves.toEqual([
+      expect.objectContaining({ runId: deadRunId, status: "unknown" }),
+    ]);
   });
 });
 

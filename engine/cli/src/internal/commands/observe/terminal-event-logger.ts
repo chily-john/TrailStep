@@ -1,4 +1,4 @@
-import type { authoring } from "@trailstep/core";
+import { type authoring, isBlockedWorkflowOutput } from "@trailstep/core";
 
 import type { TrailStepCliIo } from "../../command-contract/command-contract.js";
 
@@ -91,6 +91,12 @@ function formatEvent(event: Event): readonly string[] | undefined {
       return [waitId ? `✓ Wait satisfied: ${waitId}` : "✓ Wait satisfied"];
     }
     case "workflow.completed": {
+      if (isBlockedWorkflowOutput(event.payload.output)) {
+        const output = event.payload.output as Record<string, unknown>;
+        const message =
+          readNonEmptyString(output.summary) ?? readNonEmptyString(event.payload.message);
+        return [message === undefined ? "! Workflow blocked" : `! Workflow blocked: ${message}`];
+      }
       const message = typeof event.payload.message === "string" ? `: ${event.payload.message}` : "";
       return [`✓ Workflow completed${message}`];
     }
@@ -114,4 +120,8 @@ function formatEvent(event: Event): readonly string[] | undefined {
 
 function readEventType(event: Event): string {
   return event.type;
+}
+
+function readNonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
 }

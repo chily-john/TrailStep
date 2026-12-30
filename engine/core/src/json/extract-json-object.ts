@@ -1,5 +1,4 @@
-import { isPlainObject } from "./guards.js";
-import type { PlainObject } from "./plain-object.types.js";
+import { isPlainObject, type PlainObject } from "./guards/guards.js";
 
 const FENCE_PATTERN = /```(?:json|jsonc)?\s*([\s\S]*?)```/giu;
 

@@ -1,5 +1,14 @@
 import type { authoring, PlainObject } from "@trailstep/core";
-import { coerceScalarStrings, runWorkflow } from "@trailstep/core";
+import {
+  coerceScalarStrings,
+  authoring as coreAuthoring,
+  isBlockedWorkflowOutput,
+  readWaitRequest,
+  runWorkflow,
+  schemaExampleForSchema,
+} from "@trailstep/core";
+
+import { quoteShellArgument } from "../../../agents/mcp/invocation/invocation.js";
 
 import {
   type CliCommand,
@@ -94,7 +103,7 @@ export const runCommand: CliCommand<RunCommandArgs> = {
       entry: "run",
       runsRoot: workspace.runsRoot,
       homeDir: workspace.homeDir,
-      warn: (line) => io.writeError(line),
+      warn: machine ? () => undefined : (line) => io.writeError(line),
     });
 
     const terminalEventLogger = machine ? undefined : createTerminalEventLogger(io);
@@ -113,6 +122,7 @@ export const runCommand: CliCommand<RunCommandArgs> = {
       runsRoot: workspace.runsRoot,
       eventSink,
       env: context.env,
+      providerStderrMode: machine ? ("capture" as const) : ("mirror" as const),
       ...(context.processRunner === undefined ? {} : { processRunner: context.processRunner }),
       ...(context.workingAgentProcessRunner === undefined
         ? {}
@@ -151,7 +161,11 @@ export const runCommand: CliCommand<RunCommandArgs> = {
     }
 
     if (result.status === "success") {
-      io.writeLine(`Workflow completed: ${resolvedWorkflow.id} at ${result.runDir}`);
+      io.writeLine(
+        isBlockedWorkflowOutput(result.output)
+          ? `Workflow blocked: ${resolvedWorkflow.id} at ${result.runDir}`
+          : `Workflow completed: ${resolvedWorkflow.id} at ${result.runDir}`,
+      );
       return 0;
     }
 
@@ -170,7 +184,12 @@ export const runCommand: CliCommand<RunCommandArgs> = {
       } else {
         io.writeLine("Answer with:");
         io.writeLine(
-          `  trailstep answer ${result.runId} ${result.wait.waitId} --json '{"approved":true}'`,
+          await waitAnswerHint({
+            runDir: result.runDir,
+            runId: result.runId,
+            waitId: result.wait.waitId,
+            requestFile: result.wait.artifactPaths.requestFile,
+          }),
         );
       }
       return 0;
@@ -187,6 +206,43 @@ export const runCommand: CliCommand<RunCommandArgs> = {
     return 1;
   },
 };
+
+const WAIT_ANSWER_PLACEHOLDER_JSON = "'<schema-valid JSON object>'";
+
+async function waitAnswerHint(options: {
+  readonly runDir: string;
+  readonly runId: string;
+  readonly waitId: string;
+  readonly requestFile: unknown;
+}): Promise<string> {
+  const prefix = `  trailstep answer ${options.runId} ${options.waitId} --json `;
+  const placeholder = `${prefix}${WAIT_ANSWER_PLACEHOLDER_JSON}`;
+  if (typeof options.requestFile !== "string") {
+    return placeholder;
+  }
+  try {
+    const read = await readWaitRequest({
+      runDir: options.runDir,
+      requestFile: options.requestFile,
+    });
+    if (read.status !== "found") {
+      return placeholder;
+    }
+    const schema = read.request.outputSchema;
+    const example = schemaExampleForSchema(schema);
+    if (example === undefined) {
+      return placeholder;
+    }
+    // Validate through the same jsonSchema validator persistWaitAnswer uses.
+    const diagnostics = coreAuthoring.jsonSchema<PlainObject>(schema).diagnostics(example);
+    if (diagnostics.length > 0) {
+      return placeholder;
+    }
+    return `${prefix}${quoteShellArgument(JSON.stringify(example))}`;
+  } catch {
+    return placeholder;
+  }
+}
 
 function validateWorkflowInput(workflow: Workflow, input: PlainObject): void {
   const inputSchema = workflowInputValidator(workflow);

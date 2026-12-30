@@ -66,6 +66,7 @@ export function forwardRuntimeOptions(runtime: RunRuntimeOptions): RunRuntimeOpt
     env: runtime.env,
     workingAgentProcessRunner: runtime.workingAgentProcessRunner,
     providerWorkingRunner: runtime.providerWorkingRunner,
+    providerStderrMode: runtime.providerStderrMode,
     processRunner: runtime.processRunner,
     interactiveAttached: runtime.interactiveAttached,
   };

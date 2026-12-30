@@ -20,6 +20,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   type authoring,
   findLifecycleTerminalEvent,
+  isBlockedWorkflowOutput,
   isPidAlive,
   listCurrentPendingWaits,
   observeRunLock,
@@ -41,6 +42,7 @@ type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
 
 export type ContinueStatus =
   | "completed"
+  | "blocked"
   | "waiting"
   | "cancelled"
   | "failed"
@@ -64,6 +66,8 @@ export interface BackgroundContinueOptions {
   readonly runner?: ContinueRunner;
   /** Bound (ms) for the post-spawn verification that the continue started. */
   readonly verifyStartTimeoutMs?: number;
+  /** Start the detached child in machine mode so provider stderr is captured, not mirrored. */
+  readonly machineJson?: boolean;
 }
 
 export interface BackgroundContinueResult {
@@ -190,6 +194,7 @@ export async function startContinueInBackground(
       cwd: invocationCwd,
       env: context.env,
       claim,
+      ...(options.machineJson === true ? { machineJson: true } : {}),
       ...(options.verifyStartTimeoutMs === undefined
         ? {}
         : { verifyStartTimeoutMs: options.verifyStartTimeoutMs }),
@@ -399,6 +404,7 @@ async function spawnContinueDetached(options: {
   readonly cwd: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly verifyStartTimeoutMs?: number;
+  readonly machineJson?: boolean;
   readonly claim: ResumeClaim;
 }): Promise<{ readonly status: "started" | "failed"; readonly error?: string }> {
   const eventsPath = join(options.runDir, "events.jsonl");
@@ -408,14 +414,23 @@ async function spawnContinueDetached(options: {
   let exit: { readonly code: number | null; readonly signal: NodeJS.Signals | null } | undefined;
   let spawnError: Error | undefined;
 
-  const child = spawn(process.execPath, [options.cliEntry, "continue", options.runDir], {
-    cwd: options.cwd,
-    env: { ...ambientEnv(), ...options.env },
-    stdio: "ignore",
-    detached: true,
-    shell: false,
-    windowsHide: true,
-  });
+  const child = spawn(
+    process.execPath,
+    [
+      options.cliEntry,
+      "continue",
+      options.runDir,
+      ...(options.machineJson === true ? ["--machine-json"] : []),
+    ],
+    {
+      cwd: options.cwd,
+      env: { ...ambientEnv(), ...options.env },
+      stdio: "ignore",
+      detached: true,
+      shell: false,
+      windowsHide: true,
+    },
+  );
   let attachPromise: Promise<void> = Promise.resolve();
   child.on("error", (error: Error) => {
     spawnError = error;
@@ -484,6 +499,9 @@ export function statusFromEvents(events: readonly Event[]): ContinueStatus {
   const cycleEvents = selectCurrentLifecycleCycle(events);
   const terminal = findLifecycleTerminalEvent(cycleEvents);
   if (terminal !== undefined) {
+    if (terminal.state === "completed" && isBlockedWorkflowOutput(terminal.event.payload.output)) {
+      return "blocked";
+    }
     return terminal.state;
   }
   if (cycleEvents.some((entry) => entry.type === "workflow.cancelRequested")) {

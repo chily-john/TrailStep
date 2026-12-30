@@ -6,11 +6,12 @@
  * key order and structural validator) lives with its owner in `mcp/`, not here.
  */
 
+export { extractJsonObject } from "./extract-json-object.js";
+export type { PlainObject } from "./guards/guards.js";
+export { errorMessage, isNodeError, isPlainObject, isRecord } from "./guards/guards.js";
 export {
   type CompiledJsonSchema,
   compileSchema,
   type JsonSchemaDiagnostic,
-} from "./ajv-schema.js";
-export { extractJsonObject } from "./extract-json-object.js";
-export { errorMessage, isNodeError, isPlainObject, isRecord } from "./guards.js";
-export type { PlainObject } from "./plain-object.types.js";
+  schemaExampleForSchema,
+} from "./schema/schema.js";

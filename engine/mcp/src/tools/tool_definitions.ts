@@ -272,7 +272,7 @@ export const GENERIC_MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   {
     name: MCP_TOOL_NAMES.resume,
     description:
-      "Start (or continue) a waiting run's continue in the background through the CLI `continue --background` contract and return as soon as it has demonstrably begun; the result reports the status derived from the run trail (completed / waiting / cancelled / failed / running / already-running), background: true while the continue is still executing, and alreadyRunning: true when a live continue already owns the run. Required: runId. Does not wait for the run to finish — follow it with trst_watch; when answering a wait, pass continueAfterAnswer:true to trst_answer to avoid a separate trst_resume call. Failures (including continue-not-started) are isError error envelopes.",
+      "Start (or continue) a waiting run's continue in the background through the CLI `continue --background` contract and return as soon as it has demonstrably begun; the result reports the status derived from the run trail (completed / blocked / waiting / cancelled / failed / running / already-running), background: true while the continue is still executing, and alreadyRunning: true when a live continue already owns the run. Required: runId. Does not wait for the run to finish — follow it with trst_watch; when answering a wait, pass continueAfterAnswer:true to trst_answer to avoid a separate trst_resume call. Failures (including continue-not-started) are isError error envelopes.",
     inputSchema: {
       type: "object",
       properties: {
@@ -292,6 +292,7 @@ export const GENERIC_MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
           type: "string",
           enum: [
             "completed",
+            "blocked",
             "waiting",
             "cancelled",
             "failed",

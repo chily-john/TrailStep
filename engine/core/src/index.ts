@@ -323,6 +323,7 @@ export {
   isNodeError,
   isPlainObject,
   isRecord,
+  schemaExampleForSchema,
 } from "./api/json.js";
 export type {
   CliCommandSpawnRequest,
@@ -459,6 +460,7 @@ export {
   findPendingWaitsById,
   generateRunName,
   hasEventsFile,
+  isBlockedWorkflowOutput,
   isLifecycleReopenEvent,
   isPathLike,
   isPidAlive,

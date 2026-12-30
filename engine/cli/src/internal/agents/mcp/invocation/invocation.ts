@@ -22,3 +22,4 @@ export {
   type McpServerLaunchSpec,
   mcpServerNameForScope,
 } from "./server-command.js";
+export { quoteShellArgument } from "./shell-quoting.js";

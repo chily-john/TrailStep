@@ -81,6 +81,7 @@ const requiredWatchStates = [
 const requiredSummaryStatuses = [
   "active",
   "completed",
+  "blocked",
   "failed",
   "cancelled",
   "stale",
@@ -91,6 +92,7 @@ const requiredResumeStatuses = [
   "running",
   "waiting",
   "completed",
+  "blocked",
   "failed",
   "cancelled",
   "unknown",

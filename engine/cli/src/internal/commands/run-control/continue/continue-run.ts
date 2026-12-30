@@ -5,6 +5,7 @@ import {
   type authoring,
   clearCancellationMarker,
   findAnsweredParallelBranches,
+  isBlockedWorkflowOutput,
   readCancellationMarker,
   runWorkflow,
 } from "@trailstep/core";
@@ -41,6 +42,7 @@ export async function runBackgroundContinueMachine(
     runId: runNameOrRunDir,
     cwd: context.cwd,
     env: context.env,
+    machineJson: true,
   });
   if (!result.resumed) {
     throw new CliCommandError(
@@ -86,13 +88,17 @@ export async function runContinueMachine(
   const resolvedRun = await runDirectoryFor(runNameOrRunDir, context);
   const capturedLines: string[] = [];
   const capturedErrors: string[] = [];
-  const exitCode = await continueWaitingRun(runNameOrRunDir, {
-    ...context,
-    io: {
-      writeLine: (line) => capturedLines.push(line),
-      writeError: (line) => capturedErrors.push(line),
+  const exitCode = await continueWaitingRun(
+    runNameOrRunDir,
+    {
+      ...context,
+      io: {
+        writeLine: (line) => capturedLines.push(line),
+        writeError: (line) => capturedErrors.push(line),
+      },
     },
-  });
+    { machineJson: true },
+  );
   if (exitCode !== 0) {
     const message = capturedErrors[0] ?? capturedLines[0] ?? "Continue failed.";
     throw new CliCommandError(classifyContinueFailure(message), message, {
@@ -126,6 +132,7 @@ function classifyContinueFailure(message: string): string {
 export async function continueWaitingRun(
   runNameOrRunDir: string,
   context: CliCommandContext,
+  options: { readonly machineJson?: boolean } = {},
 ): Promise<number> {
   // Config, the workflow registry and run artifacts are project-root concerns; the agents keep
   // running in the invocation directory.
@@ -224,6 +231,7 @@ export async function continueWaitingRun(
     cwd: context.cwd,
     eventSink,
     env: context.env,
+    providerStderrMode: options.machineJson === true ? "capture" : "mirror",
     ...(context.processRunner === undefined ? {} : { processRunner: context.processRunner }),
     ...(context.workingAgentProcessRunner === undefined
       ? {}
@@ -233,7 +241,11 @@ export async function continueWaitingRun(
   });
 
   if (result.status === "success") {
-    context.io.writeLine(`Workflow completed: ${resolvedWorkflow.id} at ${result.runDir}`);
+    context.io.writeLine(
+      isBlockedWorkflowOutput(result.output)
+        ? `Workflow blocked: ${resolvedWorkflow.id} at ${result.runDir}`
+        : `Workflow completed: ${resolvedWorkflow.id} at ${result.runDir}`,
+    );
     return 0;
   }
 

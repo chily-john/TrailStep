@@ -141,6 +141,29 @@ describe("trst_resume delegates to the real continue path", () => {
     expect(result.error).toBe("Run is not waiting: x");
   });
 
+  it("reports status blocked for a completed run with blocked output", async () => {
+    const runDir = await makeTempDir("trst-resume-blocked");
+    await mkdir(runDir, { recursive: true });
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${[
+        eventLine("workflow.started", 1),
+        eventLine("workflow.completed", 2, {
+          output: { status: "blocked", summary: "Agent cell exceeded maxTurns." },
+        }),
+      ].join("\n")}\n`,
+      "utf8",
+    );
+
+    const result = await trstResume({
+      runId: runDir,
+      runner: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
+    });
+
+    expect(result.resumed).toBe(true);
+    expect(result.status).toBe("blocked");
+  });
+
   it("reports status cancelled for a cancelled run", async () => {
     const runDir = await makeTempDir("trst-resume-cancelled");
     await writeRunEvents(runDir, "workflow.cancelled");
@@ -503,6 +526,15 @@ describe("statusFromEvents derives the continue status from the trail, never fro
     expect(statusFromEvents([event("workflow.started"), event("workflow.completed")])).toBe(
       "completed",
     );
+    expect(
+      statusFromEvents([
+        event("workflow.started"),
+        {
+          ...event("workflow.completed"),
+          payload: { output: { status: "blocked", summary: "stopped" } },
+        },
+      ]),
+    ).toBe("blocked");
     expect(statusFromEvents([event("workflow.started"), event("workflow.failed")])).toBe("failed");
     expect(statusFromEvents([event("workflow.started"), event("workflow.cancelled")])).toBe(
       "cancelled",

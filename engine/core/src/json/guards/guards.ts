@@ -1,5 +1,7 @@
 import type { PlainObject } from "./plain-object.types.js";
 
+export type { PlainObject } from "./plain-object.types.js";
+
 /**
  * Canonical guards for loosely typed values.
  *

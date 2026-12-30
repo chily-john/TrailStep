@@ -209,7 +209,7 @@ describe("automatic storage lifecycle command entrypoints", () => {
     await expect(readStorageLifecycleState(bareCwd)).resolves.toMatchObject({ lastEntry: "open" });
   });
 
-  it("logs cleanup failures to stderr without breaking run --json or runs --json stdout", async ({
+  it("keeps machine JSON stderr quiet on cleanup failures while human mode warns, without breaking stdout", async ({
     task,
   }) => {
     const lifecycle = {
@@ -236,7 +236,7 @@ describe("automatic storage lifecycle command entrypoints", () => {
       runId: "failure-run",
       status: "started",
     });
-    expect(runResult.errors.join("\n")).toContain("tmp-archive bad-entry failed");
+    expect(runResult.errors).toEqual([]);
 
     const runsCwd = await createProject(`${task.id}-failure-runs`);
     await writeJson(join(runsCwd, ".trailstep", "config.json"), { storage: { lifecycle } });
@@ -245,6 +245,19 @@ describe("automatic storage lifecycle command entrypoints", () => {
     expect(runsResult.code).toBe(0);
     expect(runsResult.lines).toHaveLength(1);
     expect(JSON.parse(runsResult.lines[0] as string)).toEqual([]);
-    expect(runsResult.errors.join("\n")).toContain("tmp-archive bad-entry failed");
+    expect(runsResult.errors).toEqual([]);
+
+    const humanCwd = await createProject(`${task.id}-failure-human`);
+    const humanWorkflow = await writeWorkflow(humanCwd);
+    await writeJson(join(humanCwd, ".trailstep", "config.json"), { storage: { lifecycle } });
+    await writeBadTmpEntry(humanCwd);
+    const humanResult = await runCli(humanCwd, [
+      humanWorkflow,
+      "failure-human-run",
+      "--input",
+      '{"ok":true}',
+    ]);
+    expect(humanResult.code).toBe(0);
+    expect(humanResult.errors.join("\n")).toContain("tmp-archive bad-entry failed");
   });
 });

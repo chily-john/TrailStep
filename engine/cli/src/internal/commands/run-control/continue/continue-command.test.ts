@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { listRunSummaries } from "@trailstep/core";
+import { listRunSummaries, type WorkingAgentProcessRunner } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 import { main } from "../../../../index.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
@@ -80,6 +80,33 @@ async function writeWaitingWorkflowFile(
         })
         .do(({ waits }) => done({ ok: waits.approval.approved }))(input)`
       },
+    };`,
+    "utf8",
+  );
+}
+
+async function writeBlockedWaitingWorkflowFile(cwd: string): Promise<void> {
+  await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await markProjectRoot(cwd);
+  const workflowDir = join(cwd, "workflows");
+  await mkdir(workflowDir, { recursive: true });
+  await writeFile(
+    join(workflowDir, "blocked-waiting.mjs"),
+    `import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
+    const schema = {
+      validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
+      diagnostics: () => [],
+      assert: (value) => value,
+      jsonSchema: { type: 'object' },
+    };
+    export default {
+      id: 'blocked-waiting',
+      input: schema,
+      output: schema,
+      start: (input) => step({ id: 'publish' })
+        .wait({ id: 'approval', kind: 'input', message: 'Approve this change?', output: { approved: 'boolean' } })
+        .do(() => done({ status: 'blocked', summary: 'Blocked after answer' }))(input),
     };`,
     "utf8",
   );
@@ -294,6 +321,46 @@ describe("continue command", () => {
     expect(events).toContain("wait.satisfied");
     expect(events).toContain("workflow.completed");
     expect(events).toContain('"ok":true');
+  });
+
+  it("reports a blocked workflow outcome without claiming completion", async ({ task }) => {
+    const cwd = nodeTmpContinueTestsDir(`${task.id}-blocked`);
+    await writeBlockedWaitingWorkflowFile(cwd);
+    await expect(
+      main({
+        argv: ["./workflows/blocked-waiting.mjs", "wait-run", "--input", "{}"],
+        cwd,
+        env: {},
+        io: { writeLine: () => undefined, writeError: () => undefined },
+      }),
+    ).resolves.toBe(0);
+    await expect(
+      main({
+        argv: ["answer", "wait-run", "approval", "--json", '{"approved":true}'],
+        cwd,
+        env: {},
+        io: { writeLine: () => undefined, writeError: () => undefined },
+      }),
+    ).resolves.toBe(0);
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    await expect(
+      main({
+        argv: ["continue", "wait-run"],
+        cwd,
+        env: {},
+        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      }),
+    ).resolves.toBe(0);
+
+    const output = lines.join("\n");
+    expect(errors).toEqual([]);
+    expect(output).toContain("! Workflow blocked: Blocked after answer");
+    expect(output).toContain(
+      `Workflow blocked: ${resolve(cwd, "workflows", "blocked-waiting.mjs")} at ${resolve(cwd, ".trailstep", "runs", "wait-run")}`,
+    );
+    expect(output).not.toContain("Workflow completed");
   });
 
   it("rejects invalid answer JSON before writing an answer", async ({ task }) => {
@@ -1490,6 +1557,49 @@ describe("continue --background/--machine-json contract", () => {
     expect(payload.error.message).toMatch(/^Continue failed: /);
   });
 
+  it("reports blocked status in continue --machine-json", async ({ task }) => {
+    const root = join(
+      process.cwd(),
+      "node_modules",
+      ".tmp-trailstep-continue-tests",
+      `${task.id}-machine-blocked`,
+    );
+    await writeBlockedWaitingWorkflowFile(root);
+    await expect(
+      main({
+        argv: ["./workflows/blocked-waiting.mjs", "wait-run", "--input", "{}"],
+        cwd: root,
+        env: {},
+        io: { writeLine: () => undefined, writeError: () => undefined },
+      }),
+    ).resolves.toBe(0);
+    await expect(
+      main({
+        argv: ["answer", "wait-run", "approval", "--json", '{"approved":true}'],
+        cwd: root,
+        env: {},
+        io: { writeLine: () => undefined, writeError: () => undefined },
+      }),
+    ).resolves.toBe(0);
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["continue", "wait-run", "--machine-json"],
+      cwd: root,
+      env: {},
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(errors).toEqual([]);
+    expect(JSON.parse(lines[0] as string)).toEqual({
+      resumed: true,
+      runDir: expect.stringContaining("wait-run"),
+      status: "blocked",
+    });
+  });
+
   it("emits one JSON error envelope on stderr for an unresolved run", async ({ task }) => {
     const root = join(
       process.cwd(),
@@ -1519,5 +1629,187 @@ describe("continue --background/--machine-json contract", () => {
     expect(payload.error.code).toBe("run_not_found");
     expect(payload.error.message).toContain("no-such-run");
     expect(payload.error.details).toEqual({ resumed: false });
+  });
+});
+
+async function writeWaitThenAgentWorkflowFile(cwd: string): Promise<void> {
+  await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await markProjectRoot(cwd);
+  await mkdir(join(cwd, ".trailstep"), { recursive: true });
+  await writeJson(join(cwd, ".trailstep", "config.json"), {
+    version: 1,
+    customProviders: {
+      local: { binary: "local-agent", args: ["{{promptFile}}", "{{outputFile}}"] },
+    },
+    agents: { small: [{ provider: "local" }] },
+  });
+  const workflowDir = join(cwd, "workflows");
+  await mkdir(workflowDir, { recursive: true });
+  await writeFile(
+    join(workflowDir, "wait-then-agent.mjs"),
+    `import { authoring } from '@trailstep/core';
+    const { done, step } = authoring;
+    const schema = {
+      validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
+      diagnostics: () => [],
+      assert: (value) => value,
+      jsonSchema: { type: 'object' },
+    };
+    export default {
+      id: 'wait-then-agent',
+      input: schema,
+      output: schema,
+      agents: { builder: { size: 'small' } },
+      start: (input) => step({ id: 'publish' })
+        .wait({ id: 'approval', kind: 'input', message: 'Approve this change?', output: { approved: 'boolean' } })
+        .do(({ waits }) => step({ id: 'delegate' })
+          .prompt('answer from configured agent', { output: { answer: 'string' }, agent: 'builder' })
+          .do(({ output }) => done({
+            approved: waits?.approval?.approved === true,
+            answer: output.answer,
+          }))({}))(input),
+    };`,
+    "utf8",
+  );
+}
+
+async function startWaitThenAgentRun(cwd: string, runName: string): Promise<void> {
+  const startErrors: string[] = [];
+  const startCode = await main({
+    argv: ["./workflows/wait-then-agent.mjs", runName, "--input", "{}"],
+    cwd,
+    env: {},
+    io: { writeLine: () => undefined, writeError: (line) => startErrors.push(line) },
+  });
+  expect(startCode, startErrors.join("\n")).toBe(0);
+  const answerErrors: string[] = [];
+  const answerCode = await main({
+    argv: ["answer", runName, "approval", "--json", '{"approved":true}'],
+    cwd,
+    env: {},
+    io: { writeLine: () => undefined, writeError: (line) => answerErrors.push(line) },
+  });
+  expect(answerCode, answerErrors.join("\n")).toBe(0);
+}
+
+function providerModeRunner(modes: (string | undefined)[]): WorkingAgentProcessRunner {
+  return async (request) => {
+    modes.push(request.stderrMode);
+    await writeFile(request.outputFile, JSON.stringify({ answer: "from-runner" }), "utf8");
+    return { exitCode: 0 };
+  };
+}
+
+async function spawnBackgroundContinueAndReadArgv(
+  root: string,
+  runName: string,
+  machine: boolean,
+): Promise<string[]> {
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await markProjectRoot(root);
+  const runDir = join(root, ".trailstep", "runs", runName);
+  await mkdir(runDir, { recursive: true });
+  await writeFile(
+    join(runDir, "events.jsonl"),
+    `${JSON.stringify({
+      id: "evt-start",
+      runId: runName,
+      workflowId: "wf",
+      type: "workflow.started",
+      timestamp: new Date(0).toISOString(),
+      schemaVersion: "v0",
+      payload: {},
+    })}\n`,
+    "utf8",
+  );
+  const dumpPath = join(root, "spawned-argv.json");
+  const fakeCli = join(root, "record-argv-cli.mjs");
+  await writeFile(
+    fakeCli,
+    `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(dumpPath)}, JSON.stringify(process.argv));\nprocess.exit(0);\n`,
+    "utf8",
+  );
+  const code = await main({
+    argv: ["continue", runName, "--background", ...(machine ? ["--machine-json"] : [])],
+    cwd: root,
+    env: { TRAILSTEP_CLI_ENTRY: fakeCli },
+    io: { writeLine: () => undefined, writeError: () => undefined },
+  });
+  expect(code).toBe(0);
+  return JSON.parse(await readFile(dumpPath, "utf8")) as string[];
+}
+
+describe("continue provider stderr mode", () => {
+  it("passes providerStderrMode capture for continue --machine-json", async ({ task }) => {
+    const root = join(
+      "node_modules",
+      ".tmp-trailstep-continue-tests",
+      `${task.id}-provider-stderr-machine`,
+    );
+    await writeWaitThenAgentWorkflowFile(root);
+    await startWaitThenAgentRun(root, "wait-run");
+    const modes: (string | undefined)[] = [];
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: ["continue", "wait-run", "--machine-json"],
+      cwd: root,
+      env: {},
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      workingAgentProcessRunner: providerModeRunner(modes),
+    });
+
+    expect(exitCode).toBe(0);
+    expect(errors).toEqual([]);
+    expect(modes).toEqual(["capture"]);
+    expect(JSON.parse(lines[0] as string)).toMatchObject({
+      resumed: true,
+      status: "completed",
+    });
+  });
+
+  it("passes providerStderrMode mirror for human continue", async ({ task }) => {
+    const root = join(
+      "node_modules",
+      ".tmp-trailstep-continue-tests",
+      `${task.id}-provider-stderr-human`,
+    );
+    await writeWaitThenAgentWorkflowFile(root);
+    await startWaitThenAgentRun(root, "wait-run");
+    const modes: (string | undefined)[] = [];
+    const lines: string[] = [];
+
+    const exitCode = await main({
+      argv: ["continue", "wait-run"],
+      cwd: root,
+      env: {},
+      io: { writeLine: (line) => lines.push(line), writeError: () => undefined },
+      workingAgentProcessRunner: providerModeRunner(modes),
+    });
+
+    expect(exitCode).toBe(0);
+    expect(modes).toEqual(["mirror"]);
+    expect(lines.join("\n")).toContain("Workflow completed");
+  });
+
+  it("spawns background continue with --machine-json only in machine mode", async ({ task }) => {
+    const machineRoot = resolve(
+      join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-background-machine-flag`),
+    );
+    const humanRoot = resolve(
+      join("node_modules", ".tmp-trailstep-continue-tests", `${task.id}-background-human-flag`),
+    );
+    const machineArgv = await spawnBackgroundContinueAndReadArgv(machineRoot, "run-1", true);
+    expect(machineArgv).toHaveLength(5);
+    expect(machineArgv[2]).toBe("continue");
+    expect(machineArgv[3]).toContain(join(".trailstep", "runs", "run-1"));
+    expect(machineArgv[4]).toBe("--machine-json");
+
+    const humanArgv = await spawnBackgroundContinueAndReadArgv(humanRoot, "run-1", false);
+    expect(humanArgv).toHaveLength(4);
+    expect(humanArgv[2]).toBe("continue");
+    expect(humanArgv[3]).toContain(join(".trailstep", "runs", "run-1"));
+    expect(humanArgv).not.toContain("--machine-json");
   });
 });

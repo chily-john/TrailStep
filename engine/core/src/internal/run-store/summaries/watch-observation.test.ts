@@ -103,6 +103,20 @@ describe("shared watch observation helpers", () => {
       ownerAlive: false,
     });
 
+    const partialDead = await classifyRunState({
+      runDir,
+      events: [event("workflow.started")],
+      lock: deadLock,
+      pidIsAlive: () => false,
+      eventsComplete: false,
+    });
+    expect(partialDead.state).toBe("unknown");
+    expect(describeWatchCrash(partialDead)).toMatchObject({
+      code: "unknown-run-state",
+      ownerPid: 2_147_483_646,
+      ownerAlive: false,
+    });
+
     const live = await classifyRunState({
       runDir,
       events: [event("workflow.started")],
@@ -110,12 +124,13 @@ describe("shared watch observation helpers", () => {
       pidIsAlive: () => true,
       eventsComplete: false,
     });
-    expect(live.state).toBe("unknown");
-    expect(describeWatchCrash(live)).toMatchObject({
-      code: "unknown-run-state",
-      ownerPid: process.pid,
-      ownerAlive: true,
+    expect(live.state).toBe("active");
+    expect(resolveWatchStop(live)).toMatchObject({
+      state: "in-progress",
+      canonicalState: "active",
+      shouldStop: false,
     });
+    expect(resolveWatchStop(live).crash).toBeUndefined();
   });
 
   it("decides stop/watch semantics for attention and terminal waits", async () => {

@@ -84,7 +84,7 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
     readonly emit: (event: Event) => Promise<void>;
     readonly runId: string;
     readonly workflowId: string;
-  };
+  } & { readonly providerStderrMode?: "mirror" | "capture" };
   readonly manifest: TrailStepProviderManifest;
   readonly working: TrailStepProviderWorkingManifest;
   readonly followUp: TrailStepProviderFollowUpManifest;
@@ -129,8 +129,7 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
   const phase1BudgetMs =
     timeoutMs === undefined ? undefined : Math.max(1_000, timeoutMs - (formatReserveMs ?? 0));
 
-  // Fail fast on manifest misconfiguration before running the worker: a
-  // supported follow-up without resume args cannot ever complete Phase 2.
+  // Fail fast when a supported follow-up has no resumeArgs (Phase 2 could never run).
   const resumeArgs = followUp.resumeArgs;
   if (resumeArgs === undefined) {
     throw new TrailStepFailureError({
@@ -232,6 +231,7 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
       outputFile: files.workFile,
       stdio: captureStdout ? "pipe" : "inherit",
       runner: options.runner,
+      providerStderrMode: options.providerStderrMode,
       env: childEnv ?? providerEnv ?? options.env,
       ...(childEnv === undefined ? {} : { childEnv }),
       signal: options.signal,
@@ -322,8 +322,7 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
     workScope.close();
   }
 
-  // Every failure after Phase 1 completed is format-phase terminal: reclassify
-  // marker-less format setup/events/spawns so the target chain never restarts work.
+  // After Phase 1, failures are format-phase terminal: never restart work.
   try {
     // Phase 2: pinned same-session format follow-up.
     const phase2Args = renderCustomProviderArgs({
@@ -410,6 +409,7 @@ export async function runTwoPhaseManifestWorking<TOutput extends PlainObject>(co
         cwd: providerCwd,
         files,
         runner: options.runner,
+        providerStderrMode: options.providerStderrMode,
         env: childEnv ?? providerEnv ?? options.env,
         ...(childEnv === undefined ? {} : { childEnv }),
         signal: options.signal,

@@ -565,4 +565,118 @@ describe("classifyRunState", () => {
       "stale-owner",
     ]);
   });
+
+  it("classifies an incomplete scan with a live lock as active and keeps the budget diagnostic", async () => {
+    const liveLock: RunLock = {
+      schemaVersion: 1,
+      runId: "run-1",
+      pid: 42,
+      startedAt: "2026-01-01T00:00:00.000Z",
+      lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+      nonce: "nonce",
+    };
+
+    const withEvents = await classifyRunState({
+      runDir: await runDir(),
+      events: [event("workflow.started"), event("step.started", { stepId: "work" })],
+      lock: liveLock,
+      pidIsAlive: () => true,
+      eventsComplete: false,
+    });
+    expect(withEvents.state).toBe("active");
+    expect(withEvents.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      "budget-exceeded",
+    ]);
+    expect(toWatchRunState(withEvents)).toBe("in-progress");
+
+    const eventless = await classifyRunState({
+      runDir: await runDir(),
+      events: [],
+      lock: liveLock,
+      pidIsAlive: () => true,
+      eventsComplete: false,
+    });
+    expect(eventless.state).toBe("active");
+    expect(toWatchRunState(eventless)).toBe("started");
+
+    const cancelled = await classifyRunState({
+      runDir: await runDir(),
+      events: [event("workflow.started"), event("workflow.cancelRequested")],
+      lock: liveLock,
+      pidIsAlive: () => true,
+      eventsComplete: false,
+    });
+    expect(cancelled.state).toBe("active");
+    expect(cancelled.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      "budget-exceeded",
+      "cancellation-pending",
+    ]);
+  });
+
+  it("lets a current-cycle terminal event win over an incomplete scan", async () => {
+    const classification = await classifyRunState({
+      runDir: await runDir(),
+      events: [event("workflow.started"), event("workflow.completed")],
+      lock: null,
+      eventsComplete: false,
+    });
+
+    expect(classification.state).toBe("completed");
+    expect(classification.diagnostics).toEqual([]);
+  });
+
+  it("derives root workflow id from startedEvent or the root branch, never child or last events", async () => {
+    const started = event("workflow.started");
+    const childStep: Event = { ...event("step.completed"), workflowId: "child-workflow" };
+
+    const fromStarted = await classifyRunState({
+      runDir: await runDir(),
+      events: [started, childStep],
+      lock: null,
+    });
+    expect(fromStarted.workflowId).toBe("workflow-1");
+
+    const fromStartedSeam = await classifyRunState({
+      runDir: await runDir(),
+      events: [childStep],
+      startedEvent: started,
+      lock: null,
+    });
+    expect(fromStartedSeam.workflowId).toBe("workflow-1");
+
+    const childTerminal: Event = { ...event("workflow.completed"), workflowId: "child-workflow" };
+    const withoutRoot = await classifyRunState({
+      runDir: await runDir(),
+      events: [childTerminal],
+      lock: null,
+    });
+    expect(withoutRoot.workflowId).toBeUndefined();
+
+    const rootBranch = event("branch.created", {
+      payload: {
+        branchId: "root",
+        workflowId: "root-branch-workflow",
+        source: "start",
+        failurePolicy: "fail-fast",
+      },
+    });
+    const childBranch: Event = {
+      ...event("branch.created", {
+        payload: {
+          branchId: "child-branch",
+          parentBranchId: "root",
+          workflowId: "child-branch-workflow",
+          source: "split root",
+          failurePolicy: "fail-fast",
+        },
+      }),
+      workflowId: "child-envelope-workflow",
+    };
+    const fromRootBranch = await classifyRunState({
+      runDir: await runDir(),
+      events: [rootBranch, childBranch],
+      lock: null,
+    });
+    expect(fromRootBranch.workflowId).toBe("root-branch-workflow");
+  });
 });

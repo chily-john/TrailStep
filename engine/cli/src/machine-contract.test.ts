@@ -279,7 +279,7 @@ describe("shared CLI machine --json contract", () => {
       type: "object",
       required: ["task"],
     });
-    expect(payload.error?.details?.exampleInput).toEqual({ task: "", mode: "general" });
+    expect(payload.error?.details?.exampleInput).toEqual({ task: "" });
     await expect(stat(join(cwd, ".trailstep", "runs", "never-created-run"))).rejects.toMatchObject({
       code: "ENOENT",
     });
@@ -404,7 +404,7 @@ describe("shared CLI machine --json contract", () => {
       required: ["token"],
       additionalProperties: false,
     });
-    expect(payload.error?.details?.exampleInput).toEqual({ token: "", count: 0 });
+    expect(payload.error?.details?.exampleInput).toEqual({ token: "" });
     await expect(stat(join(cwd, ".trailstep", "runs", "custom-invalid-run"))).rejects.toMatchObject(
       { code: "ENOENT" },
     );

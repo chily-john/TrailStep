@@ -61,6 +61,8 @@ export async function runWorkingAgentCommand<TOutput extends PlainObject>(option
   readonly tmpDir?: string;
   readonly runner?: WorkingAgentProcessRunner;
   readonly providerWorkingRunner?: ProviderWorkingRunner;
+  /** Whether working-agent child stderr mirrors to host stderr or is capture-only. */
+  readonly providerStderrMode?: "mirror" | "capture";
   /** Environment consulted for Windows PATH resolution. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Called with the selected target immediately before each target attempt runs. */

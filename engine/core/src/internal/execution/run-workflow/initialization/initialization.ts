@@ -36,6 +36,7 @@ export interface RunInitializationOptions<TInput extends PlainObject, TOutput ex
   readonly trailstepConfig?: TrailStepConfigInput;
   readonly workingAgentProcessRunner?: RunContextWorkingAgentProcessRunner;
   readonly providerWorkingRunner?: ProviderWorkingRunner;
+  readonly providerStderrMode?: "mirror" | "capture";
   readonly runName?: string;
   readonly input?: TInput;
   readonly resume?: { readonly runDir: string };
@@ -186,6 +187,7 @@ export async function initializeRunSession<TInput extends PlainObject, TOutput e
       trailstepConfig,
       workingAgentProcessRunner: options.workingAgentProcessRunner,
       providerWorkingRunner: options.providerWorkingRunner,
+      providerStderrMode: options.providerStderrMode,
       emit,
       events: () => events,
       ...(options.resume !== undefined || options.retry !== undefined ? { initialState: {} } : {}),

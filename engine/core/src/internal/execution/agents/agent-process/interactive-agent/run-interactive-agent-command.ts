@@ -19,7 +19,7 @@ import {
   withTrailstepTmpDirEnv,
 } from "../../../../../contracts/trailstep/trailstep.js";
 import type { PlainObject } from "../../../../../json/json.js";
-import { errorMessage } from "../../../../../json/json.js";
+import { errorMessage, schemaExampleForSchema } from "../../../../../json/json.js";
 import { resolveCliCommandForSpawn } from "../../../../providers/cli-runtime/process/process.js";
 import { resolveAgentTargets } from "../../../../providers/targeting/targeting.js";
 import {
@@ -491,7 +491,7 @@ function buildInteractivePrompt(options: {
           JSON.stringify(options.outputSchema.jsonSchema, null, 2),
           "When complete, run one of:",
           "  trailstep continue --json-file output.json --human-turns <n>",
-          `  trailstep continue --json '${JSON.stringify(exampleJsonObject(options.outputSchema.jsonSchema))}' --human-turns <n>`,
+          `  trailstep continue --json '${JSON.stringify(schemaExampleForSchema(options.outputSchema.jsonSchema) ?? {})}' --human-turns <n>`,
           "If validation fails, update the JSON so it matches the schema and run trailstep continue again.",
         ];
 
@@ -522,31 +522,6 @@ async function readCompletedOutput(options: {
     interactiveFile: options.artifactPaths.interactiveFile,
     outputSchema: options.outputSchema,
   });
-}
-
-function exampleJsonObject(schema: Record<string, unknown>): Record<string, unknown> {
-  const properties =
-    typeof schema.properties === "object" &&
-    schema.properties !== null &&
-    !Array.isArray(schema.properties)
-      ? (schema.properties as Record<string, unknown>)
-      : {};
-
-  return Object.fromEntries(
-    Object.entries(properties).map(([key, property]) => {
-      const type =
-        typeof property === "object" && property !== null && "type" in property
-          ? (property as { readonly type?: unknown }).type
-          : undefined;
-      if (type === "boolean") {
-        return [key, true];
-      }
-      if (type === "number") {
-        return [key, 1];
-      }
-      return [key, "string"];
-    }),
-  );
 }
 
 const spawnInteractiveProcess: InteractiveProcessRunner = async ({

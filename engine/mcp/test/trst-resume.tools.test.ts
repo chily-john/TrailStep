@@ -61,6 +61,18 @@ process.stdout.write(JSON.stringify({ resumed: true, runDir: "/tmp/run-1", statu
     ]);
   });
 
+  it("forwards the blocked status reported by the CLI", async () => {
+    const dir = await tempRoot("trst-resume-wrapper-blocked-");
+    const stub = await writeStubCli(
+      dir,
+      `process.stdout.write(JSON.stringify({ resumed: true, runDir: "/tmp/run-1", status: "blocked" }) + "\\n");`,
+    );
+
+    const result = await trstResume({ runId: "run-1", cwd: dir, cliEntry: stub });
+
+    expect(result).toEqual({ resumed: true, runDir: "/tmp/run-1", status: "blocked" });
+  });
+
   it("maps a CLI failure envelope to a structured tool error", async () => {
     const dir = await tempRoot("trst-resume-wrapper-fail-");
     const stub = await writeStubCli(

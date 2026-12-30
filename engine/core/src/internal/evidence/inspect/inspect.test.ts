@@ -245,6 +245,66 @@ describe("bounded evidence query", () => {
     ).toContain("budget-exceeded");
   });
 
+  it("classifies a partial hot scan with a live lock as active while keeping coverage partial", async () => {
+    const runsRoot = await makeRunsRoot();
+    const events: Event[] = [event("workflow.started")];
+    for (let index = 0; index < 200; index += 1) {
+      events.push(
+        event("step.progress", {
+          payload: { message: `progress ${index}`, body: "x".repeat(1024) },
+        }),
+      );
+    }
+    await writeRun(runsRoot, "partial-live-lock-run", events, {
+      artifacts: {
+        "run.lock": JSON.stringify({
+          schemaVersion: 1,
+          runId: "partial-live-lock-run",
+          pid: process.pid,
+          startedAt: "2026-01-01T00:00:00.000Z",
+          lastHeartbeatAt: "2026-01-01T00:00:00.000Z",
+          nonce: "partial-live-lock-nonce",
+        }),
+      },
+    });
+
+    const inspected = await inspectRunEvidence({
+      runsRoot,
+      project,
+      runId: "partial-live-lock-run",
+      limits: { maxEventBytesPerRun: 4096, deadlineMs: 10_000 },
+    });
+    expect(inspected.status).toBe("found");
+    expect(inspected.evidence?.execution.state).toBe("active");
+    expect(inspected.evidence?.execution.coverage).toBe("partial");
+    expect(
+      inspected.evidence?.execution.diagnostics.map((diagnostic) => diagnostic.code),
+    ).toContain("budget-exceeded");
+  });
+
+  it("keeps a partial hot scan with no live lock unknown", async () => {
+    const runsRoot = await makeRunsRoot();
+    const events: Event[] = [event("workflow.started")];
+    for (let index = 0; index < 200; index += 1) {
+      events.push(
+        event("step.progress", {
+          payload: { message: `progress ${index}`, body: "x".repeat(1024) },
+        }),
+      );
+    }
+    await writeRun(runsRoot, "partial-no-lock-run", events);
+
+    const inspected = await inspectRunEvidence({
+      runsRoot,
+      project,
+      runId: "partial-no-lock-run",
+      limits: { maxEventBytesPerRun: 4096, deadlineMs: 10_000 },
+    });
+    expect(inspected.status).toBe("found");
+    expect(inspected.evidence?.execution.state).toBe("unknown");
+    expect(inspected.evidence?.execution.coverage).toBe("partial");
+  });
+
   it("derives archived coverage from the archive read, not from state diagnostics", async () => {
     const runsRoot = await makeRunsRoot();
     await writeArchive(
@@ -311,6 +371,7 @@ describe("bounded evidence query", () => {
       },
     });
     expect(inspected.evidence?.execution.coverage).toBe("partial");
+    expect(inspected.evidence?.execution.state).toBe("unknown");
   });
 
   it("maps cancelRequested without a terminal event by state and adds cancellation-pending", async () => {

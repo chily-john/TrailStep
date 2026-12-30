@@ -41,9 +41,21 @@ describe("orchestrator input contract", () => {
   });
 
   it("normalizes the default budget and rejects invalid request/budget explicitly", () => {
+    const schema = orchestratorInputShape.jsonSchema as {
+      readonly properties?: Record<string, unknown>;
+      readonly required?: readonly string[];
+    };
+    expect(schema.required).toEqual(["request"]);
+    expect(schema.properties?.maxActions).toMatchObject({
+      default: DEFAULT_ORCHESTRATOR_MAX_ACTIONS,
+    });
     expect(normalizeOrchestratorInput({ request: "  Do work  " })).toEqual({
       ok: true,
       run: { request: "Do work", maxActions: DEFAULT_ORCHESTRATOR_MAX_ACTIONS },
+    });
+    expect(normalizeOrchestratorInput({ request: "Do work" })).toEqual({
+      ok: true,
+      run: { request: "Do work", maxActions: 16 },
     });
     expect(normalizeOrchestratorInput({ request: "   " })).toMatchObject({
       ok: false,

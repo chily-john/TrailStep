@@ -555,10 +555,131 @@ describe("workflow reference suggestions", () => {
     await expect(suggestWorkflowReferences("project/releas", options)).resolves.toContain(
       "project/release",
     );
-    await expect(
-      suggestWorkflowReferences("@acme/project-workflows:reviewFeatur", options),
-    ).resolves.toContain("@acme/project-workflows:reviewFeature");
+    const discoveredSuggestions = await suggestWorkflowReferences(
+      "@acme/project-workflows:reviewFeatur",
+      options,
+    );
+    expect(discoveredSuggestions).toContain("@acme/project-workflows#reviewFeature");
+    expect(discoveredSuggestions.some((candidate) => candidate.includes(":"))).toBe(false);
+    for (const candidate of discoveredSuggestions) {
+      await expect(resolveWorkflowReference(candidate, options)).resolves.toBeDefined();
+    }
     await expect(suggestWorkflowReferences("zzzzzzzzzz", options)).resolves.toEqual([]);
+  });
+
+  it("maps discovered exports to manifest keys, dedupes hash suggestions, and keeps legacy colon resolution", async ({
+    task,
+  }) => {
+    const base = join(
+      "node_modules",
+      ".tmp-trailstep-registered-resolver-tests",
+      `${task.id}-hash-suggestions`,
+    );
+    const projectRoot = join(base, "project");
+    const cwd = join(projectRoot, "nested");
+    const homeDir = join(base, "home");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(cwd, { recursive: true });
+    await writeJson(join(projectRoot, "package.json"), {
+      name: "project-consumer",
+      dependencies: {
+        "@acme/project-workflows": "1.0.0",
+        "@acme/multi-workflows": "1.0.0",
+      },
+    });
+
+    const renamedPackageDir = join(projectRoot, "node_modules", "@acme", "project-workflows");
+    await mkdir(renamedPackageDir, { recursive: true });
+    await writeJson(join(renamedPackageDir, "package.json"), {
+      name: "@acme/project-workflows",
+      version: "1.0.0",
+      type: "module",
+      main: "./index.mjs",
+      keywords: ["trailstep-workflow"],
+      trailstep: { workflows: { review: "./index.mjs#reviewFeature" } },
+    });
+    await writeFile(
+      join(renamedPackageDir, "index.mjs"),
+      `export const reviewFeature = {
+        id: 'reviewFeature',
+        inputShape: { task: 'string' },
+        start: (input) => ({ kind: 'done', output: input }),
+      };`,
+      "utf8",
+    );
+
+    const multiPackageDir = join(projectRoot, "node_modules", "@acme", "multi-workflows");
+    await mkdir(multiPackageDir, { recursive: true });
+    await writeJson(join(multiPackageDir, "package.json"), {
+      name: "@acme/multi-workflows",
+      version: "1.0.0",
+      type: "module",
+      main: "./index.mjs",
+      keywords: ["trailstep-workflow"],
+      trailstep: { workflows: { review: "./index.mjs#reviewWorkflow" } },
+    });
+    await writeFile(
+      join(multiPackageDir, "index.mjs"),
+      `const workflow = {
+        id: 'reviewWorkflow',
+        inputShape: { task: 'string' },
+        start: (input) => ({ kind: 'done', output: input }),
+      };
+      export const reviewWorkflow = workflow;
+      export const review = workflow;`,
+      "utf8",
+    );
+
+    const options = { cwd, projectRoot, homeDir };
+
+    const renamedSuggestions = await suggestWorkflowReferences(
+      "@acme/project-workflows#revie",
+      options,
+    );
+    expect(renamedSuggestions).toContain("@acme/project-workflows#review");
+    expect(renamedSuggestions).not.toContain("@acme/project-workflows#reviewFeature");
+
+    const multiSuggestions = await suggestWorkflowReferences(
+      "@acme/multi-workflows#reviw",
+      options,
+    );
+    expect(
+      multiSuggestions.filter((candidate) => candidate === "@acme/multi-workflows#review"),
+    ).toHaveLength(1);
+    expect(new Set(multiSuggestions).size).toBe(multiSuggestions.length);
+
+    const allSuggestions = [...new Set([...renamedSuggestions, ...multiSuggestions])];
+    expect(allSuggestions.length).toBeGreaterThan(0);
+    expect(allSuggestions.some((candidate) => candidate.includes(":"))).toBe(false);
+    for (const candidate of allSuggestions) {
+      await expect(resolveWorkflowReference(candidate, options)).resolves.toBeDefined();
+    }
+
+    await expect(
+      resolveWorkflowReference("@acme/project-workflows:reviewFeature", options),
+    ).resolves.toMatchObject({
+      id: "@acme/project-workflows:reviewFeature",
+      workflow: { id: "reviewFeature" },
+    });
+  });
+
+  it("returns undefined for a bare unknown ref instead of throwing a usage error", async ({
+    task,
+  }) => {
+    const base = join(
+      "node_modules",
+      ".tmp-trailstep-registered-resolver-tests",
+      `${task.id}-bare-unknown`,
+    );
+    const projectRoot = join(base, "project");
+    const homeDir = join(base, "home");
+    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await mkdir(projectRoot, { recursive: true });
+    await writeJson(join(projectRoot, "package.json"), { name: "consumer" });
+
+    await expect(
+      resolveWorkflowReference("nope", { cwd: projectRoot, projectRoot, homeDir }),
+    ).resolves.toBeUndefined();
   });
 
   it("excludes registered entries whose target fails resolution from suggestions", async ({

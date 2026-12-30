@@ -40,6 +40,7 @@ async function runContinuation(options: TestContinuationOptions): Promise<RunCon
     env: options.env ?? undefined,
     workingAgentProcessRunner: options.workingAgentProcessRunner ?? undefined,
     providerWorkingRunner: options.providerWorkingRunner ?? undefined,
+    providerStderrMode: options.providerStderrMode ?? "mirror",
     processRunner: options.processRunner ?? undefined,
     interactiveAttached: options.interactiveAttached ?? undefined,
   };
@@ -706,6 +707,7 @@ describe("runContinuation", () => {
       providerWorkingRunner,
       processRunner,
       interactiveAttached: true,
+      providerStderrMode: "capture",
     };
 
     const forwarded = forwardRuntimeOptions(runtime);
@@ -721,6 +723,7 @@ describe("runContinuation", () => {
     expect(forwarded.providerWorkingRunner).toBe(providerWorkingRunner);
     expect(forwarded.processRunner).toBe(processRunner);
     expect(forwarded.interactiveAttached).toBe(true);
+    expect(forwarded.providerStderrMode).toBe("capture");
     expect(forwarded.getRunState?.()).toBe(state);
   });
 });

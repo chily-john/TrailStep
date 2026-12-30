@@ -243,6 +243,40 @@
       }
     },
     {
+      "id": "blocked",
+      "description": "current-cycle workflow.completed with blocked output",
+      "events": [
+        {
+          "type": "workflow.started"
+        },
+        {
+          "type": "workflow.completed",
+          "payload": {
+            "output": {
+              "status": "blocked",
+              "summary": "Agent cell exceeded maxTurns without completing."
+            }
+          }
+        }
+      ],
+      "track": null,
+      "lock": "none",
+      "scanComplete": true,
+      "expect": {
+        "classifier": "completed",
+        "watch": "terminal",
+        "crashCode": null,
+        "summary": "blocked",
+        "evidence": "completed",
+        "resume": "blocked",
+        "cli": {
+          "exitCode": 0,
+          "stderrIncludes": []
+        }
+      },
+      "note": "Blocked output is a completed lifecycle; read surfaces report the blocked outcome."
+    },
+    {
       "id": "failed",
       "description": "current-cycle workflow.failed",
       "events": [

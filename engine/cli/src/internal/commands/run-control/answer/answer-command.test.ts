@@ -647,3 +647,56 @@ describe("answer command --machine-json contract", () => {
     expect(typeof payload.error.details.continued?.error).toBe("string");
   });
 });
+
+describe("answer --machine-json --continue background handoff", () => {
+  it("starts the background continue in machine mode so provider stderr is captured", async () => {
+    const runDir = tmpRunDir("machine-json-answer-continue-machine");
+    await writeRunEvents(runDir, [
+      waitEvent({ type: "workflow.started" }),
+      waitEvent({
+        type: "wait.started",
+        stepId: "ask",
+        waitId: "approval",
+        message: "Approve?",
+        requestFile: "steps/0001-ask/waits/approval/request.json",
+        answerFile: "steps/0001-ask/waits/approval/answer.json",
+      }),
+    ]);
+    await writeWaitRequestFixture(runDir, "steps/0001-ask/waits/approval/request.json");
+    const dumpPath = join(dirname(runDir), "machine-json-answer-continue-argv.json");
+    const fakeCli = join(dirname(runDir), "record-machine-continue-cli.mjs");
+    await writeFile(
+      fakeCli,
+      `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(dumpPath)}, JSON.stringify(process.argv));\nprocess.exit(0);\n`,
+      "utf8",
+    );
+    const lines: string[] = [];
+    const errors: string[] = [];
+
+    const exitCode = await main({
+      argv: [
+        "answer",
+        runDir,
+        "approval",
+        "--json",
+        '{"approved":true}',
+        "--continue",
+        "--machine-json",
+      ],
+      cwd: process.cwd(),
+      env: { TRAILSTEP_CLI_ENTRY: fakeCli },
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(errors).toEqual([]);
+    expect(JSON.parse(lines[0] as string)).toMatchObject({
+      persisted: true,
+      continued: { resumed: true },
+    });
+    const argv = JSON.parse(await readFile(dumpPath, "utf8")) as string[];
+    expect(argv[2]).toBe("continue");
+    expect(argv[3]).toContain("machine-json-answer-continue-machine");
+    expect(argv[4]).toBe("--machine-json");
+  });
+});

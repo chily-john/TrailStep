@@ -1,6 +1,6 @@
 // Front door for the run events family: event construction, lifecycle-cycle
-// selection, plain payload reads, wait identity/scanning, and bounded event
-// trail reads.
+// selection, plain payload reads, wait identity/scanning, and bounded head/tail
+// event trail reads.
 export type {
   BoundedTextFileRead,
   RunEventsScanOptions,
@@ -12,6 +12,8 @@ export {
   scanRunEventsBounded,
 } from "./bounded-readers.js";
 export { createEvent } from "./create-run-event.js";
+export type { EventHeadRead, EventHeadReadOptions } from "./head.js";
+export { readFirstEventBounded } from "./head.js";
 export type {
   LifecycleReopenEventType,
   LifecycleTerminal,
@@ -20,6 +22,7 @@ export type {
 export {
   findLifecycleCycleStartIndex,
   findLifecycleTerminalEvent,
+  isBlockedWorkflowOutput,
   isLifecycleReopenEvent,
   selectCurrentLifecycleCycle,
 } from "./lifecycle-cycle.js";

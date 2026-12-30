@@ -56,6 +56,7 @@ export async function spawnFormatWithTransientRetry(options: {
   readonly cwd: string;
   readonly files: WorkingAgentFiles;
   readonly runner?: WorkingAgentProcessRunner;
+  readonly providerStderrMode?: "mirror" | "capture";
   /** Environment consulted for Windows PATH resolution. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Child environment override, already merged with inherited values. */
@@ -93,10 +94,8 @@ export async function spawnFormatWithTransientRetry(options: {
   const parentScope = options.spawnFailureScope;
   for (let spawnTry = options.startSpawnTry ?? 1; ; spawnTry += 1) {
     throwIfSignalAborted(options.signal);
-    // Fresh per-transient-spawn child. Handled transient failures and
-    // successes discard it (close without forward); only terminal spawn
-    // failures record into it and forward to the command-owned parent before
-    // close.
+    // Fresh per-transient-spawn child. Handled transient failures and successes
+    // discard it; only terminal spawn failures forward to the parent before close.
     const spawnScope = createSpawnFailureScope();
     let spawnEventId: string;
     try {
@@ -160,6 +159,7 @@ export async function spawnFormatWithTransientRetry(options: {
           outputFile: options.files.outputFile,
           stdio: options.captureStdout ? "pipe" : "inherit",
           runner: options.runner,
+          providerStderrMode: options.providerStderrMode,
           env: options.env,
           ...(options.childEnv === undefined ? {} : { childEnv: options.childEnv }),
           signal: options.signal,
@@ -408,6 +408,7 @@ export async function spawnManifestPhase(options: {
   readonly outputFile: string;
   readonly stdio: "pipe" | "inherit";
   readonly runner?: WorkingAgentProcessRunner;
+  readonly providerStderrMode?: "mirror" | "capture";
   /** Environment consulted for Windows PATH resolution. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Child environment override, already merged with inherited values. */
@@ -453,6 +454,7 @@ export async function spawnManifestPhase(options: {
       outputFile: options.outputFile,
       ...(options.model === undefined ? {} : { model: options.model }),
       ...(options.childEnv === undefined ? {} : { env: options.childEnv }),
+      stderrMode: options.providerStderrMode,
       signal: controller.signal,
       ...(options.progress === undefined ? {} : { progress: options.progress }),
     });

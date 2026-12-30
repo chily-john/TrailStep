@@ -192,6 +192,7 @@ async function runWorkflowBody<TInput extends PlainObject, TOutput extends Plain
     env: options.env,
     workingAgentProcessRunner: options.workingAgentProcessRunner,
     providerWorkingRunner: options.providerWorkingRunner,
+    providerStderrMode: options.providerStderrMode ?? "mirror",
     processRunner: options.processRunner,
     interactiveAttached: options.interactiveAttached,
   };

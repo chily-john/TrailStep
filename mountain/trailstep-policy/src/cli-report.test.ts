@@ -269,19 +269,19 @@ describe("real registry", () => {
       layer: "runtime",
       gate: "block",
       files: {
-        total: 439,
-        production: 303,
-        tests: 136,
+        total: 446,
+        production: 307,
+        tests: 139,
         components: 0,
       },
       edges: {
-        total: 1782,
+        total: 1801,
         production: {
-          total: 1365,
-          value: 810,
-          type: 555,
+          total: 1379,
+          value: 820,
+          type: 559,
         },
-        test: 417,
+        test: 422,
         component: {
           total: 0,
           value: 0,
@@ -356,19 +356,19 @@ describe("real registry", () => {
       layer: "products",
       gate: "block",
       files: {
-        total: 302,
+        total: 304,
         production: 213,
-        tests: 89,
+        tests: 91,
         components: 0,
       },
       edges: {
-        total: 866,
+        total: 870,
         production: {
-          total: 692,
-          value: 499,
+          total: 694,
+          value: 501,
           type: 193,
         },
-        test: 174,
+        test: 176,
         component: {
           total: 0,
           value: 0,
@@ -742,16 +742,22 @@ describe("real registry", () => {
     // 26 edges: 18 production (13 value, 5 type), 8 test):
     // files 1207 -> 1191, edges 3693 -> 3667 (production 2775 -> 2757,
     // value 1813 -> 1800, type 962 -> 957; test 915 -> 907).
+    // Live-validation defect fixes add the json schema-example modules, move
+    // json guards/schema into owner folders, add the bounded events head reader
+    // and its tests, and add two CLI test files: files 1191 -> 1200
+    // (production 817 -> 821, tests 373 -> 378), edges 3667 -> 3690
+    // (production 2757 -> 2773: value 1800 -> 1812, type 957 -> 961;
+    // test 907 -> 914).
     expect(report.scorecard.files).toEqual({
-      total: 1191,
-      production: 817,
-      tests: 373,
+      total: 1200,
+      production: 821,
+      tests: 378,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3667,
-      production: { total: 2757, value: 1800, type: 957 },
-      test: 907,
+      total: 3690,
+      production: { total: 2773, value: 1812, type: 961 },
+      test: 914,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

@@ -27,6 +27,7 @@ export const spawnWorkingAgentProcess: WorkingAgentProcessRunner = async ({
   signal,
   env,
   progress,
+  stderrMode,
 }) => {
   return await new Promise((resolve, reject) => {
     let stdout = "";
@@ -74,9 +75,11 @@ export const spawnWorkingAgentProcess: WorkingAgentProcessRunner = async ({
       child.stderr.on("data", (chunk: string) => {
         stderr += chunk;
         progress?.recordOutput(chunk.length);
-        // Mirror captured stderr so live console output is preserved while the
-        // stream is also retained for failure artifacts.
-        process.stderr.write(chunk);
+        // Mirror captured stderr only in human-facing mode; the stream is
+        // always retained for failure artifacts and rate-limit detection.
+        if ((stderrMode ?? "mirror") === "mirror") {
+          process.stderr.write(chunk);
+        }
       });
     }
 

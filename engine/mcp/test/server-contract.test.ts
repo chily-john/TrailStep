@@ -315,6 +315,11 @@ describe("MCP server contract", () => {
     expect(required.trst_watch).toContain("runId");
     expect(required.trst_answer).toEqual(expect.arrayContaining(["runId", "waitId", "answer"]));
     expect(required.trst_resume).toContain("runId");
+    const resume = listed.tools.find((tool) => tool.name === "trst_resume");
+    const resumeOutput = resume?.outputSchema as
+      | { readonly properties?: { readonly status?: { readonly enum?: readonly string[] } } }
+      | undefined;
+    expect(resumeOutput?.properties?.status?.enum).toContain("blocked");
   });
 
   it("teaches the six-tool call budget and the watch loop in tool descriptions", async () => {
@@ -394,6 +399,7 @@ describe("MCP server contract", () => {
     expect(descriptions.trst_resume).toContain("Required: runId");
     expect(descriptions.trst_resume).toContain("status");
     expect(descriptions.trst_resume).toContain("status derived from the run trail");
+    expect(descriptions.trst_resume).toContain("blocked");
     expect(descriptions.trst_resume).toContain("in the background");
     expect(descriptions.trst_resume).toContain("trst_watch");
     expect(descriptions.trst_resume).toContain("continueAfterAnswer:true");

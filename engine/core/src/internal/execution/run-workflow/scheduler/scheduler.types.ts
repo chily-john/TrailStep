@@ -53,6 +53,7 @@ export interface RunRootContinuationArraySchedulerOptions extends RunRuntimeOpti
   readonly env: RunRuntimeOptions["env"];
   readonly workingAgentProcessRunner: RunRuntimeOptions["workingAgentProcessRunner"];
   readonly providerWorkingRunner: RunRuntimeOptions["providerWorkingRunner"];
+  readonly providerStderrMode: RunRuntimeOptions["providerStderrMode"];
   readonly processRunner: RunRuntimeOptions["processRunner"];
   /** Explicit/test seam for whether interactive steps have an attached TTY. */
   readonly interactiveAttached: RunRuntimeOptions["interactiveAttached"];

@@ -124,6 +124,52 @@ describe("runWorkingAgentCommand", () => {
     ).toEqual(["prepare", "review", "record", "review"]);
   });
 
+  it("propagates providerStderrMode to the working-agent process request", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-working-agent-stderr-mode-"));
+
+    const workflow: Workflow<{ task: string }, { answer: string }> = {
+      id: "working-agent-stderr-mode-workflow",
+      inputShape: { task: "string" },
+      outputShape: { answer: "string" },
+      agents: { reviewer: { size: "medium" } },
+      start(input) {
+        return step({ id: "review" })
+          .prompt(({ input }) => `Review ${input.task}.`, {
+            output: { answer: "string" },
+            agent: "reviewer",
+          })
+          .do((output) => done(output))(input);
+      },
+    };
+
+    const runWithMode = async (providerStderrMode?: "mirror" | "capture") => {
+      const requests: WorkingAgentProcessRequest[] = [];
+      const result = await runWorkflow({
+        workflow,
+        input: { task: "stderr-mode" },
+        runName: `working-agent-stderr-${providerStderrMode ?? "default"}`,
+        cwd,
+        ...(providerStderrMode === undefined ? {} : { providerStderrMode }),
+        trailstepConfig: parseTrailStepConfig({
+          version: 1,
+          customProviders: { worker: { binary: "worker-agent" } },
+          agents: { medium: [{ provider: "worker" }] },
+        }),
+        workingAgentProcessRunner: async (request) => {
+          requests.push(request);
+          await writeFile(request.outputFile, JSON.stringify({ answer: "ok" }), "utf8");
+          return { exitCode: 0 };
+        },
+      });
+      expect(result.status).toBe("success");
+      return requests;
+    };
+
+    expect((await runWithMode("capture"))[0]?.stderrMode).toBe("capture");
+    expect((await runWithMode("mirror"))[0]?.stderrMode).toBe("mirror");
+    expect((await runWithMode(undefined))[0]?.stderrMode).toBe("mirror");
+  });
+
   it("falls back to the next working target and reports exhausted attempts when all targets fail", async () => {
     expect(runWorkingAgentCommand).toBeTypeOf("function");
 

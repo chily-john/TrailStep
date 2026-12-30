@@ -121,7 +121,7 @@ export default {
         type: "object",
         required: ["task"],
       });
-      expect(payload.error.details.exampleInput).toEqual({ task: "", mode: "general" });
+      expect(payload.error.details.exampleInput).toEqual({ task: "" });
       expect(existsSync(path.join(projectDir, ".trailstep", "runs"))).toBe(false);
     } finally {
       await client.close();

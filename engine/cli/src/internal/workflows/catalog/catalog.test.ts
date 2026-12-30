@@ -467,7 +467,7 @@ describe("workflows list --json", () => {
           required: ["task"],
           additionalProperties: false,
         },
-        exampleInput: { task: "", count: 2 },
+        exampleInput: { task: "" },
       },
     ]);
 

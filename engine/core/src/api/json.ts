@@ -12,4 +12,5 @@ export {
   isNodeError,
   isPlainObject,
   isRecord,
+  schemaExampleForSchema,
 } from "../json/json.js";

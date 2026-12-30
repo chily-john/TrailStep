@@ -60,6 +60,7 @@ const selectedRowIds = [
   "eventless-live-track",
   "pending-wait",
   "completed",
+  "blocked",
   "started-only-no-track",
   "bare-cancel-wait-no-lock",
   "eventless-terminal-track",

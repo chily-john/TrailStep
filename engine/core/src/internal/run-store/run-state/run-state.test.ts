@@ -56,7 +56,7 @@ function event(
   };
 }
 
-describe("run-state reducer over the 30-row contract matrix (S2)", () => {
+describe("run-state reducer over the 31-row contract matrix (S2)", () => {
   const matrix = loadContractMatrix();
   const expectedStatus: Readonly<Record<string, RunState["status"]>> = {
     "started-only-no-track": "running",
@@ -67,6 +67,7 @@ describe("run-state reducer over the 30-row contract matrix (S2)", () => {
     "pending-wait": "waiting",
     "pending-wait-no-track": "waiting",
     completed: "completed",
+    blocked: "completed",
     failed: "failed",
     cancelled: "cancelled",
     "cancelled-resumed": "running",
@@ -91,7 +92,7 @@ describe("run-state reducer over the 30-row contract matrix (S2)", () => {
     "bare-cancel-malformed-track": "running",
   };
   it("derives status for every matrix row", () => {
-    expect(matrix.rows).toHaveLength(30);
+    expect(matrix.rows).toHaveLength(31);
     for (const row of matrix.rows) {
       const state = deriveRunState(contractEvents(row));
       const expected = expectedStatus[row.id];

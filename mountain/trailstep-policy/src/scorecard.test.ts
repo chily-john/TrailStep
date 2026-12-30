@@ -263,8 +263,14 @@ describe("golden scorecard over engine/core/src", () => {
     // Slice 2 fix3 adds branch-replay-events.ts plus the shared branch
     // settlement helper and workflow-invocation replay wiring: production
     // files 299 -> 300, edges 1349/801/548 -> 1361/810/551.
-    expect(first.files.production).toBe(300);
-    expect(first.edges.production).toEqual({ total: 1361, value: 810, type: 551 });
+    // Live-validation defect fixes add the shared json schema-example modules
+    // (`json/schema/schema.ts`, `schema-example-pattern.ts`,
+    // `schema-example-values.ts`), move the json guards/schema families into
+    // owner folders, and add the bounded event head reader
+    // (`internal/run-store/events/head.ts`): production files 300 -> 304,
+    // edges 1361/810/551 -> 1375/820/555 (ten value and four type edges).
+    expect(first.files.production).toBe(304);
+    expect(first.edges.production).toEqual({ total: 1375, value: 820, type: 555 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -275,7 +281,9 @@ describe("golden scorecard over engine/core/src", () => {
     // W2-A adds two candidate folders (contracts/run-state and the new
     // run-store/run-state modules), so 11 -> 13. DRAIN3 D6 (test infra) moves
     // the fixture modules out of src, pruning one candidate folder: 13 -> 12.
-    expect(first.metrics.nca.candidates).toBe(12);
+    // The live-validation json guards/schema owner-folder split adds one
+    // candidate folder: 12 -> 13.
+    expect(first.metrics.nca.candidates).toBe(13);
     // The per-class folder counts are the drift guard: a future manifest edit
     // that declares a new group root silently moves owner folders into the
     // looser band-root class, and these two pins catch that without waiting
@@ -321,17 +329,23 @@ describe("golden scorecard over engine/core/src", () => {
     // child (not a width child, even though the owner folder is now 8/8):
     // 104 -> 105. OI-010 adds the fail-fast cancellation test file under
     // run-workflow: owner test children 105 -> 106.
-    expect(first.metrics.folderWidth.owner.folders).toBe(86);
+    // The live-validation json guards/schema owner-folder split adds two owner
+    // folders (json/guards and json/schema): 86 -> 88. Their three colocated
+    // json tests move under owner folders (plus the new schema.test.ts), and
+    // head.test.ts and lifecycle-cycle.test.ts join the run-store folders:
+    // owner test children 106 -> 111 while the two json band-root test children
+    // leave that class, bandRoot test children 16 -> 14.
+    expect(first.metrics.folderWidth.owner.folders).toBe(88);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("engine/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(106);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(111);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.maxFolder).toBe("engine/core/src/internal/execution");
     expect(first.metrics.folderWidth.bandRoot.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(16);
+    expect(first.metrics.folderWidth.bandRoot.testChildren).toBe(14);
     expect(
       first.metrics.folderWidth.owner.testChildren +
         first.metrics.folderWidth.bandRoot.testChildren,

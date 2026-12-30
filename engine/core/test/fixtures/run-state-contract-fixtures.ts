@@ -18,6 +18,7 @@ export type ContractResumeStatus =
   | "running"
   | "waiting"
   | "completed"
+  | "blocked"
   | "failed"
   | "cancelled"
   | "unknown";
@@ -54,7 +55,14 @@ export interface ContractRow {
     readonly classifier: EvidenceExecutionState;
     readonly watch: "started" | "in-progress" | "waiting" | "terminal" | "crashed";
     readonly crashCode: ContractCrashCode;
-    readonly summary: "active" | "completed" | "failed" | "cancelled" | "stale" | "unknown";
+    readonly summary:
+      | "active"
+      | "completed"
+      | "blocked"
+      | "failed"
+      | "cancelled"
+      | "stale"
+      | "unknown";
     readonly evidence: EvidenceExecutionState;
     readonly resume: ContractResumeStatus;
     readonly cli: {

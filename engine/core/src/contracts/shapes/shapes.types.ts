@@ -7,7 +7,7 @@ export interface ValidationDiagnostic {
 
 /**
  * The contract view of a compiled schema: the neutral validation surface owned
- * by `json/ajv-schema.ts` plus the capture mode authoring asks for.
+ * by `json/schema/ajv-schema.ts` plus the capture mode authoring asks for.
  *
  * Declared as an extension rather than a restatement so the four validation
  * members keep one home (N-3): the JSON-schema compiler stays ignorant of

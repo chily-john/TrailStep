@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { spawnWorkingAgentProcess } from "./spawn-outcome.js";
 
@@ -51,6 +51,49 @@ describe("spawnWorkingAgentProcess", () => {
     const result = await pending;
 
     expect(result.exitCode).not.toBe(0);
+  });
+});
+
+describe("spawnWorkingAgentProcess stderr mode", () => {
+  const writeStderr = "process.stderr.write('provider-warning\\n')";
+
+  it("captures stderr without mirroring to process.stderr in capture mode", async () => {
+    const writeSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const result = await spawnWorkingAgentProcess({
+        ...baseRequest,
+        args: ["-e", writeStderr],
+        stdio: "pipe",
+        stderrMode: "capture",
+      });
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toBe("provider-warning\n");
+      expect(writeSpy).not.toHaveBeenCalled();
+    } finally {
+      writeSpy.mockRestore();
+    }
+  });
+
+  it("mirrors stderr to process.stderr in mirror mode and by default", async () => {
+    for (const stderrMode of ["mirror", undefined] as const) {
+      const writeSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      try {
+        const result = await spawnWorkingAgentProcess({
+          ...baseRequest,
+          args: ["-e", writeStderr],
+          stdio: "pipe",
+          ...(stderrMode === undefined ? {} : { stderrMode }),
+        });
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stderr).toBe("provider-warning\n");
+        const mirrored = writeSpy.mock.calls.map((call) => String(call[0])).join("");
+        expect(mirrored).toBe("provider-warning\n");
+      } finally {
+        writeSpy.mockRestore();
+      }
+    }
   });
 });
 

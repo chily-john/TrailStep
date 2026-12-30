@@ -6,8 +6,8 @@ import { isParallelNode, isStepNode } from "../../../authoring/step/step.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { runContextStorage } from "../../../run-store/run-context/run-context.js";
 import { matchPlannedBranch } from "../../../run-store/run-state/run-state.js";
+import { branchSplitReplayEvents } from "./branch-replay-events.js";
 import {
-  branchScopedReplayEvents,
   type PairedStepAttempt,
   pairStepAttempts,
   readBranchKeys,
@@ -20,9 +20,10 @@ import {
   walkCompletedHistory,
 } from "./completed-history-walk.js";
 
-export { branchScopedReplayEvents } from "./completed-history-support.js";
+export { branchScopedReplayEvents } from "./branch-replay-events.js";
 export {
   nonIdempotentReplayRefusal,
+  plannedBranchBasePath,
   readAttemptBranchId,
 } from "./completed-history-walk.js";
 
@@ -184,9 +185,7 @@ export async function resolveParallelSplitNodeFromHistory(options: {
 > {
   const walked = await walkCompletedHistory({
     startNode: options.startNode,
-    events: branchScopedReplayEvents(options.events, options.branchId, {
-      includeAncestorBranches: false,
-    }),
+    events: branchSplitReplayEvents(options.events, options.branchId),
     runDir: options.runDir,
   });
   if (walked.status === "failure") {

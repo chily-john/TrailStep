@@ -297,6 +297,7 @@ export interface PendingParallelJoin {
   readonly node: ContinuationResult;
   readonly container: BranchContainer;
   readonly branches: Record<string, PlainObject>;
+  readonly ownerBranchId?: string;
 }
 
 /**
@@ -531,70 +532,4 @@ function readCompletedStepWaitOutputs(options: {
 
 export function replayFailure(code: string, message: string): Failure {
   return { code, message };
-}
-
-/**
- * Build the event view `replayCompletedSteps` uses for a branch-scoped
- * resume. Ancestor branch events are kept (a branch created by a completed
- * step's `do` returning `parallel()/[]` can only be reconstructed by replaying
- * its ancestor steps), while other sibling branches' step/wait events are
- * dropped so they can never pair into this branch's replay walk (parallel
- * branches may reuse the same step ids). Sibling `step.started` events are
- * kept with synthetic step ids so the global `step.started` ordinal — and
- * therefore each replayed step's true step artifact index — is unchanged.
- * Events without a branchId (run-level or pre-split events) pass through
- * untouched.
- */
-export function branchScopedReplayEvents(
-  events: readonly Event[],
-  branchId: string,
-  options: { readonly includeAncestorBranches?: boolean } = {},
-): readonly Event[] {
-  const ancestorBranchIds =
-    options.includeAncestorBranches === false
-      ? new Set<string>()
-      : readAncestorBranchIds(events, branchId);
-  let foreignOrdinal = 0;
-  const scoped: Event[] = [];
-  for (const event of events) {
-    const eventBranchId =
-      typeof event.payload.branchId === "string" ? event.payload.branchId : undefined;
-    if (
-      eventBranchId === undefined ||
-      eventBranchId === branchId ||
-      ancestorBranchIds.has(eventBranchId)
-    ) {
-      scoped.push(event);
-      continue;
-    }
-    if (event.type === "step.started") {
-      foreignOrdinal += 1;
-      scoped.push({ ...event, stepId: `__foreign_branch_${foreignOrdinal}__` } as Event);
-    }
-  }
-  return scoped;
-}
-
-function readAncestorBranchIds(events: readonly Event[], branchId: string): ReadonlySet<string> {
-  const parentByBranchId = new Map<string, string | undefined>();
-  for (const event of events) {
-    if (event.type !== "branch.created") {
-      continue;
-    }
-    const createdBranchId = event.payload.branchId;
-    if (typeof createdBranchId !== "string") {
-      continue;
-    }
-    const parentBranchId =
-      typeof event.payload.parentBranchId === "string" ? event.payload.parentBranchId : undefined;
-    parentByBranchId.set(createdBranchId, parentBranchId);
-  }
-
-  const ancestors = new Set<string>();
-  let current = parentByBranchId.get(branchId);
-  while (current !== undefined && !ancestors.has(current)) {
-    ancestors.add(current);
-    current = parentByBranchId.get(current);
-  }
-  return ancestors;
 }

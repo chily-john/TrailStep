@@ -33,6 +33,7 @@ export interface RunRootContinuationArraySchedulerOptions extends RunRuntimeOpti
     readonly track?: RunWorkflowTrackRetryOptions;
   };
   readonly waitResumeBranches?: Readonly<Record<string, ResumeWaitOptions>>;
+  readonly resumeWaitBranchOutput?: boolean;
   // Restated as direct members (with carrier-indexed types) beside the shared
   // `RunRuntimeOptions` inheritance; they are this bag's own shape and keep
   // every runtime option required so a construction site cannot silently drop one.

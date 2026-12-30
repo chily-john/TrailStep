@@ -113,6 +113,8 @@ export async function runRootContinuationArrayScheduler(
     await enqueueBranch(runtime, rootNode, undefined, options.initialSource, false);
   }
 
+  const initialBranchIds = new Set(branches.map((branch) => branch.branchId));
+
   let activeWorkers = 0;
 
   try {
@@ -237,6 +239,34 @@ export async function runRootContinuationArrayScheduler(
   await Promise.all(branches.map((branch) => emitBranchStatus(runtime, branch)));
 
   const terminalBranches = branches.filter((branch) => isBranchTerminalStatus(branch.status));
+  const newlyCreatedJoinBranch = [...terminalBranches]
+    .reverse()
+    .find(
+      (branch) =>
+        branch.joinContinuation === true &&
+        branch.status === "done" &&
+        !initialBranchIds.has(branch.branchId),
+    );
+  const resumedBranchOutput =
+    runtime.options.resumeWaitBranchOutput === true && newlyCreatedJoinBranch === undefined
+      ? [...terminalBranches]
+          .reverse()
+          .find(
+            (branch) =>
+              branch.status === "done" &&
+              runtime.options.waitResumeBranches?.[branch.branchId] !== undefined,
+          )
+      : undefined;
+  if (resumedBranchOutput !== undefined) {
+    return {
+      status: "success",
+      output: resumedBranchOutput.output ?? {},
+      ...(resumedBranchOutput.message === undefined
+        ? {}
+        : { message: resumedBranchOutput.message }),
+    };
+  }
+
   const joinContinuationBranch = [...terminalBranches]
     .reverse()
     .find((branch) => branch.joinContinuation === true && branch.status === "done");

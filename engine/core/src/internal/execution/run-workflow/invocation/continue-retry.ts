@@ -6,6 +6,7 @@ import {
   findLatestPendingWait,
   waitEventBranchId,
 } from "../../../run-store/events/events.js";
+import { deriveRunState } from "../../../run-store/run-state/run-state.js";
 import type { ResumeWaitOptions } from "../../continuation/continuation.js";
 import { readWaitArtifactPaths, readWaitId, replayToWaitingStep } from "../../resume/resume.js";
 import { replayToRetryFailure } from "../../retry/retry.js";
@@ -69,27 +70,32 @@ export async function prepareContinue<TInput extends PlainObject, TOutput extend
     options.runDir,
     options.previousEvents,
   );
+  if (!hasParallelTrack) {
+    const nestedWaitingBranchIds = await findNestedMultipleWaitingBranches(options.previousEvents);
+    if (nestedWaitingBranchIds !== undefined) {
+      return {
+        status: "failure",
+        failure: {
+          code: "resume_nested_branch_unsupported",
+          message: `Multiple nested waiting branches (${nestedWaitingBranchIds.join(
+            ", ",
+          )}) cannot be resumed together by single-continuation resume; this nested parallel wait continue is unsupported.`,
+        },
+      };
+    }
+  }
   // Resolve a post-join wait even when the track metadata is absent: the
   // branch record (not the scheduler track shape) is what marks the wait as
-  // replayable through the single-continuation path.
+  // replayable through the single-continuation path when no answered branch
+  // (or check wait) is resumable yet.
   const postJoinWait = await findPostJoinPendingWait(options.previousEvents);
-  if (!hasParallelTrack || postJoinWait !== undefined) {
-    if (!hasParallelTrack) {
-      const nestedWaitingBranchIds = await findNestedMultipleWaitingBranches(
-        options.previousEvents,
-      );
-      if (nestedWaitingBranchIds !== undefined) {
-        return {
-          status: "failure",
-          failure: {
-            code: "resume_nested_branch_unsupported",
-            message: `Multiple nested waiting branches (${nestedWaitingBranchIds.join(
-              ", ",
-            )}) cannot be resumed together by single-continuation resume; this nested parallel wait continue is unsupported.`,
-          },
-        };
-      }
-    }
+  const answeredBranches = await findAnsweredParallelBranches(
+    options.runDir,
+    options.previousEvents,
+  );
+  const useTrackWaitContinue =
+    answeredBranches.length > 0 || (hasParallelTrack && postJoinWait === undefined);
+  if (!useTrackWaitContinue) {
     const replay = await replayWithoutClobberingStateOnFailure(options.runDir, () =>
       replayToWaitingStep({
         workflow: options.workflow,
@@ -129,10 +135,6 @@ export async function prepareContinue<TInput extends PlainObject, TOutput extend
     });
   }
 
-  const answeredBranches = await findAnsweredParallelBranches(
-    options.runDir,
-    options.previousEvents,
-  );
   let branchesToResume = answeredBranches;
   if (answeredBranches.length === 0) {
     const pendingWait = findLatestPendingWait(options.previousEvents);
@@ -189,13 +191,20 @@ export async function prepareContinue<TInput extends PlainObject, TOutput extend
 
   const branchResumes: Record<string, ResumeWaitOptions> = {};
   const answeredBranchReplays = new Map<string, Awaited<ReturnType<typeof replayToWaitingStep>>>();
+  const derivedState = deriveRunState(options.previousEvents);
   for (const branchId of branchesToResume) {
+    // An unsplit run has no per-branch state file for its implicit root branch;
+    // scope only real split branches (root keeps the run-level state scope).
+    const scopeBranchId =
+      branchId === derivedState.rootBranchId && !derivedState.splitOccurred ? undefined : branchId;
+    const waitEventId = postJoinWait?.branchId === branchId ? postJoinWait.wait.id : undefined;
     const replay = await replayWithoutClobberingStateOnFailure(options.runDir, () =>
       replayToWaitingStep({
         workflow: options.workflow,
         events: options.previousEvents,
         runDir: options.runDir,
-        branchId,
+        ...(scopeBranchId === undefined ? {} : { branchId: scopeBranchId }),
+        ...(waitEventId === undefined ? {} : { waitEventId }),
       }),
     );
     answeredBranchReplays.set(branchId, replay);
@@ -250,6 +259,10 @@ export async function prepareContinue<TInput extends PlainObject, TOutput extend
     branchResumes,
     isWaitContinue: true,
     isWaitContinueTrackResume: true,
+    // Non-flat nested continue previously resumed a single branch and returned
+    // that branch's output; keep that output selection when no `.post` join
+    // continuation branch exists.
+    resumeWaitBranchOutput: !hasParallelTrack,
   });
 }
 

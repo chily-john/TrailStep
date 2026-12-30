@@ -31,6 +31,7 @@ export interface RunHandoffOptions<TInput extends PlainObject, TOutput extends P
   readonly isWaitContinue: boolean;
   readonly isTrackRetry: boolean;
   readonly isWaitContinueTrackResume: boolean;
+  readonly resumeWaitBranchOutput: boolean;
   readonly emitBranchEvent?: (event: Event) => Promise<void>;
   readonly previousEvents: readonly Event[];
   readonly workers: number | undefined;
@@ -57,6 +58,37 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
     options.isTrackRetry ||
     options.isWaitContinueTrackResume;
   if (shouldUseRootArrayScheduler) {
+    if (options.isWaitContinueTrackResume) {
+      // Record the wait each resumed branch is consuming before the scheduler
+      // starts it, mirroring the single-continuation wait resume path so branch
+      // metadata and the live waits agree.
+      const writeBranchEvent = options.emitBranchEvent ?? options.emit;
+      for (const [branchId, resumeWait] of Object.entries(options.branchResumes)) {
+        if (branchId === "root") {
+          continue;
+        }
+        await writeBranchEvent(
+          createEvent({
+            runId: options.runId,
+            workflowId,
+            type: "branch.statusChanged",
+            payload: {
+              branchId,
+              status: "waiting",
+              latestStepIndex: resumeWait.stepIndex,
+              latestStepId: resumeWait.stepId,
+              wait: {
+                stepId: resumeWait.stepId,
+                waitId: resumeWait.wait.waitId,
+                kind: resumeWait.wait.kind,
+                message: resumeWait.wait.message,
+                artifactPaths: resumeWait.wait.artifactPaths,
+              },
+            },
+          }),
+        );
+      }
+    }
     return await runRootContinuationArrayScheduler({
       ...forwardRuntimeOptions(options),
       nodes: rootNodes,
@@ -82,6 +114,7 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
                 track: { mode: "wait-answered" } as const,
               },
               waitResumeBranches: options.branchResumes,
+              ...(options.resumeWaitBranchOutput ? { resumeWaitBranchOutput: true } : {}),
             }
           : {}),
     });

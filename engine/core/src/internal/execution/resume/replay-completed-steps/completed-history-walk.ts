@@ -254,6 +254,23 @@ async function walkAttempts(options: {
   const { context } = options;
   let node: ContinuationResult = options.startNode;
   let pendingParallel: PendingParallelJoin | undefined;
+  const registerJoinEntryNode = (
+    ownerBranchId: string | undefined,
+    joinedNode: ContinuationResult,
+  ) => {
+    if (ownerBranchId === undefined) {
+      return;
+    }
+    for (const record of context.branchRecords.values()) {
+      if (
+        record.parentBranchId === ownerBranchId &&
+        record.joinContinuation === true &&
+        record.branchKey !== undefined
+      ) {
+        context.branchNodes.set(record.branchKey, joinedNode);
+      }
+    }
+  };
 
   for (const attempt of options.attempts) {
     if (context.consumed.has(attempt.completedEventIndex)) {
@@ -282,6 +299,7 @@ async function walkAttempts(options: {
         }
 
         node = await joinParallel(pendingParallel);
+        registerJoinEntryNode(pendingParallel.ownerBranchId, node);
         pendingParallel = undefined;
         continue;
       }
@@ -307,6 +325,12 @@ async function walkAttempts(options: {
             ),
           };
         }
+        const attemptedBranchId = readAttemptBranchId(completedEvent);
+        const ownerBranchId =
+          attemptedBranchId === undefined
+            ? undefined
+            : context.branchRecords.get(attemptedBranchId)?.parentBranchId;
+        registerJoinEntryNode(ownerBranchId, joined);
         node = joined;
         continue;
       }
@@ -315,10 +339,12 @@ async function walkAttempts(options: {
       if (folded.status === "failure") {
         return folded;
       }
+      const ownerBranchId = context.branchRecords.get(match.branchId)?.parentBranchId;
       pendingParallel = {
         node,
         container,
         branches: { [match.branchId]: folded.output },
+        ...(ownerBranchId === undefined ? {} : { ownerBranchId }),
       };
       break;
     }
@@ -369,6 +395,7 @@ async function walkAttempts(options: {
 
   if (pendingParallel !== undefined) {
     node = await joinParallel(pendingParallel);
+    registerJoinEntryNode(pendingParallel.ownerBranchId, node);
   }
 
   return { status: "success", node };

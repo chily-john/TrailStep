@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import {
+  defineWorkflow,
   done,
   type Event,
   fail,
@@ -298,6 +299,94 @@ describe("runWorkflow post-join resume", () => {
       )
       .at(-1)?.payload.wait as { readonly artifactPaths?: unknown } | undefined;
     expect(consumedWait?.artifactPaths).toEqual(waiting.wait.artifactPaths);
+  });
+
+  it("continues a wait inside a later post-join parallel split", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-later-round-wait-"));
+    const roundOne = step({ id: "later-round-one" }).do(() => done({ round: 1 }));
+    const roundTwoWait = step({ id: "later-round-two-wait" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve the later round branch?",
+        output: { approved: "boolean" },
+      })
+      .do((input: PlainObject) => {
+        const waits = (input as { readonly waits?: Record<string, PlainObject> }).waits;
+        return done({ approved: waits?.approval?.approved === true });
+      });
+    const RoundTwoWorkflow = defineWorkflow<Record<string, never>, PlainObject>({
+      id: "later-round-two-workflow",
+      outputShape: { approved: "boolean" },
+      start() {
+        return roundTwoWait({});
+      },
+    });
+    const roundTwoFinal = step({ id: "later-round-two-final" }).do((input: PlainObject) =>
+      done({
+        roundTwoKeys: Object.keys((input as { readonly branches?: object }).branches ?? {}),
+      }),
+    );
+    const roundOneJoin = step({ id: "later-round-one-join" }).do(() =>
+      parallel([RoundTwoWorkflow({})]).post(roundTwoFinal),
+    );
+    const root = step({ id: "later-round-root" }).do(() =>
+      parallel([roundOne({})]).post(roundOneJoin),
+    );
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: "later-round-post-join-wait-workflow",
+      start(input) {
+        return root(input);
+      },
+    };
+
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "later-round-post-join-wait",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error(`expected the later-round wait to park, received ${waiting.status}`);
+    }
+    expect(waiting.wait).toMatchObject({
+      stepId: "later-round-two-wait",
+      waitId: "approval",
+    });
+
+    await writeFile(
+      join(waiting.runDir, waiting.wait.artifactPaths.answerFile),
+      `${JSON.stringify({ approved: true })}\n`,
+      "utf8",
+    );
+
+    const resumed = await runWorkflow({
+      workflow,
+      continue: { runDir: waiting.runDir },
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(`${resumed.failure.code}: ${resumed.failure.message}`);
+    }
+    const roundTwoKeys = (resumed.output as { readonly roundTwoKeys?: readonly string[] })
+      .roundTwoKeys;
+    expect(roundTwoKeys).toHaveLength(1);
+    expect(roundTwoKeys?.[0]).toContain("later-round-two");
+
+    const state = await readDerivedRunState(waiting.runDir);
+    expect(state.branches).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          latestStepId: "later-round-two-wait",
+          status: "done",
+          output: { approved: true },
+        }),
+      ]),
+    );
   });
 
   it("still rejects retrying a failed post-join branch", async () => {

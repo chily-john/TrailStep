@@ -783,6 +783,291 @@ describe("orchestrator S0 conductor", () => {
     expect(controller.decidePrompts[1]).toContain("Implemented CSV export with RFC 4180 quoting.");
   });
 
+  it("resumes a cell question asked in a later dispatch round after a previous join", async () => {
+    const { cwd, architecture } = await projectWithAcceptedCharter(
+      "trailstep-orchestrator-later-cell-question-",
+    );
+    const cellQuestion = "Should round two reuse the round one parser?";
+    const parentAnswer = "Yes, reuse the parser.";
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "round-one", profile: "implementer", task: "ROUND_ONE work" }],
+        },
+        {
+          type: "dispatch",
+          tasks: [{ id: "round-two", profile: "implementer", task: "ROUND_TWO work" }],
+        },
+        {
+          type: "done",
+          status: "completed",
+          summary: "Both dispatch rounds completed.",
+          result: "Round two completed after the parent answer.",
+        },
+      ],
+      async (prompt, request) => {
+        expect(prompt).toContain(architecture);
+        if (prompt.includes("ROUND_ONE")) {
+          await writeCellOutput(request, {
+            status: "completed",
+            summary: "Round one completed.",
+          });
+          return;
+        }
+        if (prompt.includes("ROUND_TWO")) {
+          if (prompt.includes(parentAnswer)) {
+            await writeCellOutput(request, {
+              status: "completed",
+              summary: "Round two completed after parent answer.",
+            });
+            return;
+          }
+          await writeCellOutput(request, {
+            status: "question",
+            question: cellQuestion,
+            summary: "Need the parent decision for round two.",
+          });
+          return;
+        }
+        throw new Error("Unexpected cell task");
+      },
+    );
+
+    const first = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Run two ordered dispatch rounds." },
+      runName: "orchestrator-later-cell-question-run",
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(first.status).toBe("waiting");
+    if (first.status !== "waiting") {
+      throw new Error(`expected the later-round cell question wait, received ${first.status}`);
+    }
+    expect(first.wait).toMatchObject({
+      stepId: "ask-parent",
+      waitId: "parent-answer",
+      message: cellQuestion,
+    });
+    expect(controller.decideCalls).toBe(2);
+    expect(controller.cellPrompts).toHaveLength(2);
+
+    await writeFile(
+      join(first.runDir, first.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: parentAnswer }),
+      "utf8",
+    );
+
+    const second = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: first.runDir },
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(second.status).toBe("success");
+    if (second.status !== "success") {
+      throw new Error(`${second.failure.code}: ${second.failure.message}`);
+    }
+    expect(second.output).toEqual({
+      status: "completed",
+      summary: "Both dispatch rounds completed.",
+      result: "Round two completed after the parent answer.",
+      actionsTaken: 3,
+      dispatchRounds: 2,
+      dispatchedCells: 2,
+    });
+    expect(controller.decideCalls).toBe(3);
+    expect(controller.cellPrompts).toHaveLength(3);
+    expect(controller.cellPrompts[2]).toContain(cellQuestion);
+    expect(controller.cellPrompts[2]).toContain(parentAnswer);
+    expect(controller.decidePrompts[2]).toContain("Round two completed after parent answer.");
+  });
+
+  it("dispatches a cell after an ask_human-first owner wait is answered", async () => {
+    const { cwd, architecture } = await projectWithAcceptedCharter(
+      "trailstep-orchestrator-owner-first-dispatch-",
+    );
+    const question = "Should I implement now?";
+    const controller = createController(
+      [
+        { type: "ask_human", question },
+        {
+          type: "dispatch",
+          tasks: [{ id: "after-owner", profile: "implementer", task: "TASK_AFTER_OWNER work" }],
+        },
+        {
+          type: "done",
+          status: "completed",
+          summary: "Implemented after the owner answered.",
+          result: "Cell completed.",
+        },
+      ],
+      async (prompt, request) => {
+        expect(prompt).toContain(architecture);
+        expect(prompt).toContain("TASK_AFTER_OWNER");
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Owner-gated task completed.",
+        });
+      },
+    );
+
+    const first = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Ask the owner before implementing." },
+      runName: "orchestrator-owner-first-dispatch-run",
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(first.status).toBe("waiting");
+    if (first.status !== "waiting") {
+      throw new Error(`expected the owner wait, received ${first.status}`);
+    }
+    expect(first.wait).toMatchObject({
+      stepId: "ask-human",
+      waitId: ORCHESTRATOR_WAIT_ID,
+      message: question,
+    });
+    expect(controller.decideCalls).toBe(1);
+    expect(controller.cellPrompts).toHaveLength(0);
+
+    await writeFile(
+      join(first.runDir, first.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Yes, implement it." }),
+      "utf8",
+    );
+
+    const second = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: first.runDir },
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(second.status).toBe("success");
+    if (second.status !== "success") {
+      throw new Error(`${second.failure.code}: ${second.failure.message}`);
+    }
+    expect(second.output).toEqual({
+      status: "completed",
+      summary: "Implemented after the owner answered.",
+      result: "Cell completed.",
+      actionsTaken: 3,
+      dispatchRounds: 1,
+      dispatchedCells: 1,
+    });
+    expect(controller.decideCalls).toBe(3);
+    expect(controller.cellPrompts).toHaveLength(1);
+    expect(controller.decidePrompts[2]).toContain("Owner-gated task completed.");
+  });
+
+  it("dispatches another cell after a dispatch -> ask_human -> answer sequence", async () => {
+    const { cwd, architecture } = await projectWithAcceptedCharter(
+      "trailstep-orchestrator-owner-between-dispatch-",
+    );
+    const question = "Should I continue with the second task?";
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "before-owner", profile: "implementer", task: "TASK_BEFORE_OWNER work" }],
+        },
+        { type: "ask_human", question },
+        {
+          type: "dispatch",
+          tasks: [{ id: "after-owner", profile: "implementer", task: "TASK_AFTER_OWNER work" }],
+        },
+        {
+          type: "done",
+          status: "completed",
+          summary: "Both cells completed around the owner wait.",
+          result: "Second cell completed after the answer.",
+        },
+      ],
+      async (prompt, request) => {
+        expect(prompt).toContain(architecture);
+        if (prompt.includes("TASK_BEFORE_OWNER")) {
+          await writeCellOutput(request, {
+            status: "completed",
+            summary: "First cell completed.",
+          });
+          return;
+        }
+        expect(prompt).toContain("TASK_AFTER_OWNER");
+        await writeCellOutput(request, {
+          status: "completed",
+          summary: "Second cell completed.",
+        });
+      },
+    );
+
+    const first = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Dispatch, ask the owner, then dispatch again." },
+      runName: "orchestrator-owner-between-dispatch-run",
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(first.status).toBe("waiting");
+    if (first.status !== "waiting") {
+      throw new Error(`expected the owner wait after round one, received ${first.status}`);
+    }
+    expect(first.wait).toMatchObject({
+      stepId: "ask-human",
+      waitId: ORCHESTRATOR_WAIT_ID,
+      message: question,
+    });
+    expect(controller.decideCalls).toBe(2);
+    expect(controller.cellPrompts).toHaveLength(1);
+
+    await writeFile(
+      join(first.runDir, first.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Yes, continue." }),
+      "utf8",
+    );
+
+    const second = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: first.runDir },
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+
+    expect(second.status).toBe("success");
+    if (second.status !== "success") {
+      throw new Error(`${second.failure.code}: ${second.failure.message}`);
+    }
+    expect(second.output).toEqual({
+      status: "completed",
+      summary: "Both cells completed around the owner wait.",
+      result: "Second cell completed after the answer.",
+      actionsTaken: 4,
+      dispatchRounds: 2,
+      dispatchedCells: 2,
+    });
+    expect(controller.decideCalls).toBe(4);
+    expect(controller.cellPrompts).toHaveLength(2);
+    expect(controller.decidePrompts[3]).toContain("First cell completed.");
+    expect(controller.decidePrompts[3]).toContain("Second cell completed.");
+  });
+
   it("rejects a semantically invalid dispatch action without invoking cells", async () => {
     const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-invalid-");
     const controller = createController(

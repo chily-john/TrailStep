@@ -61,9 +61,9 @@ export async function hasSupportedRootParallelTrackRetryMetadata(
 }
 
 /**
- * Branches of a split parallel track whose wait has a recorded answer
- * artifact. Continue resumes these branches; an answer-less human wait parks
- * the track again instead of failing.
+ * Branches (including an unsplit root branch) whose wait has a recorded
+ * answer artifact. Continue resumes these branches; an answer-less human wait
+ * parks the track again instead of failing.
  */
 export async function findAnsweredParallelBranches(
   runDir: string,
@@ -72,9 +72,6 @@ export async function findAnsweredParallelBranches(
   try {
     const trail = events ?? (await readTrailEvents(runDir));
     const state = deriveRunState(trail);
-    if (!state.splitOccurred) {
-      return [];
-    }
     const answered: string[] = [];
     for (const branch of state.branches) {
       if (branch.status !== "waiting") continue;

@@ -11,6 +11,7 @@ import {
   matchPlannedBranch,
 } from "../../../run-store/run-state/run-state.js";
 import type { RunContinuationResult } from "../../continuation/continuation.js";
+import { plannedBranchBasePath } from "../../resume/replay-completed-steps/replay-completed-steps.js";
 import {
   resolveBranchNodeFromHistory,
   resolveParallelSplitNodeFromHistory,
@@ -56,7 +57,17 @@ export async function createPersistedTrackRetryPlan(input: {
   const retryRootParallelNode =
     input.nodes.length === 1 && isParallelNode(input.nodes[0]) ? input.nodes[0] : undefined;
   const retryCandidateNodes = retryRootParallelNode?.nodes ?? input.nodes;
-  if (retryRootParallelNode?.postContinuation !== undefined) {
+  const waitAnsweredContinue = input.track?.mode === "wait-answered";
+  // A root parallel `.post` join that has already materialized its join
+  // continuation branch (for example an owner wait inside the post branch) is
+  // resumable even though a root `.post` join that is still pending is not.
+  const rootPostJoinMaterialized = branches.some(
+    (branch) => branch.parentBranchId === rootBranchId && branch.joinContinuation === true,
+  );
+  if (
+    retryRootParallelNode?.postContinuation !== undefined &&
+    !(waitAnsweredContinue && rootPostJoinMaterialized)
+  ) {
     return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
   }
 
@@ -64,8 +75,7 @@ export async function createPersistedTrackRetryPlan(input: {
     return { status: "failure", failure: invalidArrayCandidateFailure(input.initialSource) };
   }
 
-  const waitAnsweredContinue = input.track?.mode === "wait-answered";
-  if (branches.some((branch) => branch.joinContinuation === true)) {
+  if (branches.some((branch) => branch.joinContinuation === true) && !waitAnsweredContinue) {
     return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
   }
   if (!waitAnsweredContinue && branches.some((branch) => branch.pendingPostJoin === true)) {
@@ -99,6 +109,15 @@ export async function createPersistedTrackRetryPlan(input: {
   const pendingJoins: PendingJoin[] = [];
   if (waitAnsweredContinue) {
     for (const parent of branches.filter((branch) => branch.pendingPostJoin === true)) {
+      // A parent whose `.post` join already materialized a join-continuation
+      // branch has no pending join left to reconstruct; the join branch itself
+      // is resumed through the queue.
+      const joinAlreadyMaterialized = branches.some(
+        (branch) => branch.parentBranchId === parent.branchId && branch.joinContinuation === true,
+      );
+      if (joinAlreadyMaterialized) {
+        continue;
+      }
       const children = branches.filter((branch) => branch.parentBranchId === parent.branchId);
       if (children.length === 0) {
         return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
@@ -128,7 +147,9 @@ export async function createPersistedTrackRetryPlan(input: {
         }
         const branchKey = branchKeyByBranchId.get(child.branchId);
         const match =
-          branchKey === undefined ? undefined : matchPlannedBranch(splitNode.node, branchKey);
+          branchKey === undefined
+            ? undefined
+            : matchPlannedBranch(splitNode.node, branchKey, plannedBranchBasePath(branchKey));
         if (match === undefined || !isWorkflowInvocationNode(match.node)) {
           return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
         }

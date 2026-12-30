@@ -151,6 +151,9 @@ function worktreeFixture(base: string, name: string): string {
   const fixture = join(base, ".trailstep", "worktrees", name);
   mkdirSync(fixture, { recursive: true });
   copyFileSync(join(repoRoot, "biome.json"), join(fixture, "biome.json"));
+  // Biome's VCS integration requires an ignore file. Keep it minimal so the
+  // biome.json exclusions, not .gitignore, are what the tests prove.
+  writeFileSync(join(fixture, ".gitignore"), "node_modules/\n");
   return fixture;
 }
 
@@ -199,6 +202,26 @@ describe("biome checks from a .trailstep-nested worktree", () => {
       for (const directory of ignoredDirectories) {
         expect(output).not.toContain(`${directory}/excluded.ts`);
       }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores generated .mountain/arch files", () => {
+    const base = mkdtempSync(join(tmpdir(), "trailstep-biome-generated-"));
+    try {
+      const fixture = worktreeFixture(base, "fixture");
+      mkdirSync(join(fixture, ".mountain", "arch"), { recursive: true });
+      writeFileSync(
+        join(fixture, ".mountain", "arch", "generated.ts"),
+        "export const generated = {a:1}\n",
+      );
+
+      const result = biomeCheck(fixture);
+      const output = result.stdout + result.stderr;
+      expect(result.status, output).toBe(0);
+      expect(output).toContain("Checked 1 file");
+      expect(output).not.toContain("generated.ts");
     } finally {
       rmSync(base, { recursive: true, force: true });
     }

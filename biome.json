@@ -17,8 +17,15 @@
       "!.claude",
       "!data",
       "!agent/skills",
-      "!pnpm-lock.yaml"
+      "!pnpm-lock.yaml",
+      "!.mountain/arch"
     ]
+  },
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "defaultBranch": "main",
+    "useIgnoreFile": true
   },
   "formatter": {
     "enabled": true,

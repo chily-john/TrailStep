@@ -9,7 +9,7 @@ import {
   preinstallScriptPaths,
   relativeSpecifiers,
   runtimeRelativeSpecifiers,
-  SCRIPT_ENTRYPOINT_FLOOR,
+  SCRIPT_ENTRYPOINTS,
   scriptAllowlistViolations,
 } from "./preinstall-scripts.js";
 
@@ -167,14 +167,14 @@ describe("pre-install scripts", () => {
     expect(violation?.message).toContain("scripts/ holds one language");
   });
 
-  it("holds only allowlisted script files", () => {
+  it("holds exactly the expected allowlisted script entry points", () => {
     const files = scriptEntries();
     const failures = scriptAllowlistViolations(files).map((violation) => violation.message);
 
-    // Report the offending file and its fix before the count, so a hostile
-    // addition fails with the ruling instead of a bare off-by-one.
+    // Report the offending file and its fix before the inventory diff, so a
+    // hostile addition fails with the ruling instead of a bare list mismatch.
     expect(failures.join("\n")).toBe("");
-    expect(files.length).toBe(SCRIPT_ENTRYPOINT_FLOOR);
+    expect(files.slice().sort()).toEqual([...SCRIPT_ENTRYPOINTS].sort());
   });
 
   it("points every node scripts/ entry at an existing file", () => {

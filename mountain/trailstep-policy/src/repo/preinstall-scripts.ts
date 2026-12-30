@@ -16,12 +16,20 @@
 const SCRIPT_EXTENSIONS = [".ts", ".sh"] as const;
 
 /**
- * Non-vacuous floor: the seven TypeScript entry points (including the
- * architecture-charter inventory and the packed-tarball consumer check) plus
- * `refresh-openviking-index.sh`. Adding a legitimate entry point is a
- * deliberate edit to this constant, not a silent pass.
+ * The complete `scripts/` entry point inventory. Adding a legitimate entry
+ * point is a deliberate edit to this literal list, not a silent pass.
  */
-export const SCRIPT_ENTRYPOINT_FLOOR = 8;
+export const SCRIPT_ENTRYPOINTS = [
+  "scripts/arch-inventory.ts",
+  "scripts/changed-lane.ts",
+  "scripts/check-local-artifact-ignore.ts",
+  "scripts/check-lockfile-sync.ts",
+  "scripts/check-packed-consumer.ts",
+  "scripts/check-public-package-metadata.ts",
+  "scripts/pack-public-packages.ts",
+  "scripts/refresh-openviking-index.sh",
+  "scripts/sandbox.ts",
+] as const;
 
 /** One file whose extension is outside the `scripts/` allowlist. */
 export interface ScriptAllowlistViolation {

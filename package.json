@@ -13,6 +13,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && turbo run typecheck",
     "test": "turbo run test",
     "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "lint:changed": "node scripts/changed-lane.ts lint",
     "arch:check": "node mountain/trailstep-policy/launch.mjs",
     "arch:explain": "node mountain/trailstep-policy/launch.mjs --explain",
     "verify": "pnpm lint && pnpm typecheck && pnpm arch:check --check && pnpm check:dead-code:gate && pnpm check:lockfile-sync && pnpm check:public-packages && node scripts/check-local-artifact-ignore.ts && pnpm exec turbo run test:fast",

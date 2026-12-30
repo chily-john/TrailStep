@@ -252,18 +252,23 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Public package tarball dry-run
+        run: pnpm run pack:public:dry-run
+
       - name: Packed-tarball consumer chain
         run: pnpm run pack:consumer:check
 
   e2e:
     name: E2E suite
     runs-on: ubuntu-latest
-    if: github.event_name == 'push'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # PR runs resolve the merge base against origin/<GITHUB_BASE_REF>;
+          # a shallow clone has no merge base to diff from.
+          fetch-depth: 0
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -278,4 +283,24 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: E2E tests
-        run: pnpm exec turbo run test:e2e
+        # PRs run only e2e for packages affected since the merge base; push to
+        # main runs the full suite. A missing base ref or merge base fails
+        # closed instead of silently running a HEAD-only or empty lane.
+        run: |
+          if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
+            if [ -z "${GITHUB_BASE_REF:-}" ]; then
+              echo "::error::GITHUB_BASE_REF is required on pull_request; refusing an unbounded or empty e2e lane"
+              exit 1
+            fi
+            base_ref="origin/${GITHUB_BASE_REF}"
+            if ! merge_base="$(git merge-base HEAD "$base_ref")" || [ -z "$merge_base" ]; then
+              echo "::error::no merge base with ${base_ref}; refusing a HEAD-only e2e diff (false green)"
+              exit 1
+            fi
+            echo "e2e: bounded to packages affected since merge-base HEAD ${base_ref} (${merge_base:0:12})"
+            git diff --name-only "$merge_base" HEAD | sed 's/^/  changed: /'
+            pnpm exec turbo run test:e2e --filter="...[${merge_base}]" --output-logs=errors-only
+          else
+            echo "e2e: full suite on ${GITHUB_EVENT_NAME:-non-pull_request}"
+            pnpm exec turbo run test:e2e
+          fi

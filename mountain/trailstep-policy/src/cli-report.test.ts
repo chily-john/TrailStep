@@ -678,19 +678,19 @@ describe("real registry", () => {
       layer: "policy",
       gate: "block",
       files: {
-        total: 48,
+        total: 50,
         production: 18,
-        tests: 30,
+        tests: 32,
         components: 0,
       },
       edges: {
-        total: 59,
+        total: 61,
         production: {
           total: 16,
           value: 12,
           type: 4,
         },
-        test: 43,
+        test: 45,
         component: {
           total: 0,
           value: 0,

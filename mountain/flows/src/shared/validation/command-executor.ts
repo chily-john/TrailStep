@@ -88,6 +88,9 @@ export async function resolveContainedPathReal(
   return undefined;
 }
 
+/** Shared bound for cleanup, artifact persistence, and notification work. */
+export const CLEANUP_TIMEOUT_MS = 7_000;
+
 export type TimeoutOutcome<T> =
   | { readonly status: "fulfilled"; readonly value: T }
   | { readonly status: "rejected"; readonly reason: unknown }

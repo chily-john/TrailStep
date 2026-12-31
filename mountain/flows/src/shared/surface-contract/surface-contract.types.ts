@@ -41,6 +41,8 @@ export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 export const SURFACE_CONTRACT_FAILURE_CODES = {
   invalid: "surface_contract_invalid",
   unsupportedVersion: "surface_contract_unsupported_version",
+  stateMissing: "surface_contract_state_missing",
+  stateInvalid: "surface_contract_state_invalid",
 } as const;
 
 export type SurfaceContractFailureCode =

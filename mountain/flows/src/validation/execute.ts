@@ -9,7 +9,13 @@ import {
 } from "../shared/command-checks/command-checks.js";
 import type { SurfaceContractDocument } from "../shared/surface-contract/surface-contract.js";
 import type { SurfaceCommandRecord, SurfaceFinding } from "../shared/validation/validation.js";
-import { clipOutput, runSurfacePlan, VALIDATION_LIMITS } from "../shared/validation/validation.js";
+import {
+  CLEANUP_TIMEOUT_MS,
+  clipOutput,
+  runSurfacePlan,
+  VALIDATION_LIMITS,
+  withCleanupTimeout,
+} from "../shared/validation/validation.js";
 import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
 import {
   VALIDATION_CHECK_COMMAND_MAX_LENGTH,
@@ -81,19 +87,32 @@ async function persistSurfaceArtifacts(options: {
     let finalPath = artifact.path;
     if (options.overrideDir !== undefined) {
       const destination = artifactDestination(options.overrideDir, artifact.name);
-      try {
-        await mkdir(dirname(destination), { recursive: true });
-        await copyFile(artifact.path, destination);
-        finalPath = destination;
-      } catch (error) {
+      const copied = await withCleanupTimeout(
+        (async () => {
+          await mkdir(dirname(destination), { recursive: true });
+          await copyFile(artifact.path, destination);
+        })(),
+        CLEANUP_TIMEOUT_MS,
+      );
+      if (copied.status === "rejected") {
         options.findings.push(
           validationFinding(
-            `Failed to copy surface artifact "${artifact.name}" to artifactsDir: ${errorMessage(error)}.`,
+            `Failed to copy surface artifact "${artifact.name}" to artifactsDir: ${errorMessage(copied.reason)}.`,
             { requiredFix: "Check the run tmpDir permissions and artifactsDir containment." },
           ),
         );
         continue;
       }
+      if (copied.status === "timedOut") {
+        options.findings.push(
+          validationFinding(
+            `Timed out copying surface artifact "${artifact.name}" to artifactsDir after ${CLEANUP_TIMEOUT_MS}ms.`,
+            { requiredFix: "Check the run tmpDir permissions and artifactsDir containment." },
+          ),
+        );
+        continue;
+      }
+      finalPath = destination;
     }
     const stored: ValidationArtifact = {
       name: artifact.name,
@@ -101,15 +120,27 @@ async function persistSurfaceArtifacts(options: {
       ...(artifact.mediaType === undefined ? {} : { mediaType: artifact.mediaType }),
     };
     result.push(stored);
-    try {
-      await notify.artifact(stored.name, {
-        path: stored.path,
-        ...(stored.mediaType === undefined ? {} : { mediaType: stored.mediaType }),
-      });
-    } catch (error) {
+    const notified = await withCleanupTimeout(
+      Promise.resolve().then(() =>
+        notify.artifact(stored.name, {
+          path: stored.path,
+          ...(stored.mediaType === undefined ? {} : { mediaType: stored.mediaType }),
+        }),
+      ),
+      CLEANUP_TIMEOUT_MS,
+    );
+    if (notified.status === "rejected") {
       options.findings.push(
         validationFinding(
-          `Failed to notify surface artifact "${stored.name}": ${errorMessage(error)}.`,
+          `Failed to notify surface artifact "${stored.name}": ${errorMessage(notified.reason)}.`,
+        ),
+      );
+      break;
+    }
+    if (notified.status === "timedOut") {
+      options.findings.push(
+        validationFinding(
+          `Timed out notifying surface artifact "${stored.name}" after ${CLEANUP_TIMEOUT_MS}ms.`,
         ),
       );
       break;
@@ -187,53 +218,53 @@ export async function executeValidationPlan(
     }
   }
 
-  if (plan.runSurface && options.surfaceContract !== undefined && plan.scratchDir !== undefined) {
-    const notified: {
-      readonly name: string;
-      readonly path: string;
-      readonly mediaType?: string;
-    }[] = [];
-    try {
-      const surfaceResult = await runSurfacePlan({
-        projectRoot: plan.targetCwd,
-        scratchDir: plan.scratchDir,
-        contract: options.surfaceContract,
-        ...(plan.timeoutMs === undefined ? {} : { limits: { defaultTimeoutMs: plan.timeoutMs } }),
-        notifyArtifact: (name, artifact) => {
-          notified.push({
-            name,
-            path: artifact.path,
-            ...(artifact.mediaType === undefined ? {} : { mediaType: artifact.mediaType }),
-          });
-        },
-      });
-      checks.push(...surfaceResult.checks);
-      findings.push(...surfaceResult.findings.map(mapSurfaceFinding));
-      commands.push(...surfaceResult.commands.map(mapSurfaceCommand));
-      artifacts.push(
-        ...(await persistSurfaceArtifacts({
-          artifacts: surfaceResult.artifacts,
-          overrideDir: plan.artifactsDir,
-          findings,
-        })),
+  if (plan.runSurface) {
+    if (options.surfaceContract === undefined || plan.scratchDir === undefined) {
+      findings.push(
+        validationFinding(
+          `${VALIDATION_FAILURE_CODES.surfaceContractMissing}: the validation plan requires surface execution, but the resolved surface contract or run scratch directory is unavailable.`,
+          {
+            requiredFix:
+              "Fix .mountain/validation.json or rerun validation inside a TrailStep run so the surface contract and run tmpDir resolve.",
+          },
+        ),
       );
-      // Surface checks already carry runner provenance; ensure every surfaced
-      // check is bounded to the shared contract.
-      for (let index = 0; index < checks.length; index += 1) {
-        const check = checks[index];
-        if (check !== undefined && check.outputExcerpt !== undefined) {
-          const clipped = clipOutput(check.outputExcerpt, VALIDATION_CHECK_EXCERPT_MAX_LENGTH);
-          if (clipped !== check.outputExcerpt) {
-            checks[index] = { ...check, outputExcerpt: clipped };
+    } else {
+      try {
+        const surfaceResult = await runSurfacePlan({
+          projectRoot: plan.targetCwd,
+          scratchDir: plan.scratchDir,
+          contract: options.surfaceContract,
+          ...(plan.timeoutMs === undefined ? {} : { limits: { defaultTimeoutMs: plan.timeoutMs } }),
+        });
+        checks.push(...surfaceResult.checks);
+        findings.push(...surfaceResult.findings.map(mapSurfaceFinding));
+        commands.push(...surfaceResult.commands.map(mapSurfaceCommand));
+        artifacts.push(
+          ...(await persistSurfaceArtifacts({
+            artifacts: surfaceResult.artifacts,
+            overrideDir: plan.artifactsDir,
+            findings,
+          })),
+        );
+        // Surface checks already carry runner provenance; ensure every surfaced
+        // check is bounded to the shared contract.
+        for (let index = 0; index < checks.length; index += 1) {
+          const check = checks[index];
+          if (check !== undefined && check.outputExcerpt !== undefined) {
+            const clipped = clipOutput(check.outputExcerpt, VALIDATION_CHECK_EXCERPT_MAX_LENGTH);
+            if (clipped !== check.outputExcerpt) {
+              checks[index] = { ...check, outputExcerpt: clipped };
+            }
           }
         }
+      } catch (error) {
+        findings.push(
+          validationFinding(`Surface validation failed: ${errorMessage(error)}.`, {
+            requiredFix: "Inspect the surface contract and rerun the surface tier.",
+          }),
+        );
       }
-    } catch (error) {
-      findings.push(
-        validationFinding(`Surface validation failed: ${errorMessage(error)}.`, {
-          requiredFix: "Inspect the surface contract and rerun the surface tier.",
-        }),
-      );
     }
   }
 

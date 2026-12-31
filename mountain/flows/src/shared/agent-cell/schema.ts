@@ -81,6 +81,15 @@ export interface AgentCellInput extends Record<string, unknown> {
    * discipline, and agent-cell never reads `.mountain/` itself.
    */
   readonly verification?: string;
+  /**
+   * Pre-rendered markdown for the target project's surface contract and
+   * observation expectations, supplied by the caller (the orchestrator
+   * forwards its rendered `## Project surface contract` section). The text
+   * must include its own heading; it is rendered verbatim after Verification
+   * discipline, and agent-cell never reads `.mountain/` itself. Omit when no
+   * surface contract is declared.
+   */
+  readonly validation?: string;
   readonly mode?: AgentCellMode;
   readonly cwd?: string;
   readonly maxTurns?: number;
@@ -142,6 +151,7 @@ export interface NormalizedAgentCellInput extends Record<string, unknown> {
   readonly context?: string;
   readonly architecture?: string;
   readonly verification?: string;
+  readonly validation?: string;
   readonly mode: AgentCellMode;
   readonly cwd?: string;
   readonly maxTurns: number;
@@ -160,6 +170,7 @@ export interface AgentCellTurnInput extends Record<string, unknown> {
   readonly context?: string;
   readonly architecture?: string;
   readonly verification?: string;
+  readonly validation?: string;
   readonly mode: AgentCellMode;
   readonly executionCwd: string;
   readonly worktreePath?: string;
@@ -272,6 +283,9 @@ const architectureInputDescription =
 const verificationInputDescription =
   "Pre-rendered markdown section for the target project's verification contract, supplied by the caller. The supplied text must include its own heading; agent-cell prompts render it verbatim after Architecture discipline on every turn (no wrapper heading is added), and agent-cell never reads `.mountain/` itself. Omit this field when no contract section is available.";
 
+const validationInputDescription =
+  "Pre-rendered markdown section for the target project's surface contract (rendered from `.mountain/validation.json`), supplied by the caller. The supplied text must include its own heading; agent-cell prompts render it verbatim after the verification contract on every turn (no wrapper heading is added), and agent-cell never reads `.mountain/` itself. Omit this field when no surface contract is declared.";
+
 export const agentCellInputShape = jsonSchema<AgentCellInput>({
   type: "object",
   properties: {
@@ -296,6 +310,10 @@ export const agentCellInputShape = jsonSchema<AgentCellInput>({
     verification: {
       type: "string",
       description: verificationInputDescription,
+    },
+    validation: {
+      type: "string",
+      description: validationInputDescription,
     },
     mode: { type: "string", enum: ["explore", "implement", "review", "general"] },
     cwd: { type: "string" },

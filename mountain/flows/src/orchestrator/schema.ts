@@ -38,6 +38,8 @@ export const ORCHESTRATOR_STATE_KEYS = {
   architectureRefs: "orchestrator.architectureRefs",
   verificationContract: "orchestrator.verificationContract",
   verificationSection: "orchestrator.verificationSection",
+  validationContract: "orchestrator.validationContract",
+  validationSection: "orchestrator.validationSection",
   evidence: ORCHESTRATOR_EVIDENCE_STATE_KEY,
 } as const;
 
@@ -291,6 +293,7 @@ export interface OrchestratorDecisionInput extends Record<string, unknown> {
   readonly context?: string;
   readonly architecture: string;
   readonly verification: string;
+  readonly validation?: string;
   readonly verificationContract: ResolvedVerificationContract;
   readonly evidence: OrchestratorDecisionEvidenceSummary;
   readonly history: readonly OrchestratorHistoryEntry[];
@@ -308,6 +311,7 @@ export interface OrchestratorRunConfig extends Record<string, unknown> {
   readonly maxActions: number;
   readonly architecture: string;
   readonly verification: string;
+  readonly validation?: string;
   readonly verificationContract: ResolvedVerificationContract;
 }
 
@@ -364,6 +368,7 @@ export function buildOrchestratorDecisionInput(
     ...(run.context === undefined ? {} : { context: run.context }),
     architecture: run.architecture,
     verification: run.verification,
+    ...(run.validation === undefined ? {} : { validation: run.validation }),
     verificationContract: run.verificationContract,
     evidence: buildOrchestratorEvidenceSummary(evidenceStore, {
       beforeActionSequence: progress.actionsTaken + 1,

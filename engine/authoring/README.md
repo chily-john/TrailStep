@@ -114,6 +114,19 @@ Add optional `tags` to `defineWorkflow(...)` to improve discovery. TrailStep nor
 
 For agent workflow discovery, use the TrailStep MCP server's six static tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_watch`, `trst_answer`, `trst_resume`), the CLI `workflows list`/`workflows describe <ref>` commands, and the packaged skills.
 
+## Prompt execution overrides
+
+`.prompt(...)` accepts an optional `execution` block or resolver as a role-tier override for that prompt's agent dispatch. A direct `AgentExecutionConfig` applies to the step; a resolver receives the step input and returns an `AgentExecutionConfig` or `undefined` (which keeps the workflow role's execution block). The override sits at the same tier as the workflow role's `execution`, so project `settings.execution`, per-workflow `workflows.<id>.settings.execution`, and any step-level execution configuration still override it field by field (for example a project can force `mcp: false`). Invalid resolved execution config fails closed with `agent_execution_invalid` before a provider process spawns. Providers render only the hygiene dimensions their manifest declares; unsupported dimensions render nothing.
+
+```ts
+step({ id: "validate" })
+  .prompt(cellTurnPrompt, {
+    agent: "cellAgent",
+    output: cellTurnOutputShape,
+    execution: (input) => ({ mcp: input.profile === "validator" }),
+  })
+```
+
 Run direct refs while developing:
 
 ```bash

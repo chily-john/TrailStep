@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { runWorkflow, tmpProject } from "@trailstep/trailtest";
@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { normalizeValidationInput } from "./contracts.js";
 import { executeValidationPlan } from "./execute.js";
+import { buildValidationPlan } from "./plan.js";
 import { validation } from "./validation.js";
 
 const node = process.execPath;
@@ -482,6 +483,61 @@ describe("validation workflow", () => {
     expect(escaped.output.status).toBe("blocked");
     expect(escaped.output.checks).toEqual([]);
     expect(escaped.output.findings[0]?.summary).toContain("validation_artifacts_dir_outside_tmp");
+  });
+
+  it("blocks an artifactsDir symlink that escapes the run tmp directory", async () => {
+    const tmpDir = tmpProject("trailstep-validation-symlink-tmp-");
+    const outside = tmpProject("trailstep-validation-symlink-outside-");
+    await symlink(outside, join(tmpDir, "escape-link"));
+    const input = normalizeValidationInput(
+      { tier: "focused", artifactsDir: "escape-link" },
+      tmpDir,
+    );
+    expect(input.ok).toBe(true);
+    if (!input.ok) return;
+    const plan = await buildValidationPlan({
+      input,
+      verification: {
+        ok: true,
+        contract: {
+          schemaVersion: 1,
+          source: "file",
+          commands: { focusedTests: 'node -e "process.exit(0)"' },
+        },
+      },
+      surface: { ok: true, present: false },
+      tmpDir,
+      fallbackCwd: tmpDir,
+    });
+    expect(
+      plan.blockers.some((finding) =>
+        finding.summary.includes("validation_artifacts_dir_outside_tmp"),
+      ),
+    ).toBe(true);
+  });
+
+  it("blocks when the plan requires surface execution but the surface contract is missing", async () => {
+    const target = tmpProject("trailstep-validation-missing-surface-contract-");
+    const result = await executeValidationPlan({
+      plan: {
+        targetCwd: target,
+        tier: "surface",
+        scratchDir: tmpProject("trailstep-validation-missing-surface-scratch-"),
+        artifactsDir: undefined,
+        verificationKeys: [],
+        runSurface: true,
+        timeoutMs: undefined,
+        blockers: [],
+      },
+      verification: { schemaVersion: 1, source: "file", commands: {} },
+      surfaceContract: undefined,
+    });
+    expect(
+      result.findings.some((finding) =>
+        finding.summary.includes("validation_surface_contract_missing"),
+      ),
+    ).toBe(true);
+    expect(result.checks).toEqual([]);
   });
 
   it("blocks failed surface checks instead of claiming success", async () => {

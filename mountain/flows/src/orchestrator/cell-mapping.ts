@@ -67,6 +67,7 @@ export function buildCellInput(
     profile: task.profile,
     architecture: run.architecture,
     verification: run.verification,
+    ...(run.validation === undefined ? {} : { validation: run.validation }),
     ...(task.context === undefined ? {} : { context: task.context }),
     ...(task.cwd === undefined ? {} : { cwd: task.cwd }),
     ...(task.worktree
@@ -86,6 +87,7 @@ export function buildCellInput(
     ...(normalized.context === undefined ? {} : { context: normalized.context }),
     ...(normalized.architecture === undefined ? {} : { architecture: normalized.architecture }),
     ...(normalized.verification === undefined ? {} : { verification: normalized.verification }),
+    ...(normalized.validation === undefined ? {} : { validation: normalized.validation }),
     mode: normalized.mode,
     ...(normalized.cwd === undefined ? {} : { cwd: normalized.cwd }),
     maxTurns: normalized.maxTurns,

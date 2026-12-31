@@ -69,6 +69,7 @@ import {
 } from "./schema.js";
 import {
   executeOrchestratorVerification,
+  readResolvedSurfaceContract,
   readResolvedVerificationContract,
 } from "./verification-step.js";
 
@@ -107,6 +108,11 @@ const loadCharterStepFactory = step({
       return fail(verification.failure);
     }
 
+    const surface = await readResolvedSurfaceContract();
+    if (!surface.ok) {
+      return fail(surface.failure);
+    }
+
     const run: OrchestratorRunConfig = {
       request: normalized.run.request,
       ...(normalized.run.context === undefined ? {} : { context: normalized.run.context }),
@@ -116,6 +122,7 @@ const loadCharterStepFactory = step({
         persisted.context,
       ),
       verification: verification.verification,
+      ...(surface.present ? { validation: surface.section } : {}),
       verificationContract: verification.contract,
     };
     const progress: OrchestratorProgress = {
@@ -534,6 +541,7 @@ function runConfigFromDecision(input: OrchestratorDecisionInput): OrchestratorRu
     maxActions: input.maxActions,
     architecture: input.architecture,
     verification: input.verification,
+    ...(input.validation === undefined ? {} : { validation: input.validation }),
     verificationContract: input.verificationContract,
   };
 }

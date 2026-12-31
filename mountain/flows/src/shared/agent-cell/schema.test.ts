@@ -110,6 +110,41 @@ describe("agent-cell verification input", () => {
   });
 });
 
+const validation = `## Project surface contract
+
+Source: .mountain/validation.json
+### Surface \`web\` (web)
+- launch: \`node server.mjs\``;
+
+describe("agent-cell validation input", () => {
+  it("accepts a string validation section and documents it as caller-supplied and verbatim", () => {
+    expect(agentCellInputShape.diagnostics({ task: "Fix parser", validation })).toEqual([]);
+    const properties = (
+      agentCellInputShape.jsonSchema as {
+        readonly properties?: Record<
+          string,
+          { readonly description?: string; readonly default?: unknown }
+        >;
+      }
+    ).properties;
+    expect(properties?.validation?.description).toContain("Pre-rendered markdown");
+    expect(properties?.validation?.description).toContain("surface contract");
+    expect(properties?.validation?.description).toContain("agent-cell never reads `.mountain/`");
+    expect(properties?.validation?.default).toBeUndefined();
+  });
+
+  it("rejects a non-string validation and normalizes without paraphrasing while dropping blanks", () => {
+    const diagnostics = agentCellInputShape.diagnostics({ task: "Fix parser", validation: 42 });
+    expect(diagnostics.length).toBeGreaterThan(0);
+    expect(diagnostics.some((diagnostic) => diagnostic.path.includes("validation"))).toBe(true);
+
+    expect(normalizeAgentCellInput({ task: "Fix parser", validation }).validation).toBe(validation);
+    expect(
+      normalizeAgentCellInput({ task: "Fix parser", validation: "  \n\t " }).validation,
+    ).toBeUndefined();
+  });
+});
+
 describe("agent-cell required-only input template", () => {
   it('keeps required at [task], gives verification no default, and validates {task:""} without verification', () => {
     const schema = agentCellInputShape.jsonSchema as {
@@ -119,10 +154,13 @@ describe("agent-cell required-only input template", () => {
     expect(schema.required).toEqual(["task"]);
     expect(schema.properties?.verification).toBeDefined();
     expect(schema.properties?.verification?.default).toBeUndefined();
+    expect(schema.properties?.validation).toBeDefined();
+    expect(schema.properties?.validation?.default).toBeUndefined();
     const template = { task: "" };
     expect(agentCellInputShape.diagnostics(template)).toEqual([]);
     const normalized = normalizeAgentCellInput(template);
     expect("verification" in normalized).toBe(false);
+    expect("validation" in normalized).toBe(false);
   });
 });
 

@@ -70,6 +70,12 @@ describe("orchestratorDecisionPrompt", () => {
     expect(prompt).toContain("## Project verification contract");
     expect(prompt).toContain("Source: file (.mountain/verification.json)");
     expect(prompt).toContain("- fullGate: `pnpm verify`");
+    expect(prompt).toContain("## Project surface contract");
+    expect(prompt).toContain("Source: none");
+    expect(prompt).toContain("## Real-surface validation");
+    expect(prompt).toContain("require a validator dispatch");
+    expect(prompt).toContain("never accept an implementer summary");
+    expect(prompt).toContain("forward the worktree path or cwd, changedFiles, artifact paths");
     expect(prompt.indexOf("## Architecture discipline")).toBeLessThan(
       prompt.indexOf("## Project verification contract"),
     );
@@ -189,6 +195,28 @@ describe("orchestratorDecisionPrompt", () => {
     expect(prompt).toContain(
       'Owner answer after action 2: question "Which delimiter should CSV use?" -> answer "Comma."',
     );
+  });
+
+  it("renders a supplied surface contract section verbatim and keeps the conductor validator rule", () => {
+    const validation = `## Project surface contract
+
+Source: .mountain/validation.json
+### Surface \`web\` (web)
+- launch: \`node server.mjs\``;
+    const input = buildOrchestratorDecisionInput(
+      { ...run, validation },
+      { actionsTaken: 0, dispatchRounds: 0, dispatchedCells: 0, history: [] },
+      EMPTY_ORCHESTRATOR_EVIDENCE,
+    );
+    const prompt = orchestratorDecisionPrompt({ input });
+
+    expect(prompt).toContain(validation);
+    expect(prompt.indexOf("## Project verification contract")).toBeLessThan(
+      prompt.indexOf("## Project surface contract"),
+    );
+    expect(prompt.indexOf("## Project surface contract")).toBeLessThan(prompt.indexOf("## Budget"));
+    expect(prompt).toContain("require a validator dispatch");
+    expect(prompt).toContain("never accept an implementer summary or unit-test-only claim");
   });
 
   it("warns the conductor when only the current action remains", () => {

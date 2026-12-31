@@ -5,6 +5,7 @@ import { type ManagedCommandResult, startManagedProcess } from "@trailstep/autho
 import { formatArgv, type SurfaceDefinition } from "../surface-contract/surface-contract.js";
 import { inferMediaType, scanSurfaceArtifacts } from "./artifacts.js";
 import {
+  CLEANUP_TIMEOUT_MS,
   clipOutput,
   executeSurfaceCommand,
   isPathWithin,
@@ -38,8 +39,6 @@ interface SurfaceResult {
   readonly commands: SurfaceCommandRecord[];
   readonly artifacts: SurfaceArtifact[];
 }
-
-const CLEANUP_TIMEOUT_MS = 7_000;
 
 function clipText(value: string, limit: number): string {
   return value.length <= limit ? value : value.slice(0, limit);

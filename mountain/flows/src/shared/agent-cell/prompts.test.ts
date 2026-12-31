@@ -105,6 +105,13 @@ describe("cellTurnPrompt architecture fallback", () => {
   });
 });
 
+const validation = `## Project surface contract
+
+Source: .mountain/validation.json
+### Surface \`web\` (web)
+- launch: \`node server.mjs\`
+- drive: \`play\`: \`node drive.mjs\``;
+
 const verification = `## Project verification contract
 
 Source: file (.mountain/verification.json)
@@ -146,6 +153,63 @@ describe("cellTurnPrompt verification contract", () => {
     expect(prompt).toContain("Implementers: run the edit loop and focused checks");
     expect(prompt).toContain("Reviewers verify recorded evidence");
     expect(prompt).toContain("validators run the declared full-gate and real-surface checks");
+  });
+});
+
+describe("cellTurnPrompt surface contract and observation guidance", () => {
+  it("renders the supplied validation section verbatim after verification and before Verification discipline", () => {
+    const prompt = cellTurnPrompt({ input: turnInput({ verification, validation }) });
+
+    expect(prompt).toContain(validation);
+    expect(prompt.indexOf("## Project verification contract")).toBeLessThan(
+      prompt.indexOf("## Project surface contract"),
+    );
+    expect(prompt.indexOf("## Project surface contract")).toBeLessThan(
+      prompt.indexOf("## Verification discipline"),
+    );
+  });
+
+  it("renders no validation section when the caller supplies none", () => {
+    const prompt = cellTurnPrompt({ input: turnInput() });
+
+    expect(prompt).not.toContain("## Project surface contract");
+  });
+
+  it("renders profile-aware real-surface observation guidance", () => {
+    const validator = cellTurnPrompt({ input: turnInput({ profile: "validator" }) });
+    for (const phrase of [
+      "## Real-surface validation",
+      "launch",
+      "render or see",
+      "drive it like a user",
+      "bot, simulation, or fuzz batches",
+      "declared sizes and seeds",
+      "smallest failing size or seed",
+      "metrics and the top sampled failures",
+      "exact reproduction command",
+      "Unit tests alone never prove that a user-facing surface works",
+      "State honestly when a surface could not be observed",
+      "report findings, checks, and artifacts",
+    ]) {
+      expect(validator).toContain(phrase);
+    }
+
+    const implementer = cellTurnPrompt({ input: turnInput({ profile: "implementer" }) });
+    expect(implementer).toContain("## Real-surface validation");
+    expect(implementer).toContain("no done claim from unit tests alone");
+
+    const reviewer = cellTurnPrompt({ input: turnInput({ profile: "reviewer" }) });
+    expect(reviewer).toContain("## Real-surface validation");
+    expect(reviewer).toContain("inspect recorded surface evidence");
+
+    const general = cellTurnPrompt({ input: turnInput({ profile: "general" }) });
+    expect(general).toContain("## Real-surface validation");
+
+    for (const profile of ["explorer", "planner", "plan-reviewer"] as const) {
+      expect(cellTurnPrompt({ input: turnInput({ profile }) })).not.toContain(
+        "## Real-surface validation",
+      );
+    }
   });
 });
 

@@ -1,5 +1,6 @@
 import type {
   AgentAdapterSelection,
+  AgentExecutionConfig,
   AgentPrompt,
   RetryPolicyInput,
   TimeoutPolicyInput,
@@ -62,12 +63,24 @@ export interface StepConfig {
  * on `StepConfig` where a no-prompt step could set it and have it silently
  * ignored. `output` constrains the agent's structured-output tool.
  */
-export interface PromptOptions<TOutput extends PlainObject = PlainObject> {
+export interface PromptOptions<
+  TOutput extends PlainObject = PlainObject,
+  TInput extends PlainObject = PlainObject,
+> {
   readonly output?: ShapeInput<TOutput>;
   readonly agent?: string;
   readonly mode?: "working" | "interactive";
   readonly adapter?: AgentAdapterSelection<PlainObject, TOutput>;
   readonly maxSubPrompts?: number;
+  /**
+   * Role-tier execution override for this prompt's agent dispatch. A direct
+   * block or a resolver invoked with the step input overrides the workflow
+   * role's execution block; project, workflow and step execution config still
+   * override it field by field. Resolver `undefined` keeps the role block.
+   */
+  readonly execution?:
+    | AgentExecutionConfig
+    | { bivarianceHack(input: TInput): AgentExecutionConfig | undefined }["bivarianceHack"];
   /**
    * Interactive-only: require at least one human turn before the step may
    * complete. A non-interactive prompt that sets this is rejected rather than
@@ -219,7 +232,7 @@ export interface WaitPhase<
 export interface PromptPhase<
   TInput extends PlainObject = PlainObject,
   TOutput extends PlainObject = PlainObject,
-> extends PromptOptions<TOutput> {
+> extends PromptOptions<TOutput, TInput> {
   readonly kind: "prompt";
   readonly prompt: AgentPrompt<TInput> | PromptTemplateSource;
 }
@@ -312,6 +325,10 @@ export interface ContinuationStepConfig<
   readonly maxSubPrompts?: number;
   /** @deprecated Prefer the ordered prompt phase in `StepNode.phases`. */
   readonly requiresHumanTurn?: boolean;
+  /** @deprecated Prefer the ordered prompt phase in `StepNode.phases`. */
+  readonly execution?:
+    | AgentExecutionConfig
+    | { bivarianceHack(input: TInput): AgentExecutionConfig | undefined }["bivarianceHack"];
   readonly cwd?: StepCwdInput<TInput>;
   readonly retry?: RetryPolicyInput;
   readonly timeout?: TimeoutPolicyInput;

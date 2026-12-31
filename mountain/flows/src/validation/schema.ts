@@ -26,6 +26,7 @@ export const VALIDATION_FAILURE_CODES = {
   tmpDirUnavailable: "validation_tmp_dir_unavailable",
   artifactsDirOutsideTmp: "validation_artifacts_dir_outside_tmp",
   noChecks: "validation_no_checks",
+  surfaceContractMissing: "validation_surface_contract_missing",
   replayStateMissing: "validation_replay_state_missing",
 } as const;
 

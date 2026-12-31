@@ -56,7 +56,7 @@ export interface StepBuilder {
   ): StepBuilder;
   prompt<TInput extends PlainObject = PlainObject, TOutput extends PlainObject = PlainObject>(
     source: AgentPrompt<TInput> | PromptTemplateSource,
-    options?: PromptOptions<TOutput>,
+    options?: PromptOptions<TOutput, TInput>,
   ): PromptedStepBuilder<TInput, TOutput>;
   do<TInput extends PlainObject = PlainObject>(
     onOutput: StepContextContinuation<TInput, TInput>,
@@ -126,7 +126,7 @@ export function step(config: StepConfig): StepBuilder {
     },
     prompt<TInput extends PlainObject = PlainObject, TStepOutput extends PlainObject = PlainObject>(
       source: AgentPrompt<TInput> | PromptTemplateSource,
-      options?: PromptOptions<TStepOutput>,
+      options?: PromptOptions<TStepOutput, TInput>,
     ) {
       assertPromptOptions(options);
       return makePromptedBuilder<TInput, TStepOutput>([
@@ -310,6 +310,7 @@ export function getStepPhases<
         ...(node.config.maxSubPrompts === undefined
           ? {}
           : { maxSubPrompts: node.config.maxSubPrompts }),
+        ...(node.config.execution === undefined ? {} : { execution: node.config.execution }),
       }),
     );
   }
@@ -349,7 +350,7 @@ function waitPhase<TInput extends PlainObject, TOutput extends PlainObject>(
 
 function promptPhase<TInput extends PlainObject, TOutput extends PlainObject>(
   prompt: AgentPrompt<TInput> | PromptTemplateSource,
-  options?: PromptOptions<TOutput>,
+  options?: PromptOptions<TOutput, TInput>,
 ): PromptPhase<TInput, TOutput> {
   return {
     kind: "prompt",

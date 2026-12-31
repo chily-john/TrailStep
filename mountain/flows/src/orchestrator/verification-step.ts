@@ -9,6 +9,14 @@ import {
   truncateCommandOutput,
 } from "../shared/command-checks/command-checks.js";
 import {
+  loadSurfaceContract,
+  type SurfaceContractDocument,
+  type SurfaceContractResolution,
+  surfaceContractSection,
+  surfaceContractStateMissingFailure,
+  validatePersistedSurfaceResolution,
+} from "../shared/surface-contract/surface-contract.js";
+import {
   loadVerificationContract,
   type ResolvedVerificationContract,
   validatePersistedVerificationContract,
@@ -122,6 +130,94 @@ export async function readResolvedVerificationContract(): Promise<ResolvedVerifi
   await globalState.set(ORCHESTRATOR_STATE_KEYS.verificationContract, resolved.contract);
   await globalState.set(ORCHESTRATOR_STATE_KEYS.verificationSection, verification);
   return { ok: true, contract: resolved.contract, verification };
+}
+
+export type ResolvedSurfaceRead =
+  | {
+      readonly ok: true;
+      readonly present: boolean;
+      readonly contract?: SurfaceContractDocument;
+      readonly section: string;
+    }
+  | {
+      readonly ok: false;
+      readonly failure: {
+        readonly code: string;
+        readonly message: string;
+        readonly details?: Readonly<Record<string, unknown>>;
+      };
+    };
+
+type PersistedSurfaceResolution = Extract<SurfaceContractResolution, { readonly ok: true }>;
+
+/**
+ * Resolves the optional project surface contract at `load-charter` from
+ * `.mountain/validation.json` and persists the resolution plus its rendered
+ * `## Project surface contract` section. A missing file is not an error; a
+ * malformed contract fails closed with the loader failure. On completed-step
+ * replay it reads only the persisted values and never re-reads `.mountain/`.
+ */
+export async function readResolvedSurfaceContract(): Promise<ResolvedSurfaceRead> {
+  if (state.isReplayingCompletedStep) {
+    const persistedResolution = await globalState.get<unknown>(
+      ORCHESTRATOR_STATE_KEYS.validationContract,
+    );
+    const persistedSection = await globalState.get<string>(
+      ORCHESTRATOR_STATE_KEYS.validationSection,
+    );
+    const missingKeys: string[] = [];
+    if (persistedResolution === undefined) {
+      missingKeys.push(ORCHESTRATOR_STATE_KEYS.validationContract);
+    }
+    if (typeof persistedSection !== "string" || persistedSection.trim().length === 0) {
+      missingKeys.push(ORCHESTRATOR_STATE_KEYS.validationSection);
+    }
+    if (
+      persistedResolution === undefined ||
+      typeof persistedSection !== "string" ||
+      persistedSection.trim().length === 0
+    ) {
+      return {
+        ok: false,
+        failure: surfaceContractStateMissingFailure({
+          stepId: "load-charter",
+          missingKeys,
+        }),
+      };
+    }
+    const validated = validatePersistedSurfaceResolution(persistedResolution, "load-charter");
+    if (!validated.ok) {
+      return { ok: false, failure: validated.failure };
+    }
+    if (!validated.resolution.ok) {
+      return { ok: false, failure: validated.resolution.failure };
+    }
+    return validated.resolution.present
+      ? {
+          ok: true,
+          present: true,
+          contract: validated.resolution.contract,
+          section: persistedSection,
+        }
+      : { ok: true, present: false, section: persistedSection };
+  }
+
+  const resolved = await loadSurfaceContract({
+    projectDirectory: state.projectCwd ?? state.executionCwd,
+    stepId: "load-charter",
+  });
+  if (!resolved.ok) {
+    return { ok: false, failure: resolved.failure };
+  }
+  const persisted: PersistedSurfaceResolution = resolved.present
+    ? { ok: true, present: true, contract: resolved.contract }
+    : { ok: true, present: false };
+  const section = surfaceContractSection(resolved.present ? resolved.contract : undefined);
+  await globalState.set(ORCHESTRATOR_STATE_KEYS.validationContract, persisted);
+  await globalState.set(ORCHESTRATOR_STATE_KEYS.validationSection, section);
+  return resolved.present
+    ? { ok: true, present: true, contract: resolved.contract, section }
+    : { ok: true, present: false, section };
 }
 
 export function createVerifyEvidenceEntry(options: {

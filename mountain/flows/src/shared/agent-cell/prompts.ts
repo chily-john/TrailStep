@@ -1,4 +1,5 @@
 import { list, promptSections, section } from "@trailstep/authoring";
+import { observationGuidanceSection } from "./observation-guidance.js";
 import { agentCellProfile } from "./profiles.js";
 import type { AgentCellMode, AgentCellTurnInput } from "./schema.js";
 
@@ -28,6 +29,7 @@ export function cellTurnPrompt({ input }: { readonly input: AgentCellTurnInput }
     // `## Project verification contract`), so inject it verbatim instead of
     // wrapping it in a second heading. Absent or blank input renders nothing.
     input.verification,
+    input.validation,
     section(
       "Verification discipline",
       list([
@@ -38,6 +40,7 @@ export function cellTurnPrompt({ input }: { readonly input: AgentCellTurnInput }
         "Implementers: run the edit loop and focused checks for the files you changed; do not run the full gate or real-surface suite by default. Reviewers verify recorded evidence; validators run the declared full-gate and real-surface checks.",
       ]),
     ),
+    observationGuidanceSection(profile.id),
     section(
       "Definition of done",
       list([

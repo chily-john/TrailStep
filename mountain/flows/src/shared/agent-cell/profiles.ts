@@ -1,4 +1,4 @@
-import { nonEmptyOptional } from "@trailstep/authoring";
+import { type AgentExecutionConfig, nonEmptyOptional } from "@trailstep/authoring";
 import type {
   AgentCellInput,
   AgentCellMode,
@@ -20,9 +20,28 @@ export interface AgentCellProfile {
    */
   readonly readOnly: boolean;
   readonly focus: string;
+  /**
+   * Capability adjustments merged over the lean agent-cell execution block
+   * for this profile. Providers whose manifest does not declare a hygiene
+   * dimension render nothing for it; project/workflow config still overrides
+   * field by field (for example `settings.execution.mcp: false`).
+   */
+  readonly capabilities?: Partial<AgentExecutionConfig>;
 }
 
 export const DEFAULT_AGENT_CELL_PROFILE: AgentCellProfileId = "general";
+
+/**
+ * Lean execution context for agent-cell turns: all tools, no skills, no MCP,
+ * no extensions, with project context files loaded. Profile capabilities are
+ * merged over this base at the role tier for each prompt dispatch.
+ */
+export const LEAN_AGENT_CELL_EXECUTION: AgentExecutionConfig = {
+  tools: "*",
+  skills: [],
+  mcp: false,
+  extensions: [],
+};
 
 /**
  * The single profile catalog for `agentCell`. Every profile supplies default
@@ -84,7 +103,7 @@ export const AGENT_CELL_PROFILES: Readonly<Record<AgentCellProfileId, AgentCellP
     defaultSummarize: false,
     readOnly: false,
     focus:
-      "Make the smallest safe implementation progress in the configured cwd or managed worktree, run focused verification, and report changed files with exact command evidence.",
+      "Make the smallest safe implementation progress in the configured cwd or managed worktree, run focused verification, and report changed files with exact command evidence. Verify through the real product surface when one is declared; no done claim from unit tests alone.",
   },
   reviewer: {
     id: "reviewer",
@@ -95,7 +114,7 @@ export const AGENT_CELL_PROFILES: Readonly<Record<AgentCellProfileId, AgentCellP
     defaultSummarize: false,
     readOnly: true,
     focus:
-      "Independently review the implementation or diff against the task, architecture charter, and tests; avoid edits unless the caller explicitly requests a fix; report concrete issues with evidence.",
+      "Independently review the implementation or diff against the task, architecture charter, and tests; avoid edits unless the caller explicitly requests a fix; report concrete issues with evidence; inspect recorded surface evidence and never accept a unit-test-only or implementer-summary-only claim for a user-facing change.",
   },
   validator: {
     id: "validator",
@@ -105,14 +124,21 @@ export const AGENT_CELL_PROFILES: Readonly<Record<AgentCellProfileId, AgentCellP
     defaultMaxTurns: 12,
     defaultSummarize: false,
     readOnly: false,
+    capabilities: { mcp: true },
     focus:
-      "Validate by using and breaking the change through its real interface (CLI, API, tests, or UI); produce reproducible findings and artifacts; avoid unrelated product edits.",
+      "Validate by using and breaking the change through its real interface (CLI, API, tests, or UI); launch and observe the declared product surface, drive it like a user, run declared bot/simulation/fuzz batches, stop at the smallest failing seed or size, inspect outputs and metrics, reproduce findings with exact commands, produce reproducible findings and artifacts, state honestly when a surface could not be observed, and avoid unrelated product edits.",
   },
 };
 
 export function agentCellProfile(profileId: AgentCellProfileId): AgentCellProfile {
   const profile = AGENT_CELL_PROFILES[profileId];
   return profile ?? AGENT_CELL_PROFILES[DEFAULT_AGENT_CELL_PROFILE];
+}
+
+/** Resolves the role-tier execution block for one profile's prompt dispatch. */
+export function agentCellExecutionForProfile(profileId: AgentCellProfileId): AgentExecutionConfig {
+  const profile = agentCellProfile(profileId);
+  return { ...LEAN_AGENT_CELL_EXECUTION, ...profile.capabilities };
 }
 
 /** True only when `value` names a profile in the single agent-cell catalog. */
@@ -152,6 +178,9 @@ export function normalizeAgentCellInput(input: AgentCellInput): NormalizedAgentC
     ...(input.verification === undefined || input.verification.trim().length === 0
       ? {}
       : { verification: input.verification }),
+    ...(input.validation === undefined || input.validation.trim().length === 0
+      ? {}
+      : { validation: input.validation }),
     mode,
     ...(cwd === undefined ? {} : { cwd }),
     maxTurns: normalizeMaxTurns(input.maxTurns ?? profile.defaultMaxTurns),

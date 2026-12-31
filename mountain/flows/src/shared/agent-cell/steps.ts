@@ -1,5 +1,5 @@
 import { done, notify, type StepFactory, state, step } from "@trailstep/authoring";
-import { normalizeAgentCellInput } from "./profiles.js";
+import { agentCellExecutionForProfile, normalizeAgentCellInput } from "./profiles.js";
 import { cellTurnPrompt } from "./prompts.js";
 import {
   AGENT_CELL_STATE_KEYS,
@@ -128,6 +128,7 @@ const prepareCellTurnStep: StepFactory<PrepareCellTurnInput, PrepareCellTurnInpu
     ...(input.context === undefined ? {} : { context: input.context }),
     ...(input.architecture === undefined ? {} : { architecture: input.architecture }),
     ...(input.verification === undefined ? {} : { verification: input.verification }),
+    ...(input.validation === undefined ? {} : { validation: input.validation }),
     mode: input.mode,
     executionCwd,
     ...(input.worktree.enabled ? { worktreePath: executionCwd } : {}),
@@ -152,6 +153,7 @@ const cellTurnStep: StepFactory<AgentCellTurnInput, AgentCellTurnOutput> = step(
   .prompt<AgentCellTurnInput, AgentCellTurnOutput>(cellTurnPrompt, {
     agent: "cellAgent",
     output: agentCellTurnOutputShape,
+    execution: (input) => agentCellExecutionForProfile(input.profile),
   })
   .display(({ output }) => output.summary)
   .do(async (turnOutput, input) => {

@@ -64,6 +64,14 @@ describe("agent-cell profile catalog", () => {
     }
   });
 
+  it("gives only the validator extra capabilities and keeps other profiles lean", () => {
+    expect(AGENT_CELL_PROFILES.validator.capabilities).toEqual({ mcp: true });
+    for (const id of REQUIRED_PROFILE_IDS) {
+      if (id === "validator") continue;
+      expect(AGENT_CELL_PROFILES[id].capabilities).toBeUndefined();
+    }
+  });
+
   it("marks exactly the read-only profiles and defaults them to no managed worktree", () => {
     const readOnly = Object.values(AGENT_CELL_PROFILES)
       .filter((profile) => profile.readOnly)
@@ -167,6 +175,15 @@ describe("agent-cell profile catalog", () => {
     );
     expect(cellTurnPrompt({ input: turnInput("validator") })).toContain(
       "using and breaking the change through its real interface",
+    );
+    expect(cellTurnPrompt({ input: turnInput("validator") })).toContain(
+      "state honestly when a surface could not be observed",
+    );
+    expect(cellTurnPrompt({ input: turnInput("implementer") })).toContain(
+      "no done claim from unit tests alone",
+    );
+    expect(cellTurnPrompt({ input: turnInput("reviewer") })).toContain(
+      "never accept a unit-test-only or implementer-summary-only claim",
     );
   });
 });

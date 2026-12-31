@@ -1,5 +1,6 @@
 import { list, promptSections, section } from "@trailstep/authoring";
-import type { AgentCellProfile } from "../shared/agent-cell/agent-cell.js";
+import { type AgentCellProfile, observationGuidance } from "../shared/agent-cell/agent-cell.js";
+import { surfaceContractSection } from "../shared/surface-contract/surface-contract.js";
 import type { OrchestratorDecisionEvidenceSummary } from "./evidence.js";
 import {
   clipOrchestratorText,
@@ -41,6 +42,11 @@ export function orchestratorDecisionPrompt({
     // `## Project verification contract`), so inject it verbatim after
     // Architecture discipline rather than wrapping it in a second heading.
     input.verification,
+    // The caller supplies the rendered `## Project surface contract` section
+    // only when a surface contract is declared; otherwise render the honest
+    // no-surfaces notice so the conductor sees the surface state.
+    input.validation ?? surfaceContractSection(undefined),
+    section("Real-surface validation", observationGuidance("validator")),
     section("Verification evidence and done gate", renderGateSection(input.evidence)),
     section("Budget", renderBudget(input)),
     section("Profile catalog", renderProfiles(input.profiles)),
@@ -53,6 +59,9 @@ export function orchestratorDecisionPrompt({
         "Fan out independent tasks together in one dispatch so they run in parallel; keep each task bounded, concrete and independently verifiable.",
         "Blocked, cancelled and failed cell results are information for you, not silent success. Inspect every result and decide honestly what to do next.",
         "Apply the architecture charter as normative when choosing tasks and evaluating whether the work is finished.",
+        "For user-facing changes when a product surface exists (declared in the surface contract or the verification contract's real-surface command), require a validator dispatch to launch, observe, drive, and validate that surface; never accept an implementer summary or unit-test-only claim as proof.",
+        "When dispatching implementer, reviewer, or validator cells after a change, forward the worktree path or cwd, changedFiles, artifact paths, and the required commands/evidence from prior results in the task or context; a validator or reviewer must work from the delivered change and recorded evidence, not from a summary alone.",
+        "A surface that could not be observed must be reported honestly as an unobserved gap, never treated as passing; surface checks must state exact repro commands, seeds/sizes, and artifact paths.",
         "Ask the owner with ask_human only for genuinely direction-changing decisions; there are no fixed approval checkpoints. Include enough context in the question for a one-shot answer. Plain ask_human opens a { answer: string } wait; add waiver: true to request a typed owner waiver whose answer must be { approve: boolean, reason: non-empty string }.",
         "Finish with done (status completed or blocked) and an honest summary once the request is satisfied or cannot proceed; include result when it helps the owner. A done completed action is structurally gated: it is accepted only with fresh passing reviewer evidence AND fresh passing runner verify evidence, or a fresh granted typed owner waiver. A rejected done is not success; it still counts as an action, records a gate_rejection entry naming the reasons, and returns to this decision with feedback.",
         'Run deterministic project verification with {"type":"verify","keys":[...],"cwd":"..."}: keys are 1 to 5 distinct command names declared in the project verification contract, run in order without an agent or model call, and recorded as runner-provenance checks. Empty, blank, duplicate or unknown keys, a blank cwd, or a run without a loaded contract fail closed.',

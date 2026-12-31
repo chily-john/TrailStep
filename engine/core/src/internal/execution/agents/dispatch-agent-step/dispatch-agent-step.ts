@@ -73,6 +73,7 @@ export async function dispatchAgentStep(options: {
     stepId: config.id,
   });
 
+  const role = withPromptExecutionOverride(resolvedRole.role, config.execution, config.input);
   const renderedPrompt = await resolvePromptSource(config.prompt, config.input, runtime.projectCwd);
   const dispatchMode = resolvePromptDispatchMode(config);
   const agentMode = dispatchMode.kind;
@@ -90,7 +91,7 @@ export async function dispatchAgentStep(options: {
     id: config.id,
     output: outputSchema,
     prompt: renderedPrompt,
-    requirements: resolvedRole.role,
+    requirements: role,
     adapter: config.adapter,
     timeout: config.timeout,
   };
@@ -127,7 +128,7 @@ export async function dispatchAgentStep(options: {
       config: runtime.trailstepConfig,
       workflowId: options.workflowId,
       roleName: resolvedRole.roleName,
-      role: resolvedRole.role,
+      role,
       stepId: config.id,
       renderedPrompt,
       runDir: runtime.runDir,
@@ -186,7 +187,7 @@ export async function dispatchAgentStep(options: {
         config: runtime.trailstepConfig,
         workflowId: options.workflowId,
         roleName: resolvedRole.roleName,
-        role: resolvedRole.role,
+        role,
         step: agentStep,
         renderedPrompt,
         runDir: runtime.runDir,
@@ -246,6 +247,21 @@ export async function dispatchAgentStep(options: {
   } finally {
     heartbeat.stop();
   }
+}
+
+function withPromptExecutionOverride<TInput extends PlainObject>(
+  role: WorkflowAgentRole,
+  execution: ContinuationStepConfig<TInput>["execution"],
+  input: TInput,
+): WorkflowAgentRole {
+  if (execution === undefined) {
+    return role;
+  }
+  const resolved = typeof execution === "function" ? execution(input) : execution;
+  if (resolved === undefined) {
+    return role;
+  }
+  return { ...role, execution: resolved };
 }
 
 /**

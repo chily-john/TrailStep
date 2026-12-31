@@ -66,6 +66,28 @@ async function writeTestVerificationContract(
   );
 }
 
+async function writeTestSurfaceContract(cwd: string, surfaceId = "cli"): Promise<void> {
+  await mkdir(join(cwd, ".mountain"), { recursive: true });
+  await writeFile(
+    join(cwd, ".mountain", "validation.json"),
+    `${JSON.stringify(
+      {
+        schemaVersion: 1,
+        surfaces: {
+          [surfaceId]: {
+            kind: "cli",
+            cwd: ".",
+            drive: [{ id: "play", command: ["node", "-e", "process.exit(0)"] }],
+          },
+        },
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+}
+
 const trailstepConfig = {
   version: 1,
   customProviders: { local: { binary: "local-agent" } },
@@ -564,6 +586,151 @@ describe("orchestrator S0 conductor", () => {
     expect(prompt).toContain("No verification commands are available for this project");
     expect(prompt).not.toContain("pnpm verify");
     expect(prompt).not.toContain("pnpm lint");
+  });
+
+  it("renders and forwards the optional surface contract to the conductor and cells", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-surface-present-");
+    await writeTestSurfaceContract(cwd, "web-cli");
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "implement", profile: "implementer", task: "IMPLEMENT the change." }],
+        },
+        { type: "done", status: "blocked", summary: "Stopped after dispatch." },
+      ],
+      async (prompt, request) => {
+        expect(prompt).toContain("## Project surface contract");
+        expect(prompt).toContain("Source: .mountain/validation.json");
+        expect(prompt).toContain("### Surface `web-cli` (cli)");
+        await writeCellOutput(request, { status: "completed", summary: "Implemented." });
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Use the declared surface contract." },
+      runName: "orchestrator-surface-present-run",
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    expect(controller.decidePrompts[0]).toContain("## Project surface contract");
+    expect(controller.decidePrompts[0]).toContain("Source: .mountain/validation.json");
+    expect(controller.decidePrompts[0]).toContain("### Surface `web-cli` (cli)");
+    expect(controller.decidePrompts[0]).toContain("require a validator dispatch");
+    expect(controller.decidePrompts[0]).toContain("never accept an implementer summary");
+    expect(controller.decidePrompts[0]).toContain("## Real-surface validation");
+    expect(controller.cellPrompts[0]).toContain("## Project surface contract");
+    expect(controller.cellPrompts[0]).toContain("### Surface `web-cli` (cli)");
+  });
+
+  it("renders the no-surfaces notice to the conductor and omits validation from cells when absent", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-surface-absent-");
+    const controller = createController(
+      [
+        {
+          type: "dispatch",
+          tasks: [{ id: "implement", profile: "implementer", task: "IMPLEMENT without surface." }],
+        },
+        { type: "done", status: "blocked", summary: "Stopped after dispatch." },
+      ],
+      async (prompt, request) => {
+        expect(prompt).not.toContain("## Project surface contract");
+        expect(prompt).toContain("## Real-surface validation");
+        await writeCellOutput(request, { status: "completed", summary: "Implemented." });
+      },
+    );
+
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Run without a declared surface contract." },
+      runName: "orchestrator-surface-absent-run",
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    expect(controller.decidePrompts[0]).toContain("## Project surface contract");
+    expect(controller.decidePrompts[0]).toContain("Source: none");
+    expect(controller.cellPrompts[0]).not.toContain("## Project surface contract");
+  });
+
+  it("fails closed with typed surface contract failures when validation.json is malformed", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-surface-malformed-");
+    await writeFile(join(cwd, ".mountain", "validation.json"), "{ not json", "utf8");
+    let agentCalled = false;
+    const result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Reject malformed surface contract." },
+      runName: "orchestrator-surface-malformed-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: async () => {
+        agentCalled = true;
+        throw new Error("no cell should run for a malformed surface contract");
+      },
+    });
+    expect(result.status).toBe("failure");
+    if (result.status === "failure") {
+      expect(result.failure.code).toBe("surface_contract_invalid");
+      expect(result.failure.details).toMatchObject({
+        path: ".mountain/validation.json",
+        stepId: "load-charter",
+      });
+      expect(result.failure.message).toContain(".mountain/validation.json");
+    }
+    expect(agentCalled).toBe(false);
+  });
+
+  it("replays the persisted surface contract without re-reading a changed validation.json", async () => {
+    const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-surface-replay-");
+    await writeTestSurfaceContract(cwd, "original-surface");
+    const controller = createController(
+      [
+        { type: "ask_human", question: "Proceed?" },
+        { type: "done", status: "blocked", summary: "Stopped after answer." },
+      ],
+      async () => {
+        throw new Error("no cell dispatch expected");
+      },
+    );
+
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Replay the surface contract." },
+      runName: "orchestrator-surface-replay-run",
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error("Expected the orchestrator run to park on the owner wait.");
+    }
+    expect(controller.decidePrompts[0]).toContain("### Surface `original-surface` (cli)");
+
+    await writeTestSurfaceContract(cwd, "changed-surface");
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Yes." }),
+      "utf8",
+    );
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    const replayed = controller.decidePrompts[1] ?? "";
+    expect(replayed).toContain("Source: .mountain/validation.json");
+    expect(replayed).toContain("### Surface `original-surface` (cli)");
+    expect(replayed).not.toContain("changed-surface");
   });
 
   it("replays the persisted verification contract without re-reading a changed verification.json", async () => {

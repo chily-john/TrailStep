@@ -1,4 +1,9 @@
-export { clipOutput, resolveContainedPathReal } from "./command-executor.js";
+export {
+  CLEANUP_TIMEOUT_MS,
+  clipOutput,
+  resolveContainedPathReal,
+  withCleanupTimeout,
+} from "./command-executor.js";
 export type {
   ResolvedSurfaceValidationLimits,
   SurfaceValidationLimits,

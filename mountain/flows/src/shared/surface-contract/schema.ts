@@ -6,6 +6,7 @@ import {
   SURFACE_CONTRACT_SUPPORTED_VERSIONS,
   type SurfaceContractDocument,
   type SurfaceContractFailure,
+  type SurfaceContractResolution,
   type SurfaceDefinition,
 } from "./surface-contract.types.js";
 import {
@@ -139,4 +140,164 @@ export function validateSurfaceContractDocument(
     }
     throw error;
   }
+}
+
+export function surfaceContractStateMissingFailure(options: {
+  readonly stepId: string;
+  readonly missingKeys?: readonly string[];
+}): SurfaceContractFailure {
+  const missing = options.missingKeys ?? [];
+  const missingSuffix = missing.length > 0 ? ` Missing persisted keys: ${missing.join(", ")}.` : "";
+  return {
+    code: SURFACE_CONTRACT_FAILURE_CODES.stateMissing,
+    message: `Step "${options.stepId}" requires the surface contract resolution persisted by load-surface-contract, but this run has none.${missingSuffix} Start a fresh run so the surface contract can be resolved.`,
+    details: {
+      stepId: options.stepId,
+      ...(options.missingKeys === undefined ? {} : { missingKeys: options.missingKeys }),
+    },
+    path: SURFACE_CONTRACT_PATH,
+    stepId: options.stepId,
+  };
+}
+
+function persistedSurfaceInvalidFailure(
+  stepId: string,
+  reason: string,
+  field?: string,
+): SurfaceContractFailure {
+  return {
+    code: SURFACE_CONTRACT_FAILURE_CODES.stateInvalid,
+    message: `Step "${stepId}" has a corrupt persisted surface contract resolution (${reason}${field === undefined ? "" : ` at ${field}`}). Start a fresh run so the surface contract can be resolved.`,
+    details: { stepId, reason, ...(field === undefined ? {} : { field }) },
+    path: SURFACE_CONTRACT_PATH,
+    stepId,
+  };
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const RESOLUTION_FAILURE_KEYS = new Set(["code", "message", "details", "path", "stepId"]);
+const RESOLUTION_SUCCESS_KEYS = new Set(["ok", "present", "contract"]);
+
+function validatePersistedSurfaceFailure(
+  value: unknown,
+  stepId: string,
+): SurfaceContractFailure | undefined {
+  if (!isPlainRecord(value)) {
+    return persistedSurfaceInvalidFailure(stepId, "not_an_object", "failure");
+  }
+  for (const key of Object.keys(value)) {
+    if (!RESOLUTION_FAILURE_KEYS.has(key)) {
+      return persistedSurfaceInvalidFailure(stepId, "unknown_field", `failure.${key}`);
+    }
+  }
+  for (const key of ["code", "message", "path", "stepId"] as const) {
+    if (typeof value[key] !== "string" || (value[key] as string).length === 0) {
+      return persistedSurfaceInvalidFailure(stepId, "wrong_type", `failure.${key}`);
+    }
+  }
+  if (value.details !== undefined && !isPlainRecord(value.details)) {
+    return persistedSurfaceInvalidFailure(stepId, "wrong_type", "failure.details");
+  }
+  return undefined;
+}
+
+export type PersistedSurfaceResolutionValidation =
+  | { readonly ok: true; readonly resolution: SurfaceContractResolution }
+  | { readonly ok: false; readonly failure: SurfaceContractFailure };
+
+/**
+ * Validates the persisted surface resolution read on replay, symmetric with
+ * the verification contract's replay validation. Corrupt persisted state fails
+ * closed with `surface_contract_state_invalid` instead of flowing into plans.
+ */
+export function validatePersistedSurfaceResolution(
+  value: unknown,
+  stepId: string,
+): PersistedSurfaceResolutionValidation {
+  if (!isPlainRecord(value)) {
+    return {
+      ok: false,
+      failure: persistedSurfaceInvalidFailure(stepId, "not_an_object"),
+    };
+  }
+  if (!Object.hasOwn(value, "ok") || typeof value.ok !== "boolean") {
+    return {
+      ok: false,
+      failure: persistedSurfaceInvalidFailure(stepId, "wrong_type", "ok"),
+    };
+  }
+  if (value.ok === false) {
+    for (const key of Object.keys(value)) {
+      if (key !== "ok" && key !== "failure") {
+        return {
+          ok: false,
+          failure: persistedSurfaceInvalidFailure(stepId, "unknown_field", key),
+        };
+      }
+    }
+    const failure = validatePersistedSurfaceFailure(value.failure, stepId);
+    if (failure !== undefined) {
+      return { ok: false, failure };
+    }
+    return {
+      ok: true,
+      resolution: {
+        ok: false,
+        failure: value.failure as SurfaceContractFailure,
+      },
+    };
+  }
+  for (const key of Object.keys(value)) {
+    if (!RESOLUTION_SUCCESS_KEYS.has(key)) {
+      return {
+        ok: false,
+        failure: persistedSurfaceInvalidFailure(stepId, "unknown_field", key),
+      };
+    }
+  }
+  if (typeof value.present !== "boolean") {
+    return {
+      ok: false,
+      failure: persistedSurfaceInvalidFailure(stepId, "wrong_type", "present"),
+    };
+  }
+  if (!value.present) {
+    if (Object.hasOwn(value, "contract")) {
+      return {
+        ok: false,
+        failure: persistedSurfaceInvalidFailure(stepId, "unexpected_contract", "contract"),
+      };
+    }
+    return { ok: true, resolution: { ok: true, present: false } };
+  }
+  if (!Object.hasOwn(value, "contract")) {
+    return {
+      ok: false,
+      failure: persistedSurfaceInvalidFailure(stepId, "missing_required_key", "contract"),
+    };
+  }
+  const validated = validateSurfaceContractDocument(value.contract, stepId);
+  if (!validated.ok) {
+    const field = validated.failure.details?.field;
+    const reason = validated.failure.details?.reason;
+    return {
+      ok: false,
+      failure: persistedSurfaceInvalidFailure(
+        stepId,
+        typeof reason === "string" ? reason : "invalid_contract",
+        typeof field === "string" ? `contract.${field}` : "contract",
+      ),
+    };
+  }
+  return {
+    ok: true,
+    resolution: {
+      ok: true,
+      present: true,
+      contract: validated.document,
+    },
+  };
 }

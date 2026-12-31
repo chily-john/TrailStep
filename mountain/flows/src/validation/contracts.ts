@@ -2,7 +2,8 @@ import { resolve } from "node:path";
 import { state } from "@trailstep/authoring";
 import {
   loadSurfaceContract,
-  SURFACE_CONTRACT_FAILURE_CODES,
+  surfaceContractStateMissingFailure,
+  validatePersistedSurfaceResolution,
 } from "../shared/surface-contract/surface-contract.js";
 import { VALIDATION_LIMITS } from "../shared/validation/validation.js";
 import {
@@ -174,16 +175,17 @@ export async function resolveValidationSurfaceContract(
     if (persisted === undefined) {
       return {
         ok: false,
-        failure: {
-          code: SURFACE_CONTRACT_FAILURE_CODES.invalid,
-          message: `${VALIDATION_FAILURE_CODES.replayStateMissing}: surface contract resolution is missing from durable state (step "${stepId}").`,
-          details: { stepId, reason: "replay_state_missing" },
-          path: ".mountain/validation.json",
+        failure: surfaceContractStateMissingFailure({
           stepId,
-        },
+          missingKeys: [VALIDATION_STATE_KEYS.surface],
+        }),
       };
     }
-    return persisted as PersistedSurfaceResolution;
+    const validated = validatePersistedSurfaceResolution(persisted, stepId);
+    if (!validated.ok) {
+      return { ok: false, failure: validated.failure };
+    }
+    return validated.resolution;
   }
 
   const resolved = await loadSurfaceContract({ projectDirectory, stepId });

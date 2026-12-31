@@ -1086,6 +1086,63 @@ describe("agent-cell lean execution context", () => {
     expect(args.indexOf("--no-skills")).toBe(args.indexOf("--prompt-file") + 2);
     expect(args.indexOf("--output-file")).toBe(args.indexOf("--no-extensions") + 1);
   });
+
+  it("enables MCP for the validator profile while keeping other hygiene lean", async () => {
+    const cwd = tmpProject("trailstep-agent-cell-validator-mcp-");
+    const capturedArgs: (readonly string[] | undefined)[] = [];
+
+    const result = await runWorkflow({
+      workflow: agentCell,
+      input: { task: "Validate through the real surface", profile: "validator" },
+      runName: "agent-cell-validator-mcp-run",
+      cwd,
+      trailstepConfig: leanTrailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        capturedArgs.push(request.args);
+        await writeFile(
+          request.outputFile,
+          JSON.stringify({ status: "completed", summary: "Validator turn completed." }),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    const args = capturedArgs[0] ?? [];
+    expect(args).not.toContain("--no-mcp");
+    expect(args).toEqual(expect.arrayContaining(["--no-skills", "--no-extensions"]));
+    expect(args).not.toContain("--no-context-files");
+  });
+
+  it("lets project execution config force mcp:false for the validator profile", async () => {
+    const cwd = tmpProject("trailstep-agent-cell-validator-mcp-off-");
+    const capturedArgs: (readonly string[] | undefined)[] = [];
+
+    const result = await runWorkflow({
+      workflow: agentCell,
+      input: { task: "Validate with project MCP disabled", profile: "validator" },
+      runName: "agent-cell-validator-mcp-off-run",
+      cwd,
+      trailstepConfig: {
+        ...leanTrailstepConfig,
+        settings: { execution: { mcp: false } },
+      },
+      workingAgentProcessRunner: async (request) => {
+        capturedArgs.push(request.args);
+        await writeFile(
+          request.outputFile,
+          JSON.stringify({ status: "completed", summary: "Validator turn completed." }),
+          "utf8",
+        );
+        return { exitCode: 0 };
+      },
+    });
+
+    expect(result.status).toBe("success");
+    const args = capturedArgs[0] ?? [];
+    expect(args).toContain("--no-mcp");
+  });
 });
 
 describe("agentCell structured findings and checks aggregation", () => {

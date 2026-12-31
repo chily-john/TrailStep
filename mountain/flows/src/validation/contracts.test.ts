@@ -127,7 +127,76 @@ describe("validation contract replay", () => {
     );
     expect(surface.ok).toBe(false);
     if (!surface.ok) {
-      expect(surface.failure.code).toBe("surface_contract_invalid");
+      expect(surface.failure.code).toBe("surface_contract_state_missing");
+      expect(surface.failure.details).toMatchObject({
+        stepId: "load-surface-contract",
+        missingKeys: [VALIDATION_STATE_KEYS.surface],
+      });
     }
+  });
+
+  it("fails closed with surface_contract_state_invalid for corrupt persisted surface state on replay", async () => {
+    fake.state.isReplayingCompletedStep = true;
+    const corruptValues: readonly { readonly value: unknown; readonly reason: string }[] = [
+      { value: "not an object", reason: "not_an_object" },
+      {
+        value: { ok: true, present: true, contract: { schemaVersion: 1, surfaces: {} } },
+        reason: "empty_object",
+      },
+      {
+        value: {
+          ok: true,
+          present: true,
+          contract: { schemaVersion: 1, surfaces: { cli: { kind: "cli" } }, unknown: true },
+        },
+        reason: "unknown_field",
+      },
+      {
+        value: {
+          ok: true,
+          present: true,
+          contract: { schemaVersion: 1, surfaces: { cli: { kind: "cli" } } },
+          extra: 1,
+        },
+        reason: "unknown_field",
+      },
+      { value: { ok: true, present: false, contract: {} }, reason: "unexpected_contract" },
+      { value: { ok: false, failure: { code: "x" } }, reason: "wrong_type" },
+    ];
+    for (const { value, reason } of corruptValues) {
+      fake.store.set(VALIDATION_STATE_KEYS.surface, value);
+      const result = await resolveValidationSurfaceContract(
+        fake.state.projectCwd ?? "/tmp/missing",
+        "load-surface-contract",
+      );
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.failure.code).toBe("surface_contract_state_invalid");
+        expect(result.failure.details).toMatchObject({
+          stepId: "load-surface-contract",
+          reason,
+        });
+      }
+    }
+  });
+
+  it("preserves a valid persisted malformed-contract failure resolution on replay", async () => {
+    fake.state.isReplayingCompletedStep = true;
+    const persistedFailure = {
+      ok: false as const,
+      failure: {
+        code: "surface_contract_invalid" as const,
+        message: "bad contract",
+        details: { reason: "malformed_json" },
+        path: ".mountain/validation.json",
+        stepId: "load-surface-contract",
+      },
+    };
+    fake.store.set(VALIDATION_STATE_KEYS.surface, persistedFailure);
+    const result = await resolveValidationSurfaceContract(
+      fake.state.projectCwd ?? "/tmp/missing",
+      "load-surface-contract",
+    );
+    expect(result).toEqual(persistedFailure);
   });
 });

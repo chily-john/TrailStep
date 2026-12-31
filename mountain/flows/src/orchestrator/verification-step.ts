@@ -7,18 +7,17 @@ import {
   architectureContextIncompleteFailure,
   ORCHESTRATOR_ARCHITECTURE_REFS,
 } from "../shared/architecture-context/architecture-context.js";
-import {
-  COMMAND_CHECK_LIMITS,
-  runCommandCheck,
-  truncateCommandOutput,
-} from "../shared/command-checks/command-checks.js";
+import { COMMAND_CHECK_LIMITS } from "../shared/command-checks/command-checks.js";
 import {
   type PersistedProjectContractState,
   projectContractStateMissingFailure,
   resolveProjectContracts,
   validatePersistedProjectContractState,
 } from "../shared/project-context/project-context.js";
-import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
+import {
+  type ResolvedVerificationContract,
+  runDeterministicVerificationCommands,
+} from "../shared/verification-contract/verification-contract.js";
 import {
   clipEvidenceText,
   EVIDENCE_ID_LIMIT,
@@ -219,34 +218,26 @@ export async function executeOrchestratorVerification(options: {
     };
   }
 
-  const commands = options.contract.commands as Readonly<Record<string, string | undefined>>;
+  const outcomes = await runDeterministicVerificationCommands({
+    verification: options.contract,
+    keys: options.keys,
+    cwd: options.cwd,
+    timeoutMs: COMMAND_CHECK_LIMITS.verifyTimeoutMs,
+  });
   const checks: AgentCellCheck[] = [];
-  for (const key of options.keys) {
-    const command = commands[key];
-    if (command === undefined) {
-      checks.push({
-        command: clipCommand(key),
-        passed: false,
-        provenance: "runner",
-        outputExcerpt: `verification command for key '${key}' is unavailable`,
-      });
+  for (const outcome of outcomes) {
+    if (outcome.status === "executed") {
+      checks.push(outcome.check);
       continue;
     }
-    const result = await runCommandCheck({
-      command,
-      cwd: options.cwd,
-      timeoutMs: COMMAND_CHECK_LIMITS.verifyTimeoutMs,
-    });
-    const excerptSource = result.output ?? result.detail ?? result.reason ?? "";
     checks.push({
-      command: clipCommand(command),
-      passed: result.passed,
+      command: clipCommand(outcome.key),
+      passed: false,
       provenance: "runner",
-      ...(excerptSource.length === 0
-        ? {}
-        : {
-            outputExcerpt: truncateCommandOutput(excerptSource, COMMAND_CHECK_LIMITS.excerptLimit),
-          }),
+      outputExcerpt:
+        outcome.status === "excluded"
+          ? `verification command key '${outcome.key}' is excluded from deterministic verify and was not executed`
+          : `verification command for key '${outcome.key}' is unavailable`,
     });
   }
   const allPassed = checks.length > 0 && checks.every((check) => check.passed === true);

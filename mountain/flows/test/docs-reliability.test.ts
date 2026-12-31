@@ -230,6 +230,38 @@ describe("retro reliability documentation", () => {
   });
 });
 
+describe("feedback-loops safe-defaults documentation", () => {
+  it("documents honest fallback, excluded verify keys, the structural gate boundary and standalone invocation", async () => {
+    const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+
+    expect(readme).toContain("the real-surface fallback never synthesizes `build`");
+    expect(readme).toContain("a build-only package has no `realSurface` fallback");
+    expect(readme).not.toContain("`smoke`/`test:e2e`/`build`");
+
+    expect(readme).toContain("excluded from deterministic `verify` and gate evidence");
+    expect(readme).toContain("excluded_verify_keys");
+    expect(readme).toContain("verify_excluded_key");
+    expect(readme).toContain(
+      "`verify_missing`, `verify_empty_keys`, `verify_excluded_key`, `verify_not_passed`, `verify_no_runner_check`",
+    );
+
+    expect(readme).toContain(
+      "the structural done gate enforces only fresh reviewer evidence plus fresh runner verify evidence",
+    );
+    expect(readme).toContain(
+      "validator dispatch and real-surface observation are prompt guidance unless an owner decision later wires them into the gate",
+    );
+    expect(readme).toContain("generatedSync` is regenerate-only");
+
+    expect(readme).toContain(
+      "Standalone invocation contract for `validation` and `implementationLoop`",
+    );
+    expect(readme).toContain("does not auto-invoke them");
+    expect(readme).toContain("adds no orchestrator validation action or gate basis");
+    expect(readme).toContain("no `.mountain/validation.json` is required");
+  });
+});
+
 describe("architectureCharter reliability documentation", () => {
   const readmeUrl = new URL("../README.md", import.meta.url);
   const sourceRoot = fileURLToPath(new URL("../src/architecture-charter/", import.meta.url));

@@ -25,7 +25,7 @@ const FALLBACK_SCRIPT_CANDIDATES: Readonly<Record<VerificationCommandKey, readon
   edit: ["verify:quick", "lint", "typecheck"],
   focusedTests: ["test:fast", "test"],
   fullGate: ["verify", "test"],
-  realSurface: ["smoke", "test:e2e", "build"],
+  realSurface: ["smoke", "test:e2e"],
   generatedSync: ["generated:check"],
 };
 

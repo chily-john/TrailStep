@@ -328,5 +328,18 @@ describe("orchestrator output and owner answer shapes", () => {
     };
     const history = appendOrchestratorHistory(appendOrchestratorHistory([], waiver), rejection);
     expect(history).toEqual([waiver, rejection]);
+
+    const excludedRejection: OrchestratorGateRejectionHistoryEntry = {
+      kind: "gate_rejection",
+      actionSequence: 4,
+      reasons: ["verify_excluded_key"],
+      lastChangeSequence: 1,
+      summary: "Rejected done completed: verify_excluded_key; last change sequence 1.",
+    };
+    expect(appendOrchestratorHistory(history, excludedRejection)).toEqual([
+      waiver,
+      rejection,
+      excludedRejection,
+    ]);
   });
 });

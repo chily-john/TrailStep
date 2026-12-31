@@ -8,6 +8,7 @@ import {
   isValidAgentCellFindings,
 } from "../shared/agent-cell/agent-cell.js";
 import { COMMAND_CHECK_LIMITS } from "../shared/command-checks/command-checks.js";
+import { isExcludedVerificationCommandKey } from "../shared/verification-contract/verification-contract.js";
 
 export const ORCHESTRATOR_EVIDENCE_STATE_KEY = "orchestrator.evidence";
 export const ORCHESTRATOR_EVIDENCE_SCHEMA_VERSION = 1;
@@ -23,6 +24,7 @@ export const ORCHESTRATOR_GATE_REASONS = [
   "reviewer_blocking_findings",
   "verify_missing",
   "verify_empty_keys",
+  "verify_excluded_key",
   "verify_not_passed",
   "verify_no_runner_check",
   "waiver_denied",
@@ -99,7 +101,13 @@ export interface OrchestratorDecisionEvidenceSummary {
     readonly actionSequences: readonly number[];
   };
   readonly verify: {
-    readonly status: "missing" | "empty_keys" | "not_passed" | "no_runner_check" | "passed";
+    readonly status:
+      | "missing"
+      | "empty_keys"
+      | "excluded_key"
+      | "not_passed"
+      | "no_runner_check"
+      | "passed";
     readonly freshCount: number;
     readonly actionSequences: readonly number[];
     readonly latestAllPassed: boolean | null;
@@ -321,15 +329,20 @@ function evaluateVerify(fresh: readonly OrchestratorEvidenceEntry[]): {
     };
   }
   let emptyKeys = false;
+  let excludedKey = false;
   let notPassed = false;
   let noRunnerCheck = false;
   for (const entry of entries) {
+    const keys = Array.isArray(entry.keys) ? entry.keys : [];
     if (
       !Array.isArray(entry.keys) ||
-      entry.keys.length === 0 ||
-      !entry.keys.every((key) => typeof key === "string" && key.trim().length > 0)
+      keys.length === 0 ||
+      !keys.every((key) => typeof key === "string" && key.trim().length > 0)
     ) {
       emptyKeys = true;
+    }
+    if (keys.some((key) => typeof key === "string" && isExcludedVerificationCommandKey(key))) {
+      excludedKey = true;
     }
     const checksValid = isValidAgentCellChecks(entry.checks);
     if (
@@ -349,17 +362,22 @@ function evaluateVerify(fresh: readonly OrchestratorEvidenceEntry[]): {
   }
   const status: VerifySummary["status"] = emptyKeys
     ? "empty_keys"
-    : notPassed
-      ? "not_passed"
-      : noRunnerCheck
-        ? "no_runner_check"
-        : "passed";
+    : excludedKey
+      ? "excluded_key"
+      : notPassed
+        ? "not_passed"
+        : noRunnerCheck
+          ? "no_runner_check"
+          : "passed";
   const latest = entries.reduce((current, entry) =>
     entry.actionSequence > current.actionSequence ? entry : current,
   );
   const reasons: OrchestratorGateReason[] = [];
   if (emptyKeys) {
     reasons.push("verify_empty_keys");
+  }
+  if (excludedKey) {
+    reasons.push("verify_excluded_key");
   }
   if (notPassed) {
     reasons.push("verify_not_passed");

@@ -1,10 +1,11 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { runCommandCheck } from "./command-checks.js";
+import { buildManagedCommandArgv, runCommandCheck } from "./command-checks.js";
 
 const created: string[] = [];
 let cwd: string;
@@ -18,6 +19,35 @@ afterEach(async () => {
   for (const directory of created.splice(0)) {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+describe("buildManagedCommandArgv", () => {
+  it("returns direct argv on POSIX and wraps .cmd shims for Windows cmd.exe without shell:true", () => {
+    expect(buildManagedCommandArgv(["node", "-e", "1 + 1"], "linux")).toEqual([
+      "node",
+      "-e",
+      "1 + 1",
+    ]);
+    expect(
+      buildManagedCommandArgv(["pnpm", "--filter", "@mountain/flows", "test:fast"], "darwin"),
+    ).toEqual(["pnpm", "--filter", "@mountain/flows", "test:fast"]);
+
+    expect(
+      buildManagedCommandArgv(["pnpm", "--filter", "@mountain/flows", "test:fast"], "win32"),
+    ).toEqual(["cmd.exe", "/d", "/s", "/c", "pnpm.cmd --filter @mountain/flows test:fast"]);
+    expect(buildManagedCommandArgv(["npm", "run", "verify"], "win32")[4]).toBe(
+      "npm.cmd run verify",
+    );
+    expect(buildManagedCommandArgv(["tool.cmd", "arg"], "win32")[4]).toBe("tool.cmd arg");
+    expect(buildManagedCommandArgv(["pnpm", "run", "test", "--", "two words"], "win32")[4]).toBe(
+      'pnpm.cmd run test -- "two words"',
+    );
+    expect(buildManagedCommandArgv(["node", "-e", "1 + 1"], "win32")).toEqual([
+      "node",
+      "-e",
+      "1 + 1",
+    ]);
+  });
 });
 
 describe("runCommandCheck", () => {
@@ -105,6 +135,30 @@ describe("runCommandCheck", () => {
     expect(timedOut.passed).toBe(false);
     expect(timedOut.reason).toBe("timeout");
     expect(timedOut.detail).toContain("timed out after 50ms");
+  });
+
+  it("terminates descendants on timeout so a delayed child marker never appears", async () => {
+    const marker = join(cwd, "descendant-marker.txt");
+    await writeFile(
+      join(cwd, "spawn-descendant.cjs"),
+      [
+        'const { spawn } = require("node:child_process");',
+        "const marker = process.argv[2];",
+        'spawn(process.execPath, ["-e", `setTimeout(() => require("node:fs").writeFileSync(process.argv[1], "late"), 300)`, marker], { stdio: "ignore" });',
+        "setTimeout(() => {}, 5000);",
+      ].join("\n"),
+      "utf8",
+    );
+    const result = await runCommandCheck({
+      command: `node spawn-descendant.cjs ${marker}`,
+      cwd,
+      timeoutMs: 150,
+    });
+    expect(result.classification).toBe("failed");
+    expect(result.reason).toBe("timeout");
+    expect(result.detail).toContain("timed out after 150ms");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(existsSync(marker)).toBe(false);
   });
 
   it("truncates output keeping both head and tail so tails survive", async () => {

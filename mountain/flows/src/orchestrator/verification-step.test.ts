@@ -359,9 +359,9 @@ describe("executeOrchestratorVerification", () => {
     const cwd = await tempCwd();
     const failed = await executeOrchestratorVerification({
       actionSequence: 1,
-      keys: ["fail"],
+      keys: ["edit"],
       cwd,
-      contract: contract({ fail: 'node -e "process.exit(2)"' }),
+      contract: contract({ edit: 'node -e "process.exit(2)"' }),
     });
     expect(failed.ok).toBe(true);
     if (failed.ok) {
@@ -372,9 +372,9 @@ describe("executeOrchestratorVerification", () => {
     fake.store.clear();
     const vacuous = await executeOrchestratorVerification({
       actionSequence: 1,
-      keys: ["vicarious"],
+      keys: ["focusedTests"],
       cwd,
-      contract: contract({ vicarious: "node -e \"console.log('No test files found')\"" }),
+      contract: contract({ focusedTests: "node -e \"console.log('No test files found')\"" }),
     });
     expect(vacuous.ok).toBe(true);
     if (vacuous.ok) {
@@ -385,9 +385,9 @@ describe("executeOrchestratorVerification", () => {
     fake.store.clear();
     const skipped = await executeOrchestratorVerification({
       actionSequence: 1,
-      keys: ["bad"],
+      keys: ["fullGate"],
       cwd,
-      contract: contract({ bad: "rm -rf dist" }),
+      contract: contract({ fullGate: "rm -rf dist" }),
     });
     expect(skipped.ok).toBe(true);
     if (skipped.ok) {
@@ -397,14 +397,38 @@ describe("executeOrchestratorVerification", () => {
     }
   });
 
+  it("never spawns excluded writing keys and reports them as failed runner checks", async () => {
+    const cwd = await tempCwd();
+    const result = await executeOrchestratorVerification({
+      actionSequence: 1,
+      keys: ["edit", "generatedSync"],
+      cwd,
+      contract: contract({
+        edit: "node -e \"require('fs').appendFileSync('order.txt','edit;')\"",
+        generatedSync: "node -e \"require('fs').writeFileSync('generated-canary.txt','ran')\"",
+      }),
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(await readFile(join(cwd, "order.txt"), "utf8")).toBe("edit;");
+    expect(await exists(join(cwd, "generated-canary.txt"))).toBe(false);
+    expect(result.checks).toHaveLength(2);
+    expect(result.checks[0]).toMatchObject({ passed: true, provenance: "runner" });
+    expect(result.checks[1]).toMatchObject({ passed: false, provenance: "runner" });
+    expect(result.checks[1]?.outputExcerpt).toContain("excluded from deterministic verify");
+    expect(result.allPassed).toBe(false);
+  });
+
   it("keeps both head and tail of the persisted runner output excerpt", async () => {
     const cwd = await tempCwd();
     const result = await executeOrchestratorVerification({
       actionSequence: 1,
-      keys: ["noisy"],
+      keys: ["fullGate"],
       cwd,
       contract: contract({
-        noisy:
+        fullGate:
           "node -e \"console.log('EXCERPT_HEAD' + 'x'.repeat(4000) + 'EXCERPT_TAIL Tests 12 passed (12)')\"",
       }),
     });

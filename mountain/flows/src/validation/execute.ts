@@ -4,11 +4,13 @@ import { dirname, join } from "node:path";
 import { notify } from "@trailstep/authoring";
 import {
   COMMAND_CHECK_LIMITS,
-  runCommandCheck,
-  truncateCommandOutput,
+  type CommandCheckResult,
 } from "../shared/command-checks/command-checks.js";
 import type { SurfaceContractDocument } from "../shared/project-context/surface-contract/surface-contract.js";
-import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
+import {
+  type ResolvedVerificationContract,
+  runDeterministicVerificationCommands,
+} from "../shared/verification-contract/verification-contract.js";
 import type { SurfaceCommandRecord, SurfaceFinding } from "./runner/runner.js";
 import {
   CLEANUP_TIMEOUT_MS,
@@ -18,7 +20,6 @@ import {
   withCleanupTimeout,
 } from "./runner/runner.js";
 import {
-  VALIDATION_CHECK_COMMAND_MAX_LENGTH,
   VALIDATION_CHECK_EXCERPT_MAX_LENGTH,
   VALIDATION_FAILURE_CODES,
   type ValidationArtifact,
@@ -30,12 +31,6 @@ import {
   validationFinding,
 } from "./schema.js";
 
-function clipCommand(command: string): string {
-  return command.length <= VALIDATION_CHECK_COMMAND_MAX_LENGTH
-    ? command
-    : command.slice(0, VALIDATION_CHECK_COMMAND_MAX_LENGTH);
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -43,7 +38,7 @@ function errorMessage(error: unknown): string {
 function failedVerificationFinding(
   key: string,
   command: string,
-  result: Awaited<ReturnType<typeof runCommandCheck>>,
+  result: CommandCheckResult,
 ): ValidationFinding {
   let summary: string;
   if (result.classification === "skipped") {
@@ -179,30 +174,26 @@ export async function executeValidationPlan(
   const commands: ValidationCommandRecord[] = [];
   const artifacts: ValidationArtifact[] = [];
 
-  for (const key of plan.verificationKeys) {
-    const command = options.verification.commands[key];
-    if (command === undefined) {
+  const verificationOutcomes = await runDeterministicVerificationCommands({
+    verification: options.verification,
+    keys: plan.verificationKeys,
+    cwd: plan.targetCwd,
+    timeoutMs: plan.timeoutMs ?? COMMAND_CHECK_LIMITS.verifyTimeoutMs,
+  });
+  for (const outcome of verificationOutcomes) {
+    if (outcome.status !== "executed") {
       findings.push(
         validationFinding(
-          `${VALIDATION_FAILURE_CODES.commandUnavailable}: verification command "${key}" is unavailable.`,
-          { requiredFix: `Declare commands.${key} in .mountain/verification.json.` },
+          outcome.status === "excluded"
+            ? `${VALIDATION_FAILURE_CODES.commandUnavailable}: verification command "${outcome.key}" is excluded from deterministic verification and was not executed.`
+            : `${VALIDATION_FAILURE_CODES.commandUnavailable}: verification command "${outcome.key}" is unavailable.`,
+          { requiredFix: `Declare commands.${outcome.key} in .mountain/verification.json.` },
         ),
       );
       continue;
     }
-    const result = await runCommandCheck({
-      command,
-      cwd: plan.targetCwd,
-      timeoutMs: plan.timeoutMs ?? COMMAND_CHECK_LIMITS.verifyTimeoutMs,
-    });
-    const outputText = result.output ?? result.detail ?? result.reason ?? "";
-    const excerpt = truncateCommandOutput(outputText, VALIDATION_CHECK_EXCERPT_MAX_LENGTH);
-    checks.push({
-      command: clipCommand(command),
-      passed: result.passed,
-      provenance: "runner",
-      ...(excerpt.length === 0 ? {} : { outputExcerpt: excerpt }),
-    });
+    const { key, command, result, check } = outcome;
+    checks.push(check);
     commands.push({
       source: "verification",
       key,
@@ -211,7 +202,7 @@ export async function executeValidationPlan(
       passed: result.passed,
       classification: result.classification,
       ...(result.reason === undefined ? {} : { reason: result.reason }),
-      ...(excerpt.length === 0 ? {} : { outputExcerpt: excerpt }),
+      ...(check.outputExcerpt === undefined ? {} : { outputExcerpt: check.outputExcerpt }),
     });
     if (!result.passed) {
       findings.push(failedVerificationFinding(key, command, result));

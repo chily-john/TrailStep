@@ -6,6 +6,7 @@ export type {
 export { parseCommand } from "./parse.js";
 export { COMMAND_CHECK_LIMITS, validateGenericCommand } from "./policy.js";
 export {
+  buildManagedCommandArgv,
   type RunCommandCheckOptions,
   runCommandCheck,
   truncateCommandOutput,

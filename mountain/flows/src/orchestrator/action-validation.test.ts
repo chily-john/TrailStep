@@ -15,6 +15,7 @@ const contract: ResolvedVerificationContract = {
   commands: {
     edit: "pnpm lint",
     fullGate: "pnpm verify",
+    generatedSync: "pnpm arch:sync",
   },
 };
 
@@ -129,6 +130,41 @@ describe("validateOrchestratorAction verify semantics", () => {
           missingKeys: ["missing"],
           availableKeys: ["edit", "fullGate"],
         },
+      },
+    });
+  });
+
+  it("rejects declared excluded writing keys with excluded_verify_keys details and filters them out of availableKeys", () => {
+    expect(
+      validateOrchestratorAction(verify(["edit", "generatedSync"]), {
+        verificationContract: contract,
+      }),
+    ).toMatchObject({
+      ok: false,
+      failure: {
+        code: ORCHESTRATOR_FAILURE_CODES.actionInvalid,
+        details: {
+          reason: "excluded_verify_keys",
+          keys: ["edit", "generatedSync"],
+          excludedKeys: ["generatedSync"],
+          availableKeys: ["edit", "fullGate"],
+        },
+      },
+    });
+
+    expect(
+      validateOrchestratorAction(verify(["generatedSync"]), {
+        verificationContract: {
+          schemaVersion: 1,
+          source: "package_json_fallback",
+          commands: { generatedSync: "pnpm run generated:check" },
+        },
+      }),
+    ).toMatchObject({
+      ok: false,
+      failure: {
+        code: ORCHESTRATOR_FAILURE_CODES.verificationContractUnavailable,
+        details: { keys: ["generatedSync"], availableKeys: [] },
       },
     });
   });

@@ -8,6 +8,38 @@ export const VERIFICATION_COMMAND_KEYS = [
 
 export type VerificationCommandKey = (typeof VERIFICATION_COMMAND_KEYS)[number];
 
+/**
+ * Deterministic verification keys may be run by `orchestrator.verify` and the
+ * `validation` workflow and may satisfy the structural verify gate. Writing
+ * keys (`generatedSync`) remain required in the closed schemaVersion-1 file
+ * contract but are excluded from deterministic execution and gate evidence.
+ */
+export const DETERMINISTIC_VERIFICATION_COMMAND_KEYS = [
+  "edit",
+  "focusedTests",
+  "fullGate",
+  "realSurface",
+] as const;
+
+export type DeterministicVerificationCommandKey =
+  (typeof DETERMINISTIC_VERIFICATION_COMMAND_KEYS)[number];
+
+export const EXCLUDED_VERIFICATION_COMMAND_KEYS = ["generatedSync"] as const;
+
+export type ExcludedVerificationCommandKey = (typeof EXCLUDED_VERIFICATION_COMMAND_KEYS)[number];
+
+export function isDeterministicVerificationCommandKey(
+  key: string,
+): key is DeterministicVerificationCommandKey {
+  return (DETERMINISTIC_VERIFICATION_COMMAND_KEYS as readonly string[]).includes(key);
+}
+
+export function isExcludedVerificationCommandKey(
+  key: string,
+): key is ExcludedVerificationCommandKey {
+  return (EXCLUDED_VERIFICATION_COMMAND_KEYS as readonly string[]).includes(key);
+}
+
 export const VERIFICATION_CONTRACT_SCHEMA_VERSION = 1;
 export const VERIFICATION_CONTRACT_SUPPORTED_VERSIONS = [1] as const;
 export const VERIFICATION_CONTRACT_PATH = ".mountain/verification.json";

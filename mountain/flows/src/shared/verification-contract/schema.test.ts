@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { validateVerificationContractDocument } from "./schema.js";
 import {
+  DETERMINISTIC_VERIFICATION_COMMAND_KEYS,
+  EXCLUDED_VERIFICATION_COMMAND_KEYS,
+  isDeterministicVerificationCommandKey,
+  isExcludedVerificationCommandKey,
+  VERIFICATION_COMMAND_KEYS,
   VERIFICATION_COMMAND_MAX_LENGTH,
   VERIFICATION_CONTRACT_FAILURE_CODES,
   VERIFICATION_CONTRACT_PATH,
@@ -234,6 +239,39 @@ describe("validateVerificationContractDocument", () => {
       schemaVersion: 2,
       supportedVersions: [1],
     });
+  });
+});
+
+describe("deterministic verification command vocabulary", () => {
+  it("excludes generatedSync from deterministic keys while schemaVersion 1 still requires it", () => {
+    expect(DETERMINISTIC_VERIFICATION_COMMAND_KEYS).toEqual([
+      "edit",
+      "focusedTests",
+      "fullGate",
+      "realSurface",
+    ]);
+    expect(EXCLUDED_VERIFICATION_COMMAND_KEYS).toEqual(["generatedSync"]);
+    expect(VERIFICATION_COMMAND_KEYS).toContain("generatedSync");
+    expect(DETERMINISTIC_VERIFICATION_COMMAND_KEYS).not.toContain("generatedSync");
+
+    for (const key of DETERMINISTIC_VERIFICATION_COMMAND_KEYS) {
+      expect(isDeterministicVerificationCommandKey(key)).toBe(true);
+      expect(isExcludedVerificationCommandKey(key)).toBe(false);
+    }
+    expect(isDeterministicVerificationCommandKey("generatedSync")).toBe(false);
+    expect(isExcludedVerificationCommandKey("generatedSync")).toBe(true);
+    expect(isExcludedVerificationCommandKey("edit")).toBe(false);
+
+    const accepted = validateVerificationContractDocument(validDocument(), STEP_ID);
+    expect(accepted.ok).toBe(true);
+    if (accepted.ok) {
+      expect(accepted.document.commands.generatedSync).toContain("pnpm arch:check");
+    }
+    const commands = { ...(validDocument().commands as Record<string, unknown>) };
+    delete commands.generatedSync;
+    expect(validateVerificationContractDocument({ ...validDocument(), commands }, STEP_ID).ok).toBe(
+      false,
+    );
   });
 });
 

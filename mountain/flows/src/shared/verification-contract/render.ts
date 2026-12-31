@@ -14,24 +14,26 @@ const ROLE_GUIDANCE = [
   "Role guidance:",
   "- Implementers: run the edit loop and focused tests for the files you changed; do not run the full gate by default.",
   "- Reviewers: verify the recorded evidence and claims; do not replace deterministic validation.",
-  "- Validators: run fullGate, realSurface, and generatedSync for the slice or final validation.",
+  "- Validators: run fullGate and realSurface as verification; generatedSync is regenerate-only and is not validator verification.",
+  "- Structural done gate: only fresh reviewer evidence plus fresh runner verify evidence (or a fresh granted typed owner waiver) satisfies completed done; validator and real-surface observation are prompt guidance, not an enforced gate basis, unless an owner decision later wires them in.",
 ].join("\n");
 
 const COMMAND_NOTES = [
   "Command notes:",
-  "- generatedSync is a REGENERATE command that writes tracked generated files; it is not a read-only drift check. Use the project-declared read-only drift check (for example a drift-check script in its guidance) to detect drift.",
-  "- realSurface is the declared real-surface command; it may be a self-contained build rather than a full smoke exercise, so run any additional surface checks the project guidance names.",
+  "- generatedSync is a REGENERATE command that writes tracked generated files; it is not a read-only drift check and is excluded from deterministic verify. Use the project-declared read-only drift check (for example a drift-check script in its guidance) to detect drift.",
+  "- realSurface is the declared real-surface command; the package.json fallback only synthesizes smoke or test:e2e and never build, and realSurface may still be a self-contained build rather than a full smoke exercise, so run any additional surface checks the project guidance names.",
 ].join("\n");
 
 const READONLY_NOTE =
-  "Read-only context: this review/retro does not run or gate on these verification commands. This project verification contract is provided for observation and gap reporting only.";
+  "Read-only context (read-only rendering mode): this review/retro does not run or gate on these verification commands. This project verification contract is provided for observation and gap reporting only.";
 
 /**
  * Renders the `## Project verification contract` prompt block. Working mode
- * includes role guidance and command notes; read-only mode omits implementer
- * and validator imperative role guidance and states that review/retro does not
- * run or gate on the listed commands. Always returns the section even when no
- * commands are available.
+ * includes role guidance (including the structural done-gate boundary and the
+ * regenerate-only writing key) and command notes; read-only mode is the
+ * read-only rendering mode: it omits implementer and validator imperative role
+ * guidance and states that review/retro does not run or gate on the listed
+ * commands. Always returns the section even when no commands are available.
  */
 export function verificationContractSection(
   contract: ResolvedVerificationContract,

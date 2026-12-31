@@ -1,6 +1,10 @@
 import { isAgentCellProfileId } from "../shared/agent-cell/agent-cell.js";
 import { COMMAND_CHECK_LIMITS } from "../shared/command-checks/command-checks.js";
-import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
+import {
+  isDeterministicVerificationCommandKey,
+  isExcludedVerificationCommandKey,
+  type ResolvedVerificationContract,
+} from "../shared/verification-contract/verification-contract.js";
 import {
   clipEvidenceText,
   EVIDENCE_TEXT_LIMIT,
@@ -218,24 +222,39 @@ function validateVerifyAction(
   }
 
   const commands = verificationContract?.commands;
-  const availableKeys =
+  const declaredKeys =
     commands === undefined
       ? []
       : Object.entries(commands)
           .filter(([, command]) => typeof command === "string")
           .map(([key]) => key);
+  const availableKeys = declaredKeys.filter((key) => isDeterministicVerificationCommandKey(key));
   if (verificationContract === undefined || availableKeys.length === 0) {
     return {
       ok: false,
       failure: {
         code: ORCHESTRATOR_FAILURE_CODES.verificationContractUnavailable,
         message:
-          "orchestrator verify action requires a loaded project verification contract with at least one declared command; none is available for this run.",
+          "orchestrator verify action requires a loaded project verification contract with at least one declared deterministic command; none is available for this run.",
         details: { keys, availableKeys: [] },
       },
     };
   }
-  const missingKeys = keys.filter((key) => !availableKeys.includes(key));
+  const excludedKeys = keys.filter(
+    (key) => declaredKeys.includes(key) && isExcludedVerificationCommandKey(key),
+  );
+  if (excludedKeys.length > 0) {
+    return invalidAction(
+      `verify keys [${excludedKeys.join(", ")}] are excluded writing keys and cannot be used for deterministic verification; available keys: [${availableKeys.join(", ")}]`,
+      {
+        reason: "excluded_verify_keys",
+        keys,
+        excludedKeys,
+        availableKeys,
+      },
+    );
+  }
+  const missingKeys = keys.filter((key) => !declaredKeys.includes(key));
   if (missingKeys.length > 0) {
     return invalidAction(
       `verify keys [${missingKeys.join(", ")}] are not declared in the project verification contract; available keys: [${availableKeys.join(", ")}]`,

@@ -35,6 +35,7 @@ import {
   evidenceEntryKey,
   ORCHESTRATOR_EVIDENCE_SCHEMA_VERSION,
   ORCHESTRATOR_EVIDENCE_STATE_KEY,
+  ORCHESTRATOR_GATE_REASONS,
   type OrchestratorDispatchEvidenceEntry,
   type OrchestratorEvidenceCellResult,
   type OrchestratorEvidenceEntry,
@@ -589,13 +590,60 @@ describe("orchestrator evidence summary and gate evaluation", () => {
     expect(staleAfterChange.gate.reasons).toEqual(["reviewer_missing", "verify_missing"]);
   });
 
+  it("keeps legacy persisted verify entries with excluded keys and fails the gate with verify_excluded_key", async () => {
+    fake.store.set(ORCHESTRATOR_EVIDENCE_STATE_KEY, {
+      schemaVersion: 1,
+      entries: [passingReviewer, verifyEntry(3, { keys: ["generatedSync"], allPassed: true })],
+    });
+    const persisted = await readOrchestratorEvidence();
+    expect(persisted.entries).toHaveLength(2);
+    const summary = buildOrchestratorEvidenceSummary(persisted);
+    expect(summary.verify.status).toBe("excluded_key");
+    expect(summary.gate).toEqual({
+      satisfied: false,
+      basis: null,
+      reasons: ["verify_excluded_key"],
+    });
+  });
+
   it("aggregates verify precedence and all applicable reasons in order", () => {
+    expect(ORCHESTRATOR_GATE_REASONS.indexOf("verify_excluded_key")).toBe(
+      ORCHESTRATOR_GATE_REASONS.indexOf("verify_empty_keys") + 1,
+    );
+    expect(ORCHESTRATOR_GATE_REASONS.indexOf("verify_not_passed")).toBe(
+      ORCHESTRATOR_GATE_REASONS.indexOf("verify_excluded_key") + 1,
+    );
+    expect(ORCHESTRATOR_GATE_REASONS.indexOf("verify_no_runner_check")).toBe(
+      ORCHESTRATOR_GATE_REASONS.indexOf("verify_not_passed") + 1,
+    );
     const withReviewer = (verify: OrchestratorEvidenceEntry) =>
       buildOrchestratorEvidenceSummary(storeWith([passingReviewer, verify]));
 
     const emptyKeys = withReviewer(verifyEntry(2, { keys: [] }));
     expect(emptyKeys.verify.status).toBe("empty_keys");
     expect(emptyKeys.gate.reasons).toEqual(["verify_empty_keys"]);
+
+    const excluded = withReviewer(verifyEntry(2, { keys: ["generatedSync"] }));
+    expect(excluded.verify.status).toBe("excluded_key");
+    expect(excluded.gate).toEqual({
+      satisfied: false,
+      basis: null,
+      reasons: ["verify_excluded_key"],
+    });
+
+    const emptyAndExcluded = withReviewer(verifyEntry(2, { keys: ["  ", "generatedSync"] }));
+    expect(emptyAndExcluded.verify.status).toBe("empty_keys");
+    expect(emptyAndExcluded.gate.reasons).toEqual(["verify_empty_keys", "verify_excluded_key"]);
+
+    const excludedAndFailed = withReviewer(
+      verifyEntry(2, { keys: ["generatedSync"], allPassed: false, checks: [] }),
+    );
+    expect(excludedAndFailed.verify.status).toBe("excluded_key");
+    expect(excludedAndFailed.gate.reasons).toEqual([
+      "verify_excluded_key",
+      "verify_not_passed",
+      "verify_no_runner_check",
+    ]);
 
     const blankKey = withReviewer(verifyEntry(2, { keys: ["  "] }));
     expect(blankKey.verify.status).toBe("empty_keys");

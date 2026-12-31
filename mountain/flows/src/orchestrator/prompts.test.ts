@@ -348,6 +348,55 @@ Source: .mountain/validation.json
 });
 
 describe("orchestrator done gate and waiver prompt documentation", () => {
+  it("renders an excluded_key verify summary and the structural gate boundary", () => {
+    const input = buildOrchestratorDecisionInput(
+      run,
+      {
+        actionsTaken: 4,
+        dispatchRounds: 1,
+        dispatchedCells: 1,
+        history: [],
+      },
+      {
+        schemaVersion: 1,
+        entries: [
+          {
+            kind: "dispatch_result",
+            actionSequence: 2,
+            dispatchRound: 1,
+            cells: [
+              {
+                taskId: "review",
+                profile: "reviewer",
+                branchId: "branch-1",
+                outcome: "completed",
+                outputStatus: "completed",
+                findings: [],
+                changedFiles: [],
+              },
+            ],
+          },
+          {
+            kind: "verify",
+            actionSequence: 3,
+            keys: ["generatedSync"],
+            checks: [{ command: "pnpm arch:sync", passed: true, provenance: "runner" }],
+            allPassed: true,
+          },
+        ],
+      },
+    );
+    const prompt = orchestratorDecisionPrompt({ input });
+    expect(input.evidence.verify.status).toBe("excluded_key");
+    expect(prompt).toContain("Runner verify evidence: excluded_key");
+    expect(prompt).toContain("Done gate: not satisfied; reasons: verify_excluded_key.");
+    expect(prompt).toContain(
+      "Validator dispatch and real-surface observation remain prompt guidance",
+    );
+    expect(prompt).toContain("only fresh reviewer evidence plus fresh runner verify evidence");
+    expect(prompt).toContain("generatedSync");
+  });
+
   it("documents the enforced gate, freshness, reviewer/runner evidence, verify failure rules, typed waiver and rendering", () => {
     const store = {
       schemaVersion: 1 as const,
@@ -450,6 +499,11 @@ describe("orchestrator done gate and waiver prompt documentation", () => {
       "allPassed true",
       "at least one passing runner-provenance check",
       "empty or invalid keys",
+      "excluded writing keys",
+      "verify_excluded_key",
+      "Structural gate boundary",
+      "Validator dispatch and real-surface observation remain prompt guidance",
+      "excluded_verify_keys",
       "orchestrator_owner_waiver_answer_invalid",
       "A rejected done completed is not success",
       "remains authoritative for reporting actual evidence state after the bounded history clips earlier entries",

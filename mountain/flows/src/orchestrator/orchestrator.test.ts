@@ -510,7 +510,8 @@ describe("orchestrator S0 conductor", () => {
         expect(prompt).toContain("- edit: `pnpm run lint`");
         expect(prompt).toContain("- focusedTests: `pnpm run test:fast`");
         expect(prompt).toContain("- fullGate: `pnpm run verify`");
-        expect(prompt).toContain("- realSurface: `pnpm run build`");
+        expect(prompt).not.toContain("- realSurface:");
+        expect(prompt).not.toContain("pnpm run build");
         expect(prompt).toContain("- generatedSync: `pnpm run generated:check`");
         await writeCellOutput(request, { status: "completed", summary: "Implemented." });
       },
@@ -1966,6 +1967,110 @@ describe("orchestrator deterministic verify action and durable evidence", () => 
     expect(evidence.entries[0]?.checks.every((check) => check.passed === false)).toBe(true);
   });
 
+  it("rejects done when persisted legacy verify evidence includes an excluded writing key", async () => {
+    const { cwd } = await projectWithAcceptedCharter(
+      "trailstep-orchestrator-excluded-evidence-gate-",
+    );
+    const controller = createController(
+      [
+        reviewerProofAction,
+        { type: "ask_human", question: "Pause before claiming done?" },
+        { type: "done", status: "completed", summary: "Claimed with legacy excluded evidence." },
+        { type: "done", status: "blocked", summary: "Rejected excluded evidence." },
+      ],
+      async (prompt, request) => {
+        if (prompt.includes(REVIEW_PROOF_MARKER)) {
+          await writeCellOutput(request, reviewerProofOutput);
+          return;
+        }
+        throw new Error("only the reviewer proof cell should run");
+      },
+    );
+
+    let result = await runWorkflow({
+      workflow: orchestrator,
+      input: { request: "Reject legacy excluded verify evidence." },
+      runName: "orchestrator-excluded-evidence-gate-run",
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("waiting");
+    if (result.status !== "waiting") {
+      throw new Error(`expected the owner wait, received ${result.status}`);
+    }
+
+    const statePath = join(result.runDir, "global-state.json");
+    const state = JSON.parse(await readFile(statePath, "utf8")) as Record<string, unknown>;
+    const existingEvidence = state["orchestrator.evidence"] as {
+      schemaVersion: number;
+      entries: unknown[];
+    };
+    expect(existingEvidence.entries).toHaveLength(1);
+    state["orchestrator.evidence"] = {
+      schemaVersion: 1,
+      entries: [
+        ...existingEvidence.entries,
+        {
+          kind: "verify",
+          actionSequence: 2,
+          keys: ["generatedSync"],
+          checks: [{ command: "pnpm arch:sync", passed: true, provenance: "runner" }],
+          allPassed: true,
+        },
+      ],
+    };
+    await writeFile(statePath, JSON.stringify(state), "utf8");
+    await writeFile(
+      join(result.runDir, result.wait.artifactPaths.answerFile),
+      JSON.stringify({ answer: "Continue." }),
+      "utf8",
+    );
+
+    result = await runWorkflow({
+      workflow: orchestrator,
+      continue: { runDir: result.runDir },
+      cwd,
+      trailstepConfig,
+      scheduler: { workers: 1 },
+      workingAgentProcessRunner: controller.runner,
+    });
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toEqual({
+      status: "blocked",
+      summary: "Rejected excluded evidence.",
+      actionsTaken: 4,
+      dispatchRounds: 1,
+      dispatchedCells: 1,
+    });
+    const beforeRejection = controller.decidePrompts[2] ?? "";
+    expect(beforeRejection).toContain("Runner verify evidence: excluded_key");
+    const afterRejection = controller.decidePrompts[3] ?? "";
+    expect(afterRejection).toContain("Runner verify evidence: excluded_key");
+    expect(afterRejection).toContain(
+      "Done rejected after action 3: Rejected done completed: verify_excluded_key; last change sequence 0.",
+    );
+
+    const finalState = await readGlobalState(result.runDir);
+    const finalEvidence = finalState["orchestrator.evidence"] as {
+      entries: { kind: string; actionSequence: number; reasons?: string[] }[];
+    };
+    expect(finalEvidence.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "verify", actionSequence: 2 }),
+        expect.objectContaining({
+          kind: "gate_rejection",
+          actionSequence: 3,
+          reasons: ["verify_excluded_key"],
+        }),
+      ]),
+    );
+  });
+
   it("rejects invalid verify actions and a missing verification contract before executing", async () => {
     const { cwd } = await projectWithAcceptedCharter("trailstep-orchestrator-verify-invalid-");
     await writeTestVerificationContract(cwd);
@@ -1987,6 +2092,16 @@ describe("orchestrator deterministic verify action and durable evidence", () => 
         action: { type: "verify", keys: [] },
         code: ORCHESTRATOR_FAILURE_CODES.actionInvalid,
         details: { reason: "empty_verify_keys" },
+      },
+      {
+        name: "excluded-key",
+        action: { type: "verify", keys: ["generatedSync"] },
+        code: ORCHESTRATOR_FAILURE_CODES.actionInvalid,
+        details: {
+          reason: "excluded_verify_keys",
+          excludedKeys: ["generatedSync"],
+          availableKeys: ["edit", "focusedTests", "fullGate", "realSurface"],
+        },
       },
       {
         name: "blank-cwd",

@@ -1,5 +1,4 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { type ManagedCommandResult, runManagedCommand } from "@trailstep/authoring";
 
 import type {
   CommandCheckClassification,
@@ -8,8 +7,6 @@ import type {
 } from "./command-checks.types.js";
 import { parseCommand } from "./parse.js";
 import { COMMAND_CHECK_LIMITS, validateGenericCommand } from "./policy.js";
-
-const execFileAsync = promisify(execFile);
 
 /**
  * Exit-zero shapes that mean a test command ran no tests: the filter matched
@@ -20,6 +17,8 @@ const VACUOUS_OUTPUT_PATTERNS = [
   /\bTest Files?\s+\d+\s+skipped\b/iu,
   /\bTests?\s+\d+\s+skipped\b/iu,
 ] as const;
+
+const WINDOWS_CMD_SAFE_TOKEN = /^[A-Za-z0-9_@+=,./\\:-]+$/u;
 
 export interface RunCommandCheckOptions {
   readonly command: string;
@@ -36,10 +35,56 @@ export interface RunCommandCheckOptions {
   readonly validateCommand?: (argv: readonly string[]) => CommandValidationResult;
 }
 
+function quoteWindowsCmdToken(token: string): string {
+  if (token.length === 0) {
+    return '""';
+  }
+  if (WINDOWS_CMD_SAFE_TOKEN.test(token)) {
+    return token;
+  }
+  // Fixed argv quoting for cmd.exe /c: wrap the token in quotes and escape
+  // cmd-expanded characters and embedded quotes. Arguments come from the
+  // shared command parser (no shell metacharacters outside quotes, no
+  // backticks or command substitution), never from a free-form shell string.
+  const escaped = token
+    .replaceAll("^", "^^")
+    .replaceAll("%", "^%")
+    .replaceAll("!", "^!")
+    .replaceAll('"', '\\"');
+  return `"${escaped}"`;
+}
+
 /**
- * Runs one plain, allowlisted command without a shell and classifies the
- * outcome. `passed` is true only for `classification: "passed"`; vacuous,
- * failed, timeout and skipped runs are not passes.
+ * Pure argv builder for the managed command runner. POSIX platforms execute
+ * the parsed argv directly without a shell. On Windows, `.cmd`/`.bat`
+ * executables (including the `pnpm`/`npm` shims) cannot be spawned directly, so
+ * they are wrapped in a fixed `cmd.exe /d /s /c` argv with bounded per-token
+ * quoting and never `shell: true`.
+ */
+export function buildManagedCommandArgv(
+  argv: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+): readonly string[] {
+  if (platform !== "win32" || argv.length === 0) {
+    return [...argv];
+  }
+  const [rawExecutable, ...args] = argv;
+  const executable = rawExecutable ?? "";
+  const windowsExecutable =
+    executable === "pnpm" ? "pnpm.cmd" : executable === "npm" ? "npm.cmd" : executable;
+  if (!/\.(?:cmd|bat)$/iu.test(windowsExecutable)) {
+    return [windowsExecutable, ...args];
+  }
+  const commandLine = [windowsExecutable, ...args].map(quoteWindowsCmdToken).join(" ");
+  return ["cmd.exe", "/d", "/s", "/c", commandLine];
+}
+
+/**
+ * Runs one plain, allowlisted command without a shell through the shared
+ * managed-command primitive and classifies the outcome. `passed` is true only
+ * for `classification: "passed"`; vacuous, failed, timeout and skipped runs
+ * are not passes. Timeout/abort cleanup terminates the whole child process
+ * tree through the managed-command home.
  */
 export async function runCommandCheck(
   options: RunCommandCheckOptions,
@@ -68,35 +113,70 @@ export async function runCommandCheck(
   }
 
   const timeoutMs = options.timeoutMs ?? COMMAND_CHECK_LIMITS.defaultTimeoutMs;
+  let managed: ManagedCommandResult;
   try {
-    const executable = executableForPlatform(parsed.argv[0] ?? "");
-    const { stdout, stderr } = await execFileAsync(executable, parsed.argv.slice(1), {
+    managed = await runManagedCommand({
+      argv: buildManagedCommandArgv(parsed.argv),
       cwd: options.cwd,
-      timeout: timeoutMs,
+      timeoutMs,
       maxBuffer: options.maxBuffer ?? COMMAND_CHECK_LIMITS.maxBuffer,
-      shell: requiresWindowsCommandShell(executable),
-      windowsHide: true,
     });
-    const output = formatCommandOutput(stdout, stderr, outputLimit);
-    const classification: CommandCheckClassification = isVacuousOutput(output)
-      ? "vacuous"
-      : "passed";
-    return {
-      command,
-      classification,
-      passed: classification === "passed",
-      ...(output.length > 0 ? { output } : {}),
-    };
   } catch (error) {
-    const detail = formatExecutionError(error, timeoutMs, outputLimit);
     return {
       command,
       classification: "failed",
       passed: false,
-      detail,
-      reason: isTimeoutError(error) ? "timeout" : "nonzero_exit",
+      detail: truncateCommandOutput(
+        error instanceof Error ? error.message : String(error),
+        outputLimit,
+      ),
+      reason: "nonzero_exit",
     };
   }
+
+  const output = formatCommandOutput(managed.stdout, managed.stderr, outputLimit);
+  if (managed.timedOut) {
+    return {
+      command,
+      classification: "failed",
+      passed: false,
+      detail: formatFailureDetail(`timed out after ${timeoutMs}ms`, output, outputLimit),
+      reason: "timeout",
+    };
+  }
+  if (managed.truncated) {
+    return {
+      command,
+      classification: "failed",
+      passed: false,
+      detail: formatFailureDetail(
+        "output exceeded the managed command buffer limit",
+        output,
+        outputLimit,
+      ),
+      reason: "nonzero_exit",
+    };
+  }
+  if (managed.aborted || managed.exitCode !== 0 || managed.signal !== null) {
+    const exitLabel = managed.aborted
+      ? "aborted"
+      : `exit ${managed.exitCode ?? managed.signal ?? "unknown"}`;
+    return {
+      command,
+      classification: "failed",
+      passed: false,
+      detail: formatFailureDetail(exitLabel, output, outputLimit),
+      reason: "nonzero_exit",
+    };
+  }
+
+  const classification: CommandCheckClassification = isVacuousOutput(output) ? "vacuous" : "passed";
+  return {
+    command,
+    classification,
+    passed: classification === "passed",
+    ...(output.length > 0 ? { output } : {}),
+  };
 }
 
 /**
@@ -127,20 +207,6 @@ function isVacuousOutput(output: string): boolean {
   return VACUOUS_OUTPUT_PATTERNS.some((pattern) => pattern.test(output));
 }
 
-function executableForPlatform(executable: string): string {
-  if (process.platform !== "win32") {
-    return executable;
-  }
-  if (executable === "pnpm" || executable === "npm") {
-    return `${executable}.cmd`;
-  }
-  return executable;
-}
-
-function requiresWindowsCommandShell(executable: string): boolean {
-  return process.platform === "win32" && executable.toLowerCase().endsWith(".cmd");
-}
-
 function formatCommandOutput(stdout: string, stderr: string, outputLimit: number): string {
   return truncateCommandOutput(
     [stdout.trim(), stderr.trim()].filter(Boolean).join("\n"),
@@ -148,32 +214,9 @@ function formatCommandOutput(stdout: string, stderr: string, outputLimit: number
   );
 }
 
-function formatExecutionError(error: unknown, timeoutMs: number, outputLimit: number): string {
-  if (typeof error !== "object" || error === null) {
-    return truncateCommandOutput(String(error), outputLimit);
-  }
-  const maybeError = error as {
-    readonly signal?: string;
-    readonly code?: number | string;
-    readonly stdout?: string;
-    readonly stderr?: string;
-    readonly message?: string;
-    readonly killed?: boolean;
-  };
-  const prefix = maybeError.killed
-    ? `timed out after ${timeoutMs}ms`
-    : `exit ${maybeError.code ?? maybeError.signal ?? "unknown"}`;
-  const output = formatCommandOutput(maybeError.stdout ?? "", maybeError.stderr ?? "", outputLimit);
+function formatFailureDetail(prefix: string, output: string, outputLimit: number): string {
   return truncateCommandOutput(
-    output ? `${prefix}; ${output}` : `${prefix}; ${maybeError.message ?? "command failed"}`,
+    output ? `${prefix}; ${output}` : `${prefix}; command failed`,
     outputLimit,
-  );
-}
-
-function isTimeoutError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { readonly killed?: unknown }).killed === true
   );
 }

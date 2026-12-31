@@ -235,8 +235,11 @@ describe("portable architecture CLI entry", () => {
     // project-contracts resolver/validator/renderer plus tests; surface-contract
     // moved under shared/project-context; old parent project-context
     // loader/renderer/types removed): 1360 -> 1362 files and 4213 -> 4227 edges.
-    expect(written.files.total).toBe(1362);
-    expect(written.edges.total).toBe(4227);
+    // Feedback-loops coherence Slice 2 adds the shared deterministic verify
+    // executor and its test and switches the shared command runner to the
+    // managed process primitive: 1362 -> 1364 files and 4227 -> 4233 edges.
+    expect(written.files.total).toBe(1364);
+    expect(written.edges.total).toBe(4233);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

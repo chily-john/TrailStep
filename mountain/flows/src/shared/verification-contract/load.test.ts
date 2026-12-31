@@ -160,12 +160,31 @@ describe("loadVerificationContract", () => {
     });
     expect(buildFallback.ok).toBe(true);
     if (buildFallback.ok) {
+      expect(buildFallback.contract.source).toBe("package_json_fallback");
       expect(buildFallback.contract.commands).toEqual({
         edit: "pnpm run typecheck",
-        realSurface: "pnpm run build",
       });
+      expect(buildFallback.contract.commands.realSurface).toBeUndefined();
+      expect(JSON.stringify(buildFallback.contract)).not.toContain("pnpm run build");
       expect(JSON.stringify(buildFallback.contract)).not.toContain("arch:check");
       expect(JSON.stringify(buildFallback.contract)).not.toContain("pack:consumer:check");
+    }
+  });
+
+  it("still accepts an explicit file contract whose realSurface command runs a build", async () => {
+    const root = tmpProject("trailstep-verification-explicit-build-");
+    await writeContract(root, {
+      ...validDocument(),
+      commands: {
+        ...(validDocument().commands as Record<string, string>),
+        realSurface: "pnpm build",
+      },
+    });
+    const result = await loadVerificationContract({ projectDirectory: root, stepId: STEP_ID });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.contract.source).toBe("file");
+      expect(result.contract.commands.realSurface).toBe("pnpm build");
     }
   });
 

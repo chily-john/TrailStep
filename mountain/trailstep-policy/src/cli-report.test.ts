@@ -385,19 +385,19 @@ describe("real registry", () => {
       layer: "mountain",
       gate: "block",
       files: {
-        total: 279,
-        production: 195,
-        tests: 84,
+        total: 281,
+        production: 196,
+        tests: 85,
         components: 0,
       },
       edges: {
-        total: 777,
+        total: 783,
         production: {
-          total: 542,
-          value: 394,
-          type: 148,
+          total: 547,
+          value: 402,
+          type: 145,
         },
-        test: 235,
+        test: 236,
         component: {
           total: 0,
           value: 0,
@@ -846,16 +846,24 @@ describe("real registry", () => {
     // type 1026 -> 1030; test 1130 -> 1134). The S1 4d0937f4 CLI resolver-test
     // isolation adds one CLI test edge (cli test 271 -> 272, total 1041 ->
     // 1042; aggregate test +1).
+    // Feedback-loops coherence Slice 2 adds the shared deterministic verify
+    // executor (`execute.ts`) plus its test and switches the shared command
+    // runner to the managed process primitive: flows files 279 -> 281
+    // (production 195 -> 196, tests 84 -> 85) and edges 777 -> 783 (production
+    // 542 -> 547: value 394 -> 402, type 148 -> 145; test 235 -> 236).
+    // Aggregate files 1362 -> 1364 (production 911 -> 912, tests 450 -> 451)
+    // and edges 4227 -> 4233 (production 3090 -> 3095: value 2060 -> 2068,
+    // type 1030 -> 1027; test 1134 -> 1135).
     expect(report.scorecard.files).toEqual({
-      total: 1362,
-      production: 911,
-      tests: 450,
+      total: 1364,
+      production: 912,
+      tests: 451,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 4227,
-      production: { total: 3090, value: 2060, type: 1030 },
-      test: 1134,
+      total: 4233,
+      production: { total: 3095, value: 2068, type: 1027 },
+      test: 1135,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

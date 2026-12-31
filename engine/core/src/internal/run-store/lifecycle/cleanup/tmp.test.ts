@@ -13,7 +13,7 @@ import {
 import {
   trailstepTmpArchiveDir,
   trailstepTmpDir,
-} from "../../../../contracts/trailstep/storage-layout.js";
+} from "../../../../contracts/trailstep/storage/storage.js";
 import { applyStorageLifecycle, pinRun, planStorageLifecycle } from "../lifecycle.js";
 import { applyTmpArchiveAction, applyTmpDeleteHotAction, tmpArchiveFileName } from "./tmp.js";
 

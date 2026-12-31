@@ -1,19 +1,28 @@
 import { join } from "node:path";
 
 import type { Event } from "../../../../contracts/events/events.types.js";
+import type {
+  StorageEligibilityCode,
+  StorageEventReadStatus,
+  StorageLockObservation,
+  StorageTrackObservation,
+} from "../../../../contracts/trailstep/trailstep.js";
 import {
   findLifecycleTerminalEvent,
   type LifecycleTerminalState,
   readBoundedTextFile,
   selectCurrentLifecycleCycle,
 } from "../../events/events.js";
-import {
-  observeRunLock,
-  type RunLockObservation,
-  type RunLockOwnerState,
-} from "../../run-lock/run-lock.js";
+import { observeRunLock, type RunLockObservation } from "../../run-lock/run-lock.js";
 import { parseEventLine } from "../../run-store.js";
 import { readStoragePinState } from "./pin.js";
+
+export type {
+  StorageEligibilityCode,
+  StorageEventReadStatus,
+  StorageLockObservation,
+  StorageTrackObservation,
+} from "../../../../contracts/trailstep/trailstep.js";
 
 /**
  * A storage-eligibility read is deliberately bounded. A trail larger than this
@@ -21,37 +30,6 @@ import { readStoragePinState } from "./pin.js";
  * prefers a missed cleanup over a destructive action under unread evidence.
  */
 const STORAGE_EVENTS_MAX_BYTES = 64 * 1024 * 1024;
-
-export type StorageEventReadStatus =
-  | "complete"
-  | "missing"
-  | "partial"
-  | "malformed"
-  | "unreadable"
-  | "aborted";
-
-/**
- * Retained for public shape compatibility. Track snapshots are no longer read
- * or written, so `assessStorageEligibility` always reports `"missing"`.
- */
-export type StorageTrackObservation = "missing" | "readable" | "unreadable";
-
-export type StorageLockObservation = "missing" | RunLockOwnerState | "malformed" | "unreadable";
-
-export type StorageEligibilityCode =
-  | "eligible"
-  | "events-missing"
-  | "events-partial"
-  | "events-malformed"
-  | "events-unreadable"
-  | "events-aborted"
-  | "terminal-missing"
-  | "pinned"
-  | "pin-unreadable"
-  | "lock-live"
-  | "lock-owner-unknown"
-  | "lock-malformed"
-  | "lock-unreadable";
 
 /**
  * Result of the storage mutation gate. `eligible` is true only when a

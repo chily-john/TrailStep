@@ -1,4 +1,4 @@
-import { appendFile, mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -24,6 +24,27 @@ import {
 const TEST_ROOT = tmpDir("trailstep-storage-lifecycle-tests-");
 
 describe("storage eligibility", () => {
+  it("routes the moved eligibility and lock vocabulary through the contract and storage front doors", async () => {
+    const eligibilitySource = await readFile(join(import.meta.dirname, "eligibility.ts"), "utf8");
+    const storageSource = await readFile(join(import.meta.dirname, "storage.ts"), "utf8");
+    expect(eligibilitySource).toContain(
+      'export type {\n  StorageEligibilityCode,\n  StorageEventReadStatus,\n  StorageLockObservation,\n  StorageTrackObservation,\n} from "../../../../contracts/trailstep/trailstep.js";',
+    );
+    expect(storageSource).toContain('} from "./eligibility.js";');
+
+    type ContractEligibilityCode =
+      import("../../../../contracts/trailstep/trailstep.js").StorageEligibilityCode;
+    type StoredEligibilityCode = import("./storage.js").StorageEligibilityCode;
+    const contractCode: ContractEligibilityCode = "eligible";
+    const storedCode: StoredEligibilityCode = contractCode;
+    expect(storedCode).toBe("eligible");
+
+    type ContractLockOwner =
+      import("../../../../contracts/trailstep/trailstep.js").RunLockOwnerState;
+    const owner: ContractLockOwner = "dead";
+    expect(owner).toBe("dead");
+  });
+
   it("preserves eventless runs with no event trail and refuses automatic/direct archive", async ({
     task,
   }) => {

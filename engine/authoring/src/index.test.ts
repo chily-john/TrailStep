@@ -82,6 +82,37 @@ describe("@trailstep/authoring exports", () => {
     expect(globalState?.update).toBeTypeOf("function");
   });
 
+  it("aliases storage cleaner contract types from the core authoring namespace", () => {
+    const mode: import("./index.js").StorageCleanerMode = "plan";
+    const report: import("./index.js").StorageCleanerReport = {
+      schemaVersion: 1,
+      actions: [],
+      skipped: [],
+      failures: [],
+      warnings: [],
+    };
+    const cleaner: import("./index.js").StorageCleaner = () => report;
+    const request = {
+      schemaVersion: 1,
+      mode,
+      projectRoot: "/repo",
+      trailstepRoot: "/repo/.trailstep",
+      runsRoot: "/repo/.trailstep/runs",
+      now: "2026-01-01T00:00:00.000Z",
+      runs: { schemaVersion: 1, complete: true, entries: [] },
+      options: {},
+    } satisfies import("./index.js").StorageCleanerRequest;
+    expect(cleaner(request)).toBe(report);
+
+    type RunEntry = import("./index.js").StorageCleanerRunEntry;
+    const entry: RunEntry = {
+      runId: "run-1",
+      archived: false,
+      eligibility: { eligible: true, source: "hot-run", code: "eligible", message: "ok" },
+    };
+    expect(entry.runId).toBe("run-1");
+  });
+
   it("constructs and recognizes absolute terminal nodes from the entrypoint", () => {
     const doneNode = absoluteDone({ ok: true }, { message: "finished everywhere" });
     const failNode = absoluteFail(

@@ -35,7 +35,7 @@ describe("initializeRun", () => {
       workflowId: workflow.id,
       type: "workflow.started",
       schemaVersion: "v0",
-      payload: { input: { value: "staged" } },
+      payload: { input: { value: "staged" }, runName: "new-run" },
     });
     const persisted = await readRunEvents(initialized.runDir);
     expect(persisted).toEqual(initialized.previousEvents);
@@ -59,6 +59,7 @@ describe("initializeRun", () => {
       projectCwd: cwd,
       executionCwd: cwd,
     });
+    expect(events[0]?.payload.runName).toBe("new-event-run");
     await expect(readFile(join(initialized.runDir, "track.json"), "utf8")).rejects.toMatchObject({
       code: "ENOENT",
     });
@@ -106,6 +107,75 @@ describe("initializeRun", () => {
       await expect(readFile(trackPath, "utf8")).resolves.toBe(trackContents);
     },
   );
+
+  it("stages the requested base runName before a collision suffix and preserves it across continuation", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-initialize-collision-"));
+    const first = await initializeRun({ workflow, input: {}, runName: "collision-run", cwd });
+    const second = await initializeRun({ workflow, input: {}, runName: "collision-run", cwd });
+
+    expect(first.runId).toBe("collision-run");
+    expect(second.runId).toBe("collision-run-2");
+    expect(second.runName).toBe("collision-run");
+    expect(second.previousEvents[0]?.payload).toMatchObject({ runName: "collision-run" });
+    const eventsPath = join(second.runDir, "events.jsonl");
+    const bytesBefore = await readFile(eventsPath, "utf8");
+
+    for (const mode of ["resume", "retry", "continue"] as const) {
+      const continued =
+        mode === "resume"
+          ? await initializeRun({ workflow, resume: { runDir: second.runDir } })
+          : mode === "retry"
+            ? await initializeRun({
+                workflow,
+                retry: { runDir: second.runDir, kind: "manual" },
+              })
+            : await initializeRun({ workflow, continue: { runDir: second.runDir } });
+
+      expect(continued.runId).toBe("collision-run-2");
+      expect(continued.runName).toBe("collision-run");
+      expect(continued.previousEvents).toEqual(second.previousEvents);
+      await expect(readFile(eventsPath, "utf8")).resolves.toBe(bytesBefore);
+    }
+  });
+
+  it("reads runName from the started payload with a legacy runId fallback", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-initialize-legacy-name-"));
+    const created = await initializeRun({
+      workflow,
+      input: {},
+      runName: "legacy-runname-run",
+      cwd,
+    });
+    const eventsPath = join(created.runDir, "events.jsonl");
+    const events = await readRunEvents(created.runDir);
+    const rewriteStartedPayload = async (payload: Record<string, unknown>) => {
+      const rewritten = events.map((event) =>
+        event.type === "workflow.started" ? { ...event, payload } : event,
+      );
+      await writeFile(
+        eventsPath,
+        `${rewritten.map((event) => JSON.stringify(event)).join("\n")}\n`,
+        "utf8",
+      );
+      return rewritten;
+    };
+
+    const missingName = await rewriteStartedPayload({ input: {} });
+    let resumed = await initializeRun({ workflow, resume: { runDir: created.runDir } });
+    expect(resumed.runId).toBe(created.runId);
+    expect(resumed.runName).toBe(created.runId);
+    expect(resumed.previousEvents).toEqual(missingName);
+
+    await rewriteStartedPayload({ input: {}, runName: "" });
+    resumed = await initializeRun({ workflow, resume: { runDir: created.runDir } });
+    expect(resumed.runName).toBe(created.runId);
+
+    const explicitName = await rewriteStartedPayload({ input: {}, runName: "requested-base-name" });
+    resumed = await initializeRun({ workflow, resume: { runDir: created.runDir } });
+    expect(resumed.runId).toBe(created.runId);
+    expect(resumed.runName).toBe("requested-base-name");
+    expect(resumed.previousEvents).toEqual(explicitName);
+  });
 
   it("returns the existing run directory and previous events for resume", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-initialize-resume-"));

@@ -36,8 +36,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-vi.mock("../shared/validation/validation.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../shared/validation/validation.js")>();
+vi.mock("./runner/runner.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./runner/runner.js")>();
   return { ...actual, CLEANUP_TIMEOUT_MS: 40 };
 });
 

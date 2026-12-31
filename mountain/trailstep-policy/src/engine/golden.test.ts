@@ -162,11 +162,14 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // B3a managed command primitive plus the move of runManagedCommand and its
 // request/result contracts into the authoring namespace re-anchor
 // 304/1375/820/555 -> 305/1384/826/558, keeping the tolerance widths.
+// B4a prompt execution override adds the runtime `isPlainObject` import in
+// dispatch-agent-step (one type edge becomes a value edge): 305/1384/826/558
+// -> 305/1384/827/557.
 const GOLDEN = {
   files: { expected: 305, delta: 5 },
   edges: { expected: 1384, delta: 15 },
-  valueEdges: { expected: 826, delta: 10 },
-  typeEdges: { expected: 558, delta: 10 },
+  valueEdges: { expected: 827, delta: 10 },
+  typeEdges: { expected: 557, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -319,11 +322,15 @@ const GOLDEN = {
 // Live-validation defect fixes (json schema-example modules, json guard/schema
 // owner-folder moves, events head reader): 300/1361/810/551 ->
 // 304/1375/820/555.
+// B3a managed command primitive plus the move into the authoring namespace:
+// 304/1375/820/555 -> 305/1384/826/558. B4a prompt execution override adds the
+// runtime `isPlainObject` import in dispatch-agent-step: one type edge becomes
+// a value edge, 305/1384/826/558 -> 305/1384/827/557.
 const MEASURED = {
   files: 305,
   edges: 1384,
-  valueEdges: 826,
-  typeEdges: 558,
+  valueEdges: 827,
+  typeEdges: 557,
 } as const;
 
 function expectWithin(

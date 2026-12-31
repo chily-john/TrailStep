@@ -2,7 +2,7 @@ import type {
   AgentCellArtifact,
   AgentCellCheck,
   AgentCellFinding,
-} from "../agent-cell/agent-cell.js";
+} from "../../shared/agent-cell/agent-cell.js";
 import type { SurfaceContractDocument } from "../surface-contract/surface-contract.js";
 import type { SurfaceValidationLimits } from "./limits.js";
 

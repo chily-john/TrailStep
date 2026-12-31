@@ -9,20 +9,20 @@ import {
   truncateCommandOutput,
 } from "../shared/command-checks/command-checks.js";
 import {
-  loadSurfaceContract,
-  type SurfaceContractDocument,
-  type SurfaceContractResolution,
-  surfaceContractSection,
-  surfaceContractStateMissingFailure,
-  validatePersistedSurfaceResolution,
-} from "../shared/surface-contract/surface-contract.js";
-import {
   loadVerificationContract,
   type ResolvedVerificationContract,
   validatePersistedVerificationContract,
   verificationContractSection,
   verificationContractStateMissingFailure,
 } from "../shared/verification-contract/verification-contract.js";
+import {
+  loadSurfaceContract,
+  type SurfaceContractDocument,
+  type SurfaceContractResolution,
+  surfaceContractSection,
+  surfaceContractStateMissingFailure,
+  validatePersistedSurfaceResolution,
+} from "../validation/surface-contract/surface-contract.js";
 import {
   clipEvidenceText,
   EVIDENCE_ID_LIMIT,

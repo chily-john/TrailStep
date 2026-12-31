@@ -7,14 +7,14 @@ import {
   type AgentCellFinding,
 } from "../shared/agent-cell/agent-cell.js";
 import type { CommandCheckClassification } from "../shared/command-checks/command-checks.js";
-import type { SurfaceContractResolution } from "../shared/surface-contract/surface-contract.js";
-import type { SurfaceCommandRecord, SurfacePlanResult } from "../shared/validation/validation.js";
-import { VALIDATION_LIMITS } from "../shared/validation/validation.js";
 import type {
   ResolvedVerificationContract,
   VerificationCommandKey,
   VerificationContractFailure,
 } from "../shared/verification-contract/verification-contract.js";
+import type { SurfaceCommandRecord, SurfacePlanResult } from "./runner/runner.js";
+import { VALIDATION_LIMITS } from "./runner/runner.js";
+import type { SurfaceContractResolution } from "./surface-contract/surface-contract.js";
 
 export const VALIDATION_TIERS = ["focused", "gate", "surface", "preflight"] as const;
 export type ValidationTier = (typeof VALIDATION_TIERS)[number];

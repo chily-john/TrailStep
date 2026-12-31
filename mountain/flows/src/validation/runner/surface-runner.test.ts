@@ -21,7 +21,7 @@ import {
   type SurfacePlanResult,
   type SurfaceValidationLimits,
   VALIDATION_LIMITS,
-} from "./validation.js";
+} from "./runner.js";
 
 const node = process.execPath;
 

@@ -356,19 +356,19 @@ describe("real registry", () => {
       layer: "products",
       gate: "block",
       files: {
-        total: 318,
-        production: 220,
-        tests: 98,
+        total: 323,
+        production: 222,
+        tests: 101,
         components: 0,
       },
       edges: {
-        total: 907,
+        total: 961,
         production: {
-          total: 715,
-          value: 522,
+          total: 717,
+          value: 524,
           type: 193,
         },
-        test: 192,
+        test: 244,
         component: {
           total: 0,
           value: 0,
@@ -385,19 +385,19 @@ describe("real registry", () => {
       layer: "mountain",
       gate: "block",
       files: {
-        total: 241,
-        production: 168,
-        tests: 73,
+        total: 268,
+        production: 188,
+        tests: 80,
         components: 0,
       },
       edges: {
-        total: 643,
+        total: 724,
         production: {
-          total: 431,
-          value: 315,
-          type: 116,
+          total: 499,
+          value: 361,
+          type: 138,
         },
-        test: 212,
+        test: 225,
         component: {
           total: 0,
           value: 0,
@@ -789,16 +789,24 @@ describe("real registry", () => {
     // Aggregate files 1253 -> 1267 (production 851 -> 858, tests 401 -> 408),
     // edges 3830 -> 3867 (production 2860 -> 2881: value 1881 -> 1902, type
     // 979; test 967 -> 983).
+    // Rebasing the feedback-loops branch onto that base merges Phase A/B
+    // (changed lanes/CI/lane partition, arch sync/pin diagnostics, trailtest
+    // harness/smoke/sandbox, managed command/tmpDir/execution resolver,
+    // surface-contract + validation workflow, capability profiles/observation
+    // guidance/surface forwarding) with the live main work above. Re-anchored
+    // aggregate: files 1267 -> 1325 (production 858 -> 889, tests 408 -> 435),
+    // edges 3867 -> 4062 (production 2881 -> 2971: value 1902 -> 1966, type
+    // 979 -> 1005; test 983 -> 1088).
     expect(report.scorecard.files).toEqual({
-      total: 1267,
-      production: 858,
-      tests: 408,
+      total: 1325,
+      production: 889,
+      tests: 435,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3867,
-      production: { total: 2881, value: 1902, type: 979 },
-      test: 983,
+      total: 4062,
+      production: { total: 2971, value: 1966, type: 1005 },
+      test: 1088,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

@@ -221,8 +221,10 @@ describe("portable architecture CLI entry", () => {
     // Review/retro work-order slice 4 adds the schedule command folder (7
     // production files, 7 test files) and the shared input-validation failure
     // helper: 1253 -> 1267 files and 3830 -> 3867 edges.
-    expect(written.files.total).toBe(1267);
-    expect(written.edges.total).toBe(3867);
+    // Rebasing feedback-loops onto that base merges the Phase A/B work with the
+    // review/retro/schedule work: 1267 -> 1325 files and 3867 -> 4062 edges.
+    expect(written.files.total).toBe(1325);
+    expect(written.edges.total).toBe(4062);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

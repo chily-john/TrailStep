@@ -1,5 +1,4 @@
 import { done, notify, type StepFactory, state, step } from "@trailstep/authoring";
-import { VALIDATION_LIMITS } from "../shared/validation/validation.js";
 import {
   VERIFICATION_CONTRACT_FAILURE_CODES,
   type VerificationContractFailure,
@@ -13,6 +12,7 @@ import {
 } from "./contracts.js";
 import { executeValidationPlan } from "./execute.js";
 import { buildValidationPlan } from "./plan.js";
+import { VALIDATION_LIMITS } from "./runner/runner.js";
 import {
   type PersistedSurfaceResolution,
   type PersistedValidationInput,

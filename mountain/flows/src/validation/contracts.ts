@@ -1,16 +1,11 @@
 import { resolve } from "node:path";
 import { state } from "@trailstep/authoring";
 import {
-  loadSurfaceContract,
-  surfaceContractStateMissingFailure,
-  validatePersistedSurfaceResolution,
-} from "../shared/surface-contract/surface-contract.js";
-import { VALIDATION_LIMITS } from "../shared/validation/validation.js";
-import {
   loadVerificationContract,
   VERIFICATION_CONTRACT_FAILURE_CODES,
   validatePersistedVerificationContract,
 } from "../shared/verification-contract/verification-contract.js";
+import { VALIDATION_LIMITS } from "./runner/runner.js";
 import {
   type PersistedSurfaceResolution,
   type PersistedValidationInput,
@@ -21,6 +16,11 @@ import {
   type ValidationTier,
   validationFinding,
 } from "./schema.js";
+import {
+  loadSurfaceContract,
+  surfaceContractStateMissingFailure,
+  validatePersistedSurfaceResolution,
+} from "./surface-contract/surface-contract.js";
 
 const MAX_PATH_LENGTH = 4_096;
 

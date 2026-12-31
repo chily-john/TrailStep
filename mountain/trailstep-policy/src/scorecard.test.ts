@@ -277,9 +277,11 @@ describe("golden scorecard over engine/core/src", () => {
     // colocated test files (owner test children 111 -> 113). Moving
     // runManagedCommand and its request/result contracts into the authoring
     // namespace re-anchors edges 1380/824/556 -> 1384/826/558 (two value, two
-    // type edges).
+    // type edges). B4a prompt execution override adds a runtime `isPlainObject`
+    // import in dispatch-agent-step (one type edge becomes a value edge):
+    // edges 1384/826/558 -> 1384/827/557.
     expect(first.files.production).toBe(305);
-    expect(first.edges.production).toEqual({ total: 1384, value: 826, type: 558 });
+    expect(first.edges.production).toEqual({ total: 1384, value: 827, type: 557 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

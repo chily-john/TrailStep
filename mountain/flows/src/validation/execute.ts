@@ -7,16 +7,15 @@ import {
   runCommandCheck,
   truncateCommandOutput,
 } from "../shared/command-checks/command-checks.js";
-import type { SurfaceContractDocument } from "../shared/surface-contract/surface-contract.js";
-import type { SurfaceCommandRecord, SurfaceFinding } from "../shared/validation/validation.js";
+import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
+import type { SurfaceCommandRecord, SurfaceFinding } from "./runner/runner.js";
 import {
   CLEANUP_TIMEOUT_MS,
   clipOutput,
   runSurfacePlan,
   VALIDATION_LIMITS,
   withCleanupTimeout,
-} from "../shared/validation/validation.js";
-import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
+} from "./runner/runner.js";
 import {
   VALIDATION_CHECK_COMMAND_MAX_LENGTH,
   VALIDATION_CHECK_EXCERPT_MAX_LENGTH,
@@ -29,6 +28,7 @@ import {
   type ValidationPlan,
   validationFinding,
 } from "./schema.js";
+import type { SurfaceContractDocument } from "./surface-contract/surface-contract.js";
 
 function clipCommand(command: string): string {
   return command.length <= VALIDATION_CHECK_COMMAND_MAX_LENGTH

@@ -21,15 +21,15 @@ export type {
 } from "./shared/agent-cell/agent-cell.js";
 export { agentCell } from "./shared/agent-cell/agent-cell.js";
 export type {
-  ValidationInput,
-  ValidationOutput,
-  ValidationTier,
-} from "./validation/validation.js";
-export { validation } from "./validation/validation.js";
-export type {
   CreateFlowsWorkflowId,
   DeclaredWorkflowRouting,
   WorkflowRoute,
   WorkflowRoutes,
 } from "./shared/shared.js";
 export { workflows } from "./shared/shared.js";
+export type {
+  ValidationInput,
+  ValidationOutput,
+  ValidationTier,
+} from "./validation/validation.js";
+export { validation } from "./validation/validation.js";

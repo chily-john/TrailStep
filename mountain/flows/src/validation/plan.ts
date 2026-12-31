@@ -1,5 +1,5 @@
-import { resolveContainedPathReal } from "../shared/validation/validation.js";
 import type { VerificationCommandKey } from "../shared/verification-contract/verification-contract.js";
+import { resolveContainedPathReal } from "./runner/runner.js";
 import {
   type PersistedSurfaceResolution,
   type PersistedValidationInput,

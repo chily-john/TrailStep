@@ -385,19 +385,19 @@ describe("real registry", () => {
       layer: "mountain",
       gate: "block",
       files: {
-        total: 231,
-        production: 162,
-        tests: 69,
+        total: 241,
+        production: 168,
+        tests: 73,
         components: 0,
       },
       edges: {
-        total: 611,
+        total: 643,
         production: {
-          total: 410,
-          value: 298,
-          type: 112,
+          total: 431,
+          value: 315,
+          type: 116,
         },
-        test: 201,
+        test: 212,
         component: {
           total: 0,
           value: 0,
@@ -771,16 +771,24 @@ describe("real registry", () => {
     // Aggregate files 1224 -> 1243 (production 835 -> 845, tests 388 -> 397),
     // edges 3759 -> 3798 (production 2815 -> 2839: value 1846 -> 1864,
     // type 969 -> 975; test 941 -> 956).
+    // Review/retro work-order slice 3 adds the retro workflow files under the
+    // existing reviews band root (6 production files, 4 test files) without a
+    // manifest group change: flows files 231 -> 241 (production 162 -> 168,
+    // tests 69 -> 73), edges 611 -> 643 (production 410 -> 431: value 298 ->
+    // 315, type 112 -> 116; test 201 -> 212). Aggregate files 1243 -> 1253
+    // (production 845 -> 851, tests 397 -> 401), edges 3798 -> 3830
+    // (production 2839 -> 2860: value 1864 -> 1881, type 975 -> 979; test
+    // 956 -> 967).
     expect(report.scorecard.files).toEqual({
-      total: 1243,
-      production: 845,
-      tests: 397,
+      total: 1253,
+      production: 851,
+      tests: 401,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3798,
-      production: { total: 2839, value: 1864, type: 975 },
-      test: 956,
+      total: 3830,
+      production: { total: 2860, value: 1881, type: 979 },
+      test: 967,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

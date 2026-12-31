@@ -10,8 +10,9 @@ import {
   planArchitecturePublication,
 } from "../src/architecture-charter/steps/approval/publish.js";
 import { INVENTORY_CACHE_PATH } from "../src/architecture-charter/steps/inventory/source.js";
-import { architectureCharter, projectReview } from "../src/index.js";
+import { architectureCharter, projectReview, retro } from "../src/index.js";
 import { projectReviewInput } from "../src/reviews/project-review/schema.js";
+import { retroInput } from "../src/reviews/retro/schema.js";
 import {
   MAX_STORY_REVIEW_ATTEMPTS,
   MAX_STORY_VALIDATION_ATTEMPTS,
@@ -141,6 +142,44 @@ describe("projectReview reliability documentation", () => {
     expect(section).toMatch(/malformed, unsupported or unreadable verification data/i);
     expect(section).toMatch(/maxFindings/);
     expect(section).toMatch(/shared finding shape/);
+  });
+});
+
+describe("retro reliability documentation", () => {
+  it("documents the registered id, valid example input, output contract and read-only guarantees", async () => {
+    const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+    const start = readme.indexOf("### `retro`");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const nextSection = readme.indexOf("\n### `", start + 1);
+    expect(nextSection).toBeGreaterThan(start);
+    const section = readme.slice(start, nextSection);
+
+    const documentedId = readme.match(/^- `retro`: default registered id `([^`]+)`;/m);
+    expect(documentedId).not.toBeNull();
+    expect(documentedId?.[1]).toBe(retro.id);
+
+    const jsonExample = section.match(/```json\n([\s\S]*?)```/);
+    expect(jsonExample).not.toBeNull();
+    const exampleInput: unknown = JSON.parse(jsonExample?.[1] ?? "");
+    expect(retroInput.validate(exampleInput)).toBe(true);
+
+    expect(section).toMatch(/read-only/i);
+    expect(section).toMatch(/never edits project files/i);
+    expect(section).toContain("no project flow store yet");
+    expect(section).toMatch(/malformed `.mountain\/verification\.json`/);
+    expect(section).toContain("evidenceCoverage");
+    expect(section).toContain("observations");
+    expect(section).toContain("proposals");
+    for (const kind of [
+      "workflow-refinement",
+      "prompt-refinement",
+      "open-issue",
+      "promotion",
+      "process-change",
+    ]) {
+      expect(section).toContain(kind);
+    }
+    expect(section).toContain("trailstep schedule");
   });
 });
 

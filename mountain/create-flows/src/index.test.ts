@@ -21,6 +21,7 @@ describe("@trailstep/create-flows deprecated alias", () => {
       "grillItAway",
       "orchestrator",
       "projectReview",
+      "retro",
       "takeItAway",
     ]);
   });

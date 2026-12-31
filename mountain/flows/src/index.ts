@@ -7,6 +7,8 @@ export type {
   ProjectReviewOutput,
 } from "./reviews/project-review/project-review.js";
 export { projectReview } from "./reviews/project-review/project-review.js";
+export type { RetroInput, RetroOutput } from "./reviews/retro/retro.js";
+export { retro } from "./reviews/retro/retro.js";
 export type {
   AgentCellCheck,
   AgentCellFinding,

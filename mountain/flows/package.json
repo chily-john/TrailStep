@@ -22,7 +22,8 @@
       "takeItAway": "./dist/index.js#takeItAway",
       "grillItAway": "./dist/index.js#grillItAway",
       "architectureCharter": "./dist/index.js#architectureCharter",
-      "projectReview": "./dist/index.js#projectReview"
+      "projectReview": "./dist/index.js#projectReview",
+      "retro": "./dist/index.js#retro"
     }
   },
   "main": "./dist/index.js",

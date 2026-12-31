@@ -197,7 +197,12 @@ export const AGENT_CELL_STATE_KEYS = {
   worktreeCleanup: "cell.worktreeCleanup",
 } as const;
 
-const agentCellArtifactShape = {
+/**
+ * Shared JSON-schema fragment for one bounded `AgentCellArtifact`. Other
+ * workflows that report artifact references reuse this fragment and type
+ * instead of declaring a competing artifact shape.
+ */
+export const agentCellArtifactJsonSchema = {
   type: "object",
   properties: {
     name: { type: "string" },
@@ -306,7 +311,7 @@ export const agentCellOutputShape = jsonSchema<AgentCellOutput>({
     summary: { type: "string" },
     result: { type: "string" },
     changedFiles: { type: "array", items: { type: "string" } },
-    artifacts: { type: "array", items: agentCellArtifactShape },
+    artifacts: { type: "array", items: agentCellArtifactJsonSchema },
     findings: agentCellFindingsJsonSchema,
     checks: {
       type: "array",
@@ -344,7 +349,7 @@ export const agentCellTurnOutputShape = jsonSchema<AgentCellTurnOutput>({
     question: { type: "string" },
     result: { type: "string" },
     changedFiles: { type: "array", items: { type: "string" } },
-    artifacts: { type: "array", items: agentCellArtifactShape },
+    artifacts: { type: "array", items: agentCellArtifactJsonSchema },
     findings: agentCellFindingsJsonSchema,
     checks: {
       type: "array",

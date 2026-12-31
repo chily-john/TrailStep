@@ -529,6 +529,44 @@ describe("declared workflow routing", () => {
     expect(startedStepIds(result)).toEqual(workflows.projectReview);
   });
 
+  it("visits exactly the declared retro step ids in a stubbed dry run", async () => {
+    const cwd = tmpProject("trailstep-flows-retro-routing-");
+
+    const result = await runWorkflowWithStubs(
+      createFlows.retro,
+      {},
+      {
+        cwd,
+        runName: "routing-retro-completed",
+        stubs: {
+          analyze: {
+            output: {
+              status: "completed",
+              summary: "Stubbed retro analysis completed.",
+              observations: [
+                {
+                  statement: "One bounded observation.",
+                  category: "evidence",
+                  evidenceRunIds: [],
+                },
+              ],
+              proposals: [
+                {
+                  kind: "process-change",
+                  summary: "Keep one bounded pass.",
+                  rationale: "Bounded output is easier to review.",
+                  evidenceRunIds: [],
+                },
+              ],
+            },
+          },
+        },
+      },
+    );
+    expect(result.status).toBe("success");
+    expect(startedStepIds(result)).toEqual(workflows.retro);
+  });
+
   it("visits exactly the declared orchestrator verify step ids in a stubbed dry run", async () => {
     const result = await dryRunOrchestratorVerify();
     expect(result.status).toBe("success");

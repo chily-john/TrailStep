@@ -36,6 +36,7 @@ export type CreateFlowsWorkflowId =
   | "grillItAway"
   | "orchestrator"
   | "projectReview"
+  | "retro"
   | "takeItAway";
 
 /** The ordered step ids one terminal scenario visits. */
@@ -232,11 +233,22 @@ const projectReviewRoute = [
   "finalize-review",
 ] as const satisfies WorkflowRoute;
 
+/**
+ * `retro` runs one bounded read-only retrospective: deterministic evidence
+ * preparation, one typed analysis prompt, deterministic finalization.
+ */
+const retroRoute = [
+  "prepare-evidence",
+  "analyze",
+  "finalize-retro",
+] as const satisfies WorkflowRoute;
+
 export const workflows = {
   agentCell: agentCellRoutes,
   architectureCharter: architectureCharterRoutes,
   grillItAway: grillItAwayRoute,
   orchestrator: orchestratorRoutes,
   projectReview: projectReviewRoute,
+  retro: retroRoute,
   takeItAway: takeItAwayRoutes,
 } as const satisfies Record<CreateFlowsWorkflowId, DeclaredWorkflowRouting>;

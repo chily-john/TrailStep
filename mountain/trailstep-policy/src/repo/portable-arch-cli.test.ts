@@ -183,8 +183,10 @@ describe("portable architecture CLI entry", () => {
     // routing manifest move into shared, and its blocking-placement fix adds
     // the owned reviews band door and colocated test: 1224 -> 1243 files and
     // 3759 -> 3798 edges.
-    expect(written.files.total).toBe(1243);
-    expect(written.edges.total).toBe(3798);
+    // Review/retro work-order slice 3 adds the retro workflow files under the
+    // existing reviews band root: 1243 -> 1253 files and 3798 -> 3830 edges.
+    expect(written.files.total).toBe(1253);
+    expect(written.edges.total).toBe(3830);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

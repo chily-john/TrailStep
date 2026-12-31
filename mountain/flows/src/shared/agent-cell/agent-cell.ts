@@ -28,6 +28,7 @@ export type {
 export {
   AGENT_CELL_CHECK_COMMAND_MAX_LENGTH,
   AGENT_CELL_FINDING_SUMMARY_MAX_LENGTH,
+  agentCellArtifactJsonSchema,
   agentCellFindingJsonSchema,
   agentCellFindingsJsonSchema,
   isValidAgentCellChecks,

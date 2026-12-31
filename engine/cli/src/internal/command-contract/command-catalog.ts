@@ -109,6 +109,10 @@ export const COMMAND_FLAG_SPECS = {
     booleanFlags: ["--dry-run"],
     valueFlags: [],
   },
+  schedule: {
+    booleanFlags: ["--json", "--dry-run", "--disabled"],
+    valueFlags: ["--workflow", "--every", "--input", "--now"],
+  },
 } as const satisfies Record<string, CommandFlagSpec>;
 
 export type CatalogCommandLiteral = keyof typeof COMMAND_FLAG_SPECS;
@@ -381,6 +385,20 @@ export const COMMAND_CATALOG = [
       "trailstep storage pin <runId>",
       "trailstep storage unpin <runId>",
       "trailstep storage delete <runId>",
+    ],
+  },
+  {
+    literal: "schedule",
+    commandName: "schedule",
+    folder: "project-maintenance/schedule",
+    doorPath: "project-maintenance/schedule/schedule.ts",
+    dispatch: "literal",
+    flags: COMMAND_FLAG_SPECS.schedule,
+    usage: [
+      "trailstep schedule list [--json]",
+      "trailstep schedule add <id> --workflow <ref> --every <duration> [--input '<json>'] [--disabled]",
+      "trailstep schedule remove <id>",
+      "trailstep schedule due [--dry-run] [--now <iso>] [--json]",
     ],
   },
 ] as const satisfies readonly CommandCatalogEntry[];

@@ -35,6 +35,9 @@ export interface AgentCellCheck extends Record<string, unknown> {
 
 export const MAX_AGENT_CELL_FINDINGS = 20;
 export const MAX_AGENT_CELL_CHECKS = 20;
+export const AGENT_CELL_ARTIFACT_NAME_MAX_LENGTH = 200;
+export const AGENT_CELL_ARTIFACT_PATH_MAX_LENGTH = 500;
+export const AGENT_CELL_ARTIFACT_MEDIA_TYPE_MAX_LENGTH = 200;
 export const AGENT_CELL_FINDING_SUMMARY_MAX_LENGTH = 500;
 const AGENT_CELL_FINDING_FILE_MAX_LENGTH = 500;
 const AGENT_CELL_FINDING_REQUIRED_FIX_MAX_LENGTH = 1_000;
@@ -205,9 +208,9 @@ export const AGENT_CELL_STATE_KEYS = {
 export const agentCellArtifactJsonSchema = {
   type: "object",
   properties: {
-    name: { type: "string" },
-    path: { type: "string" },
-    mediaType: { type: "string" },
+    name: { type: "string", maxLength: AGENT_CELL_ARTIFACT_NAME_MAX_LENGTH },
+    path: { type: "string", maxLength: AGENT_CELL_ARTIFACT_PATH_MAX_LENGTH },
+    mediaType: { type: "string", maxLength: AGENT_CELL_ARTIFACT_MEDIA_TYPE_MAX_LENGTH },
   },
   required: ["name", "path"],
   additionalProperties: false,

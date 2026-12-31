@@ -125,7 +125,7 @@ describe("retro prepare-evidence deterministic preparation", () => {
     });
   });
 
-  it("handles an empty runs root with explicit empty digest markers", async () => {
+  it("filters out all runs when workflowId matches nothing and renders explicit empty markers", async () => {
     const cwd = tmpProject("trailstep-retro-empty-runs-");
 
     const result = await runWorkflowWithStubs(

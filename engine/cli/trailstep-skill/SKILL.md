@@ -22,6 +22,7 @@ Use TrailStep to install, discover, run, continue, retry, and observe durable ty
 - Retry failed work with `trailstep retry <workflow-ref> <runName>`; retry instead of inventing a separate resume mechanism.
 - Inspect active/history with `trailstep runs`, `trailstep watch`, and `trailstep output <runName>` when available in the installed CLI version. `trailstep watch` is a blocking wait-for-attention call: it returns only for waiting (with `--wait-for attention`, the default), terminal, crashed, timeout budget expiry, or caller abort, and never merely because more events are appended; `--wait-for terminal` blocks through waiting and newly appended events until terminal/crashed/timeout/abort. `--max-wait-ms` defaults to 240 minutes with no hidden ceiling (`0` or `--no-follow` is a single-shot snapshot), `--verbosity` defaults to `brief` for machine output (normal adds a bounded transition digest, full adds bounded raw JSONL lines) and compact transition logging for humans (`--verbosity full` restores verbose event logging), `--json` returns one snapshot with `state`, `runId`, `sinceCursor`, `cursor`, `timedOut`, `requestedWaitMs`, `effectiveWaitMs`, and the state payload, `--jsonl` stays raw event NDJSON, and `--progress-jsonl` emits advisory progress NDJSON on stderr while stdout carries the final `--json` result. Per-run cursors persist under `.trailstep/mcp/.cursor`; use `--cursor <n>` to override or `--since beginning` to replay. Exit codes remain 0 for normal stops (including timeout snapshots with `timedOut: true`), 2 for crashed/stale/no-live-process, and 3 for unknown state.
 - Manage run artifact lifecycle with `trailstep storage status`, `trailstep storage gc --dry-run`, `trailstep storage restore <runId>`, `trailstep storage pin <runId>`, and `trailstep storage delete <runId>`.
+- Schedule project-scoped runs with `trailstep schedule list --json`, `trailstep schedule add <id> --workflow <ref> --every <duration> [--input '<json>'] [--disabled]`, `trailstep schedule remove <id>`, and `trailstep schedule due [--dry-run] [--now <iso>] [--json]`; external cron/CI invokes `trailstep schedule due --json` (no daemon).
 - Open a managed standalone agent session with `trailstep open [agent-or-provider]` or bare `trailstep` when a default agent is configured.
 
 ## CLI command catalog
@@ -77,7 +78,20 @@ trailstep storage restore <runId>
 trailstep storage pin <runId>
 trailstep storage unpin <runId>
 trailstep storage delete <runId>
+trailstep schedule list [--json]
+trailstep schedule add <id> --workflow <ref> --every <duration> [--input '<json>'] [--disabled]
+trailstep schedule remove <id>
+trailstep schedule due [--dry-run] [--now <iso>] [--json]
 ```
+
+## Scheduling
+
+- Project-scoped schedules live in `.mountain/schedules.json` (`schemaVersion: 1`). Each entry has a stable unique `id`, a CLI-resolvable `workflow` ref, a bounded plain-object `input` (at most 16 KiB), a simple interval duration `every` (such as `30m`, `1h`, `1d`, or `1w`; 1 minute to 366 days; no cron expressions), and optional `enabled` (default `true`). Unknown fields, wrong types, invalid ids/intervals, duplicate ids, and unsupported versions fail closed with typed CLI errors (`schedules_invalid`, `schedules_unsupported_version`).
+- `trailstep schedule list [--json]` validates the file schema only and reports definitions with `enabled`, optional `lastStartedAt`/`lastRunId`, `active`, and optional `nextDueAt`.
+- `trailstep schedule add <id> --workflow <ref> --every <duration> [--input '<json>'] [--disabled]` validates the ref and input fail-closed and rewrites `.mountain/schedules.json` atomically; `trailstep schedule remove <id>` removes one entry atomically (`schedule_not_found` when absent).
+- `trailstep schedule due [--dry-run] [--now <iso>] [--json]` computes due schedules, skips disabled schedules and active previous runs (`active-run`), pre-validates every due candidate's workflow ref and input before starting any, starts at most 4 runs per invocation through the detached CLI run path, and reports `{ now, dryRun, due, started, skipped, nextDue }` (plus bounded `warnings` when state was recovered). `--dry-run` starts nothing and writes nothing; a missing `.mountain/schedules.json` reports empty definitions without creating `.mountain/`, state, lock, or temp files.
+- Runtime state is `.mountain/schedules-state.json` (`schemaVersion: 1`) with overlap protection from an atomic `.mountain/schedules-state.lock`; both and the atomic-write temp patterns are gitignored. Corrupt state is recovered as empty with a bounded warning and rewritten on the next successful start; lock contention fails with `schedule_lock_error`.
+- There is no daemon or remote scheduler: invoke `trailstep schedule due --json` from external cron or CI, for example `*/15 * * * * cd /path/to/project && trailstep schedule due --json`. Schedule plantable `@mountain/flows#projectReview` and `@mountain/flows#retro` runs with bounded inputs.
 
 ## Machine JSON contract
 

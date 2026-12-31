@@ -167,6 +167,10 @@ trailstep storage restore <runId>
 trailstep storage pin <runId>
 trailstep storage unpin <runId>
 trailstep storage delete <runId>
+trailstep schedule list [--json]
+trailstep schedule add <id> --workflow <ref> --every <duration> [--input '<json>'] [--disabled]
+trailstep schedule remove <id>
+trailstep schedule due [--dry-run] [--now <iso>] [--json]
 ```
 
 See the repository [CLI reference](https://github.com/chily-john/trailstep/blob/main/engine/cli/README.md) for the full command list and detailed behavior.
@@ -180,6 +184,55 @@ See the repository [CLI reference](https://github.com/chily-john/trailstep/blob/
 The shared core planner/applier covers every class in one action list: runs, tmp entries under `.trailstep/tmp` (archived as `.tar.gz` or deleted by tmp policy, skipping live/pinned/non-terminal run owners), stray unregistered `.trailstep` entries (moved to `tmp/reclaimed/<timestamp>-<name>` after a 1h grace window), TrailStep-owned legacy MCP tool JSON and stale `.cursor` records, and terminal sessions older than 30 days. Watch cursor records under `.trailstep/mcp/.cursor` use the shared core parser/layout, and session records use the shared core schema/writer.
 
 `trailstep storage gc` archives or deletes terminal, unpinned runs according to `storage.lifecycle`. Archived runs use standard gzip-compressed tar payloads (`.archive/<runId>.tar.gz`) with a schema-version-2 sidecar manifest recording `payloadFormat: "tar.gz"`; restore validates and extracts safely through staging and refuses to overwrite a hot run. Legacy JSON/base64 `.json.gz` archives are not supported or restorable (legacy schema version 1 manifests are reported as unsupported). Two liveness limitations are intentionally accepted for now. First, the `run.lock` check and the archive/delete filesystem mutation are not atomic: a process can acquire the lock after the check but before the directory is renamed or removed, so a just-started run may still be archived or deleted. A future fix would hold an exclusive lifecycle lock across the mutation or make it a compare-and-swap rename. Second, run-artifact lock liveness is pid-only: if a run process died and its pid was reused by an unrelated live process, the stale `run.lock` looks live and archive/delete is blocked indefinitely. There is no stale `run.lock` escape in this version; a future fix would check process start time or a boot identifier, or require an explicit operator override. (The machine-local lifecycle sweep lock is separate: it has the 24-hour live-pid age fallback and atomic ownership-checked reclaim described above.)
+
+## Schedules
+
+`trailstep schedule` manages project-scoped, externally triggered schedules. There is no background daemon or remote scheduler: cron or CI invokes `trailstep schedule due` and the command returns promptly after starting due runs in the background through the existing CLI run path.
+
+Schedule definitions live in `.mountain/schedules.json` (`schemaVersion: 1`):
+
+```json
+{
+  "schemaVersion": 1,
+  "schedules": [
+    {
+      "id": "generalization-review",
+      "workflow": "@mountain/flows#projectReview",
+      "every": "1d",
+      "enabled": true,
+      "input": {
+        "family": "generalization",
+        "scope": "Inspect project-owned flows in .mountain/flows for generalizable patterns."
+      }
+    }
+  ]
+}
+```
+
+Each schedule has a stable unique `id` (`^[a-z0-9][a-z0-9._-]{0,63}$`), a CLI-resolvable `workflow` ref, a bounded plain-object `input` (at most 16 KiB, validated against the workflow input schema), a simple deterministic interval `every` (duration string such as `30m`, `1h`, `1d`, or `1w`; at least 1 minute and at most 366 days; no cron expressions), and optional `enabled` (default `true`). Unknown fields, wrong types, invalid ids, invalid intervals, duplicate ids, or an unsupported `schemaVersion` fail closed with typed CLI errors (`schedules_invalid`, `schedules_unsupported_version`).
+
+Commands (all accept `--json` for the shared machine contract):
+
+```bash
+trailstep schedule list [--json]
+trailstep schedule add <id> --workflow <ref> --every <duration> [--input '<json>'] [--disabled]
+trailstep schedule remove <id> [--json]
+trailstep schedule due [--dry-run] [--now <iso>] [--json]
+```
+
+- `list` validates the definitions schema only (it does not resolve workflow refs or validate workflow inputs) and reports each definition with `enabled`, optional `lastStartedAt`/`lastRunId`, `active`, and optional `nextDueAt`. Its `--json` payload is `{ schemaVersion: 1, path: ".mountain/schedules.json", schedules: [...] }`.
+- `add` validates the id, duration and input JSON, resolves the workflow ref, validates the input against the resolved workflow input schema fail-closed, rejects duplicate ids (`schedule_exists`), and atomically rewrites `.mountain/schedules.json` (existing order preserved, new entry appended). `--disabled` stores `enabled: false`; `--json` returns the saved schedule definition.
+- `remove <id>` rejects a missing file or id with `schedule_not_found`, atomically rewrites the file, and returns `{ removed: id }` in `--json` mode.
+- `due` computes due schedules from the current clock or a strict `--now <iso>` override (`schedule_invalid_now` when invalid). A schedule is due when it has never started or `now >= lastStartedAt + interval`; disabled schedules are skipped, and due schedules whose `lastRunId` is still `active` are skipped as `active-run` without updating `lastStartedAt`. Every due candidate's workflow ref and input is pre-validated before any run starts, so one invalid candidate fails the invocation with nothing started. Due candidates are processed in deterministic id order and at most 4 runs start per invocation (extra due candidates are reported as skipped `max-starts`). Each start generates a run name, spawns the detached CLI run path (`node <cliEntry> <workflowRef> <runName> --input <json>`), records `lastStartedAt`/`lastRunId`, and returns promptly. `--json` returns `{ now, dryRun, due, started, skipped, nextDue }` (plus bounded `warnings` when state was recovered). `--dry-run` starts nothing, writes no state, and acquires no lock.
+- Missing `.mountain/schedules.json` is treated as empty definitions by `list` and `due` (exit 0, empty report) and neither command creates `.mountain/`, state, lock, or temp files; `add` creates the directory and file with `schemaVersion: 1`.
+- Runtime state lives in `.mountain/schedules-state.json` (`schemaVersion: 1`, per-schedule `lastStartedAt`/`lastRunId`) and overlap protection uses an atomic `.mountain/schedules-state.lock` with ownership-checked release, stale reclaim for dead pids, malformed locks after a 5-second grace, and live owners older than 24 hours. Both files and the atomic-write temp patterns `.mountain/schedules.json.*.tmp`, `.mountain/schedules-state.json.*.tmp`, and `.mountain/schedules-state.lock.*.tmp` are gitignored. Corrupt or unsupported state is recovered as empty with a bounded warning and rewritten on the next successful start; contention fails with `schedule_lock_error` and no duplicate starts.
+- External cron/CI invocation example (no daemon):
+
+```bash
+*/15 * * * * cd /path/to/project && trailstep schedule due --json
+```
+
+Schedules can run any resolvable workflow. For the plantable review/retro loop, schedule `@mountain/flows#projectReview` (for example `family: "generalization"` or `"architecture"`) and `@mountain/flows#retro` with bounded inputs; see [`mountain/flows/README.md`](https://github.com/chily-john/trailstep/blob/main/mountain/flows/README.md) for their input and output contracts.
 
 ## Machine JSON contract
 

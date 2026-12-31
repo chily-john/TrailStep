@@ -126,6 +126,28 @@ describe("usageText", () => {
     expect(lineFor("update")).toMatch(/--yes \| --assume-yes/);
   });
 
+  it("documents schedule commands, schema, state, and external cron invocation", async () => {
+    for (const surface of ["list", "add", "remove", "due"]) {
+      expect(usageText).toContain(`trailstep schedule ${surface}`);
+    }
+    expect(usageText).toContain("trailstep schedule due [--dry-run] [--now <iso>] [--json]");
+    expect(usageText).toContain(".mountain/schedules.json");
+    expect(usageText).toContain(".mountain/schedules-state.json");
+    expect(usageText).toContain(".mountain/schedules-state.lock");
+    expect(usageText).toContain("no daemon or remote scheduler");
+    expect(usageText).toContain(
+      "*/15 * * * * cd /path/to/project && trailstep schedule due --json",
+    );
+    expect(usageText).toContain("starts at most 4 runs per invocation");
+    expect(usageText).toContain("no cron expressions");
+    const readme = await readFile(join(packageRoot, "README.md"), "utf8");
+    expect(readme).toContain("## Schedules");
+    expect(readme).toContain("schemaVersion: 1");
+    expect(readme).toContain(".mountain/schedules-state.json");
+    expect(readme).toContain("*/15 * * * * cd /path/to/project && trailstep schedule due --json");
+    expect(readme).toContain("no background daemon or remote scheduler");
+  });
+
   it("documents storage lifecycle commands and safety behavior", () => {
     for (const subcommand of ["status", "gc", "restore", "pin", "unpin", "delete"]) {
       expect(usageText).toContain(`trailstep storage ${subcommand}`);

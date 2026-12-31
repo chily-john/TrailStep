@@ -9,6 +9,7 @@ import { providersCommand } from "../integrations/providers/dispatch/dispatch.js
 import { skillCheckCommand } from "../integrations/skill-check/skill-check.js";
 import { doctorCommand } from "../project-maintenance/doctor/doctor.js";
 import { initCommand } from "../project-maintenance/init/init.js";
+import { scheduleCommand } from "../project-maintenance/schedule/schedule.js";
 import { storageCommand } from "../project-maintenance/storage/storage.js";
 import { updateCommand } from "../project-maintenance/update/dispatch/dispatch.js";
 import { answerCommand } from "../run-control/answer/answer.js";
@@ -47,6 +48,7 @@ const COMMAND_IMPLEMENTATIONS: Record<CatalogCommandLiteral, CliCommand<unknown>
   mcp: mcpCommand as CliCommand<unknown>,
   "skill-check": skillCheckCommand as CliCommand<unknown>,
   storage: storageCommand as CliCommand<unknown>,
+  schedule: scheduleCommand as CliCommand<unknown>,
 };
 
 /**

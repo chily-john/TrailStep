@@ -92,7 +92,8 @@ export function argvRequestsMachineJson(argv: readonly string[]): boolean {
     token === "watch" ||
     token === "runs" ||
     token === "answer" ||
-    token === "continue"
+    token === "continue" ||
+    token === "schedule"
   ) {
     spec = COMMAND_FLAG_SPECS[token];
   } else if (token === "workflows") {

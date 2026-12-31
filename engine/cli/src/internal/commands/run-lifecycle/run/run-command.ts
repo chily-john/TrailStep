@@ -1,6 +1,5 @@
 import type { authoring, PlainObject } from "@trailstep/core";
 import {
-  coerceScalarStrings,
   authoring as coreAuthoring,
   isBlockedWorkflowOutput,
   readWaitRequest,
@@ -29,12 +28,7 @@ import {
   resolveWorkflowReference,
   workflowNotFoundCommandError,
 } from "../../../workflows/resolution/resolution.js";
-import {
-  applyInputOverrides,
-  inputTemplateForWorkflow,
-  loadJsonInput,
-  workflowInputValidator,
-} from "../../input/input.js";
+import { applyInputOverrides, loadJsonInput, workflowInputFailure } from "../../input/input.js";
 import { createTerminalEventLogger, writeRunWorkflowRef } from "../../observe/observe.js";
 import { generateRunName } from "./generate-run-name.js";
 import { parseRunInvocation } from "./parse-run-invocation.js";
@@ -42,11 +36,6 @@ import type { RunCommandArgs } from "./run-command.types.js";
 
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
-
-type Workflow<
-  TInput extends Record<string, unknown> = Record<string, unknown>,
-  TOutput extends Record<string, unknown> = Record<string, unknown>,
-> = authoring.Workflow<TInput, TOutput>;
 
 export const runCommand: CliCommand<RunCommandArgs> = {
   name: "run",
@@ -97,7 +86,12 @@ export const runCommand: CliCommand<RunCommandArgs> = {
     }
 
     const input = applyInputOverrides(baseInput, args.inputOverrides, resolvedWorkflow.workflow);
-    validateWorkflowInput(resolvedWorkflow.workflow, input);
+    const inputFailure = workflowInputFailure(resolvedWorkflow.workflow, input);
+    if (inputFailure !== undefined) {
+      throw new CliCommandError("validation_failed", inputFailure.message, {
+        details: inputFailure.details,
+      });
+    }
     await runStorageLifecycleIfDue({
       projectRoot,
       entry: "run",
@@ -242,33 +236,4 @@ async function waitAnswerHint(options: {
   } catch {
     return placeholder;
   }
-}
-
-function validateWorkflowInput(workflow: Workflow, input: PlainObject): void {
-  const inputSchema = workflowInputValidator(workflow);
-  if (inputSchema === undefined) {
-    return;
-  }
-  // Match core's shared workflow-input semantics: coerce stringified scalars
-  // before validating, and route custom schemas through their own validator.
-  const inputSchemaJson = inputSchema.jsonSchema;
-  const coerced = coerceScalarStrings(input, inputSchemaJson);
-  const diagnostics = inputSchema.diagnostics(coerced);
-  if (diagnostics.length === 0) {
-    return;
-  }
-  const summary = diagnostics
-    .map((diagnostic) => `${diagnostic.path} ${diagnostic.message}`)
-    .join("; ");
-  throw new CliCommandError(
-    "validation_failed",
-    `Workflow input failed schema validation: ${summary}`,
-    {
-      details: {
-        diagnostics,
-        inputSchema: inputSchemaJson,
-        exampleInput: inputTemplateForWorkflow(workflow),
-      },
-    },
-  );
 }

@@ -153,6 +153,7 @@ describe("command placement table", () => {
       { command: "watch", argv: ["watch", "run", "--bogus"], unknown: "--bogus" },
       { command: "output", argv: ["output", "run", "--bogus"], unknown: "--bogus" },
       { command: "runs", argv: ["runs", "--bogus"], unknown: "--bogus" },
+      { command: "schedule", argv: ["schedule", "list", "--bogus"], unknown: "--bogus" },
       {
         command: "retry",
         argv: ["retry", "project/review", "run", "--bogus"],

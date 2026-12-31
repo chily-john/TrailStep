@@ -17,6 +17,11 @@ coverage/
 # decisions stay tracked)
 .mountain/arch/
 .mountain/arch-scorecard.json
+.mountain/schedules-state.json
+.mountain/schedules-state.lock
+.mountain/schedules.json.*.tmp
+.mountain/schedules-state.json.*.tmp
+.mountain/schedules-state.lock.*.tmp
 engine/*/.trailstep/
 trailleap/*/.trailstep/
 mountain/*/.trailstep/

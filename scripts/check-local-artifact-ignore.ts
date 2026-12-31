@@ -102,6 +102,11 @@ function assertNoTrackedLocalArtifacts(root: string): void {
       "agent/skills",
       ".mountain/arch",
       ".mountain/arch-scorecard.json",
+      ".mountain/schedules-state.json",
+      ".mountain/schedules-state.lock",
+      ".mountain/schedules.json.*.tmp",
+      ".mountain/schedules-state.json.*.tmp",
+      ".mountain/schedules-state.lock.*.tmp",
     ],
     { cwd: root, encoding: "utf8" },
   )
@@ -131,6 +136,9 @@ function assertPackageFilesExcludeLocalArtifacts(root: string): void {
     /^skills-lock(?:\.json)?$/u,
     /^\.mountain\/arch(?:\/|$)/u,
     /^\.mountain\/arch-scorecard\.json$/u,
+    /^\.mountain\/schedules-state\.json(?:\.|$)/u,
+    /^\.mountain\/schedules-state\.lock(?:\.|$)/u,
+    /^\.mountain\/schedules\.json\..*\.tmp$/u,
   ];
 
   for (const packageJsonPath of packageJsonPaths) {
@@ -249,6 +257,11 @@ async function main(): Promise<void> {
     ".trailstep/.storage-lifecycle.lock",
     ".mountain/arch/",
     ".mountain/arch-scorecard.json",
+    ".mountain/schedules-state.json",
+    ".mountain/schedules-state.lock",
+    ".mountain/schedules.json.*.tmp",
+    ".mountain/schedules-state.json.*.tmp",
+    ".mountain/schedules-state.lock.*.tmp",
     ".claude/",
     "agent/skills/",
     "skills-lock",
@@ -269,6 +282,11 @@ async function main(): Promise<void> {
     ".mountain/arch/architecture-inventory.json",
     ".mountain/arch/dead-code-backlog.json",
     ".mountain/arch-scorecard.json",
+    ".mountain/schedules-state.json",
+    ".mountain/schedules-state.lock",
+    ".mountain/schedules.json.123.abc.tmp",
+    ".mountain/schedules-state.json.123.abc.tmp",
+    ".mountain/schedules-state.lock.123.abc.tmp",
     ".claude/settings.json",
     "agent/skills/example/SKILL.md",
     "skills-lock.json",
@@ -282,6 +300,7 @@ async function main(): Promise<void> {
   assertNotIgnored(root, ".mountain/README.md");
   assertNotIgnored(root, ".mountain/charter.md");
   assertNotIgnored(root, ".mountain/decisions/ARCH-001.md");
+  assertNotIgnored(root, ".mountain/schedules.json");
   assertNotIgnored(root, "engine/cli/trailstep-skill/SKILL.md");
   assertNotIgnored(root, "engine/cli/trailstep-authoring-skill/SKILL.md");
   assertNoTrackedLocalArtifacts(root);

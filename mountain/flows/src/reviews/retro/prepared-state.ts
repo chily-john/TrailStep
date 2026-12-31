@@ -1,10 +1,11 @@
 import { jsonSchema } from "@trailstep/authoring";
 import type { EvidenceCoverage } from "../../shared/project-context/project-context.js";
-import { evidenceCoverageJsonSchema } from "../../shared/project-context/project-context.js";
+import {
+  evidenceCoverageJsonSchema,
+  PROJECT_CONTEXT_LIMITS,
+} from "../../shared/project-context/project-context.js";
 import { PROJECT_FLOW_STORE_LIMITS } from "../reviews.js";
 import { RETRO_LIMITS, type RetroPromptInput, retroInput } from "./schema.js";
-
-const MAX_PERSISTED_SECTION_LENGTH = 32_000 + 8_000;
 
 const evidenceCoverageShape = jsonSchema<EvidenceCoverage>(evidenceCoverageJsonSchema);
 
@@ -122,7 +123,10 @@ export function validatePersistedRetroPrepared(
   }
   if (
     optionalContext.architectureSection !== undefined &&
-    !isNonEmptyBoundedString(optionalContext.architectureSection, MAX_PERSISTED_SECTION_LENGTH)
+    !isNonEmptyBoundedString(
+      optionalContext.architectureSection,
+      PROJECT_CONTEXT_LIMITS.maxArchitectureSectionLength,
+    )
   ) {
     return { ok: false, reason: "architectureSection is invalid" };
   }
@@ -134,7 +138,10 @@ export function validatePersistedRetroPrepared(
   }
   if (
     typeof optionalContext.verificationSection !== "string" ||
-    !isNonEmptyBoundedString(optionalContext.verificationSection, MAX_PERSISTED_SECTION_LENGTH)
+    !isNonEmptyBoundedString(
+      optionalContext.verificationSection,
+      PROJECT_CONTEXT_LIMITS.maxVerificationSectionLength,
+    )
   ) {
     return { ok: false, reason: "verificationSection is invalid" };
   }

@@ -356,19 +356,19 @@ describe("real registry", () => {
       layer: "products",
       gate: "block",
       files: {
-        total: 304,
-        production: 213,
-        tests: 91,
+        total: 318,
+        production: 220,
+        tests: 98,
         components: 0,
       },
       edges: {
-        total: 870,
+        total: 907,
         production: {
-          total: 694,
-          value: 501,
+          total: 715,
+          value: 522,
           type: 193,
         },
-        test: 176,
+        test: 192,
         component: {
           total: 0,
           value: 0,
@@ -779,16 +779,26 @@ describe("real registry", () => {
     // (production 845 -> 851, tests 397 -> 401), edges 3798 -> 3830
     // (production 2839 -> 2860: value 1864 -> 1881, type 975 -> 979; test
     // 956 -> 967).
+    // Review/retro work-order slice 4 adds the schedule command folder (7
+    // production files, 7 test files) and the shared input-validation failure
+    // helper without a manifest group change: cli files 304 -> 318
+    // (production 213 -> 220, tests 91 -> 98), edges 870 -> 907 (production
+    // 694 -> 715: value 501 -> 522, type 193; test 176 -> 192). The slice 3
+    // advisory artifact-length bounds and per-section persisted-context limits
+    // stay inside existing flows files and edges (flows 241/643 unchanged).
+    // Aggregate files 1253 -> 1267 (production 851 -> 858, tests 401 -> 408),
+    // edges 3830 -> 3867 (production 2860 -> 2881: value 1881 -> 1902, type
+    // 979; test 967 -> 983).
     expect(report.scorecard.files).toEqual({
-      total: 1253,
-      production: 851,
-      tests: 401,
+      total: 1267,
+      production: 858,
+      tests: 408,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3830,
-      production: { total: 2860, value: 1881, type: 979 },
-      test: 967,
+      total: 3867,
+      production: { total: 2881, value: 1902, type: 979 },
+      test: 983,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

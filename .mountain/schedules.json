@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "schedules": [
+    {
+      "id": "generalization-review",
+      "workflow": "@mountain/flows#projectReview",
+      "every": "1d",
+      "enabled": true,
+      "input": {
+        "family": "generalization",
+        "scope": "Inspect project-owned flows in .mountain/flows for generalizable patterns to promote into trailleap/mountain."
+      }
+    },
+    {
+      "id": "retro-daily",
+      "workflow": "@mountain/flows#retro",
+      "every": "1d",
+      "enabled": true,
+      "input": {
+        "limit": 20
+      }
+    },
+    {
+      "id": "architecture-review",
+      "workflow": "@mountain/flows#projectReview",
+      "every": "7d",
+      "enabled": true,
+      "input": {
+        "family": "architecture",
+        "scope": "Review dependency direction, ownership and cohesion across engine/authoring, engine/cli and mountain/flows."
+      }
+    }
+  ]
+}

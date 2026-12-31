@@ -1,5 +1,8 @@
 import { jsonSchema } from "@trailstep/authoring";
 import {
+  AGENT_CELL_ARTIFACT_MEDIA_TYPE_MAX_LENGTH,
+  AGENT_CELL_ARTIFACT_NAME_MAX_LENGTH,
+  AGENT_CELL_ARTIFACT_PATH_MAX_LENGTH,
   type AgentCellArtifact,
   agentCellArtifactJsonSchema,
 } from "../../shared/agent-cell/agent-cell.js";
@@ -53,9 +56,9 @@ export const RETRO_LIMITS = {
   defaultLimit: 20,
   maxEvidenceDigestLength: 12_000,
   maxArtifacts: 10,
-  maxArtifactNameLength: 200,
-  maxArtifactPathLength: 500,
-  maxArtifactMediaTypeLength: 200,
+  maxArtifactNameLength: AGENT_CELL_ARTIFACT_NAME_MAX_LENGTH,
+  maxArtifactPathLength: AGENT_CELL_ARTIFACT_PATH_MAX_LENGTH,
+  maxArtifactMediaTypeLength: AGENT_CELL_ARTIFACT_MEDIA_TYPE_MAX_LENGTH,
 } as const;
 
 const ISO_TIMESTAMP_PATTERN =

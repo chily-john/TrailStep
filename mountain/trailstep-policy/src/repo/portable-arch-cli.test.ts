@@ -185,8 +185,11 @@ describe("portable architecture CLI entry", () => {
     // 3759 -> 3798 edges.
     // Review/retro work-order slice 3 adds the retro workflow files under the
     // existing reviews band root: 1243 -> 1253 files and 3798 -> 3830 edges.
-    expect(written.files.total).toBe(1253);
-    expect(written.edges.total).toBe(3830);
+    // Review/retro work-order slice 4 adds the schedule command folder (7
+    // production files, 7 test files) and the shared input-validation failure
+    // helper: 1253 -> 1267 files and 3830 -> 3867 edges.
+    expect(written.files.total).toBe(1267);
+    expect(written.edges.total).toBe(3867);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

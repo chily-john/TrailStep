@@ -36,4 +36,8 @@ export const PROJECT_CONTEXT_LIMITS = {
   maxNotes: 8,
   /** Maximum characters kept in one bounded note. */
   maxNoteLength: 300,
+  /** Maximum rendered architecture section characters persisted for replay. */
+  maxArchitectureSectionLength: 40_000,
+  /** Maximum rendered verification section characters persisted for replay. */
+  maxVerificationSectionLength: 12_000,
 } as const;

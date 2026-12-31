@@ -1,10 +1,12 @@
 import {
   type authoring,
+  coerceScalarStrings,
   isPlainObject,
   normalizeShape,
   type PlainObject,
   schemaExampleForSchema,
 } from "@trailstep/core";
+
 import type { InputOverride } from "./input.types.js";
 import { CliInputError } from "./load-input.js";
 
@@ -37,6 +39,43 @@ export function applyInputOverrides(
   }
 
   return input;
+}
+
+export interface WorkflowInputFailure {
+  readonly message: string;
+  readonly details: Record<string, unknown>;
+}
+
+/**
+ * Validate one workflow input object against the workflow's declared input
+ * schema using the shared pre-run scalar-coercion semantics. One home for run,
+ * schedule add, and schedule due validation; callers render the typed failure.
+ */
+export function workflowInputFailure(
+  workflow: Workflow | undefined,
+  input: PlainObject,
+): WorkflowInputFailure | undefined {
+  const inputSchema = workflowInputValidator(workflow);
+  if (inputSchema === undefined) {
+    return undefined;
+  }
+  const inputSchemaJson = inputSchema.jsonSchema;
+  const coerced = coerceScalarStrings(input, inputSchemaJson);
+  const diagnostics = inputSchema.diagnostics(coerced);
+  if (diagnostics.length === 0) {
+    return undefined;
+  }
+  const summary = diagnostics
+    .map((diagnostic) => `${diagnostic.path} ${diagnostic.message}`)
+    .join("; ");
+  return {
+    message: `Workflow input failed schema validation: ${summary}`,
+    details: {
+      diagnostics,
+      inputSchema: inputSchemaJson,
+      exampleInput: inputTemplateForWorkflow(workflow),
+    },
+  };
 }
 
 export function workflowInputValidator(workflow?: Workflow): authoring.Schema | undefined {

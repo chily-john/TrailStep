@@ -155,6 +155,20 @@ describe("retro output schemas reuse the shared coverage shape", () => {
         })),
       }).length,
     ).toBeGreaterThan(0);
+    expect(
+      retroOutput.diagnostics({
+        ...output,
+        artifacts: [
+          { name: "n".repeat(RETRO_LIMITS.maxArtifactNameLength + 1), path: "a" },
+          { name: "a", path: "p".repeat(RETRO_LIMITS.maxArtifactPathLength + 1) },
+          {
+            name: "a",
+            path: "a",
+            mediaType: "m".repeat(RETRO_LIMITS.maxArtifactMediaTypeLength + 1),
+          },
+        ],
+      }).length,
+    ).toBeGreaterThan(0);
   });
 
   it("enforces bounded observation and proposal vocabularies and array bounds", () => {

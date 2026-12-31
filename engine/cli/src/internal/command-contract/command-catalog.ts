@@ -96,6 +96,10 @@ export const COMMAND_FLAG_SPECS = {
     equalsValueFlags: ["--branch"],
     rejectOptionLikeValueFlags: ["--branch"],
   },
+  ps: {
+    booleanFlags: ["--json", "--all", "--watch"],
+    valueFlags: ["--interval-ms"],
+  },
   runs: {
     booleanFlags: ["--json"],
     valueFlags: [],
@@ -339,6 +343,15 @@ export const COMMAND_CATALOG = [
     dispatch: "literal",
     flags: COMMAND_FLAG_SPECS.retry,
     usage: ["trailstep retry <workflow-ref> <runName> [--failed | --branch <branchId> | --fresh]"],
+  },
+  {
+    literal: "ps",
+    commandName: "ps",
+    folder: "run-lifecycle/ps",
+    doorPath: "run-lifecycle/ps/ps.ts",
+    dispatch: "literal",
+    flags: COMMAND_FLAG_SPECS.ps,
+    usage: ["trailstep ps [--json] [--all] [--watch] [--interval-ms <n>]"],
   },
   {
     literal: "runs",

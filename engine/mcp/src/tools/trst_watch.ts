@@ -1,5 +1,6 @@
 /**
- * trst_watch — thin MCP wrapper over the CLI watch machine contract.
+ * trst_watch and trst_list_runs — thin MCP wrappers over the CLI watch and
+ * fleet-observation machine contracts.
  *
  * All state classification, wait extraction, cursor persistence, timeout and
  * progress-cadence logic live in `@trailstep/cli` (backed by `@trailstep/core`).
@@ -246,6 +247,35 @@ export async function trst_watch(
     ...(onStderrLine === undefined ? {} : { onStderrLine }),
   });
   return payload as unknown as TrstWatchResult;
+}
+
+export interface TrstListRunsOptions {
+  readonly all?: boolean;
+  /** Project directory used as the spawned CLI working directory. */
+  readonly cwd?: string;
+  /** Environment overrides for the spawned CLI (merged over process.env). */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Explicit CLI entry path (highest precedence). */
+  readonly cliEntry?: string;
+  /** Home directory override passed to spawned CLI discovery (HOME/USERPROFILE). */
+  readonly homeDir?: string;
+}
+
+/** Thin MCP wrapper over `trailstep ps --json`: one non-blocking fleet snapshot. */
+export async function trstListRuns(
+  options: TrstListRunsOptions = {},
+): Promise<Record<string, unknown>> {
+  const args = ["ps", "--json"];
+  if (options.all === true) {
+    args.push("--all");
+  }
+  return await runCliJson({
+    args,
+    cwd: options.cwd ?? process.cwd(),
+    ...(options.env === undefined ? {} : { env: options.env }),
+    ...(options.cliEntry === undefined ? {} : { cliEntry: options.cliEntry }),
+    ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
+  });
 }
 
 function isVerbosity(value: unknown): value is TrstWatchVerbosity {

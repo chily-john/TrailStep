@@ -14,6 +14,7 @@ const expectedTools = [
   "trst_list_workflows",
   "trst_describe_workflow",
   "trst_run_workflow",
+  "trst_list_runs",
   "trst_watch",
   "trst_answer",
   "trst_resume",
@@ -38,8 +39,8 @@ function firstText(result: Awaited<ReturnType<Client["callTool"]>>): string {
   return typeof first === "object" && first !== null && "text" in first ? String(first.text) : "";
 }
 
-describe("fixed six-tool MCP surface", () => {
-  it("lists exactly the six static tools regardless of workflow count or legacy artifacts/config", async () => {
+describe("fixed seven-tool MCP surface", () => {
+  it("lists exactly the seven static tools regardless of workflow count or legacy artifacts/config", async () => {
     const projectDir = tmpProject("mcp-six-surface-");
     // Legacy per-workflow artifacts and the retired config key are ignored.
     const legacyDir = path.join(projectDir, ".trailstep", "mcp");
@@ -134,7 +135,7 @@ describe("fixed six-tool MCP surface", () => {
       const secondPayload = JSON.parse(firstText(second)) as { workflows: { ref: string }[] };
       expect(secondPayload.workflows.map((entry) => entry.ref)).toEqual(["project/beta"]);
 
-      // Remove alpha; the tool list is still the static six and discovery no longer returns it.
+      // Remove alpha; the tool list is still the static seven and discovery no longer returns it.
       await writeFile(
         path.join(projectDir, ".trailstep", "config.json"),
         JSON.stringify({ version: 1, workflows: { project: { beta: "./beta.mjs" } } }),

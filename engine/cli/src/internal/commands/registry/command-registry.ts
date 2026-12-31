@@ -16,6 +16,7 @@ import { cancelCommand } from "../run-control/cancel/cancel.js";
 import { continueCommand } from "../run-control/continue/continue.js";
 import { openCommand } from "../run-lifecycle/open/open.js";
 import { outputCommand } from "../run-lifecycle/output/output.js";
+import { psCommand } from "../run-lifecycle/ps/ps.js";
 import { retryCommand } from "../run-lifecycle/retry/retry.js";
 import { runOrOpenCommand } from "../run-lifecycle/run-or-open/run-or-open.js";
 import { runsCommand } from "../run-lifecycle/runs/runs.js";
@@ -43,6 +44,7 @@ const COMMAND_IMPLEMENTATIONS: Record<CatalogCommandLiteral, CliCommand<unknown>
   update: updateCommand as CliCommand<unknown>,
   run: runOrOpenCommand as CliCommand<unknown>,
   retry: retryCommand as CliCommand<unknown>,
+  ps: psCommand as CliCommand<unknown>,
   runs: runsCommand as CliCommand<unknown>,
   mcp: mcpCommand as CliCommand<unknown>,
   "skill-check": skillCheckCommand as CliCommand<unknown>,

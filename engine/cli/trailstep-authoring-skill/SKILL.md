@@ -107,7 +107,7 @@ step({ id: "review", retry: { maxAttempts: 2, retryOn: "transient" }, timeout: 3
 - Keep reusable behavior in workflow source and package exports, not generated run directories.
 - If a published workflow imports markdown prompt fragments, bundle them into the workflow entrypoint or ship copied assets at the exact runtime paths used by the built bundle.
 - Use direct refs while developing, registered refs for stable local/team names, and bundle refs for installed packages.
-- TrailStep does not generate per-workflow skills; for agent workflow discovery, use the TrailStep MCP server's six static tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_watch`, `trst_answer`, `trst_resume`) or the CLI `workflows list` / `workflows describe <ref>` discovery commands.
+- TrailStep does not generate per-workflow skills; for agent workflow discovery, use the TrailStep MCP server's seven static tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_list_runs`, `trst_watch`, `trst_answer`, `trst_resume`) or the CLI `workflows list` / `workflows describe <ref>` discovery commands.
 
 Reference forms:
 

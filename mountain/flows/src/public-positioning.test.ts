@@ -51,6 +51,7 @@ describe("public package positioning", () => {
       projectReview: "./dist/index.js#projectReview",
       retro: "./dist/index.js#retro",
       validation: "./dist/index.js#validation",
+      implementationLoop: "./dist/index.js#implementationLoop",
     });
     expect(readme).toMatch(/public/i);
     expect(readme).toMatch(/reusable/i);
@@ -62,6 +63,7 @@ describe("public package positioning", () => {
     expect(readme).toContain("@mountain/flows#projectReview");
     expect(readme).toContain("@mountain/flows#retro");
     expect(readme).toContain("@mountain/flows#validation");
+    expect(readme).toContain("@mountain/flows#implementationLoop");
     expect(readme).not.toContain("@mountain/flows#delegate");
 
     const forbiddenPublicPhraseSources = [

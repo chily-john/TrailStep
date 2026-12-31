@@ -26,6 +26,7 @@ export type {
   AgentCellOutput,
   AgentCellProfileId,
   AgentCellWorktreeInput,
+  FindingReviewResult,
 } from "./schema.js";
 export {
   AGENT_CELL_ARTIFACT_MEDIA_TYPE_MAX_LENGTH,
@@ -34,6 +35,7 @@ export {
   AGENT_CELL_CHECK_COMMAND_MAX_LENGTH,
   AGENT_CELL_FINDING_SUMMARY_MAX_LENGTH,
   agentCellArtifactJsonSchema,
+  agentCellCheckJsonSchema,
   agentCellFindingJsonSchema,
   agentCellFindingsJsonSchema,
   isValidAgentCellChecks,

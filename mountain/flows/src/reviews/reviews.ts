@@ -1,11 +1,12 @@
 /**
  * Front door for the review/retro workflow band.
  *
- * The band groups read-only review workflows (`project-review`, and the planned
- * `retro`) under one declared architecture group root so `mountain/flows/src`
- * keeps legal G5 owner-folder width. This door owns the shared review workflow
- * status vocabulary and the bounded optional `.mountain/flows` store reader
- * reused by the review and retro workflows.
+ * The band groups the review/retro workflows (`project-review`, `retro`) and
+ * the bounded `implementationLoop` workflow under one declared architecture
+ * group root so `mountain/flows/src` keeps legal G5 owner-folder width. This
+ * door owns the shared review workflow status vocabulary and the bounded
+ * optional `.mountain/flows` store reader reused by the review and retro
+ * workflows.
  */
 import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";

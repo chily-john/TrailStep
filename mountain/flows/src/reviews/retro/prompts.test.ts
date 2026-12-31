@@ -113,4 +113,18 @@ describe("retroPrompt", () => {
     expect(prompt).not.toContain("pnpm verify");
     expect(prompt).not.toContain("arch:check");
   });
+  it("integrates shared observation guidance and flags unobserved surfaces with refinements", () => {
+    const prompt = retroPrompt({ input: preparedInput() });
+
+    expect(prompt).toContain("## Real-surface validation");
+    expect(prompt).toMatch(/Use the real product surface when one is declared/i);
+    expect(prompt).toMatch(/State honestly when a surface could not be observed/i);
+    expect(prompt).toMatch(/inspect recorded surface evidence/i);
+    expect(prompt).toMatch(/flag any declared surface that was not observed/i);
+    expect(prompt).toMatch(
+      /flag any declared surface that was not observed or lacks recorded evidence/i,
+    );
+    expect(prompt).toMatch(/prompt-refinement or workflow-refinement proposals/i);
+    expect(prompt).toMatch(/Never modify, create, delete, move, or commit files/i);
+  });
 });

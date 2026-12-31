@@ -607,6 +607,76 @@ describe("declared workflow routing", () => {
     expect(startedStepIds(result)).toEqual(workflows.retro);
   });
 
+  it("visits exactly the declared implementationLoop completed step ids in a stubbed dry run", async () => {
+    const cwd = tmpProject("trailstep-flows-loop-routing-");
+    const pass = 'node -e "process.exit(0)"';
+    await mkdir(path.join(cwd, ".mountain"), { recursive: true });
+    await writeFile(
+      path.join(cwd, ".mountain", "verification.json"),
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          commands: {
+            edit: pass,
+            focusedTests: pass,
+            fullGate: pass,
+            realSurface: pass,
+            generatedSync: pass,
+          },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+
+    const outputs: Record<string, Record<string, unknown>> = {
+      plan: {
+        status: "completed",
+        summary: "Stubbed plan completed.",
+        plan: "1. Change src/example.ts.",
+      },
+      "plan-review": {
+        status: "completed",
+        summary: "Stubbed plan review completed.",
+        findings: [],
+      },
+      implement: {
+        status: "completed",
+        summary: "Stubbed implement completed.",
+        changedFiles: ["src/example.ts"],
+      },
+      review: {
+        status: "completed",
+        summary: "Stubbed review completed.",
+        findings: [],
+      },
+    };
+    const result = await runWorkflow({
+      workflow: createFlows.implementationLoop,
+      input: { request: "Route the implementation loop workflow." },
+      cwd,
+      runName: "routing-loop-completed",
+      trailstepConfig: stubTrailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        const match = request.outputFile.match(/\/steps\/\d+-([^/]+)\//);
+        const stepId = match?.[1];
+        const output = stepId === undefined ? undefined : outputs[stepId];
+        if (output === undefined) {
+          throw new Error(`Unexpected agent request: ${request.outputFile}`);
+        }
+        await writeFile(request.outputFile, JSON.stringify(output), "utf8");
+        return { exitCode: 0 };
+      },
+    });
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toMatchObject({ status: "completed", changedFiles: ["src/example.ts"] });
+    expect(startedStepIds(result)).toEqual(workflows.implementationLoop.completed);
+  });
+
   it("visits exactly the declared orchestrator verify step ids in a stubbed dry run", async () => {
     const result = await dryRunOrchestratorVerify();
     expect(result.status).toBe("success");

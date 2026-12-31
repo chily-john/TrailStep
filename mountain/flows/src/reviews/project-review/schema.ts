@@ -2,6 +2,7 @@ import { jsonSchema } from "@trailstep/authoring";
 import {
   type AgentCellFinding,
   agentCellFindingsJsonSchema,
+  type FindingReviewResult,
 } from "../../shared/agent-cell/agent-cell.js";
 import {
   type EvidenceCoverage,
@@ -119,11 +120,7 @@ export const projectReviewInput = jsonSchema<ProjectReviewInput>({
   additionalProperties: false,
 });
 
-export interface ProjectReviewAnalysis extends Record<string, unknown> {
-  readonly status: ReviewWorkflowStatus;
-  readonly summary: string;
-  readonly findings: readonly AgentCellFinding[];
-}
+export type ProjectReviewAnalysis = FindingReviewResult;
 
 /** Typed bounded output of the single review analysis pass. */
 export const projectReviewAnalysisShape = jsonSchema<ProjectReviewAnalysis>({

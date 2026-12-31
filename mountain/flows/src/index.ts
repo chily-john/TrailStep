@@ -4,6 +4,11 @@ export { grillItAway } from "./grill-it-away/grill-it-away.js";
 export type { OrchestratorInput, OrchestratorOutput } from "./orchestrator/orchestrator.js";
 export { orchestrator } from "./orchestrator/orchestrator.js";
 export type {
+  ImplementationLoopInput,
+  ImplementationLoopOutput,
+} from "./reviews/implementation-loop/implementation-loop.js";
+export { implementationLoop } from "./reviews/implementation-loop/implementation-loop.js";
+export type {
   ProjectReviewInput,
   ProjectReviewOutput,
 } from "./reviews/project-review/project-review.js";

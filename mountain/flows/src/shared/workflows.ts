@@ -34,6 +34,7 @@ export type CreateFlowsWorkflowId =
   | "agentCell"
   | "architectureCharter"
   | "grillItAway"
+  | "implementationLoop"
   | "orchestrator"
   | "projectReview"
   | "retro"
@@ -244,6 +245,64 @@ const retroRoute = [
   "finalize-retro",
 ] as const satisfies WorkflowRoute;
 
+/**
+ * `implementationLoop` runs one bounded implementation loop: deterministic
+ * preparation, planner -> plan reviewer (one bounded plan revision), editing
+ * implementation, deterministic validation, read-only review, and bounded fix
+ * attempts on failed validation or blocking review findings. `done` aggregates
+ * the typed output; attempts that exhaust the fix budget route directly to
+ * `done` blocked.
+ */
+const implementationLoopCompleted = [
+  "prepare-loop",
+  "plan",
+  "plan-review",
+  "implement",
+  "validate",
+  "review",
+  "done",
+] as const;
+const implementationLoopRoutes = {
+  completed: implementationLoopCompleted,
+  "plan-revision": [
+    "prepare-loop",
+    "plan",
+    "plan-review",
+    "plan",
+    "plan-review",
+    "implement",
+    "validate",
+    "review",
+    "done",
+  ],
+  "validation-fix": [
+    "prepare-loop",
+    "plan",
+    "plan-review",
+    "implement",
+    "validate",
+    "fix",
+    "validate",
+    "review",
+    "done",
+  ],
+  "review-fix": [
+    "prepare-loop",
+    "plan",
+    "plan-review",
+    "implement",
+    "validate",
+    "review",
+    "fix",
+    "validate",
+    "review",
+    "done",
+  ],
+  "plan-blocked": ["prepare-loop", "plan", "done"],
+  "plan-review-blocked": ["prepare-loop", "plan", "plan-review", "plan", "plan-review", "done"],
+  "validation-blocked": ["prepare-loop", "plan", "plan-review", "implement", "validate", "done"],
+} as const satisfies WorkflowRoutes;
+
 /** `validation` is one deterministic linear route with no agent step. */
 const validationRoute = [
   "load-verification",
@@ -257,6 +316,7 @@ export const workflows = {
   agentCell: agentCellRoutes,
   architectureCharter: architectureCharterRoutes,
   grillItAway: grillItAwayRoute,
+  implementationLoop: implementationLoopRoutes,
   orchestrator: orchestratorRoutes,
   projectReview: projectReviewRoute,
   retro: retroRoute,

@@ -223,8 +223,10 @@ describe("portable architecture CLI entry", () => {
     // helper: 1253 -> 1267 files and 3830 -> 3867 edges.
     // Rebasing feedback-loops onto that base merges the Phase A/B work with the
     // review/retro/schedule work: 1267 -> 1325 files and 3867 -> 4062 edges.
-    expect(written.files.total).toBe(1325);
-    expect(written.edges.total).toBe(4062);
+    // Final Phase C implementation-loop slice: 1325 -> 1334 files and 4062 ->
+    // 4101 edges.
+    expect(written.files.total).toBe(1334);
+    expect(written.edges.total).toBe(4101);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

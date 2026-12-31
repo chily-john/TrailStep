@@ -24,7 +24,8 @@
       "architectureCharter": "./dist/index.js#architectureCharter",
       "projectReview": "./dist/index.js#projectReview",
       "retro": "./dist/index.js#retro",
-      "validation": "./dist/index.js#validation"
+      "validation": "./dist/index.js#validation",
+      "implementationLoop": "./dist/index.js#implementationLoop"
     }
   },
   "main": "./dist/index.js",

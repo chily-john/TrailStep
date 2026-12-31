@@ -110,4 +110,18 @@ describe("projectReviewPrompt family guidance", () => {
     expect(prompt).toContain("availability: degraded");
     expect(prompt).toContain("without assuming charter rulings");
   });
+  it("integrates shared observation guidance with real-evidence and honest-gap discipline", () => {
+    const prompt = projectReviewPrompt({ input: preparedInput("bug-hunt") });
+
+    expect(prompt).toContain("## Real-surface validation");
+    expect(prompt).toMatch(/Use the real product surface when one is declared/i);
+    expect(prompt).toMatch(/State honestly when a surface could not be observed/i);
+    expect(prompt).toMatch(/inspect recorded surface evidence/i);
+    expect(prompt).toMatch(/flag any declared surface that was not observed/i);
+    expect(prompt).toMatch(/inspect real observable evidence/i);
+    expect(prompt).toMatch(/use or break the relevant surface/i);
+    expect(prompt).toMatch(
+      /state honestly any declared surface or behavior you could not observe/i,
+    );
+  });
 });

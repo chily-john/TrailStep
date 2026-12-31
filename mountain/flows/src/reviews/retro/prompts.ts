@@ -1,4 +1,5 @@
 import { list, promptSections, section } from "@trailstep/authoring";
+import { observationGuidance } from "../../shared/agent-cell/agent-cell.js";
 import {
   RETRO_OBSERVATION_CATEGORIES,
   RETRO_PROPOSAL_KINDS,
@@ -57,6 +58,7 @@ export function retroPrompt({ input }: { readonly input: RetroPromptInput }): st
     ),
     architectureSection,
     input.optionalContext.verificationSection,
+    section("Real-surface validation", observationGuidance("reviewer")),
     section(
       "Bounded observations and proposals policy",
       list([
@@ -64,6 +66,7 @@ export function retroPrompt({ input }: { readonly input: RetroPromptInput }): st
         "Observations describe what the evidence shows. Each observation requires `statement` (at most 500 characters), optional `category` (one of workflow, prompt, process, evidence, or generalization), and `evidenceRunIds` (at most 10 run ids, 200 characters each).",
         "Proposals recommend an action. Each proposal requires `kind`, `summary` (at most 500 characters), `rationale` (at most 1000 characters), `evidenceRunIds`, and optional `target` (at most 500 characters). Proposal kinds are workflow-refinement, prompt-refinement, open-issue, promotion, and process-change.",
         "Cite only run ids that appear in the bounded evidence digest; never invent run ids. When evidence coverage is partial or unknown, or the digest is empty or truncated, report that limitation explicitly in observations and the summary instead of guessing.",
+        "Inspect real observable evidence rather than accepting summaries; flag any declared surface that was not observed or lacks recorded evidence, and emit prompt-refinement or workflow-refinement proposals for unobserved surfaces and observation gaps.",
         "Keep observations and proposals distinct: observations are grounded facts, proposals are bounded recommendations. Use `promotion` proposals only for generalizable flows or points from the project flow store.",
         "If you cannot assess the requested evidence or scope, return status `blocked` with a summary explaining why and empty or partial arrays instead of guessing.",
       ]),

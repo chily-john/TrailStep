@@ -385,19 +385,19 @@ describe("real registry", () => {
       layer: "mountain",
       gate: "block",
       files: {
-        total: 268,
-        production: 188,
-        tests: 80,
+        total: 277,
+        production: 194,
+        tests: 83,
         components: 0,
       },
       edges: {
-        total: 724,
+        total: 763,
         production: {
-          total: 499,
-          value: 361,
-          type: 138,
+          total: 532,
+          value: 387,
+          type: 145,
         },
-        test: 225,
+        test: 231,
         component: {
           total: 0,
           value: 0,
@@ -797,16 +797,24 @@ describe("real registry", () => {
     // aggregate: files 1267 -> 1325 (production 858 -> 889, tests 408 -> 435),
     // edges 3867 -> 4062 (production 2881 -> 2971: value 1902 -> 1966, type
     // 979 -> 1005; test 983 -> 1088).
+    // Final Phase C implementation-loop slice adds the implementation-loop
+    // workflow modules under the existing reviews band root (6 production files
+    // and 3 test files) plus prompt/role/registration routing coverage: flows
+    // files 268 -> 277 (production 188 -> 194, tests 80 -> 83), edges 724 ->
+    // 763 (production 499 -> 532: value 361 -> 387, type 138 -> 145; test 225
+    // -> 231). Aggregate files 1325 -> 1334 (production 889 -> 895, tests 435
+    // -> 438), edges 4062 -> 4101 (production 2971 -> 3004: value 1966 -> 1992,
+    // type 1005 -> 1012; test 1088 -> 1094).
     expect(report.scorecard.files).toEqual({
-      total: 1325,
-      production: 889,
-      tests: 435,
+      total: 1334,
+      production: 895,
+      tests: 438,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 4062,
-      production: { total: 2971, value: 1966, type: 1005 },
-      test: 1088,
+      total: 4101,
+      production: { total: 3004, value: 1992, type: 1012 },
+      test: 1094,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

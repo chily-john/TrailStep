@@ -34,6 +34,17 @@ export interface AgentCellCheck extends Record<string, unknown> {
 }
 
 export const MAX_AGENT_CELL_FINDINGS = 20;
+/**
+ * Shared typed review-analysis shape (`status`, bounded `summary`, shared
+ * findings array) reused by project review and implementation-loop review
+ * steps instead of declaring competing copies.
+ */
+export interface FindingReviewResult extends Record<string, unknown> {
+  readonly status: "completed" | "blocked";
+  readonly summary: string;
+  readonly findings: readonly AgentCellFinding[];
+}
+
 export const MAX_AGENT_CELL_CHECKS = 20;
 export const AGENT_CELL_ARTIFACT_NAME_MAX_LENGTH = 200;
 export const AGENT_CELL_ARTIFACT_PATH_MAX_LENGTH = 500;
@@ -251,7 +262,7 @@ export const agentCellFindingsJsonSchema = {
   maxItems: MAX_AGENT_CELL_FINDINGS,
 } as const;
 
-const agentCellCheckShape = {
+export const agentCellCheckJsonSchema = {
   type: "object",
   properties: {
     command: { type: "string", maxLength: AGENT_CELL_CHECK_COMMAND_MAX_LENGTH },
@@ -262,6 +273,8 @@ const agentCellCheckShape = {
   required: ["command", "passed", "provenance"],
   additionalProperties: false,
 } as const;
+
+const agentCellCheckShape = agentCellCheckJsonSchema;
 
 const agentCellWorktreeInputShape = {
   type: "object",

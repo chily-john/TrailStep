@@ -1,4 +1,5 @@
 import { list, promptSections, section } from "@trailstep/authoring";
+import { observationGuidance } from "../../shared/agent-cell/agent-cell.js";
 import type { ProjectReviewFamily, ProjectReviewPromptInput } from "./schema.js";
 
 /**
@@ -82,6 +83,7 @@ export function projectReviewPrompt({
     section("Review family guidance", PROJECT_REVIEW_FAMILY_GUIDANCE[normalized.family]),
     architectureSection,
     input.verificationSection,
+    section("Real-surface validation", observationGuidance("reviewer")),
     input.evidenceDigest,
     input.projectFlowsDigest,
     section(
@@ -89,6 +91,8 @@ export function projectReviewPrompt({
       list([
         `Return at most ${normalized.maxFindings} finding(s); never exceed the schema limit of 20.`,
         "Each finding is closed: severity is `blocking` or `advisory`, summary is required (at most 500 characters), and file and requiredFix are optional bounded strings.",
+        "Inspect real observable evidence (source, commands, artifacts, and declared surfaces) instead of assuming it is correct; use or break the relevant surface where the review family and scope warrant it.",
+        "State honestly any declared surface or behavior you could not observe and flag it as a gap instead of treating it as passing.",
         "A finding must describe an observable issue grounded in the scope, not a stylistic preference. Use blocking severity only for correctness, durability, security, or boundary violations; advisories never block.",
         "If you cannot assess the requested scope, return status `blocked` with a summary explaining why and an empty or partial findings list instead of guessing.",
       ]),

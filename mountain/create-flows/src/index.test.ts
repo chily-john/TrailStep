@@ -19,6 +19,7 @@ describe("@trailstep/create-flows deprecated alias", () => {
       "agentCell",
       "architectureCharter",
       "grillItAway",
+      "implementationLoop",
       "orchestrator",
       "projectReview",
       "retro",

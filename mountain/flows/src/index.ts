@@ -3,6 +3,11 @@ export { grillItAway } from "./grill-it-away/grill-it-away.js";
 export type { OrchestratorInput, OrchestratorOutput } from "./orchestrator/orchestrator.js";
 export { orchestrator } from "./orchestrator/orchestrator.js";
 export type {
+  ProjectReviewInput,
+  ProjectReviewOutput,
+} from "./reviews/project-review/project-review.js";
+export { projectReview } from "./reviews/project-review/project-review.js";
+export type {
   AgentCellCheck,
   AgentCellFinding,
   AgentCellInput,
@@ -12,11 +17,11 @@ export type {
   AgentCellWorktreeInput,
 } from "./shared/agent-cell/agent-cell.js";
 export { agentCell } from "./shared/agent-cell/agent-cell.js";
-export { takeItAway } from "./take-it-away/take-it-away.js";
 export type {
   CreateFlowsWorkflowId,
   DeclaredWorkflowRouting,
   WorkflowRoute,
   WorkflowRoutes,
-} from "./workflows.js";
-export { workflows } from "./workflows.js";
+} from "./shared/shared.js";
+export { workflows } from "./shared/shared.js";
+export { takeItAway } from "./take-it-away/take-it-away.js";

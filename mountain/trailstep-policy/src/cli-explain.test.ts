@@ -85,7 +85,7 @@ describe("arch:explain", () => {
     // writer`, bringing it to nine. The declared distinctions it now carries
     // render under each owner.
     expect(text).toContain("Concept roster: 9 concept(s) in this tree (0 unowned, 0 needs-move)");
-    expect(text).toContain("workflow routing: aligned — mountain/flows/src/workflows.ts");
+    expect(text).toContain("workflow routing: aligned — mountain/flows/src/shared/workflows.ts");
   });
 
   it("renders each tree's actual band roots for G5 instead of only core's", () => {

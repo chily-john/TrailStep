@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import { baseRevisionResult } from "../test/fixtures/architecture-charter/fixtures.js";
 import * as createFlows from "./index.js";
-import { type DeclaredWorkflowRouting, type WorkflowRoute, workflows } from "./workflows.js";
+import { type DeclaredWorkflowRouting, type WorkflowRoute, workflows } from "./shared/shared.js";
 
 /**
  * Routing is executable code, so this package-level invariant test proves the
@@ -503,6 +503,30 @@ describe("declared workflow routing", () => {
     );
     expect(question.status).toBe("waiting");
     expect(startedStepIds(question)).toEqual(workflows.agentCell.question);
+  });
+
+  it("visits exactly the declared projectReview step ids in a stubbed dry run", async () => {
+    const cwd = tmpProject("trailstep-flows-project-review-routing-");
+
+    const result = await runWorkflowWithStubs(
+      createFlows.projectReview,
+      { family: "architecture", scope: "Route the project review workflow." },
+      {
+        cwd,
+        runName: "routing-project-review-completed",
+        stubs: {
+          review: {
+            output: {
+              status: "completed",
+              summary: "Stubbed project review completed.",
+              findings: [],
+            },
+          },
+        },
+      },
+    );
+    expect(result.status).toBe("success");
+    expect(startedStepIds(result)).toEqual(workflows.projectReview);
   });
 
   it("visits exactly the declared orchestrator verify step ids in a stubbed dry run", async () => {

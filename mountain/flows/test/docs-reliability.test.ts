@@ -10,7 +10,8 @@ import {
   planArchitecturePublication,
 } from "../src/architecture-charter/steps/approval/publish.js";
 import { INVENTORY_CACHE_PATH } from "../src/architecture-charter/steps/inventory/source.js";
-import { architectureCharter } from "../src/index.js";
+import { architectureCharter, projectReview } from "../src/index.js";
+import { projectReviewInput } from "../src/reviews/project-review/schema.js";
 import {
   MAX_STORY_REVIEW_ATTEMPTS,
   MAX_STORY_VALIDATION_ATTEMPTS,
@@ -102,6 +103,44 @@ describe("create-flows reliability documentation", () => {
     for (const pattern of misleadingPackagePatterns) {
       expect(packageReadme).not.toMatch(pattern);
     }
+  });
+});
+
+describe("projectReview reliability documentation", () => {
+  it("documents the registered id, valid example input, families, optional context and bounds", async () => {
+    const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+    const start = readme.indexOf("### `projectReview`");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const nextSection = readme.indexOf("\n### `", start + 1);
+    expect(nextSection).toBeGreaterThan(start);
+    const section = readme.slice(start, nextSection);
+
+    const documentedId = readme.match(/^- `projectReview`: default registered id `([^`]+)`;/m);
+    expect(documentedId).not.toBeNull();
+    expect(documentedId?.[1]).toBe(projectReview.id);
+
+    const jsonExample = section.match(/```json\n([\s\S]*?)```/);
+    expect(jsonExample).not.toBeNull();
+    const exampleInput: unknown = JSON.parse(jsonExample?.[1] ?? "");
+    expect(projectReviewInput.validate(exampleInput)).toBe(true);
+
+    for (const family of [
+      "security",
+      "architecture",
+      "docs",
+      "bug-hunt",
+      "red-team",
+      "review-of-review",
+      "generalization",
+    ]) {
+      expect(section).toContain(`\`${family}\``);
+    }
+    expect(section).toMatch(/read-only/i);
+    expect(section).toMatch(/never edits project source/i);
+    expect(section).toContain("no project flow store yet");
+    expect(section).toMatch(/malformed, unsupported or unreadable verification data/i);
+    expect(section).toMatch(/maxFindings/);
+    expect(section).toMatch(/shared finding shape/);
   });
 });
 

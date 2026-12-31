@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   AGENT_CELL_CHECK_COMMAND_MAX_LENGTH,
   AGENT_CELL_FINDING_SUMMARY_MAX_LENGTH,
+  agentCellFindingJsonSchema,
+  agentCellFindingsJsonSchema,
   MAX_AGENT_CELL_CHECKS,
   MAX_AGENT_CELL_FINDINGS,
   normalizeAgentCellChecks,
@@ -121,6 +123,28 @@ describe("agent-cell required-only input template", () => {
     expect(agentCellInputShape.diagnostics(template)).toEqual([]);
     const normalized = normalizeAgentCellInput(template);
     expect("verification" in normalized).toBe(false);
+  });
+});
+
+describe("shared finding schema fragments", () => {
+  it("uses one bounded finding fragment in cell outputs and exposes the shared limits", () => {
+    const turnSchema = agentCellTurnOutputShape.jsonSchema as {
+      readonly properties?: Record<string, unknown>;
+    };
+    const finalSchema = agentCellOutputShape.jsonSchema as {
+      readonly properties?: Record<string, unknown>;
+    };
+
+    expect(turnSchema.properties?.findings).toEqual(agentCellFindingsJsonSchema);
+    expect(finalSchema.properties?.findings).toEqual(agentCellFindingsJsonSchema);
+    expect(agentCellFindingsJsonSchema.items).toBe(agentCellFindingJsonSchema);
+    expect(agentCellFindingsJsonSchema.maxItems).toBe(MAX_AGENT_CELL_FINDINGS);
+    expect(agentCellFindingJsonSchema.required).toEqual(["severity", "summary"]);
+    expect(agentCellFindingJsonSchema.additionalProperties).toBe(false);
+    expect(agentCellFindingJsonSchema.properties.severity.enum).toEqual(["blocking", "advisory"]);
+    expect(agentCellFindingJsonSchema.properties.summary.maxLength).toBe(
+      AGENT_CELL_FINDING_SUMMARY_MAX_LENGTH,
+    );
   });
 });
 

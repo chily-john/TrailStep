@@ -15,3 +15,10 @@ export {
   STORY_DOCTOR_VALIDATION_FAILURE_THRESHOLD,
 } from "./review-limits.js";
 export { STORY_BOUNDARY, STORY_CONTEXT_END, STORY_CONTEXT_START } from "./story-format.js";
+export type {
+  CreateFlowsWorkflowId,
+  DeclaredWorkflowRouting,
+  WorkflowRoute,
+  WorkflowRoutes,
+} from "./workflows.js";
+export { workflows } from "./workflows.js";

@@ -11,7 +11,7 @@ import {
   ORCHESTRATOR_ARCHITECTURE_REFS,
   orchestratorArchitectureRefsForStep,
 } from "../shared/architecture-context/architecture-context.js";
-import { workflows } from "../workflows.js";
+import { workflows } from "../shared/shared.js";
 import { orchestrator } from "./orchestrator.js";
 import {
   ORCHESTRATOR_FAILURE_CODES,

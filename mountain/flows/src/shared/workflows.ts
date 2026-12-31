@@ -35,6 +35,7 @@ export type CreateFlowsWorkflowId =
   | "architectureCharter"
   | "grillItAway"
   | "orchestrator"
+  | "projectReview"
   | "takeItAway";
 
 /** The ordered step ids one terminal scenario visits. */
@@ -221,10 +222,21 @@ const orchestratorRoutes = {
   "dispatch-and-ask-human": ["load-charter", "decide", "dispatch", "decide", "ask-human", "decide"],
 } as const satisfies WorkflowRoutes;
 
+/**
+ * `projectReview` runs one bounded read-only review pass: deterministic prep,
+ * one typed review prompt, deterministic finalization into the typed output.
+ */
+const projectReviewRoute = [
+  "prepare-review",
+  "review",
+  "finalize-review",
+] as const satisfies WorkflowRoute;
+
 export const workflows = {
   agentCell: agentCellRoutes,
   architectureCharter: architectureCharterRoutes,
   grillItAway: grillItAwayRoute,
   orchestrator: orchestratorRoutes,
+  projectReview: projectReviewRoute,
   takeItAway: takeItAwayRoutes,
 } as const satisfies Record<CreateFlowsWorkflowId, DeclaredWorkflowRouting>;

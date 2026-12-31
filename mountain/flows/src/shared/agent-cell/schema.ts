@@ -208,7 +208,12 @@ const agentCellArtifactShape = {
   additionalProperties: false,
 } as const;
 
-const agentCellFindingShape = {
+/**
+ * Shared JSON-schema fragment for one bounded `AgentCellFinding`. Other
+ * workflows that report findings (for example `projectReview`) reference this
+ * fragment instead of declaring a competing finding schema or severity list.
+ */
+export const agentCellFindingJsonSchema = {
   type: "object",
   properties: {
     severity: { type: "string", enum: ["blocking", "advisory"] },
@@ -218,6 +223,13 @@ const agentCellFindingShape = {
   },
   required: ["severity", "summary"],
   additionalProperties: false,
+} as const;
+
+/** Shared JSON-schema fragment for bounded findings arrays (at most 20 items). */
+export const agentCellFindingsJsonSchema = {
+  type: "array",
+  items: agentCellFindingJsonSchema,
+  maxItems: MAX_AGENT_CELL_FINDINGS,
 } as const;
 
 const agentCellCheckShape = {
@@ -295,11 +307,7 @@ export const agentCellOutputShape = jsonSchema<AgentCellOutput>({
     result: { type: "string" },
     changedFiles: { type: "array", items: { type: "string" } },
     artifacts: { type: "array", items: agentCellArtifactShape },
-    findings: {
-      type: "array",
-      items: agentCellFindingShape,
-      maxItems: MAX_AGENT_CELL_FINDINGS,
-    },
+    findings: agentCellFindingsJsonSchema,
     checks: {
       type: "array",
       items: agentCellCheckShape,
@@ -337,11 +345,7 @@ export const agentCellTurnOutputShape = jsonSchema<AgentCellTurnOutput>({
     result: { type: "string" },
     changedFiles: { type: "array", items: { type: "string" } },
     artifacts: { type: "array", items: agentCellArtifactShape },
-    findings: {
-      type: "array",
-      items: agentCellFindingShape,
-      maxItems: MAX_AGENT_CELL_FINDINGS,
-    },
+    findings: agentCellFindingsJsonSchema,
     checks: {
       type: "array",
       items: agentCellCheckShape,

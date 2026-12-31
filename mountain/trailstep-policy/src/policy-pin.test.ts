@@ -349,10 +349,10 @@ const _PINNED_CORE_CONCEPTS = [
   },
   {
     concept: "workflow routing",
-    ownerPath: "mountain/flows/src/workflows.ts",
+    ownerPath: "mountain/flows/src/shared/workflows.ts",
     symbols: ["workflows"],
     status: "aligned",
-    note: "Routing is declared per package: `mountain/flows/src/workflows.ts` is the remaining owner. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
+    note: "Routing is declared per package: `mountain/flows/src/shared/workflows.ts` is the remaining owner. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
     distinctFrom: [
       {
         types: ["RunnableWorkflowInvocationNode", "WorkflowInvocationNode"],
@@ -913,6 +913,11 @@ const _PINNED_CREATE_FLOWS_RANKS = [
         targetGroup: "systems",
       },
       {
+        name: "reviews",
+        root: "mountain/flows/src/reviews",
+        targetGroup: "systems",
+      },
+      {
         name: "take-it-away",
         root: "mountain/flows/src/take-it-away",
         targetGroup: "systems",
@@ -1185,10 +1190,10 @@ const PINNED_TREES = [
       },
       {
         concept: "workflow routing",
-        ownerPath: "mountain/flows/src/workflows.ts",
+        ownerPath: "mountain/flows/src/shared/workflows.ts",
         symbols: ["workflows"],
         status: "aligned",
-        note: "Routing is declared per package: `mountain/flows/src/workflows.ts` is the remaining owner. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
+        note: "Routing is declared per package: `mountain/flows/src/shared/workflows.ts` is the remaining owner. Each colocated `workflow-routing.test.ts` proves it three ways (AST step-id inventory, registration coverage, stubbed dry runs), so the route is declared data rather than step.ts do() bodies plus trailstep.workflows. The two pairs below are the route's carrier types: the authored node and its runtime-erased view, and the root-array scheduler's option bag beside one branch's.",
         distinctFrom: [
           {
             types: ["RunnableWorkflowInvocationNode", "WorkflowInvocationNode"],
@@ -1966,6 +1971,11 @@ const PINNED_TREES = [
           {
             name: "orchestrator",
             root: "mountain/flows/src/orchestrator",
+            targetGroup: "systems",
+          },
+          {
+            name: "reviews",
+            root: "mountain/flows/src/reviews",
             targetGroup: "systems",
           },
           {

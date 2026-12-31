@@ -21,7 +21,8 @@
       "orchestrator": "./dist/index.js#orchestrator",
       "takeItAway": "./dist/index.js#takeItAway",
       "grillItAway": "./dist/index.js#grillItAway",
-      "architectureCharter": "./dist/index.js#architectureCharter"
+      "architectureCharter": "./dist/index.js#architectureCharter",
+      "projectReview": "./dist/index.js#projectReview"
     }
   },
   "main": "./dist/index.js",

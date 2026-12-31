@@ -46,7 +46,7 @@ Current phase status and open ordering amendments live in that doc, not here.
 │   └── provider-pi/      # Pi provider adapter package (`@trailstep/provider-pi`)
 ├── trailleap/            # Composable process block layer (empty until block content is admitted)
 ├── mountain/            # Opinionated factory layer (`@mountain/*`)
-│   ├── flows/            # Reusable workflow package (`@mountain/flows`: orchestrator, agent-cell, architecture-charter, grill-it-away, take-it-away)
+│   ├── flows/            # Reusable workflow package (`@mountain/flows`: orchestrator, agent-cell, architecture-charter, grill-it-away, project-review, take-it-away)
 │   ├── create-flows/     # Deprecated `@trailstep/create-flows` compatibility alias for `@mountain/flows`
 │   ├── arch/             # Generic architecture checker (`@mountain/arch`)
 │   ├── policy/           # Generic manifest schema, defaults and loader (`@mountain/policy`)

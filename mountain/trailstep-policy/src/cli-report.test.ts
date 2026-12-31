@@ -385,19 +385,19 @@ describe("real registry", () => {
       layer: "mountain",
       gate: "block",
       files: {
-        total: 212,
-        production: 152,
-        tests: 60,
+        total: 231,
+        production: 162,
+        tests: 69,
         components: 0,
       },
       edges: {
-        total: 572,
+        total: 611,
         production: {
-          total: 386,
-          value: 280,
-          type: 106,
+          total: 410,
+          value: 298,
+          type: 112,
         },
-        test: 186,
+        test: 201,
         component: {
           total: 0,
           value: 0,
@@ -758,16 +758,29 @@ describe("real registry", () => {
     // files 1222 -> 1224 (production 834 -> 835, tests 387 -> 388), edges
     // 3756 -> 3759 (production 2813 -> 2815: value 1845 -> 1846, type 968 ->
     // 969; test 940 -> 941).
+    // Review/retro work-order slice 2 adds the projectReview workflow and
+    // shared project-context helpers (9 production files, 8 test files) and
+    // moves the routing manifest into shared: flows files 212 -> 229
+    // (production 152 -> 161, tests 60 -> 68), edges 572 -> 608 (production
+    // 386 -> 408: value 280 -> 296, type 106 -> 112; test 186 -> 200).
+    // The slice 2 blocking-placement fix nests project-review under the
+    // declared reviews band root with its owned reviews.ts door and colocated
+    // reviews.test.ts: flows files 229 -> 231 (production 161 -> 162, tests
+    // 68 -> 69), edges 608 -> 611 (production 408 -> 410: value 296 -> 298,
+    // type 112; test 200 -> 201).
+    // Aggregate files 1224 -> 1243 (production 835 -> 845, tests 388 -> 397),
+    // edges 3759 -> 3798 (production 2815 -> 2839: value 1846 -> 1864,
+    // type 969 -> 975; test 941 -> 956).
     expect(report.scorecard.files).toEqual({
-      total: 1224,
-      production: 835,
-      tests: 388,
+      total: 1243,
+      production: 845,
+      tests: 397,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3759,
-      production: { total: 2815, value: 1846, type: 969 },
-      test: 941,
+      total: 3798,
+      production: { total: 2839, value: 1864, type: 975 },
+      test: 956,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

@@ -5,18 +5,19 @@
 ## Workflows
 
 - `agentCell`: default registered id `agent-cell`; the generic bounded-agent cell workflow. It runs one focused working-agent loop with run-local rolling memory, typed structured output, optional parent/human questions, changed-file/artifact collection, notifications, and managed-worktree cleanup. A single `agentCell` workflow covers the `general`, `explorer`, `planner`, `plan-reviewer`, `implementer`, `reviewer`, and `validator` profiles; there are no per-profile preset workflows. It is the cell primitive an orchestrator fans out with core `parallel()` and distinct explicit `branchId` invocation options.
+- `projectReview`: default registered id `project-review`; one bounded, read-only project review pass for a selected family (`security`, `architecture`, `docs`, `bug-hunt`, `red-team`, `review-of-review`, or `generalization`) with a typed bounded scope input and typed bounded findings using the shared blocking/advisory finding shape. It loads optional `.mountain/` architecture and verification context without failing when they are absent or malformed, reads bounded run evidence for `review-of-review`, inspects `.mountain/flows` when present for `generalization` while reporting absence explicitly, and never edits project source, activates flows, commits, merges, or pushes.
 - `orchestrator`: default registered id `orchestrator`; the durable conductor. It loads the target project's accepted `.mountain/` architecture once (failing closed with `architecture_context_missing` when it is missing), then resolves the optional project verification contract and forwards its rendered section to every dispatched cell, then loops over a typed conductor action: `dispatch` fans out one or more bounded `agentCell` profile tasks in parallel with explicit unique branch ids and deterministic worktree paths/branches, `ask_human` opens a durable owner wait (plain or typed owner waiver), `verify` executes declared verification-contract commands deterministically with no agent or model call and records runner-provenance checks, and `done` ends with a typed completed/blocked output. A `done` with status `completed` is structurally gated on fresh passing reviewer plus fresh passing runner verify evidence or a fresh granted typed owner waiver; a rejected done is not success and routes back to decide with durable feedback. Dispatch, verify and waiver transitions record bounded, idempotent evidence in the run-scoped `orchestrator.evidence` globalState store before routing, and the conductor prompt renders a bounded evidence summary that survives history clipping. The conductor decides intent and sequencing but never edits files or reviews code itself; every implementation, review and validation goes through cells. A finite durable action budget (`maxActions`, default 16) fails fast with `orchestrator_action_budget_exhausted`. The workflow does not auto-merge, commit or open pull requests, and it uses the same profile catalog as `agentCell`.
 - `architectureCharter`: default registered id `architecture-charter`; runs a non-interactive evidence reconnaissance first, researches only blocking evidence-answerable questions in parallel, and opens the interactive product session only when human-only questions, missing product context, or an incomplete evidence ledger require it. It derives internal seams and produces a compact, evidence-linked architecture charter — purpose, patterns, and intended future expansion — through independent review and one human checkpoint. A deterministic inventory step gives brownfield runs a coverage denominator of packages, manifest groups, rules, durable artifacts and doc anchors. Agents write only run artifacts; acceptance publishes the accepted set into `.mountain/` at the target project's root and touches nothing else.
 - `grillItAway`: default registered id `grill-it-away`; starts interactively by asking clarifying questions, then runs the implementation pipeline.
 - `takeItAway`: default registered id `take-it-away`; starts from an already-organic conversation, ticket, or feature request, then runs the implementation pipeline.
 
-`grillItAway` and `takeItAway` end with a typed output containing implementation status, feature/implementation document paths, completed story count, completed story titles, and a summary. `architectureCharter` ends with a typed acceptance output containing the accepted charter, open-questions, discovery, transcript, and decision-document paths plus its discovery/review/human-revision counters. `agentCell` ends with completed/blocked/cancelled status, summary/result text, changed files/artifacts, turn/question counts, optional worktree lifecycle details, and a terminal message readable with `trailstep output <runName> --message`. `orchestrator` ends with completed/blocked status, summary/result text, action/dispatch counts (`actionsTaken`, `dispatchRounds`, `dispatchedCells`), and a terminal message readable with `trailstep output <runName> --message`.
+`projectReview` ends with a typed output containing `status`, `family`, bounded `summary`, bounded `findings` (empty when none), optional `evidenceCoverage` (shared evidence-coverage metadata for `review-of-review`), optional `runIds`, and optional `projectFlowStore` (`present` or `absent` for `generalization`). `grillItAway` and `takeItAway` end with a typed output containing implementation status, feature/implementation document paths, completed story count, completed story titles, and a summary. `architectureCharter` ends with a typed acceptance output containing the accepted charter, open-questions, discovery, transcript, and decision-document paths plus its discovery/review/human-revision counters. `agentCell` ends with completed/blocked/cancelled status, summary/result text, changed files/artifacts, turn/question counts, optional worktree lifecycle details, and a terminal message readable with `trailstep output <runName> --message`. `orchestrator` ends with completed/blocked status, summary/result text, action/dispatch counts (`actionsTaken`, `dispatchRounds`, `dispatchedCells`), and a terminal message readable with `trailstep output <runName> --message`.
 
 ## Declared routing
 
 `workflows` is the package's declared routing manifest: per registered workflow, the step ids a run visits in order — a flat list for a workflow with one terminal route, one route per scenario when the workflow branches. It is data, not a runner: import it to answer "is this step reachable?" without tracing `do()` bodies.
 
-`workflow-routing.test.ts` keeps the declaration honest: every `step({ id })` string literal under `src/` must appear in the manifest and every declared id must exist in `src/`, the manifest keys must equal `package.json#trailstep.workflows`, and stubbed in-process dry runs of a greenfield `architectureCharter` and `agentCell` (completed and question scenarios) must visit exactly the declared ids in the declared order. `orchestrator` declares the `done`, `dispatch`, `ask-human`, `verify` and `dispatch-and-ask-human` scenarios, and a stubbed dry run of the deterministic `verify` route proves `load-charter` -> `decide` -> `verify` -> `decide` plus recorded runner evidence; its dispatched `agentCell` ids stay declared on the `agentCell` route.
+`workflow-routing.test.ts` keeps the declaration honest: every `step({ id })` string literal under `src/` must appear in the manifest and every declared id must exist in `src/`, the manifest keys must equal `package.json#trailstep.workflows`, and stubbed in-process dry runs of a greenfield `architectureCharter`, `agentCell` (completed and question scenarios) and `projectReview` (`prepare-review` -> `review` -> `finalize-review`) must visit exactly the declared ids in the declared order. `orchestrator` declares the `done`, `dispatch`, `ask-human`, `verify` and `dispatch-and-ask-human` scenarios, and a stubbed dry run of the deterministic `verify` route proves `load-charter` -> `decide` -> `verify` -> `decide` plus recorded runner evidence; its dispatched `agentCell` ids stay declared on the `agentCell` route.
 
 ## Migrating from @trailstep/sub-agents
 
@@ -114,6 +115,45 @@ Every attempt keeps its own durable run artifacts under `.trailstep/runs/<runNam
 Explicit failure codes include `architecture_charter_checkpoint_answer_invalid` (an object-shaped answer with an unknown action, unknown fields, or non-string notes, or no checkpoint answer found in replayed wait state), `architecture_charter_revision_notes_required` (a third empty `revise` at the same checkpoint), `architecture_charter_aborted` and `architecture_charter_discovery_aborted` (user aborts), `architecture_charter_discovery_followups_exhausted`, `architecture_charter_revision_routing_invalid` (deterministic budgets or routing invariants), `architecture_charter_inventory_unavailable` (the brownfield manifest/analyzed roots could not be read; the run fails closed instead of degrading to no coverage), `architecture_charter_coverage_invalid` (a revision still names an unresolved `ruleRefs` or `manifestGroups` after one bounded correction), and `architecture_charter_ids_unstable` (an additional contract-violation code: a revision reused a decision or open-question id retired by an earlier revision).
 
 Known core-layer limitation: `@trailstep/core` rejects a checkpoint answer whose JSON is not an object before the workflow's permissive wait schema runs (`engine/core/src/internal/execution/continuation/run-continuation/wait/phase.ts`). A non-object answer therefore fails with the runtime's generic `answer must be a plain object` error instead of `architecture_charter_checkpoint_answer_invalid`. Object-shaped invalid answers do reach the workflow and produce the contract code.
+
+### `projectReview`
+
+Use this for one bounded, read-only review pass over the project for a named family. The workflow never edits project source, activates flows, commits, merges, or pushes; findings are typed advisory output for a caller to act on.
+
+Input is a JSON object; `family` and `scope` (non-empty) are required and unknown properties are rejected. Optional bounded fields are `paths` (at most 50 paths, 500 characters each), `context` (up to 4000 characters), `runIds` (at most 20 ids, 200 characters each), and `maxFindings` (integer 1 through 20, default 20).
+
+```json
+{
+  "family": "architecture",
+  "scope": "Review dependency direction, ownership and cohesion across project packages."
+}
+```
+
+| Family | Focus |
+| --- | --- |
+| `security` | Reachable trust-boundary, input, secret, filesystem/shell/network and configuration risks with a concrete path and consequence. |
+| `architecture` | Ownership, dependency direction, cohesion, boundary leaks, duplicated rules and misplaced or dead modules against optional charter/rules context. |
+| `docs` | Documentation cleanliness and drift: claims contradicting behavior, stale paths or commands, missing usage/limits and broken examples. |
+| `bug-hunt` | Concrete reproducible behavior defects with trigger, expected vs observed behavior and evidence. |
+| `red-team` | Adversarial use-and-break paths: misuse, bypass, spoofing, fail-open defaults, resource exhaustion and broken trust assumptions. |
+| `review-of-review` | Quality of recent project-review and retro runs from a bounded evidence digest: false positives/negatives, coverage gaps and weak checks. |
+| `generalization` | Inspection of project-owned `.mountain/flows` when present (explicit absence otherwise) and promotion candidates with evidence and suggested target/home. |
+
+Optional project context degrades gracefully. When `.mountain/README.md` is present, `prepare-review` reads a bounded fixed published set (`README.md`, `charter.md`, `open-questions.md`, and sorted `decisions/*.md` capped by count and total characters) and renders a `## Project architecture context` section. When `.mountain/verification.json` is present, the shared verification-contract reader renders the `## Project verification contract` section. A missing `.mountain/` is recorded as absent and the review continues; malformed, unsupported or unreadable verification data yields a bounded `degraded` note and an explicit degraded verification section instead of failing the run. The orchestrator's fail-closed architecture and verification loaders are unchanged.
+
+The `review-of-review` family reads a bounded run-evidence digest for recent `project-review` and `retro` runs (or explicit `runIds`) through the authoring evidence facade and renders it into the prompt; coverage and run ids come from production, not the model. The digest carries run metadata and coverage, and the reviewer prompt directs the agent to inspect the listed runs' persisted output and artifact files read-only, bounded to those run ids and the findings/checks needed, before judging prior reviews. The `generalization` family lists `.mountain/flows` when that directory exists and otherwise prompts with an explicit "no project flow store yet" statement, which is not a failure.
+
+The route is `prepare-review` -> `review` -> `finalize-review`. The deterministic prepare step persists prepared context, digest and coverage metadata in `globalState`; completed-step replay reads only that persisted value and never re-reads disk or evidence, and missing or corrupt persisted state fails with a typed error. Final output fields:
+
+| Field | Shape and bounds |
+| --- | --- |
+| `status` | `completed` or `blocked`. |
+| `family` | One of the seven review families. |
+| `summary` | Bounded final summary up to 2000 characters. |
+| `findings` | At most 20 items (also capped by `maxFindings`), using the shared finding shape: required `severity` (`blocking` or `advisory`) and `summary` (500 characters), optional `file` (500 characters) and `requiredFix` (1000 characters). |
+| `evidenceCoverage` | Optional shared evidence-coverage metadata (`entries`, `truncated`, `coverage: complete|partial|unknown`, bounded optional `diagnostics`) populated for `review-of-review`. |
+| `runIds` | Optional bounded run ids (at most 20, 200 characters each) from the `review-of-review` evidence digest. |
+| `projectFlowStore` | Optional `present` or `absent` for `generalization`. |
 
 ### `take-it-away`
 
@@ -346,7 +386,7 @@ The workflows declare role defaults so TrailStep can target different kinds of a
 - **grillingAgent**: clarifies vague requests interactively.
 - **featureWriter**: turns the request/conversation into a standalone feature document.
 - **planner**: creates or improves an architecture-aware implementation strategy.
-- **reviewer**: reviews the implementation strategy before story slicing.
+- **reviewer**: reviews implementation strategies before story slicing and runs read-only project review families.
 - **slicer**: turns the reviewed strategy into implementation-ready stories.
 - **testWriter**: writes red tests for the active story.
 - **storyImplementer**: implements one story at a time until validation passes.
@@ -381,6 +421,7 @@ trailstep @mountain/flows#grillItAway
 trailstep @mountain/flows#agentCell --input-file agent-cell-input.json
 trailstep @mountain/flows#orchestrator --input-file orchestrator-input.json
 trailstep @mountain/flows#architectureCharter --input-file architecture-charter.json
+trailstep @mountain/flows#projectReview --input-file project-review-input.json
 ```
 
 Use the equivalent install command for your package manager if you use `pnpm`, `yarn`, or `bun`.

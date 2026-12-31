@@ -178,8 +178,13 @@ describe("portable architecture CLI entry", () => {
     // 66 flows edges: 1200 -> 1222 files and 3690 -> 3756 edges.
     // Review/retro work-order slice 1 adds the authoring evidence digest helper
     // and its test: 1222 -> 1224 files and 3756 -> 3759 edges.
-    expect(written.files.total).toBe(1224);
-    expect(written.edges.total).toBe(3759);
+    // Review/retro work-order slice 2 adds the projectReview workflow and
+    // shared project-context modules (9 production files, 8 tests) plus the
+    // routing manifest move into shared, and its blocking-placement fix adds
+    // the owned reviews band door and colocated test: 1224 -> 1243 files and
+    // 3759 -> 3798 edges.
+    expect(written.files.total).toBe(1243);
+    expect(written.edges.total).toBe(3798);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

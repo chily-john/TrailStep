@@ -43,6 +43,7 @@ describe("public package positioning", () => {
       takeItAway: "./dist/index.js#takeItAway",
       grillItAway: "./dist/index.js#grillItAway",
       architectureCharter: "./dist/index.js#architectureCharter",
+      projectReview: "./dist/index.js#projectReview",
     });
     expect(readme).toMatch(/public/i);
     expect(readme).toMatch(/reusable/i);
@@ -51,6 +52,7 @@ describe("public package positioning", () => {
     expect(readme).toContain("@mountain/flows#orchestrator");
     expect(readme).toContain("@mountain/flows#takeItAway");
     expect(readme).toContain("@mountain/flows#grillItAway");
+    expect(readme).toContain("@mountain/flows#projectReview");
     expect(readme).not.toContain("@mountain/flows#delegate");
 
     const forbiddenPublicPhraseSources = [

@@ -22,6 +22,7 @@ import {
   jsonSchema,
   notify,
   type RunnableContinuationNode,
+  state,
   step,
   subPrompt,
   type WorkflowInvocationNode,
@@ -50,6 +51,13 @@ describe("@trailstep/authoring exports", () => {
 
   it("exports the run evidence digest helper from the public entrypoint", () => {
     expect(Authoring.readRunEvidenceDigest).toBeTypeOf("function");
+  });
+
+  it("exposes the run tmpDir getter on the state facade", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(state, "tmpDir");
+    expect(descriptor?.get).toBeTypeOf("function");
+    const readTmpDir = (): string | undefined => state.tmpDir;
+    expect(readTmpDir).toBeTypeOf("function");
   });
 
   it("re-exports globalState from the public authoring entrypoint", () => {

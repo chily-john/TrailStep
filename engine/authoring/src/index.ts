@@ -184,6 +184,7 @@ export const state: {
   readonly executionCwd: string | undefined;
   readonly isReplayingCompletedStep: boolean;
   readonly projectCwd: string | undefined;
+  readonly tmpDir: string | undefined;
 } = authoring.state;
 
 export function absoluteDone<TOutput extends PlainObject = PlainObject>(

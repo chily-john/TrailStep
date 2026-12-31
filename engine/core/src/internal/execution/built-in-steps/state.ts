@@ -42,4 +42,12 @@ export const state = {
   get projectCwd(): string | undefined {
     return currentRunContext().projectCwd;
   },
+  /**
+   * Absolute run-scoped scratch directory (`RunContext.tmpDir`, exposed to
+   * agents as TRAILSTEP_TMP_DIR). Scratch artifacts belong here, never in a
+   * hardcoded project path.
+   */
+  get tmpDir(): string | undefined {
+    return currentRunContext().tmpDir;
+  },
 };

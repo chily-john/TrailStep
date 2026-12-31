@@ -271,8 +271,12 @@ describe("golden scorecard over engine/core/src", () => {
     // owner folders, and add the bounded event head reader
     // (`internal/run-store/events/head.ts`): production files 300 -> 304,
     // edges 1361/810/551 -> 1375/820/555 (ten value and four type edges).
-    expect(first.files.production).toBe(304);
-    expect(first.edges.production).toEqual({ total: 1375, value: 820, type: 555 });
+    // B3a managed process primitive adds `child-process/managed-command.ts`
+    // and its door re-exports: production files 304 -> 305, edges
+    // 1375/820/555 -> 1380/824/556 (four value, one type edge), plus two
+    // colocated test files (owner test children 111 -> 113).
+    expect(first.files.production).toBe(305);
+    expect(first.edges.production).toEqual({ total: 1380, value: 824, type: 556 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -341,7 +345,7 @@ describe("golden scorecard over engine/core/src", () => {
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("engine/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(111);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(113);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);

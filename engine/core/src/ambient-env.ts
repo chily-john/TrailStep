@@ -10,12 +10,15 @@ import type {
   AgentHeartbeat,
   LaunchInteractiveAgentTargetOptions,
   LaunchInteractiveAgentTargetResult,
+  ManagedCommandRequest,
+  ManagedCommandResult,
   Result,
   RunWorkflowOptions,
   StartAgentHeartbeatOptions,
 } from "./api/execution.js";
 import {
   launchInteractiveAgentTarget as launchInteractiveAgentTargetInternal,
+  runManagedCommand as runManagedCommandInternal,
   runWorkflow as runWorkflowInternal,
   startAgentHeartbeat as startAgentHeartbeatInternal,
 } from "./api/execution.js";
@@ -48,6 +51,35 @@ export async function launchInteractiveAgentTarget(
   options: LaunchInteractiveAgentTargetOptions,
 ): Promise<LaunchInteractiveAgentTargetResult> {
   return await launchInteractiveAgentTargetInternal(withAmbientEnv(options));
+}
+
+/**
+ * Resolves the optional environment overlay over the ambient environment. An
+ * undefined overlay inherits natively; an explicit `undefined` value removes
+ * an inherited variable.
+ */
+function overlayAmbientEnv(
+  overlay: Readonly<Record<string, string | undefined>> | undefined,
+): ProcessEnvironment | undefined {
+  if (overlay === undefined) {
+    return undefined;
+  }
+  const merged: Record<string, string | undefined> = { ...process.env };
+  for (const [key, value] of Object.entries(overlay)) {
+    if (value === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = value;
+    }
+  }
+  return merged;
+}
+
+export async function runManagedCommand(
+  request: ManagedCommandRequest,
+): Promise<ManagedCommandResult> {
+  const env = overlayAmbientEnv(request.env);
+  return await runManagedCommandInternal(env === undefined ? request : { ...request, env });
 }
 
 export async function resolveCliCommandForSpawn(

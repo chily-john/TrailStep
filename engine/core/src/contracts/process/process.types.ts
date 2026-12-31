@@ -140,3 +140,40 @@ export interface ProviderWorkingProcessResult {
 export type ProviderWorkingRunner = (
   request: ProviderWorkingProcessRequest,
 ) => ProviderWorkingProcessResult | Promise<ProviderWorkingProcessResult>;
+
+/**
+ * Request for one managed child command (argv array, never a shell). The
+ * primitive owns process-group/timeout/abort/output caps so callers do not
+ * re-implement tree termination or bounded capture.
+ */
+export interface ManagedCommandRequest {
+  /** Executable plus arguments; `argv[0]` is the command and the rest are args. Never run through a shell. */
+  readonly argv: readonly string[];
+  readonly cwd: string;
+  /**
+   * Optional environment overlay applied over the inherited environment; an
+   * `undefined` value removes the inherited variable. The public entry point
+   * resolves the ambient environment, and the internal runner receives the
+   * complete child environment.
+   */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Wall-clock timeout in milliseconds; non-positive disables it, omitted uses the default (30 seconds). */
+  readonly timeoutMs?: number;
+  /** Abort signal; aborting terminates the whole child process tree. */
+  readonly signal?: AbortSignal;
+  /** Maximum retained characters per captured stream (default 200,000; keeps both head and tail). */
+  readonly maxBuffer?: number;
+}
+
+/** Outcome of one managed command; timeout, abort and non-zero exit all settle as a result. */
+export interface ManagedCommandResult {
+  readonly exitCode: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly timedOut: boolean;
+  readonly aborted: boolean;
+  readonly stdout: string;
+  readonly stderr: string;
+  /** Interleaved stdout+stderr in arrival order, bounded like the individual streams. */
+  readonly output: string;
+  readonly truncated: boolean;
+}

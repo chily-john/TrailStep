@@ -1,0 +1,237 @@
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { tmpDir, withEnv } from "../../../../../../test/fixtures/isolated.test-support.js";
+import { runManagedCommand } from "../../../../../index.js";
+
+const node = process.execPath;
+
+const SPAWN_GRANDCHILD_SCRIPT = `
+const { spawn } = require("node:child_process");
+const { writeFileSync } = require("node:fs");
+const grandchild = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+  stdio: "ignore",
+});
+writeFileSync(process.argv[1], String(grandchild.pid));
+setInterval(() => {}, 1000);
+`;
+
+function processExists(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function waitForFile(path: string, timeoutMs = 5_000): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const text = await readFile(path, "utf8");
+      if (text.trim().length > 0) {
+        return text.trim();
+      }
+    } catch {
+      // Not written yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`Timed out waiting for ${path}`);
+}
+
+async function waitForPidGone(pid: number, timeoutMs = 5_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!processExists(pid)) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return !processExists(pid);
+}
+
+function forceKillPid(pid: number | undefined): void {
+  if (pid === undefined) {
+    return;
+  }
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // Already gone.
+  }
+}
+
+describe("runManagedCommand", () => {
+  it("captures stdout and stderr and reports a successful exit", async () => {
+    const cwd = tmpDir("trailstep-managed-success-");
+    const result = await runManagedCommand({
+      argv: [node, "-e", 'process.stdout.write("out\\n"); process.stderr.write("err\\n");'],
+      cwd,
+    });
+
+    expect(result).toEqual({
+      exitCode: 0,
+      signal: null,
+      timedOut: false,
+      aborted: false,
+      stdout: "out\n",
+      stderr: "err\n",
+      output: "out\nerr\n",
+      truncated: false,
+    });
+  });
+
+  it("resolves a non-zero exit with its code instead of rejecting", async () => {
+    const cwd = tmpDir("trailstep-managed-nonzero-");
+    const result = await runManagedCommand({
+      argv: [node, "-e", "process.exit(3)"],
+      cwd,
+    });
+
+    expect(result.exitCode).toBe(3);
+    expect(result.signal).toBeNull();
+    expect(result.timedOut).toBe(false);
+    expect(result.aborted).toBe(false);
+  });
+
+  it("kills the child and grandchild process group on timeout", async () => {
+    const cwd = tmpDir("trailstep-managed-timeout-");
+    const pidFile = join(cwd, "grandchild.pid");
+    let grandchildPid: number | undefined;
+    try {
+      const result = await runManagedCommand({
+        argv: [node, "-e", SPAWN_GRANDCHILD_SCRIPT, pidFile],
+        cwd,
+        timeoutMs: 1_000,
+      });
+
+      expect(result.timedOut).toBe(true);
+      expect(result.aborted).toBe(false);
+      expect(result.signal).not.toBeNull();
+      grandchildPid = Number(await waitForFile(pidFile));
+      expect(Number.isInteger(grandchildPid)).toBe(true);
+      expect(await waitForPidGone(grandchildPid)).toBe(true);
+    } finally {
+      forceKillPid(grandchildPid);
+    }
+  });
+
+  it("kills the child and grandchild process group on abort", async () => {
+    const cwd = tmpDir("trailstep-managed-abort-");
+    const pidFile = join(cwd, "grandchild.pid");
+    const controller = new AbortController();
+    let grandchildPid: number | undefined;
+    try {
+      const pending = runManagedCommand({
+        argv: [node, "-e", SPAWN_GRANDCHILD_SCRIPT, pidFile],
+        cwd,
+        timeoutMs: 10_000,
+        signal: controller.signal,
+      });
+      grandchildPid = Number(await waitForFile(pidFile));
+      controller.abort();
+      const result = await pending;
+
+      expect(result.aborted).toBe(true);
+      expect(result.timedOut).toBe(false);
+      expect(await waitForPidGone(grandchildPid)).toBe(true);
+    } finally {
+      forceKillPid(grandchildPid);
+    }
+  });
+
+  it("returns an aborted result without spawning when the signal is already aborted", async () => {
+    const cwd = tmpDir("trailstep-managed-preaborted-");
+    const marker = join(cwd, "ran.txt");
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await runManagedCommand({
+      argv: [node, "-e", "require('node:fs').writeFileSync(process.argv[1], 'ran')", marker],
+      cwd,
+      signal: controller.signal,
+    });
+
+    expect(result.aborted).toBe(true);
+    expect(result.timedOut).toBe(false);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("keeps both head and tail when stdout and stderr overflow maxBuffer", async () => {
+    const cwd = tmpDir("trailstep-managed-truncate-");
+    const script = `
+const stdout = "HEAD-" + "x".repeat(2000) + "-TAIL";
+const stderr = "ERRHEAD-" + "y".repeat(2000) + "-ERRTAIL";
+process.stdout.write(stdout, () => {
+  process.stderr.write(stderr, () => process.exit(0));
+});
+`;
+    const result = await runManagedCommand({
+      argv: [node, "-e", script],
+      cwd,
+      maxBuffer: 200,
+    });
+
+    expect(result.truncated).toBe(true);
+    expect(result.stdout.startsWith("HEAD-")).toBe(true);
+    expect(result.stdout.endsWith("-TAIL")).toBe(true);
+    expect(result.stdout).toContain("[truncated]");
+    expect(result.stdout.length).toBeLessThan(400);
+    expect(result.stderr.startsWith("ERRHEAD-")).toBe(true);
+    expect(result.stderr.endsWith("-ERRTAIL")).toBe(true);
+    expect(result.stderr).toContain("[truncated]");
+    expect(result.output).toContain("[truncated]");
+    expect(result.output.length).toBeLessThan(400);
+  });
+
+  it("runs in the requested cwd and overlays the ambient environment", async () => {
+    const cwd = tmpDir("trailstep-managed-env-");
+    const script = `process.stdout.write(JSON.stringify({
+  cwd: process.cwd(),
+  base: process.env.TRAILSTEP_MANAGED_BASE ?? null,
+  overlay: process.env.TRAILSTEP_MANAGED_OVERLAY ?? null,
+  removed: process.env.TRAILSTEP_MANAGED_REMOVED ?? null,
+}));`;
+
+    const result = await withEnv(
+      {
+        TRAILSTEP_MANAGED_BASE: "base-value",
+        TRAILSTEP_MANAGED_REMOVED: "to-remove",
+      },
+      async () =>
+        await runManagedCommand({
+          argv: [node, "-e", script],
+          cwd,
+          env: {
+            TRAILSTEP_MANAGED_OVERLAY: "overlay-value",
+            TRAILSTEP_MANAGED_REMOVED: undefined,
+          },
+        }),
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({
+      cwd,
+      base: "base-value",
+      overlay: "overlay-value",
+      removed: null,
+    });
+  });
+
+  it("rejects a spawn failure with the OS error and rejects an empty argv", async () => {
+    const cwd = tmpDir("trailstep-managed-spawn-failure-");
+
+    await expect(
+      runManagedCommand({
+        argv: ["/nonexistent/trailstep-managed-command-binary"],
+        cwd,
+      }),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(runManagedCommand({ argv: [], cwd })).rejects.toThrow(/non-empty argv/);
+  });
+});

@@ -13,6 +13,7 @@ import {
 import {
   type CliCommandContext,
   CliCommandError,
+  CliUsageError,
   emitMachineSuccess,
 } from "../../../command-contract/command-contract.js";
 import {
@@ -206,11 +207,15 @@ export async function continueWaitingRun(
   });
   writeConfigScopeErrors(context.io, projectConfig.configErrors);
   const trailstepConfig = projectConfig.trailstepConfig;
-  const resolvedWorkflow = await resolveWorkflowReference(workflowRef, {
-    cwd: workspace.invocationCwd,
-    projectRoot,
-    homeDir: workspace.homeDir,
-  });
+  const resolvedWorkflow = await resolveContinueWorkflow(
+    workflowRef,
+    {
+      cwd: workspace.invocationCwd,
+      projectRoot,
+      homeDir: workspace.homeDir,
+    },
+    resolvedRun.runDir,
+  );
   if (!resolvedWorkflow) {
     throw new CliCommandError(
       "workflow_not_found",
@@ -279,6 +284,30 @@ export async function continueWaitingRun(
 
 function isCheckWait(event: Event): boolean {
   return event.payload.kind === "check";
+}
+
+/**
+ * Resolving a run's recorded workflowRef is part of continuing the run, not a
+ * usage error of the continue invocation. Direct-file lookups throw
+ * CliUsageError when the recorded source is missing/unsupported; surface that
+ * as a typed continue_failed envelope so background continue, answer --continue
+ * and MCP consumers keep one stable failure contract.
+ */
+async function resolveContinueWorkflow(
+  workflowRef: string,
+  options: Parameters<typeof resolveWorkflowReference>[1],
+  runDir: string,
+): Promise<Awaited<ReturnType<typeof resolveWorkflowReference>>> {
+  try {
+    return await resolveWorkflowReference(workflowRef, options);
+  } catch (error) {
+    if (error instanceof CliUsageError) {
+      throw new CliCommandError("continue_failed", error.reason, {
+        details: { runDir, workflowRef },
+      });
+    }
+    throw error;
+  }
 }
 
 function readWorkflowRef(startedEvent: Event): string | undefined {

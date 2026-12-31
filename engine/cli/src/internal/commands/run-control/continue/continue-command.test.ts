@@ -1927,6 +1927,68 @@ describe("continue composition failure envelopes", () => {
     expect(payload.error.code).toBe("run_not_waiting");
   });
 
+  it("emits continue_failed when the run's recorded direct workflow file is missing", async ({
+    task,
+  }) => {
+    const cwd = nodeTmpContinueTestsDir(`${task.id}-continue-missing-workflow`);
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await markProjectRoot(cwd);
+    const runDir = join(cwd, ".trailstep", "runs", "missing-workflow-run");
+    await mkdir(join(runDir, "waits"), { recursive: true });
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${[
+        JSON.stringify({
+          id: "evt-start",
+          runId: "missing-workflow-run",
+          workflowId: "wf",
+          type: "workflow.started",
+          timestamp: new Date(0).toISOString(),
+          schemaVersion: "v0",
+          payload: { workflowRef: "./missing-workflow.mjs" },
+        }),
+        JSON.stringify({
+          id: "evt-wait",
+          runId: "missing-workflow-run",
+          workflowId: "wf",
+          type: "wait.started",
+          timestamp: new Date(0).toISOString(),
+          schemaVersion: "v0",
+          payload: {
+            waitId: "wait-1",
+            kind: "input",
+            message: "Need a value",
+            artifactPaths: {
+              requestFile: "waits/wait-1.request.json",
+              answerFile: "waits/wait-1.answer.json",
+            },
+          },
+        }),
+      ].join("\n")}\n`,
+      "utf8",
+    );
+    await writeJson(join(runDir, "waits", "wait-1.request.json"), {
+      outputSchema: { type: "object" },
+    });
+    await writeJson(join(runDir, "waits", "wait-1.answer.json"), { decision: "yes" });
+    const lines: string[] = [];
+    const errors: string[] = [];
+    const exitCode = await main({
+      argv: ["continue", "missing-workflow-run", "--machine-json"],
+      cwd,
+      env: {},
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+    });
+    expect(exitCode).toBe(1);
+    expect(lines).toEqual([]);
+    expect(errors).toHaveLength(1);
+    const payload = JSON.parse(errors[0] as string) as {
+      readonly error: { readonly code: string; readonly message: string };
+    };
+    expect(payload.error.code).toBe("continue_failed");
+    expect(payload.error.message).toContain("Direct workflow file not found");
+  });
+
   it("propagates a typed composition envelope from a background machine child", async ({
     task,
   }) => {

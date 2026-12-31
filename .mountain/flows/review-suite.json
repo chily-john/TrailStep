@@ -8,6 +8,7 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 4000,
+        "pattern": "\\S",
         "description": "Required non-empty description of what the review suite covers."
       }
     },

@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
 
+import { authoring as coreAuthoring } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
 import { CliCommandError } from "../../command-contract/command-contract.js";
+import { compileSavedFlowComposition, validateCompositionRunInput } from "./composition.js";
 import { parseSavedFlowDescriptor, validateSavedFlowDescriptor } from "./descriptor.js";
 import type { SavedFlowDescriptor } from "./saved-flow-types.js";
 
@@ -328,8 +330,31 @@ describe("TrailStep project saved flow", () => {
       | undefined;
     const advertised = Object.keys(schema?.properties ?? {});
     expect(advertised).toEqual(["scope"]);
+    const properties = schema?.properties as
+      | Readonly<Record<string, Record<string, unknown>>>
+      | undefined;
+    expect(properties?.scope).toMatchObject({ type: "string", pattern: "\\S" });
     for (const step of descriptor.steps) {
       expect(directReferenceExpressions(step.input)).toContain("input.scope");
     }
+
+    const compiled = await compileSavedFlowComposition({
+      compositionId: "flow://review-suite",
+      descriptor,
+      resolveStage: (ref) => ({
+        id: ref,
+        workflow: coreAuthoring.defineWorkflow({
+          id: `stub:${ref}`,
+          start: () => coreAuthoring.done({}),
+        }),
+      }),
+    });
+    const whitespaceError = await captureError(() =>
+      validateCompositionRunInput(compiled.workflow, { scope: "   " }),
+    );
+    expect(whitespaceError.code).toBe("validation_failed");
+    expect(() =>
+      validateCompositionRunInput(compiled.workflow, { scope: "audit src" }),
+    ).not.toThrow();
   });
 });
